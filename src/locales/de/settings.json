@@ -11,7 +11,7 @@
     "settings.agents.limitsNote": "Ein Agent arbeitet nur mit Gleichungen. Programme, FMUs und passwortgeschützte Projekte bleiben in dieser App, wo Sie sie sehen, bevor sie laufen.",
     "settings.agents.openFolder": "Ordner öffnen",
     "settings.agents.otherClients": "Claude Desktop und andere Agenten",
-    "settings.agents.versionNote": "Der Agent verwendet diese Kopie von Konjugate: Kopieren Sie dies erneut, nachdem Sie sie verschoben oder aktualisiert haben.",
+    "settings.agents.versionNote": "Der Agent verwendet diese Kopie von Konjugate unter einem Namen, der bei einer Aktualisierung gleich bleibt. Wenn Sie sie verschieben, kopieren Sie dies erneut.",
     "settings.assistant.aComputerOnYour": "Ein Computer in Ihrem Netzwerk, auf dem Ollama läuft, etwa eine Workstation mit einer stärkeren Grafikkarte. Ihre Anfragen bleiben in Ihrem Netzwerk.",
     "settings.assistant.aConfigurationIsKept": "Eine Konfiguration wird beim Klick auf „Speichern“ übernommen, ihr API-Schlüssel vom Betriebssystem verschlüsselt.",
     "settings.assistant.addAssistantApiKey": "API-Schlüssel hinzufügen…",

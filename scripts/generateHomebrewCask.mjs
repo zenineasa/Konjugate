@@ -111,6 +111,9 @@ cask "konjugate" do
     depends_on macos: :big_sur
 
     app "Konjugate.app"
+    # \`konjugate\` on PATH, as the snap and the Microsoft Store give it: the command line (\`konjugate --cli ...\`,
+    # docs/engineCli.md), Konjugate's MCP server for an AI agent (\`konjugate --cli mcp\`) among it.
+    binary "#{appdir}/Konjugate.app/Contents/MacOS/Konjugate", target: "konjugate"
 
 ${macosLaunchSupport}
     zap trash: [

@@ -78,7 +78,7 @@
     "settings.agents.otherClients": "Section title. Claude Desktop is a program’s name, not translated.",
     "settings.agents.configurationLabel": "Row name above a JSON configuration to paste. MCP (Model Context Protocol) is not translated.",
     "settings.agents.configurationHint": "Where Claude Desktop keeps it: its own menu names, kept in English as Claude Desktop shows them.",
-    "settings.agents.versionNote": "Note: the commands name where this copy of Konjugate is installed.",
+    "settings.agents.versionNote": "Note: the commands start this copy of Konjugate by a name its installer keeps when the app updates (for example the snap’s command or the Microsoft Store’s alias); moving the app changes it.",
     "settings.agents.limitsNote": "Caution note: what an agent cannot do through Konjugate.",
     "settings.agents.copied": "Said after Copy put a command on the clipboard."
 }

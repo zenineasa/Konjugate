@@ -83,12 +83,13 @@ Everything above is the low-level engine binary's own contract -- its `run` comm
 ```text
 konjugate --cli run <project.kjt> --target-time <seconds> [--configuration <name-or-id>] [--output-kjt <path>] [--output-csv <path>]
 konjugate --cli validate <project.kjt>
+konjugate --cli mcp [--workspace <folder>]
 ```
 
 In the development tree (unpackaged), invoke it as `electron . --cli run ...` from the repo root; the packaged/installed `konjugate` binary accepts the same `--cli run|validate ...` arguments directly. Call the app's own executable, not a shortcut or `open`, so that output streams back and the exit code is the run's:
 
 ```bash
-# macOS
+# macOS (installed with Homebrew, `konjugate` is on PATH)
 /Applications/Konjugate.app/Contents/MacOS/Konjugate --cli run model.kjt --target-time 30 --output-csv result.csv
 
 # Windows
@@ -108,6 +109,14 @@ A command-line run is always its own process, even while the app is open.
 - A project that keeps its FMUs (container version 2, which the engine binary refuses) runs as it does in the app: each attachment is checked against the SHA-256 its file records as it is read, each FMU it keeps is installed in the app's library when it is not there already, and its nodes are resolved for the engine. `examples/pidController/HeatedRoomPid.kjt` runs this way with no window, giving the app's numbers to the bit ([tests/cliMode.e2e.mjs](../tests/cliMode.e2e.mjs)); the bundled examples' digests ([tests/engine/exampleDigests.mjs](../tests/engine/exampleDigests.mjs)) run such a project the same way, and compare its digest on the platform it was recorded on only, since an FMU runs its own binary for each computer.
 - A project saved with a password is read with the password in the `KONJUGATE_PASSWORD` environment variable, never a flag, so it stays out of shell history and the process list.
 - Exit codes: `0` done, `1` the project could not be read or the engine failed, `2` the command was wrong (usage, `--target-time`, an unknown `--configuration`) or `validate` found blocking errors. [tests/cliMode.e2e.mjs](../tests/cliMode.e2e.mjs) checks each of these against the app itself (`npm run test:cli`).
+
+### Konjugate's MCP server
+
+```
+konjugate --cli mcp [--workspace <folder>]
+```
+
+`mcp` runs Konjugate's MCP server ([Konjugate as a tool for AI agents](proposals/mcpServer.md)) for an AI agent's client, which starts it: the Model Context Protocol on standard input and output, nothing else on standard output (the app's own lines go to standard error), until the client closes its input, then exit code `0`. It uses the app's engine, reads and writes only in `Konjugate agent` in the home folder unless `--workspace` names another (or the environment variable `KONJUGATE_AGENT_WORKSPACE`), and on macOS stays out of the Dock, since a client keeps it running for a whole session. **Settings › AI agents** shows the line for Claude Code and the configuration for other clients, with the command each installer keeps when the app updates (the snap's `/snap/bin/konjugate`, the Microsoft Store's `konjugate.exe` alias, the AppImage's file, `flatpak run com.konjugate.Konjugate`, or the app's executable). [tests/cliMode.e2e.mjs](../tests/cliMode.e2e.mjs) runs it as a client does.
 
 ### The push service from the command line
 

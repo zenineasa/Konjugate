@@ -2921,7 +2921,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('[data-settings-target="agents"]').click()`);
         await waitFor(window, `!document.querySelector('[data-settings-page="agents"]').hidden && document.querySelector('#agentsConfiguration').textContent !== ''`, 'Settings › AI agents did not open.');
         const claudeCode = await evaluate(window, `document.querySelector('#agentsClaudeCodeCommand').textContent`);
-        assert.match(claudeCode, /^claude mcp add konjugate --env ELECTRON_RUN_AS_NODE=1 -- .+mcpServer[\\/]main\.mjs'?"?$/);
+        assert.match(claudeCode, /^claude mcp add konjugate -- .+ --cli mcp$/, 'The app\'s own command line, `konjugate --cli mcp`.');
         assert.match(await evaluate(window, `document.querySelector('#agentsFolderPath').textContent`), /Konjugate agent$/);
         const { mcpServers: { konjugate: server } } = JSON.parse(await evaluate(window, `document.querySelector('#agentsConfiguration').textContent`));
         await evaluate(window, `document.querySelector('#settingsClose').click()`);
@@ -2929,7 +2929,11 @@ export async function runInteractionTests(driver) {
 
         const { spawn } = await import('node:child_process');
         const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
-        const child = spawn(server.command, [...server.args, '--workspace', folder], { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'pipe'] });
+        assert.deepEqual(Object.keys(server), ['command', 'args'], 'The client is given a command and its arguments, nothing to set.');
+        // The app on the command line, as the client starts it, with a profile of its own so it never reads or writes the person's.
+        const environment = { ...process.env, KONJUGATE_INTERACTION_USER_DATA: `${folder}-profile` };
+        delete environment.ELECTRON_RUN_AS_NODE;
+        const child = spawn(server.command, [...server.args, '--workspace', folder], { env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
         try {
             const waiting = new Map();
             let buffer = '';
@@ -2965,6 +2969,7 @@ export async function runInteractionTests(driver) {
             child.stdin.end();
             await new Promise((resolve) => { child.once('exit', resolve); setTimeout(resolve, 5000); });
             await rm(folder, { recursive: true, force: true });
+            await rm(`${folder}-profile`, { recursive: true, force: true });
         }
     }, { skip: !driver.capabilities.osFileOpen && 'an agent starts the desktop app\'s own server; the web edition has none' });
 

@@ -248,8 +248,9 @@ const placementRules = 'WHERE NODES GO:\n- The person sees the model on a canvas
 const modelArgument ={ type: 'string', description: 'The model\'s id, as new_model or open_model returned it.' };
 
 // `workspace`: from openWorkspace. `engineOptions`: how the engine is found (src/engineAdapter.mjs, resolveEnginePath).
-// `examplesDirectory`: the bundled examples. `openFile(path)`: hands a file to the operating system (tests give their own).
-export function createTools({ workspace, engineOptions, examplesDirectory, openFile = openWithSystem }) {
+// `examplesDirectory`: the bundled examples; `schemaPath`: the change format's schema. `openFile(path)`: hands a file to the operating
+// system (tests give their own).
+export function createTools({ workspace, engineOptions, examplesDirectory, schemaPath = new URL('../../schemas/assistantOperations.schema.json', import.meta.url), openFile = openWithSystem }) {
     const models = new Map();
     const runs = new Map();
     let nextModel = 1;
@@ -708,7 +709,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, openF
         {
             uri: 'konjugate://schema/operations', name: 'operation-schema', title: 'The change format',
             description: 'The JSON Schema of the operations change_model takes (the "operations" of a proposal).',
-            mimeType: 'application/schema+json', read: () => readFile(new URL('../../schemas/assistantOperations.schema.json', import.meta.url), 'utf8')
+            mimeType: 'application/schema+json', read: () => readFile(schemaPath, 'utf8')
         }
     ];
 

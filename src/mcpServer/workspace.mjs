@@ -11,7 +11,9 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { sha256Hex } from '../projectFile.mjs';
 import { ToolInputError } from './protocol.mjs';
 
-export const defaultWorkspace = () => join(homedir(), 'Konjugate agent');
+// In a strict snap, HOME is the snap's own folder for this revision (~/snap/konjugate/<revision>), which moves with every update: the
+// person's home is SNAP_REAL_HOME, which the snap's home interface lets it write in.
+export const defaultWorkspace = (env = process.env) => join(env.SNAP_REAL_HOME || homedir(), 'Konjugate agent');
 
 const allowedExtensions = new Set(['.kjt', '.csv']);
 // Larger than any model the examples hold by far, small enough that an agent's mistake cannot fill the disk or the memory.

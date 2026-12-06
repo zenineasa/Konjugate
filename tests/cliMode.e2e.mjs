@@ -181,3 +181,45 @@ test('a project that keeps its FMU runs from the command line, giving the number
     }
     assert.ok(Math.abs(Number(rows.at(-1)[fmuRoom]) - 21) < 0.1, `The room the FMU controls ends at ${rows.at(-1)[fmuRoom]} °C, not near 21.`);
 });
+
+// Konjugate's MCP server (docs/proposals/mcpServer.md), as an agent's client starts it: `konjugate --cli mcp`, the protocol on standard
+// input and output, nothing else on standard output, and done when the client closes its input.
+test('mcp serves an agent over standard input and output, and exits when the agent closes it', async () => {
+    const workspace = join(folder, 'agent');
+    const environment = { ...process.env, KONJUGATE_INTERACTION_USER_DATA: join(folder, 'profile') };
+    delete environment.ELECTRON_RUN_AS_NODE;
+    const child = spawn(electronPath, ['.', '--cli', 'mcp', '--workspace', workspace], { cwd: root, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    const answers = () => stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    const request = async (id, method, params) => {
+        child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+        for (const started = Date.now(); Date.now() - started < 60000; await new Promise((resolve) => setTimeout(resolve, 20))) {
+            const answer = answers().find((message) => message.id === id);
+            if (answer) return answer;
+        }
+        throw new Error(`No answer to ${method}.\n${stdout}\n${stderr}`);
+    };
+    try {
+        const started = await request(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'cliMode', version: '0' } });
+        assert.equal(started.result.serverInfo.name, 'konjugate');
+        const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+        assert.equal(started.result.serverInfo.version, version, 'The server is the app\'s own version.');
+        const created = await request(2, 'tools/call', { name: 'new_model', arguments: { example: 'thermalEquilibrium.kjt' } });
+        const { model } = created.result.structuredContent;
+        const ran = await request(3, 'tools/call', { name: 'run_model', arguments: { model, duration: 10 } });
+        assert.equal(ran.result.isError, undefined, ran.result.content[0].text);
+        assert.match(ran.result.content[0].text, /Hot body › Temperature \(temperature\): final 331\.0\d+ K/);
+        const saved = await request(4, 'tools/call', { name: 'save_model', arguments: { model, file: 'thermal.kjt' } });
+        assert.equal(saved.result.isError, undefined, saved.result.content[0].text);
+        assert.ok((await decodeProjectBundle(await readFile(join(workspace, 'thermal.kjt')))).content, 'The model is saved in the agent\'s folder.');
+    } finally {
+        child.stdin.end();
+    }
+    assert.equal(await exited, 0, stderr);
+    assert.ok(stdout.split('\n').filter(Boolean).every((line) => JSON.parse(line).jsonrpc === '2.0'), 'Nothing but the protocol is written to standard output.');
+});

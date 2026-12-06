@@ -3334,7 +3334,7 @@ ipcMain.handle('projectMergeFmus', async (event) => {
 // folder the server keeps to, made the first time it is shown so Open folder has something to open.
 ipcMain.handle('agentConnectionDescribe', async () => {
     const folder = defaultAgentWorkspace();
-    return { ...agentConnection({ executable: process.execPath, applicationPath: app.getAppPath() }), folder };
+    return { ...agentConnection({ executable: process.execPath, applicationPath: app.getAppPath(), packaged: app.isPackaged, windowsStore: Boolean(process.windowsStore) }), folder };
 });
 ipcMain.handle('agentConnectionOpenFolder', async () => {
     const folder = defaultAgentWorkspace();
@@ -4788,7 +4788,34 @@ const launcherHost = registerLauncherHandlers({
 const cliUsage = 'Usage: konjugate --cli run <project.kjt> --target-time <seconds> '
     + '[--configuration <name-or-id>] [--output-kjt <path>] [--output-csv <path>]\n'
     + '       konjugate --cli validate <project.kjt>\n'
+    + '       konjugate --cli mcp [--workspace <folder>]\n'
     + pushCliUsage.replace(/^Usage: /, '       ');
+
+// Konjugate's MCP server (docs/proposals/mcpServer.md), started by an agent's client: the protocol on standard input and output until the
+// client closes it, with the app's engine. Settings › AI agents shows the command (src/mcpServer/connection.mjs).
+async function runMcpServerCli(args) {
+    // A client keeps it running for the whole of a session, so it is not an app in the Dock.
+    app.dock?.hide();
+    // Standard output is the protocol's: whatever the app's modules print goes to standard error.
+    console.log = (...values) => process.stderr.write(`${values.join(' ')}\n`);
+    console.info = console.log;
+    providerToolchainStore = createProviderToolchainStore({ directory: join(app.getPath('userData'), 'providers') });
+    extensionStateStore = createExtensionStateStore({ directory: join(app.getPath('userData'), 'packages') });
+    try {
+        const { startServer } = await import('./mcpServer/main.mjs');
+        await startServer({
+            argv: args, applicationPath: app.getAppPath(), engineOptions: await engineOptions(),
+            openFile: async (path) => {
+                const failure = await shell.openPath(path);
+                if (failure) throw new Error(`The file could not be opened: ${failure}`);
+            }
+        });
+        return 0;
+    } catch (error) {
+        process.stderr.write(`[konjugate-mcp] ${error.message}\n`);
+        return 1;
+    }
+}
 
 // Runs entirely inside app.whenReady() (see the branch there) -- never creates a BrowserWindow,
 // and always ends in app.exit(code) rather than leaving the process running or calling the
@@ -4799,6 +4826,10 @@ async function runCliMode() {
     // The push service in the foreground, for a lab computer with no screen (src/pushCli.mjs), with the app's own keys.
     if (subcommand === 'serve') {
         app.exit(await runPushCli(cliArgs.slice(1), { directory: pushKeysDirectory() }));
+        return;
+    }
+    if (subcommand === 'mcp') {
+        app.exit(await runMcpServerCli(cliArgs.slice(1)));
         return;
     }
     if (!subcommand || !inputPath || !['run', 'validate'].includes(subcommand)) {

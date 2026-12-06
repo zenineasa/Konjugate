@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
@@ -309,20 +309,40 @@ test('an agent fits a parameter to measured data, and the fitted value is kept',
     assert.ok(Math.abs(described.nodes[0].sourceTerms[0].parameters[0].value - 0.02) < 1e-4);
 });
 
-test('Settings › AI agents gives a line for Claude Code and a configuration that start the server with the app\'s own executable', async () => {
+test('Settings › AI agents gives a line for Claude Code and a configuration that start the server with the app\'s own command line', async () => {
     const { agentConnection } = await import('../src/mcpServer/connection.mjs');
-    const mac = agentConnection({ executable: '/Applications/Konjugate.app/Contents/MacOS/Konjugate', applicationPath: '/Applications/Konjugate.app/Contents/Resources/app.asar', platform: 'darwin' });
-    assert.equal(mac.claudeCode, 'claude mcp add konjugate --env ELECTRON_RUN_AS_NODE=1 -- /Applications/Konjugate.app/Contents/MacOS/Konjugate /Applications/Konjugate.app/Contents/Resources/app.asar/src/mcpServer/main.mjs');
-    assert.deepEqual(JSON.parse(mac.configuration), { mcpServers: { konjugate: { command: mac.command, args: mac.args, env: { ELECTRON_RUN_AS_NODE: '1' } } } });
-    const spaced = agentConnection({ executable: "/Users/o'neil/My Apps/Konjugate", applicationPath: '/x', platform: 'linux' });
-    assert.match(spaced.claudeCode, /-- '\/Users\/o'\\''neil\/My Apps\/Konjugate' \/x\/src\/mcpServer\/main\.mjs$/);
-    const windows = agentConnection({ executable: 'C:\\Program Files\\Konjugate\\Konjugate.exe', applicationPath: 'C:\\Program Files\\Konjugate\\resources\\app.asar', platform: 'win32' });
-    assert.match(windows.claudeCode, /-- "C:\\Program Files\\Konjugate\\Konjugate\.exe" "C:\\Program Files\\Konjugate\\resources\\app\.asar[\\/]src[\\/]mcpServer[\\/]main\.mjs"$/);
+    const mac = agentConnection({ executable: '/Applications/Konjugate.app/Contents/MacOS/Konjugate', applicationPath: '/Applications/Konjugate.app/Contents/Resources/app.asar', platform: 'darwin', env: {} });
+    assert.equal(mac.claudeCode, 'claude mcp add konjugate -- /Applications/Konjugate.app/Contents/MacOS/Konjugate --cli mcp');
+    assert.deepEqual(JSON.parse(mac.configuration), { mcpServers: { konjugate: { command: '/Applications/Konjugate.app/Contents/MacOS/Konjugate', args: ['--cli', 'mcp'] } } });
+    assert.equal(mac.installedAs, 'installed');
+    const spaced = agentConnection({ executable: "/Users/o'neil/My Apps/Konjugate", applicationPath: '/x', platform: 'linux', env: {} });
+    assert.match(spaced.claudeCode, /-- '\/Users\/o'\\''neil\/My Apps\/Konjugate' --cli mcp$/);
+    const windows = agentConnection({ executable: 'C:\\Program Files\\Konjugate\\Konjugate.exe', applicationPath: 'C:\\Program Files\\Konjugate\\resources\\app.asar', platform: 'win32', env: { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' } });
+    assert.equal(windows.claudeCode, 'claude mcp add konjugate -- "C:\\Program Files\\Konjugate\\Konjugate.exe" --cli mcp');
+    // Not packaged: Electron with the repository, as `electron . --cli mcp`.
+    const development = agentConnection({ executable: '/repo/node_modules/electron/dist/Electron', applicationPath: '/repo', packaged: false, platform: 'darwin', env: {} });
+    assert.deepEqual([development.command, development.args], ['/repo/node_modules/electron/dist/Electron', ['/repo', '--cli', 'mcp']]);
 });
 
-test('run from inside an installed app, the server finds the engine the app carries', async () => {
-    const { serverEngineOptions } = await import('../src/mcpServer/main.mjs');
-    assert.deepEqual(serverEngineOptions('/Applications/Konjugate.app/Contents/Resources/app.asar', '/Applications/Konjugate.app/Contents/Resources'),
-        { applicationPath: '/Applications/Konjugate.app/Contents/Resources/app.asar', resourcesPath: '/Applications/Konjugate.app/Contents/Resources', packaged: true });
-    assert.equal(serverEngineOptions(root, '/somewhere').packaged, false);
+test('each kind of install is started by the name that stays the same when the app updates', async () => {
+    const { serverCommand } = await import('../src/mcpServer/connection.mjs');
+    const linux = (env, executable = '/usr/lib/konjugate/Konjugate') => serverCommand({ executable, applicationPath: '/x', platform: 'linux', env });
+    // A snap runs from /snap/konjugate/<revision>: /snap/bin/konjugate follows the current revision, through the snap's launcher.
+    assert.deepEqual(linux({ SNAP: '/snap/konjugate/12', SNAP_NAME: 'konjugate' }, '/snap/konjugate/12/usr/lib/konjugate/Konjugate'),
+        { installedAs: 'snap', command: '/snap/bin/konjugate', args: ['--cli', 'mcp'] });
+    assert.equal(linux({ SNAP: '/snap/konjugate/12', SNAP_NAME: 'konjugate', SNAP_INSTANCE_NAME: 'konjugate_beta' }).command, '/snap/bin/konjugate_beta');
+    assert.deepEqual(linux({ FLATPAK_ID: 'com.konjugate.Konjugate' }), { installedAs: 'flatpak', command: 'flatpak', args: ['run', 'com.konjugate.Konjugate', '--cli', 'mcp'] });
+    // An AppImage runs from a mount made each time it starts: the file the person keeps is APPIMAGE.
+    assert.deepEqual(linux({ APPIMAGE: '/home/a/Apps/Konjugate-2.4.0-x86_64.AppImage' }, '/tmp/.mount_KonjugXYZ/usr/lib/konjugate/Konjugate'),
+        { installedAs: 'appImage', command: '/home/a/Apps/Konjugate-2.4.0-x86_64.AppImage', args: ['--cli', 'mcp'] });
+    assert.deepEqual(linux({}), { installedAs: 'installed', command: '/usr/lib/konjugate/Konjugate', args: ['--cli', 'mcp'] });
+    // The Store's package folder is named for its version: its execution alias is not.
+    const store = serverCommand({ executable: 'C:\\Program Files\\WindowsApps\\Konjugate_2.4.0.0_x64__abc\\Konjugate.exe', applicationPath: 'x', platform: 'win32', env: { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' } });
+    assert.deepEqual(store, { installedAs: 'microsoftStore', command: 'C:\\Users\\a\\AppData\\Local\\Microsoft\\WindowsApps\\konjugate.exe', args: ['--cli', 'mcp'] });
+});
+
+test('in a snap the agent\'s folder is in the person\'s home, not the snap\'s folder for its revision', async () => {
+    const { defaultWorkspace } = await import('../src/mcpServer/workspace.mjs');
+    assert.equal(defaultWorkspace({ SNAP_REAL_HOME: '/home/a', HOME: '/home/a/snap/konjugate/12' }), join('/home/a', 'Konjugate agent'));
+    assert.equal(defaultWorkspace({}), join(homedir(), 'Konjugate agent'));
 });

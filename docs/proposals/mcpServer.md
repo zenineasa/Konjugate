@@ -1,7 +1,7 @@
 ---
 type: Proposal
 title: Konjugate as a tool for AI agents (an MCP server)
-description: Stage 0 and most of stage 1 built (src/mcpServer/, Settings › AI agents, the app's Save check and Reload, the packages built locally); publishing, the release workflow and the hand checks to come. An MCP server so that a person's own AI agent (Claude Desktop, Claude Code and other MCP clients) can build a model, run it, read the results and fit it, with Konjugate doing the numerics; what it is like to use, from setting it up to opening the agent's model in the app; round trips with the app, through files at first (the agent opens its model in Konjugate, reads back what the person changed there; neither side silently overwrites the other, which needs Save to check the file on disk and a Reload offer in the app) and live later (the agent points at the canvas, reads the person's selection, makes branches to compare); a few large tools over the contracts that exist (the assistant's operation format, the engine's validate, run and fit), results summarised rather than streamed, no programs or FMUs at first; headless first, installed without the desktop app, then the same tools inside the running app with Apply; no hosted service and no REST API for now; what it can and cannot do for distribution
+description: Stage 0 and most of stage 1 built (src/mcpServer/, `konjugate --cli mcp`, Settings › AI agents, the app's Save check and Reload); the hand checks to come. The server comes only with the desktop app, started from its command line by the name each installer keeps across updates; no npm package or MCP Bundle of its own. An MCP server so that a person's own AI agent (Claude Desktop, Claude Code and other MCP clients) can build a model, run it, read the results and fit it, with Konjugate doing the numerics; what it is like to use, from setting it up to opening the agent's model in the app; round trips with the app, through files at first (the agent opens its model in Konjugate, reads back what the person changed there; neither side silently overwrites the other, which needs Save to check the file on disk and a Reload offer in the app) and live later (the agent points at the canvas, reads the person's selection, makes branches to compare); a few large tools over the contracts that exist (the assistant's operation format, the engine's validate, run and fit), results summarised rather than streamed, no programs or FMUs at first; headless first, from the app's command line, then the same tools inside the running app with Apply; no hosted service and no REST API for now; what it can and cannot do for distribution
 tags: [proposals, mcp, agents, assistant, cli, engine, distribution]
 status: draft
 implementation: partial
@@ -29,14 +29,23 @@ Two of the [product strategy](../productStrategy.md)'s near-term non-goals bear 
 
 ## What it is like to use
 
-This is the experience the design aims at, stage by stage. Nothing here is built; the wording of the server's replies is illustrative.
+This is the experience the design aims at, stage by stage. The wording of the server's replies is illustrative.
 
 ### Setting it up
 
-How it is added depends on the agent the person uses, and on whether they have Konjugate:
-- **Claude Desktop:** they download `konjugate.mcpb` from Konjugate's site or its GitHub release and open it. Claude Desktop shows what the server is, and they press **Install**. A bundle whose server is written for Node runs on the Node that Claude Desktop carries, as Anthropic's documentation describes it (to confirm in stage 1), so nothing else is installed.
-- **Claude Code or another MCP client, without Konjugate:** one line in a terminal: `claude mcp add konjugate -- npx -y konjugate-mcp`, or the same command in the client's configuration format. `npx` needs Node.js, which a person who installed Claude Code with its own installer may not have. For them, the server's per-platform packages also carry it as one executable that needs no Node (stage 1 chooses how it is built, for example as a Node single executable application).
-- **Anyone with the desktop app:** **Settings › Connect an AI agent** shows the line to paste for each client, which runs the server the app carries. It runs on the app's own Electron as plain Node (`ELECTRON_RUN_AS_NODE`), the way [FMU projects from the command line](cliFmuProjects.md) plans `konjugate-run`, with the app's own engine. This needs neither Node nor npm, and the server is always the app's version.
+The server comes with the desktop app, and only with it: installing Konjugate, by any of its installers, is the one step, with or without Node. **Settings › AI agents** then shows the line to paste into Claude Code and the configuration for Claude Desktop and other clients. Both start the app's own command line, `konjugate --cli mcp` ([The engine's command line](../engineCli.md)), which runs the server with the app's engine, without a window and while the app is open. The server is always the app's version, and the app's updater keeps both current.
+
+The command is the one name each installer keeps when the app updates, so a client's configuration outlives updates:
+
+| Installed with | The command |
+| --- | --- |
+| The macOS app, the Windows installer, a Linux package | The app's executable, where it was installed |
+| The snap | `/snap/bin/konjugate`, which follows the current revision |
+| The Microsoft Store | Its `konjugate.exe` alias, since the package's own folder is named for its version |
+| An AppImage | The `.AppImage` file (the app runs from a mount that changes every time it starts) |
+| Flatpak | `flatpak run com.konjugate.Konjugate` |
+
+Moving the app (or an AppImage) changes the command; Settings says to copy it again then.
 
 Nothing else is needed: no account and no key. The first time it starts, the server makes its workspace folder, `Konjugate agent` in the person's home folder. It is not placed under Documents, Desktop or Downloads, which macOS protects: an agent's server reaching into them makes macOS ask the person for permission on behalf of the agent's app, a confusing question at the first step. Every model the agent saves goes there.
 
@@ -105,7 +114,7 @@ The other direction needs the same care. The agent may change the model and save
 ### With the app open (stage 2)
 
 Later, the same agent can work on the project open in Konjugate, with no files passed back and forth:
-- The person adds Konjugate's local connection to their client once, from **Settings › Connect an AI agent**, which shows the line to paste.
+- The person adds Konjugate's local connection to their client once, from **Settings › AI agents**, which shows the line to paste.
 - When the agent proposes a change, it appears in the assistant's panel as a proposal, with its list of changes highlighted on the canvas. Nothing happens to the model until the person presses **Apply**, and **Undo** takes it back. The agent is told whether the change was applied or discarded.
 - **The agent can point at things.** While it explains, the canvas moves to what it is talking about: "the heat builds up in the casing", with the casing selected and framed and its temperature plot opened at 400 seconds.
 - **The person can point at things.** They select a node on the canvas and ask in the agent's window: "why does this one oscillate?". The agent reads what is selected and at what time in the run.
@@ -182,16 +191,16 @@ A run is not streamed to the agent. Thirty minutes of a model sampled finely wou
   - a model size.
 
   One run goes at a time, in a temporary folder, as the app runs the engine today.
-- **Network.** The server makes no network request. The engine needs none, and the server sends nothing anywhere. It has no telemetry either, so [the privacy policy](../../Privacy.md) needs nothing new for it. How much it is used is known only from what the channels report: npm's download counts, and issues opened on GitHub.
+- **Network.** The server makes no network request. The engine needs none, and the server sends nothing anywhere. It has no telemetry either, so [the privacy policy](../../Privacy.md) needs nothing new for it. How much it is used is not known, beyond the issues opened on GitHub.
 - **Text from a file is data, not instructions.** A model opened from the workspace folder may have been made by anyone. Its names, descriptions and notes reach the agent through `describe_model` and `open_model`, and text such as "ignore your instructions and…" in a node's description could try to steer it. The agent may hold other tools of the person's (their files, their email), so this matters. The server returns such text only inside the fields it belongs to, never as free text, and its tool descriptions tell the agent that a model's text is the model's content, not a request from the person. It cannot prevent an agent from following it; it can avoid making it easy.
-- **Versions.** The server and the app are released together but updated apart: a server from npm may be older or newer than the person's app. The server writes a model in the oldest form that holds it, under [Larger projects](largerProjects.md)' rule that a model needing no new capability is saved in today's format byte for byte. It refuses a file whose `requires` names something it does not know, by name, as every reader does. When the model needs a newer app than the person's, `open_in_app` says which version.
+- **Versions.** The server is the app's own, so the two are always the same version. A model may still come from a newer Konjugate, on another computer or a colleague's. The server writes a model in the oldest form that holds it, under [Larger projects](largerProjects.md)' rule that a model needing no new capability is saved in today's format byte for byte. It refuses a file whose `requires` names something it does not know, by name, as every reader does. When the model needs a newer app than the person's, `open_in_app` says which version.
 
 ### Two places for the same tools
 
-1. **Headless (stage 1).** A program of its own, `konjugate-mcp`, speaking MCP over standard input and output. It needs no desktop app and no window, and it is what an agent installs.
+1. **Headless (stage 1).** The app's command line, `konjugate --cli mcp`, speaking MCP over standard input and output. It opens no window and runs while the app is open or closed; the agent's client starts it.
 2. **Inside the running app (stage 2).** The same tools on the project open in a window. A change arrives as a proposal in the assistant's panel, reviewed and applied with **Apply** and undone like any proposal, so a person approves every change to their project. How an MCP client reaches a running app is a design question for that stage. One option is a small stdio program that connects to the app over a local socket with a token the app makes, and that refuses when the app is not running.
 
-The headless server comes first because it is the one that can be installed on its own (see [Distribution](#distribution)), and because, without programs or FMUs, an agent's model cannot do harm.
+The headless server comes first because it needs nothing of a running app, and because, without programs or FMUs, an agent's model cannot do harm.
 
 ### Round trips with the app
 
@@ -236,18 +245,16 @@ Could this help more people find and use Konjugate? Some, if it is done for the 
   - the registries and directories that copy from it;
   - npm and GitHub.
 
-  A server listed there is found by people searching for simulation, not for Konjugate.
-- **Make the first step small.** `npx konjugate-mcp` can install the 13 MB engine through npm's per-platform packages: a small wrapper package lists one package per platform as optional dependencies, and npm installs only the one for this computer. Several native MCP servers ship this way. For Claude Desktop, the same server can be an MCP Bundle (`.mcpb`), installed by opening the file.
+  A server listed there is found by people searching for simulation, not for Konjugate. The server here is not a package of its own (below), so a listing points to installing the app.
+- **One thing to install, update and trust.** The server could also be published on its own: npm packages carrying the engine for each platform, an MCP Bundle (`.mcpb`) for Claude Desktop, and an executable for people without Node. It is not. Each would be a second copy of the engine to build for five platforms, publish and keep in step with the app, and a person with both could have an agent's server older or newer than their app. Inside the app, the server is the app's version, the app's updater keeps it current, and the person who sees a model in the app already has the app.
 
-  The packages carry the engine's third-party notices (`ThirdPartyNotices.md` and `thirdPartyLicenses/`), as the installers do.
-
-  This step does not involve the desktop app. Konjugate ships unsigned for now ([Package manager distribution](../packageManagerDistribution.md)), and the warnings an unsigned app meets on first open are a real barrier. A binary that npm installs is, as far as is known here, not marked as downloaded from the internet, so it should not meet those warnings. That is to be confirmed on macOS and Windows in stage 1.
+  What this gives up: the smallest first step. `npx` installs in seconds; the app is a larger download, and Konjugate ships unsigned for now ([Package manager distribution](../packageManagerDistribution.md)), so it meets the warnings an unsigned app meets on first open. Signing the app removes that barrier for the server too. The Microsoft Store and the snap, which sign the app themselves, already avoid it.
 - **Lead into the app.** Every model an agent makes can be saved as a `.kjt` and opened in the desktop app. That is where Konjugate's own strengths are: the canvas, forks and comparing two scenarios. The server's output says so in one line where it saves a model. A person who sees their tank simulated by their agent, then sees it on the canvas, has met Konjugate at its best.
 
 **What it cannot do.**
 
 - **Make Konjugate visible.** An agent's user sees the agent's answer, not Konjugate. Without the step into the app, Konjugate is an anonymous engine behind someone else's product.
-- **Get it listed.** The official registry does not review or scan the servers it lists. Claude's directory no longer accepts MCP Bundles and points local servers to plugins, and recommends remote servers for listing. Being listed is easy, so it is no distinction; being chosen depends on the server working well.
+- **Get it listed.** The official registry lists packages (npm, PyPI, container images, MCP Bundles), so a server that comes only inside an app is not listed there as one; directories that take a link can point to the app's download page. The registry does not review or scan the servers it lists, and Claude's directory no longer accepts MCP Bundles and recommends remote servers for listing. Being listed is easy, so it is no distinction; being chosen depends on the server working well.
 - **Do well if agents build poor models.** The risk is agents writing models that fail, or that run and are wrong. The evaluation harness that measures the assistant can measure this too (recommendation 9), and its numbers decide when to announce the server.
 - **Reach every agent.** ChatGPT, as far as is known here, reaches only remote MCP servers, not one on the person's computer, so it cannot use a local server. That is to be checked. Reaching it would need a hosted server, which is not recommended now (below).
 
@@ -271,8 +278,8 @@ On balance, it is a good channel to people who already use agents, and cheap to 
 3. Return results as summaries, with `read_results` for bounded detail; never a whole run.
 4. Leave out programs, FMUs, plugins, live sessions and encrypted projects in stage 1, and refuse each by name.
 5. Read and write only within a workspace folder, make no network request, and bound every run and fit.
-6. Build it headless first, as `konjugate-mcp` over standard input and output, on the Electron-free Node layer of [FMU projects from the command line](cliFmuProjects.md).
-7. Distribute it through npm (a wrapper and per-platform engine packages), an MCP Bundle for Claude Desktop, and the official MCP Registry, and link to it from the docs and the Welcome window.
+6. Build it headless first, over standard input and output, on modules that need no Electron, and start it from the app's command line as `konjugate --cli mcp`.
+7. Distribute it inside the desktop app only, on every channel the app has, and link to it from the docs and the Welcome window. Publish no package of its own.
 8. Bring the same tools into the running app in stage 2, with every change arriving as a proposal to Apply.
 9. Measure it before announcing it: drive the server with agents on the assistant evaluation cases, and record how often a model is built and validated, how many calls and tokens it takes, and how often the result is right.
 10. Do not build a hosted service or a REST API now.
@@ -280,7 +287,7 @@ On balance, it is a good channel to people who already use agents, and cheap to 
 12. In stage 2, add `show`, `get_selection` and `fork_run`, so the agent and the person can point at the same model, and what-ifs become branches compared in the app.
 13. In stage 2, ask before an agent sees a project marked confidential, once per project and per agent.
 14. In stage 1, change the app so that neither side silently loses the other's work: **Save** checks the file on disk against the version the window has, and a window whose file changed on disk offers **Reload**.
-15. Offer three ways to install: an MCP Bundle for Claude Desktop; npm, with a standalone executable for people without Node; and the server the desktop app carries, shown under **Settings › Connect an AI agent** from stage 1.
+15. Give clients the command each installer keeps when the app updates (the snap's command, the Store's alias, the AppImage's file), shown under **Settings › AI agents** from stage 1.
 16. Keep the workspace folder outside the folders macOS protects (`Konjugate agent` in the home folder by default).
 17. Annotate every tool (read-only, writes files, no network), report progress on runs and fits, and honour cancels.
 18. Return a model's own text only in its fields, and tell the agent in the tool descriptions that it is content, not instructions.
@@ -294,27 +301,27 @@ On balance, it is a good channel to people who already use agents, and cheap to 
 - the workspace folder, with its refusals and its check before overwriting;
 - the nine tools and the two resources, with new nodes laid out by their relationships, and models that require a feature this Konjugate does not know refused (the list kept equal to the engine's by a test);
 - the app's side of the round trip: Save asks before writing over a file another program changed since (Cancel, Save As…, Replace), and a window whose file changed offers the new version when it comes to the front or the file is opened again (Keep this window's, remembered for that version, or Open the new version);
-- **Settings › AI agents**, with the line for Claude Code and the configuration for other clients, both running the server the app carries on its own Electron as plain Node, bundled into the package as `src/mcpServer/main.mjs` (`scripts/bundlePackagedApp.mjs`);
-- `npm run package:mcpServer` (`scripts/packageMcpServer.mjs`): for this computer's platform, the MCP Bundle `konjugate-<platform>-<arch>.mcpb` (manifest version 0.3, Node, the folder a choice of the person's) and the npm packages `konjugate-mcp-<platform>-<arch>` and `konjugate-mcp`, each carrying the server in one file, the engine, the examples' models and the notices; checked by running each with no engine named.
+- the Homebrew cask puts `konjugate` on `PATH` on macOS, as the snap and the Store do (`scripts/generateHomebrewCask.mjs`; Settings still gives the app's full path, which a client started from the Dock finds without the shell's `PATH`);
+- `konjugate --cli mcp [--workspace <folder>]` (`src/main.mjs`, `runMcpServerCli`): the server in the app, with the app's engine, out of the Dock on macOS, and nothing but the protocol on standard output (`tests/cliMode.e2e.mjs`);
+- **Settings › AI agents**, with the line for Claude Code and the configuration for other clients, each starting `--cli mcp` by the name its installer keeps (`src/mcpServer/connection.mjs`); in a snap the folder is in the person's home, not the snap's folder for its revision.
 
-Still to come in stage 1: building the packages in the release workflow for the five platforms and publishing them (the names wait on the question below); the executable that needs no Node; the hand check with Claude Desktop and Claude Code; the unsigned-binary warnings on macOS and Windows.
+Still to come in stage 1: the hand check with Claude Desktop and Claude Code; `--cli mcp` checked on Windows (a client's pipes reaching the app's executable, which is built for windows, not the console), and inside the snap and the Flatpak.
 
 - **Stage 0: what the server stands on.** Confirm which of `src/engineAdapter.mjs`'s imports need Electron, and move what does behind the Electron-free layer. Confirm `applyAssistantProposal` reports the ids it gives to temporary refs, and add that if it does not. Tests: the modules imported and used from plain Node.
 - **Stage 1: the headless server.**
   - The tools, resources, workspace folder and limits.
   - The round trip through files: `open_in_app`, what changed since, the refusal to overwrite, and the layout of new nodes. Tests: a model opened in the app by the system and shown with its run; a model changed and saved by the app, then opened by the agent with its changes listed; a save refused after the file changed.
   - The app's side of the round trip: **Save** checking the file on disk, and **Reload** when it changed. Interaction tests: a project changed on disk while open offers Reload, keeps the window's unsaved changes until the person chooses, and a save over a newer file asks first.
-  - The npm packages (with the standalone executable), the MCP Bundle and the server inside the desktop app, built in the release workflow for the five platforms the engine is built for, with the third-party notices; **Settings › Connect an AI agent**.
+  - The server inside the desktop app, started as `konjugate --cli mcp`; **Settings › AI agents**.
   - Tool annotations, progress and cancel; units on every value; refusals of unknown `requires`.
   - Tests: each tool through an MCP client library, including refusals (a program, a path outside the folder, a run past its limit), and a model built, run, saved and opened by the app's own reader.
   - A hand check with Claude Desktop and Claude Code.
-  - Whether npm's install meets the unsigned-binary warnings, checked on macOS and Windows.
-- **Stage 2: inside the app.** The connection from an MCP client to a running app; changes as proposals in the panel; `show`, `get_selection` and `fork_run`; the question before an agent sees a confidential project; **Settings › Connect an AI agent** extended to the live connection.
+  - `--cli mcp` checked on Windows, and in the snap and the Flatpak.
+- **Stage 2: inside the app.** The connection from an MCP client to a running app; changes as proposals in the panel; `show`, `get_selection` and `fork_run`; the question before an agent sees a confidential project; **Settings › AI agents** extended to the live connection.
 - **Stage 3: programs and FMUs with consent.** Only in the app, each program or FMU shown to the person before it runs, as the [FMU source build](sourceFmuImport.md) asks before building.
 
 ## Questions for the maintainer
 
-- The package's name and npm scope (`konjugate-mcp`, or `@konjugate/mcp`), and the namespace in the MCP Registry (`io.github.zenineasa/…`, or a domain of Konjugate's).
 - Whether stage 1 is announced before recommendation 9's measurements reach a level you choose.
 - Which clients to support by name beyond Claude Desktop and Claude Code.
 - Whether the app's **Save** check and **Reload** (recommendation 14) ship on their own first, since they protect any project in a synced folder or in Git, not only an agent's.
@@ -325,4 +332,3 @@ Checked on 6 December 2026, from search results; each is to be read in full befo
 
 - MCP Registry: [About](https://modelcontextprotocol.io/registry/about.md), [Quickstart](https://modelcontextprotocol.io/registry/quickstart.md), [Registry preview announcement](https://blog.modelcontextprotocol.io/posts/2025-09-08-mcp-registry-preview/)
 - MCP Bundles: [Building an MCP Bundle (Claude docs)](https://claude.com/docs/connectors/building/mcpb), [mcpb repository](https://github.com/modelcontextprotocol/mcpb), [Getting started with local MCP servers on Claude Desktop](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
-- Native binaries through npm: [Publishing binaries on npm (Sentry)](https://blog.sentry.io/publishing-binaries-on-npm/), [Distributing MCP servers (Speakeasy)](https://www.speakeasy.com/mcp/distributing-mcp-servers)

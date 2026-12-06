@@ -9,9 +9,9 @@
 import { runWithWebEngine } from './webEngineAdapter.mjs';
 
 self.onmessage = async (event) => {
-    const { requestId, engineModuleUrl, content, configuration } = event.data;
+    const { requestId, engineModuleUrl, content, configuration, checkpoints } = event.data;
     try {
-        const outcome = await runWithWebEngine(engineModuleUrl, content, configuration);
+        const outcome = await runWithWebEngine(engineModuleUrl, content, configuration, { checkpoints });
         self.postMessage({ requestId, ok: true, outcome });
     } catch (error) {
         self.postMessage({ requestId, ok: false, message: error.message, ...(error.key ? { key: error.key, values: error.values } : {}) });

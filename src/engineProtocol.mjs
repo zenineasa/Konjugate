@@ -714,7 +714,9 @@ function decodedStabilityFinding(buffer) {
 
 // A result file read whole. `checkpoints: 'last'` decodes the last one only: what is done with a result needs no other until a fork
 // asks for one (openIndexedResult's readCheckpoint).
-export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity, nearestTime = null, checkpoints = 'all' } = {}) {
+// A KJR 2 result's layout, read from its header and its index and checked against each other, without decoding a sample batch or a
+// checkpoint: what decodeResultFile, forEachResultBatch and resultCheckpointNearest read the rest through.
+function resultLayout(buffer) {
     if (buffer.length < 16 || !equalBytes(buffer.subarray(0, 4), new Uint8Array([0x4b, 0x4a, 0x52, 0x02]))) {
         throw new Error('Unsupported KJR result format.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
     }
@@ -774,6 +776,32 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
     if (expectedOffset !== indexStart || batches.reduce((total, entry) => total + entry.sampleCount, 0) !== sampleCount) {
         throw new Error('The KJR result sample index is incomplete.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
     }
+    return { resultVersion, metadata, stateIds, parts, checkpointPayloads, stabilityFindings, interventions, sampleCount, batches };
+}
+
+// A sample batch read through the index, checked against its index entry.
+function indexedBatch(buffer, entry, stateIds) {
+    const batch = decodedSampleBatch(buffer.subarray(entry.offset + 4, entry.offset + 4 + entry.length));
+    if (batch.stateCount !== stateIds.length || batch.times.length !== entry.sampleCount ||
+        batch.values.length !== batch.times.length * stateIds.length ||
+        batch.times[0] !== entry.startTime || batch.times.at(-1) !== entry.endTime) {
+        throw new Error('A KJR sample batch is inconsistent with its index.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
+    }
+    return batch;
+}
+
+// The checkpoints asked for, decoded: 'last' (the default: what a window continues a run from), 'all' (what a fork from any instant or a
+// launcher's baseline needs) or 'none'. Every checkpoint is a state vector and the method's solver state, one per sample, so decoding all
+// of them is most of a result's memory (docs/proposals/largerProjects.md, recommendation 14); one is read when needed by
+// resultCheckpointNearest, or from the file by the readers of src/resultFile.mjs.
+function chosenCheckpointPayloads(checkpointPayloads, checkpoints) {
+    if (checkpoints === 'all') return checkpointPayloads;
+    if (checkpoints === 'none') return [];
+    return checkpointPayloads.slice(-1);
+}
+
+export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infinity, maximumSamples = Infinity, nearestTime = null, checkpoints = 'last' } = {}) {
+    const { metadata, stateIds, parts, checkpointPayloads, stabilityFindings, interventions, sampleCount, batches } = resultLayout(buffer);
     let selectedBatches = batches.filter((entry) => entry.endTime >= startTime && entry.startTime <= endTime);
     if (Number.isFinite(nearestTime) && batches.length) {
         selectedBatches = [batches.reduce((closest, entry) => {
@@ -790,12 +818,7 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
     const samples = [];
     let selectedIndex = 0;
     for (const entry of selectedBatches) {
-        const batch = decodedSampleBatch(buffer.subarray(entry.offset + 4, entry.offset + 4 + entry.length));
-        if (batch.stateCount !== stateIds.length || batch.times.length !== entry.sampleCount ||
-            batch.values.length !== batch.times.length * stateIds.length ||
-            batch.times[0] !== entry.startTime || batch.times.at(-1) !== entry.endTime) {
-            throw new Error('A KJR sample batch is inconsistent with its index.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
-        }
+        const batch = indexedBatch(buffer, entry, stateIds);
         batch.times.forEach((time, sampleIndex) => {
             const inRange = Number.isFinite(nearestTime) || (time >= startTime && time <= endTime);
             const retain = selectedIndex % stride === 0 || selectedIndex === selectedCount - 1;
@@ -819,8 +842,43 @@ export function decodeResultFile(buffer, { startTime = -Infinity, endTime = Infi
         ...(parts.length ? { parts } : {}),
         stabilityFindings,
         interventions,
-        checkpoints: (checkpoints === 'last' ? checkpointPayloads.slice(-1) : checkpointPayloads).map((payload) => decodeCheckpointPayload(payload, stateIds))
+        checkpoints: chosenCheckpointPayloads(checkpointPayloads, checkpoints).map((payload) => decodeCheckpointPayload(payload, stateIds))
     };
+}
+
+// A result's samples streamed batch by batch through its index, never more than one batch decoded at a time: visit({ stateIds, parts,
+// times, values, partCount, partValues }) for each batch with a sample from startTime to endTime, its times and values as Float64Arrays
+// (values sample by sample, each sample's states in stateIds' order; partValues likewise, in parts' order, when the result records parts).
+// Returns the result's metadata and its sample count, as decodeResultFile gives them, without its samples or checkpoints.
+export function forEachResultBatch(buffer, visit, { startTime = -Infinity, endTime = Infinity } = {}) {
+    const { metadata, stateIds, parts, stabilityFindings, interventions, sampleCount, batches } = resultLayout(buffer);
+    for (const entry of batches) {
+        if (entry.endTime < startTime || entry.startTime > endTime) continue;
+        const batch = indexedBatch(buffer, entry, stateIds);
+        const recordsParts = Boolean(batch.partCount) && batch.partValues?.length === batch.times.length * batch.partCount;
+        visit({
+            stateIds, parts, times: Float64Array.from(batch.times), values: Float64Array.from(batch.values),
+            partCount: recordsParts ? batch.partCount : 0, partValues: recordsParts ? Float64Array.from(batch.partValues) : new Float64Array(0)
+        });
+    }
+    return { ...metadata, sampleCount, ...(parts.length ? { parts } : {}), stabilityFindings, interventions };
+}
+
+// The one checkpoint nearest a time (the earlier of two as near), decoded from the result's bytes without decoding the others, as
+// src/indexedResultReader.mjs reads one from the file; null when the result has none.
+export function resultCheckpointNearest(buffer, time) {
+    const { stateIds, checkpointPayloads } = resultLayout(buffer);
+    if (!checkpointPayloads.length) return null;
+    let nearest = 0;
+    let nearestTime = checkpointPayloadTime(checkpointPayloads[0]);
+    for (let position = 1; position < checkpointPayloads.length; position += 1) {
+        const candidate = checkpointPayloadTime(checkpointPayloads[position]);
+        if (Math.abs(candidate - time) < Math.abs(nearestTime - time)) {
+            nearest = position;
+            nearestTime = candidate;
+        }
+    }
+    return decodeCheckpointPayload(checkpointPayloads[nearest], stateIds);
 }
 
 const scheduleModeNames = Object.fromEntries(Object.entries(scheduleModeNumbers).map(([name, number]) => [number, name]));

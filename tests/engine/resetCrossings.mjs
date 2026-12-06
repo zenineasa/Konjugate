@@ -52,7 +52,7 @@ async function run(model, configuration) {
         const issues = decodeValidationReport(await readFile(reportPath)).issues.map((issue) => `${issue.code} ${JSON.stringify(issue.arguments ?? [])}`);
         assert.fail(`The run must succeed: ${diagnostics} ${issues.join('; ')}`);
     }
-    return decodeResultFile(await readFile(outputPath));
+    return decodeResultFile(await readFile(outputPath), { checkpoints: 'all' });
 }
 async function validate(name, document) {
     const path = await modelPath(name, document);

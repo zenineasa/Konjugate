@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { decodeResultFile } from '../../src/engineProtocol.mjs';
+import { forEachResultBatch } from '../../src/engineProtocol.mjs';
 import { startEngineRun } from '../../src/engineAdapter.mjs';
 import { installProjectAttachments } from '../../src/fmuPackage.mjs';
 import { decodeProjectBundle } from '../../src/projectFile.mjs';
@@ -86,13 +86,22 @@ async function runWithAttachments(path, configurationFile, outputPath) {
 }
 
 // The samples' times and values, as IEEE-754 doubles in the order recorded, hashed.
-function digest(result) {
+// Read batch by batch through the result's index, never the whole result decoded (docs/proposals/largerProjects.md, recommendation 14):
+// each sample's time and states' values, then its states' ids, the bytes the digests were recorded from.
+function digest(bytes) {
     const hash = createHash('sha256');
-    for (const sample of result.samples) {
-        const values = new Float64Array([sample.time, ...sample.states.map((state) => state.value)]);
-        hash.update(Buffer.from(values.buffer));
-        hash.update(Buffer.from(new BigUint64Array(sample.states.map((state) => BigInt(state.stateId))).buffer));
-    }
+    let ids = null;
+    forEachResultBatch(bytes, ({ stateIds, times, values }) => {
+        ids ??= Buffer.from(new BigUint64Array(stateIds.map((stateId) => BigInt(stateId))).buffer);
+        const width = stateIds.length;
+        for (let sample = 0; sample < times.length; sample += 1) {
+            const row = new Float64Array(width + 1);
+            row[0] = times[sample];
+            row.set(values.subarray(sample * width, (sample + 1) * width), 1);
+            hash.update(Buffer.from(row.buffer));
+            hash.update(ids);
+        }
+    });
     return hash.digest('hex');
 }
 
@@ -113,7 +122,7 @@ try {
         const withAttachments = await runWithAttachments(path, { name: safe, ...configuration }, outputPath);
         const code = withAttachments ?? await execute(executable, ['run', inputPath, '--configuration', configurationPath, '--output', outputPath]);
         // An example that needs a live source (a data log, a broker) does not run alone: that it does not is recorded too.
-        digests[name] = code === 0 ? digest(decodeResultFile(await readFile(outputPath))) : typeof code === 'string' ? code : `does not run alone (exit ${code})`;
+        digests[name] = code === 0 ? digest(await readFile(outputPath)) : typeof code === 'string' ? code : `does not run alone (exit ${code})`;
     }
     if (write) {
         await writeFile(expectedPath, `${JSON.stringify({

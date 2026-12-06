@@ -254,7 +254,7 @@ async function openLauncher(store, entry) {
                 return runImporterInFrame({ source: new TextDecoder().decode(bytes), importer, files, options, onProgress, readPackageFile });
             },
             // Plugins the model names are resolved to their source first, as every engine call from the page does.
-            runModel: async ({ content, config, commands }) => runModel(engineModuleUrl, await resolvePluginReferences(content), config, commands),
+            runModel: async ({ content, config, commands, checkpoints }) => runModel(engineModuleUrl, await resolvePluginReferences(content), config, commands, { checkpoints }),
             canSendCommands: canSendCommands(),
             infer: (csv, config) => inferWithWebEngine(engineModuleUrl, csv, config),
             // The renderer holds a project's add-on data (renderer.mjs, projectAddonData); the page is the project window, so these are direct calls.

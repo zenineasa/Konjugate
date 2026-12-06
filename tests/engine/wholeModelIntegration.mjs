@@ -62,7 +62,7 @@ async function attempt(model, configuration) {
     const outputPath = join(directory, `run${index}.kjr`);
     await writeFile(configurationPath, JSON.stringify({ name: `run${index}`, providers, ...configuration }));
     const outcome = await execute(['run', model, '--configuration', configurationPath, '--output', outputPath]);
-    return { ...outcome, result: outcome.code === 0 ? decodeResultFile(await readFile(outputPath)) : null };
+    return { ...outcome, result: outcome.code === 0 ? decodeResultFile(await readFile(outputPath), { checkpoints: 'all' }) : null };
 }
 
 async function run(model, configuration) {

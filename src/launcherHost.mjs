@@ -15,6 +15,7 @@ import { Worker } from 'node:worker_threads';
 import { windowShowOption } from './drivenWindows.mjs';
 import { startEngineRun } from './engineAdapter.mjs';
 import { encodeProjectFile } from './projectFile.mjs';
+import { openResult } from './resultFile.mjs';
 import { addonCacheDirectory, createAddonCache, maximumAgeDaysLimit } from './addonCache.mjs';
 import { addonFilesDirectory, createFileStore } from './addonFileStore.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
@@ -152,12 +153,25 @@ async function runToCompletion(content, config, engineOptions, prepare) {
 }
 
 
+// The baseline's checkpoint nearest the fork, read from its result file alone (src/indexedResultReader.mjs, the same nearest as
+// nearestCheckpoint) rather than from every checkpoint decoded, which is most of a result's memory (docs/proposals/largerProjects.md,
+// recommendation 14); from the decoded result when there is no file.
+async function baselineCheckpoint(baseline, forkAt) {
+    if (!baseline.resultPath) return nearestCheckpoint(baseline.result.checkpoints, forkAt);
+    const reader = await openResult(baseline.resultPath);
+    try {
+        return await reader.readCheckpoint(forkAt);
+    } finally {
+        await reader.close();
+    }
+}
+
 // Runs the model once as a baseline (cached by the caller) and once forked from it at the scenario's
 // time with its interventions applied: the same fork the canvas makes, headless. The child is started
 // paused so every change is in place before its first step (the engine drains queued control commands
 // before integrating step 0), exactly as the canvas orders it.
 export async function runScenarioBranches({ content, config, scenario, interventions, baseline, engineOptions }) {
-    const checkpoint = nearestCheckpoint(baseline.result.checkpoints, scenario.forkAt);
+    const checkpoint = await baselineCheckpoint(baseline, scenario.forkAt);
     // `startPaused` holds the child before its first step, which a pause command sent after the start cannot promise: a fast run
     // can be over before the command is read, and its changes would then be lost. The command stays for an engine that does not
     // know the setting.

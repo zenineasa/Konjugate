@@ -491,7 +491,9 @@ export async function resultForProject(path, options) {
 // `checkpoints`: 'all' of them in the result, or the 'last' one, for a caller that reads the others from the result it retains.
 // `growing`: the result is written as the run goes (docs/resultFileFormat.md, Version 3), and read from its file: what is given of it
 // holds some of its samples and its last checkpoint.
-export async function startEngineRun(content, configuration, options, { onUpdate, retainResult = false, checkpoints = 'all', growing = false } = {}) {
+// checkpoints: which of the result's checkpoints its snapshots decode, 'last' (what a window continues a run from), 'all' (a launcher's
+// baseline, forked from any instant) or 'none' (docs/proposals/largerProjects.md, recommendation 14).
+export async function startEngineRun(content, configuration, options, { onUpdate, retainResult = false, checkpoints = 'last', growing = false } = {}) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
     const directory = await mkdtemp(join(tmpdir(), 'konjugateRun-'));

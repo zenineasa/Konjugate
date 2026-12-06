@@ -39,7 +39,7 @@ async function run(model, configuration) {
     await writeFile(configurationPath, JSON.stringify({ name: `run${index}`, ...configuration }));
     const { code, diagnostics } = await execute(executable, ['run', model, '--configuration', configurationPath, '--output', outputPath]);
     assert.equal(code, 0, `The run must succeed: ${diagnostics}`);
-    return decodeResultFile(await readFile(outputPath));
+    return decodeResultFile(await readFile(outputPath), { checkpoints: 'all' });
 }
 
 // Every sample on its interval: k interval after the start, to rounding.

@@ -212,6 +212,8 @@ test('a scenario runs the baseline once and forks it, writing its changes into t
     assert.equal(answer.ok, true, answer.message);
     assert.equal(answer.forkTime, 5);
     assert.equal(runs.length, 2);
+    assert.equal(runs[0].checkpoints, 'all', 'The baseline does not keep every checkpoint to fork from.');
+    assert.equal(runs[1].checkpoints, undefined, 'The fork keeps every checkpoint, which it does not need.');
     assert.equal(runs[0].config.targetTime, 10, 'The baseline runs the scenario\'s length.');
     assert.deepEqual(runs[1].config.startCheckpoint, { time: 5, states: [{ stateId: 4, value: 5 }] });
     assert.deepEqual(runs[1].commands, []);

@@ -271,7 +271,8 @@ export async function fitWithWebEngine(engineModuleUrl, content, csvContent, con
     return { available: true, report };
 }
 
-export async function runWithWebEngine(engineModuleUrl, content, configuration) {
+// checkpoints: which of the result's checkpoints are decoded, as startEngineRun (src/engineAdapter.mjs) takes it: 'last' by default.
+export async function runWithWebEngine(engineModuleUrl, content, configuration, { checkpoints = 'last' } = {}) {
     const result = await runOneShot(engineModuleUrl, {
         setup: async (Module, directory) => {
             await ensurePythonProvidersReady(Module, content);
@@ -285,7 +286,7 @@ export async function runWithWebEngine(engineModuleUrl, content, configuration) 
         },
         argv: ({ inputPath, configurationPath, outputPath }) =>
             ['run', inputPath, '--configuration', configurationPath, '--output', outputPath],
-        readOutput: (Module, { outputPath }) => decodeResultFile(Module.FS.readFile(outputPath))
+        readOutput: (Module, { outputPath }) => decodeResultFile(Module.FS.readFile(outputPath), { checkpoints })
     });
     return { available: true, result };
 }

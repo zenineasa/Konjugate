@@ -41,7 +41,7 @@ async function run(model, configuration) {
     await writeFile(configurationPath, JSON.stringify({ name: `run${index}`, ...configuration }));
     const { code, diagnostics } = await execute(['run', model, '--configuration', configurationPath, '--output', outputPath]);
     assert.equal(code, 0, `The run must succeed: ${diagnostics}`);
-    return decodeResultFile(await readFile(outputPath));
+    return decodeResultFile(await readFile(outputPath), { checkpoints: 'all' });
 }
 async function modelPath(name, document) {
     const path = join(directory, `${name}.kjt`);

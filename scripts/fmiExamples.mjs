@@ -197,7 +197,7 @@ export async function engineReference(example, workDirectory, executable = engin
     }));
     const run = await execute(executable, ['run', modelPath, '--configuration', configurationPath, '--output', resultPath]);
     if (run.code !== 0) throw new Error(`The engine could not run ${example.name}: ${run.stderr || run.stdout}`);
-    const result = decodeResultFile(await readFile(resultPath));
+    const result = decodeResultFile(await readFile(resultPath), { checkpoints: 'none' });
     const times = sampleTimes(example);
     if (result.samples.length !== times.length) throw new Error(`${example.name}: the engine gave ${result.samples.length} samples, not ${times.length}.`);
     const rows = result.samples.map((sample, index) => {

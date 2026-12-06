@@ -49,15 +49,15 @@ const said = (metadata) => {
 
 // Everything version 2 gives, read from version 3.
 async function same(wholePath, growingPath) {
-    const { samples, checkpoints, stabilityFindings, interventions, sampleCount, parts, ...metadata } = decodeResultFile(await readFile(wholePath));
+    const { samples, checkpoints, stabilityFindings, interventions, sampleCount, parts, ...metadata } = decodeResultFile(await readFile(wholePath), { checkpoints: 'all' });
     const reader = await openGrowingResult(growingPath);
     const old = await openIndexedResult(wholePath);
     // As a project keeps it: turned into version 2, what version 2 is.
     const converted = `${growingPath}.2`;
     const done = spawnSync(executable, ['convert', growingPath, '--output', converted], { encoding: 'utf8' });
     assert.equal(done.status, 0, done.stderr);
-    const turned = decodeResultFile(await readFile(converted));
-    const plain = decodeResultFile(await readFile(wholePath));
+    const turned = decodeResultFile(await readFile(converted), { checkpoints: 'all' });
+    const plain = decodeResultFile(await readFile(wholePath), { checkpoints: 'all' });
     assert.deepEqual(turned.checkpoints.map(withoutUuid), plain.checkpoints.map(withoutUuid));
     const { checkpoints: _turnedCheckpoints, ...turnedRest } = turned;
     const { checkpoints: _plainCheckpoints, ...plainRest } = plain;
@@ -130,8 +130,8 @@ try {
     const whole = await extended(2, 2);
     await same(whole, await extended(2, 3));
     await same(whole, await extended(3, 3));
-    const back = decodeResultFile(await readFile(await extended(3, 2)));
-    const reference = decodeResultFile(await readFile(whole));
+    const back = decodeResultFile(await readFile(await extended(3, 2)), { checkpoints: 'all' });
+    const reference = decodeResultFile(await readFile(whole), { checkpoints: 'all' });
     assert.deepEqual(back.samples, reference.samples);
     assert.deepEqual(back.checkpoints.map(withoutUuid), reference.checkpoints.map(withoutUuid));
 

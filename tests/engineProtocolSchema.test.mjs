@@ -189,10 +189,13 @@ test('a result file whose parts disagree is refused', () => {
 test('a result file read with its last checkpoint only is the same but for the others', () => {
     const checkpoints = [0, 1, 2].map((time) => ({ uuid: `c-${time}`, time, values: [time, -time], solverKind: 'euler', solverVersion: 1 }));
     const file = resultFile({ header: { checkpoints } });
-    const whole = decodeResultFile(file);
+    const whole = decodeResultFile(file, { checkpoints: 'all' });
     const last = decodeResultFile(file, { checkpoints: 'last' });
     assert.equal(whole.checkpoints.length, 3);
     assert.deepEqual(last, { ...whole, checkpoints: [whole.checkpoints[2]] });
+    // Only the last unless all are asked for (docs/proposals/largerProjects.md, recommendation 14), or none.
+    assert.deepEqual(decodeResultFile(file), last);
+    assert.deepEqual(decodeResultFile(file, { checkpoints: 'none' }), { ...whole, checkpoints: [] });
     assert.deepEqual(decodeResultFile(resultFile(), { checkpoints: 'last' }).checkpoints, []);
 });
 

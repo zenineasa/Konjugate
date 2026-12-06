@@ -85,7 +85,8 @@ test('written into the model, the changes give the run the engine gives them as 
     };
     const content = JSON.stringify(project());
     const config = { name: 'Baseline', targetTime: 10, globalTimeStep: 0.1, outputInterval: 0.5 };
-    const baselineRun = await startEngineRun(content, config, engineOptions, { retainResult: true });
+    // Every checkpoint kept, as a launcher's baseline is (src/webLauncherBridge.mjs asks for them all): the page forks from the nearest.
+    const baselineRun = await startEngineRun(content, config, engineOptions, { retainResult: true, checkpoints: 'all' });
     const baseline = { result: await baselineRun.completion, resultPath: baselineRun.resultPath, cleanup: baselineRun.cleanup };
     const scenario = { forkAt: 5, runTime: 10 };
     // A host whose "page" runs the native engine: with no commands it is the page that cannot send any.

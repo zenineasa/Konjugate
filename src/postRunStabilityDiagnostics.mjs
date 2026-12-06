@@ -21,7 +21,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runEngine } from './engineAdapter.mjs';
 import { encodeProjectFile } from './projectFile.mjs';
-import { decodeResultFile } from './engineProtocol.mjs';
+import { forEachResultBatch } from './engineProtocol.mjs';
 import { LocalizedError } from './i18n.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from './instabilityFingerprint.mjs';
 
@@ -29,7 +29,7 @@ import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from './i
 // live in their own dependency-free module (the renderer imports them directly).
 export { detectInstabilityFingerprint, recommendedSubstepFixProposal };
 
-async function runOnce(executable, document, runConfiguration, directory, label) {
+async function runOnce(executable, document, runConfiguration, directory, label, stateIds) {
     const inputPath = join(directory, `${label}.kjt`);
     const configurationPath = join(directory, `${label}.config.json`);
     const outputPath = join(directory, `${label}.result.bin`);
@@ -39,7 +39,22 @@ async function runOnce(executable, document, runConfiguration, directory, label)
     if (execution.code !== 0) {
         throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.exitedCheckingSubsteps', { code: String(execution.code) });
     }
-    return decodeResultFile(await readFile(outputPath));
+    return stateColumns(await readFile(outputPath), stateIds);
+}
+
+// The values of the states compared, sample by sample, read batch by batch through the result's index rather than decoding the whole
+// result (docs/proposals/largerProjects.md, recommendation 14): a state the result does not have reads as undefined at every sample.
+function stateColumns(bytes, stateIds) {
+    const columns = new Map(stateIds.map((stateId) => [stateId, []]));
+    let sampleCount = 0;
+    forEachResultBatch(bytes, ({ stateIds: order, times, values }) => {
+        const positions = stateIds.map((stateId) => order.indexOf(stateId));
+        for (let sample = 0; sample < times.length; sample += 1) {
+            stateIds.forEach((stateId, index) => columns.get(stateId).push(positions[index] < 0 ? undefined : values[sample * order.length + positions[index]]));
+        }
+        sampleCount += times.length;
+    });
+    return { sampleCount, columns };
 }
 
 // Root-mean-square difference between two same-shaped results, over one node's own states only,
@@ -52,11 +67,11 @@ function relativeRmsDifference(resultA, resultB, stateIds) {
     let sumSquaredDifference = 0;
     let sumSquaredScale = 0;
     let count = 0;
-    const sampleCount = Math.min(resultA.samples.length, resultB.samples.length);
+    const sampleCount = Math.min(resultA.sampleCount, resultB.sampleCount);
     for (let index = 0; index < sampleCount; index += 1) {
         for (const stateId of stateIds) {
-            const a = resultA.samples[index].states.find((state) => state.stateId === stateId)?.value;
-            const b = resultB.samples[index].states.find((state) => state.stateId === stateId)?.value;
+            const a = resultA.columns.get(stateId)?.[index];
+            const b = resultB.columns.get(stateId)?.[index];
             if (!Number.isFinite(a) || !Number.isFinite(b)) return Infinity;
             sumSquaredDifference += (a - b) ** 2;
             sumSquaredScale += b * b;
@@ -96,7 +111,7 @@ export async function checkSubstepConvergence({
         const stateIds = node.states.map((state) => state.id);
 
         let multiplier = 1;
-        let previousResult = await runOnce(executable, document, runConfiguration, directory, `stability-node${nodeId}-x${multiplier}`);
+        let previousResult = await runOnce(executable, document, runConfiguration, directory, `stability-node${nodeId}-x${multiplier}`, stateIds);
         let converged = false;
         let recommendedSubsteps = null;
         let achievedRelativeDifference = Infinity;
@@ -106,7 +121,7 @@ export async function checkSubstepConvergence({
             const candidateDocument = structuredClone(document);
             const candidateNode = candidateDocument.nodes.find((candidate) => candidate.id === nodeId);
             candidateNode.numerics = { ...candidateNode.numerics, substepsPerGlobalStep: baseSubsteps * multiplier };
-            const candidateResult = await runOnce(executable, candidateDocument, runConfiguration, directory, `stability-node${nodeId}-x${multiplier}`);
+            const candidateResult = await runOnce(executable, candidateDocument, runConfiguration, directory, `stability-node${nodeId}-x${multiplier}`, stateIds);
             achievedRelativeDifference = relativeRmsDifference(previousResult, candidateResult, stateIds);
             if (achievedRelativeDifference <= relativeTolerance) {
                 converged = true;

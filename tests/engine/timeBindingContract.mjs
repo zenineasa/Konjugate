@@ -79,7 +79,7 @@ async function run(name, configuration) {
     const outputPath = join(directory, `${name}.kjr`);
     await writeFile(configurationPath, JSON.stringify({ name, globalTimeStep, outputInterval: 0.5, ...configuration }));
     assert.equal(await execute(executable, ['run', join(directory, 'model.kjt'), '--configuration', configurationPath, '--output', outputPath]), 0, `${name}: run failed.`);
-    return decodeResultFile(await readFile(outputPath));
+    return decodeResultFile(await readFile(outputPath), { checkpoints: 'all' });
 }
 const valueOf = (sample, stateId) => sample.states.find((state) => state.stateId === stateId).value;
 

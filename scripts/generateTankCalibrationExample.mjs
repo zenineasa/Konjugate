@@ -127,7 +127,7 @@ export async function measuredTemperatures() {
         await writeFile(configuration, JSON.stringify({ name: 'Truth', targetTime, globalTimeStep: timeStep, outputInterval: timeStep, execution: { backend: 'serial' } }));
         await runEngine(['run', input, '--configuration', configuration, '--output', output]);
         const random = mulberry32(seed);
-        return decodeResultFile(await readFile(output)).samples.map((sample) => ({
+        return decodeResultFile(await readFile(output), { checkpoints: 'none' }).samples.map((sample) => ({
             time: sample.time,
             value: Math.round((sample.states.find((entry) => entry.stateId === 2).value + noiseKelvin * gaussianFrom(random)) * 100) / 100
         }));

@@ -27,7 +27,7 @@ test('a checkpoint is read from the file as the whole file gives it, and the nea
         providerStates: [{ nodeId: 8, payload: [time, 2, 3] }], settledFrom: [{ stateId: 3, value: time / 7 }]
     }));
     const file = resultFile({ header: { checkpoints } });
-    const whole = decodeResultFile(file).checkpoints;
+    const whole = decodeResultFile(file, { checkpoints: 'all' }).checkpoints;
     const reader = await opened(t, file);
     assert.ok(whole[1].solver.state && whole[1].settledFrom && whole[1].providerStates.length, 'With all that a fork needs.');
     for (const checkpoint of whole) assert.deepEqual(await reader.readCheckpoint(checkpoint.time), checkpoint);

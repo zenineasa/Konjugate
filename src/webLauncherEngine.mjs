@@ -17,7 +17,7 @@ const commandRingBytes = 8 * 1024 * 1024;
 let batchWorker = null;
 let requestCounter = 0;
 
-function runInBatchWorker(engineModuleUrl, content, configuration) {
+function runInBatchWorker(engineModuleUrl, content, configuration, checkpoints) {
     batchWorker ??= new Worker(new URL('./webEngineWorker.mjs', import.meta.url), { type: 'module' });
     const worker = batchWorker;
     return new Promise((resolve, reject) => {
@@ -30,11 +30,11 @@ function runInBatchWorker(engineModuleUrl, content, configuration) {
             else resolve(event.data.outcome.result);
         };
         worker.addEventListener('message', onMessage);
-        worker.postMessage({ requestId, engineModuleUrl, content, configuration });
+        worker.postMessage({ requestId, engineModuleUrl, content, configuration, checkpoints });
     });
 }
 
-function runInLiveWorker(engineModuleUrl, content, configuration, commands) {
+function runInLiveWorker(engineModuleUrl, content, configuration, commands, checkpoints) {
     return new Promise((resolve, reject) => {
         const stdinRing = createStdinRingBuffer(commandRingBytes);
         const worker = new Worker(new URL('./webEngineLiveRunWorker.mjs', import.meta.url), { type: 'module' });
@@ -52,7 +52,7 @@ function runInLiveWorker(engineModuleUrl, content, configuration, commands) {
             worker.terminate();
             reject(event.message ? new Error(event.message) : new LocalizedError('launcher.engineStopped'));
         });
-        worker.postMessage({ engineModuleUrl, content, configuration, stdinRing });
+        worker.postMessage({ engineModuleUrl, content, configuration, stdinRing, checkpoints });
         let sequence = 0;
         try {
             for (const command of commands) pushStdinBytes(stdinRing, encodeEngineCommand(++sequence, command));
@@ -63,7 +63,8 @@ function runInLiveWorker(engineModuleUrl, content, configuration, commands) {
     });
 }
 
-// `engineModuleUrl` is an absolute address; `content` is the model's text with its plugins resolved.
-export function runModel(engineModuleUrl, content, configuration, commands = []) {
-    return commands.length ? runInLiveWorker(engineModuleUrl, content, configuration, commands) : runInBatchWorker(engineModuleUrl, content, configuration);
+// `engineModuleUrl` is an absolute address; `content` is the model's text with its plugins resolved. `checkpoints`: which of the result's
+// checkpoints are decoded, 'last' unless a baseline asks for 'all' to fork from.
+export function runModel(engineModuleUrl, content, configuration, commands = [], { checkpoints = 'last' } = {}) {
+    return commands.length ? runInLiveWorker(engineModuleUrl, content, configuration, commands, checkpoints) : runInBatchWorker(engineModuleUrl, content, configuration, checkpoints);
 }

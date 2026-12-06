@@ -104,7 +104,7 @@ sourceProject.nodes[0].sourceTerms.push({
 await writeFile(input, await encodeProjectFile(JSON.stringify(sourceProject)));
 await writeFile(join(directory, 'sourceRun.json'), JSON.stringify({ name: 'Subcycling', targetTime: 0.1, globalTimeStep: 0.1, outputInterval: 0.1 }));
 assert.equal(await run(executable, ['run', input, '--configuration', join(directory, 'sourceRun.json'), '--output', join(directory, 'sourceResult.bin')]), 0);
-const sourceResult = decodeResultFile(await readFile(join(directory, 'sourceResult.bin')));
+const sourceResult = decodeResultFile(await readFile(join(directory, 'sourceResult.bin')), { checkpoints: 'all' });
 assert.ok(Math.abs(sourceResult.states[0].value - 1.21) < 1e-12);
 assert.deepEqual(sourceResult.nodeTimesteps[0], {
     nodeId: 1, substepsPerGlobalStep: 2, effectiveTimeStep: 0.05
@@ -339,7 +339,7 @@ const liveRun = await startEngineRun(example, {
     pacing: { mode: 'realTime', simulationSecondsPerWallSecond: 1 }
 }, {
     ...engineOptions
-}, { onUpdate: (result) => liveUpdates.push(result) });
+}, { onUpdate: (result) => liveUpdates.push(result), checkpoints: 'all' });
 const liveResult = await liveRun.completion;
 assert.ok(performance.now() - liveStartedAt >= 450);
 assert.ok(liveUpdates.some((result) => result.lifecycle === 'running' && result.samples.length > 1));
@@ -592,7 +592,7 @@ assert.deepEqual(restartResult.samples.map((sample) => sample.time), [0.1, 0.2])
 // under 0.001, and ended a hair away from the run that never stopped.)
 await writeFile(join(directory, 'wholeRun.json'), JSON.stringify({ name: 'Whole', targetTime: 2, globalTimeStep: 0.001, outputInterval: 0.01 }));
 assert.equal(await run(executable, ['run', input, '--configuration', join(directory, 'wholeRun.json'), '--output', join(directory, 'wholeResult.bin')]), 0);
-const wholeResult = decodeResultFile(await readFile(join(directory, 'wholeResult.bin')));
+const wholeResult = decodeResultFile(await readFile(join(directory, 'wholeResult.bin')), { checkpoints: 'all' });
 const midway = wholeResult.checkpoints.find((checkpoint) => Math.abs(checkpoint.time - 1) < 1e-9);
 await writeFile(join(directory, 'resumedRun.json'), JSON.stringify({ name: 'Resumed', targetTime: 2, globalTimeStep: 0.001, outputInterval: 0.01, startCheckpoint: midway }));
 assert.equal(await run(executable, ['run', input, '--configuration', join(directory, 'resumedRun.json'), '--output', join(directory, 'resumedResult.bin')]), 0);
@@ -611,7 +611,7 @@ await writeFile(join(directory, 'extendedRun.json'), JSON.stringify({
     startCheckpoint: firstSecond.checkpoints.at(-1), continuesResult: join(directory, 'firstSecond.bin')
 }));
 assert.equal(await run(executable, ['run', input, '--configuration', join(directory, 'extendedRun.json'), '--output', join(directory, 'extended.bin')]), 0);
-const extended = decodeResultFile(await readFile(join(directory, 'extended.bin')));
+const extended = decodeResultFile(await readFile(join(directory, 'extended.bin')), { checkpoints: 'all' });
 // Times to the nanosecond: a time reached by adding steps can differ from the same time reached another way in its last bits.
 const nanoseconds = (items) => items.map((item) => Math.round(item.time * 1e9));
 assert.equal(extended.samples.length, wholeResult.samples.length, 'An extended run keeps every sample from the start, once each.');

@@ -178,7 +178,7 @@ const withoutParts = (sample) => ({ time: sample.time, states: sample.states });
 
 test('a result that records parts plays in the readers v1.4.15 shipped, every time, state and checkpoint as this version reads them', async () => {
     const bytes = await readFile(partsResultPath);
-    const now = decodeResultFile(bytes);
+    const now = decodeResultFile(bytes, { checkpoints: 'all' });
     assert.ok(now.parts.length > 0 && now.samples.every((sample) => sample.parts?.length === now.parts.length), 'The fixture records no parts.');
     const released = releasedProtocol.decodeResultFile(bytes);
     assert.deepEqual(released.samples, now.samples.map(withoutParts), 'v1.4.15 reads the samples of a result with parts differently.');

@@ -62,7 +62,7 @@ export function createLauncherBridge({ manifest, host }) {
     const sampleName = (path) => path.split('/').pop();
 
     // The baseline of a run length (ensureBaseline), run by the engine: the model from its start, with its checkpoints kept to fork from.
-    const baselineOf = (runTime) => ensureBaseline(workspace, runTime, notify, async (contentText, config) => ({ result: await host.runModel({ content: contentText, config, commands: [] }) }));
+    const baselineOf = (runTime) => ensureBaseline(workspace, runTime, notify, async (contentText, config) => ({ result: await host.runModel({ content: contentText, config, commands: [], checkpoints: 'all' }) }));
 
     // What the launcher keeps with a project: its window's state and the input files the model was built from (launcherSession.mjs).
     const sessionEntry = (session) => { needs('project.data'); return buildSessionEntry({ addon: manifest, window: session, inputs: [...workspace.pending.values()] }); };

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { decodeResultColumns, decodeResultFile, forEachResultBatch } from '../../src/engineProtocol.mjs';
 import { decodeProjectBundle, encodeEngineInput, encodeProjectFile } from '../../src/projectFile.mjs';
 import { largeModel } from './models.mjs';
+import { isPackedDocument, packRelationshipArrays, unpackRelationshipArrays } from '../../src/relationshipArrays.mjs';
 
 const [step, ...rest] = process.argv.slice(2);
 const timed = async (task) => {
@@ -67,18 +68,22 @@ if (step === 'make') {
 } else if (step === 'open') {
     // As the app opens one: the file decoded in the main process, its JSON checked there and parsed again by the window.
     const [directory] = rest;
+    // A model with relationship arrays is unpacked as the window does, each member an ordinary relationship (until stage 2).
     const done = await timed(async () => {
         const content = await opened(directory);
         JSON.parse(content);
-        return JSON.parse(content).edges.length;
+        const document = JSON.parse(content);
+        return (isPackedDocument(document) ? unpackRelationshipArrays(document) : document).edges.length;
     });
     report = { relationships: done.value, milliseconds: done.milliseconds };
 } else if (step === 'save') {
     // As the app saves one: the document written as JSON indented by four, gzipped at level 9, read back and compared.
+    // A model with relationship arrays is held unpacked, as the window holds it, and packed as Save packs it.
     const [directory] = rest;
-    const document = JSON.parse(await opened(directory));
+    const read = JSON.parse(await opened(directory));
+    const document = isPackedDocument(read) ? unpackRelationshipArrays(read) : read;
     const done = await timed(async () => {
-        const text = `${JSON.stringify(document, null, 4)}\n`;
+        const text = `${JSON.stringify(packRelationshipArrays(document), null, 4)}\n`;
         const file = await encodeProjectFile(text);
         if ((await decodeProjectBundle(file)).content !== text) throw new Error('The saved project did not read back.');
         return file.length;

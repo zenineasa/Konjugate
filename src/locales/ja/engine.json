@@ -25,6 +25,7 @@
     "engine.failure.programProcessEnded": "プログラムのプロセスが{call, select, handshake {開始} start {開始} initialization {初期化} evaluate {evaluate()} advance {advance()} jacobian {jacobian()} checkpoint {チェックポイント} restore {復元} other {呼び出し}}の途中で終了しました{said, select, true {：{reason}} false {。} other {。}}",
     "engine.failure.relationshipNonFinite": "関係「{relationship}」が t = {time} s で {state} に与えた値が無限大か数値ではありません。",
     "engine.failure.requiresUnknownFeature": "このモデルには「{feature}」が必要ですが、このバージョンの Konjugate は知りません。新しいバージョンで開いてください。",
+    "engine.failure.relationshipArrayInvalid": "関係の配列「{name}」を読み込めません。",
     "engine.failure.resetIntoUpdateState": "{state} は更新です。グローバルなタイムステップごとに計算し直されるため、イベントで設定した値はそこまでしか続きません。",
     "engine.failure.resetStateInvalid.missing": "ノード {node} のリセットが、ノードにない状態を設定しています。",
     "engine.failure.resetStateInvalid.program": "プログラムや FMU が自分の状態を持つノードにはリセットを付けられません。",

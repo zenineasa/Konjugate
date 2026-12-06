@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "executionPlan.hpp"
+#include "relationshipArrays.hpp"
 #include "wholeModelIntegration.hpp"
 #include "messageArguments.hpp"
 #include "konjugate/integrators/resets.hpp"
@@ -374,14 +375,18 @@ ProgramContext scanProgramContext(const boost::property_tree::ptree& document) {
             }
         }
     }
-    if (const auto edges = document.get_child_optional("edges")) for (const auto& edgeItem : *edges) {
-        if (const auto parameters = edgeItem.second.get_child_optional("parameters")) {
+    const auto relationshipParameters = [&](const boost::property_tree::ptree& edge) {
+        if (const auto parameters = edge.get_child_optional("parameters")) {
             for (const auto& parameter : *parameters) {
                 context.parameterUnits[idValue(parameter.second, "id")] = parameterUnit(parameter.second);
                 context.parameterLabels[idValue(parameter.second, "id")] = parameterLabel(parameter.second);
             }
         }
+    };
+    if (const auto edges = document.get_child_optional("edges")) for (const auto& edgeItem : *edges) {
+        if (!isSentinelRelationship(edgeItem.second)) relationshipParameters(edgeItem.second);
     }
+    forEachArrayMember(document, relationshipParameters);
     return context;
 }
 
@@ -1931,15 +1936,19 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
     }
 
     std::shared_ptr<NodeResets> relationshipResets;
-    for (const auto& edgeItem : document.get_child("edges")) {
-        const auto& edge = edgeItem.second;
+    // The nodes by id, for a relationship reset's end (the last with an id, as a search of them all found it).
+    std::unordered_map<EntityId, const boost::property_tree::ptree*> nodeDocuments;
+    for (const auto& nodeItem : document.get_child("nodes")) nodeDocuments[idValue(nodeItem.second, "id")] = &nodeItem.second;
+    // Each relationship, the model's own and then every relationship array's members, each made for the call and compiled (docs/relationshipArrays.md),
+    // so the tree never holds an array's members all at once.
+    const auto compileRelationship = [&](const boost::property_tree::ptree& edge) {
         // Same rule as a disabled node: skip a disabled edge, or one whose endpoint is disabled
         // (that endpoint's state was never allocated above, so its output/binding lookups below
         // would otherwise throw).
         if (value(edge, "enabled") == "false" ||
             disabledNodeIds.contains(idValue(edge, "source.nodeId")) ||
             disabledNodeIds.contains(idValue(edge, "target.nodeId"))) {
-            continue;
+            return;
         }
         // The relationship's resets (docs/proposals/resetAtEvent.md, stage 3): each sets a Rate state of one of its ends, reading both ends'
         // states, the relationship's parameters and the time from the plan's whole state vector. A relationship with resets and no equation
@@ -1962,8 +1971,8 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                     throw CodedError("resetStateInvalid", "A reset of relationship " + entry.nodeName + " must say which end's state it sets.", messageArguments("role"));
                 }
                 const auto endNodeId = idValue(edge, role + ".nodeId");
-                const boost::property_tree::ptree* endNode = nullptr;
-                for (const auto& nodeItem : document.get_child("nodes")) if (idValue(nodeItem.second, "id") == endNodeId) endNode = &nodeItem.second;
+                const auto endFound = nodeDocuments.find(endNodeId);
+                const boost::property_tree::ptree* endNode = endFound == nodeDocuments.end() ? nullptr : endFound->second;
                 if (reset.get_child_optional("stateId")) entry.stateId = idValue(reset, "stateId");
                 else if (endNode) for (const auto& stateItem : endNode->get_child("states")) {
                     if (value(stateItem.second, "symbol") == value(reset, "state")) entry.stateId = idValue(stateItem.second, "id");
@@ -2014,14 +2023,14 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                 relationshipResets->crossings.push_back(std::move(crossing));
                 relationshipResets->values.push_back(std::move(newValue));
             }
-            if (relationshipResetsOnly(edge)) continue;
+            if (relationshipResetsOnly(edge)) return;
         }
         const auto implementationKind = value(edge, "implementation.kind");
         // An algebraic relationship (equationModel.outputs): compiled apart from the nodes' tasks, as it
         // is evaluated for the whole plan at each synchronization instant.
         if (const auto outputs = edge.get_child_optional("equationModel.outputs")) {
             compileAlgebraicRelationship(plan, edge, *outputs, sharedParameters, storedSchedules);
-            continue;
+            return;
         }
         const auto programmable = implementationKind == "cpp" || implementationKind == "python";
         const auto outputRole = value(edge, programmable ? "implementation.output.role" : "equationModel.output.role");
@@ -2088,7 +2097,7 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                 if (found == plan.stateNodes.end()) throw std::runtime_error("A relationship program's output reaches a state that is not in the model.");
                 buildContribution(found->second, stateId, false, value(outputItem.second, "key"));
             }
-            continue;
+            return;
         }
         buildContribution(outputNodeId, outputStateId, false, value(edge, "implementation.output.key"));
 
@@ -2103,7 +2112,11 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
             const auto otherStateId = bidirectionalOtherStateId(edge, outputRole, otherNode.stateIds);
             buildContribution(otherNodeId, otherStateId, true, value(edge, "implementation.output.key"));
         }
+    };
+    for (const auto& edgeItem : document.get_child("edges")) {
+        if (!isSentinelRelationship(edgeItem.second)) compileRelationship(edgeItem.second);
     }
+    forEachArrayMember(document, compileRelationship);
     for (auto& node : plan.nodes) if (node.verlet) assignVerletParts(node, verletNames);
     orderAlgebraicOutputs(plan);
     buildUpdatePhase(plan);

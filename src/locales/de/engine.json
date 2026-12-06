@@ -25,6 +25,7 @@
     "engine.failure.programProcessEnded": "Der Prozess eines Programms endete während {call, select, handshake {seines Starts} start {seines Starts} initialization {seiner Initialisierung} evaluate {evaluate()} advance {advance()} jacobian {jacobian()} checkpoint {eines Schnappschusses} restore {einer Wiederherstellung} other {eines Aufrufs}}{said, select, true {: {reason}} false {.} other {.}}",
     "engine.failure.relationshipNonFinite": "Die Beziehung „{relationship}“ gab {state} bei t = {time} s einen Wert, der unendlich oder keine Zahl ist.",
     "engine.failure.requiresUnknownFeature": "Dieses Modell braucht „{feature}“, was diese Version von Konjugate nicht kennt; öffnen Sie es in einer neueren Version.",
+    "engine.failure.relationshipArrayInvalid": "Das Beziehungs-Array „{name}“ kann nicht gelesen werden.",
     "engine.failure.resetIntoUpdateState": "{state} ist eine Aktualisierung: Sie wird in jedem globalen Zeitschritt neu berechnet, ein bei einem Ereignis gesetzter Wert hielte also nur bis dahin.",
     "engine.failure.resetStateInvalid.missing": "Eine Rücksetzung des Knotens {node} setzt einen Zustand, den der Knoten nicht hat.",
     "engine.failure.resetStateInvalid.program": "Ein Knoten, dessen Programm oder FMU seine Zustände selbst führt, kann keine Rücksetzungen haben.",

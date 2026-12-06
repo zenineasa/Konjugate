@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "modelValidator.hpp"
+#include "relationshipArrays.hpp"
 #include "executionPlan.hpp"
 #include "stabilityAnalysis.hpp"
 #include "wholeModelIntegration.hpp"
@@ -100,8 +101,22 @@ struct ResolvedAttribution {
 // parses (35 s of a 10,000-node grid's 45 s run). Where an id appears twice, the first in document order is kept, as the search found.
 struct DocumentEntities {
     std::unordered_map<EntityId, const boost::property_tree::ptree*> states, edges, sourceTerms;
+    const boost::property_tree::ptree* document = nullptr;
+    // A relationship array's members, made when one is asked for by id (docs/relationshipArrays.md): a finding names few.
+    mutable std::unordered_map<EntityId, boost::property_tree::ptree> members;
 
-    explicit DocumentEntities(const boost::property_tree::ptree& document) {
+    // The relationship with this id, the model's own or an array's member, or null.
+    const boost::property_tree::ptree* edge(EntityId id) const {
+        if (const auto found = edges.find(id); found != edges.end()) return found->second;
+        if (const auto made = members.find(id); made != members.end()) return &made->second;
+        const boost::property_tree::ptree* result = nullptr;
+        forEachArrayMember(*document, [&](const boost::property_tree::ptree& member) {
+            if (!result && idValue(member, "id") == id) result = &members.emplace(id, member).first->second;
+        });
+        return result;
+    }
+
+    explicit DocumentEntities(const boost::property_tree::ptree& document) : document(&document) {
         if (const auto edgeList = document.get_child_optional("edges")) {
             for (const auto& edgeEntry : *edgeList) edges.emplace(idValue(edgeEntry.second, "id"), &edgeEntry.second);
         }
@@ -138,10 +153,10 @@ const boost::property_tree::ptree* findParameter(const boost::property_tree::ptr
 // a ParameterAttribution produced from this same document's own compiled plan, but a warning
 // message silently degrading is better than this pass throwing over it.
 std::optional<ResolvedAttribution> resolveAttributedParameter(const DocumentEntities& entities, const ParameterAttribution& attribution) {
-    if (const auto edge = entities.edges.find(attribution.sourceId); edge != entities.edges.end()) {
-        const auto parameter = findParameter(*edge->second, attribution.parameterId);
+    if (const auto edge = entities.edge(attribution.sourceId)) {
+        const auto parameter = findParameter(*edge, attribution.parameterId);
         if (!parameter) return std::nullopt;
-        const auto edgeName = value(*edge->second, "name");
+        const auto edgeName = value(*edge, "name");
         std::ostringstream description;
         description << "the relationship" << (edgeName.empty() ? "" : " \"" + edgeName + "\"") << "'s '" << value(*parameter, "name") << "' parameter";
         return ResolvedAttribution{
@@ -1431,9 +1446,9 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         }
     }
 
-    result.edgeCount = edgesOptional->size();
-    for (const auto& entry : *edgesOptional) {
-        const auto& edge = entry.second;
+    // Each relationship, the model's own and then every relationship array's members, each made for the call (docs/relationshipArrays.md),
+    // so the tree never holds an array's members all at once.
+    const auto validateRelationship = [&](const boost::property_tree::ptree& edge) {
         const auto id = value(edge, "id");
         registerId(id, "edge", id, "Relationship \"" + value(edge, "name") + "\"", "relationship", value(edge, "name"));
         const auto sourceNode = value(edge, "source.nodeId");
@@ -1580,9 +1595,9 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             }
             validateResetExpressions(result, reset, resetSymbols, "edge", id);
         }
-        if (!edgeEnabled) continue;
+        if (!edgeEnabled) return;
         // A relationship that only resets (a collision): no equation to check, and no term reaching a state.
-        if (relationshipResetsOnly(edge)) continue;
+        if (relationshipResetsOnly(edge)) return;
         // A relationship with several equations, each setting a state of one of its endpoints from
         // the bindings and the definitions (named intermediate quantities) before it.
         if (const auto outputs = edge.get_child_optional("equationModel.outputs")) {
@@ -1591,7 +1606,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 const auto stateId = value(output.second, "stateId");
                 if (!stateId.empty()) note(valueSources[stateId], {"edge", id, "relationship \"" + value(edge, "name") + "\""});
             }
-            continue;
+            return;
         }
         const auto implementation = edge.get_child_optional("implementation");
         const auto implementationKind = implementation ? value(*implementation, "kind") : "equation";
@@ -1662,11 +1677,11 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     }
                     countEdgeContribution(value(outputItem.second, "role"), value(outputItem.second, "stateId"));
                 }
-                continue;
+                return;
             }
             validateProviderOutput(result, *implementation, stateIds, sourceNode, targetNode, id);
             countEdgeContribution(value(*implementation, "output.role"), value(*implementation, "output.stateId"));
-            continue;
+            return;
         }
         if (const auto bindings = edge.get_child_optional("equationModel.bindings")) for (const auto& bindingEntry : *bindings) {
             const auto& binding = bindingEntry.second;
@@ -1714,7 +1729,25 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         } else if (targetState.empty()) {
             add(result, "edgeOutputMissing", "error", "Choose the state updated by this equation.", "edge", id, "output").arguments.variant("chooseState");
         }
+    };
+    std::size_t relationshipCount = 0;
+    for (const auto& entry : *edgesOptional) {
+        if (isSentinelRelationship(entry.second)) continue;
+        ++relationshipCount;
+        validateRelationship(entry.second);
     }
+    try {
+        forEachArrayMember(document, [&](const boost::property_tree::ptree& member) {
+            ++relationshipCount;
+            validateRelationship(member);
+        });
+    } catch (const CodedError& error) {
+        // An array that cannot be read, named, as a model that cannot be compiled is.
+        auto& issue = add(result, "modelCompileFailed", "error", error.what(), "model", "");
+        issue.arguments.variant(error.code());
+        issue.arguments.items.insert(issue.arguments.items.end(), error.arguments().items.begin(), error.arguments().items.end());
+    }
+    result.edgeCount = relationshipCount;
     // What a state is against what reaches it (docs/proposals/ratesAndUpdates.md). A state is an Update when it says so,
     // or, saying nothing, when a setsValue source term or a relationship's several equations set it; what sets an Update
     // is summed. A program's setsValue output is the program's alone: it reports where the program got to.

@@ -403,8 +403,9 @@ void checkRequiredFeatures(const boost::property_tree::ptree& document) {
     if (!required) return;
     // The features this engine knows that a model may require, so that a feature that changes a model's numbers can be required by
     // name and refused by every engine that does not know it: settlingNodePrograms, a node program's implementation.updates "settle"
-    // (docs/proposals/updateTiming.md, change 1); resets, a state set at the instant a condition becomes true (docs/proposals/resetAtEvent.md).
-    static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings"};
+    // (docs/proposals/updateTiming.md, change 1); resets, a state set at the instant a condition becomes true (docs/proposals/resetAtEvent.md);
+    // relationshipArrays, one relationship written once for many pairs of nodes (docs/relationshipArrays.md).
+    static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings", "relationshipArrays"};
     for (const auto& entry : *required) {
         const auto name = entry.second.get_value<std::string>();
         if (!known.contains(name)) {

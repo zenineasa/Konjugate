@@ -146,6 +146,7 @@ import {
     expandEdgeGroup,
     hydrateEdgeGroups,
     resolveGroupEdgeForPair,
+    engineDocument,
     stripEdgeGroups,
     unresolvedGroupSymbols
 } from '../edgeGroups.mjs';
@@ -7757,7 +7758,7 @@ function scheduleEngineValidation(projectDocument = null) {
     renderValidationPending();
     engineValidationTimer = setTimeout(async () => {
         try {
-            const result = await window.engine.validate(JSON.stringify(stripEdgeGroups(executionProjectDocument(applyRootPortSignals(projectDocument ?? serializeProjectDocument())))), { supersede: 'model' });
+            const result = await window.engine.validate(JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(projectDocument ?? serializeProjectDocument())))), { supersede: 'model' });
             // A cancelled validation was superseded by a newer one, which will render its own result.
             if (result.cancelled || revision !== validationRevision) return;
             if (!result.available) {
@@ -8818,7 +8819,7 @@ async function checkNodeConvergence(nodeId) {
     if (!activeResult) return;
     convergenceCheckState.set(nodeId, { status: 'checking' });
     renderStabilityFindings();
-    const document_ = stripEdgeGroups(executionProjectDocument(applyRootPortSignals(serializeProjectDocument())));
+    const document_ = engineDocument(executionProjectDocument(applyRootPortSignals(serializeProjectDocument())));
     const runConfiguration = {
         name: 'stabilityConvergenceCheck',
         targetTime: activeResult.targetTime, globalTimeStep: activeResult.globalTimeStep, outputInterval: activeResult.outputInterval
@@ -10766,7 +10767,7 @@ async function startSimulation() {
         // moment it is asked for, so nothing seen with the one before counts as seen with it while the engine is starting.
         if (tour.active) tutorialRunModel = { jobId: null, document: runDocument, finished: false };
         // The project run on its own: its in ports' test signals applied (stage 6); an instance or an export never applies them.
-        const execution = await window.engine.start(JSON.stringify(stripEdgeGroups(executionProjectDocument(applyRootPortSignals(runDocument)))), {
+        const execution = await window.engine.start(JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(runDocument)))), {
             ...configuration,
             targetTime: runLaunchSettings.targetTime,
             pacing: runLaunchSettings.pacing,

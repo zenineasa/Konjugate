@@ -8,7 +8,8 @@
 //   node benchmarks/largeModels/harness.mjs --family allToAll --sizes 100,200,300 --periods 1
 //   node benchmarks/largeModels/harness.mjs --family allToAll --sizes 40 --periods 40 --steps make,run,decode-last,decode-all,decode-stream
 //
-//   --family <name>       allToAll (sizes are fireflies) or distinct (sizes are relationships); repeat for both (the default)
+//   --family <name>       allToAll or allToAllArray (sizes are fireflies; the second the same network as one relationship array) or distinct
+//                         (sizes are relationships); repeat for several (the default: all three)
 //   --sizes <a,b,…>       the sizes, for every family given (defaults: allToAll 100,200,300; distinct 5000,20000,45000)
 //   --periods <n>         allToAll's run, in the fireflies' periods (default 1)
 //   --steps <a,b,…>       make, open, save, validate, run, decode-last, decode-all, decode-stream, decode-columns (default all; make
@@ -32,13 +33,16 @@ import { families } from './models.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const stepScript = fileURLToPath(new URL('./step.mjs', import.meta.url));
 const allSteps = ['make', 'open', 'save', 'validate', 'run', 'decode-last', 'decode-all', 'decode-stream', 'decode-columns'];
-const defaultSizes = { allToAll: [100, 200, 300], distinct: [5000, 20000, 45000] };
+const defaultSizes = { allToAll: [100, 200, 300], allToAllArray: [100, 200, 300, 1000], distinct: [5000, 20000, 45000] };
 
 // Each step's peak, estimated from its relationships, measured for the proposal (docs/proposals/largerProjects.md, Memory per
 // relationship): 5.0 KB of indented JSON, 3.4 KB of objects, 26 KB of the engine's property tree and some 11 KB more to run it.
 const megabyte = 2 ** 20;
 const perRelationship = { make: 20e3, open: 18e3, save: 20e3, validate: 30e3, run: 42e3, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3 };
-const estimatedBytes = (step, relationships) => 200 * megabyte + perRelationship[step] * relationships;
+// A relationship array's member, measured at 100 and 200 fireflies (docs/relationshipArrays.md, What it costs): nothing in the file, every
+// member an object once the window unpacks it (stage 1), and some 11 KB to validate and 23 KB to run, its compiled plan its own.
+const perArrayMember = { make: 0, open: 18e3, save: 24e3, validate: 12e3, run: 24e3, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3 };
+const estimatedBytes = (step, relationships, arrayed = false) => 200 * megabyte + (arrayed ? perArrayMember : perRelationship)[step] * relationships;
 
 const { values: options } = parseArgs({
     options: {
@@ -53,7 +57,7 @@ const { values: options } = parseArgs({
     }
 });
 const chosenFamilies = options.family ?? families;
-for (const family of chosenFamilies) if (!families.includes(family)) throw new Error(`Unknown family ${family}; expected ${families.join(' or ')}.`);
+for (const family of chosenFamilies) if (!families.includes(family)) throw new Error(`Unknown family ${family}; expected ${families.join(', ')}.`);
 const steps = options.steps ? options.steps.split(',') : allSteps;
 for (const step of steps) if (!allSteps.includes(step)) throw new Error(`Unknown step ${step}; expected ${allSteps.join(', ')}.`);
 const budget = Number(options['budget-mb']) * megabyte;
@@ -91,8 +95,9 @@ outer: for (const family of chosenFamilies) {
                     stopped = `free memory was ${free}%, below ${options['minimum-free']}%: another job is running, so the run stopped before ${family} ${size} ${step}`;
                     break outer;
                 }
-                if (relationships !== null && estimatedBytes(step, relationships) > budget) {
-                    rows.push({ family, size, relationships, step, skipped: `estimated ${mb(estimatedBytes(step, relationships))} MB, over the budget` });
+                const arrayed = family === 'allToAllArray';
+                if (relationships !== null && estimatedBytes(step, relationships, arrayed) > budget) {
+                    rows.push({ family, size, relationships, step, skipped: `estimated ${mb(estimatedBytes(step, relationships, arrayed))} MB, over the budget` });
                 } else if ((step === 'validate' || step === 'run') && !existsSync(options.engine)) {
                     rows.push({ family, size, relationships, step, skipped: `no engine at ${options.engine}` });
                 } else if (step.startsWith('decode') && !rows.some((row) => row.family === family && row.size === size && row.step === 'run' && row.code === 0)) {

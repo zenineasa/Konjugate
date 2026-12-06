@@ -25,6 +25,7 @@
     "engine.failure.programProcessEnded": "程序的进程在{call, select, handshake {启动} start {启动} initialization {初始化} evaluate {evaluate()} advance {advance()} jacobian {jacobian()} checkpoint {检查点} restore {恢复} other {调用}}期间结束了{said, select, true {：{reason}} false {。} other {。}}",
     "engine.failure.relationshipNonFinite": "关系“{relationship}”在 t = {time} s 时给 {state} 的值是无穷大或不是数字。",
     "engine.failure.requiresUnknownFeature": "此模型需要“{feature}”，而此版本的 Konjugate 不认识它；请在较新的版本中打开。",
+    "engine.failure.relationshipArrayInvalid": "无法读取关系数组“{name}”。",
     "engine.failure.resetIntoUpdateState": "{state} 是更新：它在每个全局时间步都会重新求出，所以在事件处设置的值只会保持到那时。",
     "engine.failure.resetStateInvalid.missing": "节点 {node} 的某个重置设置了节点没有的状态。",
     "engine.failure.resetStateInvalid.program": "程序或 FMU 自行持有状态的节点不能有重置。",

@@ -20,7 +20,7 @@ import { applyRootPortSignals } from './components.mjs';
 import { agentConnection } from './mcpServer/connection.mjs';
 import { defaultWorkspace as defaultAgentWorkspace } from './mcpServer/workspace.mjs';
 import { installAgentLink } from './agentLinkMain.mjs';
-import { stripEdgeGroups } from './edgeGroups.mjs';
+import { engineDocument } from './edgeGroups.mjs';
 import { unknownProjectRequirement } from './projectRequirements.mjs';
 import { projectDocumentSignals, resultSignalsToCsv } from './resultExport.mjs';
 import { matchRunConfiguration, parseCliFlags } from './cliArgs.mjs';
@@ -4912,7 +4912,7 @@ async function runCliMode() {
     try {
         execution = await startEngineRun(
             // The project run on its own: its in ports' test signals applied (docs/proposals/rootPorts.md, stage 6).
-            JSON.stringify(stripEdgeGroups(executionProjectDocument(applyRootPortSignals(document)))), configuration, options,
+            JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(document)))), configuration, options,
             // Written out whole as a CSV: read as typed columns, no checkpoint (docs/proposals/largerProjects.md, recommendation 15).
             { retainResult: true, shape: 'columns', checkpoints: 'none' }
         );

@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { largeModel } from '../benchmarks/largeModels/models.mjs';
+import { expandRelationshipArrays, packRelationshipArrays, storeAsRelationshipArray } from '../src/relationshipArrays.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const engine = join(root, 'out', 'engine', 'konjugateEngine');
@@ -29,6 +30,17 @@ test('the large models hold what they say: every pair of fireflies, and relation
     assert.ok(network.relationships > 300 && network.relationships < 500, `${network.relationships} relationships`);
     const conductances = new Set(network.document.edges.map((edge) => JSON.stringify(edge.equationModel?.mathJson ?? edge.equation)));
     assert.ok(conductances.size > network.relationships / 4, 'Its relationships do not differ.');
+});
+
+test('the network as one relationship array is the all-to-all network with its pulses stored as one array, byte for byte', () => {
+    for (const size of [3, 12, 25]) {
+        const flat = largeModel('allToAll', size, { periods: 2 });
+        const arrayed = largeModel('allToAllArray', size, { periods: 2 });
+        assert.equal(arrayed.relationships, flat.relationships);
+        const stored = packRelationshipArrays(storeAsRelationshipArray(flat.document, flat.document.edges.map((edge) => edge.id), { id: 9000000 }).document);
+        assert.equal(JSON.stringify(arrayed.document), JSON.stringify(stored), `${size} fireflies`);
+        assert.deepEqual(JSON.parse(JSON.stringify(expandRelationshipArrays(arrayed.document))), JSON.parse(JSON.stringify(flat.document)));
+    }
 });
 
 test('the harness measures every step in a process of its own, and skips what is over its budget', async (t) => {

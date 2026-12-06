@@ -2520,6 +2520,7 @@
     "engine.failure.programOutputUnset": "93898600ea6269b4507cfa774e87f7fa",
     "engine.failure.programProcessCouldNotStart": "0829ec49a7f0ff53df123041a086345c",
     "engine.failure.programProcessEnded": "c6855c7036e3b3178a2d583cd477152a",
+    "engine.failure.relationshipArrayInvalid": "2886fa873929086672308e5bca43fed0",
     "engine.failure.relationshipNonFinite": "99da1a8079ad9ab4948fc52124276f50",
     "engine.failure.requiresUnknownFeature": "a1905a1fa9fcfe3f257f6180d1aa3dcb",
     "engine.failure.resetIntoUpdateState": "57d96c78eebd4f73c4e9f5a5b6bd8360",

@@ -25,6 +25,7 @@
     "engine.failure.programProcessEnded": "A program's process ended during {call, select, handshake {its start} start {its start} initialization {its initialization} evaluate {evaluate()} advance {advance()} jacobian {jacobian()} checkpoint {a checkpoint} restore {a restore} other {a call}}{said, select, true {: {reason}} false {.} other {.}}",
     "engine.failure.relationshipNonFinite": "The relationship \"{relationship}\" gave {state} a value that is infinite or not a number at t = {time} s.",
     "engine.failure.requiresUnknownFeature": "This model requires \"{feature}\", which this version of Konjugate does not know; open it in a newer version.",
+    "engine.failure.relationshipArrayInvalid": "The relationship array \"{name}\" cannot be read.",
     "engine.failure.resetIntoUpdateState": "{state} is an Update: it is worked out again at every global step, so a value set at an event would last only until then.",
     "engine.failure.resetsCascade": "Resets set each other without end at {time} s: {node}'s reset of {state} fired {rounds} times without time passing. A reset's new value must not make its own condition become true again.",
     "engine.failure.resetStateInvalid.missing": "A reset of node {node} sets a state the node does not have.",

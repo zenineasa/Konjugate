@@ -11,6 +11,7 @@
 #include "parameterFittingReport.hpp"
 #include "partitionPlan.hpp"
 #include "projectContainer.hpp"
+#include "relationshipArrays.hpp"
 #include "providerRuntime.hpp"
 #include "resultWriter.hpp"
 #include "simulationRunner.hpp"
@@ -512,6 +513,9 @@ int main(int argc, char** argv) {
             boost::property_tree::json_parser::detail::read_json_internal(project.json.cbegin(), project.json.cend(), encoding, callbacks, std::string{});
             document.swap(callbacks.output());
         }
+        // Relationship arrays (docs/relationshipArrays.md): validation and compiling read each array's members one at a time; a fit, which
+        // writes the values it tries into the model's relationships, works on them expanded, as the app would store them separately.
+        if (command == "fit") konjugate::expandRelationshipArrays(document);
         const auto result = konjugate::validateModel(document);
         if (command == "validate") {
             konjugate::writeValidationReport(report, result);

@@ -152,6 +152,7 @@ add_library(konjugateCore STATIC
     src/causalInferenceReport.cpp
     src/finiteDifferenceGradient.cpp
     src/modelValidator.cpp
+    src/relationshipArrays.cpp
     src/nloptBackend.cpp
     src/levenbergMarquardt.cpp
     src/fittingObjective.cpp

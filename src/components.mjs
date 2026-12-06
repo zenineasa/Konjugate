@@ -24,7 +24,7 @@ import { distinctPartName } from './boxPorts.mjs';
 import { settlingNodeProgramsRequirement } from './nodeProgram.mjs';
 import { requiresWithResets } from './resets.mjs';
 import { LocalizedError, t } from './i18n.mjs';
-import { expandRelationshipArrays, relationshipArraysRequirement } from './relationshipArrays.mjs';
+import { relationshipArraysForEngine, relationshipArraysRequirement } from './relationshipArrays.mjs';
 
 const endpointNodeId = (endpoint) => Number(endpoint !== null && typeof endpoint === 'object' ? endpoint.nodeId : endpoint);
 const clone = (value) => structuredClone(value);
@@ -1000,14 +1000,14 @@ export function stripComponents(document) {
 
 // Project content as an engine is given it: its in ports' test signals applied and rootPortSignals taken off (applyRootPortSignals),
 // so whichever way a run reaches the engine (the run, validation, a replay, the live twin, a fit; desktop or web), the project run on
-// its own runs as one; and its relationship arrays expanded into ordinary relationships. Content without signals or arrays is given back as
-// it was, string for string.
+// its own runs as one; and its relationship arrays packed, as a file holds them. Content without signals or arrays, or with its arrays
+// packed already, is given back as it was, string for string.
 export function contentForEngine(content) {
     if (typeof content === 'string' && !content.includes('"signal"') && !content.includes(rootPortSignalsRequirement) && !content.includes(`"${relationshipArraysRequirement}"`)
         && !content.includes('"arrayId"')) return content;
     const document = typeof content === 'string' ? JSON.parse(content) : content;
-    // Relationship arrays (src/relationshipArrays.mjs) expanded into ordinary relationships, packed or as the app holds them.
-    const applied = applyRootPortSignals(expandRelationshipArrays(document));
+    // Relationship arrays (src/relationshipArrays.mjs) packed as a file holds them, which the engine expands itself.
+    const applied = applyRootPortSignals(relationshipArraysForEngine(document));
     if (applied === document) return content;
     return typeof content === 'string' ? JSON.stringify(applied) : applied;
 }

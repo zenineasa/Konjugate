@@ -22,6 +22,7 @@
     "engine.failure.programProcessEnded": "{reason} is the last of what the program wrote, kept as it is; evaluate(), advance() and jacobian() are the program's functions.",
     "engine.failure.relationshipNonFinite": "{state} is \"Node · State\".",
     "engine.failure.requiresUnknownFeature": "{feature} is a name in the file, kept as it is.",
+    "engine.failure.relationshipArrayInvalid": "Why a model cannot be run or checked: a relationship array in it (one relationship stored once for many pairs of nodes) is damaged. {name} is the array's name. ",
     "engine.finding.duringRunVerletCouplingGrowth": "Found during a run, beside a \"Use Runge–Kutta 4\" button. Verlet and Runge–Kutta 4 are the names of integration methods in the app; {growth} is how many times the energy has grown.",
     "engine.failure.resetsUnlocated": "Euler, Runge–Kutta 4, Adaptive and Stiff are the names of integration methods in the Run dialog.",
     "engine.failure.resetsZeno.accumulates": "Zeno behaviour: a bouncing ball whose bounces come ever faster. {ratio} is a number such as 0.80; the times are in seconds. Bouncing ball is the name of a bundled example.",

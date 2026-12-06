@@ -2,7 +2,7 @@
 
 import { t } from './i18n.mjs';
 import { reconcileEquationBindings, validateEquationLatex } from './equationModel.mjs';
-import { expandRelationshipArrays } from './relationshipArrays.mjs';
+import { expandRelationshipArrays, relationshipArraysForEngine } from './relationshipArrays.mjs';
 
 function symbolState(node, symbol) {
     return node?.states.find((state) => state.symbol === symbol) ?? null;
@@ -153,11 +153,20 @@ export function hydrateEdgeGroups(document, registerId) {
     return groups;
 }
 
-// The flat graph the engine and export are given: no group metadata, and every relationship array (src/relationshipArrays.mjs) expanded
+// The flat graph code and FMU export are given: no group metadata, and every relationship array (src/relationshipArrays.mjs) expanded
 // into its members as ordinary relationships.
 export function stripEdgeGroups(document) {
     const flattened = structuredClone(expandRelationshipArrays(document));
     delete flattened.edgeGroups;
     flattened.edges.forEach((edge) => delete edge.groupId);
     return flattened;
+}
+
+// What the engine is given: no group metadata, and every relationship array packed as a file holds it, which the engine expands itself
+// (docs/relationshipArrays.md). A model without arrays is the flat graph stripEdgeGroups gives.
+export function engineDocument(document) {
+    const flattened = structuredClone(document);
+    delete flattened.edgeGroups;
+    flattened.edges.forEach((edge) => delete edge.groupId);
+    return relationshipArraysForEngine(flattened);
 }

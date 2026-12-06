@@ -396,6 +396,15 @@ export function expandRelationshipArrays(document) {
     return expanded;
 }
 
+// The document as the engine reads it (docs/relationshipArrays.md, How the engine runs it): its arrays packed, as a file holds them, which
+// the engine expands itself; a document packed already, or without arrays, as it is.
+export function relationshipArraysForEngine(document) {
+    if (isPackedDocument(document)) return document;
+    const edges = document?.edges ?? [];
+    if (!edges.some((edge) => edge.arrayId != null)) return document;
+    return packRelationshipArrays(document);
+}
+
 // The document as a file holds it: each array's members taken out of `edges` (a member that is no longer as the array gives it is
 // detached and stays, as an ordinary relationship), the entries after `edges`, relationshipArrays in `requires` and the sentinel first.
 // `normalize(edge)` is what saving makes of a relationship (the model codec's round trip), so that a member is compared with the array
@@ -452,6 +461,27 @@ export function packRelationshipArrays(document, { normalize = (edge) => edge } 
     if (requires.length && !('requires' in result)) {
         // Written where a released Konjugate writes it: after metadata.
         return Object.fromEntries(Object.entries(result).flatMap(([key, value]) => (key === 'metadata' ? [[key, value], ['requires', requires]] : [[key, value]])));
+    }
+    return result;
+}
+
+// A document whose relationships are its own (no member of an array among them) with `records` as its arrays, as a file holds them:
+// relationshipArrays in `requires`, the sentinel first. For a model made with its arrays written directly, never expanded (a generator,
+// a benchmark).
+export function withRelationshipArrays(document, records) {
+    const unpacked = {};
+    for (const [key, value] of Object.entries(document)) {
+        if (key === 'relationshipArrays') continue;
+        unpacked[key] = value;
+        if (key === 'edges') unpacked.relationshipArrays = records;
+    }
+    const requires = [...(document.requires ?? []).filter((entry) => entry !== relationshipArraysRequirement), relationshipArraysRequirement];
+    const result = {};
+    for (const [key, value] of Object.entries(unpacked)) {
+        if (key === 'requires') result.requires = requires;
+        else if (key === 'edges') result.edges = [sentinelFor(unpacked, records, value), ...value];
+        else result[key] = value;
+        if (key === 'metadata' && !('requires' in unpacked)) result.requires = requires;
     }
     return result;
 }

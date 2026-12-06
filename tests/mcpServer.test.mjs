@@ -269,7 +269,10 @@ test('a model that requires a feature this Konjugate does not know is not taken,
     assert.equal(unsupportedReason({ requires: [...knownRequirements], nodes: [], edges: [] }), null);
     const engine = await readFile(join(root, 'engine', 'src', 'wholeModelIntegration.cpp'), 'utf8');
     const known = engine.match(/static const std::set<std::string> known\{([^}]*)\}/)[1].match(/"([^"]+)"/g).map((name) => name.slice(1, -1));
-    assert.deepEqual([...knownRequirements].sort(), known.sort());
+    // The engine also knows relationship arrays (docs/relationshipArrays.md), which the server, editing a model's relationships one by
+    // one, does not take yet: a file with an array is refused by name.
+    assert.deepEqual([...knownRequirements, 'relationshipArrays'].sort(), known.sort());
+    assert.match(unsupportedReason({ requires: ['relationshipArrays'], nodes: [], edges: [] }), /"relationshipArrays"/);
 });
 
 test('nodes added without a position are laid out by their relationships, beside the nodes already there', () => {

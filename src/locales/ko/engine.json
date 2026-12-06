@@ -25,6 +25,7 @@
     "engine.failure.programProcessEnded": "프로그램의 프로세스가 {call, select, handshake {시작} start {시작} initialization {초기화} evaluate {evaluate()} advance {advance()} jacobian {jacobian()} checkpoint {체크포인트} restore {복원} other {호출}} 중에 종료되었습니다{said, select, true {: {reason}} false {.} other {.}}",
     "engine.failure.relationshipNonFinite": "관계 “{relationship}”이(가) t = {time} s에서 {state}에 무한대이거나 숫자가 아닌 값을 주었습니다.",
     "engine.failure.requiresUnknownFeature": "이 모델에는 이 버전의 Konjugate가 모르는 “{feature}”이(가) 필요합니다. 더 최신 버전에서 여십시오.",
+    "engine.failure.relationshipArrayInvalid": "관계 배열 “{name}”을(를) 읽을 수 없습니다.",
     "engine.failure.resetIntoUpdateState": "{state}은(는) 갱신입니다: 전역 시간 스텝마다 다시 계산되므로, 이벤트에서 설정한 값은 그때까지만 유지됩니다.",
     "engine.failure.resetStateInvalid.missing": "노드 {node}의 리셋이 노드에 없는 상태를 설정합니다.",
     "engine.failure.resetStateInvalid.program": "프로그램이나 FMU가 자기 상태를 직접 갖는 노드에는 리셋을 둘 수 없습니다.",

@@ -26,7 +26,7 @@ import {
 import { knownProjectRequirements, unknownProjectRequirement } from '../src/projectRequirements.mjs';
 import { englishText } from '../src/i18n.mjs';
 import { contentForEngine, rootPortSignalsRequirement } from '../src/components.mjs';
-import { stripEdgeGroups } from '../src/edgeGroups.mjs';
+import { engineDocument, stripEdgeGroups } from '../src/edgeGroups.mjs';
 import { fmuAttachmentsRequirement, fmuStartValuesRequirement, settlingNodeProgramsRequirement } from '../src/nodeProgram.mjs';
 import { resetCrossingsRequirement, resetsRequirement } from '../src/resets.mjs';
 import { pluginReferencesIn } from '../src/pluginReferences.mjs';
@@ -270,12 +270,25 @@ test('a column of values and detached members survive expanding and storing agai
     assert.equal(perMemberFireflies().record.perMember.parameters.epsilon.length, 28);
 });
 
-test('what the engine and export are given has every array expanded', () => {
+test('the engine is given arrays packed, as the file holds them, and export every array expanded', () => {
     const { arrayed, flat } = allToAllFireflies();
     const text = fileText(arrayed);
-    const given = JSON.parse(contentForEngine(text));
-    assert.deepEqual(given, JSON.parse(JSON.stringify(flat)));
-    assert.deepEqual(JSON.parse(contentForEngine(JSON.stringify(arrayed))), JSON.parse(JSON.stringify(flat)), 'As the app holds it, unpacked, the same.');
+    // Packed already: given as it is, string for string.
+    assert.equal(contentForEngine(text), text);
+    // As the app holds it, unpacked: packed, its members as the array gives them.
+    const given = JSON.parse(contentForEngine(JSON.stringify(arrayed)));
+    assert.equal(isPackedDocument(given), true);
+    assert.deepEqual(given.relationshipArrays, JSON.parse(text).relationshipArrays);
+    assert.deepEqual(expandRelationshipArrays(given), JSON.parse(JSON.stringify(flat)));
+    // The engine's document from the canvas: no group metadata, the array packed (its definition without the group's id).
+    const group = conductionGroup();
+    const forEngine = engineDocument(group.arrayed);
+    assert.equal(forEngine.edgeGroups, undefined);
+    assert.equal(forEngine.edges.length, 1);
+    assert.equal(forEngine.relationshipArrays[0].definition.groupId, undefined);
+    assert.equal(forEngine.relationshipArrays[0].detached, undefined);
+    assert.equal(engineDocument(JSON.parse(text)).relationshipArrays.length, 1, 'A packed document is given packed.');
+    // Code and FMU export: every array expanded, no group metadata.
     const stripped = stripEdgeGroups(arrayed);
     assert.equal(stripped.relationshipArrays, undefined);
     assert.ok(stripped.edges.every((edge) => edge.arrayId === undefined && edge.sentinel === undefined));

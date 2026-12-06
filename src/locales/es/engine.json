@@ -25,6 +25,7 @@
     "engine.failure.programProcessEnded": "El proceso de un programa terminó durante {call, select, handshake {su inicio} start {su inicio} initialization {su inicialización} evaluate {evaluate()} advance {advance()} jacobian {jacobian()} checkpoint {un punto de control} restore {una restauración} other {una llamada}}{said, select, true {: {reason}} false {.} other {.}}",
     "engine.failure.relationshipNonFinite": "La relación «{relationship}» dio a {state} un valor infinito o que no es un número en t = {time} s.",
     "engine.failure.requiresUnknownFeature": "Este modelo requiere «{feature}», que esta versión de Konjugate no conoce; ábralo con una versión más reciente.",
+    "engine.failure.relationshipArrayInvalid": "No se puede leer el arreglo de relaciones «{name}».",
     "engine.failure.resetIntoUpdateState": "{state} es una actualización: se vuelve a calcular en cada paso de tiempo global, así que un valor fijado en un evento solo duraría hasta entonces.",
     "engine.failure.resetStateInvalid.missing": "Un reinicio del nodo {node} fija un estado que el nodo no tiene.",
     "engine.failure.resetStateInvalid.program": "Un nodo cuyo programa o FMU lleva sus propios estados no puede tener reinicios.",

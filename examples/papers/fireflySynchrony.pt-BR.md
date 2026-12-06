@@ -47,7 +47,7 @@ O Konjugate diz no resumo da simulação: “2 impulsos somados de uma vez a Fir
 Dois vaga-lumes, a seção 2 do artigo, a partir de simulações do Konjugate do mesmo modelo com dois nós:
 
 - Observe o par logo depois que A pisca e leia a fase $\phi$ de B: a observação seguinte dá a aplicação de retorno $R(\phi)$. Os valores do Konjugate coincidem com a fórmula do artigo, $R = h(h(\phi))$ com $h(\phi) = g(\varepsilon + f(1 - \phi))$, até 4e-14 em cada fase.
-- Com $\varepsilon$ = 0,1, $R$ tem um ponto fixo, $\phi^*$ = 0,550996, e sua inclinação ali é 1,151876: maior que 1, então ele repele, como diz a proposição 2.2 do artigo. Começando a um milionésimo de $\phi^*$, o par se sincroniza depois de 83 piscadas de A.
+- Com $\varepsilon$ = 0,1, $R$ tem um ponto fixo, $\phi^*$ = 0,550996, e sua inclinação ali é 1,151876: maior que 1, então ele repele, como diz a proposição 2.2 do artigo. Começando a um milionésimo de $\phi^*$, o par se sincroniza depois de 92 piscadas de A.
 - Com a família de curvas 2.15 do artigo, $x' = \frac{e^b - 1}{b}\,e^{-b x}$ no lugar da equação acima, $R$ é uma reta de inclinação $\lambda^2 = e^{2 b \varepsilon}$ (equação 2.13), e seu ponto fixo é a equação 2.17. Para b = 1, 3 e 10 com $\varepsilon$ de 0,02 a 0,9, as simulações do Konjugate dão o ponto fixo até 4e-13, a figura 4 do artigo, e a inclinação até 2e-11 onde ela fica abaixo de 1000; com b = 10 e os pulsos mais fortes a inclinação chega a 7e7 e, medida a partir de dois começos próximos, guarda só três algarismos.
 - O número de piscadas até sincronizar, a partir de 0,001 do ponto fixo, vezes $\varepsilon b$, fica entre 3,0 e 3,3 nessas simulações: o tempo até sincronizar é inversamente proporcional a $\varepsilon b$, a equação 2.16 do artigo.
 

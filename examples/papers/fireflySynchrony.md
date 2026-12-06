@@ -47,7 +47,7 @@ Konjugate says in the run's summary: "2 kicks added at once to Firefly 1 · Exci
 Two fireflies, the paper's section 2, from Konjugate runs of the same model with two nodes:
 
 - Strobe the pair just after A flashes and read B's phase $\phi$: the next strobe gives the return map $R(\phi)$. Konjugate's strobes agree with the paper's formula, $R = h(h(\phi))$ with $h(\phi) = g(\varepsilon + f(1 - \phi))$, to 4e-14 at every phase.
-- With $\varepsilon$ = 0.1, $R$ has one fixed point, $\phi^*$ = 0.550996, and its slope there is 1.151876: more than 1, so it repels, as the paper's Proposition 2.2 says. Started a millionth from $\phi^*$, the pair synchronises after 83 of A's flashes.
+- With $\varepsilon$ = 0.1, $R$ has one fixed point, $\phi^*$ = 0.550996, and its slope there is 1.151876: more than 1, so it repels, as the paper's Proposition 2.2 says. Started a millionth from $\phi^*$, the pair synchronises after 92 of A's flashes.
 - With the paper's family of curves 2.15, $x' = \frac{e^b - 1}{b}\,e^{-b x}$ in place of the equation above, $R$ is a straight line of slope $\lambda^2 = e^{2 b \varepsilon}$ (equation 2.13), and its fixed point is equation 2.17. For b = 1, 3 and 10 with $\varepsilon$ from 0.02 to 0.9, Konjugate's runs give the fixed point to 4e-13, the paper's figure 4, and the slope to 2e-11 wherever it is below 1000; at b = 10 and the strongest pulses the slope reaches 7e7, and measured from two nearby starts it keeps only three digits.
 - The number of flashes to synchronise from 0.001 off the fixed point, times $\varepsilon b$, stays between 3.0 and 3.3 across these runs: the time to synchronise is inversely proportional to $\varepsilon b$, the paper's equation 2.16.
 

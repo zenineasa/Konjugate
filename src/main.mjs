@@ -21,6 +21,7 @@ import { agentConnection } from './mcpServer/connection.mjs';
 import { defaultWorkspace as defaultAgentWorkspace } from './mcpServer/workspace.mjs';
 import { installAgentLink } from './agentLinkMain.mjs';
 import { stripEdgeGroups } from './edgeGroups.mjs';
+import { unknownProjectRequirement } from './projectRequirements.mjs';
 import { projectDocumentSignals, resultSignalsToCsv } from './resultExport.mjs';
 import { matchRunConfiguration, parseCliFlags } from './cliArgs.mjs';
 import {
@@ -4866,6 +4867,13 @@ async function runCliMode() {
         if (bundle.attachments?.length) bundle.content = (await installProjectAttachments(join(app.getPath('userData'), 'packages'), bundle.content, bundle.attachments)).content;
     } catch (error) {
         console.error(`Could not read or decode "${inputPath}": ${error.message}`);
+        app.exit(1);
+        return;
+    }
+    // A feature this version does not know is refused by name, as the app refuses it at open (src/projectRequirements.mjs).
+    const unknownRequirement = unknownProjectRequirement(JSON.parse(bundle.content));
+    if (unknownRequirement !== null) {
+        console.error(englishText('projectFile.document.unknownRequirement', { feature: unknownRequirement }));
         app.exit(1);
         return;
     }

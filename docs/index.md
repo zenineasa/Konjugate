@@ -23,6 +23,7 @@ okf_version: "0.2"
 * [Provider Execution Transports](providerExecution.md) - Runtime execution and IPC options for user-defined C++ and Python providers
 * [Subsystems](subsystems.md) - Subsystems and components: boundary terminals, the lifecycle, reusable instances with ports and exposed parameters, component files, My library and linked components
 * [Relationship Groups](edgeGroups.md) - Shared relationship definitions expanding into a mesh of relationships across member nodes
+* [Relationship Arrays](relationshipArrays.md) - One relationship written once for many pairs of nodes, saved as one entry, and refused by name by released versions
 * [Relationship Direction](edgeDirectionality.md) - Directed relationship pairs and conservative physical exchange semantics
 
 # Developer & Contributor Guides

@@ -25,10 +25,12 @@ export class PluginResolutionError extends Error {
 export const pluginIdPattern = /^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/;
 export const pluginVersionPattern = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/;
 
-// Every implementation in a model that may name a plugin: those of nodes' source terms and of edges.
+// Every implementation in a model that may name a plugin: those of nodes' source terms, of edges and of relationship arrays' definitions
+// (src/relationshipArrays.mjs), which a file holds once for all their members.
 function* implementationsOf(document) {
     for (const node of document.nodes ?? []) for (const term of node.sourceTerms ?? []) yield [term, term.implementation];
     for (const edge of document.edges ?? []) yield [edge, edge.implementation];
+    for (const array of document.relationshipArrays ?? []) if (array?.definition) yield [array.definition, array.definition.implementation];
 }
 
 export const isPluginReference = (implementation) => implementation?.kind === 'plugin';

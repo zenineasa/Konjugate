@@ -2,6 +2,7 @@
 
 import { t } from './i18n.mjs';
 import { reconcileEquationBindings, validateEquationLatex } from './equationModel.mjs';
+import { expandRelationshipArrays } from './relationshipArrays.mjs';
 
 function symbolState(node, symbol) {
     return node?.states.find((state) => state.symbol === symbol) ?? null;
@@ -152,8 +153,10 @@ export function hydrateEdgeGroups(document, registerId) {
     return groups;
 }
 
+// The flat graph the engine and export are given: no group metadata, and every relationship array (src/relationshipArrays.mjs) expanded
+// into its members as ordinary relationships.
 export function stripEdgeGroups(document) {
-    const flattened = structuredClone(document);
+    const flattened = structuredClone(expandRelationshipArrays(document));
     delete flattened.edgeGroups;
     flattened.edges.forEach((edge) => delete edge.groupId);
     return flattened;

@@ -149,6 +149,10 @@ import {
     stripEdgeGroups,
     unresolvedGroupSymbols
 } from '../edgeGroups.mjs';
+import {
+    isPackedDocument, packRelationshipArrays, relationshipsAlike, storeAsRelationshipArray, storeAsSeparateRelationships, unpackRelationshipArrays
+} from '../relationshipArrays.mjs';
+import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { applyAssistantProposal as buildAssistantProposal, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
 import { mapColumnsToNodes, parseCsv, suggestSymbol } from '../csvImport.mjs';
@@ -444,6 +448,12 @@ function hydrateProjectDocument(document) {
     if (!Array.isArray(document.nodes) || !Array.isArray(document.edges)) {
         throw new LocalizedError('projectFile.document.noArrays');
     }
+    // A feature this version does not know is refused by name before anything is read (docs/proposals/largerProjects.md, recommendation 4).
+    const unknownRequirement = unknownProjectRequirement(document);
+    if (unknownRequirement !== null) throw new LocalizedError('projectFile.document.unknownRequirement', { feature: unknownRequirement });
+    // Relationship arrays (src/relationshipArrays.mjs) as a file holds them are unpacked: each member an ordinary relationship carrying
+    // arrayId, the sentinel taken out. A document the app made (an undo step, the assistant's) is unpacked already.
+    if (isPackedDocument(document)) document = unpackRelationshipArrays(document);
     const ids = new Set();
     const nodeIds = new Set();
     const stateIdsByNode = new Map();
@@ -511,8 +521,14 @@ function hydrateProjectDocument(document) {
     // parameter ids (see edgeGroups.mjs) is recognized and skipped rather than rejected as a
     // duplicate.
     const edgeGroups = hydrateEdgeGroups(document, registerId);
+    const relationshipArrays = (document.relationshipArrays ?? []).map((record) => {
+        registerId(record.id, 'Every relationship array must have a unique positive integer id.');
+        return structuredClone(record);
+    });
+    const arrayIds = new Set(relationshipArrays.map((record) => record.id));
     document.edges.forEach((edge) => {
         registerId(edge.id, 'Every relationship must have a unique positive integer id.');
+        if (edge.arrayId != null && !arrayIds.has(edge.arrayId)) throw new LocalizedError('projectFile.document.relationshipArrayInvalid', { name: edge.name ?? edge.id });
         if (!nodeIds.has(edge.source?.nodeId) || !nodeIds.has(edge.target?.nodeId)) {
             throw new LocalizedError('projectFile.document.missingNode', { name: edge.name ?? edge.id });
         }
@@ -589,7 +605,8 @@ function hydrateProjectDocument(document) {
         relationships,
         subsystems,
         subsystemDefinitions,
-        edgeGroups
+        edgeGroups,
+        relationshipArrays
     };
 }
 
@@ -1273,6 +1290,8 @@ transformControls.addEventListener('mouseUp', () => {
 // in either edition (the web edition has no OS file open).
 window.__debugProject = {
     serialize: () => serializeProjectDocument(),
+    // What Save writes, its relationship arrays packed (projectFileContent), with the project's ownership details.
+    fileContent: () => projectFileContent(serializeProjectDocument(), projectOwnership),
     load: (document, fileName = 'test.kjt') => loadProjectDocument(structuredClone(document), { fileName })
 };
 
@@ -6636,7 +6655,34 @@ function openEdgeContextMenu(clientX, clientY) {
     $('#edgeContextDirectionIcon').textContent = bothWays ? '→' : '⇄';
     $('#edgeContextDelete').hidden = grouped;
     $('#edgeContextOpenGroup').hidden = !grouped;
+    // Relationship arrays (docs/relationshipArrays.md): this one and every one like it stored as one array, or an array's members stored
+    // as separate relationships again. The canvas shows an array's members as relationships until stage 2 of the larger-projects plan.
+    const inArray = selectedRelationship?.arrayId != null;
+    $('#edgeContextStoreAsArray').hidden = !selectedRelationship || inArray || Boolean(activeResult);
+    $('#edgeContextStoreAsSeparate').hidden = !inArray || Boolean(activeResult);
     positionCard(menu, clientX, clientY);
+}
+
+// Every relationship like `relationshipId` stored as one relationship array, as one undoable step.
+function storeRelationshipsAsArray(relationshipId) {
+    hideCards();
+    applyDocumentChange((document_) => {
+        const alike = relationshipsAlike(document_, relationshipId);
+        return storeAsRelationshipArray(document_, alike, { id: allocateModelEntityId() }).document;
+    }, (after) => {
+        const array = after.relationshipArrays.at(-1);
+        return t('canvas.edgeMenu.storedAsArray', { count: after.edges.filter((edge) => edge.arrayId === array.id).length, name: array.name });
+    });
+}
+
+// The array `relationshipId` is a member of stored as separate relationships again, as one undoable step.
+function storeArrayAsSeparateRelationships(relationshipId) {
+    hideCards();
+    const arrayId = model.relationships.find((relationship) => relationship.id === relationshipId)?.arrayId;
+    const array = (model.relationshipArrays ?? []).find((entry) => entry.id === arrayId);
+    if (!array) return;
+    const count = model.relationships.filter((relationship) => !relationship.deleted && relationship.arrayId === arrayId).length;
+    applyDocumentChange((document_) => storeAsSeparateRelationships(document_, arrayId), t('canvas.edgeMenu.storedAsSeparate', { count, name: array.name }));
 }
 
 function openWaypointContextMenu(clientX, clientY) {
@@ -12665,6 +12711,10 @@ function serializeProjectDocument() {
                 visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)
             ))
             .map((edge) => relationshipToDocument(edge, modelCodecContext)),
+        // Relationship arrays (src/relationshipArrays.mjs), held unpacked: packed again only when the file is written (projectFileContent).
+        // An array none of whose members is left is not written (an unpacked document always has a member of each array).
+        ...((arrays) => (arrays.length ? { relationshipArrays: structuredClone(arrays) } : {}))((model.relationshipArrays ?? []).filter((array) => model.relationships.some((relationship) => (
+            relationship.arrayId === array.id && !relationship.deleted && visibleNodeIds.has(relationship.source) && visibleNodeIds.has(relationship.target))))),
         ...serializedSubsystemDefinitions(),
         ...serializedComponentBlock(visibleNodeIds),
         subsystems: model.subsystems.filter((subsystem) => !subsystem.deleted).map((subsystem) => subsystemToDocument(subsystem, {
@@ -12826,6 +12876,7 @@ async function loadProjectDocument(document, {
     model.subsystemDefinitions = nextModel.subsystemDefinitions;
     // Edge groups too: the project's own, or none, never the ones of the project before.
     model.edgeGroups.splice(0, model.edgeGroups.length, ...nextModel.edgeGroups);
+    model.relationshipArrays = nextModel.relationshipArrays;
     model.sharedParameters = nextModel.sharedParameters;
     model.nodes.forEach(createNode);
     model.subsystems.forEach(createSubsystemObject);
@@ -12891,6 +12942,7 @@ function replaceModelContents(document) {
     model.subsystemDefinitions = nextModel.subsystemDefinitions;
     // Edge groups too: the project's own, or none, never the ones of the project before.
     model.edgeGroups.splice(0, model.edgeGroups.length, ...nextModel.edgeGroups);
+    model.relationshipArrays = nextModel.relationshipArrays;
     model.sharedParameters = nextModel.sharedParameters;
     model.nodes.forEach(createNode);
     model.subsystems.forEach(createSubsystemObject);
@@ -22561,6 +22613,9 @@ function requestSaveContentChoice() {
 // The text of a project file: the model, with its ownership details (`ownership`, or none), add-on data, tuning and twin setups and
 // scenarios. What Save writes, and what the web edition keeps in the browser between visits.
 function projectFileContent(projectDocument, ownership) {
+    // Relationship arrays packed as the file holds them, a member compared with its array as saving writes a relationship; a model without
+    // arrays is written as it is.
+    projectDocument = packRelationshipArrays(projectDocument, { normalize: (edge) => relationshipToDocument(relationshipFromDocument(edge), modelCodecContext) });
     return `${JSON.stringify({ ...projectDocument, ...(ownership ? { ownership } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) }, null, 4)}\n`;
 }
 
@@ -25720,6 +25775,9 @@ function reconcileModel(current, next) {
         if (before && sameJson(before, nextEdges.get(definition.id)) && !existing.deleted) return;
         existing.deleted = false;
         existing.groupId = definition.groupId;
+        // A member of a relationship array, or no longer one (docs/relationshipArrays.md).
+        if (definition.arrayId != null) existing.arrayId = definition.arrayId;
+        else delete existing.arrayId;
         existing.enabled = definition.enabled;
         applyEdgeModel(existing, snapshotDefinition(definition, relationshipSnapshotExcludedKeys));
     });
@@ -25749,6 +25807,8 @@ function reconcileModel(current, next) {
     });
     const nextGroupIds = new Set(nextModel.edgeGroups.map((group) => group.id));
     model.edgeGroups.forEach((group) => { if (!group.deleted && !nextGroupIds.has(group.id)) group.deleted = true; });
+    // Relationship arrays are the next document's: their members are relationships, reconciled above.
+    model.relationshipArrays = nextModel.relationshipArrays;
     // Shared parameters and definitions no longer written are kept, for the undo steps that may bring back what used them.
     const nextShared = new Set(nextModel.sharedParameters.map((shared) => shared.id));
     model.sharedParameters = [...nextModel.sharedParameters, ...model.sharedParameters.filter((shared) => !nextShared.has(shared.id))];
@@ -27614,6 +27674,8 @@ $('#nodeContextDetachFromGroup').addEventListener('click', () => {
     hideCards($('#edgeGroupEditor'));
     if (group && selectedNode) detachNodeFromGroup(group, selectedNode.userData.id);
 });
+$('#edgeContextStoreAsArray').addEventListener('click', () => { if (selectedRelationship) storeRelationshipsAsArray(selectedRelationship.id); });
+$('#edgeContextStoreAsSeparate').addEventListener('click', () => { if (selectedRelationship) storeArrayAsSeparateRelationships(selectedRelationship.id); });
 $('#edgeContextOpenGroup').addEventListener('click', () => {
     const groupId = selectedRelationship?.groupId;
     hideCards();

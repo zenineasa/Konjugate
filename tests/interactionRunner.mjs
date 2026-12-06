@@ -7377,6 +7377,69 @@ export async function runInteractionTests(driver) {
         assert.equal(await relationshipCount(), before);
     });
 
+    // Relationship arrays (docs/relationshipArrays.md, stage 1 of docs/proposals/largerProjects.md): the canvas still shows the members as
+    // relationships; the file holds one array.
+    await run('a relationship and every one like it are stored as one array and back as separate relationships, each one undoable step, the file byte for byte', async () => {
+        await putAwayLeftovers();
+        const content = await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'papers', 'fireflySynchrony.kjt')));
+        await evaluate(window, `(async () => {
+            if (window.__debugTour?.active()) window.__debugTour.stop();
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${content}, 'fireflySynchrony.kjt');
+        })()`);
+        await waitFor(window, `document.querySelectorAll('.node-label-container').length === 10`, 'The Firefly Synchrony example did not load.');
+        const fileContent = () => evaluate(window, `window.__debugProject.fileContent()`);
+        const asOpened = await fileContent();
+        const pulses = (await savedProject()).edges;
+        assert.equal(pulses.length, 45);
+        const rowOf = (id) => `document.querySelector('.relationshipRow[data-relationship="${id}"]').closest('.bundleLabel')`;
+        const openMenu = async (id) => {
+            await rightClickElement(window, rowOf(id));
+            await waitFor(window, `!document.querySelector('#edgeContextMenu').classList.contains('hidden')`, 'Right-clicking a pulse did not open its menu.');
+        };
+        // Right-clicked, a pulse offers to store it and every one like it as one array; nothing offers the way back yet.
+        await openMenu(pulses[7].id);
+        assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsArray').hidden`), false, 'A pulse does not offer Store as one array.');
+        assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsSeparate').hidden`), true);
+        assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsArray strong').textContent`), tr('canvas.edgeMenu.storeAsArray'));
+        await evaluate(window, `document.querySelector('#edgeContextStoreAsArray').click()`);
+        await waitFor(window, `window.__debugProject.serialize().edges.every((edge) => edge.arrayId != null)`, 'The pulses were not stored as one array.');
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.edgeMenu.storedAsArray', { count: 45, name: 'Pulses' }));
+        // Every pulse is still drawn, and the file holds one array, the sentinel first.
+        assert.equal(await evaluate(window, `document.querySelectorAll('.relationshipRow[data-relationship]').length`), 45);
+        const arrayed = await fileContent();
+        const file = JSON.parse(arrayed);
+        assert.ok(file.requires.includes('relationshipArrays'));
+        assert.equal(file.edges.length, 1);
+        assert.equal(file.edges[0].sentinel, 'relationshipArrays');
+        assert.equal(file.relationshipArrays.length, 1);
+        assert.equal(file.relationshipArrays[0].members.pattern, 'unorderedPairs');
+        assert.ok(arrayed.length * 3 < asOpened.length, 'The array does not make the file smaller.');
+        // Opened again, the same model, and the same file byte for byte.
+        await evaluate(window, `window.__debugProject.load(${arrayed}, 'fireflySynchrony.kjt')`);
+        await waitFor(window, `document.querySelectorAll('.relationshipRow[data-relationship]').length === 45`, 'The array did not open as its 45 pulses.');
+        const firstDifference = (a, b) => {
+            const [x, y] = [a.split('\n'), b.split('\n')];
+            const at = x.findIndex((line, index) => line !== y[index]);
+            return at < 0 ? '' : `line ${at + 1}: ${JSON.stringify(x.slice(Math.max(0, at - 3), at + 3))} against ${JSON.stringify(y.slice(Math.max(0, at - 3), at + 3))}`;
+        };
+        const reopened = await fileContent();
+        assert.equal(reopened, arrayed, `Opened and saved again, the file with the array is not the same bytes: ${firstDifference(reopened, arrayed)}`);
+        // A member offers the way back: every pulse its own relationship again, the file the example's.
+        await openMenu(pulses[20].id);
+        assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsArray').hidden`), true);
+        assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsSeparate').hidden`), false, 'A member does not offer Store as separate relationships.');
+        await evaluate(window, `document.querySelector('#edgeContextStoreAsSeparate').click()`);
+        await waitFor(window, `window.__debugProject.serialize().edges.every((edge) => edge.arrayId == null)`, 'The array was not stored as separate relationships.');
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.edgeMenu.storedAsSeparate', { count: 45, name: 'Pulses' }));
+        assert.equal(await fileContent(), asOpened, 'Stored back as separate relationships, the file is not the example\'s, byte for byte.');
+        // Each was one undoable step.
+        await undoRedo('undo');
+        assert.equal(await fileContent(), arrayed, 'Undo did not bring the array back.');
+        await undoRedo('redo');
+        assert.equal(await fileContent(), asOpened);
+    });
+
     await run('causal inference proposes a lagged edge and materializes it as one undoable step', async () => {
         // columnA follows a genuine AR(1) process, and columnB[t] = 3*columnA[t-1] + noise, with
         // columnA independent of columnB -- the same one-directional generative shape validated

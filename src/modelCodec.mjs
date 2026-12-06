@@ -29,7 +29,7 @@ const nodeDocumentKeys = new Set([
 ]);
 const stateDocumentKeys = new Set(['id', 'name', 'symbol', 'initialValue', 'unit', 'tuning', 'kind', 'numerics']);
 const relationshipDocumentKeys = new Set([
-    'id', 'groupId', 'name', 'description', 'source', 'target', 'directionality', 'enabled', 'equation', 'equationModel',
+    'id', 'arrayId', 'groupId', 'name', 'description', 'source', 'target', 'directionality', 'enabled', 'equation', 'equationModel',
     'implementation', 'parameters', 'resets', 'appearance'
 ]);
 
@@ -167,6 +167,8 @@ export function relationshipFromDocument(edge, { pasted = false } = {}) {
     return {
         id: edge.id,
         groupId: pasted ? null : edge.groupId ?? null,
+        // A member of a relationship array (src/relationshipArrays.mjs), as the app holds one unpacked; a copy pasted is a relationship of its own.
+        ...(!pasted && edge.arrayId != null ? { arrayId: edge.arrayId } : {}),
         title: edge.name || t('cards.edge.untitled'),
         description: edge.description ?? '',
         source: edge.source.nodeId,
@@ -198,6 +200,7 @@ export function relationshipToDocument(definition, context) {
     return {
         ...structuredClone(definition.extraFields ?? {}),
         id: definition.id,
+        ...(definition.arrayId == null ? {} : { arrayId: definition.arrayId }),
         ...(definition.groupId == null ? {} : { groupId: definition.groupId }),
         name: definition.title,
         ...(definition.description ? { description: definition.description } : {}),

@@ -1,0 +1,125 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// How long opening, saving, validating, running and reading back a large model takes, and how much memory each takes, on this machine
+// (docs/proposals/largerProjects.md, stage 0 and recommendation 21). Each step runs in a process of its own (benchmarks/largeModels/step.mjs),
+// so its peak memory is its own, the engine's measured apart from the app's. Timing and memory are local: nothing here is checked in CI.
+//
+//   node benchmarks/largeModels/harness.mjs                        both families at their default sizes
+//   node benchmarks/largeModels/harness.mjs --family allToAll --sizes 100,200,300 --periods 1
+//   node benchmarks/largeModels/harness.mjs --family allToAll --sizes 40 --periods 40 --steps make,run,decode-last,decode-all,decode-stream
+//
+//   --family <name>       allToAll (sizes are fireflies) or distinct (sizes are relationships); repeat for both (the default)
+//   --sizes <a,b,…>       the sizes, for every family given (defaults: allToAll 100,200,300; distinct 5000,20000,45000)
+//   --periods <n>         allToAll's run, in the fireflies' periods (default 1)
+//   --steps <a,b,…>       make, open, save, validate, run, decode-last, decode-all, decode-stream (default all; make always runs)
+//   --engine <path>       the engine (default out/engine/konjugateEngine)
+//   --budget-mb <n>       a step whose estimated peak is over this is skipped and said so (default 2500)
+//   --minimum-free <n>    on macOS, stop before a step when the system's free memory is below this percentage, since another job is
+//                         running and both the timing and the machine would suffer (default 25)
+//   --output <path>       where the results are written as JSON (default out/benchmarks/largeModels/<machine>.json)
+
+import { execFileSync, execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, promisify } from 'node:util';
+import { conditions, machineDetails, machineSlug } from '../lib/machine.mjs';
+import { families } from './models.mjs';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const stepScript = fileURLToPath(new URL('./step.mjs', import.meta.url));
+const allSteps = ['make', 'open', 'save', 'validate', 'run', 'decode-last', 'decode-all', 'decode-stream'];
+const defaultSizes = { allToAll: [100, 200, 300], distinct: [5000, 20000, 45000] };
+
+// Each step's peak, estimated from its relationships, measured for the proposal (docs/proposals/largerProjects.md, Memory per
+// relationship): 5.0 KB of indented JSON, 3.4 KB of objects, 26 KB of the engine's property tree and some 11 KB more to run it.
+const megabyte = 2 ** 20;
+const perRelationship = { make: 20e3, open: 18e3, save: 20e3, validate: 30e3, run: 42e3, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3 };
+const estimatedBytes = (step, relationships) => 200 * megabyte + perRelationship[step] * relationships;
+
+const { values: options } = parseArgs({
+    options: {
+        family: { type: 'string', multiple: true },
+        sizes: { type: 'string' },
+        periods: { type: 'string', default: '1' },
+        steps: { type: 'string' },
+        engine: { type: 'string', default: join(root, 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine') },
+        'budget-mb': { type: 'string', default: '2500' },
+        'minimum-free': { type: 'string', default: '25' },
+        output: { type: 'string' }
+    }
+});
+const chosenFamilies = options.family ?? families;
+for (const family of chosenFamilies) if (!families.includes(family)) throw new Error(`Unknown family ${family}; expected ${families.join(' or ')}.`);
+const steps = options.steps ? options.steps.split(',') : allSteps;
+for (const step of steps) if (!allSteps.includes(step)) throw new Error(`Unknown step ${step}; expected ${allSteps.join(', ')}.`);
+const budget = Number(options['budget-mb']) * megabyte;
+
+// The system's free memory as macOS reports it, or null elsewhere.
+function freePercentage() {
+    if (process.platform !== 'darwin') return null;
+    try {
+        const said = execFileSync('memory_pressure', [], { encoding: 'utf8', timeout: 20000 });
+        const found = /free percentage:\s*(\d+)%/.exec(said);
+        return found ? Number(found[1]) : null;
+    } catch {
+        return null;
+    }
+}
+
+async function runStep(args) {
+    const { stdout } = await promisify(execFile)(process.execPath, [`--max-old-space-size=${Math.round(budget / megabyte)}`, stepScript, ...args], { maxBuffer: 1024 * 1024 });
+    return JSON.parse(stdout.trim().split('\n').at(-1));
+}
+
+const mb = (bytes) => (bytes === null || bytes === undefined ? '' : String(Math.round(bytes / megabyte)));
+const rows = [];
+let stopped = null;
+console.log('family    size  relationships  step           ms   process MB  engine MB  note');
+outer: for (const family of chosenFamilies) {
+    const sizes = options.sizes ? options.sizes.split(',').map(Number) : defaultSizes[family];
+    for (const size of sizes) {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugateLargeModel-'));
+        try {
+            let relationships = null;
+            for (const step of ['make', ...steps.filter((name) => name !== 'make')]) {
+                const free = freePercentage();
+                if (free !== null && free < Number(options['minimum-free'])) {
+                    stopped = `free memory was ${free}%, below ${options['minimum-free']}%: another job is running, so the run stopped before ${family} ${size} ${step}`;
+                    break outer;
+                }
+                if (relationships !== null && estimatedBytes(step, relationships) > budget) {
+                    rows.push({ family, size, relationships, step, skipped: `estimated ${mb(estimatedBytes(step, relationships))} MB, over the budget` });
+                } else if ((step === 'validate' || step === 'run') && !existsSync(options.engine)) {
+                    rows.push({ family, size, relationships, step, skipped: `no engine at ${options.engine}` });
+                } else if (step.startsWith('decode') && !rows.some((row) => row.family === family && row.size === size && row.step === 'run' && row.code === 0)) {
+                    rows.push({ family, size, relationships, step, skipped: 'no result to read' });
+                } else {
+                    const args = step === 'make' ? ['make', family, String(size), options.periods, directory]
+                        : step === 'validate' || step === 'run' ? [step, directory, options.engine]
+                        : step.startsWith('decode') ? ['decode', directory, step.slice('decode-'.length)]
+                        : [step, directory];
+                    const measured = await runStep(args);
+                    if (step === 'make') relationships = measured.relationships;
+                    rows.push({ family, size, relationships, ...measured, step });
+                }
+                const row = rows.at(-1);
+                const note = row.skipped ?? (row.code ? `exit ${row.code} ${row.diagnostics ?? ''}` : row.step === 'make' ? `${mb(row.textBytes)} MB text, ${mb(row.fileBytes)} MB file`
+                    : row.resultBytes ? `${mb(row.resultBytes)} MB result` : row.heapBytes !== undefined ? `${mb(row.heapBytes)} MB held, ${row.checkpoints} checkpoints` : '');
+                console.log([family.padEnd(9), String(size).padStart(5), String(relationships ?? '').padStart(14), `  ${step.padEnd(13)}`, String(row.milliseconds ?? '').padStart(7),
+                    mb(row.residentBytes).padStart(12), mb(row.engineResidentBytes).padStart(10), ` ${note}`].join(' '));
+            }
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }
+}
+if (stopped) console.log(`Stopped: ${stopped}.`);
+
+const machine = machineDetails();
+const output = options.output ?? join(root, 'out', 'benchmarks', 'largeModels', `${machineSlug(machine)}.json`);
+await mkdir(dirname(output), { recursive: true });
+await writeFile(output, `${JSON.stringify({ machine, conditions: conditions(), options: { ...options, budgetBytes: budget }, stopped, rows }, null, 4)}\n`);
+console.log(`Wrote ${output}.`);

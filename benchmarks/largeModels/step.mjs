@@ -1,0 +1,117 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// One step of the large-model harness (benchmarks/largeModels/harness.mjs), alone in its own process so its peak memory is its own; prints
+// one line of JSON: the step's own time (what it sets up first is not timed) and the most memory the process held, and for an engine
+// step the engine process's own.
+//
+//   node benchmarks/largeModels/step.mjs make <family> <size> <periods> <directory>
+//   node benchmarks/largeModels/step.mjs open|save <directory>
+//   node benchmarks/largeModels/step.mjs validate|run <directory> <konjugateEngine>
+//   node benchmarks/largeModels/step.mjs decode <directory> last|all|stream
+
+import { spawn } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { decodeResultFile, forEachResultBatch } from '../../src/engineProtocol.mjs';
+import { decodeProjectBundle, encodeEngineInput, encodeProjectFile } from '../../src/projectFile.mjs';
+import { largeModel } from './models.mjs';
+
+const [step, ...rest] = process.argv.slice(2);
+const timed = async (task) => {
+    const started = performance.now();
+    const value = await task();
+    return { value, milliseconds: Math.round(performance.now() - started) };
+};
+const residentBytes = () => process.resourceUsage().maxRSS * 1024;
+
+// The engine run as the app runs it, its own time and peak memory read by the system's time command where there is one.
+function engine(executable, args) {
+    const timing = process.platform === 'darwin' ? ['-l'] : process.platform === 'linux' ? ['-v'] : null;
+    const [command, commandArgs] = timing ? ['/usr/bin/time', [...timing, executable, ...args]] : [executable, args];
+    return new Promise((resolve, reject) => {
+        const started = performance.now();
+        const child = spawn(command, commandArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+        let errors = '';
+        child.stderr.on('data', (chunk) => { errors += chunk; });
+        child.on('error', reject);
+        child.on('close', (code) => {
+            const darwin = /(\d+)\s+maximum resident set size/.exec(errors);
+            const linux = /Maximum resident set size \(kbytes\):\s*(\d+)/.exec(errors);
+            resolve({
+                code, milliseconds: Math.round(performance.now() - started),
+                engineResidentBytes: darwin ? Number(darwin[1]) : linux ? Number(linux[1]) * 1024 : null,
+                diagnostics: errors.split('\n').filter((line) => /[A-Z_]{4,}:/.test(line)).join(' ').slice(0, 300)
+            });
+        });
+    });
+}
+
+async function opened(directory) {
+    const bundle = await decodeProjectBundle(await readFile(join(directory, 'model.kjt')));
+    return bundle.content;
+}
+
+let report;
+if (step === 'make') {
+    const [family, size, periods, directory] = rest;
+    const made = await timed(async () => {
+        const { document, run, nodes, relationships } = largeModel(family, Number(size), { periods: Number(periods) });
+        // As the app saves a project: JSON indented by four (src/renderer/renderer.mjs, projectFileContent), gzip level 9.
+        const text = `${JSON.stringify(document, null, 4)}\n`;
+        const file = await encodeProjectFile(text);
+        await writeFile(join(directory, 'model.kjt'), file);
+        await writeFile(join(directory, 'run.json'), JSON.stringify(run));
+        return { nodes, relationships, textBytes: Buffer.byteLength(text), fileBytes: file.length };
+    });
+    report = { ...made.value, milliseconds: made.milliseconds };
+} else if (step === 'open') {
+    // As the app opens one: the file decoded in the main process, its JSON checked there and parsed again by the window.
+    const [directory] = rest;
+    const done = await timed(async () => {
+        const content = await opened(directory);
+        JSON.parse(content);
+        return JSON.parse(content).edges.length;
+    });
+    report = { relationships: done.value, milliseconds: done.milliseconds };
+} else if (step === 'save') {
+    // As the app saves one: the document written as JSON indented by four, gzipped at level 9, read back and compared.
+    const [directory] = rest;
+    const document = JSON.parse(await opened(directory));
+    const done = await timed(async () => {
+        const text = `${JSON.stringify(document, null, 4)}\n`;
+        const file = await encodeProjectFile(text);
+        if ((await decodeProjectBundle(file)).content !== text) throw new Error('The saved project did not read back.');
+        return file.length;
+    });
+    report = { fileBytes: done.value, milliseconds: done.milliseconds };
+} else if (step === 'validate' || step === 'run') {
+    // As the app hands a model to its engine (src/engineAdapter.mjs): compact JSON, as it is (encodeEngineInput).
+    const [directory, executable] = rest;
+    const content = JSON.stringify(JSON.parse(await opened(directory)));
+    const prepared = await timed(async () => writeFile(join(directory, 'input.kjt'), await encodeEngineInput(content)));
+    const args = step === 'validate'
+        ? ['validate', join(directory, 'input.kjt'), '--report', join(directory, 'validation.bin')]
+        : ['run', join(directory, 'input.kjt'), '--configuration', join(directory, 'run.json'), '--output', join(directory, 'result.kjr')];
+    const outcome = await engine(executable, args);
+    const resultBytes = step === 'run' && outcome.code === 0 ? (await readFile(join(directory, 'result.kjr'))).length : undefined;
+    report = { inputMilliseconds: prepared.milliseconds, ...outcome, ...(resultBytes !== undefined ? { resultBytes } : {}) };
+} else if (step === 'decode') {
+    // As the app and its tests read a result: decoded with its last checkpoint (every caller's default), with all of them, or streamed.
+    const [directory, mode] = rest;
+    const bytes = await readFile(join(directory, 'result.kjr'));
+    const before = process.memoryUsage().heapUsed;
+    let held = null;
+    const done = await timed(async () => {
+        if (mode === 'stream') {
+            let samples = 0;
+            forEachResultBatch(bytes, ({ times }) => { samples += times.length; });
+            return samples;
+        }
+        held = decodeResultFile(bytes, { checkpoints: mode });
+        return held.samples.length;
+    });
+    report = { samples: done.value, checkpoints: held?.checkpoints.length ?? 0, heapBytes: process.memoryUsage().heapUsed - before, milliseconds: done.milliseconds };
+} else {
+    throw new Error(`Unknown step ${step}.`);
+}
+console.log(JSON.stringify({ step, ...report, residentBytes: residentBytes() }));

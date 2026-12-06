@@ -30,6 +30,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programWarn
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programSdkV2.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programExportFidelity.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'inProcessProviderLoading.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programOutputIndex.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'programBuildCache.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'zigToolchain.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'everyPlatformExport.mjs'), executable]);

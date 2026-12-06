@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -44,6 +45,9 @@ struct ShimState {
     std::string lastError;
     std::vector<std::string_view> inputKeys;
     std::vector<double> scratchValues;
+    // Each output key and the first declared output with it, and whether no two share a key (placeOutputs): built once in create().
+    std::unordered_map<std::string, std::size_t> outputIndexes;
+    bool outputKeysDistinct = false;
 };
 
 ShimState& state(void* self) { return *static_cast<ShimState*>(self); }
@@ -60,6 +64,10 @@ void* create() {
         shimState->inputKeys.reserve(shimState->description.inputs.size());
         for (const auto& input : shimState->description.inputs) shimState->inputKeys.push_back(input.key);
         shimState->scratchValues.assign(shimState->description.inputs.size(), 0.0);
+        const auto& outputs = shimState->description.outputs;
+        shimState->outputIndexes.reserve(outputs.size());
+        for (std::size_t index = 0; index < outputs.size(); ++index) shimState->outputIndexes.emplace(outputs[index].key, index);
+        shimState->outputKeysDistinct = shimState->outputIndexes.size() == outputs.size();
         return shimState.release();
     } catch (const std::exception& error) {
         g_createError = error.what();
@@ -137,17 +145,22 @@ InstanceBinding& bindInputs(ShimState& shimState, std::uint64_t instanceId, cons
 
 // The provider is free to name gradients in any order (and to omit an output it did not
 // contribute to this step, defaulting it to 0), so results are placed by matching key
-// against description.outputs rather than assumed positional.
+// against description.outputs rather than assumed positional -- through the index create() built, trying the gradient's own place first.
 void placeOutputs(const ShimState& shimState, const konjugate::sdk::v1::NodeOutputCollector& output, double* outValues, std::uint32_t outValueCount) {
     std::fill(outValues, outValues + outValueCount, 0.0);
-    for (const auto& [key, value] : output.gradients()) {
-        const auto& outputs = shimState.description.outputs;
-        const auto matched = std::find_if(outputs.begin(), outputs.end(),
-            [&](const auto& port) { return port.key == key; });
-        if (matched == outputs.end()) {
-            throw std::runtime_error("Node provider produced an undeclared output key: " + key);
+    const auto& gradients = output.gradients();
+    const auto& outputs = shimState.description.outputs;
+    for (std::size_t position = 0; position < gradients.size(); ++position) {
+        const auto& [key, value] = gradients[position];
+        std::size_t matched = position;
+        if (!shimState.outputKeysDistinct || position >= outputs.size() || outputs[position].key != key) {
+            const auto found = shimState.outputIndexes.find(key);
+            if (found == shimState.outputIndexes.end()) {
+                throw std::runtime_error("Node provider produced an undeclared output key: " + key);
+            }
+            matched = found->second;
         }
-        outValues[matched - outputs.begin()] += value;
+        outValues[matched] += value;
     }
 }
 

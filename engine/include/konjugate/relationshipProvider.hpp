@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -86,14 +87,25 @@ public:
 
 class NodeOutputCollector {
 public:
+    // A key given again adds to its first gradient. A few keys are searched; past searchLimit_ they are found through an index, so a
+    // provider with many outputs does not search them all for each one.
     void addGradient(std::string_view key, double value) {
-        for (auto& output : gradients_) {
-            if (output.first == key) {
-                output.second += value;
-                return;
+        if (indexes_.empty()) {
+            for (auto& output : gradients_) {
+                if (output.first == key) {
+                    output.second += value;
+                    return;
+                }
             }
+            gradients_.emplace_back(std::string(key), value);
+            if (gradients_.size() > searchLimit_) {
+                for (std::size_t index = 0; index < gradients_.size(); ++index) indexes_.emplace(gradients_[index].first, index);
+            }
+            return;
         }
-        gradients_.emplace_back(std::string(key), value);
+        const auto [found, added] = indexes_.try_emplace(std::string(key), gradients_.size());
+        if (added) gradients_.emplace_back(found->first, value);
+        else gradients_[found->second].second += value;
     }
 
     [[nodiscard]] const std::vector<std::pair<std::string, double>>& gradients() const noexcept {
@@ -101,7 +113,9 @@ public:
     }
 
 private:
+    static constexpr std::size_t searchLimit_ = 16;
     std::vector<std::pair<std::string, double>> gradients_;
+    std::unordered_map<std::string, std::size_t> indexes_;
 };
 
 class NodeProvider {

@@ -300,7 +300,20 @@ struct NodeProviderTask {
     bool settles = false;
     std::string programOwner;
     std::uint64_t programSeed = 0;
+    // Each output key and the first of `outputs` bound to it, built once with the plan (indexNodeProviderOutputs), so the outputs a
+    // program gives are matched to these without a search over all of them on every call (nodeProviderOutputSlot). `indexedOutputs` is
+    // how many outputs the index was built for (none: a task built by hand is searched as before); `outputKeysDistinct`, that no two
+    // outputs share a key, so an output given in its bound place is that place.
+    std::unordered_map<std::string, std::size_t> outputSlots;
+    std::size_t indexedOutputs = std::numeric_limits<std::size_t>::max();
+    bool outputKeysDistinct = false;
 };
+
+// Builds the task's output index (NodeProviderTask::outputSlots); again whenever its outputs change.
+void indexNodeProviderOutputs(NodeProviderTask& task);
+// The first of task.outputs bound to `key`, or task.outputs.size() when none is. `position` is where the key came in what the program
+// gave: a program usually gives its outputs in the order they are bound, so that place is tried first.
+std::size_t nodeProviderOutputSlot(const NodeProviderTask& task, const std::string& key, std::size_t position);
 
 // Version 2 programs (docs/proposals/programSdkV2.md). A program refusing its inputs (OutOfDomain) or giving a value that is not a
 // finite number: an adaptive or stiff method rejects the step and tries a smaller one; every other method stops the run with the

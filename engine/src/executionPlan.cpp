@@ -1910,6 +1910,7 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                 compiledNode.hasVersion2Programs = true;
             }
             providerTask.providerProcessKeyCache = programProcessKeyPrefix(providerTask.implementation, providerTask.programVersion) + providerTask.providerSource;
+            indexNodeProviderOutputs(providerTask);
             compiledNode.estimatedOperationsPerSubstep += providerTask.bindings.size() + providerTask.outputs.size() + 1;
             compiledNode.nodeProvider = std::move(providerTask);
         }
@@ -2148,6 +2149,25 @@ const std::string& providerProcessKey(const ContributionTask& task) {
     return task.providerProcessKeyCache;
 }
 
+void indexNodeProviderOutputs(NodeProviderTask& task) {
+    task.outputSlots.clear();
+    task.outputSlots.reserve(task.outputs.size());
+    // emplace keeps the first: a key bound twice names its first output, as a search from the start finds it.
+    for (std::size_t slot = 0; slot < task.outputs.size(); ++slot) task.outputSlots.emplace(task.outputs[slot].key, slot);
+    task.outputKeysDistinct = task.outputSlots.size() == task.outputs.size();
+    task.indexedOutputs = task.outputs.size();
+}
+
+std::size_t nodeProviderOutputSlot(const NodeProviderTask& task, const std::string& key, std::size_t position) {
+    const auto& outputs = task.outputs;
+    if (task.indexedOutputs != outputs.size()) {
+        return static_cast<std::size_t>(std::find_if(outputs.begin(), outputs.end(), [&](const auto& output) { return output.key == key; }) - outputs.begin());
+    }
+    if (task.outputKeysDistinct && position < outputs.size() && outputs[position].key == key) return position;
+    const auto found = task.outputSlots.find(key);
+    return found != task.outputSlots.end() ? found->second : outputs.size();
+}
+
 namespace {
 
 double finalizeContribution(const ContributionTask& task, double contribution) {
@@ -2280,12 +2300,13 @@ void evaluateContributionTasksInto(
         }
         if (!providerEvaluator) throw std::runtime_error("A computational-node provider requires an initialized provider runtime.");
         const auto outputs = providerEvaluator->evaluateNode(task, inputs, simulationTime, stepSize);
-        for (const auto& [outputKey, outputValue] : outputs) {
-            const auto found = std::find_if(task.outputs.begin(), task.outputs.end(),
-                [&](const auto& output) { return output.key == outputKey; });
-            if (found == task.outputs.end()) {
+        for (std::size_t position = 0; position < outputs.size(); ++position) {
+            const auto& [outputKey, outputValue] = outputs[position];
+            const auto slot = nodeProviderOutputSlot(task, outputKey, position);
+            if (slot == task.outputs.size()) {
                 throw std::runtime_error("A computational-node provider returned an undeclared output key '" + outputKey + "'.");
             }
+            const auto found = task.outputs.begin() + static_cast<std::ptrdiff_t>(slot);
             // A version 2 program's output into an Update state is read at the update instant (applyProgramUpdates), not here.
             if (found->setsValue && task.programVersion == 2) continue;
             if (!std::isfinite(outputValue)) {
@@ -2561,10 +2582,12 @@ void applyProgramUpdates(const ExecutionPlan& plan, const StateValues& readState
         for (std::size_t index = 0; index < node.stateIndexes.size(); ++index) localStates[index] = readStates.at(node.stateIndexes[index]);
         const auto inputs = programInputs(task.bindings, localStates, readStates,
             resolveTaskParameterValues(task.parameters, liveParameterValues, activeSchedules, time), time);
-        for (const auto& [key, value] : providerEvaluator->evaluateNode(task, inputs, time, 0)) {
-            const auto output = std::find_if(task.outputs.begin(), task.outputs.end(), [&](const auto& candidate) { return candidate.key == key; });
-            if (output == task.outputs.end() || !output->setsValue) continue;
-            states.at(node.stateIndexes.at(output->stateIndex)) = value;
+        const auto outputs = providerEvaluator->evaluateNode(task, inputs, time, 0);
+        for (std::size_t position = 0; position < outputs.size(); ++position) {
+            const auto& [key, value] = outputs[position];
+            const auto slot = nodeProviderOutputSlot(task, key, position);
+            if (slot == task.outputs.size() || !task.outputs[slot].setsValue) continue;
+            states.at(node.stateIndexes.at(task.outputs[slot].stateIndex)) = value;
         }
     }
 }
@@ -2601,9 +2624,12 @@ bool applyInitialNodeOutputs(const ExecutionPlan& plan, StateValues& states, con
             resolveTaskParameterValues(task.parameters, liveParameterValues, activeSchedules, time), time);
         const auto outputs = providerEvaluator->initialNodeOutputs(task, inputs, time);
         if (!outputs) continue;
-        for (const auto& [key, value] : *outputs) {
-            const auto output = std::find_if(task.outputs.begin(), task.outputs.end(), [&](const auto& candidate) { return candidate.key == key; });
-            if (output == task.outputs.end() || !output->setsValue) continue;
+        for (std::size_t position = 0; position < outputs->size(); ++position) {
+            const auto& [key, value] = (*outputs)[position];
+            const auto slot = nodeProviderOutputSlot(task, key, position);
+            if (slot == task.outputs.size()) continue;
+            const auto output = task.outputs.begin() + static_cast<std::ptrdiff_t>(slot);
+            if (!output->setsValue) continue;
             if (!std::isfinite(value)) {
                 throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
                     MessageArguments().entity("node", "node", std::to_string(task.nodeId), "").text("output", key));
@@ -3120,26 +3146,38 @@ UpdateOutcome applyUpdates(const ExecutionPlan& plan, StateValues& states, const
     // A node program that settles is evaluated once a pass or sweep (an epoch) for all its outputs, as a relationship's definitions
     // are worked out once for all its equations: its steps all read the same states, so within a pass they are all after every
     // one of them is set, and a ring's sweep reads only the sweep before.
-    std::unordered_map<std::size_t, std::pair<std::size_t, std::vector<std::pair<std::string, double>>>> programOutputs;
+    // What it gave, and for each of its outputs (the first bound to each key) where that key first came in it (noOutput: it did not).
+    static constexpr std::size_t noOutput = std::numeric_limits<std::size_t>::max();
+    struct ProgramOutputs {
+        std::size_t epoch = 0;
+        std::vector<std::pair<std::string, double>> given;
+        std::vector<std::size_t> givenAt;
+    };
+    std::unordered_map<std::size_t, ProgramOutputs> programOutputs;
     const auto evaluate = [&](const UpdateStep& step, const StateValues& read) -> double {
         if (step.kind == UpdateStepKind::programOutput) {
             const auto& node = plan.nodes[step.node];
             const auto& task = *node.nodeProvider;
             auto& cached = programOutputs[step.node];
-            if (cached.second.empty() || cached.first != epoch) {
+            if (cached.given.empty() || cached.epoch != epoch) {
                 if (!providerEvaluator) throw std::runtime_error("A node program requires an initialized provider runtime.");
                 StateValues localStates(node.stateIndexes.size());
                 for (std::size_t index = 0; index < node.stateIndexes.size(); ++index) localStates[index] = read.at(node.stateIndexes[index]);
                 const auto inputs = programInputs(task.bindings, localStates, read,
                     resolveTaskParameterValues(task.parameters, liveParameterValues, activeSchedules, simulationTime), simulationTime);
-                cached.second.clear();
-                for (const auto& [key, value] : providerEvaluator->evaluateNode(task, inputs, simulationTime, 0)) cached.second.emplace_back(key, value);
-                cached.first = epoch;
+                cached.given.clear(); // left empty if the program fails, as before
+                cached.given = providerEvaluator->evaluateNode(task, inputs, simulationTime, 0);
+                cached.givenAt.assign(task.outputs.size(), noOutput);
+                for (std::size_t position = 0; position < cached.given.size(); ++position) {
+                    const auto slot = nodeProviderOutputSlot(task, cached.given[position].first, position);
+                    if (slot < task.outputs.size() && cached.givenAt[slot] == noOutput) cached.givenAt[slot] = position;
+                }
+                cached.epoch = epoch;
             }
             const auto& key = task.outputs.at(step.index).key;
-            const auto found = std::find_if(cached.second.begin(), cached.second.end(), [&](const auto& entry) { return entry.first == key; });
-            if (found == cached.second.end()) throw std::runtime_error("The program on node " + std::to_string(node.nodeId) + " gave no output " + key + ".");
-            return found->second;
+            const auto at = cached.givenAt[nodeProviderOutputSlot(task, key, step.index)];
+            if (at == noOutput) throw std::runtime_error("The program on node " + std::to_string(node.nodeId) + " gave no output " + key + ".");
+            return cached.given[at].second;
         }
         if (step.kind == UpdateStepKind::relationshipOutput) {
             const auto& output = plan.algebraicOutputs[step.index];

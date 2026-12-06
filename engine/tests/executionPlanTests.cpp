@@ -14,6 +14,8 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <limits>
+#include <optional>
 #include <random>
 #include <span>
 #include <sstream>
@@ -1020,6 +1022,166 @@ void partitionRuntimeHandsANodeProviderTheRemoteStatesItReads() {
     require(result.nodes.size() == 1 && result.nodes.front().states.at(0) == 1.0, "The partition lost the node provider's output.");
 }
 
+// A node program that gives what it is told to, at every call: from evaluateNode and as its outputs before the first step.
+class ScriptedNodeEvaluator final : public konjugate::ProviderEvaluator {
+public:
+    std::vector<std::pair<std::string, double>> given;
+    std::vector<double> evaluateBatch(const std::vector<const konjugate::ContributionTask*>&,
+                                      const std::vector<std::span<const double>>&, double, double) override {
+        throw std::runtime_error("This test expects only node programs.");
+    }
+    std::vector<std::pair<std::string, double>> evaluateNode(const konjugate::NodeProviderTask&, std::span<const double>, double, double) override {
+        return given;
+    }
+    std::optional<std::vector<std::pair<std::string, double>>> initialNodeOutputs(const konjugate::NodeProviderTask&, std::span<const double>,
+                                                                                   double) override {
+        return given;
+    }
+};
+
+// A node "Bank" with five states and a program (`header`: kind, version, updates) whose outputs a, b, c, a again and d are bound to
+// them in that order, the states of `kind`; d sets its state's value when `dSetsValue`.
+konjugate::ExecutionPlan planWithManyProgramOutputs(const std::string& header, const std::string& kind, bool dSetsValue) {
+    std::istringstream json(R"json({
+        "format": "konjugate", "version": 1,
+        "nodes": [
+            {"id": 1, "name": "Bank", "states": [
+                {"id": 11, "symbol": "s1", "initialValue": 0, "kind": ")json" + kind + R"json("},
+                {"id": 12, "symbol": "s2", "initialValue": 0, "kind": ")json" + kind + R"json("},
+                {"id": 13, "symbol": "s3", "initialValue": 0, "kind": ")json" + kind + R"json("},
+                {"id": 14, "symbol": "s4", "initialValue": 0, "kind": ")json" + kind + R"json("},
+                {"id": 15, "symbol": "s5", "initialValue": 0, "kind": ")json" + kind + R"json("}], "sourceTerms": [],
+             "implementation": {)json" + header + R"json(, "source": "program source",
+                 "outputs": [{"key": "a", "stateId": 11}, {"key": "b", "stateId": 12}, {"key": "c", "stateId": 13}, {"key": "a", "stateId": 14},
+                             {"key": "d", "stateId": 15, "setsValue": )json" + (dSetsValue ? "true" : "false") + R"json(}]}}
+        ],
+        "edges": []
+    })json");
+    boost::property_tree::ptree document;
+    boost::property_tree::read_json(json, document);
+    return konjugate::compileExecutionPlan(document);
+}
+
+// What a call did: the states it left, or the error it stopped with (its message, code and the output it names).
+struct ProgramOutcome {
+    std::vector<double> states;
+    std::string error;
+    std::string code;
+    std::string output;
+    bool operator==(const ProgramOutcome& other) const {
+        return error == other.error && code == other.code && output == other.output && states.size() == other.states.size() &&
+            std::equal(states.begin(), states.end(), other.states.begin(), [](double left, double right) {
+                return std::bit_cast<std::uint64_t>(left) == std::bit_cast<std::uint64_t>(right);
+            });
+    }
+};
+
+template <class Call>
+ProgramOutcome programOutcome(Call call) {
+    ProgramOutcome outcome;
+    try {
+        outcome.states = call();
+    } catch (const konjugate::CodedError& error) {
+        outcome.error = error.what();
+        outcome.code = error.code();
+        for (const auto& argument : error.arguments().items) if (argument.name == "output") outcome.output = argument.text;
+    } catch (const std::exception& error) {
+        outcome.error = error.what();
+    }
+    return outcome;
+}
+
+// `call` on the plan as built (its outputs indexed) and on a copy without the index (a search over them, as before the index and for a
+// task built by hand): the same states to the bit, or the same error, either way.
+template <class Call>
+ProgramOutcome sameWithAndWithoutIndex(const konjugate::ExecutionPlan& plan, Call call, const std::string& what) {
+    require(plan.nodes.front().nodeProvider->indexedOutputs == plan.nodes.front().nodeProvider->outputs.size(),
+        what + ": the plan should index its program's outputs.");
+    auto searched = plan;
+    searched.nodes.front().nodeProvider->indexedOutputs = std::numeric_limits<std::size_t>::max();
+    const auto indexed = programOutcome([&] { return call(plan); });
+    require(indexed == programOutcome([&] { return call(searched); }), what + ": the index changed what the program's outputs did.");
+    return indexed;
+}
+
+// Outputs given in their bound order, in another, more than once, missing, undeclared or not finite reach the same states, or stop the
+// run with the same error, whether the plan finds them by its index or by a search (executionPlan.cpp, nodeProviderOutputSlot).
+void nodeProgramOutputsMatchTheirBindingsByKey() {
+    using Given = std::vector<std::pair<std::string, double>>;
+    const Given inOrder{{"a", 1}, {"b", 2}, {"c", 3}, {"a", 4}, {"d", 5}};
+    const Given shuffled{{"d", 5}, {"c", 3}, {"a", 1}, {"b", 2}};
+    const Given repeated{{"b", 2}, {"a", 1}, {"a", 10}, {"c", 3}, {"d", 5}, {"b", 20}};
+    const Given undeclared{{"a", 1}, {"b", 2}, {"zz", 7}, {"c", 3}};
+    const Given nonFinite{{"a", 1}, {"b", std::numeric_limits<double>::quiet_NaN()}, {"c", 3}};
+    ScriptedNodeEvaluator evaluator;
+
+    // Each substep (integrateNode, as a node by node run): the rates and d's value; a key bound twice reaches its first state only.
+    const auto rates = planWithManyProgramOutputs(R"("kind": "python", "providerApiVersion": 1)", "rate", true);
+    const auto step = [&](const konjugate::ExecutionPlan& plan) {
+        return konjugate::integrateNode(plan.nodes.front(), plan.initialStates, {}, 0.0, 1.0, &evaluator).states;
+    };
+    for (const auto* given : {&inOrder, &shuffled, &repeated}) {
+        evaluator.given = *given;
+        const auto outcome = sameWithAndWithoutIndex(rates, step, "A substep");
+        require(outcome.error.empty(), "A substep should take every declared output: " + outcome.error);
+        const double a = given == &repeated ? 11 : given == &inOrder ? 5 : 1; // a given twice adds up in the first state bound to it
+        const double b = given == &repeated ? 22 : 2;
+        require(outcome.states == std::vector<double>({a, b, 3, 0, 5}), "Each output should reach the first state bound to its key.");
+    }
+    evaluator.given = undeclared;
+    require(sameWithAndWithoutIndex(rates, step, "An undeclared output").error ==
+        "A computational-node provider returned an undeclared output key 'zz'.", "An undeclared output key should stop the run by name.");
+    evaluator.given = nonFinite;
+    const auto stopped = sameWithAndWithoutIndex(rates, step, "A non-finite output");
+    require(stopped.code == "nodeProgramNonFinite" && stopped.output == "b", "A non-finite output should stop the run naming it.");
+
+    // Values into Update states set after the step (applyProgramUpdates): undeclared keys are passed over.
+    const auto updates = planWithManyProgramOutputs(R"("kind": "python", "providerApiVersion": 2)", "update", false);
+    const auto update = [&](const konjugate::ExecutionPlan& plan) {
+        auto states = plan.initialStates;
+        konjugate::applyProgramUpdates(plan, plan.initialStates, states, {}, {}, 0.0, &evaluator);
+        return states;
+    };
+    for (const auto* given : {&inOrder, &shuffled, &repeated, &undeclared}) {
+        evaluator.given = *given;
+        const auto outcome = sameWithAndWithoutIndex(updates, update, "Updates after the step");
+        require(outcome.error.empty(), "Updates after the step should not stop: " + outcome.error);
+    }
+    evaluator.given = repeated;
+    require(sameWithAndWithoutIndex(updates, update, "Repeated updates").states == std::vector<double>({10, 20, 3, 0, 5}),
+        "An Update state should take the last value given for its key, the second bound to it nothing.");
+
+    // Values that settle in the update phase (applyUpdates): each output reads the first value given for its key, and one not given stops
+    // the run by name.
+    const auto settling = planWithManyProgramOutputs(R"("kind": "python", "providerApiVersion": 2, "updates": "settle")", "update", false);
+    const auto settle = [&](const konjugate::ExecutionPlan& plan) {
+        auto states = plan.initialStates;
+        konjugate::applyUpdates(plan, states, {}, {}, 0.0, true, 0.0, &evaluator);
+        return states;
+    };
+    evaluator.given = repeated;
+    const auto settled = sameWithAndWithoutIndex(settling, settle, "Settling values");
+    require(settled.states == std::vector<double>({1, 2, 3, 1, 5}), "A settled value should be the first given for its key.");
+    evaluator.given = {{"b", 2}, {"c", 3}, {"d", 5}};
+    require(sameWithAndWithoutIndex(settling, settle, "A settling value not given").error == "The program on node 1 gave no output a.",
+        "A settling output not given should stop the run by name.");
+
+    // Outputs before the first step (applyInitialNodeOutputs, an older C++ program's): only values, the first state of each key.
+    const auto initial = planWithManyProgramOutputs(R"("kind": "cpp", "providerApiVersion": 1)", "rate", true);
+    const auto start = [&](const konjugate::ExecutionPlan& plan) {
+        auto states = plan.initialStates;
+        konjugate::applyInitialNodeOutputs(plan, states, {}, {}, 0.0, &evaluator);
+        return states;
+    };
+    evaluator.given = repeated;
+    require(sameWithAndWithoutIndex(initial, start, "Outputs before the first step").states == std::vector<double>({0, 0, 0, 0, 5}),
+        "Only a value-setting output should be written before the first step.");
+    evaluator.given = {{"zz", 7}, {"d", std::numeric_limits<double>::infinity()}};
+    const auto initialStopped = sameWithAndWithoutIndex(initial, start, "A non-finite output before the first step");
+    require(initialStopped.code == "nodeProgramNonFinite" && initialStopped.output == "d",
+        "A non-finite value before the first step should stop the run naming it.");
+}
+
 // The parts a result records (docs/proposals/unifiedEntityEditors.md, decision 11): a node's own term, and a relationship running both
 // ways at each end, the far end negated; each worked out from a sample's states and the parameters as they stand, live values too.
 void recordedPartsAreEachTermsValueAtASample() {
@@ -1110,6 +1272,7 @@ int main() {
         partitionRuntimeReplaysDeterministicallyThroughMessages();
         partitionRuntimeAppliesActiveParameterSchedules();
         partitionRuntimeHandsANodeProviderTheRemoteStatesItReads();
+        nodeProgramOutputsMatchTheirBindingsByKey();
         automaticBackendSelectionAccountsForWorkAndCommunication();
         recordedPartsAreEachTermsValueAtASample();
         std::cout << "Execution plan tests passed.\n";

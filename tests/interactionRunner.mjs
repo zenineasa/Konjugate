@@ -19,6 +19,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { decodeProjectFile, encodeProjectFile } from '../src/projectFile.mjs';
+import { projectFilesIn, savedFingerprint } from './fixtures/roundTripSaves.mjs';
 import { labelInSentence } from '../src/twinWindow/common.mjs';
 // A pad as the app names it: its id without the kind in brackets ("Left joystick (simulated)" is "Left joystick").
 import { gamepadName } from '../src/renderer/humanInput.mjs';
@@ -1168,6 +1169,65 @@ export async function runInteractionTests(driver) {
         await waitFor(failedWindow, `${trPatternIn('dialogs.load.failed', { error: ANY })}.test(document.querySelector('#statusText').textContent)`, 'A missing file did not surface a load-failed status instead of crashing.');
         await closeWhenValidated(failedWindow);
     }, { skip: !driver.capabilities.osFileOpen && 'OS-initiated file open has no web-edition equivalent' });
+
+    // The hard rule of docs/proposals/largerProjects.md: a project that needs nothing new is saved as this version saved it. Every project
+    // file in the repository (the examples, the benchmarks, the fixtures and the files older versions saved) is opened as a double-click
+    // opens it and saved with Save, twice: each save is the one recorded from this version's app (tests/fixtures/roundTrip/todaysSaves.json),
+    // byte for byte but for the ownership block's save times and version, which every Save writes anew by design, and the second is the
+    // first. KONJUGATE_ROUND_TRIP_RECORD=1 records them instead, from the app as it is.
+    await run('every project file in the repository is saved back as this version saved it, and the same again', async () => {
+        const goldenPath = join(process.cwd(), 'tests', 'fixtures', 'roundTrip', 'todaysSaves.json');
+        const recording = process.env.KONJUGATE_ROUND_TRIP_RECORD === '1';
+        const recorded = recording ? {} : JSON.parse(await readFile(goldenPath, 'utf8')).saves;
+        const files = await projectFilesIn(process.cwd());
+        assert.ok(files.length >= 99, `Only ${files.length} project files were found.`);
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-round-trip-'));
+        const { stat } = await import('node:fs/promises');
+        const saves = {};
+        const differing = [];
+        try {
+            for (const [index, file] of files.entries()) {
+                const name = file.slice(process.cwd().length + 1);
+                const copy = join(directory, `${index}-${name.split('/').pop()}`);
+                await writeFile(copy, await readFile(file));
+                const before = driver.allHandles();
+                await driver.simulateOsFileOpen(copy);
+                const opened = await driver.waitForNewHandle(before);
+                const title = copy.split('/').pop().replace(/\.kjt$/, '');
+                await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(title)}`, `${name} did not open.`);
+                await settle(opened, 'validation', `${name}'s validation`);
+                // Saved where it is, as Save does for a file that has a place: with its results, when it has some, as it was saved.
+                const saveOnce = async () => {
+                    const was = await stat(copy);
+                    await evaluate(opened, `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`);
+                    for (let attempt = 0; attempt < 200; attempt += 1) {
+                        if (await evaluate(opened, `Boolean(document.querySelector('#saveContentDialog')?.open)`)) {
+                            await evaluate(opened, `document.querySelector('#saveContentContinue').click()`);
+                        }
+                        const now = await stat(copy);
+                        if (now.ino !== was.ino || now.mtimeMs !== was.mtimeMs) return savedFingerprint(await readFile(copy));
+                        await new Promise((resolve) => setTimeout(resolve, 50));
+                    }
+                    throw new Error(`${name} was not saved.`);
+                };
+                const first = await saveOnce();
+                const second = await saveOnce();
+                assert.equal(second.fingerprint, first.fingerprint, `${name} changes each time it is saved.`);
+                saves[name] = first.fingerprint;
+                if (!recording && recorded[name] !== first.fingerprint) differing.push(name);
+                await closeWhenValidated(opened);
+            }
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+        if (recording) {
+            await mkdir(join(process.cwd(), 'tests', 'fixtures', 'roundTrip'), { recursive: true });
+            await writeFile(goldenPath, `${JSON.stringify({ copyright: 'Copyright © 2026 Zenin Easa Panthakkalakath', recordedWith: process.env.KONJUGATE_ROUND_TRIP_RECORDED_WITH ?? 'this version', saves }, null, 4)}\n`);
+            return;
+        }
+        assert.deepEqual(differing, [], `Saved differently than this version saved them: ${differing.join(', ')}`);
+        assert.deepEqual(Object.keys(recorded).sort(), Object.keys(saves).sort(), 'The project files are not the ones recorded.');
+    }, { skip: !driver.capabilities.osFileOpen && 'a project opened by double-click and saved where it is has no web-edition equivalent' });
 
     // "Open this example" links on the desktop (docs/proposals/openExampleLinks.md): konjugate://open?example=<id>, as macOS hands it over
     // ('open-url') and as Windows and Linux do (a second instance's argv), which is what main.mjs listens to either way.

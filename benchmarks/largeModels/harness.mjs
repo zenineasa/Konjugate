@@ -11,7 +11,8 @@
 //   --family <name>       allToAll (sizes are fireflies) or distinct (sizes are relationships); repeat for both (the default)
 //   --sizes <a,b,…>       the sizes, for every family given (defaults: allToAll 100,200,300; distinct 5000,20000,45000)
 //   --periods <n>         allToAll's run, in the fireflies' periods (default 1)
-//   --steps <a,b,…>       make, open, save, validate, run, decode-last, decode-all, decode-stream (default all; make always runs)
+//   --steps <a,b,…>       make, open, save, validate, run, decode-last, decode-all, decode-stream, decode-columns (default all; make
+//                         always runs)
 //   --engine <path>       the engine (default out/engine/konjugateEngine)
 //   --budget-mb <n>       a step whose estimated peak is over this is skipped and said so (default 2500)
 //   --minimum-free <n>    on macOS, stop before a step when the system's free memory is below this percentage, since another job is
@@ -30,13 +31,13 @@ import { families } from './models.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const stepScript = fileURLToPath(new URL('./step.mjs', import.meta.url));
-const allSteps = ['make', 'open', 'save', 'validate', 'run', 'decode-last', 'decode-all', 'decode-stream'];
+const allSteps = ['make', 'open', 'save', 'validate', 'run', 'decode-last', 'decode-all', 'decode-stream', 'decode-columns'];
 const defaultSizes = { allToAll: [100, 200, 300], distinct: [5000, 20000, 45000] };
 
 // Each step's peak, estimated from its relationships, measured for the proposal (docs/proposals/largerProjects.md, Memory per
 // relationship): 5.0 KB of indented JSON, 3.4 KB of objects, 26 KB of the engine's property tree and some 11 KB more to run it.
 const megabyte = 2 ** 20;
-const perRelationship = { make: 20e3, open: 18e3, save: 20e3, validate: 30e3, run: 42e3, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3 };
+const perRelationship = { make: 20e3, open: 18e3, save: 20e3, validate: 30e3, run: 42e3, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3 };
 const estimatedBytes = (step, relationships) => 200 * megabyte + perRelationship[step] * relationships;
 
 const { values: options } = parseArgs({
@@ -70,7 +71,7 @@ function freePercentage() {
 }
 
 async function runStep(args) {
-    const { stdout } = await promisify(execFile)(process.execPath, [`--max-old-space-size=${Math.round(budget / megabyte)}`, stepScript, ...args], { maxBuffer: 1024 * 1024 });
+    const { stdout } = await promisify(execFile)(process.execPath, [`--max-old-space-size=${Math.round(budget / megabyte)}`, '--expose-gc', stepScript, ...args], { maxBuffer: 1024 * 1024 });
     return JSON.parse(stdout.trim().split('\n').at(-1));
 }
 

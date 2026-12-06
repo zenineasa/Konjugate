@@ -17,6 +17,8 @@ import { checkObjectiveWithEngine, describeProgramWithEngine, testProgramWithEng
 import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
 import { executionProjectDocument } from './subsystems.mjs';
 import { applyRootPortSignals } from './components.mjs';
+import { agentConnection } from './mcpServer/connection.mjs';
+import { defaultWorkspace as defaultAgentWorkspace } from './mcpServer/workspace.mjs';
 import { stripEdgeGroups } from './edgeGroups.mjs';
 import { projectDocumentSignals, resultSignalsToCsv } from './resultExport.mjs';
 import { matchRunConfiguration, parseCliFlags } from './cliArgs.mjs';
@@ -445,6 +447,7 @@ function createProjectWindow(pendingFileOpen) {
     projectWindowState.set(window, createProjectWindowState());
     if (pendingFileOpen) pendingWindowOpens.set(window, pendingFileOpen);
     window.on('closed', () => projectWindows.delete(window));
+    window.on('focus', () => { void offerChangedProjectFile(window); });
 
     const owner = window.webContents;
     const ownerUnavailable = () => {
@@ -480,6 +483,9 @@ function openOrFocusProjectFile(path) {
         if (existing.isMinimized()) existing.restore();
         existing.show();
         existing.focus();
+        // Opened again from outside (an agent's open_in_app, a double-click after another program saved it): the window offers the file
+        // as it is now, if it changed.
+        void offerChangedProjectFile(existing);
         return;
     }
     createProjectWindow(readProjectFilePayload(path).catch((error) => ({ error: errorForWindow(error).message })));
@@ -1551,11 +1557,45 @@ async function decodeProjectForRenderer(bytes, options = {}) {
     };
 }
 
+// What the app last read or wrote of each project file: its size, time and SHA-256, so a Save never writes over a change another
+// program made since (an agent through Konjugate's MCP server, a sync service, Git) without asking, and a window is offered its file
+// again when it changed (docs/proposals/mcpServer.md, "Round trips with the app"). `declined`: the version the person chose to keep
+// their window's over, not asked about again.
+const projectFilesSeen = new Map();
+function rememberProjectFile(path, bytes, details) {
+    projectFilesSeen.set(path, { sha256: createHash('sha256').update(bytes).digest('hex'), size: details?.size ?? bytes.length, mtimeMs: details?.mtimeMs ?? null, declined: null });
+}
+// Whether the file at `path` is no longer what the app last read or wrote there: its time and size are compared first, and the bytes
+// only when those changed. A file the app has not seen, or that is gone, has not changed in this sense. Returns the new SHA-256, or null.
+async function projectFileChangedOnDisk(path) {
+    const seen = path ? projectFilesSeen.get(path) : null;
+    if (!seen) return null;
+    const details = await stat(path).catch(() => null);
+    if (!details?.isFile() || (details.size === seen.size && details.mtimeMs === seen.mtimeMs)) return null;
+    const sha256 = createHash('sha256').update(await readFile(path)).digest('hex');
+    if (sha256 === seen.sha256) {
+        Object.assign(seen, { size: details.size, mtimeMs: details.mtimeMs });
+        return null;
+    }
+    return sha256;
+}
+// A project window whose file changed on disk is told so when it comes to the front, until it reloads it or keeps its own (which is
+// remembered for that version).
+async function offerChangedProjectFile(window) {
+    if (!window || window.isDestroyed()) return;
+    const path = projectWindowState.get(window)?.currentProjectPath;
+    const changed = await projectFileChangedOnDisk(path).catch(() => null);
+    const seen = projectFilesSeen.get(path);
+    if (!changed || !seen || seen.declined === changed || window.isDestroyed()) return;
+    window.webContents.send('projectChangedOnDisk', { path, fileName: basename(path), version: changed });
+}
+
 // Shared by the dialog-driven projectOpen handler and every OS-initiated open (double-click,
 // second-instance argv, macOS open-file) -- everything projectOpen does after its own
 // dialog.showOpenDialog call, factored out so neither path duplicates the encrypted/decode logic.
 async function readProjectFilePayload(path) {
     const bytes = await readFile(path);
+    rememberProjectFile(path, bytes, await stat(path).catch(() => null));
     const inspection = inspectProjectFile(bytes);
     if (inspection.encrypted) {
         pendingEncryptedPaths.add(path);
@@ -2881,7 +2921,9 @@ ipcMain.handle('packageCheckUpdates', async (_event, { force = false } = {}) => 
 
 ipcMain.handle('projectUnlock', async (_event, { path, password }) => {
     if (!pendingEncryptedPaths.has(path)) throw new LocalizedError('main.error.selectEncryptedAgain');
-    const project = await decodeProjectForRenderer(await readFile(path), { password });
+    const bytes = await readFile(path);
+    const project = await decodeProjectForRenderer(bytes, { password });
+    rememberProjectFile(path, bytes, await stat(path).catch(() => null));
     pendingEncryptedPaths.delete(path);
     return { path, fileName: basename(path), encrypted: true, ...project };
 });
@@ -2894,6 +2936,35 @@ ipcMain.handle('projectPendingOpen', (event) => {
     const pending = pendingWindowOpens.get(window);
     if (pending) pendingWindowOpens.delete(window);
     return pending ?? null;
+});
+
+// The window's file changed on disk (projectChangedOnDisk): whether to open it as it is now. `unsaved`: the window has changes of its
+// own, which reloading loses. Keeping the window's is remembered for that version, so it is not asked again until the file changes
+// again; Save then asks before writing over it.
+ipcMain.handle('projectReloadAsk', async (event, { path, version, unsaved }) => {
+    if (!senderIsProjectWindow(event)) return false;
+    const window = getWindowFromEvent(event);
+    if (projectWindowState.get(window)?.currentProjectPath !== path) return false;
+    const { response } = await dialog.showMessageBox(window, {
+        type: 'question',
+        title: t('dialog.changedOnDisk.title'),
+        message: t('dialog.changedOnDisk.reloadMessage', { file: basename(path) }),
+        detail: t(unsaved ? 'dialog.changedOnDisk.reloadDetailUnsaved' : 'dialog.changedOnDisk.reloadDetail'),
+        buttons: [t('dialog.changedOnDisk.keep'), t('dialog.changedOnDisk.reload')],
+        defaultId: unsaved ? 0 : 1,
+        cancelId: 0
+    });
+    if (response === 1) return true;
+    const seen = projectFilesSeen.get(path);
+    if (seen) seen.declined = version;
+    return false;
+});
+
+// The window's own file read again, as an open reads it.
+ipcMain.handle('projectReload', async (event, { path }) => {
+    // Only the file the window has open: the window may have been saved elsewhere since it was told.
+    if (!senderIsProjectWindow(event) || projectWindowState.get(getWindowFromEvent(event))?.currentProjectPath !== path) return null;
+    return readProjectFilePayload(path);
 });
 
 // Lets openOrFocusProjectFile find an already-open window on the same file instead of opening
@@ -2911,6 +2982,20 @@ ipcMain.on('projectPathChanged', (event, path) => {
 ipcMain.handle('projectSave', async (event, { path: existingPath, content, suggestedFilename, password, resultBranches }) => {
     const targetWindow = getWindowFromEvent(event);
     let path = existingPath;
+    // Save over a file another program changed since this window read or wrote it: asked first, with Save As a click away.
+    if (path && await projectFileChangedOnDisk(path).catch(() => null)) {
+        const { response } = await dialog.showMessageBox(targetWindow, {
+            type: 'warning',
+            title: t('dialog.changedOnDisk.title'),
+            message: t('dialog.changedOnDisk.saveMessage', { file: basename(path) }),
+            detail: t('dialog.changedOnDisk.saveDetail'),
+            buttons: [t('common.cancel'), t('dialog.changedOnDisk.saveAs'), t('dialog.changedOnDisk.replace')],
+            defaultId: 1,
+            cancelId: 0
+        });
+        if (response === 0) return null;
+        if (response === 1) path = null;
+    }
     if (!path) {
         const defaultName = suggestedFilename || untitledFilename();
         const result = await dialog.showSaveDialog(targetWindow, {
@@ -2954,6 +3039,7 @@ ipcMain.handle('projectSave', async (event, { path: existingPath, content, sugge
         throw new LocalizedError('main.error.projectNotVerified');
     }
     await atomicWriteFile(path, bytes);
+    rememberProjectFile(path, bytes, await stat(path).catch(() => null));
     announceComponentFileChanged(path);
     return {
         path, fileName: basename(path), encrypted: Boolean(password), includesResults: Boolean(resolvedBranches.length),
@@ -3242,6 +3328,20 @@ ipcMain.handle('projectMergeFmus', async (event) => {
     if (!path.toLowerCase().endsWith('.fmu')) path += '.fmu';
     await writeFile(path, buffer);
     return { path, fileName: basename(path), mergedCount: files.length };
+});
+
+// Settings › AI agents (docs/proposals/mcpServer.md): the commands that start Konjugate's MCP server with this copy of the app, and the
+// folder the server keeps to, made the first time it is shown so Open folder has something to open.
+ipcMain.handle('agentConnectionDescribe', async () => {
+    const folder = defaultAgentWorkspace();
+    return { ...agentConnection({ executable: process.execPath, applicationPath: app.getAppPath() }), folder };
+});
+ipcMain.handle('agentConnectionOpenFolder', async () => {
+    const folder = defaultAgentWorkspace();
+    await mkdir(folder, { recursive: true });
+    const failure = await shell.openPath(folder);
+    if (failure) throw new Error(failure);
+    return folder;
 });
 
 ipcMain.handle('projectConfirmDiscard', async (event) => {
@@ -4758,7 +4858,9 @@ async function runCliMode() {
     try {
         execution = await startEngineRun(
             // The project run on its own: its in ports' test signals applied (docs/proposals/rootPorts.md, stage 6).
-            JSON.stringify(stripEdgeGroups(executionProjectDocument(applyRootPortSignals(document)))), configuration, options, { retainResult: true }
+            JSON.stringify(stripEdgeGroups(executionProjectDocument(applyRootPortSignals(document)))), configuration, options,
+            // Written out whole as a CSV: read as typed columns, no checkpoint (docs/proposals/largerProjects.md, recommendation 15).
+            { retainResult: true, shape: 'columns', checkpoints: 'none' }
         );
     } catch (error) {
         console.error(`The simulation failed: ${error.message}`);

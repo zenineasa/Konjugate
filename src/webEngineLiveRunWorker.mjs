@@ -39,7 +39,7 @@
 //     busy running the simulation itself. See webEngineStdinBuffer.mjs's own header comment for
 //     the full account.
 
-import { decodeResultFile, FramedEngineEventDecoder } from './engineProtocol.mjs';
+import { decodeResultColumns, decodeResultFile, FramedEngineEventDecoder } from './engineProtocol.mjs';
 import { encodeProjectContent } from './browserProjectCodec.mjs';
 import { contentForEngine } from './components.mjs';
 import { ensureCppProvidersReady, ensurePythonProvidersReady } from './webEngineAdapter.mjs';
@@ -48,7 +48,7 @@ import { startEngineModule } from './webEngineLoad.mjs';
 import { LocalizedError } from './i18n.mjs';
 
 self.onmessage = async (startEvent) => {
-    const { engineModuleUrl, content, configuration, stdinRing, checkpoints = 'last' } = startEvent.data;
+    const { engineModuleUrl, content, configuration, stdinRing, checkpoints = 'last', shape = 'samples' } = startEvent.data;
     const post = (message) => self.postMessage(message);
 
     let protocolStateIds = [];
@@ -149,7 +149,7 @@ self.onmessage = async (startEvent) => {
             throw said ? new Error(said) : new LocalizedError('engine.process.exited', { code: String(exitCode) });
         }
         const finalBytes = Module.FS.readFile(outputPath);
-        const finalSnapshot = decodeResultFile(finalBytes, { checkpoints });
+        const finalSnapshot = (shape === 'columns' ? decodeResultColumns : decodeResultFile)(finalBytes, { checkpoints });
         post({ type: 'complete', result: finalSnapshot });
     } catch (error) {
         post({ type: 'error', message: error.message, ...(error.key ? { key: error.key, values: error.values } : {}), ...(runFailure ? { runFailure } : {}) });

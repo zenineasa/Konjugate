@@ -13,7 +13,7 @@
 import { currentLanguage, LocalizedError, t } from '../../i18n.mjs';
 import { untitledFilename } from '../../untitledProject.mjs';
 import { guideFileNames } from '../../exampleGuide/guideLanguage.mjs';
-import { decodeResultFile } from '../../engineProtocol.mjs';
+import { decodeResultColumns } from '../../engineProtocol.mjs';
 import { pluginExampleBytes, pluginExampleEntries, pluginExampleGuide } from './packages.mjs';
 import { showGuidePanel } from './guidePanel.mjs';
 import { startTutorialInPage } from './misc.mjs';
@@ -89,7 +89,8 @@ async function fileFromBytes(bytes, fileName, handle = null, password = null) {
     let embeddedResult = null;
     if (decoded.result) {
         const jobId = crypto.randomUUID();
-        const result = decodeResultFile(decoded.result);
+        // Kept whole as typed columns (docs/proposals/largerProjects.md, recommendation 15); the window is sent samples.
+        const result = decodeResultColumns(decoded.result);
         registerCompletedResult(jobId, result);
         embeddedResult = { sessionId: jobId, result: rendererResultProjection(result) };
     }

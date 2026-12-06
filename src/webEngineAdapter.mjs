@@ -36,7 +36,7 @@
 // protobufjs-free path) should not fail to load over a problem that is not theirs. Confirmed by
 // testing this exact failure mode in a real Chromium renderer: a static top-level import here
 // broke the whole module, including run()/capabilities(), even when validate() was never called.
-import { decodeResultFile } from './engineProtocol.mjs';
+import { decodeResultColumns, decodeResultFile } from './engineProtocol.mjs';
 import { fitArguments } from './fitArguments.mjs';
 import { encodeProjectContent } from './browserProjectCodec.mjs';
 // An in port's test signal is applied for the engine, as on the desktop (docs/proposals/rootPorts.md, stage 6).
@@ -272,7 +272,8 @@ export async function fitWithWebEngine(engineModuleUrl, content, csvContent, con
 }
 
 // checkpoints: which of the result's checkpoints are decoded, as startEngineRun (src/engineAdapter.mjs) takes it: 'last' by default.
-export async function runWithWebEngine(engineModuleUrl, content, configuration, { checkpoints = 'last' } = {}) {
+// shape: 'samples' (decodeResultFile's) or 'columns' (decodeResultColumns', for a caller that keeps the whole result).
+export async function runWithWebEngine(engineModuleUrl, content, configuration, { checkpoints = 'last', shape = 'samples' } = {}) {
     const result = await runOneShot(engineModuleUrl, {
         setup: async (Module, directory) => {
             await ensurePythonProvidersReady(Module, content);
@@ -286,7 +287,7 @@ export async function runWithWebEngine(engineModuleUrl, content, configuration, 
         },
         argv: ({ inputPath, configurationPath, outputPath }) =>
             ['run', inputPath, '--configuration', configurationPath, '--output', outputPath],
-        readOutput: (Module, { outputPath }) => decodeResultFile(Module.FS.readFile(outputPath), { checkpoints })
+        readOutput: (Module, { outputPath }) => (shape === 'columns' ? decodeResultColumns : decodeResultFile)(Module.FS.readFile(outputPath), { checkpoints })
     });
     return { available: true, result };
 }

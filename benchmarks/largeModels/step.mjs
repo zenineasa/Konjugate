@@ -7,12 +7,12 @@
 //   node benchmarks/largeModels/step.mjs make <family> <size> <periods> <directory>
 //   node benchmarks/largeModels/step.mjs open|save <directory>
 //   node benchmarks/largeModels/step.mjs validate|run <directory> <konjugateEngine>
-//   node benchmarks/largeModels/step.mjs decode <directory> last|all|stream
+//   node benchmarks/largeModels/step.mjs decode <directory> last|all|stream|columns
 
 import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decodeResultFile, forEachResultBatch } from '../../src/engineProtocol.mjs';
+import { decodeResultColumns, decodeResultFile, forEachResultBatch } from '../../src/engineProtocol.mjs';
 import { decodeProjectBundle, encodeEngineInput, encodeProjectFile } from '../../src/projectFile.mjs';
 import { largeModel } from './models.mjs';
 
@@ -96,10 +96,13 @@ if (step === 'make') {
     const resultBytes = step === 'run' && outcome.code === 0 ? (await readFile(join(directory, 'result.kjr'))).length : undefined;
     report = { inputMilliseconds: prepared.milliseconds, ...outcome, ...(resultBytes !== undefined ? { resultBytes } : {}) };
 } else if (step === 'decode') {
-    // As the app and its tests read a result: decoded with its last checkpoint (every caller's default), with all of them, or streamed.
+    // As the app and its tests read a result: decoded with its last checkpoint (every caller's default), with all of them, streamed, or
+    // held as typed columns with its last checkpoint (recommendation 15).
     const [directory, mode] = rest;
     const bytes = await readFile(join(directory, 'result.kjr'));
-    const before = process.memoryUsage().heapUsed;
+    // What is held: the heap and the typed arrays' memory beside it, each counted after a collection.
+    const heldNow = () => { globalThis.gc?.(); globalThis.gc?.(); const usage = process.memoryUsage(); return usage.heapUsed + usage.arrayBuffers; };
+    const before = heldNow();
     let held = null;
     const done = await timed(async () => {
         if (mode === 'stream') {
@@ -107,10 +110,14 @@ if (step === 'make') {
             forEachResultBatch(bytes, ({ times }) => { samples += times.length; });
             return samples;
         }
+        if (mode === 'columns') {
+            held = decodeResultColumns(bytes);
+            return held.times.length;
+        }
         held = decodeResultFile(bytes, { checkpoints: mode });
         return held.samples.length;
     });
-    report = { samples: done.value, checkpoints: held?.checkpoints.length ?? 0, heapBytes: process.memoryUsage().heapUsed - before, milliseconds: done.milliseconds };
+    report = { samples: done.value, checkpoints: held?.checkpoints.length ?? 0, heapBytes: heldNow() - before, milliseconds: done.milliseconds };
 } else {
     throw new Error(`Unknown step ${step}.`);
 }

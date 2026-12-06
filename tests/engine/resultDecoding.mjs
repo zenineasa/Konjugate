@@ -6,7 +6,8 @@
 //     the bit, every sample, part, finding, change and checkpoint, the checkpoints' base64 included;
 //   - decoded as every caller now decodes it, it is the same with its last checkpoint only, or none;
 //   - streamed batch by batch through its index, its samples are the same, value for value;
-//   - each checkpoint read alone, nearest its time, is the same checkpoint.
+//   - each checkpoint read alone, nearest its time, is the same checkpoint;
+//   - held as typed columns (recommendation 15), its samples are the same, and the example digests' hash of them is the same.
 //
 //   node tests/engine/resultDecoding.mjs <konjugateEngine>
 
@@ -17,7 +18,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodeResultFile, forEachResultBatch, resultCheckpointNearest } from '../../src/engineProtocol.mjs';
+import { decodeResultColumns, decodeResultFile, forEachResultBatch, resultCheckpointNearest, resultColumnSamples } from '../../src/engineProtocol.mjs';
 import { decodeProjectFile } from '../../src/projectFile.mjs';
 import * as released from '../fixtures/olderVersions/v2.3.5/readers/engineProtocol.mjs';
 
@@ -59,6 +60,28 @@ function streamedSamples(bytes) {
 }
 
 const hashOf = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
+
+// The example digests' hash (tests/engine/exampleDigests.mjs): each sample's time and values as doubles, then its states' ids.
+function digestOf(stateIds, rows) {
+    const hash = createHash('sha256');
+    const ids = Buffer.from(new BigUint64Array(stateIds.map((stateId) => BigInt(stateId))).buffer);
+    for (const row of rows) {
+        hash.update(Buffer.from(Float64Array.from(row).buffer));
+        hash.update(ids);
+    }
+    return hash.digest('hex');
+}
+function* streamedRows(bytes) {
+    const rows = [];
+    forEachResultBatch(bytes, ({ stateIds, times, values }) => {
+        for (let sample = 0; sample < times.length; sample += 1) rows.push([times[sample], ...values.subarray(sample * stateIds.length, (sample + 1) * stateIds.length)]);
+    });
+    yield* rows;
+}
+function* columnRows(columns) {
+    const width = columns.stateIds.length;
+    for (let sample = 0; sample < columns.times.length; sample += 1) yield [columns.times[sample], ...columns.values.subarray(sample * width, (sample + 1) * width)];
+}
 
 const executable = process.argv[2];
 if (!executable) throw new Error('Pass the konjugateEngine executable path.');
@@ -107,6 +130,10 @@ try {
         assert.equal(hashOf(streamed.samples), hashOf(samples), `${name}: streamed, its samples are not the same.`);
         assert.deepEqual(streamed.samples, samples, `${name}: streamed, its samples are not the same.`);
         assert.deepEqual(streamed.rest, summary, `${name}: streamed, its details are not the same.`);
+        const columns = decodeResultColumns(bytes, { checkpoints: 'all' });
+        const { times: _times, values: _values, partValues: _partValues, partsPresent: _partsPresent, stateIds, ...columnRest } = columns;
+        assert.deepEqual({ ...columnRest, samples: resultColumnSamples(columns) }, reference, `${name}: held as typed columns, it is not what v2.3.5 read.`);
+        assert.equal(digestOf(stateIds, columnRows(columns)), digestOf(stateIds, streamedRows(bytes)), `${name}: its digest from typed columns is not the streamed one.`);
         for (const checkpoint of checkpoints) {
             assert.deepEqual(resultCheckpointNearest(bytes, checkpoint.time), checkpoint, `${name}: the checkpoint at ${checkpoint.time} read alone.`);
         }
@@ -117,4 +144,4 @@ try {
     await rm(directory, { recursive: true, force: true });
 }
 assert.ok(checked >= 40, `Only ${checked} results were compared.`);
-console.log(`✓ result decoding: ${checked} results (${checkpointsChecked} checkpoints) read whole, without checkpoints, streamed and one checkpoint at a time are what v2.3.5 read; ${skipped.length} do not run alone (${skipped.join(', ')})`);
+console.log(`✓ result decoding: ${checked} results (${checkpointsChecked} checkpoints) read whole, without checkpoints, streamed, as typed columns and one checkpoint at a time are what v2.3.5 read; ${skipped.length} do not run alone (${skipped.join(', ')})`);

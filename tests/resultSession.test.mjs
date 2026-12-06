@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { downsampleSamples, nearestResultSample, rendererResultProjection, resultSignalSeries, suggestedPlaybackRate } from '../src/resultSession.mjs';
+import { downsampleSamples, nearestResultSample, rendererResultProjection, resultPartSeries, resultSignalSeries, suggestedPlaybackRate } from '../src/resultSession.mjs';
 
 function samples(count) {
     return Array.from({ length: count }, (_value, index) => ({
@@ -62,4 +62,44 @@ test('selects exact retained samples around a playback time', () => {
     assert.equal(nearestResultSample(result, 0.6).time, 0.5);
     assert.equal(nearestResultSample(result, -1).time, 0);
     assert.equal(nearestResultSample(result, 10).time, 1);
+});
+
+// docs/proposals/largerProjects.md, recommendation 15: a result held as typed columns is read as one held as samples is, by every function
+// here: what the window is sent, a signal's and a part's series, the sample nearest a time and a relationship's parts.
+test('a result held as typed columns reads as the same result held as samples', async () => {
+    const { relationshipPartSeries } = await import('../src/resultSession.mjs');
+    const stateIds = [4, 9];
+    const parts = [{ sourceId: 11, stateId: 9, negated: false }, { sourceId: 12, stateId: 4, negated: true }];
+    const count = 9000;
+    const timeAt = (index) => index * 0.01;
+    const valueAt = (index, position) => (index === 4321 && position === 1 ? 1e6 : Math.sin(index / 50 + position));
+    const partAt = (index, part) => (part === 1 && index % 7 === 0 ? Number.NaN : index * (part + 1));
+    const hasParts = (index) => index < 3000 || index >= 6000;
+    const samples = Array.from({ length: count }, (_, index) => ({
+        time: timeAt(index),
+        states: stateIds.map((stateId, position) => ({ stateId, value: valueAt(index, position) })),
+        ...(hasParts(index) ? { parts: [partAt(index, 0), partAt(index, 1)] } : {})
+    }));
+    const columns = {
+        lifecycle: 'completed', sampleCount: count, stateIds,
+        times: Float64Array.from({ length: count }, (_, index) => timeAt(index)),
+        values: Float64Array.from({ length: count * 2 }, (_, place) => valueAt(Math.floor(place / 2), place % 2)),
+        parts,
+        partValues: Float64Array.from({ length: count * 2 }, (_, place) => (hasParts(Math.floor(place / 2)) ? partAt(Math.floor(place / 2), place % 2) : Number.NaN)),
+        partsPresent: Uint8Array.from({ length: count }, (_, index) => (hasParts(index) ? 1 : 0)),
+        stabilityFindings: [], interventions: [], checkpoints: [{ time: 0 }, { time: 89.99 }]
+    };
+    const { times, values, partValues, partsPresent, stateIds: _ids, ...rest } = columns;
+    const held = { ...rest, samples };
+    assert.deepEqual(rendererResultProjection(columns), rendererResultProjection(held));
+    assert.deepEqual(rendererResultProjection(columns, 100), rendererResultProjection(held, 100));
+    for (const options of [{}, { startTime: 10, endTime: 50, maxPoints: 300 }, { maxPoints: Infinity }]) {
+        assert.deepEqual(resultSignalSeries(columns, [9, 4, 77], options), resultSignalSeries(held, [9, 4, 77], options));
+        assert.deepEqual(resultPartSeries(columns, [0, 1, 5], options), resultPartSeries(held, [0, 1, 5], options));
+    }
+    assert.ok(resultSignalSeries(columns, [9])[0].samples.some((sample) => sample.value === 1e6), 'The spike was thinned away.');
+    for (const time of [-1, 0, 12.344, 12.345, 43.21, 1e9]) assert.deepEqual(nearestResultSample(columns, time), nearestResultSample(held, time));
+    const describe = (part) => ({ name: `part ${part.sourceId}` });
+    assert.deepEqual(relationshipPartSeries(columns, 12, describe), relationshipPartSeries(held, 12, describe));
+    assert.deepEqual(relationshipPartSeries(columns, 11, describe), relationshipPartSeries(held, 11, describe));
 });

@@ -32,7 +32,7 @@ import { liveControlParameterIds } from './sharedParameters.mjs';
 import { heldUntil, parameterScheduleCommand } from './parameterSchedule.mjs';
 import { LocalizedError, localizedMessage, t } from './i18n.mjs';
 
-const jobs = new Map(); // jobId -> the raw decodeResultFile()-shaped result (full precision, not projected)
+const jobs = new Map(); // jobId -> the whole result, full precision, not projected: as columns (decodeResultColumns) from a run, or as samples
 const liveJobs = new Map(); // jobId -> { worker, stdinRing, commandSequence, liveParameterIds } -- real live jobs only, see startRealLiveRun()
 const completeListeners = [];
 const errorListeners = [];
@@ -90,7 +90,9 @@ function runInBatchWorker(engineModuleUrl, content, configuration) {
             requestId,
             engineModuleUrl: new URL(engineModuleUrl, location.href).href,
             content,
-            configuration
+            configuration,
+            // Kept here whole as typed columns (docs/proposals/largerProjects.md, recommendation 15); the window is sent samples.
+            shape: 'columns'
         });
     });
 }
@@ -164,7 +166,7 @@ function startRealLiveRun(engineModuleUrl, content, configuration) {
     });
     worker.postMessage({
         engineModuleUrl: new URL(engineModuleUrl, location.href).href,
-        content, configuration, stdinRing
+        content, configuration, stdinRing, shape: 'columns'
     });
     return Promise.resolve({ available: true, jobId });
 }

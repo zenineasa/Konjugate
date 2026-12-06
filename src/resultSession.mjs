@@ -1,6 +1,19 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { isResultColumns, resultColumnSample } from './engineProtocol.mjs';
 import { thinnedSeries } from './signalEnvelope.mjs';
+
+// A result is held as samples (decodeResultFile) or as columns (decodeResultColumns, docs/proposals/largerProjects.md, recommendation
+// 15); every function here reads either, and gives the same.
+const countOf = (result) => (isResultColumns(result) ? result.times.length : result?.samples?.length ?? 0);
+const timeOf = (result, index) => Number(isResultColumns(result) ? result.times[index] : result.samples[index].time);
+const sampleOf = (result, index) => (isResultColumns(result) ? resultColumnSample(result, index) : result.samples[index]);
+// A recorded part's value at a sample: undefined where the sample has none, as `sample.parts?.[part]` reads.
+function partOf(result, index, part) {
+    if (!isResultColumns(result)) return result.samples[index].parts?.[part];
+    if (!result.partsPresent?.[index] || part < 0 || part >= result.parts.length) return undefined;
+    return result.partValues[index * result.parts.length + part];
+}
 
 export const defaultPlaybackSampleLimit = 4000;
 const defaultPlaybackValueLimit = 250000;
@@ -13,23 +26,41 @@ export function suggestedPlaybackRate(duration) {
     return 10;
 }
 
-export function downsampleSamples(samples, maximumSamples = defaultPlaybackSampleLimit) {
-    if (!Array.isArray(samples) || samples.length <= maximumSamples) return samples ?? [];
+// The places of `maximumSamples` samples of `count`, evenly from the first to the last.
+function downsampledIndices(count, maximumSamples) {
+    if (count <= maximumSamples) return Array.from({ length: count }, (_, index) => index);
     const selected = [];
     let previousIndex = -1;
     for (let outputIndex = 0; outputIndex < maximumSamples; ++outputIndex) {
-        const index = Math.round(outputIndex * (samples.length - 1) / (maximumSamples - 1));
-        if (index !== previousIndex) selected.push(samples[index]);
+        const index = Math.round(outputIndex * (count - 1) / (maximumSamples - 1));
+        if (index !== previousIndex) selected.push(index);
         previousIndex = index;
     }
     return selected;
 }
 
+export function downsampleSamples(samples, maximumSamples = defaultPlaybackSampleLimit) {
+    if (!Array.isArray(samples) || samples.length <= maximumSamples) return samples ?? [];
+    return downsampledIndices(samples.length, maximumSamples).map((index) => samples[index]);
+}
+
 export function rendererResultProjection(result, maximumSamples = defaultPlaybackSampleLimit) {
     // Each sample's values: its states and, in a result that records them, its parts.
-    const stateCount = (result.samples?.[0]?.states?.length ?? 0) + (result.samples?.[0]?.parts?.length ?? 0);
+    const first = countOf(result) ? sampleOf(result, 0) : null;
+    const stateCount = (first?.states?.length ?? 0) + (first?.parts?.length ?? 0);
     const valueBoundedLimit = Math.max(2, Math.floor(defaultPlaybackValueLimit / Math.max(1, stateCount)));
-    const samples = downsampleSamples(result.samples, Math.min(maximumSamples, valueBoundedLimit));
+    const limit = Math.min(maximumSamples, valueBoundedLimit);
+    if (isResultColumns(result)) {
+        // The window is sent samples, never the columns themselves.
+        const { times: _times, values: _values, partValues: _partValues, partsPresent: _partsPresent, stateIds: _stateIds, ...rest } = result;
+        return {
+            ...rest,
+            sampleCount: result.sampleCount ?? result.times.length,
+            samples: downsampledIndices(result.times.length, limit).map((index) => resultColumnSample(result, index)),
+            checkpoints: result.checkpoints?.length ? [result.checkpoints.at(-1)] : []
+        };
+    }
+    const samples = downsampleSamples(result.samples, limit);
     return {
         ...result,
         sampleCount: result.sampleCount ?? result.samples?.length ?? 0,
@@ -40,35 +71,49 @@ export function rendererResultProjection(result, maximumSamples = defaultPlaybac
 
 export function resultSignalSeries(result, signalIds, { startTime = 0, endTime = Infinity, maxPoints = 4000 } = {}) {
     const valuesBySignal = new Map(signalIds.map((signalId) => [signalId, []]));
-    for (const sample of result.samples ?? []) {
-        if (sample.time < startTime || sample.time > endTime) continue;
-        for (const state of sample.states) valuesBySignal.get(state.stateId)?.push({ time: Number(sample.time), value: Number(state.value) });
+    if (isResultColumns(result)) {
+        const width = result.stateIds.length;
+        const wanted = result.stateIds.map((stateId, position) => [valuesBySignal.get(stateId), position]).filter(([values]) => values);
+        for (let index = 0; index < result.times.length; index += 1) {
+            const time = result.times[index];
+            if (time < startTime || time > endTime) continue;
+            for (const [values, position] of wanted) values.push({ time, value: result.values[index * width + position] });
+        }
+    } else {
+        for (const sample of result.samples ?? []) {
+            if (sample.time < startTime || sample.time > endTime) continue;
+            for (const state of sample.states) valuesBySignal.get(state.stateId)?.push({ time: Number(sample.time), value: Number(state.value) });
+        }
     }
     return signalIds.map((signalId) => ({ signalId, samples: thinnedSeries(valuesBySignal.get(signalId), Math.max(2, maxPoints)) }));
 }
 
 // The same of recorded parts, by their places in the result's `parts`: as the desktop reads them from a result's file.
 export function resultPartSeries(result, parts, { startTime = 0, endTime = Infinity, maxPoints = 4000 } = {}) {
-    const samples = (result.samples ?? []).filter((sample) => sample.time >= startTime && sample.time <= endTime);
+    const within = [];
+    for (let index = 0; index < countOf(result); index += 1) {
+        const time = timeOf(result, index);
+        if (time >= startTime && time <= endTime) within.push(index);
+    }
     return parts.map((part) => ({
         signalId: part,
-        samples: thinnedSeries(samples.map((sample) => ({ time: Number(sample.time), value: sample.parts?.[part] ?? NaN })), Math.max(2, maxPoints))
+        samples: thinnedSeries(within.map((index) => ({ time: timeOf(result, index), value: partOf(result, index, part) ?? NaN })), Math.max(2, maxPoints))
     }));
 }
 
 export function nearestResultSample(result, time) {
-    const samples = result?.samples ?? [];
-    if (!samples.length) return null;
+    const count = countOf(result);
+    if (!count) return null;
     let low = 0;
-    let high = samples.length - 1;
+    let high = count - 1;
     while (low < high) {
         const middle = Math.floor((low + high) / 2);
-        if (Number(samples[middle].time) < time) low = middle + 1;
+        if (timeOf(result, middle) < time) low = middle + 1;
         else high = middle;
     }
-    if (low === 0) return samples[0];
-    return Math.abs(Number(samples[low].time) - time) < Math.abs(Number(samples[low - 1].time) - time)
-        ? samples[low] : samples[low - 1];
+    if (low === 0) return sampleOf(result, 0);
+    return Math.abs(timeOf(result, low) - time) < Math.abs(timeOf(result, low - 1) - time)
+        ? sampleOf(result, low) : sampleOf(result, low - 1);
 }
 
 // ---- Recorded parts (docs/proposals/unifiedEntityEditors.md, decision 11): what each term written as an equation added to, or
@@ -97,9 +142,9 @@ export function relationshipPartSeries(result, relationshipId, describe) {
         .map(({ part, index }) => ({
             ...describe(part),
             partIndex: index,
-            samples: (result.samples ?? [])
-                .filter((sample) => Number.isFinite(sample.parts?.[index]))
-                .map((sample) => ({ time: Number(sample.time), value: sample.parts[index] }))
+            samples: Array.from({ length: countOf(result) }, (_, sample) => sample)
+                .filter((sample) => Number.isFinite(partOf(result, sample, index)))
+                .map((sample) => ({ time: timeOf(result, sample), value: partOf(result, sample, index) }))
         }))
         .filter((series) => series.samples.length);
 }

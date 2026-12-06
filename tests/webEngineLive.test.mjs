@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodeProjectContent } from '../src/browserProjectCodec.mjs';
-import { decodeResultFile, encodeEngineCommand } from '../src/engineProtocol.mjs';
+import { decodeResultColumns, decodeResultFile, encodeEngineCommand } from '../src/engineProtocol.mjs';
 import { parameterScheduleCommand } from '../src/parameterSchedule.mjs';
 import { rendererResultProjection } from '../src/resultSession.mjs';
 import { createStdinRingBuffer, drainStdinBytes, pushStdinBytes } from '../src/webEngineStdinBuffer.mjs';
@@ -170,6 +170,7 @@ test('without isolation a run is played back whole from one shared Worker, and l
     assert.match(worker.url, /webEngineWorker\.mjs$/);
     const [request] = worker.posted;
     assert.equal(request.engineModuleUrl, 'https://example.test/app/engine/konjugateEngine.js');
+    assert.equal(request.shape, 'columns', 'The run\'s result is not asked for as typed columns.');
     worker.emit({ requestId: request.requestId + 99, ok: true, outcome: { available: true, result } });
     assert.equal(heard.completes.length, 0, 'An answer to another request is not this run\'s.');
     worker.emit({ requestId: request.requestId, ok: true, outcome: { available: true, result } });
@@ -192,6 +193,21 @@ test('without isolation a run is played back whole from one shared Worker, and l
     worker.emit({ requestId: worker.posted[2].requestId, ok: false, message: 'Out of memory.' });
     await sleep(0);
     assert.deepEqual(heard.errors, [{ jobId: second, message: 'The C++ simulation engine is unavailable.' }, { jobId: third, message: 'Out of memory.' }]);
+});
+
+// docs/proposals/largerProjects.md, recommendation 15: a run's result is kept as typed columns, and the window is sent and reads the
+// samples it holds as it would from a result kept as samples.
+test('a run\'s result kept as typed columns is sent and read as the samples it holds', async () => {
+    const { shim, heard } = batch;
+    const { jobId } = await shim.startWebEngineLiveRun('./engine/konjugateEngine.js', content, { targetTime: 3 });
+    const worker = FakeWorker.created.at(-1);
+    const request = worker.posted.at(-1);
+    const bytes = resultFile({ stateIds: [2], batches: [[0, 1, 2, 3]], values: (time) => [20 + time] });
+    worker.emit({ requestId: request.requestId, ok: true, outcome: { available: true, result: decodeResultColumns(bytes) } });
+    await sleep(0);
+    assert.deepEqual(heard.completes.at(-1), { jobId, result: rendererResultProjection(result) });
+    assert.deepEqual(await shim.readWebEngineResultSeries(jobId, [2]), [{ signalId: 2, samples: result.samples.map((sample) => ({ time: sample.time, value: sample.states[0].value })) }]);
+    assert.deepEqual(await shim.readWebEngineResultSample(jobId, 2.2), result.samples[2]);
 });
 
 test('a result embedded in a loaded project is read like one that was run', async () => {
@@ -246,6 +262,16 @@ test('the live-run Worker posts each new state of the run as it goes, from the e
     assert.deepEqual(posted[2].result.samples.map((sample) => sample.time), [0, 1, 2], 'The end is the whole result, from the file.');
 });
 
+test('the live-run Worker answers with the whole result as typed columns when asked for them', async () => {
+    posted.length = 0;
+    engine.callMain = (Module, argv) => { Module.FS.writeFile(argv[5], resultFile({ stateIds: [2], batches: [[0, 1, 2]], values: (time) => [20 + time] })); return 0; };
+    await liveRunWorker({ data: { engineModuleUrl, content, configuration: {}, stdinRing: createStdinRingBuffer(), shape: 'columns' } });
+    const complete = posted.find((message) => message.type === 'complete');
+    assert.ok(complete, JSON.stringify(posted.map((message) => message.type)));
+    assert.deepEqual(Array.from(complete.result.times), [0, 1, 2]);
+    assert.deepEqual(Array.from(complete.result.values), [20, 21, 22]);
+});
+
 test('the live-run Worker reports an engine that fails, in its own words where it has some', async () => {
     posted.length = 0;
     engine.callMain = (Module) => { Module.options.print('The model has no states.'); return 1; };
@@ -284,6 +310,9 @@ test('the batch Worker answers each run by its request id, whether it finished o
     assert.equal(posted[0].requestId, 7);
     assert.equal(posted[0].ok, true);
     assert.deepEqual(posted[0].outcome.result.samples.map((sample) => sample.states[0].value), [20, 21]);
+    await batchWorker({ data: { requestId: 9, engineModuleUrl, content, configuration: {}, shape: 'columns' } });
+    assert.deepEqual(Array.from(posted.at(-1).outcome.result.values), [20, 21], 'Asked for typed columns, it answers with them.');
+    posted.length = 1;
     engine.callMain = () => 4;
     await batchWorker({ data: { requestId: 8, engineModuleUrl, content, configuration: {} } });
     // With its key, so the page says it in the language in use.

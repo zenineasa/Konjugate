@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import {
-    checkpointPayloadTime, decodeCheckpointPayload, decodeEngineEvent, decodeResultFile, decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchPayload, encodeEngineCommand
+    checkpointPayloadTime, decodeCheckpointPayload, decodeEngineEvent, decodeResultColumns, decodeResultFile, isResultColumns, resultColumnSample, resultColumnSamples, decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchPayload, encodeEngineCommand
 } from '../src/engineProtocol.mjs';
 import { concat, decodeMessage, encodeMessage as encoded, resultFile, uint32BigEndian as uint32 } from './fixtures/engineMessages.mjs';
 
@@ -248,4 +248,56 @@ test('a checkpoint\'s solver and provider states are the base64 Node gives, each
     assert.equal(kept[0].solver.state, Buffer.from(state).toString('base64'));
     // Two strings of 42,196 characters (the solver's and the provider's), about 84 KB; as ropes they were about 2.7 MB.
     assert.ok(each < 200 * 1024, `A decoded checkpoint holds ${Math.round(each / 1024)} KB.`);
+});
+
+// docs/proposals/largerProjects.md, recommendation 15: a result held as typed columns gives every sample decodeResultFile gives, value for
+// value, its recorded parts included where its batch has them and absent where it has none, with the rest the same.
+function resultWithParts() {
+    const stateIds = [2, 3];
+    const parts = [{ sourceId: 7, stateId: 3, negated: false }, { sourceId: 8, stateId: 2, negated: true }];
+    const batches = [
+        { times: [0, 0.5, 1], parts: true },
+        { times: [1.5, 2], parts: false },
+        { times: [2.5, 3, 3.5, 4], parts: true }
+    ];
+    const headerBytes = encoded('ResultFile', {
+        resultVersion: 2, metadataJson: json({ resultVersion: 2, lifecycle: 'completed' }), stateTable: { states: stateIds.map((stateId) => ({ stateId })) },
+        partTable: { parts: parts.map(({ sourceId, stateId, negated }) => ({ sourceId, stateId, negated })) },
+        checkpoints: [0, 2, 4].map((time) => ({ uuid: `c-${time}`, time, values: [time, -time], solverKind: 'euler', solverVersion: 1 }))
+    });
+    let offset = 8 + headerBytes.length;
+    const sections = [];
+    const entries = [];
+    for (const { times, parts: withParts } of batches) {
+        const batch = encoded('SampleBatch', {
+            times, stateCount: 2, values: times.flatMap((time) => [Math.sin(time), time / 3]),
+            ...(withParts ? { partCount: 2, partValues: times.flatMap((time) => [time * 0.1, time === 3 ? Number.NaN : -time]) } : {})
+        });
+        sections.push(uint32(batch.length), batch);
+        entries.push({ startTime: times[0], endTime: times.at(-1), offset, length: batch.length, sampleCount: times.length });
+        offset += 4 + batch.length;
+    }
+    const index = encoded('ResultIndex', { resultVersion: 2, sampleCount: 9, batches: entries });
+    return concat(new Uint8Array([0x4b, 0x4a, 0x52, 0x02]), uint32(headerBytes.length), headerBytes, ...sections, index, uint32(index.length), new TextEncoder().encode('KJIX'));
+}
+
+test('a result held as typed columns gives every sample, part and detail decodeResultFile gives', () => {
+    const file = resultWithParts();
+    for (const checkpoints of ['last', 'all', 'none']) {
+        const samples = decodeResultFile(file, { checkpoints });
+        const columns = decodeResultColumns(file, { checkpoints });
+        assert.ok(isResultColumns(columns) && !isResultColumns(samples));
+        assert.ok(columns.times instanceof Float64Array && columns.values instanceof Float64Array && columns.partValues instanceof Float64Array);
+        assert.equal(columns.values.length, 9 * 2);
+        assert.deepEqual(Array.from(columns.partsPresent), [1, 1, 1, 0, 0, 1, 1, 1, 1]);
+        const { times, values, partValues, partsPresent, stateIds, ...rest } = columns;
+        assert.deepEqual(stateIds, [2, 3]);
+        assert.deepEqual({ ...rest, samples: resultColumnSamples(columns) }, samples, checkpoints);
+        samples.samples.forEach((sample, index) => assert.deepEqual(resultColumnSample(columns, index), sample));
+    }
+    assert.ok(Number.isNaN(decodeResultColumns(file).partValues[6 * 2 + 1]), 'A part that could not be worked out reads NaN.');
+    // Without parts: no part columns at all.
+    const plain = decodeResultColumns(resultFile());
+    assert.equal(plain.partValues, undefined);
+    assert.deepEqual(resultColumnSamples(plain), decodeResultFile(resultFile()).samples);
 });

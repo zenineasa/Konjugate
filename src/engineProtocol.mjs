@@ -864,6 +864,95 @@ export function forEachResultBatch(buffer, visit, { startTime = -Infinity, endTi
     return { ...metadata, sampleCount, ...(parts.length ? { parts } : {}), stabilityFindings, interventions };
 }
 
+// A result's samples as typed columns (docs/proposals/largerProjects.md, recommendation 15): `times`, and `values` sample by sample, each
+// sample's states in `stateIds`' order, as Float64Arrays, 8 bytes a value where one { stateId, value } a value took some 65 to 73; the
+// recorded parts likewise in `partValues`, in `parts`' order, with `partsPresent` saying which samples have them (a batch written
+// without parts has none). Read batch by batch through the index; the rest as decodeResultFile gives it, its checkpoints too.
+// resultColumnSample gives a sample in decodeResultFile's shape, for a caller not yet reading columns.
+export function decodeResultColumns(buffer, { checkpoints = 'last' } = {}) {
+    const layout = resultLayout(buffer);
+    const { metadata, stateIds, parts, checkpointPayloads, stabilityFindings, interventions, sampleCount, batches } = layout;
+    const width = stateIds.length;
+    const partCount = parts.length;
+    const times = new Float64Array(sampleCount);
+    const values = new Float64Array(sampleCount * width);
+    const partValues = partCount ? new Float64Array(sampleCount * partCount).fill(Number.NaN) : null;
+    const partsPresent = partCount ? new Uint8Array(sampleCount) : null;
+    let filled = 0;
+    for (const entry of batches) {
+        filled = fillBatchColumns(buffer, entry, stateIds, partCount, { times, values, partValues, partsPresent }, filled);
+    }
+    return {
+        ...metadata,
+        sampleCount,
+        stateIds,
+        times,
+        values,
+        ...(partCount ? { parts, partValues, partsPresent } : {}),
+        stabilityFindings,
+        interventions,
+        checkpoints: chosenCheckpointPayloads(checkpointPayloads, checkpoints).map((payload) => decodeCheckpointPayload(payload, stateIds))
+    };
+}
+
+// A sample batch's doubles read through the index straight into the columns from sample `filled` on, with no array of numbers between
+// (each packed field copied double by double), checked against its index entry as indexedBatch checks it; returns the next sample.
+function fillBatchColumns(buffer, entry, stateIds, partCount, columns, filled) {
+    const width = stateIds.length;
+    const bytes = buffer.subarray(entry.offset + 4, entry.offset + 4 + entry.length);
+    const copy = (packed, target, start, limit) => {
+        if (packed.length % 8) throw new Error('A packed double field has an invalid length.'); // i18n-ignore: the engine protocol's own check: a bug
+        const count = packed.length / 8;
+        if (start + count > limit) throw new Error('A KJR sample batch is inconsistent with its index.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
+        const view = new DataView(packed.buffer, packed.byteOffset, packed.length);
+        for (let index = 0; index < count; index += 1) target[start + index] = view.getFloat64(index * 8, true);
+        return count;
+    };
+    let timeCount = 0;
+    let valueCount = 0;
+    let stateCount = 0;
+    let batchPartCount = 0;
+    const partScratch = [];
+    for (const item of fields(bytes)) {
+        if (item.number === 1 && item.wireType === 2) timeCount += copy(item.value, columns.times, filled + timeCount, filled + entry.sampleCount);
+        else if (item.number === 2 && item.wireType === 0) stateCount = item.value;
+        else if (item.number === 3 && item.wireType === 2) valueCount += copy(item.value, columns.values, filled * width + valueCount, (filled + entry.sampleCount) * width);
+        else if (item.number === 4 && item.wireType === 0) batchPartCount = item.value;
+        else if (item.number === 5 && item.wireType === 2) partScratch.push(item.value);
+    }
+    if (stateCount !== width || timeCount !== entry.sampleCount || valueCount !== timeCount * width ||
+        columns.times[filled] !== entry.startTime || columns.times[filled + timeCount - 1] !== entry.endTime) {
+        throw new Error('A KJR sample batch is inconsistent with its index.'); // i18n-ignore: the result file's own format check: a damaged file or a bug
+    }
+    // Its parts only when it records every part at every sample of it, as decodeResultFile reads them.
+    const partBytes = partScratch.reduce((total, packed) => total + packed.length, 0);
+    if (partCount && batchPartCount === partCount && partBytes === timeCount * partCount * 8) {
+        let written = 0;
+        for (const packed of partScratch) written += copy(packed, columns.partValues, filled * partCount + written, (filled + timeCount) * partCount);
+        columns.partsPresent.fill(1, filled, filled + timeCount);
+    }
+    return filled + timeCount;
+}
+
+// Whether a result is held as columns (decodeResultColumns) rather than as samples (decodeResultFile).
+export const isResultColumns = (result) => result?.times instanceof Float64Array && result?.values instanceof Float64Array;
+
+// The sample at `index` of a result held as columns, in decodeResultFile's shape: { time, states: [{ stateId, value }], parts? }.
+export function resultColumnSample(columns, index) {
+    const width = columns.stateIds.length;
+    const sample = { time: columns.times[index], states: columns.stateIds.map((stateId, position) => ({ stateId, value: columns.values[index * width + position] })) };
+    if (columns.partsPresent?.[index]) {
+        const partCount = columns.parts.length;
+        sample.parts = Array.from(columns.partValues.subarray(index * partCount, (index + 1) * partCount));
+    }
+    return sample;
+}
+
+// Every sample of a result held as columns, in decodeResultFile's shape.
+export function resultColumnSamples(columns) {
+    return Array.from({ length: columns.times.length }, (_, index) => resultColumnSample(columns, index));
+}
+
 // The one checkpoint nearest a time (the earlier of two as near), decoded from the result's bytes without decoding the others, as
 // src/indexedResultReader.mjs reads one from the file; null when the result has none.
 export function resultCheckpointNearest(buffer, time) {

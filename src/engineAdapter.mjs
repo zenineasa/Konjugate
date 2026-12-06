@@ -11,7 +11,7 @@ import { LocalizedError, t } from './i18n.mjs';
 import { openResult } from './resultFile.mjs';
 import { defaultPlaybackSampleLimit } from './resultSession.mjs';
 import { encodeEngineInput } from './projectFile.mjs';
-import { decodeResultFile, encodeEngineCommand, FramedEngineEventDecoder } from './engineProtocol.mjs';
+import { decodeResultColumns, decodeResultFile, encodeEngineCommand, FramedEngineEventDecoder } from './engineProtocol.mjs';
 import { heldUntil, parameterScheduleCommand } from './parameterSchedule.mjs';
 import { fitArguments } from './fitArguments.mjs';
 import { decodeFittingProgressEvent, decodeFittingReport, decodeInferenceReport, decodeValidationReport, FramedMessageReader } from './reportProtocol.mjs';
@@ -493,7 +493,9 @@ export async function resultForProject(path, options) {
 // holds some of its samples and its last checkpoint.
 // checkpoints: which of the result's checkpoints its snapshots decode, 'last' (what a window continues a run from), 'all' (a launcher's
 // baseline, forked from any instant) or 'none' (docs/proposals/largerProjects.md, recommendation 14).
-export async function startEngineRun(content, configuration, options, { onUpdate, retainResult = false, checkpoints = 'last', growing = false } = {}) {
+// shape: the finished result of a run without updates as samples (decodeResultFile) or as typed columns (decodeResultColumns, for a caller
+// that keeps or writes out the whole result; recommendation 15).
+export async function startEngineRun(content, configuration, options, { onUpdate, retainResult = false, checkpoints = 'last', growing = false, shape = 'samples' } = {}) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
     const directory = await mkdtemp(join(tmpdir(), 'konjugateRun-'));
@@ -596,7 +598,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         try {
             // (What is shown of a growing result's run while it goes is in a file of its own beside it.)
             const bytes = await readFile(growing ? `${outputPath}.live` : outputPath);
-            let snapshot = decodeResultFile(bytes, { checkpoints, ...(onUpdate ? { maximumSamples: 4000 } : {}) });
+            let snapshot = !onUpdate && shape === 'columns' ? decodeResultColumns(bytes, { checkpoints }) : decodeResultFile(bytes, { checkpoints, ...(onUpdate ? { maximumSamples: 4000 } : {}) });
             lastSnapshotError = null;
             if (snapshot.snapshotMode === 'live') {
                 snapshot = { ...snapshot, samples: latestSamples };

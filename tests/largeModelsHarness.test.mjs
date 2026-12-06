@@ -39,7 +39,7 @@ test('the harness measures every step in a process of its own, and skips what is
     await run(['--family', 'allToAll', '--sizes', '6']);
     const { rows, stopped } = JSON.parse(await readFile(output, 'utf8'));
     assert.equal(stopped, null);
-    assert.deepEqual(rows.map((row) => row.step), ['make', 'open', 'save', 'validate', 'run', 'decode-last', 'decode-all', 'decode-stream']);
+    assert.deepEqual(rows.map((row) => row.step), ['make', 'open', 'save', 'validate', 'run', 'decode-last', 'decode-all', 'decode-stream', 'decode-columns']);
     for (const row of rows.filter((entry) => !entry.skipped)) {
         assert.ok(Number.isFinite(row.milliseconds) && row.residentBytes > 0, `${row.step} was not measured.`);
         assert.equal(row.relationships, 15);
@@ -53,6 +53,8 @@ test('the harness measures every step in a process of its own, and skips what is
         assert.equal(decoded['decode-last'].checkpoints, 1);
         assert.ok(decoded['decode-all'].checkpoints > 1);
         assert.equal(decoded['decode-stream'].samples, decoded['decode-all'].samples);
+        assert.equal(decoded['decode-columns'].samples, decoded['decode-all'].samples);
+        assert.equal(decoded['decode-columns'].checkpoints, 1);
     }
     // A budget no step fits: only the model is made, and every other step says why it did not run.
     await run(['--family', 'distinct', '--sizes', '200', '--budget-mb', '201']);

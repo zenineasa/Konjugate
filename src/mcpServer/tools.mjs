@@ -1,7 +1,9 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// The tools of Konjugate's MCP server, stage 1 (docs/proposals/mcpServer.md, "The tools"): a few large ones, each taking a whole step
-// of the work. A change is a list of operations in the assistant's format (schemas/assistantOperations.schema.json), applied and
+// The tools of Konjugate's MCP server (docs/proposals/mcpServer.md, "The tools"): a few large ones, each taking a whole step of the
+// work. Stage 2: while the app is open, the projects in its windows are models too, by the window's id ("w3", from list_app_projects),
+// reached through src/mcpServer/appLink.mjs; a change to one is a proposal the person applies, and show, get_selection and fork_run
+// point at it and branch its run. A change is a list of operations in the assistant's format (schemas/assistantOperations.schema.json), applied and
 // checked as the assistant panel applies and checks one; a run returns a summary, and its values only as asked. Programs, FMUs,
 // plugins, live sessions and encrypted projects are left out ("What stage 1 leaves out").
 //
@@ -26,6 +28,7 @@ import { decodeProjectBundle, encodeProjectFile } from '../projectFile.mjs';
 import { resetCrossingsRequirement, resetsRequirement } from '../resets.mjs';
 import { executionProjectDocument } from '../subsystems.mjs';
 import { ToolInputError } from './protocol.mjs';
+import { appNotOpen } from './appLink.mjs';
 
 // What a run may ask, so an agent's slip (a step of a nanosecond over a day) cannot hold the computer: steps of the run, samples
 // kept, and the time it may take.
@@ -245,22 +248,60 @@ function lastMeasuredTime(csv) {
 
 const placementRules = 'WHERE NODES GO:\n- The person sees the model on a canvas. An addNode without "position" is placed by the server: in columns by the relationships between the new nodes, a source left of what it reaches, to the right of the nodes already there. To place a node yourself, give "position": [x, y, 0], x to the right and y up, nodes about 3.6 apart across and 3.2 apart down.';
 
-const modelArgument ={ type: 'string', description: 'The model\'s id, as new_model or open_model returned it.' };
+const modelArgument = { type: 'string', description: 'The model\'s id, as new_model or open_model returned it, or a project open in Konjugate by its window\'s id ("w3"), as list_app_projects returns it.' };
+const projectArgument = { type: 'string', description: 'The project open in Konjugate, by its window\'s id ("w3"), as list_app_projects returns it.' };
+// A project open in a window of the app, rather than a model of the server's own.
+const isAppModel = (id) => /^w\d+$/.test(String(id ?? ''));
+const appOnly = (tool) => `${tool} works on a project open in Konjugate, by its window's id ("w3") from list_app_projects; this is a model of the server's own. Save it and open_in_app it first.`;
+// How long a proposal may wait for the person before the agent hears that it still waits; progress keeps the client from giving up.
+const proposalTickMs = 10000;
 
 // `workspace`: from openWorkspace. `engineOptions`: how the engine is found (src/engineAdapter.mjs, resolveEnginePath).
 // `examplesDirectory`: the bundled examples; `schemaPath`: the change format's schema. `openFile(path)`: hands a file to the operating
 // system (tests give their own).
-export function createTools({ workspace, engineOptions, examplesDirectory, schemaPath = new URL('../../schemas/assistantOperations.schema.json', import.meta.url), openFile = openWithSystem }) {
+// `appLink`: the way to the app open on this computer (src/mcpServer/appLink.mjs), or null where there is none.
+export function createTools({ workspace, engineOptions, examplesDirectory, schemaPath = new URL('../../schemas/assistantOperations.schema.json', import.meta.url), openFile = openWithSystem, appLink = null }) {
     const models = new Map();
+    // The projects open in the app, as last read: the document, and the run the server made of it (read_results reads it).
+    const appModels = new Map();
     const runs = new Map();
     let nextModel = 1;
     let nextRun = 1;
 
     const model = (id) => {
         const found = models.get(id);
-        if (!found) throw new ToolInputError(`There is no model "${id}". The models open now: ${[...models.keys()].join(', ') || 'none'}; start one with new_model or open_model.`);
+        if (!found) throw new ToolInputError(`There is no model "${id}". The models open now: ${[...models.keys()].join(', ') || 'none'}; start one with new_model or open_model, or find the projects open in Konjugate with list_app_projects.`);
         return found;
     };
+    const appRequest = (method, params, options) => {
+        if (!appLink?.available) throw new ToolInputError(appNotOpen);
+        return appLink.request(method, params, options);
+    };
+    // The project open in a window, read again each time: the person may have changed it since.
+    async function appModel(id, { signal } = {}) {
+        const described = await appRequest('describe', { window: id }, { signal });
+        const entry = appModels.get(id) ?? { id, app: true, file: null, seenDocument: null, lastRun: null };
+        Object.assign(entry, { document: described.document, title: described.title, appFile: described.file, shownRun: described.result });
+        appModels.set(id, entry);
+        return entry;
+    }
+    const anyModel = (id, options) => (isAppModel(id) ? appModel(id, options) : model(id));
+    // Native code in a project the person opened runs only when they run it, in the app (stage 3 asks before an agent may).
+    const refuseAppNativeCode = (entry, doing) => {
+        const refused = unsupportedReason(entry.document);
+        if (refused) throw new ToolInputError(`The server cannot ${doing} "${entry.title}", because ${refused}. The person runs it in Konjugate; fork_run then branches their run with changed values.`);
+    };
+    // A change to a project open in the app: a proposal in its assistant panel, answered once the person applies or discards it.
+    async function proposeToApp(id, { operations, summary }, { signal, progress }) {
+        progress(0, undefined, 'Waiting for the person to apply or discard the change in Konjugate');
+        const started = Date.now();
+        const ticker = setInterval(() => progress(Math.round((Date.now() - started) / 1000), undefined, 'Waiting for the person to apply or discard the change in Konjugate'), proposalTickMs);
+        try {
+            return await appRequest('propose', { window: id, operations, ...(summary ? { summary } : {}) }, { signal });
+        } finally {
+            clearInterval(ticker);
+        }
+    }
     const run = (id) => {
         const found = runs.get(id);
         if (!found) throw new ToolInputError(`There is no run "${id}". Runs kept now: ${[...runs.keys()].join(', ') || 'none'}; only the last ${keptRuns} are kept.`);
@@ -279,6 +320,41 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
 
     async function exampleFiles() {
         return listExampleFiles(examplesDirectory).catch(() => []);
+    }
+
+    // change_model on a project in the app: checked here first as the server checks its own models (the format, and where new nodes
+    // go), then proposed; the app's engine checks it again before the person sees it.
+    async function changeAppModel(id, operations, summary, { signal, progress }) {
+        if (operations.some((operation) => operation?.kind === 'setProgram')) {
+            throw new ToolInputError('setProgram is not available to agents: a program runs as code on the person\'s computer. Write the behaviour as equations, or ask the person to write the program in the app.');
+        }
+        const entry = await appModel(id, { signal });
+        let prepared;
+        try {
+            prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations });
+        } catch (error) {
+            if (error.name === 'AssistantProposalError') throw new ToolInputError(`Nothing was proposed. ${error.message}`);
+            throw error;
+        }
+        const unplaced = operations.filter((operation) => operation.kind === 'addNode' && operation.position === undefined && operation.ref)
+            .map((operation) => prepared.temporaryReferences[operation.ref]).filter((nodeId) => nodeId !== undefined);
+        layOutNewNodes(prepared.document, unplaced);
+        const placed = operations.map((operation) => {
+            const nodeId = operation.kind === 'addNode' && operation.position === undefined && operation.ref ? prepared.temporaryReferences[operation.ref] : undefined;
+            const position = nodeId === undefined ? null : prepared.document.nodes.find((node) => node.id === nodeId)?.position;
+            return position ? { ...operation, position } : operation;
+        });
+        const outcome = await proposeToApp(id, { operations: placed, summary }, { signal, progress });
+        if (!outcome?.applied) {
+            return {
+                text: `The person did not apply the change to "${entry.title}"${outcome?.reason ? `: ${outcome.reason}` : '; they discarded it'}. The project is as it was. Ask them what they want instead.`,
+                structured: { model: id, applied: false, ...(outcome?.reason ? { reason: outcome.reason } : {}) }
+            };
+        }
+        return {
+            text: `The person applied the change to "${entry.title}":\n- ${(outcome.changes ?? []).join('\n- ')}\nIds of the new entities, by ref: ${JSON.stringify(outcome.references ?? {})}`,
+            structured: { model: id, applied: true, changes: outcome.changes ?? [], references: outcome.references ?? {} }
+        };
     }
 
     const tools = [];
@@ -369,26 +445,30 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             }
         },
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-        async handler({ model: id, focus = '' }) {
-            const { document } = model(id);
-            const summary = focusAssistantSummary(summarizeDocumentForAssistant(document), { request: focus, budget: assistantContextBudget.online });
-            return { text: JSON.stringify(summary), structured: summary };
+        async handler({ model: id, focus = '' }, { signal }) {
+            const entry = await anyModel(id, { signal });
+            const summary = focusAssistantSummary(summarizeDocumentForAssistant(entry.document), { request: focus, budget: assistantContextBudget.online });
+            // A project in the app says which it is, and the run the person has on screen (show and fork_run use its time).
+            const described = entry.app ? { project: { window: id, title: entry.title, file: entry.appFile, shownRun: entry.shownRun ?? null }, ...summary } : summary;
+            return { text: JSON.stringify(described), structured: described };
         }
     });
 
     tools.push({
         name: 'change_model',
         title: 'Change a model',
-        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships and parameters, set equations, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again.',
+        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships and parameters, set equations, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model', 'operations'],
             properties: {
                 model: modelArgument,
-                operations: { type: 'array', items: { type: 'object' }, description: 'The operations, in order, as in konjugate://schema/operations (each with "kind").' }
+                operations: { type: 'array', items: { type: 'object' }, description: 'The operations, in order, as in konjugate://schema/operations (each with "kind").' },
+                summary: { type: 'string', description: 'For a project open in Konjugate: one sentence the person reads above the changes, in their language.' }
             }
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-        async handler({ model: id, operations }) {
+        async handler({ model: id, operations, summary }, { signal, progress }) {
+            if (isAppModel(id)) return changeAppModel(id, operations, summary, { signal, progress });
             const entry = model(id);
             if (operations.some((operation) => operation?.kind === 'setProgram')) {
                 throw new ToolInputError('setProgram is not available to agents: a program runs as code on the person\'s computer. Write the behaviour as equations, or ask the person to write the program in the app.');
@@ -436,7 +516,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         },
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         async handler({ model: id, duration, step, output_interval: outputInterval, method }, { signal, progress }) {
-            const entry = model(id);
+            const entry = await anyModel(id, { signal });
+            if (entry.app) refuseAppNativeCode(entry, 'run');
             if (!entry.document.nodes.length) throw new ToolInputError('The model is empty: add nodes and states with change_model first.');
             const saved = entry.document.runConfigurations?.find((configuration) => configuration.id === entry.document.activeRunConfigurationId)
                 ?? entry.document.runConfigurations?.[0] ?? {};
@@ -552,7 +633,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
         async handler({ model: id, data, csv, tune = [], max_simulations: maxSimulations = 200, max_seconds: maxSeconds = 120, apply = true }, { signal, progress }) {
-            const entry = model(id);
+            const entry = await anyModel(id, { signal });
+            if (entry.app) refuseAppNativeCode(entry, 'fit');
             if ((data === undefined) === (csv === undefined)) throw new ToolInputError('Give the measured data either as "data", a .csv file in Konjugate\'s folder, or as "csv" text: one of them.');
             if (csv !== undefined && Buffer.byteLength(csv) > fitLimits.csvBytes) throw new ToolInputError(`The CSV text is more than ${fitLimits.csvBytes / 1024 / 1024} MB; save it as a file in Konjugate's folder and give "data".`);
             const measured = csv ?? (await workspace.read(data, new Set(['.csv']))).bytes.toString('utf8');
@@ -618,7 +700,15 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
                 const target = byId.get(String(numberOf(item.parameterId)));
                 return { id: numberOf(item.parameterId), name: target?.label ?? null, unit: target?.unit ?? '', before: target ? round(target.holder[target.key]) : null, after: round(numberOf(item.value)) };
             });
-            if (apply) {
+            if (apply && entry.app) {
+                // In the app the values are proposed, as any change to the person's project is.
+                const operations = values.filter((value) => value.after !== null).map((value) => {
+                    const target = tuned.find((item) => String(item.id) === String(value.id));
+                    return target?.key === 'initialValue' ? { kind: 'updateState', stateRef: value.id, initialValue: value.after } : { kind: 'updateParameter', parameterRef: value.id, value: value.after };
+                });
+                const outcome = await proposeToApp(id, { operations, summary: `Values fitted to the measured data in ${numberOf(report.evaluations)} simulations` }, { signal, progress });
+                fit.appliedInApp = Boolean(outcome?.applied);
+            } else if (apply) {
                 // The values found go into the model, with the tuning marks the fit was given, as the app's Apply keeps them.
                 const kept = tuningTargets(document);
                 for (const value of values) {
@@ -629,7 +719,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
                 entry.lastRun = null;
             }
             const summary = {
-                model: id, applied: apply, converged: Boolean(report.converged), reason: report.terminationReason, stopped: Boolean(report.stopped),
+                model: id, applied: entry.app ? Boolean(fit.appliedInApp) : apply, converged: Boolean(report.converged), reason: report.terminationReason, stopped: Boolean(report.stopped),
                 startError: report.startObjective === null ? null : round(numberOf(report.startObjective)), finalError: round(numberOf(report.finalLoss)),
                 simulations: numberOf(report.evaluations), failedSimulations: numberOf(report.failedTrials), seconds: round(numberOf(report.elapsedSeconds)),
                 backend: report.backend, values
@@ -637,7 +727,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             const lines = values.map((value) => `${value.name ?? `id ${value.id}`}: ${withUnit(value.before, value.unit)} → ${withUnit(value.after, value.unit)}`);
             const ending = summary.stopped ? 'It was stopped, and these are the best values so far.' : summary.converged ? 'It converged.' : `It ended without converging (${summary.reason}).`;
             return {
-                text: `Fitted ${id} in ${summary.simulations} simulations (${summary.seconds} s, ${summary.backend}). ${ending} Squared error ${summary.startError ?? '?'} at the start, ${summary.finalError} at the end.\n- ${lines.join('\n- ')}\n${apply ? 'The values are kept in the model; run it to compare with the data.' : 'The model was not changed.'}`,
+                text: `Fitted ${id} in ${summary.simulations} simulations (${summary.seconds} s, ${summary.backend}). ${ending} Squared error ${summary.startError ?? '?'} at the start, ${summary.finalError} at the end.\n- ${lines.join('\n- ')}\n${!apply ? 'The model was not changed.' : entry.app ? (fit.appliedInApp ? 'The person applied the values in Konjugate.' : 'The person did not apply the values; the project is as it was.') : 'The values are kept in the model; run it to compare with the data.'}`,
                 structured: summary
             };
         }
@@ -671,6 +761,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         },
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
         async handler({ model: id, file, overwrite = false }) {
+            if (isAppModel(id)) throw new ToolInputError('That project is open in Konjugate, and the person saves it there. change_model proposes changes to it.');
             const saved = await save(model(id), file, overwrite);
             return { text: `Saved ${id} to ${saved.path}${saved.withRun ? ', with its last run' : ''}.`, structured: { model: id, file: saved.name, path: saved.path, withRun: saved.withRun } };
         }
@@ -690,12 +781,116 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         },
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
         async handler({ model: id, file, overwrite = false }) {
+            if (isAppModel(id)) throw new ToolInputError('That project is already open in Konjugate. show points at its parts there.');
             const entry = model(id);
             const saved = await save(entry, file ?? entry.file ?? `${id}.kjt`, overwrite);
             await openFile(saved.path);
             return {
                 text: `Saved ${id} to ${saved.path} and asked the system to open it in Konjugate. If the person changes it there, they save it, and open_model "${saved.name}" reads their changes back.`,
                 structured: { model: id, file: saved.name, path: saved.path }
+            };
+        }
+    });
+
+    tools.push({
+        name: 'list_app_projects',
+        title: 'Projects open in Konjugate',
+        description: 'The projects open in the Konjugate app on this computer, one for each window, with the run the person has on screen. Each window\'s id ("w3") is a model id the other tools take: describe_model, change_model (a proposal the person applies), run_model, read_results, fit_model, show, get_selection and fork_run. A project marked confidential is named only once the person agreed to show it to you.',
+        inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        async handler(_args, { signal }) {
+            if (!appLink?.available || !(await appLink.reachable())) return { text: appNotOpen, structured: { open: false, projects: [] } };
+            const { projects } = await appLink.request('projects', {}, { signal });
+            const line = (project) => `${project.window}: ${project.title === null ? 'a confidential project (describe_model asks the person to show it to you)' : `"${project.title}"${project.file ? ` (${project.file})` : ' (not saved to a file)'}`}${project.focused ? ', in front' : ''}${project.unsaved ? ', with unsaved changes' : ''}${project.result ? `; a run is shown, at ${project.result.time} s of ${project.result.end} s${project.result.running ? ', still running' : ''}` : ''}`;
+            return {
+                text: projects.length ? `Projects open in Konjugate:\n- ${projects.map(line).join('\n- ')}` : 'Konjugate is open with no project window.',
+                structured: { open: true, projects }
+            };
+        }
+    });
+
+    tools.push({
+        name: 'show',
+        title: 'Show in Konjugate',
+        description: 'Point at parts of a project open in Konjugate while you explain: selects the nodes and relationships, frames them on the canvas, opens the card of a single one (with its plots when a run is shown), and moves the shown run to a time. Changes nothing in the model.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['model'],
+            properties: {
+                model: projectArgument,
+                entities: { type: 'array', items: { type: 'integer' }, description: 'Ids of nodes and relationships, as describe_model gives them.' },
+                time: { type: 'number', description: 'Move the shown run to this time, in seconds.' },
+                open_card: { type: 'boolean', description: 'Open the card of a single node or relationship. Default true.' }
+            }
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        async handler({ model: id, entities = [], time, open_card: open = true }, { signal }) {
+            if (!isAppModel(id)) throw new ToolInputError(appOnly('show'));
+            if (!entities.length && time === undefined) throw new ToolInputError('Give "entities" to point at, a "time" to move the shown run to, or both.');
+            const shown = await appRequest('show', { window: id, entities, ...(time !== undefined ? { time } : {}), open }, { signal });
+            const at = shown.result ? ` The shown run is at ${shown.result.time} s.` : '';
+            return { text: `Shown in Konjugate: ${shown.shown.nodes} node(s), ${shown.shown.relationships} relationship(s).${at}`, structured: { model: id, ...shown } };
+        }
+    });
+
+    tools.push({
+        name: 'get_selection',
+        title: 'What the person selected',
+        description: 'What the person has selected on the canvas of a project open in Konjugate, and, when a run is shown, the time it is at and the selected nodes\' values then. Use it when they say "this one" or "here".',
+        inputSchema: { type: 'object', additionalProperties: false, required: ['model'], properties: { model: projectArgument } },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        async handler({ model: id }, { signal }) {
+            if (!isAppModel(id)) throw new ToolInputError(appOnly('get_selection'));
+            const selection = await appRequest('selection', { window: id }, { signal });
+            const value = (item) => `${item.node} › ${item.state}: ${withUnit(item.value, item.unit)}`;
+            const parts = [
+                selection.nodes.length ? `Selected nodes: ${selection.nodes.map((node) => `"${node.name}" (id ${node.id})`).join(', ')}.` : '',
+                selection.relationship ? `Selected relationship: "${selection.relationship.name}" (id ${selection.relationship.id}).` : '',
+                !selection.nodes.length && !selection.relationship ? 'Nothing is selected.' : '',
+                selection.result ? `A run is shown, at ${selection.result.time} s of ${selection.result.end} s${selection.result.branch ? ` (${selection.result.branch})` : ''}${selection.values?.length ? `; values then:\n- ${selection.values.map(value).join('\n- ')}` : '.'}` : 'No run is shown.'
+            ];
+            return { text: parts.filter(Boolean).join(' '), structured: { model: id, ...selection } };
+        }
+    });
+
+    tools.push({
+        name: 'fork_run',
+        title: 'Fork the shown run',
+        description: 'Branch the run shown in a project open in Konjugate at a time, with live parameters changed, and run the branch there; the person compares the branches in Konjugate\'s branches panel. Returns when the branch has run, with each state\'s final value. Call it once for each what-if ("three valve sizes" is three forks). The model itself is not changed. Only a live parameter (mode "live") can change in a fork, as in the person\'s own Fork: to vary a constant one, first propose making it live with change_model (updateParameter with "mode": "live"), and once the person has applied it and run the model again, fork that run.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['model', 'values'],
+            properties: {
+                model: projectArgument,
+                time: { type: 'number', description: 'Fork at this time of the shown run, in seconds. Default: the time it is shown at.' },
+                values: {
+                    type: 'array', description: 'The live parameters to change in the branch, each by id, symbol or "Owner › Name", with its new value in the parameter\'s unit.',
+                    items: { type: 'object', properties: { parameter: { type: ['string', 'integer'] }, value: { type: 'number' } }, required: ['parameter', 'value'] }
+                }
+            }
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        async handler({ model: id, time, values }, { signal, progress }) {
+            if (!isAppModel(id)) throw new ToolInputError(appOnly('fork_run'));
+            const entry = await appModel(id, { signal });
+            const parameters = tuningTargets(entry.document).filter((target) => target.key === 'value');
+            const resolved = values.map(({ parameter, value }) => {
+                const text = String(parameter).trim();
+                const matches = parameters.filter((target) => String(target.id) === text || target.label === text || target.label.replace(' › ', ' > ') === text || target.symbol === text);
+                if (matches.length !== 1) {
+                    const list = parameters.map((target) => `${target.label} (${target.symbol}, id ${target.id})`).join('; ');
+                    throw new ToolInputError(matches.length ? `"${text}" names several parameters: give its id. ${list}` : `There is no parameter "${text}". Parameters: ${list}.`);
+                }
+                if (!matches[0].live) throw new ToolInputError(`${matches[0].label} is a constant, and only live parameters change in a fork. Propose making it live first: change_model with { "kind": "updateParameter", "parameterRef": ${matches[0].id}, "mode": "live" }; once the person applies it and runs the model again, fork that run.`);
+                return { parameter: matches[0].id, value, label: matches[0].label, unit: matches[0].unit, before: matches[0].holder.value };
+            });
+            progress(0, undefined, 'Forking the run in Konjugate');
+            const forked = await appRequest('fork', { window: id, ...(time !== undefined ? { time } : {}), values: resolved.map(({ parameter, value }) => ({ parameter, value })) }, {
+                signal, onProgress: (message) => progress(0, undefined, message)
+            });
+            const changed = resolved.map((item) => `${item.label}: ${withUnit(item.before, item.unit)} → ${withUnit(item.value, item.unit)}`);
+            const finals = (forked.final ?? []).map((item) => `${item.node} › ${item.state}: ${withUnit(item.value, item.unit)}`);
+            return {
+                text: `Forked the run of "${entry.title}" at ${round(forked.forkTime)} s${forked.branch ? ` as "${forked.branch}"` : ''}, with ${changed.join('; ') || 'nothing changed'}. It ran to ${forked.end} s (${forked.lifecycle ?? 'ended'}). Final values:\n- ${finals.join('\n- ')}\nThe person compares the branches in Konjugate's branches panel.`,
+                structured: { model: id, ...forked, changed: resolved.map(({ parameter, label, unit, before, value }) => ({ parameter, label, unit, before, value })) }
             };
         }
     });
@@ -716,6 +911,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     const close = async () => {
         for (const entry of runs.values()) await entry.cleanup?.().catch(() => {});
         runs.clear();
+        appLink?.close();
     };
 
     return { tools, resources, close };

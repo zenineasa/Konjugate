@@ -302,5 +302,7 @@
     "vendorTools.copilot.defaultModel": "In the assistant's model list for GitHub Copilot: leaves the choice of model to Copilot.",
     "assistant.writeInCpp.request": "Prefilled into the assistant's prompt by the code editor's “Ask the assistant to write the body” (Write it in C++). {program} names the part, such as “Heater” or “Wall → Room”. The person may change it before sending.",
     "assistant.writeInCpp.note": "A note above the assistant's prompt while a request started from Write it in C++ is pending, saying exactly what will be sent; dismissable.",
-    "assistant.change.writeProgram": "One line of an assistant proposal under review: the assistant wrote a C++ program, which goes into the code editor's draft, not into the model."
+    "assistant.change.writeProgram": "One line of an assistant proposal under review: the assistant wrote a C++ program, which goes into the code editor's draft, not into the model.",
+    "assistant.agent.confidentialConfirm": "A yes/no question before an AI agent sees a confidential project. {project} is the project’s name; {agent} the agent’s, such as claude-code, not translated.",
+    "assistant.agent.proposalFrom": "Note at the top of a proposal an AI agent sent. {agent} is its name, such as claude-code, not translated."
 }

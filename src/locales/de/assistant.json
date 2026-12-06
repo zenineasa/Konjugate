@@ -1,6 +1,8 @@
 {
     "assistant.about": "Zu",
     "assistant.aboutReference": "Zu: {summary}",
+    "assistant.agent.confidentialConfirm": "„{project}“ ist als vertraulich markiert oder mit einem Passwort geschützt. {agent}, ein mit Konjugate verbundener KI-Agent, möchte es sehen: das Modell mit seinen Namen, Parametern und Gleichungen sowie seine Ergebnisse. Was der Agent sieht, kann an das Unternehmen gesendet werden, das ihn betreibt, nach dessen eigenen Bedingungen.\n\nEs {agent} zeigen?",
+    "assistant.agent.proposalFrom": "Vorgeschlagen von {agent}, einem mit Konjugate verbundenen KI-Agenten. Nichts ändert sich, bevor Sie den Vorschlag anwenden.",
     "assistant.anotherFailed": "Ein weiterer Vorschlag konnte nicht vorbereitet werden: {reason}",
     "assistant.answer": "Antworten",
     "assistant.applyAssistantProposal": "Vorschlag anwenden",

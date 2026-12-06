@@ -47,13 +47,16 @@ test('the official client connects, and finds every tool with its annotations an
 
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name),
-        ['new_model', 'open_model', 'describe_model', 'change_model', 'run_model', 'read_results', 'fit_model', 'save_model', 'open_in_app']);
+        ['new_model', 'open_model', 'describe_model', 'change_model', 'run_model', 'read_results', 'fit_model', 'save_model', 'open_in_app', 'list_app_projects', 'show', 'get_selection', 'fork_run']);
     for (const tool of tools) {
         assert.equal(tool.inputSchema.type, 'object', `${tool.name} takes an object.`);
         assert.equal(tool.annotations?.openWorldHint, false, `${tool.name} reaches nothing outside the computer.`);
         assert.equal(typeof tool.annotations?.readOnlyHint, 'boolean', `${tool.name} says whether it changes anything.`);
     }
     assert.equal(tools.find((tool) => tool.name === 'save_model').annotations.readOnlyHint, false);
+    // Stage 2: pointing at a project in the app and reading its selection change nothing; a fork adds a branch to its run.
+    for (const name of ['list_app_projects', 'show', 'get_selection']) assert.equal(tools.find((tool) => tool.name === name).annotations.readOnlyHint, true, `${name} changes nothing.`);
+    assert.equal(tools.find((tool) => tool.name === 'fork_run').annotations.readOnlyHint, false);
 
     const { resources } = await client.listResources();
     assert.deepEqual(resources.map((resource) => resource.uri).sort(), ['konjugate://rules/equations', 'konjugate://schema/operations']);

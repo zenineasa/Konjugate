@@ -16,6 +16,7 @@ import { readFile } from 'node:fs/promises';
 import { createMcpServer } from './protocol.mjs';
 import { createTools } from './tools.mjs';
 import { defaultWorkspace, openWorkspace } from './workspace.mjs';
+import { createAppLink } from './appLink.mjs';
 
 const repositoryPath = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -24,7 +25,8 @@ export const serverInstructions = [
     'Konjugate simulates systems that change over time: nodes hold states (a temperature, a charge, a level) with units, source terms and relationships between nodes are equations in LaTeX, and its engine integrates them.',
     'To build a model: new_model, then read the resource konjugate://rules/equations, then change_model with operations in the format of konjugate://schema/operations. A change is checked by the engine and kept only if it is valid; if it is refused, fix the problems it lists and send it again.',
     'run_model returns a summary of every state with its unit; read_results gives values over time. save_model writes a .kjt file in Konjugate\'s folder, and open_in_app opens it in the Konjugate app for the person to see; open_model reads it back after they change it there.',
-    'Programs (C++ or Python), FMUs and password-protected projects are not available here: the person uses the app for those.'
+    'Programs (C++ or Python), FMUs and password-protected projects are not available here: the person uses the app for those.',
+    'While the Konjugate app is open, list_app_projects lists the projects in its windows; a window\'s id ("w3") is a model id. change_model on one is shown to the person as a proposal, and returns once they apply or discard it. show points at parts of it while you explain, get_selection says what the person selected ("this one"), and fork_run branches the run they have on screen with changed values, for them to compare.'
 ].join('\n');
 
 function workspaceArgument(argv) {
@@ -38,18 +40,26 @@ function workspaceArgument(argv) {
 
 // `applicationPath`: where package.json, examples/ and schemas/ are (the app's app.getAppPath(), or the repository); `engineOptions`: how
 // the engine is found, as src/engineAdapter.mjs takes them (the app gives its own; on its own, the engine built in the repository).
+// `userData`: the app's profile folder, through which the app open on this computer is reached (stage 2); on its own, the server
+// reaches an app only when KONJUGATE_APP_USER_DATA names that folder.
 export async function startServer({
     argv = process.argv.slice(2), input = process.stdin, output = process.stdout, openFile,
-    applicationPath = repositoryPath, engineOptions = { applicationPath, resourcesPath: '', packaged: false }
+    applicationPath = repositoryPath, engineOptions = { applicationPath, resourcesPath: '', packaged: false },
+    userData = process.env.KONJUGATE_APP_USER_DATA || null
 } = {}) {
     const log = (text) => process.stderr.write(`[konjugate-mcp] ${text}\n`);
     const workspace = await openWorkspace(workspaceArgument(argv));
     const { version } = JSON.parse(await readFile(join(applicationPath, 'package.json'), 'utf8'));
+    let client = {};
+    const appLink = createAppLink({ userData, agent: () => ({ name: typeof client.name === 'string' ? client.name : '', version: typeof client.version === 'string' ? client.version : '' }) });
     const { tools, resources, close } = createTools({
         workspace, engineOptions, examplesDirectory: join(applicationPath, 'examples'),
-        schemaPath: join(applicationPath, 'schemas', 'assistantOperations.schema.json'), ...(openFile ? { openFile } : {})
+        schemaPath: join(applicationPath, 'schemas', 'assistantOperations.schema.json'), ...(openFile ? { openFile } : {}), appLink
     });
-    const server = createMcpServer({ serverInfo: { name: 'konjugate', title: 'Konjugate', version }, instructions: serverInstructions, tools, resources, log });
+    const server = createMcpServer({
+        serverInfo: { name: 'konjugate', title: 'Konjugate', version }, instructions: serverInstructions, tools, resources, log,
+        onInitialize: (clientInfo) => { client = clientInfo; }
+    });
     log(`Konjugate ${version}; folder ${workspace.root}`);
     await server.serve({ input, output });
     await close();

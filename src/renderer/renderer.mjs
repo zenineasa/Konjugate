@@ -11848,10 +11848,22 @@ async function refreshAgentSettings() {
         $('#agentsClaudeCodeCommand').textContent = agentConnectionShown.claudeCode;
         $('#agentsConfiguration').textContent = agentConnectionShown.configuration;
         $('#agentsStatus').textContent = '';
+        showAgentLinkStatus(await window.agentConnection.linkStatus());
     } catch (error) {
         $('#agentsStatus').textContent = localizedMessage(error);
     }
 }
+// "Projects open in Konjugate": whether agents reach this app's windows, and who is connected now (src/agentLinkMain.mjs).
+function showAgentLinkStatus({ enabled, agents = [] } = {}) {
+    $('#agentsLinkEnabled').checked = enabled !== false;
+    const names = [...new Set(agents.map((agent) => agent.name))];
+    $('#agentsLinkStatus').hidden = enabled === false;
+    $('#agentsLinkStatus').textContent = names.length ? t('settings.agents.connected', { agents: formatList(names) }) : t('settings.agents.noneConnected');
+}
+window.agentConnection?.onLinkStatus?.(showAgentLinkStatus);
+$('#agentsLinkEnabled')?.addEventListener('change', (event) => {
+    window.agentConnection.setLinkEnabled(event.target.checked).then(showAgentLinkStatus, (error) => { $('#agentsStatus').textContent = localizedMessage(error); });
+});
 const copyAgentText = async (text) => {
     if (!text) return;
     await navigator.clipboard.writeText(text);
@@ -12789,6 +12801,7 @@ async function loadProjectDocument(document, {
     ownershipSettled = true;
     savedCopyOwnership = null;
     confidentialHostedAssistantConfirmed = false;
+    agentConsent.clear();
     addonDataUnsaved = false;
     clearRenderedModel();
     // Every card at the canvas belongs to the project before: a node's, a relationship's or a subsystem's card left open would edit
@@ -14011,6 +14024,7 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
 // something else (switching model configuration, a hard generation error) needs to clear
 // whatever the panel was showing -- proposal or clarification -- without assuming which.
 function discardAssistantProposal() {
+    settleAgentProposal({ applied: false });
     assistantPreviewRevision += 1;
     assistantFailure = null;
     $('#assistantFailureActions').hidden = true;
@@ -14059,6 +14073,7 @@ function commitAssistantProposal() {
         $('#assistantError').hidden = false;
         $('#applyAssistantProposal').disabled = true;
         pendingAssistantProposal = null;
+        settleAgentProposal({ applied: false, reason: 'The model changed in Konjugate after the change was proposed, so it was not applied. Describe the model again and propose the change again.' }); // i18n-ignore: for the agent
         return false;
     }
     const before = currentDocument;
@@ -14071,6 +14086,7 @@ function commitAssistantProposal() {
         undo: () => replaceModelContents(before),
         redo: () => replaceModelContents(after)
     });
+    settleAgentProposal({ applied: true });
     discardAssistantProposal();
     hideAssistantPanel();
     if (tour.active) tutorialAssistantApplied = true;
@@ -18159,6 +18175,198 @@ $('#discardAssistantProposal').addEventListener('click', () => {
     discardAssistantProposal();
 });
 $('#applyAssistantProposal').addEventListener('click', commitAssistantProposal);
+
+// Agents on this project (docs/proposals/mcpServer.md, stage 2): an agent connected through Konjugate's MCP server (src/agentLinkMain.mjs)
+// reads the project open in this window, proposes changes to it in the assistant's panel, points at its nodes and forks its run. Nothing
+// it sends changes the model until the person presses Apply; a project marked confidential, or kept with a password, is shown to an agent
+// only once the person agrees, once for each project opened and each agent, as for a hosted model (confirmConfidentialHostedAssistant).
+// What is sent back is English, for the agent.
+const agentConsent = new Map();
+// The agent's proposal under review in the panel: { requestId, agent, resolve, references }.
+let agentProposal = null;
+
+function settleAgentProposal(outcome) {
+    const waiting = agentProposal;
+    if (!waiting) return;
+    agentProposal = null;
+    waiting.resolve({ ...outcome, ...(outcome.applied ? { references: waiting.references } : {}) });
+}
+
+const agentProjectGuarded = () => projectOwnership?.confidential === true || Boolean(currentProjectPassword);
+const agentProjectTitle = () => $('.documentTitle').textContent || 'Untitled'; // i18n-ignore: for the agent
+function agentMaySee(agent) {
+    if (!agentProjectGuarded()) return true;
+    if (agentConsent.has(agent.name)) return agentConsent.get(agent.name);
+    const agreed = window.confirm(t('assistant.agent.confidentialConfirm', { agent: agent.name, project: agentProjectTitle() }));
+    agentConsent.set(agent.name, agreed);
+    return agreed;
+}
+function requireAgentConsent(agent) {
+    if (!agentMaySee(agent)) throw new Error('The person did not agree to show this project to you: it is marked confidential or kept with a password. They can reopen it to be asked again.');
+}
+
+// The states of the result shown now, at one of its samples, named as describe_model names them.
+function agentStateValues(sample) {
+    if (!sample) return [];
+    const states = new Map(model.nodes.filter((node) => !node.deleted).flatMap((node) => node.states.map((state) => [state.id, { node: node.title, state: state.label, unit: state.unit ?? '' }])));
+    return sample.states.map(({ stateId, value }) => ({ stateId, ...(states.get(stateId) ?? {}), value: Number(Number(value).toPrecision(6)) }));
+}
+const agentResultInfo = () => (activeResult ? {
+    time: Number(Number(activeResult.samples[activeResultSampleIndex]?.time ?? 0).toPrecision(6)),
+    end: Number(Number(activeResult.samples.at(-1)?.time ?? 0).toPrecision(6)),
+    running: simulationRunning,
+    branch: branches.get(activeBranchUuid)?.label ?? null,
+    branches: branches.size
+} : null);
+
+const agentHandlers = {
+    info(_params, agent) {
+        const hidden = agentProjectGuarded() && agentConsent.get(agent.name) !== true;
+        return {
+            title: hidden ? null : agentProjectTitle(),
+            file: hidden || !currentProjectPath ? null : currentProjectPath.split(/[\\/]/).pop(),
+            confidential: agentProjectGuarded(),
+            unsaved: documentController.dirty,
+            result: hidden ? null : agentResultInfo()
+        };
+    },
+    describe(_params, agent) {
+        requireAgentConsent(agent);
+        return { title: agentProjectTitle(), file: currentProjectPath ? currentProjectPath.split(/[\\/]/).pop() : null, document: serializeProjectDocument(), result: agentResultInfo() };
+    },
+    // A change, as the panel's own assistant proposes one: checked by the engine, shown with its changes, and answered once the person
+    // applies or discards it.
+    async propose({ operations, summary = '', assumptions = [] }, agent, { requestId, signal }) {
+        requireAgentConsent(agent);
+        if (activeResult) throw new Error('The person is looking at a run\'s results in this window, and a change can only be applied to the model: ask them to close the results (Close), then propose it again.');
+        if (pendingAssistantProposal || agentProposal || assistantGenerationController) throw new Error('The person has another proposal in Konjugate\'s assistant panel, or the assistant is preparing one. Ask them to apply or discard it first, then propose this again.');
+        // With no summary of its own, the panel says what it says of any proposal.
+        const proposal = { responseKind: 'proposal', proposalVersion: 1, summary: summary ? String(summary) : '', assumptions: Array.isArray(assumptions) ? assumptions.map(String) : [], operations };
+        pendingAssistantTurnRecord = null;
+        assistantProposalNote = t('assistant.agent.proposalFrom', { agent: agent.name });
+        const checked = await previewAssistantProposal(proposal, { recordOutcome: false });
+        assistantProposalNote = '';
+        if (!checked.valid) {
+            if (!checked.superseded) discardAssistantProposal();
+            const problems = checked.problems?.length ? `\n- ${checked.problems.join('\n- ')}` : '';
+            throw new Error(`Nothing was proposed: ${checked.error ?? 'the change was refused'}${problems}`);
+        }
+        const references = buildAssistantProposal(JSON.parse(pendingAssistantProposal.baseDocument), proposal).temporaryReferences;
+        // In English in the conversation's record, as every turn's outcome is.
+        const said = proposal.summary || 'model changes'; // i18n-ignore: the conversation's record, in English
+        pendingAssistantTurnRecord = pushAssistantTurn(`${agent.name}: ${said}`, `Proposed: ${said}`, proposal, null, null, {
+            context: { model: { configuration: agent.name, provider: 'agent', model: agent.name }, project: { title: agentProjectTitle(), path: currentProjectPath ?? '' } }
+        });
+        $('#assistantPanel').classList.remove('collapsed');
+        return new Promise((resolve) => {
+            agentProposal = { requestId, agent, references, resolve };
+            signal.addEventListener('abort', () => {
+                if (agentProposal?.requestId !== requestId) return;
+                updateAssistantTurnOutcome(pendingAssistantTurnRecord, `Withdrawn by ${agent.name}`);
+                pendingAssistantTurnRecord = null;
+                discardAssistantProposal();
+            }, { once: true });
+        }).then((outcome) => ({ ...outcome, changes: checked.changes.map((change) => change.label) }));
+    },
+    // Points at what the agent is talking about: selects and frames nodes and relationships, opens a node's card (with its plots when a
+    // run is shown), and moves the shown run to a time. Changes nothing in the model.
+    show({ entities = [], time, open = true }, agent) {
+        requireAgentConsent(agent);
+        const ids = entities.map(Number);
+        const nodes = ids.map((id) => nodeObjects.get(id)).filter((node) => node?.visible);
+        const relationships = ids.map((id) => relationshipObjects.get(id)).filter((relationship) => relationship?.line.visible);
+        const unknown = ids.filter((id) => !nodeObjects.get(id)?.visible && !relationshipObjects.get(id)?.line.visible);
+        if (unknown.length) throw new Error(`There is no node or relationship ${unknown.join(', ')} on the canvas now (ids as describe_model gives them; a node inside a closed subsystem cannot be shown).`); // i18n-ignore: for the agent
+        if (time !== undefined && !activeResult) throw new Error('No run is shown in this window, so there is no time to move to. The person runs the model, or you fork the shown run with fork_run.');
+        if (nodes.length) {
+            nodes.forEach((node, index) => selectNode(node, { additive: index > 0 }));
+            if (nodes.length === 1 && !relationships.length && open) openNodeEditor(nodes[0].userData.definition);
+        } else if (relationships.length) {
+            selectRelationship(relationships[0]);
+            if (open) openRelationshipEditor(relationships[0].definition);
+        }
+        if (nodes.length || relationships.length) {
+            const framed = new Set([...nodes.map((node) => node.userData.id), ...relationships.flatMap((relationship) => [relationship.definition.source, relationship.definition.target])]);
+            fitCurrentView({ only: framed });
+        }
+        if (time !== undefined) projectResultSample(nearestSampleIndex(activeResult.samples, Number(time)));
+        return { shown: { nodes: nodes.length, relationships: relationships.length }, result: agentResultInfo() };
+    },
+    selection(_params, agent) {
+        requireAgentConsent(agent);
+        const nodes = [...selectedNodeIds].map((id) => model.nodes.find((node) => node.id === id && !node.deleted)).filter(Boolean).map((node) => ({ id: node.id, name: node.title }));
+        const relationship = selectedRelationship ? { id: selectedRelationship.definition.id, name: selectedRelationship.definition.title } : null;
+        const result = agentResultInfo();
+        return { nodes, relationship, result, ...(result ? { values: agentStateValues(activeResult.samples[activeResultSampleIndex]).filter((value) => !nodes.length || nodes.some((node) => node.name === value.node)) } : {}) };
+    },
+    // A fork of the shown run at a time, with parameters changed, as a branch of the run the person compares in the branches panel. It
+    // starts as the person's own fork would (the run settings they last chose), and is answered when it ends.
+    async fork({ time, values = [] }, agent, { signal, progress }) {
+        requireAgentConsent(agent);
+        if (!activeResult) throw new Error('No run is shown in this window. Ask the person to run the model first; a fork starts from a time of the shown run.');
+        if (simulationRunning) throw new Error('A run is going in this window; fork once it has ended.');
+        if (!activeEngineJobId || !canForkActiveResult() || typeof window.engine.readCheckpoint !== 'function') throw new Error('This run cannot be forked: it keeps no checkpoints to start from.');
+        // Only a live parameter can change in a run once it has started, as the person's own Fork offers (renderForkParameterControls).
+        const owners = parameterOwnersInModel().filter(({ parameter }) => parameter.mode === 'live');
+        const overrides = values.map(({ parameter, value }) => {
+            const found = owners.find((owner) => String(owner.parameter.id) === String(parameter));
+            if (!found) throw new Error(`Parameter ${parameter} is not a live parameter of this project, and only live parameters change in a fork. Live parameters: ${owners.map((owner) => `${owner.parameter.name ?? owner.parameter.symbol} (id ${owner.parameter.id})`).join('; ') || 'none'}.`);
+            if (!Number.isFinite(Number(value))) throw new Error(`The value for parameter ${parameter} must be a number.`);
+            return { parameterId: found.parameter.id, entry: { kind: 'value', value: Number(value) } };
+        });
+        const at = time === undefined ? Number(activeResult.samples[activeResultSampleIndex]?.time ?? 0) : Number(time);
+        const checkpoint = await window.engine.readCheckpoint(activeEngineJobId, at).catch(() => null);
+        if (!checkpoint) throw new Error(`The run keeps no checkpoint at or before ${at} s to fork from.`);
+        setBranchesPanelOpen(false);
+        pendingRestart = null;
+        pendingFork = { parentBranchUuid: activeBranchUuid, forkTime: checkpoint.time, checkpoint, overrides };
+        const source = fillRunConfigurationFields({ continuing: true });
+        runLaunchSettings.targetTime = Math.max(runUntil(), checkpoint.time + source.globalTimeStep);
+        const parent = activeBranchUuid;
+        const parentJob = activeEngineJobId;
+        // Started running even when the person's runs start paused: the agent is answered when the fork ends.
+        const startPaused = runLaunchSettings.startPaused;
+        runLaunchSettings.startPaused = false;
+        try {
+            await startSimulation();
+        } finally {
+            runLaunchSettings.startPaused = startPaused;
+        }
+        // A fork that started has a job of its own; one that did not says why on the Run button.
+        if (activeEngineJobId === parentJob) {
+            const why = !currentValidation.valid ? 'the model is not valid now' : $('#runButton').title || $('#statusText').textContent;
+            pendingFork = null;
+            throw new Error(`The fork could not start: ${why}.`);
+        }
+        const onAbort = () => { if (simulationRunning && activeEngineJobId) void window.engine.setExecutionState(activeEngineJobId, 'stopped').catch(() => {}); };
+        signal.addEventListener('abort', onAbort, { once: true });
+        // Until it has ended and its branch is the one shown (a short fork can end before its first samples are drawn).
+        for (let waited = 0; simulationRunning || (activeBranchUuid === parent && waited < 10000); waited += 250) {
+            if (waited && waited % 5000 === 0) progress(`The fork is running in Konjugate, at ${agentResultInfo()?.end ?? '?'} s`);
+            await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        signal.removeEventListener('abort', onAbort);
+        const result = agentResultInfo();
+        return { forkTime: checkpoint.time, branch: result?.branch ?? null, end: result?.end ?? null, lifecycle: activeResult?.lifecycle ?? null, final: agentStateValues(activeResult?.samples.at(-1)) };
+    }
+};
+
+const agentRequests = new Map();
+window.agentConnection?.onRequest?.(async ({ requestId, method, params, agent }) => {
+    const handler = agentHandlers[method];
+    const controller = new AbortController();
+    agentRequests.set(requestId, controller);
+    try {
+        if (!handler) throw new Error(`Unknown request ${method}.`);
+        const result = await handler(params ?? {}, agent ?? { name: 'An agent' }, { requestId, signal: controller.signal, progress: (message) => window.agentConnection.progress(requestId, message) });
+        await window.agentConnection.respond(requestId, { result });
+    } catch (error) {
+        await window.agentConnection.respond(requestId, { error: String(error?.message ?? error) });
+    } finally {
+        agentRequests.delete(requestId);
+    }
+});
+window.agentConnection?.onCancel?.((requestId) => agentRequests.get(requestId)?.abort());
 $('#assistantChanges').addEventListener('click', (event) => {
     const control = event.target.closest('[data-focus-entity]');
     if (control) inspectAssistantEntity(Number(control.dataset.focusEntity));
@@ -24317,7 +24525,8 @@ function setCameraCorner(direction) {
     $$('.cubeFace').forEach((face) => face.classList.remove('active'));
 }
 
-function fitCurrentView() {
+// `only`: the ids of the nodes to frame (an agent's show); every node otherwise.
+function fitCurrentView({ only = null } = {}) {
     // A camera view reset (e.g. the default view a freshly loaded example resets to) animates
     // over 650ms via cameraAnimation/updateCameraAnimation, which keeps overwriting camera.position
     // on every subsequent render frame until it finishes. Fitting the view while that's still
@@ -24327,19 +24536,19 @@ function fitCurrentView() {
     cameraAnimation = null;
     orbitControls.enabled = true;
     const bounds = new THREE.Box3();
-    nodeObjects.forEach((object) => {
-        if (object.visible) bounds.expandByObject(object);
+    nodeObjects.forEach((object, id) => {
+        if (object.visible && (!only || only.has(id))) bounds.expandByObject(object);
     });
     // A box with terminals (an instance with declared ports, an FMU node), and room beside it for them (stage 5 of
     // docs/proposals/rootPorts.md); a model without any is framed as before.
     boxTerminals.forEach(({ box }) => {
-        if (!box.object.visible) return;
+        if (!box.object.visible || (only && !only.has(box.object.userData.id))) return;
         bounds.expandByObject(box.object);
         if (box.terminals.inputs.length) bounds.expandByPoint(box.object.position.clone().add(new THREE.Vector3(-3.5, 0, 0)));
         if (box.terminals.outputs.length) bounds.expandByPoint(box.object.position.clone().add(new THREE.Vector3(3.5, 0, 0)));
     });
     // The model's own ports are part of what it shows: their terminals, with room for the label beside each.
-    if (projectComponentBlock?.ports?.length) {
+    if (!only && projectComponentBlock?.ports?.length) {
         syncRootPortTerminals();
         rootPortTerminals.forEach(({ object, label }) => {
             bounds.expandByPoint(object.position);

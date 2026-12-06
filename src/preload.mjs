@@ -167,7 +167,16 @@ contextBridge.exposeInMainWorld('agentConnection', {
     describe: () => ipcRenderer.invoke('agentConnectionDescribe'),
     openFolder: () => ipcRenderer.invoke('agentConnectionOpenFolder'),
     // The Welcome window's "Use with an AI agent" asks this window to show the page.
-    onOpenSettings: (callback) => ipcRenderer.on('agentConnectionOpenSettings', () => callback())
+    onOpenSettings: (callback) => ipcRenderer.on('agentConnectionOpenSettings', () => callback()),
+    // Agents on the project open in this window (src/agentLinkMain.mjs, stage 2): a request is answered with respond, and may be
+    // cancelled by the agent; whether the app listens, and who is connected, for Settings.
+    onRequest: (callback) => ipcRenderer.on('agentLinkRequest', (_event, request) => callback(request)),
+    onCancel: (callback) => ipcRenderer.on('agentLinkCancel', (_event, requestId) => callback(requestId)),
+    respond: (requestId, answer) => ipcRenderer.invoke('agentLinkRespond', { requestId, ...answer }),
+    progress: (requestId, message) => ipcRenderer.send('agentLinkProgress', { requestId, message }),
+    linkStatus: () => ipcRenderer.invoke('agentLinkStatus'),
+    setLinkEnabled: (enabled) => ipcRenderer.invoke('agentLinkSetEnabled', enabled),
+    onLinkStatus: (callback) => ipcRenderer.on('agentLinkStatus', (_event, status) => callback(status))
 });
 
 // Component files (docs/subsystems.md#component-files): a subsystem saved as a .kjt of its own, placed from one, and, for a

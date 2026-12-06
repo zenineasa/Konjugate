@@ -71,6 +71,8 @@
     "assistant.closeBeforeRestore": "Close simulation results before restoring the model.",
     "assistant.collapseAssistantPanelLabel": "Collapse model assistant",
     "assistant.confidentialConfirm": "This project is marked confidential. Your request and a description of the model (its names, parameters and equations) will be sent to {provider}, an online provider that handles it under its own terms.\n\nSend it anyway?",
+    "assistant.agent.confidentialConfirm": "“{project}” is marked confidential or kept with a password. {agent}, an AI agent connected to Konjugate, asks to see it: the model with its names, parameters and equations, and its results. What the agent sees may be sent to the company that runs it, under its own terms.\n\nShow it to {agent}?",
+    "assistant.agent.proposalFrom": "Proposed by {agent}, an AI agent connected to Konjugate. Nothing changes until you apply it.",
     "assistant.confidentialNoteAntigravity": "Google's terms for the Antigravity CLI let people at Google read what is sent and use it to improve Google's products. You can turn data collection off in Antigravity's own settings (run agy and type /config); Google still uses what is sent to provide the service.",
     "assistant.configuration.deleteConfirm": "Delete this model configuration and its stored credential?",
     "assistant.configuration.discardQuestion": "Discard unsaved changes to this model configuration?",

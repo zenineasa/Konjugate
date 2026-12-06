@@ -61,8 +61,8 @@ function matchesType(type, value) {
 // `tools`: [{ name, title, description, inputSchema, annotations, handler(args, { signal, progress }) }], a handler resolving to
 // { text, structured } (structured: a JSON object for clients that read it) or throwing: a ToolInputError, or any error, is the
 // tool's own error. `resources`: [{ uri, name, title, description, mimeType, read() }], read() resolving to the text.
-// `log(text)`: where the server's own notes go (standard error).
-export function createMcpServer({ serverInfo, instructions = '', tools = [], resources = [], log = () => {} }) {
+// `log(text)`: where the server's own notes go (standard error). `onInitialize(clientInfo)`: hears the client's name and version.
+export function createMcpServer({ serverInfo, instructions = '', tools = [], resources = [], log = () => {}, onInitialize = () => {} }) {
     const toolsByName = new Map(tools.map((tool) => [tool.name, tool]));
     const resourcesByUri = new Map(resources.map((resource) => [resource.uri, resource]));
     const active = new Map();
@@ -76,6 +76,7 @@ export function createMcpServer({ serverInfo, instructions = '', tools = [], res
         initialize(params) {
             const asked = params?.protocolVersion;
             protocolVersion = supportedProtocolVersions.includes(asked) ? asked : supportedProtocolVersions[0];
+            onInitialize(params?.clientInfo && typeof params.clientInfo === 'object' ? params.clientInfo : {});
             return {
                 protocolVersion,
                 capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },

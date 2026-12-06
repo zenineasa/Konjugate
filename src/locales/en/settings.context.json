@@ -80,5 +80,11 @@
     "settings.agents.configurationHint": "Where Claude Desktop keeps it: its own menu names, kept in English as Claude Desktop shows them.",
     "settings.agents.versionNote": "Note: the commands start this copy of Konjugate by a name its installer keeps when the app updates (for example the snap’s command or the Microsoft Store’s alias); moving the app changes it.",
     "settings.agents.limitsNote": "Caution note: what an agent cannot do through Konjugate.",
+    "settings.agents.openProjects": "Section title: projects open in this app’s windows, which a connected agent can work on.",
+    "settings.agents.openProjectsLabel": "Switch: whether an AI agent may read and propose changes to the projects open in Konjugate.",
+    "settings.agents.openProjectsHint": "Under the switch. To fork a run is to start a branch of it from a time with changed values.",
+    "settings.agents.openProjectsNote": "Note under the section.",
+    "settings.agents.connected": "{agents} is a list of agent names, such as Claude Code, joined by commas.",
+    "settings.agents.noneConnected": "Status when no agent is connected.",
     "settings.agents.copied": "Said after Copy put a command on the clipboard."
 }

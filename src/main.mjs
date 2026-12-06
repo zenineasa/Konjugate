@@ -19,6 +19,7 @@ import { executionProjectDocument } from './subsystems.mjs';
 import { applyRootPortSignals } from './components.mjs';
 import { agentConnection } from './mcpServer/connection.mjs';
 import { defaultWorkspace as defaultAgentWorkspace } from './mcpServer/workspace.mjs';
+import { installAgentLink } from './agentLinkMain.mjs';
 import { stripEdgeGroups } from './edgeGroups.mjs';
 import { projectDocumentSignals, resultSignalsToCsv } from './resultExport.mjs';
 import { matchRunConfiguration, parseCliFlags } from './cliArgs.mjs';
@@ -1639,7 +1640,7 @@ function beginApplicationShutdown() {
     if (applicationShutdownPromise) return applicationShutdownPromise;
     abortAIOperations();
     applicationShutdownPromise = (async () => {
-        await Promise.all([shutdownEngineJobs(), shutdownValidationOperations(), shutdownInferenceOperations(), shutdownFittingOperations(), pushServiceHostInstance?.stop()]);
+        await Promise.all([shutdownEngineJobs(), shutdownValidationOperations(), shutdownInferenceOperations(), shutdownFittingOperations(), pushServiceHostInstance?.stop(), agentLinkInstance?.stop()]);
         await closeCompletedEngineResults();
     })();
     return applicationShutdownPromise;
@@ -3347,6 +3348,9 @@ ipcMain.handle('agentConnectionDescribe', async () => {
     const folder = defaultAgentWorkspace();
     return { ...agentConnection({ executable: process.execPath, applicationPath: app.getAppPath(), packaged: app.isPackaged, windowsStore: Boolean(process.windowsStore) }), folder };
 });
+// Agents on the projects open in this app's windows (src/agentLinkMain.mjs, docs/proposals/mcpServer.md, stage 2): listening from the
+// first window on, until the app quits or Settings › AI agents turns it off. Never in --cli mode, which is the server's side.
+let agentLinkInstance = null;
 ipcMain.handle('agentConnectionOpenFolder', async () => {
     const folder = defaultAgentWorkspace();
     await mkdir(folder, { recursive: true });
@@ -4815,7 +4819,7 @@ async function runMcpServerCli(args) {
     try {
         const { startServer } = await import('./mcpServer/main.mjs');
         await startServer({
-            argv: args, applicationPath: app.getAppPath(), engineOptions: await engineOptions(),
+            argv: args, applicationPath: app.getAppPath(), engineOptions: await engineOptions(), userData: app.getPath('userData'),
             openFile: async (path) => {
                 const failure = await shell.openPath(path);
                 if (failure) throw new Error(`The file could not be opened: ${failure}`);
@@ -5514,6 +5518,8 @@ app.whenReady().then(async () => {
     if (initialLink) rememberExampleLink(initialLink, firstWindow);
     for (const queuedPath of openFileQueue.splice(0)) openOrFocusProjectFile(queuedPath);
     for (const queuedLink of openLinkQueue.splice(0)) openExampleFromLink(queuedLink);
+    agentLinkInstance = installAgentLink({ ipcMain, BrowserWindow, projectWindows, userData: app.getPath('userData'), version: app.getVersion() });
+    agentLinkInstance.begin().catch((error) => console.warn(`[agent link] ${error.message}`));
 
     // These CLI-driven harness hooks are wired only for this one, first-created window --
     // never inside createProjectWindow() itself, since that factory is also used for every

@@ -487,5 +487,11 @@
     "settings.agents.configurationHint": "In Claude Desktop: Settings › Developer › Edit Config, then restart it",
     "settings.agents.versionNote": "The agent uses this copy of Konjugate, by a name that stays the same when it updates. If you move it, copy these again.",
     "settings.agents.limitsNote": "An agent works with equations only. Programs, FMUs and password-protected projects stay in this app, where you see them before they run.",
+    "settings.agents.openProjects": "Projects open in Konjugate",
+    "settings.agents.openProjectsLabel": "Let agents work on open projects",
+    "settings.agents.openProjectsHint": "While Konjugate is open, the agent can read the project in a window, point at its parts and fork its run. Every change it makes is a proposal you apply in the assistant’s panel.",
+    "settings.agents.openProjectsNote": "A project marked confidential, or kept with a password, is shown to an agent only once you agree. The agent connects through this computer only, never the network.",
+    "settings.agents.connected": "Connected now: {agents}",
+    "settings.agents.noneConnected": "No agent is connected now.",
     "settings.agents.copied": "Copied."
 }

@@ -114,7 +114,7 @@ The other direction needs the same care. The agent may change the model and save
 ### With the app open (stage 2)
 
 Later, the same agent can work on the project open in Konjugate, with no files passed back and forth:
-- The person adds Konjugate's local connection to their client once, from **Settings › AI agents**, which shows the line to paste.
+- Nothing more to set up: the line the person pasted from **Settings › AI agents** in stage 1 also reaches the projects open in Konjugate while it is open.
 - When the agent proposes a change, it appears in the assistant's panel as a proposal, with its list of changes highlighted on the canvas. Nothing happens to the model until the person presses **Apply**, and **Undo** takes it back. The agent is told whether the change was applied or discarded.
 - **The agent can point at things.** While it explains, the canvas moves to what it is talking about: "the heat builds up in the casing", with the casing selected and framed and its temperature plot opened at 400 seconds.
 - **The person can point at things.** They select a node on the canvas and ask in the agent's window: "why does this one oscillate?". The agent reads what is selected and at what time in the run.
@@ -198,7 +198,7 @@ A run is not streamed to the agent. Thirty minutes of a model sampled finely wou
 ### Two places for the same tools
 
 1. **Headless (stage 1).** The app's command line, `konjugate --cli mcp`, speaking MCP over standard input and output. It opens no window and runs while the app is open or closed; the agent's client starts it.
-2. **Inside the running app (stage 2).** The same tools on the project open in a window. A change arrives as a proposal in the assistant's panel, reviewed and applied with **Apply** and undone like any proposal, so a person approves every change to their project. How an MCP client reaches a running app is a design question for that stage. One option is a small stdio program that connects to the app over a local socket with a token the app makes, and that refuses when the app is not running.
+2. **Inside the running app (stage 2).** The same tools on the project open in a window. A change arrives as a proposal in the assistant's panel, reviewed and applied with **Apply** and undone like any proposal, so a person approves every change to their project. The client still starts `konjugate --cli mcp`, the one line the person pasted: that process looks for an open app of the same profile and, when it finds one, also offers the projects in its windows, and works on files alone when there is none (the maintainer's choice, 6 December 2026, over a second command or HTTP on a local port). It finds the app through a local socket (a named pipe on Windows) named by the profile folder, never a network port, and must give a token the app writes in that folder, readable by the person's account only (`src/agentLink.mjs`). Any other program of the person's could read the token, as it could start `konjugate --cli mcp` itself, so the link gives it nothing more.
 
 The headless server comes first because it needs nothing of a running app, and because, without programs or FMUs, an agent's model cannot do harm.
 
@@ -314,6 +314,14 @@ Checked by CI, once it runs:
 - **Windows, macOS and Linux:** the cross-platform workflow (`.github/workflows/crossPlatform.yml`, started by hand) runs `tests/cliMode.e2e.mjs`, `--cli mcp` among it; on Windows this shows whether a client's pipes reach the app's executable, which is built for windows, not the console.
 - **The strict snap:** the release's `strictSnap` job runs `tests/snap/insideStrictSnap.mjs` inside the snap's confinement, which now starts `--cli mcp` through the snap's launcher with the default folder, and builds, runs and saves a model in the person's home. A Mac cannot check this: Docker Desktop has no snapd or AppArmor.
 
+**Stage 2, built** (`src/agentLink.mjs`, `src/agentLinkMain.mjs`, `src/mcpServer/appLink.mjs`, "Agents on this project" in `src/renderer/renderer.mjs`; tests in `tests/agentLink.test.mjs` and the interaction scenario "An agent reaches the project open in a window"):
+- `list_app_projects`, and a window's id (`w3`) as a model id for `describe_model`, `change_model`, `run_model`, `read_results` and `fit_model`; `save_model` and `open_in_app` refuse one, since the person saves it in the app;
+- `change_model` on a window's project: checked and laid out by the server as on a file, then shown in the assistant's panel as a proposal, noted "Proposed by <agent>" and kept in the conversation's history; the tool returns when the person applies or discards it, with the ids of what was added, and a cancel from the client withdraws it. It is refused while the window shows a run's results or has another proposal under review. `fit_model` with `apply` proposes the values it found in the same way;
+- `show`, `get_selection` and `fork_run`. A fork changes live parameters only, as the person's own Fork does (a constant is folded into the run when it starts): for a constant, the agent is told to propose making it live first. It runs with the run settings the person last chose and returns when it ends, with each state's final value;
+- the question before an agent sees a project marked confidential or kept with a password, once per project opened and per agent, as for a hosted model; until then the project is listed without its name;
+- `run_model` and `fit_model` refuse a window's project that holds a program or an FMU, which runs only when the person runs it (stage 3);
+- **Settings › AI agents › Projects open in Konjugate**: the switch, on unless the person turns it off, and who is connected now.
+
 Still to come in stage 1:
 - the results of those two runs;
 - the Flatpak, whose manifest is not yet built at all;
@@ -330,7 +338,7 @@ Still to come in stage 1:
   - Tests: each tool through an MCP client library, including refusals (a program, a path outside the folder, a run past its limit), and a model built, run, saved and opened by the app's own reader.
   - A hand check with Claude Desktop and Claude Code (Claude Code done).
   - `--cli mcp` checked on Windows, and in the snap and the Flatpak.
-- **Stage 2: inside the app.** The connection from an MCP client to a running app; changes as proposals in the panel; `show`, `get_selection` and `fork_run`; the question before an agent sees a confidential project; **Settings › AI agents** extended to the live connection.
+- **Stage 2: inside the app** (built). The connection from an MCP client to a running app; changes as proposals in the panel; `show`, `get_selection` and `fork_run`; the question before an agent sees a confidential project; **Settings › AI agents** extended to the live connection. Still to do by hand: the same with Claude Code on a person's own project, as stage 1's hand check.
 - **Stage 3: programs and FMUs with consent.** Only in the app, each program or FMU shown to the person before it runs, as the [FMU source build](sourceFmuImport.md) asks before building.
 
 ## Questions for the maintainer

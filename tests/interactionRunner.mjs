@@ -2977,6 +2977,131 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: !driver.capabilities.osFileOpen && 'an agent starts the desktop app\'s own server; the web edition has none' });
 
+    // Stage 2 (docs/proposals/mcpServer.md, "With the app open"): the same `konjugate --cli mcp`, started with this app's profile, reaches
+    // the project open in this window. A change is a proposal in the assistant's panel, answered when the person applies or discards it;
+    // show points at a node, get_selection reads it, fork_run branches the shown run; a confidential project is shown only once the person
+    // agrees, once for each agent.
+    await run('An agent reaches the project open in a window: its change is a proposal the person applies or discards, it points at a node, reads the selection and forks the run', async () => {
+        await freshExample('thermalEquilibrium');
+        await evaluate(window, `document.querySelector('#settingsButton').click()`);
+        await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
+        await evaluate(window, `document.querySelector('[data-settings-target="agents"]').click()`);
+        await waitFor(window, `!document.querySelector('[data-settings-page="agents"]').hidden && document.querySelector('#agentsConfiguration').textContent !== ''`, 'Settings › AI agents did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#agentsLinkEnabled').checked`), true, 'Agents reach open projects unless the person turns it off.');
+        assert.equal(await evaluate(window, `document.querySelector('#agentsLinkStatus').textContent`), tr('settings.agents.noneConnected'));
+        const { mcpServers: { konjugate: server } } = JSON.parse(await evaluate(window, `document.querySelector('#agentsConfiguration').textContent`));
+
+        const { spawn } = await import('node:child_process');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
+        // This app's own profile (KONJUGATE_INTERACTION_USER_DATA, as the driven app has it), so the server finds this app.
+        const environment = { ...process.env };
+        delete environment.ELECTRON_RUN_AS_NODE;
+        const child = spawn(server.command, [...server.args, '--workspace', folder], { env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+        let stderr = '';
+        child.stderr.on('data', (chunk) => { stderr += chunk; });
+        try {
+            const waiting = new Map();
+            let buffer = '';
+            child.stdout.setEncoding('utf8');
+            child.stdout.on('data', (chunk) => {
+                buffer += chunk;
+                for (let newline = buffer.indexOf('\n'); newline >= 0; newline = buffer.indexOf('\n')) {
+                    const message = JSON.parse(buffer.slice(0, newline));
+                    buffer = buffer.slice(newline + 1);
+                    waiting.get(message.id)?.(message);
+                }
+            });
+            let id = 0;
+            const request = (method, params, timeout = 30000) => new Promise((resolve, reject) => {
+                const next = ++id;
+                const timer = setTimeout(() => reject(new Error(`The server did not answer ${method}.\n${stderr.slice(-2000)}`)), timeout);
+                waiting.set(next, (message) => { clearTimeout(timer); resolve(message); });
+                child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next, method, params })}\n`);
+            });
+            const call = async (name, args, timeout) => (await request('tools/call', { name, arguments: args }, timeout)).result;
+            await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'interaction-agent', version: '0' } });
+
+            const listed = await call('list_app_projects', {});
+            assert.equal(listed.structuredContent.open, true, listed.content[0].text);
+            const project = listed.structuredContent.projects.find((item) => item.title === 'thermalEquilibrium');
+            assert.ok(project, `The window's project is listed: ${listed.content[0].text}`);
+            await waitFor(window, `document.querySelector('#agentsLinkStatus').textContent === ${JSON.stringify(tr('settings.agents.connected', { agents: 'interaction-agent' }))}`, 'Settings did not say the agent is connected.');
+            await evaluate(window, `document.querySelector('#settingsClose').click()`);
+            await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
+            const model = project.window;
+            const described = await call('describe_model', { model });
+            assert.equal(described.isError, undefined, described.content[0].text);
+            assert.ok(described.content[0].text.includes('Conductance'));
+
+            // A change: shown in the panel with who proposed it, answered when the person applies it.
+            const renaming = call('change_model', { model, summary: 'Rename the hot body', operations: [{ kind: 'updateNode', nodeRef: 1, name: 'Heater' }] }, 60000);
+            await waitFor(window, `!document.querySelector('#assistantProposal').hidden && !document.querySelector('#applyAssistantProposal').disabled`, 'The agent\'s change was not shown as a proposal.', 20000);
+            assert.equal(await evaluate(window, `document.querySelector('#assistantProposalNote').textContent`), tr('assistant.agent.proposalFrom', { agent: 'interaction-agent' }));
+            assert.equal(await evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 1).name`), 'Hot body', 'Nothing changes before Apply.');
+            await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
+            const renamed = await renaming;
+            assert.equal(renamed.structuredContent?.applied, true, renamed.content[0].text);
+            assert.equal(await evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 1).name`), 'Heater');
+
+            // Discarded: the agent hears it, and the model stays as it was.
+            const discarding = call('change_model', { model, operations: [{ kind: 'updateNode', nodeRef: 3, name: 'Room' }] }, 60000);
+            await waitFor(window, `!document.querySelector('#assistantProposal').hidden && !document.querySelector('#applyAssistantProposal').disabled`, 'The second change was not shown.', 20000);
+            await evaluate(window, `document.querySelector('#discardAssistantProposal').click()`);
+            const discarded = await discarding;
+            assert.equal(discarded.structuredContent?.applied, false, discarded.content[0].text);
+            assert.equal(await evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 3).name`), 'Cold body');
+            await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
+
+            // Pointing: the node is selected, and get_selection reads it back.
+            const shown = await call('show', { model, entities: [3], open_card: false });
+            assert.equal(shown.isError, undefined, shown.content[0].text);
+            assert.equal(await evaluate(window, `window.__debugTransform.selectedId()`), 3, 'The node is selected on the canvas.');
+            const selection = await call('get_selection', { model });
+            assert.deepEqual(selection.structuredContent.nodes, [{ id: 3, name: 'Cold body' }]);
+
+            // Only a live parameter changes in a fork: the agent is told to propose making the conductance live, which the person applies.
+            const constant = await call('fork_run', { model, values: [{ parameter: 'conductance', value: 25 }] });
+            assert.equal(constant.isError, true);
+            assert.match(constant.content[0].text, /only live parameters change in a fork/);
+            const making = call('change_model', { model, summary: 'Make the conductance live', operations: [{ kind: 'updateParameter', parameterRef: 6, mode: 'live' }] }, 60000);
+            await waitFor(window, `!document.querySelector('#assistantProposal').hidden && !document.querySelector('#applyAssistantProposal').disabled`, 'The change to a live parameter was not shown.', 20000);
+            await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
+            assert.equal((await making).structuredContent?.applied, true);
+
+            // A run in the window, then a fork of it at 5 s with the conductance halved: a second branch, the model unchanged.
+            await openRunDialog(window);
+            await evaluate(window, `(() => { document.querySelector('#runTargetTime').value = '10'; document.querySelector('#runOnlineMode').checked = false; document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#startRun').click(); })()`);
+            await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The run did not finish.', 30000);
+            const forked = await call('fork_run', { model, time: 5, values: [{ parameter: 'conductance', value: 25 }] }, 60000);
+            assert.equal(forked.isError, undefined, forked.content[0].text);
+            assert.equal(forked.structuredContent.forkTime, 5);
+            assert.ok(forked.structuredContent.final.some((value) => value.node === 'Heater' && Number.isFinite(value.value)), forked.content[0].text);
+            assert.equal(await evaluate(window, `window.__debugResultComponents().length`), 2, 'The fork is a second branch of the run.');
+            assert.equal(await evaluate(window, `window.__debugProject.serialize().edges[0].parameters.find((parameter) => parameter.symbol === 'conductance').value`), 50, 'A fork leaves the model as it was.');
+            await putAwayLeftovers();
+            await waitFor(window, `!window.__debugTour.blockers().hasResult`, 'The results did not close.', 15000);
+
+            // A confidential project: listed without its name, and shown only once the person agrees, once for this agent.
+            const confidential = await evaluate(window, `(() => { const document = window.__debugProject.serialize(); document.ownership = { ...(document.ownership ?? {}), confidential: true }; return document; })()`);
+            await evaluate(window, `window.__debugProject.load(${JSON.stringify(confidential)}, 'secret.kjt')`);
+            await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'secret'`, 'The confidential project did not load.');
+            const hidden = (await call('list_app_projects', {})).structuredContent.projects.find((item) => item.window === model);
+            assert.equal(hidden.title, null, 'A confidential project is not named before the person agrees.');
+            await evaluate(window, `(() => { window.__asked = 0; window.confirm = () => { window.__asked += 1; return false; }; })()`);
+            const refused = await call('describe_model', { model });
+            assert.equal(refused.isError, true);
+            assert.match(refused.content[0].text, /did not agree to show this project to you/);
+            assert.equal(await evaluate(window, `window.__asked`), 1, 'The person was asked once.');
+            await call('describe_model', { model });
+            assert.equal(await evaluate(window, `window.__asked`), 1, 'Not asked again for the same agent and project.');
+        } finally {
+            child.stdin.end();
+            await new Promise((resolve) => { child.once('exit', resolve); setTimeout(resolve, 5000); });
+            await rm(folder, { recursive: true, force: true });
+            await evaluate(window, `delete window.confirm`).catch(() => {});
+        }
+    }, { skip: !driver.capabilities.osFileOpen && 'an agent reaches the desktop app\'s windows; the web edition has none' });
+
     await run('Settings › Providers chooses the C++ compiler, and Konjugate\'s own is prepared once for the first build, said in a notice', async () => {
         // docs/proposals/oneCompilerEveryPlatform.md, recommendations 3 and 4: Automatic, this computer's, Konjugate's or another; which
         // builds now and why; Konjugate's compiler unpacked the first time a build needs it, under its notice.

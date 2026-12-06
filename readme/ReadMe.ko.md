@@ -180,6 +180,7 @@ Konjugate는 확장하도록 만들어졌습니다. 아래 각각에 전용 가�
 - **애드온**(`.kja`)은 프로젝트와 그 결과에 대해 자체 창을 엽니다. 시각화 도구, 대시보드, 도구 등입니다. [Add-on development](../docs/addonDevelopment.md)와 [Hello World add-on](../docs/helloWorldAddon.md)부터 시작하세요.
 - **플러그인**(`.kjp`)은 C++나 Python으로 쓴 관계 프로바이더와 재사용 가능한 컴포넌트 템플릿을 추가합니다. [Plugin development](../docs/pluginDevelopment.md)를 참고하세요.
 - **배포:** 애드온과 플러그인은 Konjugate 자체의 Extensions Explorer에서, 누구나 운영할 수 있는 레지스트리를 통해 찾고 설치합니다. 중앙 마켓플레이스는 없습니다. [Extensions Explorer](../docs/extensionsExplorer.md)와 [Package registry](../docs/registry.md)를 참고하세요.
+- **AI 에이전트:** 직접 쓰는 에이전트(Claude Code, Claude Desktop 또는 다른 MCP 클라이언트)가 Konjugate의 엔진으로 모델을 만들고 실행하고 데이터에 맞추게 한 다음, 앱에서 열어 확인할 수 있습니다. 설정 › AI agents에서 붙여 넣을 줄을 알려 주며, 이 줄이 `konjugate --cli mcp`를 시작합니다([Command-line use](../docs/engineCli.md#konjugates-mcp-server), [Konjugate as a tool for AI agents](../docs/proposals/mcpServer.md)).
 - **스크립팅과 자동화:** `konjugate --cli`로 프로젝트를 화면 없이 실행하거나 검증하고([Command-line use](../docs/engineCli.md#getting-a-portable-result-konjugate---cli)), 직접 만든 프로그램에서 실행 중인 트윈에 측정값을 보내거나([Connecting a data source](../docs/connectingADataSource.md)), 프로젝트를 직접 읽고 쓸 수 있습니다([Project schema](../docs/projectSchema.md), [KJT format](../docs/kjtFormat.md)).
 
 지금 설치할 수 있는 공개 확장 프로그램:

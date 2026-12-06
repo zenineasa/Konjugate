@@ -15115,6 +15115,7 @@ window.engine.liveTwin?.onSetupChanged?.((setup) => {
     updateHistoryControls();
 });
 window.engine.liveTwin?.onOpenConnections?.(() => openSettings('pushService'));
+window.agentConnection?.onOpenSettings?.(() => openSettings('agents'));
 // The twin window's place and size when it closed, kept with the twin's setup (a change of place is unsaved work, as a layout is).
 window.engine.liveTwin?.onBoundsChanged?.((bounds) => {
     if (!projectTwinSetup) return;

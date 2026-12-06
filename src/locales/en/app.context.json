@@ -6,6 +6,7 @@
     "frame.settingsButtonTooltip": "⌘, is the keyboard shortcut; keep it as it is.",
     "dialog.fmuBuild.exportedBy": "Joined to dialog.fmuBuild.fromBuildDescription or fromSourceFiles, then withRecipe, then a full stop.",
     "dialog.fmuBuild.withRecipe": "Joined after dialog.fmuBuild.exportedBy; {recipe} is a recipe's name such as cmake.",
+    "welcome.community.agents": "Button in the Welcome window’s Community & help row: opens Settings › AI agents, which says how to let an AI agent such as Claude use Konjugate.",
     "welcome.learn.minutes": "How long a tutorial takes, in minutes, on its card.",
     "language.unreviewed": "A small label set low beside a language in the picker whose translation no person has yet checked. Lower case; keep it to one short word.",
     "language.current": "The picker button's name for a screen reader. {language} is the picker's name for the language, such as German (Deutsch).",

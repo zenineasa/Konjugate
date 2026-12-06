@@ -177,6 +177,7 @@ Konjugate is meant to be extended. Each of these has its own guide:
 - **Add-ons** (`.kja`) open their own windows on a project and its results: visualizers, dashboards, tools. Start with [Add-on development](docs/addonDevelopment.md) and the [Hello World add-on](docs/helloWorldAddon.md).
 - **Plugins** (`.kjp`) add relationship providers written in C++ or Python and reusable component templates. See [Plugin development](docs/pluginDevelopment.md).
 - **Publishing:** add-ons and plugins are found and installed from Konjugate's own Extensions Explorer, from registries anyone can host, with no central marketplace. See [the Extensions Explorer](docs/extensionsExplorer.md) and [Package registry](docs/registry.md).
+- **AI agents:** let your own agent (Claude Code, Claude Desktop or another MCP client) build models, run them and fit them to your data with Konjugate's engine, then open them in the app to see them. Settings › AI agents gives the line to paste; it starts `konjugate --cli mcp` ([Command-line use](docs/engineCli.md#konjugates-mcp-server), [Konjugate as a tool for AI agents](docs/proposals/mcpServer.md)).
 - **Scripting and automation:** run or validate a project headlessly with `konjugate --cli` ([Command-line use](docs/engineCli.md#getting-a-portable-result-konjugate---cli)), feed a running twin readings from your own program ([Connecting a data source](docs/connectingADataSource.md)), or read and write projects directly ([Project schema](docs/projectSchema.md), [KJT format](docs/kjtFormat.md)).
 
 Published extensions you can install today:

@@ -165,7 +165,9 @@ contextBridge.exposeInMainWorld('projectFiles', {
 // Settings › AI agents (docs/proposals/mcpServer.md): how an agent's client starts Konjugate's MCP server with this app, and its folder.
 contextBridge.exposeInMainWorld('agentConnection', {
     describe: () => ipcRenderer.invoke('agentConnectionDescribe'),
-    openFolder: () => ipcRenderer.invoke('agentConnectionOpenFolder')
+    openFolder: () => ipcRenderer.invoke('agentConnectionOpenFolder'),
+    // The Welcome window's "Use with an AI agent" asks this window to show the page.
+    onOpenSettings: (callback) => ipcRenderer.on('agentConnectionOpenSettings', () => callback())
 });
 
 // Component files (docs/subsystems.md#component-files): a subsystem saved as a .kjt of its own, placed from one, and, for a

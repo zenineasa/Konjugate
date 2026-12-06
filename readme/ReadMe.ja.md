@@ -180,6 +180,7 @@ Konjugate は拡張されることを前提にしています。以下のそれ�
 - **アドオン**（`.kja`）は、プロジェクトとその結果に対して独自のウィンドウを開きます：可視化、ダッシュボード、ツールなど。[Add-on development](../docs/addonDevelopment.md) と [Hello World add-on](../docs/helloWorldAddon.md) から始めてください。
 - **プラグイン**（`.kjp`）は、C++ や Python で書いた関係プロバイダーと、再利用できるコンポーネントのテンプレートを追加します。[Plugin development](../docs/pluginDevelopment.md) を参照してください。
 - **公開：** アドオンとプラグインは、Konjugate 自身の Extensions Explorer から、誰でもホストできるレジストリーを通じて見つけてインストールできます。中央のマーケットプレイスはありません。[Extensions Explorer](../docs/extensionsExplorer.md) と [Package registry](../docs/registry.md) を参照してください。
+- **AI エージェント：** 自分のエージェント（Claude Code、Claude Desktop、その他の MCP クライアント）に、Konjugate のエンジンでモデルを作成・実行させ、データに合わせて調整させてから、アプリで開いて確認できます。設定 › AI agents に貼り付ける行が表示され、それが `konjugate --cli mcp` を起動します（[Command-line use](../docs/engineCli.md#konjugates-mcp-server)、[Konjugate as a tool for AI agents](../docs/proposals/mcpServer.md)）。
 - **スクリプトと自動化：** `konjugate --cli` でプロジェクトを画面なしで実行または検証し（[Command-line use](../docs/engineCli.md#getting-a-portable-result-konjugate---cli)）、自分のプログラムから稼働中のツインに測定値を送り（[Connecting a data source](../docs/connectingADataSource.md)）、あるいはプロジェクトを直接読み書きできます（[Project schema](../docs/projectSchema.md)、[KJT format](../docs/kjtFormat.md)）。
 
 今すぐインストールできる公開済みの拡張機能：

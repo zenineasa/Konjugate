@@ -109,6 +109,7 @@
     },
     "devDependencies": {
         "@electron/packager": "^20.3.1",
+        "@modelcontextprotocol/sdk": "^1.32.2",
         "aedes": "^1.2.0",
         "electron": "^45.6.0",
         "esbuild": "^0.28.2",

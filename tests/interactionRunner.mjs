@@ -2915,11 +2915,15 @@ export async function runInteractionTests(driver) {
 
     // Settings › AI agents (docs/proposals/mcpServer.md, "Setting it up"): the configuration it shows is run as an agent's client runs
     // it, and the server it starts answers, builds a model and runs it with this app's engine.
-    await run('Settings › AI agents shows how to connect an agent, and what it shows starts Konjugate\'s MCP server', async () => {
-        await evaluate(window, `document.querySelector('#settingsButton').click()`);
-        await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
-        await evaluate(window, `document.querySelector('[data-settings-target="agents"]').click()`);
-        await waitFor(window, `!document.querySelector('[data-settings-page="agents"]').hidden && document.querySelector('#agentsConfiguration').textContent !== ''`, 'Settings › AI agents did not open.');
+    await run('Settings › AI agents, opened from the Welcome window, shows how to connect an agent, and what it shows starts Konjugate\'s MCP server', async () => {
+        // The Welcome window's Community & help row has "Use with an AI agent", which opens the page in the project window.
+        const before = driver.allHandles();
+        await evaluate(window, `window.applicationInfo.openWelcome()`);
+        const welcomeWindow = await driver.waitForNewHandle(before, { titleIncludes: tr('guide.kind.welcome') });
+        await waitFor(welcomeWindow, `document.querySelector('[data-agent-settings]')?.textContent === ${JSON.stringify(tr('welcome.community.agents'))}`, 'The Welcome window has no "Use with an AI agent".');
+        await evaluate(welcomeWindow, `setTimeout(() => document.querySelector('[data-agent-settings]').click(), 0)`);
+        await waitFor(window, `document.querySelector('#settingsDialog').open && !document.querySelector('[data-settings-page="agents"]').hidden && document.querySelector('#agentsConfiguration').textContent !== ''`, 'Settings › AI agents did not open.');
+        assert.equal(await welcomeWindow.isDestroyed(), true, 'The Welcome window closed for Settings.');
         const claudeCode = await evaluate(window, `document.querySelector('#agentsClaudeCodeCommand').textContent`);
         assert.match(claudeCode, /^claude mcp add konjugate -- .+ --cli mcp$/, 'The app\'s own command line, `konjugate --cli mcp`.');
         assert.match(await evaluate(window, `document.querySelector('#agentsFolderPath').textContent`), /Konjugate agent$/);

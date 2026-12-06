@@ -118,6 +118,24 @@ The adapter sends `format: "json"`, `temperature: 0`, a context of 8192 tokens (
 
 A quoted entity id (`"stateRef": "2"`) is read as the number 2 when a response is parsed. A temporary reference must start with a letter, so a string of digits can only mean the id, and reading it as one cannot select a different entity. Small models do this often, and it was the cause of most of their `apply` failures.
 
+## Agents through the MCP server
+
+The same cases measure an AI agent that works through [Konjugate's MCP server](proposals/mcpServer.md) (its recommendation 9), instead of a provider asked for a proposal:
+
+```
+node scripts/evalAgent.mjs [--cases <id|family|domain|style>,...] [--cases-file <path>] [--model <claude model>] [--repeat <n>] [--timeout <seconds>] [--out <results.json>] [--claude <command>] [--verbose]
+```
+
+For each case, the starting model is put in a folder of its own as `model.kjt`, and Claude Code is run once, non-interactively (`claude -p`), with only Konjugate's server (`--strict-mcp-config`, so the person's own servers and settings are neither read nor changed) and only its tools allowed, without `open_in_app`. It is told where the model is, then the case's request as the person typed it (after a `history` case's earlier turns), and to save the model back or to ask, naming the choices, when the request is not clear. What it saved is scored by `evals/assistant/agentEval.mjs` with the stages above:
+
+* `generate`: the session failed or ran past `--timeout` (default 300 seconds).
+* `kind`: it saved no change where one was wanted, without having tried; or changed the model where a question was wanted.
+* `apply`: it tried, and every change it made was refused by the server or never saved.
+* `native`: the saved model has engine errors the starting one did not.
+* `outcome`: the model is valid but not what was asked (the case's assertions, and nothing it did not name changed); or a question did not name the choices the case lists.
+
+Besides the summaries above, it reports what an agent costs: how often a valid model was built where a change was asked for, how often the result was right, the median number of calls to the server (tools and resources) and of changes refused, tokens (most of them Claude Code's own prompt, read from its cache) and the tokens written, time, and the money the sessions cost. Each case is a real session on the account Claude Code is signed in with, of about $0.20 to $0.30 and 10 to 20 seconds with its default model, so sample with `--cases`. Four cases (an `addNode`, an `updateParameter`, a `clarification` and a `multiStep`, on 6 December 2026) all passed, in a median of 4 calls, none refused, and $1.06 in all. [tests/agentEval.test.mjs](../tests/agentEval.test.mjs) checks the reading and the scoring from a recorded session.
+
 ## Request pools and training material
 
 Training material must stay clear of the test, or a model is simply tested on what it learned. `evals/assistant/pool/` holds candidate training requests, each with a stated expected outcome. `node scripts/writeRequestGenerationPrompt.mjs --domain <name> --count <n>` prints instructions for an agent that writes requests, with the catalog of the domain's models taken from the live models, and `node scripts/checkGeneratedRequests.mjs <file> --for train|test [--out accepted.json]` checks what comes back.

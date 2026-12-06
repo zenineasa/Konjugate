@@ -296,16 +296,25 @@ On balance, it is a good channel to people who already use agents, and cheap to 
 
 ## Staged plan
 
-**Built so far** (`src/mcpServer/`; tests in `tests/mcpServer.test.mjs` and three interaction scenarios): stage 0, and of stage 1:
-- the protocol, written in the repository rather than taken from the SDK, whose HTTP transports bring web servers with them;
+**Built so far** (`src/mcpServer/`; tests in `tests/mcpServer.test.mjs`, `tests/mcpServerSdk.test.mjs`, `tests/cliMode.e2e.mjs` and three interaction scenarios): stage 0, and of stage 1:
+- the protocol, written in the repository rather than taken from the SDK, whose HTTP transports bring web servers with them; the official SDK's client, a development dependency only, checks it from outside: every tool with its annotations, the resources, a run's progress, a refusal and a cancelled run (`tests/mcpServerSdk.test.mjs`);
 - the workspace folder, with its refusals and its check before overwriting;
 - the nine tools and the two resources, with new nodes laid out by their relationships, and models that require a feature this Konjugate does not know refused (the list kept equal to the engine's by a test);
 - the app's side of the round trip: Save asks before writing over a file another program changed since (Cancel, Save As…, Replace), and a window whose file changed offers the new version when it comes to the front or the file is opened again (Keep this window's, remembered for that version, or Open the new version);
+- links to it: **Use with an AI agent** in the Welcome window's Community & help row, which opens Settings › AI agents, and the ReadMe's "Build on Konjugate";
 - the Homebrew cask puts `konjugate` on `PATH` on macOS, as the snap and the Store do (`scripts/generateHomebrewCask.mjs`; Settings still gives the app's full path, which a client started from the Dock finds without the shell's `PATH`);
 - `konjugate --cli mcp [--workspace <folder>]` (`src/main.mjs`, `runMcpServerCli`): the server in the app, with the app's engine, out of the Dock on macOS, and nothing but the protocol on standard output (`tests/cliMode.e2e.mjs`);
 - **Settings › AI agents**, with the line for Claude Code and the configuration for other clients, each starting `--cli mcp` by the name its installer keeps (`src/mcpServer/connection.mjs`); in a snap the folder is in the person's home, not the snap's folder for its revision.
 
-Still to come in stage 1: the hand check with Claude Desktop and Claude Code; `--cli mcp` checked on Windows (a client's pipes reaching the app's executable, which is built for windows, not the console), and inside the snap and the Flatpak.
+Checked by hand on macOS (6 December 2026):
+- **Claude Code**, given the configuration Settings shows (with `--strict-mcp-config`, so nothing of the person's was changed) and asked in plain words for the tank of [A first question](#a-first-question): it read both resources, built the model valid at the first `change_model`, ran it, read the values and saved `tank.kjt`, in six calls to the server and 19 seconds, and explained the 500-litre level and the 100-second time constant correctly.
+- **The packaged app** (`scripts/packageElectron.mjs`): `Konjugate.app/Contents/MacOS/Konjugate --cli mcp` reads the schema and the examples from its `app.asar`, runs with the engine in its resources, and is listed by macOS as a `UIElement`, with no Dock icon; the SDK is not in the package.
+
+Still to come in stage 1:
+- `--cli mcp` on Windows, where a client's pipes must reach the app's executable, which is built for windows, not the console;
+- inside the snap and the Flatpak (the Flatpak manifest is not yet built at all);
+- Claude Desktop;
+- recommendation 9's measurements on the whole set, which decide when the server is announced. The harness is built (`scripts/evalAgent.mjs`, [Model assistant evaluation harness](../assistantEvaluation.md#agents-through-the-mcp-server)): Claude Code through the server on the assistant's cases, scored as proposals are, with calls, refusals, tokens, time and cost. A first sample of four cases passed, in a median of 4 calls and $0.27 a case; the whole set (1,037 cases, about $250–300 at that rate) or a chosen sample, and the level to reach, are the maintainer's to choose.
 
 - **Stage 0: what the server stands on.** Confirm which of `src/engineAdapter.mjs`'s imports need Electron, and move what does behind the Electron-free layer. Confirm `applyAssistantProposal` reports the ids it gives to temporary refs, and add that if it does not. Tests: the modules imported and used from plain Node.
 - **Stage 1: the headless server.**
@@ -315,7 +324,7 @@ Still to come in stage 1: the hand check with Claude Desktop and Claude Code; `-
   - The server inside the desktop app, started as `konjugate --cli mcp`; **Settings › AI agents**.
   - Tool annotations, progress and cancel; units on every value; refusals of unknown `requires`.
   - Tests: each tool through an MCP client library, including refusals (a program, a path outside the folder, a run past its limit), and a model built, run, saved and opened by the app's own reader.
-  - A hand check with Claude Desktop and Claude Code.
+  - A hand check with Claude Desktop and Claude Code (Claude Code done).
   - `--cli mcp` checked on Windows, and in the snap and the Flatpak.
 - **Stage 2: inside the app.** The connection from an MCP client to a running app; changes as proposals in the panel; `show`, `get_selection` and `fork_run`; the question before an agent sees a confidential project; **Settings › AI agents** extended to the live connection.
 - **Stage 3: programs and FMUs with consent.** Only in the app, each program or FMU shown to the person before it runs, as the [FMU source build](sourceFmuImport.md) asks before building.

@@ -183,6 +183,7 @@ Konjugate 生来就是为了扩展。以下每一种都有自己的指南：
 - **附加模块**（`.kja`）在项目及其结果上打开自己的窗口：可视化工具、仪表板、各类工具。从 [Add-on development](docs/addonDevelopment.md) 和 [Hello World add-on](docs/helloWorldAddon.md) 开始。
 - **插件**（`.kjp`）添加用 C++ 或 Python 编写的关系提供程序和可复用的组件模板。参见 [Plugin development](docs/pluginDevelopment.md)。
 - **发布：** 附加模块和插件通过 Konjugate 自带的 Extensions Explorer 查找和安装，来源是任何人都可以托管的注册表，没有中央市场。参见 [Extensions Explorer](docs/extensionsExplorer.md) 和 [Package registry](docs/registry.md)。
+- **AI 智能体：** 让你自己的智能体（Claude Code、Claude Desktop 或其他 MCP 客户端）用 Konjugate 的引擎构建模型、运行模型并按你的数据拟合，然后在应用中打开查看。设置 › AI agents 给出要粘贴的那一行，它会启动 `konjugate --cli mcp`（[Command-line use](docs/engineCli.md#konjugates-mcp-server)、[Konjugate as a tool for AI agents](docs/proposals/mcpServer.md)）。
 - **脚本与自动化：** 用 `konjugate --cli` 无界面地运行或验证项目（[Command-line use](docs/engineCli.md#getting-a-portable-result-konjugate---cli)），从你自己的程序向运行中的孪生体输送读数（[Connecting a data source](docs/connectingADataSource.md)），或直接读写项目（[Project schema](docs/projectSchema.md)、[KJT format](docs/kjtFormat.md)）。
 
 现在就可以安装的已发布扩展：

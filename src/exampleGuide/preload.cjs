@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('exampleGuide', Object.freeze({
     // An example's tutorial (docs/proposals/tutorials.md), by the id the guide's content came with.
     startTutorial: (id) => ipcRenderer.invoke('exampleGuideStartTutorial', id),
     openHelpFeedback: () => ipcRenderer.invoke('appOpenHelpFeedback'),
+    // Community & help's "Use with an AI agent": Settings › AI agents in the project window.
+    openAgentSettings: () => ipcRenderer.invoke('welcomeOpenAgentSettings'),
     // The Welcome window's one-time recommended-add-ons offer (see docs/extensionsExplorer.md) --
     // entries is exactly the recommendedAddons array this same window was sent in onContent.
     installRecommendedAddons: (entries) => ipcRenderer.invoke('welcomeInstallRecommendedAddons', entries),

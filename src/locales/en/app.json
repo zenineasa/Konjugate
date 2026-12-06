@@ -363,6 +363,7 @@
     "tour.welcome.text": "In about three minutes you will make two blocks, connect them with an equation that moves heat from one to the other, run it and watch the result. Everything you build here is a normal model you can keep.",
     "tour.welcome.title": "Build and run your first model",
     "welcome.blog.title": "Recent from the blog",
+    "welcome.community.agents": "Use with an AI agent",
     "welcome.community.documentation": "Documentation",
     "welcome.community.helpFeedback": "Help & feedback",
     "welcome.community.note": "Report a problem on GitHub or by email, with your Konjugate version and system already filled in. Nothing is sent until you send it yourself.",

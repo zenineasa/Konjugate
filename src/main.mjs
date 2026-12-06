@@ -1106,6 +1106,17 @@ ipcMain.handle('welcomeOpenTutorials', (event) => {
     projectWindow.focus();
     return true;
 });
+// Community & help's "Use with an AI agent": Settings › AI agents in the project window the Welcome window was opened from
+// (docs/proposals/mcpServer.md, recommendation 7).
+ipcMain.handle('welcomeOpenAgentSettings', (event) => {
+    const guideWindow = BrowserWindow.fromWebContents(event.sender);
+    const projectWindow = [...projectWindows].find((window) => projectWindowState.get(window)?.exampleGuideWindow === guideWindow);
+    if (!projectWindow || projectWindow.isDestroyed()) return false;
+    guideWindow.close();
+    projectWindow.webContents.send('agentConnectionOpenSettings');
+    projectWindow.focus();
+    return true;
+});
 const bugReportDetails = () => ({
     version: app.getVersion(), source: installSource({ packaged: app.isPackaged }), platform: process.platform, arch: process.arch,
     osRelease: osRelease(), electron: process.versions.electron, chromium: process.versions.chrome

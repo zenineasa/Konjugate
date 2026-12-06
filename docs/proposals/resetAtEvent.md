@@ -11,7 +11,7 @@ implementation: partial
 
 # Resets at events
 
-**Status: accepted 5 December 2026; stages 1, 2 and 3 of the [order of work](#order-of-work) are built (a node's resets in the engine under every method, its editor, canvas and plots, the Bouncing Ball example with its tutorial, "A ball that bounces", and two benchmarks; code export in C++ and Python under every method, FMU export under Euler, node by node; and a relationship's resets, a collision setting both ends at one condition and pulse coupling, in the engine, the relationship's card, the canvas and export, applied at global steps under Euler as measured in stage 3 below). Stage 4 waits on the features it names. Additive kicks ($x^{+} = x \pm \Delta$ adding up at one instant, decision 9) were built on 6 December 2026. The user accepted all eight [decisions](#decisions-in-brief) and all twelve recommendations in [Open questions](#open-questions), with three changes, made in place below. A reset is written in the notation Konjugate already uses for an Update ($x^{+} = \dots$, [Rates and updates](ratesAndUpdates.md)), so "when $h < 0$: $v^{+} = -e\,v$", its right-hand side reading the values just before the instant; open question 9 is brought up to date, since Konjugate 2.3 already writes and checks `requires`; and the bundled bouncing ball leaves out the reset $h^{+} = 0$, as Modelica's classic ball does. Proposed 23 November 2026. It takes up decision 3 of [Integrators, Event location](integrators.md#event-location-built-the-stage-after-adaptive) ("No reinitialisation in this stage ... a separate proposal for setting a state at an event follows") and builds on what that stage built: switching conditions found in a Rate equation's `Which`, latched through each step and located on the step's interpolant (`engine/include/konjugate/integrators/events.hpp`, `engine/src/eventLocation.cpp`). It also leans on [Rates and updates](ratesAndUpdates.md) (Updates set at global steps only), [Program SDK version 2](programSdkV2.md) (declared memory and `advance()`), and [One editor for nodes and relationships](unifiedEntityEditors.md) (one equation per state, its left side giving the state's order). [Algebraic constraints](algebraicConstraints.md) is deferred and is mentioned only for how it would interact. The [open questions](#open-questions) each carry a recommendation.**
+**Status: accepted 5 December 2026; stages 1, 2 and 3 of the [order of work](#order-of-work) are built (a node's resets in the engine under every method, its editor, canvas and plots, the Bouncing Ball example with its tutorial, "A ball that bounces", and two benchmarks; code export in C++ and Python under every method, FMU export under Euler, node by node; and a relationship's resets, a collision setting both ends at one condition and pulse coupling, in the engine, the relationship's card, the canvas and export, applied at global steps under Euler as measured in stage 3 below). Stage 4 waits on the features it names. Additive kicks ($x^{+} = x \pm \Delta$ adding up at one instant, decision 9) were built on 6 December 2026. An [addendum on crossing operators](#addendum-crossing-operators-proposed-6-december-2026-for-acceptance) ($x \nearrow 1$, a crossing along the flow, as against a level) is proposed for acceptance, not built. The user accepted all eight [decisions](#decisions-in-brief) and all twelve recommendations in [Open questions](#open-questions), with three changes, made in place below. A reset is written in the notation Konjugate already uses for an Update ($x^{+} = \dots$, [Rates and updates](ratesAndUpdates.md)), so "when $h < 0$: $v^{+} = -e\,v$", its right-hand side reading the values just before the instant; open question 9 is brought up to date, since Konjugate 2.3 already writes and checks `requires`; and the bundled bouncing ball leaves out the reset $h^{+} = 0$, as Modelica's classic ball does. Proposed 23 November 2026. It takes up decision 3 of [Integrators, Event location](integrators.md#event-location-built-the-stage-after-adaptive) ("No reinitialisation in this stage ... a separate proposal for setting a state at an event follows") and builds on what that stage built: switching conditions found in a Rate equation's `Which`, latched through each step and located on the step's interpolant (`engine/include/konjugate/integrators/events.hpp`, `engine/src/eventLocation.cpp`). It also leans on [Rates and updates](ratesAndUpdates.md) (Updates set at global steps only), [Program SDK version 2](programSdkV2.md) (declared memory and `advance()`), and [One editor for nodes and relationships](unifiedEntityEditors.md) (one equation per state, its left side giving the state's order). [Algebraic constraints](algebraicConstraints.md) is deferred and is mentioned only for how it would interact. The [open questions](#open-questions) each carry a recommendation.**
 
 ## The problem
 
@@ -454,3 +454,99 @@ The [benchmark suite](../../benchmarks/README.md) is the proof, with its rules u
 10. **The limits.** 100 rounds at an instant and the built 100 events per global step, fixed; or set per run. *Recommendation: fixed*, as event location's are, with the messages naming them. A model that meets them legitimately is unknown so far.
 11. **Relationship resets in the first stage.** Needed for collisions between two bodies and for a condition watching another node. *Recommendation: a later stage (3)*. Node resets cover every example above but collisions, and the Euler rule for resets that cross nodes wants measuring first.
 12. **Plots drawing jumps.** Record each firing's value before and after in the event list and draw the jump; or plot samples only. *Recommendation: record and draw*. Without it, the ball's plot is a sawtooth of straight lines through the floor between samples, which misreads the model. Beyond the event list's first thousand firings, plots fall back to samples and say so.
+
+## Addendum: crossing operators (proposed 6 December 2026, for acceptance)
+
+**Status: proposed, not built.** Nothing here changes how Konjugate runs today. It answers a question additive kicks raised: how to say that a reset fires when a value is *reached by the motion*, and not when a reset *jumps* it there. The user asked for it to be written up for acceptance, decision by decision, before any of it is built.
+
+### Why
+
+A reset's condition today is a **level**: it fires when its comparison becomes true, by any means. That is right for most models, and the Spiking neuron gallery needs it: a neuron whose potential a kick takes past 30 must spike in the next round of the same instant. But some models need to tell the two apart. Mirollo and Strogatz's fireflies (1990) are the plainest case. When a firefly flashes, every other one is kicked up by $\varepsilon$; one kicked to its threshold is **absorbed**, goes to 0 with the one that flashed, and "was not allowed to fire until the next time it reached threshold" (p. 1654). Written today with summed kicks, $x_4^{+} = x_4 + \varepsilon$ when $x_1 > 1$, an absorbed firefly passes 1 in a cascade round, and its own pulses ($x_4 > 1$, a level) fire there too, kicking the group that has just flashed and gone to 0. Measured on the Firefly Synchrony example's ten fireflies at $\varepsilon = 0.1$, they then never synchronise: six groups from the first period to the twelfth. Written instead with $\min(1, x + \varepsilon)$, a setting reset, they synchronise in 9.0 periods, but a group's pulses no longer add up, so the paper's figure 5, a hundred oscillators whose pulses add, cannot be reproduced. What is missing is a condition that fires only when the motion itself carries a value through a threshold.
+
+### Levels and crossings
+
+A condition is built from comparisons, as today, and each comparison is one of two kinds:
+
+- A **level**, $h < 0$, $x \ge 1$, $T > 20.5$: it holds or it does not, and a reset whose condition is made of levels fires when the condition **becomes true by any means**: as the run flows, at a global step's instant (an Update, a live control, a schedule), or when a reset jumps a state across, in the next round of the same instant. This is today's meaning, unchanged.
+- A **crossing**, written with an arrow between its two sides: $x \nearrow 1$ (**rises through** 1), $h \searrow 0$ (**falls through** 0), $\theta \updownarrow 0$ (**crosses** 0, either way). It is an event, not a state: it happens at the instant the trajectory carries $g = a - b$ (left side less right side) through zero in the stated direction, **along the flow**, and is true only at that instant.
+
+A crossing is a located zero of its **event function** $g$, found exactly as event location finds a switching condition's change: under Runge–Kutta 4, Adaptive and Stiff on the step's interpolant, by bisection, and the step retaken to end on it. Its direction is read from $g$ on either side of the zero: $\nearrow$ needs $g < 0$ before and $g \ge 0$ after, $\searrow$ the reverse, and $\updownarrow$ either. A crossing is located whatever its direction, as every switching condition is today, so that two crossings in one step are seen; only firing is filtered.
+
+**A jump is not a crossing.** A state a reset moves across the value did not pass through it: no crossing fires in a cascade round, at a global step's instant (an Update replaced, a control or schedule landed, a checkpoint restored), or at a run's start. Crossings fire only in **round 0** of an instant, the round the flow brings; the levels of every reset are read again in later rounds as today, so a cascade still runs through levels.
+
+**Combining.** A condition holds **at most one crossing**, joined to levels only by **and**: $x_1 \nearrow 1 \wedge \text{enabled} > 0.5$ fires when $x_1$ rises through 1 while the level holds, the level read from the values just before the instant (as every reset reads them). The levels are a **guard**, not an edge: the reset does not fire when the guard becomes true later. A crossing under **or** or **not**, or two crossings in one condition, is refused, by name, since an event cannot be negated and two events at once are a coincidence the condition cannot promise. A comparison chain with a crossing in it ($0 \nearrow x \nearrow 1$) is refused too.
+
+**Zero at the start, grazing, and arming.** A crossing needs a sign change along the flow. A function exactly 0 at the run's start, or put exactly on 0 by a jump, that then moves off it, has not crossed. A trajectory that touches the value and turns back (a tangency, a ball coming to rest on the floor) has not crossed either: no sign change, no event. Rounding can turn a tangency into two sign changes a rounding apart; after a crossing, its function is located again only once it is clear of zero by twice what it was past zero at the event (today's arming of a reset's comparison), so a graze within rounding fires at most once, and in its direction only.
+
+**What it fires with.** At the instant, a reset whose crossing fires reads the values just before, as every reset does, and is applied with every other reset firing in that round: sets first (the first listed), kicks summed (decision 9). In the rounds that follow, its state's levels are read again and may fire other resets; its own crossing cannot fire again at that instant.
+
+### Euler, node by node
+
+Under Euler a crossing is a **sign change of $g$ across a substep**, read at the substep's end: the function's sign at the end of the previous substep, **after** that substep's resets (so a jump is never counted), against its sign at this substep's end, **before** this substep's resets. A change in the stated direction fires the reset there, up to one substep late, as every reset under Euler is. A relationship's crossing reads the whole state vector at global steps: the sign at the last global step's end after its resets, against the sign at this one's end before them, up to one global step late, the rule relationship resets already follow. The run's summary says so, as it does today for resets at substep ends. Euler's checkpoint record grows by each crossing's last sign, a byte per crossing, written only for a model with one.
+
+### Writing one
+
+- **In the editor**, a reset's condition field offers the three arrows as chips beside it (**↗ rises through**, **↘ falls through**, **↕ crosses**), and the math keyboard has them; typing `\nearrow`, `\searrow` or `\updownarrow` gives them too. The separate *becomes true / crosses* choice goes: the condition says it.
+- **In words**, the line under a reset reads "when Height falls through 0", "when Firefly 1 · Excitation rises through 1", "when Error crosses 0", and a level reads as today ("when Height falls below 0", "when Excitation is at least 1").
+- **In the file**, the condition's LaTeX keeps the arrow ($x \nearrow 1$) and its MathJSON has a head of its own, `["RisesThrough", a, b]`, `["FallsThrough", a, b]` and `["Crosses", a, b]`, so a crossing is never mistaken for a level by a reader that does not know it.
+
+### File format and compatibility
+
+- A file whose conditions hold a crossing lists `"resetCrossings"` in its `requires`; every engine that does not know crossings refuses it by name, as `"resets"` is refused by an engine before resets. A file without one is byte for byte what this version writes today.
+- **`fires: "crosses"`** (a single comparison firing on a change of its level either way) is today's hidden form of $\updownarrow$, but not the same thing: it also fires when a jump moves its comparison across. Every file that has it keeps running exactly as it does, to the bit. In the editor such a reset's condition is shown as $\updownarrow$ with a note, and it is rewritten as one, dropping `fires`, only when the person edits that reset, which says that from then on a jump across no longer fires it (decision C7).
+- Results: a reset fired by a crossing is listed in the event list as any reset is; nothing new.
+
+### Export and FMUs
+
+Code export writes crossings as it writes switching conditions, each a function with its direction and a flag that it fires in round 0 only, in C++ under every method and in Python; `resets.hpp`, pasted in, takes the round-0 flag. FMU export writes them under Euler, node by node, with each crossing's last sign part of `fmi2GetFMUstate`, where FMU export writes resets today. The fidelity tests gain the fireflies and the ball below.
+
+### Tests
+
+- **Semantics**: a crossing fires along the flow and never in a cascade round, at a global step's instant (an Update made true) or at the start; each direction; a guard read at the instant; at most one crossing, refused under or, not and in a chain; zero at the start and a jump onto zero do not fire; a tangency does not fire; a graze within rounding fires once.
+- **Firefly absorption**: ten fireflies with pulses $x_j \nearrow 1$ and summed kicks merge exactly, every absorbed one at 0 with the group, to the bit; the run reproduces the paper's figure 5 set-up (below).
+- **The ball** $h \searrow 0$: the same bounces as $h < 0$ under every located method, to the bit where no jump is involved, and a ball resting a rounding below the floor never fires again.
+- **Euler**: up to a substep late, a jump across never counted, checkpoints continued to the bit; a relationship's crossing at global steps.
+- **Compatibility**: every example's digest and every benchmark unchanged; a file with `fires: "crosses"` runs as before; an older engine refuses `requires: ["resetCrossings"]`.
+- **Export**: C++ (every mode) and Python under every method, and FMUs under Euler, give the engine's numbers.
+
+### Worked examples
+
+**Fireflies with pulses that add up.** Each firefly's own flash is a level, the pulse a crossing:
+
+$$\text{when } x_4 \ge 1: \quad x_4^{+} = 0 \qquad\qquad \text{when } x_1 \nearrow 1: \quad x_4^{+} = x_4 + \varepsilon$$
+
+Firefly 1's excitation rises through 1 along the flow: in round 0 its own level fires ($x_1^{+} = 0$) and so do its pulses, every other firefly kicked by $\varepsilon$, the kicks of a whole group flashing together summed. A firefly the kicks take to 1 or past holds $x_4 \ge 1$ after the round, so in round 1 its own level fires and it goes to 0, with the group; its pulses, $x_4 \nearrow 1$, do not fire, since it was jumped there. So it is absorbed, exactly the paper's rule, and from then on it is the group's state to the bit. $\ge$ rather than $>$ absorbs one brought exactly to 1, as the paper's "brought to threshold" asks. With pulses that add up, a hundred oscillators at the paper's figure 5 values can be run as the figure was, and the Firefly Synchrony example's guide can set that run against the figure's "synchronised by 9 periods".
+
+**The bouncing ball.** $\text{when } h \searrow 0: v^{+} = -e\,v$. It bounces as the level form does; a ball resting a rounding below the floor, or put there by a reset, never fires it again, so the rest speed is the model's choice and not a guard against rounding.
+
+**A Clegg integrator.** $\text{when } e \updownarrow 0: I^{+} = 0$, the integral emptied each time the error changes sign along the flow, either way, and not when a setpoint step jumps the error across zero, which a level would also take.
+
+**The Spiking neuron gallery and a network of neurons keep $v \ge 30$.** A level is the right reading there: a kick from another neuron's spike that takes $v$ past 30 must make this neuron spike at once, in the next round, so input-driven spikes propagate through a network. Writing $v \nearrow 30$ would silently drop them.
+
+**Later, outside resets (a note only).** A crossing names an instant the motion decides, which other parts of Konjugate could use: a tuning measure's crossing times (the instant a response rises through 90 % of its final value), a plot's markers, a run that stops when a value is reached. None of this is proposed here.
+
+### Decisions for acceptance
+
+Each is a choice the user accepts or changes; the recommendation is given with each.
+
+C1. **The symbols.** Arrows, $\nearrow$ $\searrow$ $\updownarrow$ (LaTeX `\nearrow`, `\searrow`, `\updownarrow`), read in words as "rises through", "falls through", "crosses"; or words in the formula; or $\uparrow$ $\downarrow$. *Recommendation: the diagonal arrows*: they read as "going up through" against a level's $>$, are standard LaTeX, cannot be mistaken for a comparison or for $\uparrow$ meaning "increases", and the line in words carries the plain reading.
+
+C2. **The heads in MathJSON.** `RisesThrough`, `FallsThrough` and `Crosses`, each with the comparison's two sides. *Recommendation: these three*, so an older reader cannot take a crossing for a level.
+
+C3. **Along the flow only.** A crossing fires in round 0 of an instant brought by the flow, never in a cascade round, at a global step's instant (Updates, controls, schedules, a restore) or at a run's start. *Recommendation: yes*: a jump did not pass through the value, and this is what makes absorption expressible.
+
+C4. **One crossing per condition, joined to levels by and only.** The levels are a guard read at the instant from the values just before; or, under, not and chains with a crossing are refused by name. *Recommendation: yes*; two events at one instant are a coincidence no condition can promise, and an event cannot be negated.
+
+C5. **The Euler rule.** A sign change of $g$ across a substep, the previous end's sign taken after its resets so that a jump is never counted, fired at the substep's end, up to a substep late; a relationship's at global steps, up to a global step late. *Recommendation: yes*, the rule resets already follow under Euler, with jumps excluded.
+
+C6. **Zero, tangency and grazing.** A function exactly 0 at the start or put on 0 by a jump, then leaving it, has not crossed; a tangency without a sign change has not; after a crossing, its function is located again only once clear of zero by twice what it was past zero at the event, so a graze within rounding fires once. *Recommendation: yes*, today's arming kept.
+
+C7. **`fires: "crosses"`.** Every file with it runs as today, to the bit; the editor shows it as $\updownarrow$ with a note and rewrites it so only when that reset is edited, saying that a jump across no longer fires it. Or rewrite every such file on opening; or keep `fires` as a second way to say it. *Recommendation: the first*: no file's numbers change behind the person's back, and the editor ends up with one way to say a crossing.
+
+C8. **`requires: ["resetCrossings"]`** on a file with a crossing, refused by name by every engine that does not know them. *Recommendation: yes*, as `"resets"` was.
+
+C9. **A crossing's own reset in the rounds after it.** It cannot fire again at the same instant; its state's levels fire other resets as usual. *Recommendation: yes*.
+
+C10. **Levels stay the default.** A comparison without an arrow is a level, as today, and the Spiking neuron gallery, the bouncing ball and every existing file keep their meaning. *Recommendation: yes*; crossings are an addition the person asks for by typing the arrow.
+
+C11. **The Firefly Synchrony example.** Once crossings are built, its pulses become $x_j \nearrow 1$ with kicks $x^{+} = x + \varepsilon$ and its own flash $x \ge 1$, its digest re-recorded and its guide saying that a group's pulses now add up, with a run of the paper's figure 5 set-up compared with "synchronised by 9 periods". *Recommendation: yes*, as its own patch after crossings are built.

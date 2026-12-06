@@ -7,6 +7,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import {
     checkpointPayloadTime, decodeCheckpointPayload, decodeEngineEvent, decodeResultFile, decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchPayload, encodeEngineCommand
 } from '../src/engineProtocol.mjs';
@@ -214,4 +216,33 @@ test('a result\'s header, index and batches can be read one at a time, for a rea
         { time: 1, states: [{ stateId: 2, value: 3 }, { stateId: 3, value: 4 }] }
     ]);
     assert.throws(() => decodeSampleBatchPayload(batch, [2]), /inconsistent dimensions/);
+});
+
+// A checkpoint's solver state and a provider's state come back as base64, as a restart takes them: the same text Node's own base64 gives,
+// at every length (each padding), held as one string. Built a character at a time it was a rope of one-character pieces, about 32 bytes
+// of memory a character (docs/proposals/largerProjects.md, recommendation 13): 1.3 MB for the 31,647 bytes of a 40-firefly checkpoint.
+test('a checkpoint\'s solver and provider states are the base64 Node gives, each held as one string', () => {
+    const checkpoint = (state) => encoded('ResultFile', {
+        resultVersion: 2, metadataJson: json({ resultVersion: 2 }), stateTable: { states: [{ stateId: 2 }] },
+        checkpoints: [{ uuid: 'c', time: 1, values: [1], solverKind: 'dormandPrince', solverVersion: 2, solverState: state, providerStates: [{ nodeId: 4, payload: state }] }]
+    });
+    for (let length = 1; length <= 9; ++length) {
+        const state = Array.from({ length }, (_, index) => (index * 97 + 13) & 255);
+        const { checkpointPayloads } = decodeResultHeaderPayload(checkpoint(state));
+        const decoded = decodeCheckpointPayload(checkpointPayloads[0], [2]);
+        assert.equal(decoded.solver.state, Buffer.from(state).toString('base64'), `${length} bytes`);
+        assert.equal(decoded.providerStates[0].payload, Buffer.from(state).toString('base64'), `${length} bytes`);
+    }
+    setFlagsFromString('--expose-gc');
+    const collect = runInNewContext('gc');
+    const state = Array.from({ length: 31647 }, (_, index) => (index * 131) & 255);
+    const payload = decodeResultHeaderPayload(checkpoint(state)).checkpointPayloads[0];
+    collect();
+    const before = process.memoryUsage().heapUsed;
+    const kept = Array.from({ length: 40 }, () => decodeCheckpointPayload(payload, [2]));
+    collect();
+    const each = (process.memoryUsage().heapUsed - before) / kept.length;
+    assert.equal(kept[0].solver.state, Buffer.from(state).toString('base64'));
+    // Two strings of 42,196 characters (the solver's and the provider's), about 84 KB; as ropes they were about 2.7 MB.
+    assert.ok(each < 200 * 1024, `A decoded checkpoint holds ${Math.round(each / 1024)} KB.`);
 });

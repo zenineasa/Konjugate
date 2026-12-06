@@ -53,21 +53,27 @@ function decodeUtf8(bytes) {
     return new TextDecoder('utf-8').decode(bytes);
 }
 
-const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-// providerStates' payload is deliberately base64 (see decodeResultHeaderPayload's own comment
-// below for why) -- btoa() only accepts a string, not raw bytes, so this encodes directly instead.
+const base64Codes = new TextEncoder().encode('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/');
+const base64Padding = 0x3d; // '='
+const asciiDecoder = new TextDecoder('ascii');
+// providerStates' payload and a checkpoint's solver state are deliberately base64 (see decodeResultHeaderPayload's own comment
+// below for why) -- btoa() only accepts a string, not raw bytes, so this encodes directly instead. The characters are written into
+// one array and made into a string once: a string built a character at a time is kept by V8 as a rope of one-character pieces,
+// about 32 bytes of memory per character, which made a decoded result's checkpoints some thirty times their size
+// (docs/proposals/largerProjects.md, recommendation 13).
 function encodeBase64(bytes) {
-    let result = '';
+    const characters = new Uint8Array(Math.ceil(bytes.length / 3) * 4);
+    let written = 0;
     for (let index = 0; index < bytes.length; index += 3) {
         const byte0 = bytes[index];
         const byte1 = index + 1 < bytes.length ? bytes[index + 1] : undefined;
         const byte2 = index + 2 < bytes.length ? bytes[index + 2] : undefined;
-        result += base64Alphabet[byte0 >> 2];
-        result += base64Alphabet[((byte0 & 0x03) << 4) | (byte1 === undefined ? 0 : byte1 >> 4)];
-        result += byte1 === undefined ? '=' : base64Alphabet[((byte1 & 0x0f) << 2) | (byte2 === undefined ? 0 : byte2 >> 6)];
-        result += byte2 === undefined ? '=' : base64Alphabet[byte2 & 0x3f];
+        characters[written++] = base64Codes[byte0 >> 2];
+        characters[written++] = base64Codes[((byte0 & 0x03) << 4) | (byte1 === undefined ? 0 : byte1 >> 4)];
+        characters[written++] = byte1 === undefined ? base64Padding : base64Codes[((byte1 & 0x0f) << 2) | (byte2 === undefined ? 0 : byte2 >> 6)];
+        characters[written++] = byte2 === undefined ? base64Padding : base64Codes[byte2 & 0x3f];
     }
-    return result;
+    return asciiDecoder.decode(characters);
 }
 
 function readVarint(buffer, offset) {

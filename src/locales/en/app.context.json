@@ -171,5 +171,15 @@
     "main.python.notInThisInstallation": "Konjugate's Python is the Python runtime shipped inside Konjugate's installer. Settings › Providers › Python is a path in the Settings window: keep the same words as settings.providers.pythonInterpreter's page.",
     "notices.toolchain.phase.downloading": "{done} and {total} are whole megabytes.",
     "notices.toolchain.failed.archiveDamaged": "\"Settings › Providers\" names a place in the app: keep the › between the two names, as elsewhere.",
-    "notices.toolchain.phase.environment": "The last step of preparing Konjugate's Python: the virtual environment of Konjugate's own, into which packages are installed, is made (once)."
+    "notices.toolchain.phase.environment": "The last step of preparing Konjugate's Python: the virtual environment of Konjugate's own, into which packages are installed, is made (once).",
+    "dialog.changedOnDisk.title": "Title of the question asked when the open project file was saved by another program since this window opened or saved it.",
+    "dialog.changedOnDisk.saveMessage": "Asked on Save when the file on disk was changed by another program. {file} is the file name, such as tank.kjt.",
+    "dialog.changedOnDisk.saveDetail": "Below dialog.changedOnDisk.saveMessage. An AI agent is a program such as Claude that works with Konjugate through its MCP server.",
+    "dialog.changedOnDisk.saveAs": "Button: choose another file to save to, keeping the changed one.",
+    "dialog.changedOnDisk.replace": "Button: save over the changed file, losing its changes.",
+    "dialog.changedOnDisk.reloadMessage": "Asked when the window comes to the front and its file was changed by another program. {file} is the file name.",
+    "dialog.changedOnDisk.reloadDetail": "Below dialog.changedOnDisk.reloadMessage, when the window has no unsaved changes.",
+    "dialog.changedOnDisk.reloadDetailUnsaved": "Below dialog.changedOnDisk.reloadMessage, when the window has unsaved changes, which opening the new version loses.",
+    "dialog.changedOnDisk.keep": "Button: keep the model as this window has it, not opening the new version. Short.",
+    "dialog.changedOnDisk.reload": "Button: open the file as the other program saved it. Short."
 }

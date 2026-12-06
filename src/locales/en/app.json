@@ -445,5 +445,15 @@
     "notices.toolchain.name.python": "Konjugate's Python",
     "notices.toolchain.preparing.python": "Preparing Konjugate's Python (once, about 15 seconds)",
     "notices.toolchain.notReady.python": "Konjugate's Python could not be prepared",
-    "notices.toolchain.phase.environment": "Making its environment…"
+    "notices.toolchain.phase.environment": "Making its environment…",
+    "dialog.changedOnDisk.title": "Changed on disk",
+    "dialog.changedOnDisk.saveMessage": "“{file}” has changed since you opened it",
+    "dialog.changedOnDisk.saveDetail": "Another program saved it, perhaps an AI agent or a sync service. Saving here replaces its changes with yours.",
+    "dialog.changedOnDisk.saveAs": "Save As…",
+    "dialog.changedOnDisk.replace": "Replace",
+    "dialog.changedOnDisk.reloadMessage": "“{file}” has changed on disk",
+    "dialog.changedOnDisk.reloadDetail": "Another program saved it, perhaps an AI agent or a sync service. Open it as it is now?",
+    "dialog.changedOnDisk.reloadDetailUnsaved": "Another program saved it, perhaps an AI agent or a sync service. Opening it as it is now loses the changes you have not saved here.",
+    "dialog.changedOnDisk.keep": "Keep this window’s",
+    "dialog.changedOnDisk.reload": "Open the new version"
 }

@@ -142,6 +142,10 @@ contextBridge.exposeInMainWorld('projectFiles', {
     open: () => ipcRenderer.invoke('projectOpen'),
     pendingOpen: () => ipcRenderer.invoke('projectPendingOpen'),
     pathChanged: (path) => ipcRenderer.send('projectPathChanged', path),
+    // The window's file changed on disk, by another program ({ path, fileName, version }); whether to open it as it is now, and doing so.
+    onChangedOnDisk: (callback) => ipcRenderer.on('projectChangedOnDisk', (_event, detail) => callback(detail)),
+    askReload: (path, version, unsaved) => ipcRenderer.invoke('projectReloadAsk', { path, version, unsaved }),
+    reload: (path) => ipcRenderer.invoke('projectReload', { path }),
     unlock: (path, password) => ipcRenderer.invoke('projectUnlock', { path, password }),
     save: (path, content, suggestedFilename, password, resultBranches) => ipcRenderer.invoke('projectSave', { path, content, suggestedFilename, password, resultBranches }),
     exportResultsCsv: (suggestedFilename, csv) => ipcRenderer.invoke('projectExportResultsCsv', { suggestedFilename, csv }),
@@ -156,6 +160,12 @@ contextBridge.exposeInMainWorld('projectFiles', {
     tryFmuAsNode: (path, original = null) => ipcRenderer.invoke('fmuTryAsNode', { path, original }),
     mergeFmus: () => ipcRenderer.invoke('projectMergeFmus'),
     confirmDiscard: () => ipcRenderer.invoke('projectConfirmDiscard')
+});
+
+// Settings › AI agents (docs/proposals/mcpServer.md): how an agent's client starts Konjugate's MCP server with this app, and its folder.
+contextBridge.exposeInMainWorld('agentConnection', {
+    describe: () => ipcRenderer.invoke('agentConnectionDescribe'),
+    openFolder: () => ipcRenderer.invoke('agentConnectionOpenFolder')
 });
 
 // Component files (docs/subsystems.md#component-files): a subsystem saved as a .kjt of its own, placed from one, and, for a

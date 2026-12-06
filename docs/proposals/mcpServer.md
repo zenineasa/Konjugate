@@ -1,10 +1,10 @@
 ---
 type: Proposal
 title: Konjugate as a tool for AI agents (an MCP server)
-description: Proposed, design only. An MCP server so that a person's own AI agent (Claude Desktop, Claude Code and other MCP clients) can build a model, run it, read the results and fit it, with Konjugate doing the numerics; what it is like to use, from setting it up to opening the agent's model in the app; round trips with the app, through files at first (the agent opens its model in Konjugate, reads back what the person changed there; neither side silently overwrites the other, which needs Save to check the file on disk and a Reload offer in the app) and live later (the agent points at the canvas, reads the person's selection, makes branches to compare); a few large tools over the contracts that exist (the assistant's operation format, the engine's validate, run and fit), results summarised rather than streamed, no programs or FMUs at first; headless first, installed without the desktop app, then the same tools inside the running app with Apply; no hosted service and no REST API for now; what it can and cannot do for distribution
+description: Stage 0 and most of stage 1 built (src/mcpServer/, Settings › AI agents, the app's Save check and Reload, the packages built locally); publishing, the release workflow and the hand checks to come. An MCP server so that a person's own AI agent (Claude Desktop, Claude Code and other MCP clients) can build a model, run it, read the results and fit it, with Konjugate doing the numerics; what it is like to use, from setting it up to opening the agent's model in the app; round trips with the app, through files at first (the agent opens its model in Konjugate, reads back what the person changed there; neither side silently overwrites the other, which needs Save to check the file on disk and a Reload offer in the app) and live later (the agent points at the canvas, reads the person's selection, makes branches to compare); a few large tools over the contracts that exist (the assistant's operation format, the engine's validate, run and fit), results summarised rather than streamed, no programs or FMUs at first; headless first, installed without the desktop app, then the same tools inside the running app with Apply; no hosted service and no REST API for now; what it can and cannot do for distribution
 tags: [proposals, mcp, agents, assistant, cli, engine, distribution]
 status: draft
-implementation: none
+implementation: partial
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
@@ -288,6 +288,16 @@ On balance, it is a good channel to people who already use agents, and cheap to 
 20. Lay out nodes added without a position by their relationships, not on a grid.
 
 ## Staged plan
+
+**Built so far** (`src/mcpServer/`; tests in `tests/mcpServer.test.mjs` and three interaction scenarios): stage 0, and of stage 1:
+- the protocol, written in the repository rather than taken from the SDK, whose HTTP transports bring web servers with them;
+- the workspace folder, with its refusals and its check before overwriting;
+- the nine tools and the two resources, with new nodes laid out by their relationships, and models that require a feature this Konjugate does not know refused (the list kept equal to the engine's by a test);
+- the app's side of the round trip: Save asks before writing over a file another program changed since (Cancel, Save As…, Replace), and a window whose file changed offers the new version when it comes to the front or the file is opened again (Keep this window's, remembered for that version, or Open the new version);
+- **Settings › AI agents**, with the line for Claude Code and the configuration for other clients, both running the server the app carries on its own Electron as plain Node, bundled into the package as `src/mcpServer/main.mjs` (`scripts/bundlePackagedApp.mjs`);
+- `npm run package:mcpServer` (`scripts/packageMcpServer.mjs`): for this computer's platform, the MCP Bundle `konjugate-<platform>-<arch>.mcpb` (manifest version 0.3, Node, the folder a choice of the person's) and the npm packages `konjugate-mcp-<platform>-<arch>` and `konjugate-mcp`, each carrying the server in one file, the engine, the examples' models and the notices; checked by running each with no engine named.
+
+Still to come in stage 1: building the packages in the release workflow for the five platforms and publishing them (the names wait on the question below); the executable that needs no Node; the hand check with Claude Desktop and Claude Code; the unsigned-binary warnings on macOS and Windows.
 
 - **Stage 0: what the server stands on.** Confirm which of `src/engineAdapter.mjs`'s imports need Electron, and move what does behind the Electron-free layer. Confirm `applyAssistantProposal` reports the ids it gives to temporary refs, and add that if it does not. Tests: the modules imported and used from plain Node.
 - **Stage 1: the headless server.**

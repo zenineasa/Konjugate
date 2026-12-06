@@ -11827,15 +11827,42 @@ const settings = createSettingsSheet({
         providers: () => Promise.all([refreshToolchainField('cpp'), refreshToolchainField('python'), refreshPythonChoice(), refreshProviderExecutionMode(), refreshFmuBuildsKept(), refreshFmuLibrary()]),
         controllers: renderControllerSettings,
         pushService: () => connectionsPanel?.show(),
-        newProjects: refreshNewProjectSettings
+        newProjects: refreshNewProjectSettings,
+        agents: refreshAgentSettings
     },
     left: { pushService: () => connectionsPanel?.hidden() },
-    // The push service listens on a port, which only the desktop app can.
-    has: (requirement) => requirement !== 'pushService' || Boolean(window.engine.pushService?.available),
+    // The push service listens on a port, which only the desktop app can; an agent starts the desktop app's own server.
+    has: (requirement) => (requirement === 'pushService' ? Boolean(window.engine.pushService?.available)
+        : requirement === 'agentConnection' ? Boolean(window.agentConnection) : true),
     canLeave: (page) => page !== 'assistant' || confirmAssistantConfigurationNavigation(),
     beforeClose: () => keepNewProjectDefaults(),
     onClosed: () => { controllerListening = null; steering.stopBinding(); }
 });
+// Settings › AI agents (docs/proposals/mcpServer.md): the line for Claude Code and the configuration for other clients, which start
+// Konjugate's MCP server with this copy of the app, and the folder the agent keeps to.
+let agentConnectionShown = null;
+async function refreshAgentSettings() {
+    try {
+        agentConnectionShown = await window.agentConnection.describe();
+        $('#agentsFolderPath').textContent = agentConnectionShown.folder;
+        $('#agentsClaudeCodeCommand').textContent = agentConnectionShown.claudeCode;
+        $('#agentsConfiguration').textContent = agentConnectionShown.configuration;
+        $('#agentsStatus').textContent = '';
+    } catch (error) {
+        $('#agentsStatus').textContent = localizedMessage(error);
+    }
+}
+const copyAgentText = async (text) => {
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    $('#agentsStatus').textContent = t('settings.agents.copied');
+};
+$('#agentsCopyClaudeCode')?.addEventListener('click', () => { void copyAgentText(agentConnectionShown?.claudeCode); });
+$('#agentsCopyConfiguration')?.addEventListener('click', () => { void copyAgentText(agentConnectionShown?.configuration); });
+$('#agentsOpenFolder')?.addEventListener('click', () => {
+    window.agentConnection.openFolder().catch((error) => { $('#agentsStatus').textContent = localizedMessage(error); });
+});
+
 // Opens Settings on a page (one of src/renderer/settingsPages.mjs's ids), or where it was last.
 const openSettings = (page) => settings.open(page);
 $('#settingsButton').addEventListener('click', () => openSettings());
@@ -21837,6 +21864,28 @@ async function openProject() {
         $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(error) });
     }
 }
+
+// The window's file changed on disk, saved by another program (an agent through Konjugate's MCP server, a sync service, Git): the
+// person is asked whether to open it as it is now, which loses this window's unsaved changes, or keep the window's (docs/proposals/
+// mcpServer.md, "Round trips with the app"). Not while a run is going or the question is already asked: the next time the window comes
+// to the front asks again.
+let changedOnDiskAsking = false;
+async function offerProjectChangedOnDisk({ path, version }) {
+    if (changedOnDiskAsking || simulationRunning || !path || path !== currentProjectPath) return;
+    changedOnDiskAsking = true;
+    try {
+        const unsaved = documentController.dirty || (activeResult && !activeResultPersistedInProject) || addonDataUnsaved;
+        if (!await window.projectFiles.askReload(path, version, Boolean(unsaved))) return;
+        const file = await window.projectFiles.reload(path);
+        if (file) await loadOpenedProjectFile(file);
+    } catch (error) {
+        console.error(error);
+        $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(error) });
+    } finally {
+        changedOnDiskAsking = false;
+    }
+}
+window.projectFiles?.onChangedOnDisk?.((detail) => { void offerProjectChangedOnDisk(detail); });
 
 // Asks main whether this window was created specifically to open an OS-provided file (a
 // double-click, a relaunch's argv, or macOS's open-file) -- called once at startup so a fresh

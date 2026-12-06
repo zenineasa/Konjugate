@@ -16,7 +16,7 @@ import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, scre
 import { join } from 'node:path';
 import { mulberry32, gaussianFrom, buildThermalSystemCsv } from './fixtures/thermalSystemCsv.mjs';
 import { unzipSync, zipSync } from 'fflate';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { decodeProjectFile, encodeProjectFile } from '../src/projectFile.mjs';
 import { projectFilesIn, savedFingerprint } from './fixtures/roundTripSaves.mjs';
@@ -1228,6 +1228,72 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(differing, [], `Saved differently than this version saved them: ${differing.join(', ')}`);
         assert.deepEqual(Object.keys(recorded).sort(), Object.keys(saves).sort(), 'The project files are not the ones recorded.');
     }, { skip: !driver.capabilities.osFileOpen && 'a project opened by double-click and saved where it is has no web-edition equivalent' });
+
+    // The app's side of a round trip with another program (docs/proposals/mcpServer.md, "Round trips with the app"): a project saved by
+    // another program while it is open (an agent through Konjugate's MCP server, a sync service) is offered again when it is opened from
+    // outside or its window comes to the front; keeping the window's leaves it as it is and is not asked again for that version; Save
+    // asks before writing over the newer file; opening the new version shows it.
+    await run('a project changed on disk while open is offered again, and Save asks before writing over the change', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-changed-on-disk-'));
+        const path = join(directory, 'bouncing.kjt');
+        const { stat } = await import('node:fs/promises');
+        // Another program saves the project with the ball renamed, as the MCP server writes: beside it, then renamed over it.
+        const saveElsewhere = async (name) => {
+            const document = JSON.parse(await decodeProjectFile(await readFile(path)));
+            document.nodes[0].name = name;
+            const was = await stat(path);
+            const bytes = await encodeProjectFile(JSON.stringify(document));
+            do {
+                await writeFile(`${path}.partial`, bytes);
+                await rename(`${path}.partial`, path);
+            } while ((await stat(path)).mtimeMs === was.mtimeMs);
+        };
+        const ballName = (handle) => evaluate(handle, `window.__debugProject.serialize().nodes[0].name`);
+        try {
+            await writeFile(path, await readFile(join(process.cwd(), 'examples', 'bouncingBall.kjt')));
+            const before = driver.allHandles();
+            await driver.simulateOsFileOpen(path);
+            const opened = await driver.waitForNewHandle(before);
+            await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === 'bouncing'`, 'The project did not open.');
+            await settle(opened, 'validation', 'the project\'s validation');
+            const original = await ballName(opened);
+
+            await saveElsewhere('Rubber ball');
+            const offered = await driver.answerDialog({ button: tr('dialog.changedOnDisk.keep') }, () => driver.simulateOsFileOpen(path));
+            assert.equal(offered.message, tr('dialog.changedOnDisk.reloadMessage', { file: 'bouncing.kjt' }));
+            assert.equal(offered.detail, tr('dialog.changedOnDisk.reloadDetail'));
+            assert.deepEqual(offered.buttons, [tr('dialog.changedOnDisk.keep'), tr('dialog.changedOnDisk.reload')]);
+            assert.equal(await ballName(opened), original, 'Keeping the window\'s changed the model.');
+            // Not asked again for the version kept.
+            await driver.simulateOsFileOpen(path);
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            assert.deepEqual(driver.takeNativeDialogs().map((record) => record.message), [tr('dialog.changedOnDisk.reloadMessage', { file: 'bouncing.kjt' })]);
+
+            // Save asks before writing over the newer file; Cancel leaves it as the other program saved it.
+            const asked = await driver.answerDialog({ button: tr('common.cancel') }, () => evaluate(opened, `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`));
+            assert.equal(asked.message, tr('dialog.changedOnDisk.saveMessage', { file: 'bouncing.kjt' }));
+            assert.deepEqual(asked.buttons, [tr('common.cancel'), tr('dialog.changedOnDisk.saveAs'), tr('dialog.changedOnDisk.replace')]);
+            assert.equal(JSON.parse(await decodeProjectFile(await readFile(path))).nodes[0].name, 'Rubber ball', 'Cancel wrote over the other program\'s save.');
+
+            // Saved again elsewhere: offered again, and the new version opens.
+            await saveElsewhere('Tennis ball');
+            await driver.answerDialog({ button: tr('dialog.changedOnDisk.reload') }, () => driver.simulateOsFileOpen(path));
+            await waitFor(opened, `window.__debugProject.serialize().nodes[0].name === 'Tennis ball'`, 'Opening the new version did not show it.');
+            assert.equal(driver.allHandles().length, before.length + 1, 'Opening the file again opened another window.');
+            // The window's file is now the one on disk: Save writes without asking.
+            const was = await stat(path);
+            await evaluate(opened, `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`);
+            for (let attempt = 0; attempt < 200 && (await stat(path)).mtimeMs === was.mtimeMs; attempt += 1) {
+                if (await evaluate(opened, `Boolean(document.querySelector('#saveContentDialog')?.open)`)) await evaluate(opened, `document.querySelector('#saveContentContinue').click()`);
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+            assert.notEqual((await stat(path)).mtimeMs, was.mtimeMs, 'Save after opening the new version did not write.');
+            assert.deepEqual(driver.takeNativeDialogs().map((record) => record.answer), [`pressed "${tr('common.cancel')}"`, `pressed "${tr('dialog.changedOnDisk.reload')}"`]);
+            await closeWhenValidated(opened);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.osFileOpen && 'a file changed on disk by another program has no web-edition equivalent' });
 
     // "Open this example" links on the desktop (docs/proposals/openExampleLinks.md): konjugate://open?example=<id>, as macOS hands it over
     // ('open-url') and as Windows and Linux do (a second instance's argv), which is what main.mjs listens to either way.
@@ -2545,8 +2611,8 @@ export async function runInteractionTests(driver) {
         // The shortcut every application's settings have; metaKey and ctrlKey together answer on any platform.
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`);
         await waitFor(window, `document.querySelector('#settingsDialog').open`, 'The shortcut did not open Settings.');
-        // Push service only where the app can listen on a port: the desktop, not a web page.
-        const pages = ['general', 'assistant', 'providers', 'controllers', ...(driver.kind === 'electron' ? ['pushService'] : []), 'newProjects'].map((page) => tr(`settings.page.${page}`));
+        // Push service only where the app can listen on a port, and AI agents only where the app carries the server: the desktop, not a web page.
+        const pages = ['general', 'assistant', 'providers', 'controllers', ...(driver.kind === 'electron' ? ['pushService'] : []), 'newProjects', ...(driver.kind === 'electron' ? ['agents'] : [])].map((page) => tr(`settings.page.${page}`));
         assert.deepEqual(await sidebar(), pages);
         assert.equal(await evaluate(window, `document.querySelectorAll('#settingsSidebarList .settingsSidebarIcon svg path').length`), pages.length, 'Each page has a drawn icon.');
         // It opens where it was last (General the first time); General is chosen here, as a click in the sidebar chooses a page.
@@ -2846,6 +2912,61 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `window.providerToolchains.executionMode.get().then(({ executionMode }) => executionMode === '')`, 'The execution mode was not reset.');
         await close();
     }, { skip: !driver.capabilities.providerExecutionModeSelector && 'sharedMemoryWorker/inProcess execution-mode selection has no web-edition equivalent' });
+
+    // Settings › AI agents (docs/proposals/mcpServer.md, "Setting it up"): the configuration it shows is run as an agent's client runs
+    // it, and the server it starts answers, builds a model and runs it with this app's engine.
+    await run('Settings › AI agents shows how to connect an agent, and what it shows starts Konjugate\'s MCP server', async () => {
+        await evaluate(window, `document.querySelector('#settingsButton').click()`);
+        await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
+        await evaluate(window, `document.querySelector('[data-settings-target="agents"]').click()`);
+        await waitFor(window, `!document.querySelector('[data-settings-page="agents"]').hidden && document.querySelector('#agentsConfiguration').textContent !== ''`, 'Settings › AI agents did not open.');
+        const claudeCode = await evaluate(window, `document.querySelector('#agentsClaudeCodeCommand').textContent`);
+        assert.match(claudeCode, /^claude mcp add konjugate --env ELECTRON_RUN_AS_NODE=1 -- .+mcpServer[\\/]main\.mjs'?"?$/);
+        assert.match(await evaluate(window, `document.querySelector('#agentsFolderPath').textContent`), /Konjugate agent$/);
+        const { mcpServers: { konjugate: server } } = JSON.parse(await evaluate(window, `document.querySelector('#agentsConfiguration').textContent`));
+        await evaluate(window, `document.querySelector('#settingsClose').click()`);
+        await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
+
+        const { spawn } = await import('node:child_process');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
+        const child = spawn(server.command, [...server.args, '--workspace', folder], { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'pipe'] });
+        try {
+            const waiting = new Map();
+            let buffer = '';
+            child.stdout.setEncoding('utf8');
+            child.stdout.on('data', (chunk) => {
+                buffer += chunk;
+                for (let newline = buffer.indexOf('\n'); newline >= 0; newline = buffer.indexOf('\n')) {
+                    const message = JSON.parse(buffer.slice(0, newline));
+                    buffer = buffer.slice(newline + 1);
+                    waiting.get(message.id)?.(message);
+                }
+            });
+            let id = 0;
+            const request = (method, params) => new Promise((resolve, reject) => {
+                const next = ++id;
+                const timer = setTimeout(() => reject(new Error(`The server did not answer ${method}.`)), 20000);
+                waiting.set(next, (message) => { clearTimeout(timer); resolve(message); });
+                child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next, method, params })}\n`);
+            });
+            const call = async (name, args) => (await request('tools/call', { name, arguments: args })).result;
+            const started = await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'interaction', version: '0' } });
+            assert.equal(started.result.serverInfo.name, 'konjugate');
+            const { model } = (await call('new_model', {})).structuredContent;
+            await call('change_model', { model, operations: [
+                { kind: 'addNode', ref: 'tank', name: 'Tank' },
+                { kind: 'addState', ref: 'volume', nodeRef: 'tank', name: 'Volume', symbol: 'volume', initialValue: 0, unit: 'L' },
+                { kind: 'addSourceTerm', ref: 'flow', nodeRef: 'tank', outputStateRef: 'volume', latex: '5 - \\mathrm{k} \\cdot \\mathrm{volume}', parameters: [{ name: 'Drain rate', symbol: 'k', value: 0.01, unit: '1/s' }] }
+            ] });
+            const ran = await call('run_model', { model, duration: 1800, step: 1, output_interval: 10 });
+            assert.equal(ran.isError, undefined, ran.content[0].text);
+            assert.match(ran.content[0].text, /Tank › Volume \(volume\): final 500 L/);
+        } finally {
+            child.stdin.end();
+            await new Promise((resolve) => { child.once('exit', resolve); setTimeout(resolve, 5000); });
+            await rm(folder, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.osFileOpen && 'an agent starts the desktop app\'s own server; the web edition has none' });
 
     await run('Settings › Providers chooses the C++ compiler, and Konjugate\'s own is prepared once for the first build, said in a notice', async () => {
         // docs/proposals/oneCompilerEveryPlatform.md, recommendations 3 and 4: Automatic, this computer's, Konjugate's or another; which

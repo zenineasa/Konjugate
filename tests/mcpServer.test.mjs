@@ -1,0 +1,328 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// Konjugate's MCP server (docs/proposals/mcpServer.md, stage 1): the protocol, the folder it keeps to, and a model built, run, saved,
+// changed "in the app" and read back, through the server as an agent's client drives it.
+
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { startServer } from '../src/mcpServer/main.mjs';
+import { createMcpServer, supportedProtocolVersions, ToolInputError } from '../src/mcpServer/protocol.mjs';
+import { knownRequirements, layOutNewNodes, summarizeSamples, thinSamples, unsupportedReason } from '../src/mcpServer/tools.mjs';
+import { openWorkspace } from '../src/mcpServer/workspace.mjs';
+import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const enginePath = process.env.KONJUGATE_ENGINE_PATH ?? join(root, 'out', 'engine', 'konjugateEngine');
+
+// A client over a server's messages: `request` resolves to the response, notifications are collected.
+function client(server) {
+    const waiting = new Map();
+    const notifications = [];
+    let id = 0;
+    server.connect((message) => {
+        if (message.id !== undefined && waiting.has(message.id)) waiting.get(message.id)(message);
+        else notifications.push(message);
+    });
+    return {
+        notifications,
+        request: (method, params) => new Promise((resolve) => {
+            const next = ++id;
+            waiting.set(next, resolve);
+            void server.handle({ jsonrpc: '2.0', id: next, method, params });
+        }),
+        notify: (method, params) => server.handle({ jsonrpc: '2.0', method, params }),
+        nextId: () => id + 1
+    };
+}
+
+const initialize = (connection, protocolVersion = '2025-06-18') => connection.request('initialize', { protocolVersion, capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+
+test('initialize answers the version the client asked for, or the newest it supports', async () => {
+    const connection = client(createMcpServer({ serverInfo: { name: 'konjugate', version: '1' } }));
+    assert.equal((await initialize(connection, '2025-03-26')).result.protocolVersion, '2025-03-26');
+    assert.equal((await initialize(connection, '1999-01-01')).result.protocolVersion, supportedProtocolVersions[0]);
+    assert.deepEqual(Object.keys((await initialize(connection)).result.capabilities).sort(), ['resources', 'tools']);
+});
+
+test('a request before initialize, or for a method there is not, is a protocol error', async () => {
+    const connection = client(createMcpServer({ serverInfo: { name: 'konjugate', version: '1' } }));
+    assert.equal((await connection.request('tools/list')).error.code, -32600);
+    assert.deepEqual((await connection.request('ping')).result, {});
+    await initialize(connection);
+    assert.equal((await connection.request('sampling/createMessage')).error.code, -32601);
+    assert.equal((await connection.request('tools/call', { name: 'nothing' })).error.code, -32602);
+});
+
+test('arguments the schema refuses are the tool\'s own error, for the agent to correct', async () => {
+    let called = false;
+    const tool = {
+        name: 'echo', description: 'Echo.', inputSchema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' }, mode: { type: 'string', enum: ['a', 'b'] } } },
+        handler: async ({ text }) => { called = true; return { text }; }
+    };
+    const connection = client(createMcpServer({ serverInfo: { name: 'konjugate', version: '1' }, tools: [tool] }));
+    await initialize(connection);
+    for (const [args, says] of [[{}, /"text" is required/], [{ text: 3 }, /"text" must be a string/], [{ text: 'x', extra: 1 }, /"extra" is not an argument/], [{ text: 'x', mode: 'c' }, /one of: a, b/]]) {
+        const { result } = await connection.request('tools/call', { name: 'echo', arguments: args });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, says);
+    }
+    assert.equal(called, false);
+    assert.deepEqual((await connection.request('tools/call', { name: 'echo', arguments: { text: 'hi' } })).result.content, [{ type: 'text', text: 'hi' }]);
+});
+
+test('a cancelled call stops its work and progress goes to the token the client gave', async () => {
+    const tool = {
+        name: 'wait', description: 'Wait.', inputSchema: { type: 'object' },
+        handler: (_args, { signal, progress }) => new Promise((_resolve, reject) => {
+            progress(1, 2, 'Halfway');
+            signal.addEventListener('abort', () => reject(new Error('stopped')));
+        })
+    };
+    const connection = client(createMcpServer({ serverInfo: { name: 'konjugate', version: '1' }, tools: [tool] }));
+    await initialize(connection);
+    const id = connection.nextId();
+    const answer = connection.request('tools/call', { name: 'wait', arguments: {}, _meta: { progressToken: 'p' } });
+    await connection.notify('notifications/cancelled', { requestId: id, reason: 'test' });
+    const { result } = await answer;
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0].text, 'Cancelled.');
+    assert.deepEqual(connection.notifications.map((message) => message.params), [{ progressToken: 'p', progress: 1, total: 2, message: 'Halfway' }]);
+});
+
+test('the folder: a path out of it, by .., an absolute path or a link, and a file of another kind, are refused', async (t) => {
+    const outside = await mkdtemp(join(tmpdir(), 'konjugateMcpOutside-'));
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    t.after(() => Promise.all([rm(outside, { recursive: true, force: true }), rm(folder, { recursive: true, force: true })]));
+    const workspace = await openWorkspace(folder);
+    await writeFile(join(outside, 'secret.kjt'), 'x');
+    await symlink(join(outside, 'secret.kjt'), join(folder, 'link.kjt'));
+    await symlink(outside, join(folder, 'away'));
+    for (const name of ['../secret.kjt', join(outside, 'secret.kjt'), 'link.kjt', 'away/secret.kjt', 'notes.txt', '.ssh/id_rsa']) {
+        await assert.rejects(workspace.read(name), ToolInputError, name);
+    }
+    await assert.rejects(workspace.write('away/new.kjt', Buffer.from('x')), ToolInputError);
+});
+
+test('the folder: a file changed since it was last read or written is not written over unless asked', async (t) => {
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    t.after(() => rm(folder, { recursive: true, force: true }));
+    const workspace = await openWorkspace(folder);
+    await workspace.write('model.kjt', Buffer.from('one'));
+    await workspace.write('model.kjt', Buffer.from('two'));
+    await writeFile(join(folder, 'model.kjt'), 'changed in the app');
+    await assert.rejects(workspace.write('model.kjt', Buffer.from('three')), /has changed since/);
+    await writeFile(join(folder, 'theirs.kjt'), 'never opened here');
+    await assert.rejects(workspace.write('theirs.kjt', Buffer.from('mine')), /already exists/);
+    await workspace.write('model.kjt', Buffer.from('three'), { overwrite: true });
+    assert.equal(await readFile(join(folder, 'model.kjt'), 'utf8'), 'three');
+});
+
+test('values read back thinned keep every peak, as a low and a high for each stretch', () => {
+    const samples = Array.from({ length: 1001 }, (_, index) => ({ time: index / 100, states: [{ stateId: 7, value: index === 503 ? 99 : Math.sin(index / 50) }] }));
+    const few = thinSamples(samples, 7, { from: 1, to: 1.05, points: 100 });
+    assert.equal(few.values.length, 6);
+    const thinned = thinSamples(samples, 7, { points: 20 });
+    assert.equal(thinned.stretches.length, 10);
+    assert.equal(thinned.samplesInRange, 1001);
+    assert.equal(Math.max(...thinned.stretches.map((stretch) => stretch.high)), 99);
+    const [summary] = summarizeSamples(samples, new Map([['7', { node: 'N', name: 'S', symbol: 's', unit: 'm' }]]));
+    assert.deepEqual([summary.max, summary.maxTime, summary.unit, summary.node], [99, 5.03, 'm', 'N']);
+});
+
+test('a model with a program or an FMU is not taken', () => {
+    assert.match(unsupportedReason({ nodes: [{ id: 1, implementation: { kind: 'python', source: 'x' } }], edges: [] }), /Python program/);
+    assert.match(unsupportedReason({ nodes: [], edges: [{ id: 1, equationModel: { implementation: { kind: 'cpp', source: 'x' } } }] }), /C\+\+ program/);
+    assert.match(unsupportedReason({ nodes: [{ id: 1, implementation: { kind: 'fmi', fmuId: 'a' } }], edges: [] }), /FMU/);
+    assert.equal(unsupportedReason({ nodes: [{ id: 1, states: [] }], edges: [] }), null);
+});
+
+// The server as a client starts it, over a pair of streams.
+async function serverOver(folder, opened) {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const previous = process.env.KONJUGATE_ENGINE_PATH;
+    process.env.KONJUGATE_ENGINE_PATH = enginePath;
+    const finished = startServer({ argv: ['--workspace', folder], input, output, openFile: async (path) => { opened.push(path); } });
+    const waiting = new Map();
+    let buffer = '';
+    let id = 0;
+    output.setEncoding('utf8');
+    output.on('data', (chunk) => {
+        buffer += chunk;
+        let newline;
+        while ((newline = buffer.indexOf('\n')) >= 0) {
+            const message = JSON.parse(buffer.slice(0, newline));
+            buffer = buffer.slice(newline + 1);
+            waiting.get(message.id)?.(message);
+        }
+    });
+    const request = (method, params) => new Promise((resolve) => {
+        const next = ++id;
+        waiting.set(next, resolve);
+        input.write(`${JSON.stringify({ jsonrpc: '2.0', id: next, method, params })}\n`);
+    });
+    const call = async (name, args) => (await request('tools/call', { name, arguments: args })).result;
+    await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    return {
+        request, call,
+        close: async () => {
+            input.end();
+            await finished;
+            if (previous === undefined) delete process.env.KONJUGATE_ENGINE_PATH;
+            else process.env.KONJUGATE_ENGINE_PATH = previous;
+        }
+    };
+}
+
+const tank = (volume = 'volume') => [
+    { kind: 'addNode', ref: 'tank', name: 'Tank' },
+    { kind: 'addState', ref: 'volume', nodeRef: 'tank', name: 'Volume', symbol: 'volume', initialValue: 0, unit: 'L' },
+    { kind: 'addSourceTerm', ref: 'flow', nodeRef: 'tank', outputStateRef: 'volume', latex: `5 - \\mathrm{k} \\cdot \\mathrm{${volume}}`, parameters: [{ name: 'Drain rate', symbol: 'k', value: 0.01, unit: '1/s' }] }
+];
+
+test('an agent builds a model, runs it, opens it in the app, and reads back what the person changed there', { skip: !existsSync(enginePath) && 'the engine is not built' }, async (t) => {
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    const opened = [];
+    const server = await serverOver(folder, opened);
+    t.after(async () => {
+        await server.close();
+        await rm(folder, { recursive: true, force: true });
+    });
+
+    const resources = (await server.request('resources/list')).result.resources.map((resource) => resource.uri);
+    assert.deepEqual(resources, ['konjugate://rules/equations', 'konjugate://schema/operations']);
+    assert.match((await server.request('resources/read', { uri: 'konjugate://rules/equations' })).result.contents[0].text, /EQUATION RULES/);
+
+    const { model } = (await server.call('new_model', {})).structuredContent;
+    const refused = await server.call('change_model', { model, operations: tank('volum') });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /Nothing was changed\. Operation 3: .*volum/);
+    assert.match((await server.call('change_model', { model, operations: [{ kind: 'setProgram', programRef: 'x', language: 'python', source: '' }] })).content[0].text, /setProgram is not available/);
+    assert.equal(JSON.parse((await server.call('describe_model', { model })).content[0].text).nodes.length, 0, 'a refused change changes nothing');
+
+    const changed = await server.call('change_model', { model, operations: tank() });
+    assert.equal(changed.isError, undefined, changed.content[0].text);
+    assert.deepEqual(changed.structuredContent.references, { tank: 1, volume: 2, flow: 4 });
+
+    const ran = await server.call('run_model', { model, duration: 1800, step: 1, output_interval: 10 });
+    assert.equal(ran.isError, undefined, ran.content[0].text);
+    const [volume] = ran.structuredContent.states;
+    assert.equal(volume.unit, 'L');
+    assert.ok(Math.abs(volume.final - 500) < 0.5, `the tank settles at inflow over drain rate, 500 L: ${volume.final}`);
+    assert.match(ran.content[0].text, /Tank › Volume \(volume\): final 500 L/);
+    const read = await server.call('read_results', { run: ran.structuredContent.run, states: ['Tank › Volume'], to: 100 });
+    assert.equal(read.structuredContent.series[0].values.length, 11);
+    assert.match((await server.call('read_results', { run: ran.structuredContent.run, states: ['level'] })).content[0].text, /no state "level"/);
+    assert.match((await server.call('run_model', { model, duration: 1e9, step: 1e-3 })).content[0].text, /more than 20,000,000 steps/);
+
+    const shown = await server.call('open_in_app', { model, file: 'tank.kjt' });
+    assert.equal(shown.isError, undefined, shown.content[0].text);
+    assert.deepEqual(opened, [join(await realpath(folder), 'tank.kjt')]);
+    const bundle = await decodeProjectBundle(await readFile(join(folder, 'tank.kjt')));
+    assert.ok(bundle.result, 'the file carries the run');
+    const saved = JSON.parse(bundle.content);
+    assert.equal(saved.runConfigurations.find((configuration) => configuration.id === saved.activeRunConfigurationId).targetTime, 1800);
+
+    // The person renames the tank in the app and saves.
+    saved.nodes[0].name = 'Rain barrel';
+    await writeFile(join(folder, 'tank.kjt'), await encodeProjectFile(JSON.stringify(saved)));
+    assert.match((await server.call('save_model', { model })).content[0].text, /has changed since Konjugate last read or saved it/);
+    const reopened = await server.call('open_model', { file: 'tank.kjt' });
+    assert.equal(reopened.structuredContent.model, model);
+    assert.match(reopened.content[0].text, /Rain barrel/);
+    assert.equal((await server.call('save_model', { model })).isError, undefined);
+
+    assert.match((await server.call('open_model', { file: '../tank.kjt' })).content[0].text, /only reads and writes files in its folder/);
+});
+
+test('a bundled example is copied with its links; one that holds a program is refused with the app\'s link', { skip: !existsSync(enginePath) && 'the engine is not built' }, async (t) => {
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    const server = await serverOver(folder, []);
+    t.after(async () => {
+        await server.close();
+        await rm(folder, { recursive: true, force: true });
+    });
+    const copied = await server.call('new_model', { example: 'bouncingBall' });
+    assert.equal(copied.structuredContent.links.app, 'konjugate://open?example=bouncingBall');
+    const ran = await server.call('run_model', { model: copied.structuredContent.model });
+    assert.equal(ran.isError, undefined, ran.content[0].text);
+    assert.equal(ran.structuredContent.configuration.targetTime, 5, 'the example\'s own run settings');
+    const examples = (await server.call('new_model', { list_examples: true })).structuredContent.examples;
+    assert.ok(examples.length > 20);
+    const withProgram = [];
+    for (const id of examples) {
+        const answer = await server.call('new_model', { example: id });
+        if (answer.isError) withProgram.push([id, answer.content[0].text]);
+    }
+    assert.ok(withProgram.length, 'some examples hold programs or FMUs');
+    for (const [id, text] of withProgram) assert.match(text, new RegExp(`not available to agents, because .*konjugate://open\\?example=${id}`), id);
+});
+
+test('a model that requires a feature this Konjugate does not know is not taken, and the features known are the engine\'s', async () => {
+    assert.match(unsupportedReason({ requires: ['resets', 'somethingNewer'], nodes: [], edges: [] }), /"somethingNewer", which this version of Konjugate does not know/);
+    assert.equal(unsupportedReason({ requires: [...knownRequirements], nodes: [], edges: [] }), null);
+    const engine = await readFile(join(root, 'engine', 'src', 'wholeModelIntegration.cpp'), 'utf8');
+    const known = engine.match(/static const std::set<std::string> known\{([^}]*)\}/)[1].match(/"([^"]+)"/g).map((name) => name.slice(1, -1));
+    assert.deepEqual([...knownRequirements].sort(), known.sort());
+});
+
+test('nodes added without a position are laid out by their relationships, beside the nodes already there', () => {
+    const node = (id, position) => ({ id, name: `N${id}`, states: [], ...(position ? { position } : {}) });
+    const edge = (source, target) => ({ id: 100 + source * 10 + target, source: { nodeId: source }, target: { nodeId: target } });
+    const document = { nodes: [node(1, [2, 5, 0]), node(2), node(3), node(4), node(5, [9, 9, 0])], edges: [edge(2, 3), edge(3, 4), edge(2, 4), edge(4, 2)] };
+    layOutNewNodes(document, [2, 3, 4]);
+    const at = (id) => document.nodes.find((item) => item.id === id).position;
+    assert.deepEqual(at(1), [2, 5, 0]);
+    assert.deepEqual(at(5), [9, 9, 0]);
+    const [x2, x3, x4] = [at(2)[0], at(3)[0], at(4)[0]];
+    assert.ok(x2 > 9, 'to the right of the nodes already there');
+    assert.ok(x2 < x3 && x3 < x4, `a source left of what it reaches: ${x2}, ${x3}, ${x4}`);
+});
+
+test('an agent fits a parameter to measured data, and the fitted value is kept', { skip: !existsSync(enginePath) && 'the engine is not built' }, async (t) => {
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    const server = await serverOver(folder, []);
+    t.after(async () => {
+        await server.close();
+        await rm(folder, { recursive: true, force: true });
+    });
+    const { model } = (await server.call('new_model', {})).structuredContent;
+    await server.call('change_model', { model, operations: tank() });
+    const rows = ['time,volume'];
+    for (let time = 0; time <= 300; time += 10) rows.push(`${time},${250 * (1 - Math.exp(-0.02 * time))}`);
+    await writeFile(join(folder, 'measured.csv'), rows.join('\n'));
+    assert.match((await server.call('fit_model', { model, data: 'measured.csv', tune: [{ target: 'k', minimum: 0.03, maximum: 0.1 }] })).content[0].text, /outside the range/);
+    assert.match((await server.call('fit_model', { model, data: 'measured.csv', tune: [{ target: 'q', minimum: 0, maximum: 1 }] })).content[0].text, /Nothing to tune is called "q"\. What can be tuned: Tank › Drain rate \(k, id 3\)/);
+    assert.match((await server.call('fit_model', { model, data: 'measured.csv', csv: 'time,volume' })).content[0].text, /one of them/);
+    const fitted = await server.call('fit_model', { model, data: 'measured.csv', tune: [{ target: 'Tank › Drain rate', minimum: 0.001, maximum: 0.1 }] });
+    assert.equal(fitted.isError, undefined, fitted.content[0].text);
+    const [value] = fitted.structuredContent.values;
+    assert.deepEqual([value.name, value.unit, value.before], ['Tank › Drain rate', '1/s', 0.01]);
+    assert.ok(Math.abs(value.after - 0.02) < 1e-4, `the drain rate the data was made with: ${value.after}`);
+    const described = JSON.parse((await server.call('describe_model', { model })).content[0].text);
+    assert.ok(Math.abs(described.nodes[0].sourceTerms[0].parameters[0].value - 0.02) < 1e-4);
+});
+
+test('Settings › AI agents gives a line for Claude Code and a configuration that start the server with the app\'s own executable', async () => {
+    const { agentConnection } = await import('../src/mcpServer/connection.mjs');
+    const mac = agentConnection({ executable: '/Applications/Konjugate.app/Contents/MacOS/Konjugate', applicationPath: '/Applications/Konjugate.app/Contents/Resources/app.asar', platform: 'darwin' });
+    assert.equal(mac.claudeCode, 'claude mcp add konjugate --env ELECTRON_RUN_AS_NODE=1 -- /Applications/Konjugate.app/Contents/MacOS/Konjugate /Applications/Konjugate.app/Contents/Resources/app.asar/src/mcpServer/main.mjs');
+    assert.deepEqual(JSON.parse(mac.configuration), { mcpServers: { konjugate: { command: mac.command, args: mac.args, env: { ELECTRON_RUN_AS_NODE: '1' } } } });
+    const spaced = agentConnection({ executable: "/Users/o'neil/My Apps/Konjugate", applicationPath: '/x', platform: 'linux' });
+    assert.match(spaced.claudeCode, /-- '\/Users\/o'\\''neil\/My Apps\/Konjugate' \/x\/src\/mcpServer\/main\.mjs$/);
+    const windows = agentConnection({ executable: 'C:\\Program Files\\Konjugate\\Konjugate.exe', applicationPath: 'C:\\Program Files\\Konjugate\\resources\\app.asar', platform: 'win32' });
+    assert.match(windows.claudeCode, /-- "C:\\Program Files\\Konjugate\\Konjugate\.exe" "C:\\Program Files\\Konjugate\\resources\\app\.asar[\\/]src[\\/]mcpServer[\\/]main\.mjs"$/);
+});
+
+test('run from inside an installed app, the server finds the engine the app carries', async () => {
+    const { serverEngineOptions } = await import('../src/mcpServer/main.mjs');
+    assert.deepEqual(serverEngineOptions('/Applications/Konjugate.app/Contents/Resources/app.asar', '/Applications/Konjugate.app/Contents/Resources'),
+        { applicationPath: '/Applications/Konjugate.app/Contents/Resources/app.asar', resourcesPath: '/Applications/Konjugate.app/Contents/Resources', packaged: true });
+    assert.equal(serverEngineOptions(root, '/somewhere').packaged, false);
+});

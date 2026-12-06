@@ -783,6 +783,33 @@
                             <p id="ownershipDefaultsStatus" class="settingsNote assistantConfigurationStatus" role="status"></p>
                         </section>
                     </section>
+                    <!-- Connect an AI agent (docs/proposals/mcpServer.md): what to paste into an agent's client so it starts Konjugate's MCP server, run
+                         by this app's own Electron as plain Node. The commands are paths and switches, never translated. -->
+                    <section class="settingsPage agentsPage" data-settings-page="agents" role="tabpanel" aria-labelledby="settingsPageTitle" hidden>
+                        <p class="settingsLead" data-i18n="settings.agents.lead">Lets an AI agent on this computer, such as Claude, build models, run them and fit them with Konjugate, and open them here for you to see. The agent starts Konjugate itself when it needs it: nothing listens on the network, and no account is needed.</p>
+                        <section class="settingsSection">
+                            <h3 class="settingsSectionTitle" data-i18n="settings.agents.folder">Its folder</h3>
+                            <div class="settingsCard">
+                                <div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.agents.folderLabel">Models the agent saves</span><small id="agentsFolderPath" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="agentsOpenFolder" class="settingsButton" type="button" data-i18n="settings.agents.openFolder">Open folder</button></div></div>
+                            </div>
+                            <p class="settingsNote" data-i18n="settings.agents.folderNote">The agent reads and writes Konjugate projects and CSV files in this folder only. Open one in Konjugate as any project; when you save it, the agent reads your changes back.</p>
+                        </section>
+                        <section class="settingsSection">
+                            <h3 class="settingsSectionTitle" data-i18n="settings.agents.claudeCode">Claude Code</h3>
+                            <div class="settingsCard">
+                                <div class="settingsItem settingsItemWide"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.agents.claudeCodeLabel">Run this once in a terminal</span></div><div class="settingsItemControl agentsCommand"><code id="agentsClaudeCodeCommand"></code><button id="agentsCopyClaudeCode" class="settingsButton" type="button" data-i18n="common.copy">Copy</button></div></div>
+                            </div>
+                        </section>
+                        <section class="settingsSection">
+                            <h3 class="settingsSectionTitle" data-i18n="settings.agents.otherClients">Claude Desktop and other agents</h3>
+                            <div class="settingsCard">
+                                <div class="settingsItem settingsItemWide"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.agents.configurationLabel">Add this to the agent’s MCP servers</span><small class="settingsItemHint" data-i18n="settings.agents.configurationHint">In Claude Desktop: Settings › Developer › Edit Config, then restart it</small></div><div class="settingsItemControl agentsCommand"><pre id="agentsConfiguration"></pre><button id="agentsCopyConfiguration" class="settingsButton" type="button" data-i18n="common.copy">Copy</button></div></div>
+                            </div>
+                            <p class="settingsNote" data-i18n="settings.agents.versionNote">The agent uses this copy of Konjugate: after moving or updating it, copy these again.</p>
+                            <p class="settingsNote warning" data-i18n="settings.agents.limitsNote">An agent works with equations only. Programs, FMUs and password-protected projects stay in this app, where you see them before they run.</p>
+                        </section>
+                        <p id="agentsStatus" class="settingsNote assistantConfigurationStatus" role="status"></p>
+                    </section>
                 </div>
             </div>
         </div>

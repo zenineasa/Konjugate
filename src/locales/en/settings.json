@@ -473,5 +473,19 @@
     "settings.providers.packageInstalled": "Installed {packages}.",
     "settings.providers.packageNotInstalled": "Not installed: {reason}",
     "settings.providers.packageNameNeeded": "Enter a package's name on PyPI, such as numpy.",
-    "settings.providers.packageNamePlaceholder": "numpy"
+    "settings.providers.packageNamePlaceholder": "numpy",
+    "settings.page.agents": "AI agents",
+    "settings.agents.lead": "Lets an AI agent on this computer, such as Claude, build models, run them and fit them with Konjugate, and open them here for you to see. The agent starts Konjugate itself when it needs it: nothing listens on the network, and no account is needed.",
+    "settings.agents.folder": "Its folder",
+    "settings.agents.folderLabel": "Models the agent saves",
+    "settings.agents.openFolder": "Open folder",
+    "settings.agents.folderNote": "The agent reads and writes Konjugate projects and CSV files in this folder only. Open one in Konjugate as any project; when you save it, the agent reads your changes back.",
+    "settings.agents.claudeCode": "Claude Code",
+    "settings.agents.claudeCodeLabel": "Run this once in a terminal",
+    "settings.agents.otherClients": "Claude Desktop and other agents",
+    "settings.agents.configurationLabel": "Add this to the agent’s MCP servers",
+    "settings.agents.configurationHint": "In Claude Desktop: Settings › Developer › Edit Config, then restart it",
+    "settings.agents.versionNote": "The agent uses this copy of Konjugate: after moving or updating it, copy these again.",
+    "settings.agents.limitsNote": "An agent works with equations only. Programs, FMUs and password-protected projects stay in this app, where you see them before they run.",
+    "settings.agents.copied": "Copied."
 }

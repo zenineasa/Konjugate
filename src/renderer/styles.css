@@ -2442,6 +2442,9 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .connectionsKeyMade[hidden] { display: none; }
 .connectionsKeyMade span { grid-column: 1 / -1; color: #9fd6cf; font-size: 8px; }
 .connectionsKeyMade code { overflow-wrap: anywhere; color: #d8e4e9; font-size: 9px; user-select: all; }
+/* Settings › AI agents: the command and the configuration to paste, each with its Copy. */
+.agentsPage .agentsCommand { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: start; width: 100%; }
+.agentsPage .agentsCommand :is(code, pre) { margin: 0; padding: 8px; overflow-x: auto; color: #d8e4e9; background: rgb(66 201 188 / 6%); border: 1px solid #2f5f5b; border-radius: 4px; font-size: 9px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .connectionsExamples h4 { margin: 10px 0 4px; color: #8aa0aa; font-size: 8px; font-weight: 600; }
 .connectionsExample { margin-top: 4px; background: #09141b; border: 1px solid #2c404b; border-radius: 4px; }
 .connectionsExample summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; color: #b8c7ce; font-size: 8px; cursor: pointer; }

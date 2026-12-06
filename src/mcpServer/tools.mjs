@@ -1,0 +1,736 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// The tools of Konjugate's MCP server, stage 1 (docs/proposals/mcpServer.md, "The tools"): a few large ones, each taking a whole step
+// of the work. A change is a list of operations in the assistant's format (schemas/assistantOperations.schema.json), applied and
+// checked as the assistant panel applies and checks one; a run returns a summary, and its values only as asked. Programs, FMUs,
+// plugins, live sessions and encrypted projects are left out ("What stage 1 leaves out").
+//
+// What the tools say is English, for the agent; the names the person gave pass through as written.
+
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { applyAssistantProposal, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
+import { equationRules, ratesAndUpdatesRules } from '../assistantRules.mjs';
+import { applyRootPortSignals } from '../components.mjs';
+import { stripEdgeGroups } from '../edgeGroups.mjs';
+import { issueMessage, findingMessage } from '../engineMessages.mjs';
+import { fitWithEngine, resultForProject, startEngineRun, validateWithEngine } from '../engineAdapter.mjs';
+import { exampleIdFromFileName, listExampleFiles } from '../exampleCatalog.mjs';
+import { exampleAppLinkUrl, exampleLinkUrl } from '../exampleLink.mjs';
+import { exampleNeeds } from '../exampleNeeds.mjs';
+import { integrationMethods } from '../integrationMethods.mjs';
+import { settlingNodeProgramsRequirement } from '../nodeProgram.mjs';
+import { describeModelDiff, diffIsEmpty, diffModels } from '../modelDiff.mjs';
+import { decodeProjectBundle, encodeProjectFile } from '../projectFile.mjs';
+import { resetCrossingsRequirement, resetsRequirement } from '../resets.mjs';
+import { executionProjectDocument } from '../subsystems.mjs';
+import { ToolInputError } from './protocol.mjs';
+
+// What a run may ask, so an agent's slip (a step of a nanosecond over a day) cannot hold the computer: steps of the run, samples
+// kept, and the time it may take.
+export const runLimits = Object.freeze({ steps: 20_000_000, samples: 200_000, wallSeconds: 60 });
+// What a fit may ask: simulations, time, and measured data given as text rather than as a file.
+export const fitLimits = Object.freeze({ simulations: 5000, seconds: 600, csvBytes: 2 * 1024 * 1024 });
+// The most points read_results returns at once.
+export const readLimit = 1000;
+// Runs kept for read_results and save_model; the oldest is let go first.
+const keptRuns = 8;
+
+const offeredMethods = integrationMethods.filter((method) => method.offered !== false).map((method) => method.id);
+// Adaptive, as the Run dialog calls it.
+const defaultMethod = 'dormandPrince54';
+
+// The document as the engine reads it, prepared as the app prepares a run: a component's ports, subsystems opened up, relationship
+// groups taken out.
+export const executionDocument = (document) => stripEdgeGroups(executionProjectDocument(applyRootPortSignals(document)));
+
+const emptyModel = () => ({
+    format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], nodes: [], edges: []
+});
+
+// Why stage 1 will not take a model, or null: native code (a program, an FMU, a plugin) is the person's whole computer in an agent's
+// hands, and a live twin's connection is the desktop's.
+// The features a model may require by name that this Konjugate's engine knows (engine/src/wholeModelIntegration.cpp, checkRequiredFeatures):
+// a model requiring another was written by a newer Konjugate, and its numbers would not be what it means.
+export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement]);
+
+export function unsupportedReason(document) {
+    const unknown = (Array.isArray(document.requires) ? document.requires : []).filter((name) => !knownRequirements.includes(name));
+    if (unknown.length) return `it requires ${unknown.map((name) => `"${name}"`).join(' and ')}, which this version of Konjugate does not know; it needs a newer Konjugate`;
+    const needs = exampleNeeds(document);
+    if (needs.includes('fmu')) return 'it holds an FMU, which runs native code';
+    let program = null;
+    const seen = new Set();
+    const walk = (value) => {
+        if (program || !value || typeof value !== 'object' || seen.has(value)) return;
+        seen.add(value);
+        if (Array.isArray(value)) return value.forEach(walk);
+        if (value.implementation && typeof value.implementation === 'object') program = value.implementation.kind ?? 'program';
+        Object.values(value).forEach(walk);
+    };
+    walk([document.nodes, document.edges, document.subsystemDefinitions]);
+    if (program) return `it holds a ${program === 'cpp' ? 'C++' : program === 'python' ? 'Python' : program} program, which runs as code`;
+    if (needs.includes('liveTwin')) return 'it is a live twin, whose connection only the app makes';
+    return null;
+}
+
+// Where nodes an agent added without a position go (docs/proposals/mcpServer.md, "Where new nodes go"): in columns by the relationships
+// between them, a source left of what it reaches, each column top to bottom in the order they were added, to the right of the nodes the
+// model had. The spacing is the assistant's grid's (src/assistantOperations.mjs, defaultPosition). A cycle is broken where it is met.
+export function layOutNewNodes(document, newIds) {
+    const placed = new Set(newIds.map(String));
+    if (!placed.size) return;
+    const incoming = new Map([...placed].map((id) => [id, []]));
+    for (const edge of document.edges ?? []) {
+        const source = String(edge.source?.nodeId);
+        const target = String(edge.target?.nodeId);
+        if (placed.has(target) && placed.has(source) && source !== target) incoming.get(target).push(source);
+    }
+    // Each node once all it is reached from is placed; when only a cycle is left, the one added first goes next, a column right of what
+    // of its sources is placed.
+    const column = new Map();
+    const order = (document.nodes ?? []).map((node) => String(node.id)).filter((id) => placed.has(id));
+    while (column.size < order.length) {
+        const waiting = order.filter((id) => !column.has(id));
+        const id = waiting.find((candidate) => incoming.get(candidate).every((source) => column.has(source))) ?? waiting[0];
+        column.set(id, Math.max(-1, ...incoming.get(id).filter((source) => column.has(source)).map((source) => column.get(source))) + 1);
+    }
+    const columnOf = (id) => column.get(id);
+    const others = (document.nodes ?? []).filter((node) => !placed.has(String(node.id)) && Array.isArray(node.position));
+    const left = others.length ? Math.max(...others.map((node) => node.position[0])) + 3.6 : 0;
+    const top = others.length ? Math.max(...others.map((node) => node.position[1])) : 0;
+    const rows = new Map();
+    for (const node of document.nodes ?? []) {
+        const id = String(node.id);
+        if (!placed.has(id)) continue;
+        const at = columnOf(id);
+        const row = rows.get(at) ?? 0;
+        rows.set(at, row + 1);
+        node.position = [left + at * 3.6, top - row * 3.2, 0];
+    }
+}
+
+// Each entity's name, for a problem or a value: a state as "Node › State".
+function entityIndex(document) {
+    const names = new Map();
+    const states = new Map();
+    for (const node of document.nodes ?? []) {
+        names.set(String(node.id), `node “${node.name}”`);
+        for (const state of node.states ?? []) {
+            names.set(String(state.id), `state “${node.name} › ${state.name}”`);
+            states.set(String(state.id), { id: state.id, node: node.name, name: state.name, symbol: state.symbol, unit: state.unit ?? '' });
+        }
+        for (const term of node.sourceTerms ?? []) {
+            names.set(String(term.id), `source term of “${node.name}” on ${term.state}`);
+            for (const parameter of term.parameters ?? []) names.set(String(parameter.id), `parameter “${parameter.name}” of “${node.name}”`);
+        }
+    }
+    for (const edge of document.edges ?? []) {
+        names.set(String(edge.id), `relationship “${edge.name}”`);
+        for (const parameter of edge.parameters ?? []) names.set(String(parameter.id), `parameter “${parameter.name}” of “${edge.name}”`);
+    }
+    for (const parameter of document.sharedParameters ?? []) names.set(String(parameter.id), `shared parameter “${parameter.name}”`);
+    return { names, states };
+}
+
+// The engine's problems, each with the entity it is about, as the assistant panel lists them.
+function problemLines(issues, document) {
+    const { names } = entityIndex(document);
+    const lines = new Set();
+    for (const issue of issues.filter((item) => item.severity === 'error')) {
+        const name = names.get(String(issue.location?.entityId ?? ''));
+        lines.add(name ? `${name}: ${issueMessage(issue)}` : issueMessage(issue));
+    }
+    return [...lines];
+}
+
+const round = (value) => (Number.isFinite(value) ? Number(value.toPrecision(6)) : value);
+const withUnit = (value, unit) => (unit ? `${round(value)} ${unit}` : String(round(value)));
+
+// A run's states, summarised: final, lowest, highest, mean (over time, by the trapezoid rule), and when the extremes came.
+export function summarizeSamples(samples, states) {
+    const byState = new Map();
+    for (let index = 0; index < samples.length; index += 1) {
+        const { time, states: values } = samples[index];
+        const previousTime = index ? samples[index - 1].time : time;
+        for (const { stateId, value } of values) {
+            let entry = byState.get(stateId);
+            if (!entry) byState.set(stateId, entry = { min: value, minTime: time, max: value, maxTime: time, area: 0, previous: value, nonFinite: false });
+            if (!Number.isFinite(value)) entry.nonFinite = true;
+            if (value < entry.min) Object.assign(entry, { min: value, minTime: time });
+            if (value > entry.max) Object.assign(entry, { max: value, maxTime: time });
+            entry.area += (time - previousTime) * (entry.previous + value) / 2;
+            entry.previous = value;
+            entry.final = value;
+        }
+    }
+    const span = samples.length > 1 ? samples.at(-1).time - samples[0].time : 0;
+    return [...byState].map(([stateId, entry]) => {
+        const state = states.get(String(stateId));
+        return {
+            stateId, node: state?.node ?? null, state: state?.name ?? null, symbol: state?.symbol ?? null, unit: state?.unit ?? '',
+            final: round(entry.final), min: round(entry.min), minTime: round(entry.minTime), max: round(entry.max), maxTime: round(entry.maxTime),
+            mean: round(span > 0 ? entry.area / span : entry.final), ...(entry.nonFinite ? { nonFinite: true } : {})
+        };
+    });
+}
+
+// A state's values between two times, at most `points` of them: as they are when there are few enough, otherwise a low and a high for
+// each stretch, so a spike between two kept points is never lost.
+export function thinSamples(samples, stateId, { from = -Infinity, to = Infinity, points = 200 } = {}) {
+    const series = [];
+    for (const sample of samples) {
+        if (sample.time < from || sample.time > to) continue;
+        const value = sample.states.find((entry) => entry.stateId === stateId)?.value;
+        if (value !== undefined) series.push([sample.time, value]);
+    }
+    if (series.length <= points) return { values: series.map(([time, value]) => ({ time: round(time), value: round(value) })) };
+    const buckets = Math.max(1, Math.floor(points / 2));
+    const size = series.length / buckets;
+    const stretches = [];
+    for (let bucket = 0; bucket < buckets; bucket += 1) {
+        const part = series.slice(Math.floor(bucket * size), Math.floor((bucket + 1) * size));
+        if (!part.length) continue;
+        let low = part[0];
+        let high = part[0];
+        for (const point of part) {
+            if (point[1] < low[1]) low = point;
+            if (point[1] > high[1]) high = point;
+        }
+        stretches.push({ from: round(part[0][0]), to: round(part.at(-1)[0]), low: round(low[1]), high: round(high[1]) });
+    }
+    return { stretches, samplesInRange: series.length };
+}
+
+// What a fit may tune in a document (docs/projectSchema.md): a relationship's or a source term's own parameter, a shared parameter
+// (one value however many link to it), and a state's initial value. A parameter linked to a shared one is tuned through it. Each
+// entry points into `document`: `holder` carries `tuning`, `key` is the field holding the value.
+export function tuningTargets(document) {
+    const targets = [];
+    const parameter = (owner, item) => {
+        if (item.sharedParameterId !== undefined) return;
+        targets.push({ id: item.id, label: `${owner} › ${item.name}`, symbol: item.symbol, unit: item.unit ?? '', holder: item, key: 'value', live: item.mode === 'live' });
+    };
+    for (const shared of document.sharedParameters ?? []) targets.push({ id: shared.id, label: `shared › ${shared.name}`, symbol: shared.symbol, unit: shared.unit ?? '', holder: shared, key: 'value', live: shared.mode === 'live' });
+    for (const node of document.nodes ?? []) {
+        for (const term of node.sourceTerms ?? []) for (const item of term.parameters ?? []) parameter(node.name, item);
+        for (const state of node.states ?? []) targets.push({ id: state.id, label: `${node.name} › ${state.name} (initial value)`, symbol: state.symbol, unit: state.unit ?? '', holder: state, key: 'initialValue', live: false });
+    }
+    for (const edge of document.edges ?? []) for (const item of edge.parameters ?? []) parameter(edge.name, item);
+    return targets;
+}
+
+const numberOf = (value) => (value && typeof value === 'object' && typeof value.toNumber === 'function' ? value.toNumber() : Number(value));
+
+// The run settings the agent ran with, as the model's active ones under the name "Agent run" (one such, replaced each time).
+export function setAgentRunConfiguration(document, configuration) {
+    const configurationId = document.runConfigurations?.find((item) => item.name === 'Agent run')?.id
+        ?? Math.max(0, ...(JSON.stringify(document).match(/"id":\d+/g) ?? []).map((match) => Number(match.slice(5)))) + 1;
+    document.runConfigurations = [...(document.runConfigurations ?? []).filter((item) => item.id !== configurationId), { ...configuration, name: 'Agent run', id: configurationId }];
+    document.activeRunConfigurationId = configurationId;
+}
+
+const activeRunConfiguration = (document) => document.runConfigurations?.find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0] ?? null;
+
+// The last time in a measured CSV (its first column), for a fit of a model that has no run settings of its own.
+function lastMeasuredTime(csv) {
+    const lines = csv.trim().split(/\r?\n/);
+    for (let index = lines.length - 1; index > 0; index -= 1) {
+        const time = Number(lines[index].split(/[,;\t]/)[0]);
+        if (Number.isFinite(time)) return time;
+    }
+    return null;
+}
+
+const placementRules = 'WHERE NODES GO:\n- The person sees the model on a canvas. An addNode without "position" is placed by the server: in columns by the relationships between the new nodes, a source left of what it reaches, to the right of the nodes already there. To place a node yourself, give "position": [x, y, 0], x to the right and y up, nodes about 3.6 apart across and 3.2 apart down.';
+
+const modelArgument ={ type: 'string', description: 'The model\'s id, as new_model or open_model returned it.' };
+
+// `workspace`: from openWorkspace. `engineOptions`: how the engine is found (src/engineAdapter.mjs, resolveEnginePath).
+// `examplesDirectory`: the bundled examples. `openFile(path)`: hands a file to the operating system (tests give their own).
+export function createTools({ workspace, engineOptions, examplesDirectory, openFile = openWithSystem }) {
+    const models = new Map();
+    const runs = new Map();
+    let nextModel = 1;
+    let nextRun = 1;
+
+    const model = (id) => {
+        const found = models.get(id);
+        if (!found) throw new ToolInputError(`There is no model "${id}". The models open now: ${[...models.keys()].join(', ') || 'none'}; start one with new_model or open_model.`);
+        return found;
+    };
+    const run = (id) => {
+        const found = runs.get(id);
+        if (!found) throw new ToolInputError(`There is no run "${id}". Runs kept now: ${[...runs.keys()].join(', ') || 'none'}; only the last ${keptRuns} are kept.`);
+        return found;
+    };
+    const addModel = (document, fields) => {
+        const id = `m${nextModel++}`;
+        models.set(id, { id, document, file: null, seenDocument: null, lastRun: null, ...fields });
+        return models.get(id);
+    };
+    const counts = (document) => {
+        const states = document.nodes.reduce((total, node) => total + (node.states?.length ?? 0), 0);
+        const count = (number, noun) => `${number} ${noun}${number === 1 ? '' : 's'}`;
+        return `${count(document.nodes.length, 'node')}, ${count(document.edges.length, 'relationship')}, ${count(states, 'state')}`;
+    };
+
+    async function exampleFiles() {
+        return listExampleFiles(examplesDirectory).catch(() => []);
+    }
+
+    const tools = [];
+
+    tools.push({
+        name: 'new_model',
+        title: 'New model',
+        description: 'Start a model: an empty one, or a copy of one of Konjugate\'s bundled examples by its id (such as "bouncingBall"). Returns the model\'s id, which the other tools take. Call it with list_examples true to see the examples.',
+        inputSchema: {
+            type: 'object', additionalProperties: false,
+            properties: {
+                example: { type: 'string', description: 'A bundled example\'s id, such as "bouncingBall" or "papers/braessPowerGrid". Leave out for an empty model.' },
+                list_examples: { type: 'boolean', description: 'Only list the bundled examples\' ids and start nothing.' }
+            }
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        async handler({ example, list_examples: list }) {
+            if (list) {
+                const ids = (await exampleFiles()).map(exampleIdFromFileName);
+                return { text: `Bundled examples (${ids.length}): ${ids.join(', ')}.`, structured: { examples: ids } };
+            }
+            if (example === undefined) {
+                const created = addModel(emptyModel());
+                return { text: `Started an empty model, ${created.id}. Add to it with change_model; read the resource konjugate://rules/equations first.`, structured: { model: created.id } };
+            }
+            const fileName = (await exampleFiles()).find((name) => exampleIdFromFileName(name) === example.replace(/\.kjt$/, ''));
+            if (!fileName) throw new ToolInputError(`There is no bundled example "${example}". Call new_model with list_examples true to see them.`);
+            const bundle = await decodeProjectBundle(await readFile(join(examplesDirectory, fileName)));
+            const document = JSON.parse(bundle.content);
+            const refused = unsupportedReason(document);
+            if (refused) throw new ToolInputError(`The example "${example}" is not available to agents, because ${refused}. Open it in the Konjugate app instead: ${exampleAppLinkUrl(fileName)}`);
+            const created = addModel(document, { example: exampleIdFromFileName(fileName) });
+            const links = { app: exampleAppLinkUrl(fileName), web: exampleLinkUrl(fileName) };
+            return {
+                text: `Started ${created.id}, a copy of the example "${created.example}" (${counts(document)}). Describe it with describe_model. The person can open the original in the app with ${links.app}, or read about it at ${links.web}.`,
+                structured: { model: created.id, example: created.example, links }
+            };
+        }
+    });
+
+    tools.push({
+        name: 'open_model',
+        title: 'Open a model file',
+        description: 'Open a Konjugate project (.kjt) from Konjugate\'s folder. For a file already opened or saved here, also says what changed in it since, for example after the person edited it in the app.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['file'],
+            properties: { file: { type: 'string', description: 'The file\'s name in Konjugate\'s folder, such as "tank.kjt".' } }
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        async handler({ file }) {
+            const { name, bytes } = await workspace.read(file, new Set(['.kjt']));
+            let bundle;
+            try {
+                bundle = await decodeProjectBundle(bytes);
+            } catch (error) {
+                if (error.code === 'DECRYPTION_FAILED') throw new ToolInputError(`"${name}" is protected by a password. An agent never handles a project's password: the person opens it in the app.`);
+                throw new ToolInputError(`"${name}" is not a Konjugate project this version can read: ${error.message}`);
+            }
+            const document = JSON.parse(bundle.content);
+            if (document.format !== 'konjugate' || document.version !== 1) throw new ToolInputError(`"${name}" is not a Konjugate project this version can read.`);
+            const refused = unsupportedReason(document);
+            if (refused) throw new ToolInputError(`"${name}" cannot be opened here, because ${refused}. The person can open it in the app.`);
+            const existing = [...models.values()].find((entry) => entry.file === name);
+            if (existing) {
+                const diff = diffModels(existing.seenDocument ?? existing.document, document);
+                const unsaved = existing.seenDocument && JSON.stringify(existing.seenDocument) !== JSON.stringify(existing.document);
+                Object.assign(existing, { document, seenDocument: structuredClone(document), lastRun: null });
+                const lines = describeModelDiff(diff);
+                return {
+                    text: `Opened "${name}" again as ${existing.id} (${counts(document)}). ${diffIsEmpty(diff) ? 'It has not changed since it was last read or saved here.' : `Since it was last read or saved here:\n- ${lines.join('\n- ')}`}${unsaved ? '\nChanges made here and not saved were replaced by the file.' : ''}`,
+                    structured: { model: existing.id, file: name, changes: lines }
+                };
+            }
+            const created = addModel(document, { file: name, seenDocument: structuredClone(document) });
+            return { text: `Opened "${name}" as ${created.id} (${counts(document)}).`, structured: { model: created.id, file: name } };
+        }
+    });
+
+    tools.push({
+        name: 'describe_model',
+        title: 'Describe a model',
+        description: 'The model\'s nodes, states (with units and initial values), source terms, relationships, equations and parameters, with their ids, as JSON. A large model is described in full only around the nodes "focus" names.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['model'],
+            properties: {
+                model: modelArgument,
+                focus: { type: 'string', description: 'For a large model: words naming what matters now, such as "the battery and its cooling".' }
+            }
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        async handler({ model: id, focus = '' }) {
+            const { document } = model(id);
+            const summary = focusAssistantSummary(summarizeDocumentForAssistant(document), { request: focus, budget: assistantContextBudget.online });
+            return { text: JSON.stringify(summary), structured: summary };
+        }
+    });
+
+    tools.push({
+        name: 'change_model',
+        title: 'Change a model',
+        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships and parameters, set equations, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['model', 'operations'],
+            properties: {
+                model: modelArgument,
+                operations: { type: 'array', items: { type: 'object' }, description: 'The operations, in order, as in konjugate://schema/operations (each with "kind").' }
+            }
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        async handler({ model: id, operations }) {
+            const entry = model(id);
+            if (operations.some((operation) => operation?.kind === 'setProgram')) {
+                throw new ToolInputError('setProgram is not available to agents: a program runs as code on the person\'s computer. Write the behaviour as equations, or ask the person to write the program in the app.');
+            }
+            let prepared;
+            try {
+                prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations });
+            } catch (error) {
+                if (error.name === 'AssistantProposalError') throw new ToolInputError(`Nothing was changed. ${error.message}`);
+                throw error;
+            }
+            const unplaced = operations.filter((operation) => operation.kind === 'addNode' && operation.position === undefined && operation.ref)
+                .map((operation) => prepared.temporaryReferences[operation.ref]).filter((nodeId) => nodeId !== undefined);
+            layOutNewNodes(prepared.document, unplaced);
+            const validation = await validateWithEngine(JSON.stringify(executionDocument(prepared.document)), engineOptions);
+            if (!validation.available) throw new Error('Konjugate\'s engine was not found, so the change could not be checked. Nothing was changed.');
+            if (!validation.report.valid) {
+                const problems = problemLines(validation.report.issues, prepared.document);
+                throw new ToolInputError(`Nothing was changed: the engine found ${problems.length || 'a'} problem${problems.length === 1 ? '' : 's'}. Fix ${problems.length === 1 ? 'it' : 'them'} and send all the operations again.\n- ${(problems.length ? problems : ['The engine refused the model without saying why.']).join('\n- ')}`);
+            }
+            const references = { ...prepared.temporaryReferences };
+            const changes = prepared.changes.map((change) => change.label);
+            entry.document = prepared.document;
+            entry.lastRun = null;
+            return {
+                text: `Changed ${id} (${counts(entry.document)}):\n- ${changes.join('\n- ')}\nIds of the new entities, by ref: ${JSON.stringify(references)}`,
+                structured: { model: id, changes, references }
+            };
+        }
+    });
+
+    tools.push({
+        name: 'run_model',
+        title: 'Run a model',
+        description: `Simulate the model and return a summary of each state: final, lowest, highest and mean value with its unit, when the extremes came, and the engine's stability findings. Read values over time with read_results. Leave a setting out to use the model's own run settings. A run stops after ${runLimits.wallSeconds} seconds.`,
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['model'],
+            properties: {
+                model: modelArgument,
+                duration: { type: 'number', description: 'Simulated time to run, in seconds.' },
+                step: { type: 'number', description: 'The step, in seconds (an adaptive method\'s largest).' },
+                output_interval: { type: 'number', description: 'Simulated seconds between kept samples.' },
+                method: { type: 'string', enum: offeredMethods, description: `The integration method. Default ${defaultMethod} (adaptive).` }
+            }
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        async handler({ model: id, duration, step, output_interval: outputInterval, method }, { signal, progress }) {
+            const entry = model(id);
+            if (!entry.document.nodes.length) throw new ToolInputError('The model is empty: add nodes and states with change_model first.');
+            const saved = entry.document.runConfigurations?.find((configuration) => configuration.id === entry.document.activeRunConfigurationId)
+                ?? entry.document.runConfigurations?.[0] ?? {};
+            const targetTime = duration ?? saved.targetTime ?? 10;
+            const globalTimeStep = step ?? saved.globalTimeStep ?? Math.min(targetTime / 1000, 1);
+            const interval = outputInterval ?? saved.outputInterval ?? Math.max(globalTimeStep, targetTime / 1000);
+            for (const [name, value] of [['duration', targetTime], ['step', globalTimeStep], ['output_interval', interval]]) {
+                if (!(value > 0) || !Number.isFinite(value)) throw new ToolInputError(`"${name}" must be a positive number of seconds.`);
+            }
+            if (targetTime / globalTimeStep > runLimits.steps) throw new ToolInputError(`A step of ${globalTimeStep} s over ${targetTime} s is more than ${runLimits.steps.toLocaleString('en')} steps. Take a larger step or a shorter run.`);
+            if (targetTime / interval > runLimits.samples) throw new ToolInputError(`An output interval of ${interval} s over ${targetTime} s keeps more than ${runLimits.samples.toLocaleString('en')} samples. Take a larger interval.`);
+            const configuration = {
+                ...Object.fromEntries(Object.entries(saved).filter(([key]) => !['id', 'name'].includes(key))),
+                name: 'Agent run', targetTime, globalTimeStep, outputInterval: interval, method: method ?? (saved.method && saved.method !== 'nodeByNode' ? saved.method : defaultMethod)
+            };
+            const prepared = executionDocument(entry.document);
+            const started = Date.now();
+            const execution = await startEngineRun(JSON.stringify(prepared), configuration, engineOptions, { retainResult: true, checkpoints: 'none' });
+            if (!execution.available) throw new Error('Konjugate\'s engine was not found, so the model could not be run.');
+            progress(0, undefined, 'Running');
+            let stoppedBy = null;
+            const stop = (reason) => {
+                stoppedBy ??= reason;
+                void execution.cancel?.().catch(() => {});
+            };
+            const onAbort = () => stop('cancelled');
+            signal.addEventListener('abort', onAbort, { once: true });
+            const timer = setTimeout(() => stop('time'), runLimits.wallSeconds * 1000);
+            const ticker = setInterval(() => progress(Math.round((Date.now() - started) / 1000), runLimits.wallSeconds, 'Running'), 2000);
+            let result;
+            try {
+                result = await execution.completion;
+            } catch (error) {
+                await execution.cleanup?.().catch(() => {});
+                if (stoppedBy === 'time') throw new ToolInputError(`The run took longer than ${runLimits.wallSeconds} seconds and was stopped. Try a shorter duration, a larger step, or an adaptive method.`);
+                if (stoppedBy === 'cancelled') throw new Error('Cancelled.');
+                throw new ToolInputError(`The run failed: ${error.message}`);
+            } finally {
+                clearTimeout(timer);
+                clearInterval(ticker);
+                signal.removeEventListener('abort', onAbort);
+            }
+            const wallSeconds = round((Date.now() - started) / 1000);
+            const { states, names } = entityIndex(prepared);
+            const summary = summarizeSamples(result.samples ?? [], states);
+            const findings = (result.stabilityFindings ?? []).map((finding) => {
+                const about = names.get(String(finding.stateId)) ?? names.get(String(finding.nodeId));
+                return `${about ? `${about}: ` : ''}${findingMessage(finding)} (at t = ${round(finding.globalTime)} s)`;
+            });
+            const runId = `r${nextRun++}`;
+            runs.set(runId, { id: runId, model: id, samples: result.samples ?? [], states, resultPath: execution.resultPath, cleanup: execution.cleanup, document: structuredClone(entry.document), configuration });
+            for (const old of [...runs.values()].slice(0, Math.max(0, runs.size - keptRuns))) {
+                runs.delete(old.id);
+                void old.cleanup?.().catch(() => {});
+            }
+            entry.lastRun = runId;
+            const lines = summary.map((item) => `${item.node} › ${item.state} (${item.symbol}): final ${withUnit(item.final, item.unit)}; lowest ${withUnit(item.min, item.unit)} at ${item.minTime} s; highest ${withUnit(item.max, item.unit)} at ${item.maxTime} s; mean ${withUnit(item.mean, item.unit)}${item.nonFinite ? '; reached a value that is not a finite number' : ''}`);
+            const stopped = result.lifecycle && result.lifecycle !== 'completed' ? ` It stopped at ${round(result.simulationTime)} s (${result.lifecycle}).` : '';
+            return {
+                text: `Run ${runId} of ${id}: ${targetTime} s with ${configuration.method}, step ${globalTimeStep} s, ${(result.samples ?? []).length} samples, in ${wallSeconds} s.${stopped}\n- ${lines.join('\n- ')}${findings.length ? `\nStability findings:\n- ${findings.join('\n- ')}` : '\nNo stability findings.'}`,
+                structured: { run: runId, model: id, configuration, wallSeconds, lifecycle: result.lifecycle ?? null, states: summary, findings }
+            };
+        }
+    });
+
+    tools.push({
+        name: 'read_results',
+        title: 'Read a run\'s values',
+        description: `A run's values over time for chosen states, between two times, at most "points" values each (up to ${readLimit}). Where there are more, each stretch of time is given as its lowest and highest value, so no peak is lost.`,
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['run', 'states'],
+            properties: {
+                run: { type: 'string', description: 'The run\'s id, as run_model returned it.' },
+                states: { type: 'array', items: { type: ['string', 'integer'] }, description: 'The states: by id, by symbol, or as "Node › State".' },
+                from: { type: 'number', description: 'From this time, in seconds.' },
+                to: { type: 'number', description: 'To this time, in seconds.' },
+                points: { type: 'integer', description: 'At most this many values for each state. Default 100.' }
+            }
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        async handler({ run: id, states: wanted, from, to, points = 100 }) {
+            const entry = run(id);
+            if (points < 2 || points > readLimit) throw new ToolInputError(`"points" must be between 2 and ${readLimit}.`);
+            const known = [...entry.states.values()];
+            const series = wanted.map((key) => {
+                const text = String(key).trim();
+                const state = known.find((item) => String(item.id) === text || item.symbol === text || `${item.node} › ${item.name}` === text || `${item.node} > ${item.name}` === text);
+                if (!state) throw new ToolInputError(`The run has no state "${text}". Its states: ${known.map((item) => `${item.node} › ${item.name} (${item.symbol}, id ${item.id})`).join('; ')}.`);
+                return { stateId: state.id, node: state.node, state: state.name, unit: state.unit, ...thinSamples(entry.samples, state.id, { from, to, points }) };
+            });
+            return { text: JSON.stringify({ run: id, timeUnit: 's', series }), structured: { run: id, timeUnit: 's', series } };
+        }
+    });
+
+    tools.push({
+        name: 'fit_model',
+        title: 'Fit a model to measured data',
+        description: `Tune the model's parameters (or states' initial values) so its run matches measured data, with Konjugate's optimiser. The data is a CSV with a time column (seconds) and one column per measured state, headed by the state's symbol or name. Name what to tune with its bounds; what is already marked for tuning in the model is tuned too. The best values found are kept in the model unless "apply" is false. Stops after max_seconds (default 120, at most ${fitLimits.seconds}) with the best values so far.`,
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['model'],
+            properties: {
+                model: modelArgument,
+                data: { type: 'string', description: 'A .csv file in Konjugate\'s folder.' },
+                csv: { type: 'string', description: `The measured data as CSV text, in place of "data" (at most ${fitLimits.csvBytes / 1024 / 1024} MB).` },
+                tune: {
+                    type: 'array', description: 'What to tune: each a parameter or state by id, symbol or "Owner › Name", with the range to search.',
+                    items: { type: 'object', properties: { target: { type: ['string', 'integer'] }, minimum: { type: 'number' }, maximum: { type: 'number' } }, required: ['target', 'minimum', 'maximum'] }
+                },
+                max_simulations: { type: 'integer', description: 'At most this many simulations. Default 200.' },
+                max_seconds: { type: 'number', description: 'At most this long, in seconds. Default 120.' },
+                apply: { type: 'boolean', description: 'Keep the best values in the model. Default true.' }
+            }
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        async handler({ model: id, data, csv, tune = [], max_simulations: maxSimulations = 200, max_seconds: maxSeconds = 120, apply = true }, { signal, progress }) {
+            const entry = model(id);
+            if ((data === undefined) === (csv === undefined)) throw new ToolInputError('Give the measured data either as "data", a .csv file in Konjugate\'s folder, or as "csv" text: one of them.');
+            if (csv !== undefined && Buffer.byteLength(csv) > fitLimits.csvBytes) throw new ToolInputError(`The CSV text is more than ${fitLimits.csvBytes / 1024 / 1024} MB; save it as a file in Konjugate's folder and give "data".`);
+            const measured = csv ?? (await workspace.read(data, new Set(['.csv']))).bytes.toString('utf8');
+            if (!(maxSimulations >= 1 && maxSimulations <= fitLimits.simulations)) throw new ToolInputError(`"max_simulations" must be between 1 and ${fitLimits.simulations}.`);
+            if (!(maxSeconds > 0 && maxSeconds <= fitLimits.seconds)) throw new ToolInputError(`"max_seconds" must be above 0 and at most ${fitLimits.seconds}.`);
+
+            const document = structuredClone(entry.document);
+            const targets = tuningTargets(document);
+            const find = (key) => {
+                const text = String(key).trim();
+                const matches = targets.filter((target) => String(target.id) === text || target.label === text || target.label.replace(' (initial value)', '') === text || target.label.replace(' › ', ' > ') === text);
+                const bySymbol = matches.length ? matches : targets.filter((target) => target.symbol === text && target.key === 'value');
+                if (bySymbol.length === 1) return bySymbol[0];
+                const list = targets.filter((target) => !target.live).map((target) => `${target.label} (${target.symbol}, id ${target.id})`).join('; ');
+                throw new ToolInputError(bySymbol.length ? `"${text}" names several things: give its id. ${list}` : `Nothing to tune is called "${text}". What can be tuned: ${list}.`);
+            };
+            for (const { target: key, minimum, maximum } of tune) {
+                const target = find(key);
+                if (target.live) throw new ToolInputError(`${target.label} is a live control, which is not tuned.`);
+                if (!(minimum < maximum)) throw new ToolInputError(`The range for ${target.label} needs a minimum below its maximum.`);
+                const value = target.holder[target.key];
+                if (!(value >= minimum && value <= maximum)) throw new ToolInputError(`${target.label} is ${withUnit(value, target.unit)}, outside the range ${minimum} to ${maximum} given for it; the search starts from its value, so the range must hold it.`);
+                target.holder.tuning = { minimum, maximum };
+            }
+            const tuned = targets.filter((target) => target.holder.tuning);
+            if (!tuned.length) throw new ToolInputError('Nothing is marked for tuning. Name what to tune in "tune", each with a minimum and maximum.');
+            // A model with no run settings is fitted with Adaptive over the data's time, as run_model would run it.
+            if (!activeRunConfiguration(document)) {
+                const end = lastMeasuredTime(measured);
+                if (!(end > 0)) throw new ToolInputError('The data\'s first column must be the time in seconds, rising from the start.');
+                setAgentRunConfiguration(document, { targetTime: end, globalTimeStep: end / 1000, outputInterval: end / 1000, method: defaultMethod });
+            }
+
+            let requestStop = null;
+            let stopRequested = false;
+            const onAbort = () => {
+                stopRequested = true;
+                void requestStop?.();
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+            let fit;
+            try {
+                fit = await fitWithEngine(JSON.stringify(executionDocument(document)), measured, { backend: 'automatic', maxIterations: maxSimulations, maxSeconds }, {
+                    ...engineOptions,
+                    onStart: ({ requestStop: stop }) => {
+                        requestStop = stop;
+                        if (stopRequested) void stop();
+                    },
+                    onProgress: (event) => {
+                        const best = numberOf(event.bestLoss);
+                        progress(numberOf(event.iteration), maxSimulations, `Simulation ${numberOf(event.iteration)}; best error so far ${round(best)}`);
+                    }
+                });
+            } catch (error) {
+                throw new ToolInputError(`The fit could not be done: ${error.message}`);
+            } finally {
+                signal.removeEventListener('abort', onAbort);
+            }
+            if (!fit.available) throw new Error('Konjugate\'s engine was not found, so the model could not be fitted.');
+            const { report } = fit;
+            const byId = new Map(tuned.map((target) => [String(target.id), target]));
+            const values = report.finalParameters.map((item) => {
+                const target = byId.get(String(numberOf(item.parameterId)));
+                return { id: numberOf(item.parameterId), name: target?.label ?? null, unit: target?.unit ?? '', before: target ? round(target.holder[target.key]) : null, after: round(numberOf(item.value)) };
+            });
+            if (apply) {
+                // The values found go into the model, with the tuning marks the fit was given, as the app's Apply keeps them.
+                const kept = tuningTargets(document);
+                for (const value of values) {
+                    const target = kept.find((item) => String(item.id) === String(value.id));
+                    if (target) target.holder[target.key] = value.after;
+                }
+                entry.document = document;
+                entry.lastRun = null;
+            }
+            const summary = {
+                model: id, applied: apply, converged: Boolean(report.converged), reason: report.terminationReason, stopped: Boolean(report.stopped),
+                startError: report.startObjective === null ? null : round(numberOf(report.startObjective)), finalError: round(numberOf(report.finalLoss)),
+                simulations: numberOf(report.evaluations), failedSimulations: numberOf(report.failedTrials), seconds: round(numberOf(report.elapsedSeconds)),
+                backend: report.backend, values
+            };
+            const lines = values.map((value) => `${value.name ?? `id ${value.id}`}: ${withUnit(value.before, value.unit)} → ${withUnit(value.after, value.unit)}`);
+            const ending = summary.stopped ? 'It was stopped, and these are the best values so far.' : summary.converged ? 'It converged.' : `It ended without converging (${summary.reason}).`;
+            return {
+                text: `Fitted ${id} in ${summary.simulations} simulations (${summary.seconds} s, ${summary.backend}). ${ending} Squared error ${summary.startError ?? '?'} at the start, ${summary.finalError} at the end.\n- ${lines.join('\n- ')}\n${apply ? 'The values are kept in the model; run it to compare with the data.' : 'The model was not changed.'}`,
+                structured: summary
+            };
+        }
+    });
+
+    async function save(entry, file, overwrite) {
+        const name = file ?? entry.file;
+        if (!name) throw new ToolInputError('Give a file name, such as "tank.kjt".');
+        const lastRun = entry.lastRun ? runs.get(entry.lastRun) : null;
+        const document = structuredClone(entry.document);
+        // The run's settings are kept with it, so the app runs the model as it was run here.
+        if (lastRun) setAgentRunConfiguration(document, lastRun.configuration);
+        const result = lastRun ? await resultForProject(lastRun.resultPath, engineOptions) : null;
+        const bytes = await encodeProjectFile(JSON.stringify(document), result ? { result } : {});
+        const written = await workspace.write(name.endsWith('.kjt') ? name : `${name}.kjt`, bytes, { overwrite, extensions: new Set(['.kjt']) });
+        Object.assign(entry, { file: written.name, document, seenDocument: structuredClone(document) });
+        return { ...written, withRun: Boolean(result) };
+    }
+
+    tools.push({
+        name: 'save_model',
+        title: 'Save a model',
+        description: 'Write the model to a .kjt file in Konjugate\'s folder, with its last run, for the Konjugate app to open. A file that changed since Konjugate last read or saved it (perhaps in the app) is not written over unless "overwrite" is true; ask the person first.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['model'],
+            properties: {
+                model: modelArgument,
+                file: { type: 'string', description: 'The file\'s name, such as "tank.kjt". Leave out to save where it was opened or last saved.' },
+                overwrite: { type: 'boolean', description: 'Write over a file that changed since it was last read or saved here.' }
+            }
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        async handler({ model: id, file, overwrite = false }) {
+            const saved = await save(model(id), file, overwrite);
+            return { text: `Saved ${id} to ${saved.path}${saved.withRun ? ', with its last run' : ''}.`, structured: { model: id, file: saved.name, path: saved.path, withRun: saved.withRun } };
+        }
+    });
+
+    tools.push({
+        name: 'open_in_app',
+        title: 'Open in Konjugate',
+        description: 'Save the model, with its last run, and open it in the Konjugate desktop app for the person to see and change. After they change and save it there, open_model reads it back and says what they changed.',
+        inputSchema: {
+            type: 'object', additionalProperties: false, required: ['model'],
+            properties: {
+                model: modelArgument,
+                file: { type: 'string', description: 'The file\'s name, if it has not been saved yet, such as "tank.kjt".' },
+                overwrite: { type: 'boolean', description: 'Write over a file that changed since it was last read or saved here.' }
+            }
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+        async handler({ model: id, file, overwrite = false }) {
+            const entry = model(id);
+            const saved = await save(entry, file ?? entry.file ?? `${id}.kjt`, overwrite);
+            await openFile(saved.path);
+            return {
+                text: `Saved ${id} to ${saved.path} and asked the system to open it in Konjugate. If the person changes it there, they save it, and open_model "${saved.name}" reads their changes back.`,
+                structured: { model: id, file: saved.name, path: saved.path }
+            };
+        }
+    });
+
+    const resources = [
+        {
+            uri: 'konjugate://rules/equations', name: 'equation-rules', title: 'How equations are written',
+            description: 'The LaTeX equations Konjugate accepts, the symbols each may use, and Rates and Updates. Read before writing equations.',
+            mimeType: 'text/plain', read: async () => `${equationRules}\n\n${ratesAndUpdatesRules}\n\n${placementRules}`
+        },
+        {
+            uri: 'konjugate://schema/operations', name: 'operation-schema', title: 'The change format',
+            description: 'The JSON Schema of the operations change_model takes (the "operations" of a proposal).',
+            mimeType: 'application/schema+json', read: () => readFile(new URL('../../schemas/assistantOperations.schema.json', import.meta.url), 'utf8')
+        }
+    ];
+
+    const close = async () => {
+        for (const entry of runs.values()) await entry.cleanup?.().catch(() => {});
+        runs.clear();
+    };
+
+    return { tools, resources, close };
+}
+
+// The operating system's own way to open a file: Konjugate opens a .kjt when it is installed.
+export function openWithSystem(path) {
+    const [command, args] = process.platform === 'darwin' ? ['open', [path]]
+        : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', path]]
+            : ['xdg-open', [path]];
+    return new Promise((resolve, reject) => {
+        const child = spawn(command, args, { stdio: 'ignore', detached: process.platform !== 'win32' });
+        child.once('error', (error) => reject(new Error(`The file could not be opened: ${error.message}`)));
+        child.once('spawn', () => {
+            child.unref();
+            resolve();
+        });
+    });
+}

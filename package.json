@@ -101,6 +101,7 @@
         "build": "make build",
         "icons": "make icons",
         "package": "make packageApp",
+        "package:mcpServer": "node scripts/packageMcpServer.mjs",
         "distribute": "make distributable",
         "version:bump": "node scripts/bumpVersion.mjs",
         "generate:app-metainfo": "node scripts/generateAppMetainfo.mjs",

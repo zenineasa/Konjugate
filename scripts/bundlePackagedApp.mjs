@@ -28,7 +28,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const rootDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 // Modules Node or Electron start by file name: each becomes a bundle at its own path.
-const mainEntries = ['src/main.mjs', 'src/importerWorker.mjs', 'src/pushServiceProcess.mjs'];
+// src/mcpServer/main.mjs: Konjugate's MCP server, which an agent's client starts with the app's own Electron as plain Node
+// (docs/proposals/mcpServer.md, Settings › Connect an AI agent).
+const mainEntries = ['src/main.mjs', 'src/importerWorker.mjs', 'src/pushServiceProcess.mjs', 'src/mcpServer/main.mjs'];
 // Loaded by Electron, never bundled: preloads only import 'electron', and are just minified.
 const preloadPattern = /(?:^|\/)(?:preload|\w+Preload)\.(?:mjs|cjs)$/;
 // Native modules (and optional ones that may be missing) are left for Node to load at run time.

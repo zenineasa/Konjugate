@@ -2,6 +2,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { access, mkdir, readFile, rm } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withRetries } from './downloadRetry.mjs';
@@ -127,6 +128,12 @@ export async function configureEngine(preset, {
         await rm(logPath, { force: true });
         return configure();
     }, { ...retryOptions, worthRetrying: async () => vcpkgDownloadFailed(await readFile(logPath, 'utf8').catch(() => '')) });
+}
+
+// cmake --build runs one compile at a time under the Makefile generator unless told otherwise. CMAKE_BUILD_PARALLEL_LEVEL, if set,
+// still wins; a bare --parallel would ask make for unlimited jobs, so give the core count.
+export function buildParallelArguments() {
+    return ['--parallel', process.env.CMAKE_BUILD_PARALLEL_LEVEL || String(availableParallelism())];
 }
 
 export async function commandExists(command) {

@@ -134,7 +134,10 @@ foreach(licenseFile apache2.txt metis.txt gklib.txt boostSoftwareLicense1.0.txt 
     )
 endforeach()
 
-add_executable(konjugateEngine
+# Every engine source but main() is compiled once, here, and linked by konjugateEngine and the tests alike: the tests used to list
+# and recompile the sources they need, up to eleven times each. A static library's objects are the same code the executable's own
+# were, built with the same flags (no link-time optimisation either way).
+add_library(konjugateCore STATIC
     ${PROTOCOL_SOURCES}
     ${PROTOCOL_HEADERS}
     ${PROVIDER_PROTOCOL_SOURCES}
@@ -148,7 +151,6 @@ add_executable(konjugateEngine
     src/causalInference.cpp
     src/causalInferenceReport.cpp
     src/finiteDifferenceGradient.cpp
-    src/main.cpp
     src/modelValidator.cpp
     src/nloptBackend.cpp
     src/levenbergMarquardt.cpp
@@ -172,6 +174,17 @@ add_executable(konjugateEngine
     src/stabilityAnalysis.cpp
     src/taskExecutor.cpp
     src/validationReport.cpp
+)
+target_include_directories(konjugateCore PUBLIC include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(konjugateCore PUBLIC ZLIB::ZLIB OpenSSL::Crypto protobuf::libprotobuf Threads::Threads Eigen3::Eigen NLopt::nlopt ${CMAKE_DL_LIBS})
+target_compile_definitions(konjugateCore PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS})
+# METIS is linked only by the targets that use partitionPlan.cpp (here and executionPlanTests, parameterFittingTests), not every test.
+if(KONJUGATE_HAS_METIS)
+    target_include_directories(konjugateCore PRIVATE ${METIS_INCLUDE_DIR})
+endif()
+
+add_executable(konjugateEngine
+    src/main.cpp
     src/wasmPosixStubs.cpp
 )
 set_target_properties(konjugateEngine PROPERTIES
@@ -181,8 +194,7 @@ set_target_properties(konjugateEngine PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}"
     INSTALL_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@loader_path,$ORIGIN>"
 )
-target_include_directories(konjugateEngine PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
-target_link_libraries(konjugateEngine PRIVATE ZLIB::ZLIB OpenSSL::Crypto protobuf::libprotobuf Threads::Threads Eigen3::Eigen NLopt::nlopt ${CMAKE_DL_LIBS})
+target_link_libraries(konjugateEngine PRIVATE konjugateCore)
 target_compile_definitions(konjugateEngine PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS})
 if(KONJUGATE_HAS_METIS)
     target_include_directories(konjugateEngine PRIVATE ${METIS_INCLUDE_DIR})
@@ -274,15 +286,6 @@ if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter)
     add_executable(executionPlanTests
         tests/executionPlanTests.cpp
-        src/dependencyGraph.cpp
-        src/executionBackend.cpp
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/eventLocation.cpp
-        src/jacobianAssembly.cpp
-        src/partitionPlan.cpp
-        src/partitionRuntime.cpp
-        src/taskExecutor.cpp
     )
     set_target_properties(executionPlanTests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
@@ -291,7 +294,7 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}"
     )
     target_include_directories(executionPlanTests PRIVATE include ${BOOST_INCLUDE_DIR})
-    target_link_libraries(executionPlanTests PRIVATE Threads::Threads)
+    target_link_libraries(executionPlanTests PRIVATE konjugateCore)
     target_compile_definitions(executionPlanTests PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS})
     if(KONJUGATE_HAS_METIS)
         target_include_directories(executionPlanTests PRIVATE ${METIS_INCLUDE_DIR})
@@ -301,22 +304,9 @@ if(BUILD_TESTING)
 
     add_executable(relationshipProviderTests
         tests/relationshipProviderTests.cpp
-        ${PROVIDER_PROTOCOL_SOURCES}
-        ${PROVIDER_PROTOCOL_HEADERS}
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/eventLocation.cpp
-        src/jacobianAssembly.cpp
-        src/modelValidator.cpp
-        src/stabilityAnalysis.cpp
-        src/cppToolchain.cpp
-        src/programUnits.cpp
-        src/providerRuntime.cpp
-        src/runFailureCodes.cpp
-        src/childProcess.cpp
     )
     target_include_directories(relationshipProviderTests PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(relationshipProviderTests PRIVATE Eigen3::Eigen protobuf::libprotobuf OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_libraries(relationshipProviderTests PRIVATE konjugateCore)
     add_test(NAME relationshipProviderTests COMMAND relationshipProviderTests)
     # The test binary resolves provider sources/SDK paths (e.g. "../tests/...", cppSdkPath "..")
     # relative to engine/tests, and its Python-provider cases need the SDK on PYTHONPATH; ctest's
@@ -355,61 +345,31 @@ if(BUILD_TESTING)
 
     add_executable(algebraicRelationshipTests
         tests/algebraicRelationshipTests.cpp
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/eventLocation.cpp
-        src/jacobianAssembly.cpp
-        src/modelValidator.cpp
-        src/stabilityAnalysis.cpp
     )
     target_include_directories(algebraicRelationshipTests PRIVATE include ${BOOST_INCLUDE_DIR})
-    target_link_libraries(algebraicRelationshipTests PRIVATE Eigen3::Eigen Threads::Threads)
+    target_link_libraries(algebraicRelationshipTests PRIVATE konjugateCore)
     add_test(NAME algebraicRelationshipTests COMMAND algebraicRelationshipTests)
 
     # The validator's hand-written text checks against the regular expressions they replace.
     add_executable(modelValidatorTests
         tests/modelValidatorTests.cpp
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/eventLocation.cpp
-        src/jacobianAssembly.cpp
-        src/modelValidator.cpp
-        src/stabilityAnalysis.cpp
     )
     target_include_directories(modelValidatorTests PRIVATE include ${BOOST_INCLUDE_DIR})
-    target_link_libraries(modelValidatorTests PRIVATE Eigen3::Eigen Threads::Threads)
+    target_link_libraries(modelValidatorTests PRIVATE konjugateCore)
     add_test(NAME modelValidatorTests COMMAND modelValidatorTests)
 
     add_executable(verletIntegrationTests
         tests/verletIntegrationTests.cpp
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/modelValidator.cpp
-        src/stabilityAnalysis.cpp
-        src/jacobianAssembly.cpp
     )
     target_include_directories(verletIntegrationTests PRIVATE include ${BOOST_INCLUDE_DIR})
-    target_link_libraries(verletIntegrationTests PRIVATE Eigen3::Eigen Threads::Threads)
+    target_link_libraries(verletIntegrationTests PRIVATE konjugateCore)
     add_test(NAME verletIntegrationTests COMMAND verletIntegrationTests)
 
     add_executable(nodeProviderRuntimeTests
         tests/nodeProviderRuntimeTests.cpp
-        ${PROVIDER_PROTOCOL_SOURCES}
-        ${PROVIDER_PROTOCOL_HEADERS}
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/eventLocation.cpp
-        src/jacobianAssembly.cpp
-        src/modelValidator.cpp
-        src/stabilityAnalysis.cpp
-        src/cppToolchain.cpp
-        src/programUnits.cpp
-        src/providerRuntime.cpp
-        src/runFailureCodes.cpp
-        src/childProcess.cpp
     )
     target_include_directories(nodeProviderRuntimeTests PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(nodeProviderRuntimeTests PRIVATE Eigen3::Eigen protobuf::libprotobuf OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_libraries(nodeProviderRuntimeTests PRIVATE konjugateCore)
     add_test(NAME nodeProviderRuntimeTests COMMAND nodeProviderRuntimeTests)
     # Same resolution reasoning as relationshipProviderTests above: this test's Python provider
     # case resolves PYTHONPATH relative to engine/tests, not ctest's default working directory.
@@ -424,11 +384,6 @@ if(BUILD_TESTING)
     # need, since assessNodeStability() only ever runs against equation-only nodes.
     add_executable(stabilityAnalysisTests
         tests/stabilityAnalysisTests.cpp
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/eventLocation.cpp
-        src/jacobianAssembly.cpp
-        src/stabilityAnalysis.cpp
     )
     set_target_properties(stabilityAnalysisTests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
@@ -437,7 +392,7 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}"
     )
     target_include_directories(stabilityAnalysisTests PRIVATE include ${BOOST_INCLUDE_DIR})
-    target_link_libraries(stabilityAnalysisTests PRIVATE Eigen3::Eigen)
+    target_link_libraries(stabilityAnalysisTests PRIVATE konjugateCore)
     add_test(NAME stabilityAnalysisTests COMMAND stabilityAnalysisTests)
 
     # Focused unit coverage for DuringRunStabilityMonitor (docs/proposals/numericalStabilityDiagnostics.md's
@@ -445,12 +400,6 @@ if(BUILD_TESTING)
     # as stabilityAnalysisTests above, plus its own duringRunStabilityMonitor.cpp.
     add_executable(duringRunStabilityMonitorTests
         tests/duringRunStabilityMonitorTests.cpp
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/eventLocation.cpp
-        src/jacobianAssembly.cpp
-        src/stabilityAnalysis.cpp
-        src/duringRunStabilityMonitor.cpp
     )
     set_target_properties(duringRunStabilityMonitorTests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
@@ -459,7 +408,7 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}"
     )
     target_include_directories(duringRunStabilityMonitorTests PRIVATE include ${BOOST_INCLUDE_DIR})
-    target_link_libraries(duringRunStabilityMonitorTests PRIVATE Eigen3::Eigen)
+    target_link_libraries(duringRunStabilityMonitorTests PRIVATE konjugateCore)
     add_test(NAME duringRunStabilityMonitorTests COMMAND duringRunStabilityMonitorTests)
 
     add_executable(fmiGlueTests
@@ -490,7 +439,6 @@ if(BUILD_TESTING)
 
     add_executable(causalInferenceTests
         tests/causalInferenceTests.cpp
-        src/causalInference.cpp
     )
     set_target_properties(causalInferenceTests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
@@ -499,7 +447,7 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}"
     )
     target_include_directories(causalInferenceTests PRIVATE include)
-    target_link_libraries(causalInferenceTests PRIVATE Eigen3::Eigen)
+    target_link_libraries(causalInferenceTests PRIVATE konjugateCore)
     add_test(NAME causalInferenceTests COMMAND causalInferenceTests)
 
     # Round-trips writeInferenceReport()/writeValidationReport()/writeInspectionReport() through
@@ -510,11 +458,6 @@ if(BUILD_TESTING)
     # since what's under test is serialization of a given struct, not how that struct gets built.
     add_executable(reportProtocolTests
         tests/reportProtocolTests.cpp
-        src/causalInferenceReport.cpp
-        src/validationReport.cpp
-        src/runFailureCodes.cpp
-        ${PROTOCOL_SOURCES}
-        ${PROTOCOL_HEADERS}
     )
     set_target_properties(reportProtocolTests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
@@ -523,46 +466,13 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}"
     )
     target_include_directories(reportProtocolTests PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(reportProtocolTests PRIVATE Eigen3::Eigen protobuf::libprotobuf)
+    target_link_libraries(reportProtocolTests PRIVATE konjugateCore)
     add_test(NAME reportProtocolTests COMMAND reportProtocolTests)
 
     # Needs the full simulation stack (runSimulation() and everything it depends on), not just
     # parameterFitting.cpp itself -- the recovery tests below drive real simulations end to end.
     add_executable(parameterFittingTests
         tests/parameterFittingTests.cpp
-        src/causalInference.cpp
-        src/dependencyGraph.cpp
-        src/executionBackend.cpp
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/eventLocation.cpp
-        src/jacobianAssembly.cpp
-        src/finiteDifferenceGradient.cpp
-        src/fittingObjective.cpp
-        src/runMeasure.cpp
-        src/childProcess.cpp
-        src/modelValidator.cpp
-        src/nloptBackend.cpp
-        src/levenbergMarquardt.cpp
-        src/parameterFitting.cpp
-        src/parameterFittingReport.cpp
-        src/partitionPlan.cpp
-        src/partitionRuntime.cpp
-        src/projectContainer.cpp
-        src/cppToolchain.cpp
-        src/programUnits.cpp
-        src/providerRuntime.cpp
-        src/runFailureCodes.cpp
-        src/duringRunStabilityMonitor.cpp
-        src/resultWriter.cpp
-        src/sensitivities.cpp
-        src/simulationRunner.cpp
-        src/stabilityAnalysis.cpp
-        src/taskExecutor.cpp
-        ${PROTOCOL_SOURCES}
-        ${PROTOCOL_HEADERS}
-        ${PROVIDER_PROTOCOL_SOURCES}
-        ${PROVIDER_PROTOCOL_HEADERS}
     )
     set_target_properties(parameterFittingTests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
@@ -571,8 +481,7 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}"
     )
     target_include_directories(parameterFittingTests PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(parameterFittingTests PRIVATE
-        Eigen3::Eigen NLopt::nlopt protobuf::libprotobuf ZLIB::ZLIB OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_libraries(parameterFittingTests PRIVATE konjugateCore)
     target_compile_definitions(parameterFittingTests PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS}
         KONJUGATE_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
     if(KONJUGATE_HAS_METIS)
@@ -584,24 +493,14 @@ if(BUILD_TESTING)
     # A manual perf tool, not a pass/fail test: intentionally left out of add_test/ctest.
     add_executable(providerBatchingBenchmark
         tests/providerBatchingBenchmark.cpp
-        ${PROVIDER_PROTOCOL_SOURCES}
-        ${PROVIDER_PROTOCOL_HEADERS}
-        src/executionPlan.cpp
-        src/wholeModelIntegration.cpp
-        src/eventLocation.cpp
-        src/jacobianAssembly.cpp
-        src/cppToolchain.cpp
-        src/programUnits.cpp
-        src/providerRuntime.cpp
-        src/runFailureCodes.cpp
-        src/childProcess.cpp
     )
     target_include_directories(providerBatchingBenchmark PRIVATE include ${BOOST_INCLUDE_DIR} "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(providerBatchingBenchmark PRIVATE protobuf::libprotobuf OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_libraries(providerBatchingBenchmark PRIVATE konjugateCore)
 endif()
 
 if(MSVC)
     target_compile_options(konjugateEngine PRIVATE /W4 /permissive- /MP)
+    target_compile_options(konjugateCore PRIVATE /W4 /permissive- /MP)
     if(BUILD_TESTING)
         target_compile_options(executionPlanTests PRIVATE /W4 /permissive- /MP)
         target_compile_options(relationshipProviderTests PRIVATE /W4 /permissive- /MP)
@@ -611,6 +510,7 @@ if(MSVC)
     endif()
 else()
     target_compile_options(konjugateEngine PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(konjugateCore PRIVATE -Wall -Wextra -Wpedantic)
     if(BUILD_TESTING)
         target_compile_options(executionPlanTests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(relationshipProviderTests PRIVATE -Wall -Wextra -Wpedantic)
@@ -622,6 +522,7 @@ endif()
 
 if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(konjugateEngine PRIVATE -Wno-nullability-extension -Wno-gcc-compat)
+    target_compile_options(konjugateCore PRIVATE -Wno-nullability-extension -Wno-gcc-compat)
     target_compile_options(konjugateProviderWorker PRIVATE -Wno-nullability-extension -Wno-gcc-compat)
     if(BUILD_TESTING)
         target_compile_options(executionPlanTests PRIVATE -Wno-nullability-extension -Wno-gcc-compat)
@@ -641,6 +542,7 @@ if(EMSCRIPTEN)
     # literal number, catch means it's a symbol instead), so this isn't optional -- without it,
     # a caught exception calls abort() instead of unwinding to its handler.
     target_compile_options(konjugateEngine PRIVATE -fexceptions)
+    target_compile_options(konjugateCore PRIVATE -fexceptions)
     target_link_options(konjugateEngine PRIVATE
         -fexceptions
         # Emscripten's default stack (64KB) is far smaller than a native thread's and overflows
@@ -689,6 +591,7 @@ if(EMSCRIPTEN)
         # the wasm32-emscripten-threads overlay triplet) has to agree, or wasm-ld hard-errors on
         # a shared-memory/atomics feature mismatch between object files.
         target_compile_options(konjugateEngine PRIVATE -pthread)
+        target_compile_options(konjugateCore PRIVATE -pthread)
         target_link_options(konjugateEngine PRIVATE
             -pthread
             # pthread_create() can't synchronously spin up a Web Worker from the browser's main

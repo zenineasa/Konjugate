@@ -2,7 +2,7 @@
 
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { configureEngine, pathExists, rootDirectory, run, vcpkgDirectory } from './developmentEnvironment.mjs';
+import { buildParallelArguments, configureEngine, pathExists, rootDirectory, run, vcpkgDirectory } from './developmentEnvironment.mjs';
 
 // --sanitize builds engine-sanitize/ with ASan+UBSan (Linux only -- see engine/CMakePresets.json)
 // for local reproduction of what the sanitize CI job runs; it is never combined with --install
@@ -14,7 +14,7 @@ if (!await pathExists(join(vcpkgDirectory, 'scripts', 'buildsystems', 'vcpkg.cma
     throw new Error('The development dependencies are not configured. Run npm run setup first.');
 }
 await configureEngine(preset);
-await run('cmake', ['--build', '--preset', preset], { cwd: join(rootDirectory, 'engine') });
+await run('cmake', ['--build', '--preset', preset, ...buildParallelArguments()], { cwd: join(rootDirectory, 'engine') });
 
 // Regenerated on every engine build, same as protobuf_generate_cpp() above regenerates the C++
 // side on every `cmake --build` -- keeps src/generated/reportMessages.mjs from ever silently

@@ -11,7 +11,7 @@ implementation: partial
 
 # Konjugate as a tool for AI agents (an MCP server)
 
-**Status: proposed 6 December 2026, design only; nothing is built.** The recommendations at the end are numbered so they can be accepted one at a time.
+**Status: proposed 6 December 2026; stages 0 to 3 built the same day** (see [Staged plan](#staged-plan)). Still to come: the hand checks (Claude Desktop, stage 2 on a person's own project, stage 3 with a C++ program and an FMU in a packaged app), the results of the CI runs, the Flatpak, recommendation 9's measurements, and the [questions for the maintainer](#questions-for-the-maintainer). The recommendations at the end are numbered so they can be accepted one at a time.
 
 ## The idea
 

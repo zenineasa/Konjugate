@@ -19,7 +19,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { encodeProjectFile } from '../../src/projectFile.mjs';
+import { encodeEngineInput, encodeProjectFile } from '../../src/projectFile.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
 import { decodeValidationReport } from '../../src/reportProtocol.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
@@ -83,7 +83,8 @@ async function validateOnly(model, { valid = true } = {}) {
     const name = `validate${runs++}`;
     const inputPath = join(directory, `${name}.kjt`);
     const reportPath = join(directory, `${name}.report`);
-    await writeFile(inputPath, await encodeProjectFile(JSON.stringify(model)));
+    // As the app hands the engine a model to validate (docs/proposals/largerProjects.md, recommendation 2), so the large model's time is the engine's.
+    await writeFile(inputPath, await encodeEngineInput(JSON.stringify(model)));
     const validation = await execute(executable, ['validate', inputPath, '--report', reportPath]);
     if (valid && validation.code !== 0) assert.fail(`Validation failed: ${validation.diagnostics}`);
     return decodeValidationReport(await readFile(reportPath)).issues ?? [];

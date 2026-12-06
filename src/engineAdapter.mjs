@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { LocalizedError, t } from './i18n.mjs';
 import { openResult } from './resultFile.mjs';
 import { defaultPlaybackSampleLimit } from './resultSession.mjs';
-import { encodeProjectFile } from './projectFile.mjs';
+import { encodeEngineInput } from './projectFile.mjs';
 import { decodeResultFile, encodeEngineCommand, FramedEngineEventDecoder } from './engineProtocol.mjs';
 import { heldUntil, parameterScheduleCommand } from './parameterSchedule.mjs';
 import { fitArguments } from './fitArguments.mjs';
@@ -182,7 +182,7 @@ export async function validateWithEngine(content, options) {
     try {
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
         await preparePython(options, resolvedContent);
-        await writeFile(inputPath, await encodeProjectFile(resolvedContent));
+        await writeFile(inputPath, await encodeEngineInput(resolvedContent));
         const execution = await runEngine(executable, ['validate', inputPath, '--report', reportPath], {}, options.signal);
         if (execution.code !== 0 && execution.code !== 2) {
             throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.validationExited', { code: String(execution.code) });
@@ -278,7 +278,7 @@ export async function checkGradientWithEngine(content, csvContent, config, optio
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
         await preparePython(options, resolvedContent, config?.objective);
         options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)) || config?.objective?.program?.language === 'cpp');
-        await writeFile(inputPath, await encodeProjectFile(resolvedContent));
+        await writeFile(inputPath, await encodeEngineInput(resolvedContent));
         await writeFile(csvPath, csvContent ?? '', 'utf8');
         await writeFile(checkPointsPath, JSON.stringify(config?.points ?? []), 'utf8');
         const objectivePath = join(directory, 'objective.json');
@@ -306,7 +306,7 @@ export async function fitWithEngine(content, csvContent, config, options) {
         const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
         await preparePython(options, resolvedContent, config?.objective);
         options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)) || config?.objective?.program?.language === 'cpp');
-        await writeFile(inputPath, await encodeProjectFile(resolvedContent));
+        await writeFile(inputPath, await encodeEngineInput(resolvedContent));
         await writeFile(csvPath, csvContent ?? '', 'utf8');
         const objectivePath = join(directory, 'objective.json');
         if (config?.objective) await writeFile(objectivePath, JSON.stringify(withProgramToolchains(config.objective, options)), 'utf8');
@@ -504,7 +504,7 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     const initialPacing = normalizePacing(configuration.pacing);
     const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
     await preparePython(options, resolvedContent);
-    await writeFile(inputPath, await encodeProjectFile(resolvedContent));
+    await writeFile(inputPath, await encodeEngineInput(resolvedContent));
     const resolvedDocument = JSON.parse(resolvedContent);
     options = await withCompilerReady(options, documentCompilesCpp(resolvedDocument));
     // An extended run continues another's result (`continuesResultPath`, the main process's own): a copy in this job's folder,

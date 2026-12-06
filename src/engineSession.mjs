@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { buildProvidersConfiguration, documentCompilesCpp, preparePython, resolveEnginePath, withCompilerReady } from './engineAdapter.mjs';
 import { encodeEngineCommand, FramedEngineEventDecoder } from './engineProtocol.mjs';
 import { englishText, messagePart } from './i18n.mjs';
-import { encodeProjectFile } from './projectFile.mjs';
+import { encodeEngineInput } from './projectFile.mjs';
 import { resolveInstalledFmus } from './fmiResolver.mjs';
 import { resolveInstalledPlugins } from './pluginResolver.mjs';
 
@@ -68,7 +68,7 @@ export class EngineSession {
         options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)));
         const inputPath = join(directory, 'input.kjt');
         const configurationPath = join(directory, 'session.json');
-        await writeFile(inputPath, await encodeProjectFile(resolvedContent));
+        await writeFile(inputPath, await encodeEngineInput(resolvedContent));
         await writeFile(configurationPath, JSON.stringify({
             ...configuration,
             providers: buildProvidersConfiguration(configuration, options, JSON.parse(resolvedContent))

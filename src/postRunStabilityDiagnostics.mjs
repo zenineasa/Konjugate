@@ -20,7 +20,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runEngine } from './engineAdapter.mjs';
-import { encodeProjectFile } from './projectFile.mjs';
+import { encodeEngineInput } from './projectFile.mjs';
 import { forEachResultBatch } from './engineProtocol.mjs';
 import { LocalizedError } from './i18n.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from './instabilityFingerprint.mjs';
@@ -33,7 +33,7 @@ async function runOnce(executable, document, runConfiguration, directory, label,
     const inputPath = join(directory, `${label}.kjt`);
     const configurationPath = join(directory, `${label}.config.json`);
     const outputPath = join(directory, `${label}.result.bin`);
-    await writeFile(inputPath, await encodeProjectFile(JSON.stringify(document)));
+    await writeFile(inputPath, await encodeEngineInput(JSON.stringify(document)));
     await writeFile(configurationPath, JSON.stringify(runConfiguration));
     const execution = await runEngine(executable, ['run', inputPath, '--configuration', configurationPath, '--output', outputPath]);
     if (execution.code !== 0) {

@@ -64,7 +64,7 @@ On this Mac (Apple silicon, 8 GB, shared with another worker running heavy jobs,
 | gzip level 1, ratio 25 | 11 | 5.6 s |
 | gunzip | 3–6 | 2–3 s |
 
-Gzip at level 9 is the largest single cost of a save, and it is paid on every validation too, since validation writes a `.kjt` for the engine.
+Gzip at level 9 is the largest single cost of a save, and it is paid on every validation too, since validation writes a `.kjt` for the engine. Measured once stage 0 was built: the engine's input is compact JSON, which level 9 compresses far faster than indented text, 211 ms for the 19,900 relationships of the 200-node network against 74 ms written as it is, so leaving it out saves about 7 µs a relationship, some 3.4 s at 499,500, not the 93 s the indented figure gave.
 
 ### Memory per relationship
 
@@ -292,7 +292,7 @@ The run's own speed is targeted per stage once profiled: an array runs no slower
 ## Recommendations
 
 1. **Say "too large", never "damaged".** Open and save detect a model beyond the string limit (and the engine's 1 GiB) and say so in words with its size; nothing else changes.
-2. **Stop gzipping the engine's temporary input at level 9.** Validation, runs, fits and sessions hand the engine an uncompressed container (a flag both the Node writer and the engine's reader accept for this temporary file only; saved files stay gzip). Today's models validate faster at once, and the gzip share of a large model's validation, 93 s at 499,500 relationships, disappears.
+2. **Stop gzipping the engine's temporary input at level 9.** Validation, runs, fits and sessions hand the engine an uncompressed container (a flag both the Node writer and the engine's reader accept for this temporary file only; saved files stay gzip). Today's models validate faster at once, and the gzip share of a large model's validation disappears (measured once built: about 7 µs a relationship of compact JSON, some 3.4 s at 499,500).
 3. **Relationship arrays as the main answer (option c):** a relationship group stored, edited, drawn and run as one definition with members by pattern (`orderedPairs`, `unorderedPairs`, `pairs`), derived member ids, per-member parameter columns and detached members, under `requires: ["relationshipArrays"]` and the sentinel, written only when the person stores a group as an array.
 4. **The app checks `requires` when it opens a project** and refuses a feature it does not know by name, so every later feature is refused in words at open by this version and every one after it, not only by the engine at a run.
 5. **The engine expands arrays natively:** one compiled definition and tens of bytes per member, proved bit for bit against the same model expanded into ordinary relationships.

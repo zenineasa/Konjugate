@@ -272,3 +272,23 @@ test('a damaged model is still said to be damaged', async () => {
     broken.fill(0x55, 10 + headerLength + 10, broken.length - 8);
     await assert.rejects(decodeProjectBundle(broken), (error) => error.code === 'CORRUPT_PAYLOAD' && error.key === 'projectFile.payloadDamaged');
 });
+
+// docs/proposals/largerProjects.md, recommendation 2: the engine's own input is the project's text as it is, never gzipped at level 9 for
+// one read; no project file reader (this version's, the web edition's, the one v1.4.15 shipped) takes it for a project file.
+test('the engine\'s input is the model as it is, and no project file reader opens it', async () => {
+    const { encodeEngineInput } = await import('../src/projectFile.mjs');
+    const released = await import('./fixtures/olderVersions/v1.4.15/readers/projectFile.mjs');
+    const model = JSON.stringify({ format: 'konjugate', version: 1, nodes: [{ id: 1, name: 'Ünïcode' }], edges: [] });
+    const input = await encodeEngineInput(model);
+    const headerLength = input.readUInt32BE(6);
+    assert.equal(input[4], 1);
+    assert.equal(input[5] & 1, 0, 'It is flagged as gzipped.');
+    assert.deepEqual(JSON.parse(input.subarray(10, 10 + headerLength).toString('utf8')), { compression: 'none', modelPayloadLength: Buffer.byteLength(model), resultPayloadLength: 0 });
+    assert.equal(input.subarray(10 + headerLength).toString('utf8'), model);
+    const refused = (error) => error.code === 'UNSUPPORTED_COMPRESSION';
+    await assert.rejects(decodeProjectBundle(input), refused);
+    await assert.rejects(decodeProjectContent(input), refused);
+    await assert.rejects(released.decodeProjectFile(input), /compression/i);
+    // A project file is still gzipped.
+    assert.equal((await encodeProjectFile(model))[5] & 1, 1);
+});

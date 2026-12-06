@@ -136,6 +136,17 @@ std::string inflateGzip(const unsigned char* data, std::size_t size) {
     if (status != Z_STREAM_END) throw ContainerError("CORRUPT_PAYLOAD", "The project payload is damaged.");
     return output;
 }
+
+// The model's text: gzip, as every project file is, or, for the input the app hands this engine to validate or run (a temporary file
+// of its own, never a project a person keeps), the text as it is, flagged without gzip and said to be "none"
+// (docs/proposals/largerProjects.md, recommendation 2): compressing it at level 9 for one read was most of a large model's validation.
+std::string modelText(const ParsedContainer& parsed, const unsigned char* data, std::size_t size) {
+    if (!(parsed.flags & gzipFlag)) {
+        if (size > maximumOutputLength) throw ContainerError("PAYLOAD_TOO_LARGE", "The decoded project exceeds the size limit.");
+        return {reinterpret_cast<const char*>(data), size};
+    }
+    return inflateGzip(data, size);
+}
 }
 
 ContainerError::ContainerError(std::string errorCode, const std::string& message)
@@ -148,7 +159,10 @@ ProjectInspection inspectProject(const std::filesystem::path& path) {
 
 ProjectPayload readProject(const std::filesystem::path& path, const std::string& password) {
     const auto parsed = parseContainer(path);
-    if (!(parsed.flags & gzipFlag) || parsed.metadata.get<std::string>("compression", "") != "gzip") {
+    const auto compression = parsed.metadata.get<std::string>("compression", "");
+    const bool gzip = (parsed.flags & gzipFlag) && compression == "gzip";
+    const bool stored = !(parsed.flags & gzipFlag) && compression == "none";
+    if (!gzip && !stored) {
         throw ContainerError("UNSUPPORTED_COMPRESSION", "The project does not use gzip compression.");
     }
     if (parsed.flags & encryptedFlag) {
@@ -158,7 +172,7 @@ ProjectPayload readProject(const std::filesystem::path& path, const std::string&
         if (modelPayloadLength == 0 || modelPayloadLength + resultPayloadLength != plaintext.size()) {
             throw ContainerError("CORRUPT_PAYLOAD", "The project payload sections are damaged.");
         }
-        return {inflateGzip(plaintext.data(), modelPayloadLength), "kjt", parsed.version, true};
+        return {modelText(parsed, plaintext.data(), modelPayloadLength), "kjt", parsed.version, true};
     }
     const auto payloadLength = parsed.bytes.size() - parsed.payloadStart;
     const auto modelPayloadLength = parsed.metadata.get<std::size_t>("modelPayloadLength", payloadLength);
@@ -166,7 +180,7 @@ ProjectPayload readProject(const std::filesystem::path& path, const std::string&
     if (modelPayloadLength == 0 || modelPayloadLength + resultPayloadLength != payloadLength) {
         throw ContainerError("CORRUPT_PAYLOAD", "The project payload sections are damaged.");
     }
-    return {inflateGzip(parsed.bytes.data() + parsed.payloadStart, modelPayloadLength), "kjt", parsed.version, false};
+    return {modelText(parsed, parsed.bytes.data() + parsed.payloadStart, modelPayloadLength), "kjt", parsed.version, false};
 }
 
 }

@@ -101,16 +101,18 @@ export function sha256Hex(bytes) {
 // multi-branch file in a build that predates the concept entirely.
 // attachments, when given, is [{ kind, name, buffer }]: each kept after the results, named in the header by its kind ("fmu"), a name to
 // show, its length and its SHA-256, by which the project's document refers to it. A file with any is container version 2.
-export async function encodeProjectFile(content, { password = null, scryptCost = 2 ** 17, result = null, resultBranches = null, publicNotice = null, attachments = null } = {}) {
-    const compressed = await gzipAsync(Buffer.from(content, 'utf8'), { level: 9 });
+// compression: 'gzip' (every project file), or 'none' for the engine's own input alone (encodeEngineInput below).
+export async function encodeProjectFile(content, { password = null, scryptCost = 2 ** 17, result = null, resultBranches = null, publicNotice = null, attachments = null, compression = 'gzip' } = {}) {
+    const stored = compression === 'none';
+    const compressed = stored ? Buffer.from(content, 'utf8') : await gzipAsync(Buffer.from(content, 'utf8'), { level: 9 });
     const branches = (resultBranches ?? (result ? [{ buffer: result }] : []))
         .map((branch) => ({ ...branch, buffer: Buffer.isBuffer(branch.buffer) ? branch.buffer : Buffer.from(branch.buffer) }));
     const isLegacyShape = branches.length <= 1 && !branches.some((branch) => branch.branchUuid);
-    let flags = gzipFlag;
+    let flags = stored ? 0 : gzipFlag;
     const kept = (attachments ?? []).map((attachment) => ({ ...attachment, buffer: Buffer.isBuffer(attachment.buffer) ? attachment.buffer : Buffer.from(attachment.buffer) }));
     let payload = Buffer.concat([compressed, ...branches.map((branch) => branch.buffer), ...kept.map((attachment) => attachment.buffer)]);
     const metadata = {
-        compression: 'gzip',
+        compression: stored ? 'none' : 'gzip',
         modelPayloadLength: compressed.length,
         resultPayloadLength: isLegacyShape ? (branches[0]?.buffer.length ?? 0) : 0,
         ...(isLegacyShape ? {} : {
@@ -144,6 +146,14 @@ export async function encodeProjectFile(content, { password = null, scryptCost =
     prefix[5] = flags;
     prefix.writeUInt32BE(header.length, 6);
     return Buffer.concat([prefix, header, payload]);
+}
+
+// The input the app hands its engine to validate, run, fit or hold a session with: a temporary file of its own, never a project a person
+// keeps, so its model is written as it is, without the gzip at level 9 every project file has, which was most of the time a large
+// model's validation took (docs/proposals/largerProjects.md, recommendation 2). The engine reads it; this module's reader, and every
+// released one, refuse it as an unsupported compression, so it can never pass for a project file.
+export function encodeEngineInput(content) {
+    return encodeProjectFile(content, { compression: 'none' });
 }
 
 export async function decodeProjectBundle(buffer, { password = null } = {}) {

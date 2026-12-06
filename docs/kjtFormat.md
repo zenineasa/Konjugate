@@ -27,6 +27,8 @@ The decoded payload holds a UTF-8 project document, and optionally a second, raw
 
 For gzip-only files, the header is `{"compression":"gzip","modelPayloadLength":<n>,"resultPayloadLength":<n>}` and the payload is gzip data for the model section followed by `resultPayloadLength` raw bytes for the result section, if any.
 
+**The engine's own input.** The file the app writes for its engine to validate, run, fit or hold a session with is never a project a person keeps, so its model is written as it is: flag bit 0 clear and `"compression":"none"` in the header, `modelPayloadLength` bytes of UTF-8 text in place of the gzip data ([Larger projects](proposals/largerProjects.md), recommendation 2). Only the engine reads it, under the same 1 GiB limit; every project file reader, this version's, the web edition's and every released one, refuses it as an unsupported compression, and every project file is written with gzip as before.
+
 For encrypted files, gzip is applied before encryption. The header additionally contains:
 
 - `kdf`: scrypt with a 16-byte Base64 salt, cost 2^14 through 2^18, block size 8, parallelization 1 through 4, and a 32-byte derived key.

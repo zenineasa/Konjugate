@@ -268,15 +268,40 @@ function valueWords(value, stateSymbol, stateName, name) {
     if (factor !== null && factor !== 1) {
         return t('cards.reset.words.timesWhatItWas', { state: stateName, factor: factor === -1 ? '−1' : formulaText(factor, name) });
     }
-    // What it was, plus or minus an amount: n + 1, θ − 2π.
-    if (Array.isArray(value) && value[0] === 'Add' && value.length === 3 && value.slice(1).some(isState)) {
-        const other = value.slice(1).find((operand) => !isState(operand));
-        if (!JSON.stringify(other).includes(JSON.stringify(stateSymbol))) {
-            if (Array.isArray(other) && other[0] === 'Negate') return t('cards.reset.words.goesDownBy', { state: stateName, amount: formulaText(other[1], name) });
-            return t('cards.reset.words.goesUpBy', { state: stateName, amount: formulaText(other, name) });
-        }
+    // A kick, what it was plus or minus an amount: n + 1, θ − 2π. Kicks at one instant add up.
+    const kick = resetKickTerm(value, stateSymbol);
+    if (kick !== null) {
+        if (Array.isArray(kick) && kick[0] === 'Negate') return t('cards.reset.words.kicksDown', { state: stateName, amount: formulaText(kick[1], name) });
+        return t('cards.reset.words.kicksUp', { state: stateName, amount: formulaText(kick, name) });
     }
     return t('cards.reset.words.becomes', { state: stateName, value: formulaText(value, name) });
+}
+
+// ---- Additive kicks (docs/proposals/resetAtEvent.md, Additive kicks) -----------------------------------------------------
+// A reset whose value is its own state plus or minus a term that does not read the state (x + Δ, Δ + x, x − Δ) adds: every such kick of the
+// state at one instant is added to the same value, so kicks at the same instant add up. Every other reset sets its state (2x, k·x, x + 0.1x).
+
+// The term a value adds to `stateSymbol` (Δ, or ['Negate', Δ] for x − Δ), or null when the value sets the state: the engine's resetKick.
+export function resetKickTerm(value, stateSymbol) {
+    if (!Array.isArray(value) || value[0] !== 'Add' || value.length !== 3 || !stateSymbol) return null;
+    const reads = (expression) => expression === stateSymbol || (Array.isArray(expression) && expression.slice(1).some(reads));
+    const [, first, second] = value;
+    if (first === stateSymbol && !reads(second)) return second;
+    if (second === stateSymbol && !reads(first)) return first;
+    return null;
+}
+
+// Whether a node's reset adds (a kick) rather than sets.
+export function resetAdds(definition, reset) {
+    const state = (definition.states ?? []).find((candidate) => candidate.id === reset.stateId);
+    return resetKickTerm(reset.value?.mathJson, state?.symbol ?? reset.state) !== null;
+}
+
+// Whether a relationship's reset adds: its value is the end's state, by the symbol it reads it with, plus or minus a term.
+export function relationshipResetAdds(edge, nodes, reset) {
+    const symbol = relationshipResetCandidates(edge, nodes, reset)
+        .find((binding) => binding.kind === 'state' && binding.role === reset.role && Number(binding.stateId) === Number(reset.stateId))?.symbol;
+    return resetKickTerm(reset.value?.mathJson, symbol) !== null;
 }
 
 // A reset's line in words: "when Height falls below 0, Velocity becomes −e times what it was". Null while its condition or value cannot be read.

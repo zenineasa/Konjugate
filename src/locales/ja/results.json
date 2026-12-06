@@ -72,6 +72,7 @@
     "results.execution.jacobian.exact": "厳密、式から",
     "results.execution.jacobian.line": "ヤコビアン {jacobians, plural, other {# 個}}、{how}。{equations, plural, other {# 本の式}}の分解 {factorisations, plural, other {# 回}}{sparse, select, yes {、疎行列} other {}}。",
     "results.execution.jacobian.partly": "{size} 列のうち {exact} 列は厳密、残りは{rest}",
+    "results.execution.kicksSummed": "{time} に {state} へ {count} 件のキックを一度に加算しました{instants, plural, =1 {} other {（キックをまとめて加算したのは全部で # 回）}}。",
     "results.execution.messagePreparation": "メッセージの準備",
     "results.execution.method": "手法：{method}{stepsShown, select, yes {、グローバルタイムステップあたり {steps} ステップ} other {}}{toleranceShown, select, yes {、相対許容誤差 {relative}、絶対許容誤差 {absolute}} other {}}。",
     "results.execution.methods.bdf": "スティッフ、BDF：1～5 次の数値微分公式。ヤコビアンとその分解をステップ間で使い回します",

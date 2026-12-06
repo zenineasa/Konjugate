@@ -10,7 +10,7 @@ import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshi
 import { termsReachingStates } from '../src/ratesAndUpdates.mjs';
 import { documentRequires } from '../src/nodeProgram.mjs';
 import {
-    displaySymbolText, formulaText, movedRelationshipReset, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields,
+    displaySymbolText, formulaText, movedRelationshipReset, relationshipResetAdds, resetAdds, resetKickTerm, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields,
     relationshipResetIssue, relationshipResetsOnState, relationshipResetsOnly, relationshipResetTargets, relationshipResetWords, requiresWithResets, resetBindingCandidates,
     resetFromFields, resetIssue, resetWords, retargetedRelationshipReset, stateResets
 } from '../src/resets.mjs';
@@ -61,8 +61,8 @@ test('a reset is said in words, in the reader names', () => {
     });
     assert.equal(resetWords(ball, reset), 'when Height falls below 0, Velocity becomes −e times what it was');
     const counter = resetFromFields(ball, { id: 10, stateId: 4, parameters: [] }, { condition: '\\mathrm{height} > 2\\pi', value: '\\mathrm{count} + 1' });
-    assert.equal(resetWords(ball, counter), 'when Height rises above 2π, Count goes up by 1');
-    assert.equal(resetWords(ball, { ...counter, fires: 'crosses' }), 'when Height crosses 2π, Count goes up by 1');
+    assert.equal(resetWords(ball, counter), 'when Height rises above 2π, Count goes up by 1; kicks at the same instant add up');
+    assert.equal(resetWords(ball, { ...counter, fires: 'crosses' }), 'when Height crosses 2π, Count goes up by 1; kicks at the same instant add up');
     const setTo = resetFromFields(ball, { id: 11, stateId: 2, parameters: [] }, { condition: '0 > \\mathrm{height}', value: '0' });
     assert.equal(resetWords(ball, setTo), 'when Height falls below 0, Height becomes 0');
     assert.equal(resetWords(ball, { ...setTo, value: { latex: '', mathJson: null } }), null);
@@ -184,7 +184,7 @@ test('a relationship\'s reset in words names each end\'s state with its node', (
         'when Cart B · Position − Cart A · Position falls below w, Cart A · Velocity becomes −e times what it was');
     // A kick: B goes up by ε when A fires.
     const kick = { ...reset, role: 'target', state: 'v', stateId: 7, when: { latex: '', mathJson: ['Greater', 'sourceV', 1] }, value: { latex: '', mathJson: ['Add', 'targetV', 'e'] } };
-    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by e');
+    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by e; kicks at the same instant add up');
     assert.equal(relationshipResetWords(edge, carts, { ...reset, value: { latex: '', mathJson: null } }), null);
 });
 
@@ -241,10 +241,31 @@ test('a parameter shown with a display symbol is said by it as text in a reset\'
     // A relationship's kick, as konjugate-117's fireflies have it: B goes up by ε.
     const edge = { ...collision(), parameters: [{ id: 11, name: 'Strength', symbol: 'epsilon', displaySymbol: '\\varepsilon', value: 0.1, unit: '', mode: 'constant' }] };
     const kick = { id: 21, role: 'target', state: 'v', stateId: 7, when: { latex: '', mathJson: ['Greater', 'sourceV', 1] }, value: { latex: '', mathJson: ['Add', 'targetV', 'epsilon'] } };
-    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by ε');
+    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by ε; kicks at the same instant add up');
     // And a node's own reset, the same way.
     const node = { ...ball, resets: [] };
     const reset = { id: 9, state: 'velocity', stateId: 3, when: { latex: '', mathJson: ['Less', 'height', 0] }, value: { latex: '', mathJson: ['Negate', ['Multiply', 'restitution', 'velocity']] },
         parameters: [{ id: 10, name: 'Restitution', symbol: 'restitution', displaySymbol: '\\varepsilon', value: 0.8 }] };
     assert.equal(resetWords(node, reset), 'when Height falls below 0, Velocity becomes −ε times what it was');
+});
+
+test('a reset whose value is its state plus or minus a term adds (a kick); every other sets it', () => {
+    assert.deepEqual(resetKickTerm(['Add', 'x', 'delta'], 'x'), 'delta');
+    assert.deepEqual(resetKickTerm(['Add', 'delta', 'x'], 'x'), 'delta');
+    assert.deepEqual(resetKickTerm(['Add', 'x', ['Negate', 'delta']], 'x'), ['Negate', 'delta']);
+    assert.deepEqual(resetKickTerm(['Add', 'x', ['Multiply', 'k', 'y']], 'x'), ['Multiply', 'k', 'y']);
+    assert.equal(resetKickTerm(['Multiply', 2, 'x'], 'x'), null, 'not 2x');
+    assert.equal(resetKickTerm(['Multiply', 'x', 'k'], 'x'), null, 'not x·k');
+    assert.equal(resetKickTerm(['Add', 'x', 'x'], 'x'), null, 'not x + x');
+    assert.equal(resetKickTerm(['Add', 'x', ['Multiply', 0.1, 'x']], 'x'), null, 'not a term reading the state');
+    assert.equal(resetKickTerm(['Add', 'x', 'a', 'b'], 'x'), null, 'two operands only');
+    assert.equal(resetKickTerm(['Add', 'y', 'delta'], 'x'), null, 'another state plus a term sets');
+    assert.equal(resetKickTerm(['Which', ['Less', ['Add', 'x', 'e'], 1], ['Add', 'x', 'e'], 'True', 0], 'x'), null, 'min(1, x + ε) sets');
+    assert.equal(resetKickTerm(0, 'x'), null);
+    // A node's reset, by its state's symbol; a relationship's, by the symbol it reads its end's state with.
+    assert.equal(resetAdds(ball, { stateId: 4, value: { mathJson: ['Add', 'count', 1] } }), true);
+    assert.equal(resetAdds(ball, { stateId: 3, value: { mathJson: ['Negate', ['Multiply', 'e', 'velocity']] } }), false);
+    const edge = collision();
+    assert.equal(relationshipResetAdds(edge, carts, { role: 'target', stateId: 7, value: { mathJson: ['Add', 'targetV', 'e'] } }), true);
+    assert.equal(relationshipResetAdds(edge, carts, { role: 'target', stateId: 7, value: { mathJson: ['Add', 'sourceV', 'e'] } }), false, 'the other end\'s state plus a term sets');
 });

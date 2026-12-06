@@ -1348,6 +1348,21 @@ private:
     std::vector<std::array<double, 4>> resetLastTimes;
     std::size_t resetsThisGlobalStep = 0;
     bool resetConflictReported = false;
+    // Kicks added together (docs/proposals/resetAtEvent.md, Additive kicks): on how many state-instants two or more kicks were added to one
+    // state, and the first (its place in resetPlaces, when, how many), for the run's summary.
+    std::size_t kickInstants = 0;
+    std::size_t kicksPlace = 0;
+    double kicksTime = 0;
+    std::size_t kicksCount = 0;
+    void noteKicks(std::size_t place, double time, std::size_t count, std::size_t instants) {
+        if (!instants) return;
+        if (!kickInstants) {
+            kicksPlace = place;
+            kicksTime = time;
+            kicksCount = count;
+        }
+        kickInstants += instants;
+    }
     // Records the resets `fired` (Resets' indexes are places in resetPlaces under a whole-model method) and checks the Zeno guard.
     void recordResets(const std::vector<integrators::ResetFiring>& fired);
     void recordResetEvent(std::size_t place, double time, std::size_t round, double before, double after);
@@ -1749,10 +1764,13 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
             for (std::size_t index = 0; index < eventPlan.functions.size(); ++index) if (eventPlan.functions[index].reset) switching->resetArming[index] = 1;
             std::vector<std::size_t> resetStates;
             std::vector<unsigned char> resetCrosses;
+            std::vector<unsigned char> resetAdds;
             for (const auto& condition : eventPlan.resets) {
                 resetStates.push_back(condition.stateIndex);
-                resetCrosses.push_back((condition.relationship ? executionPlan.relationshipResets->resets[condition.reset]
-                    : executionPlan.nodes[condition.node].resets->resets[condition.reset]).crosses ? 1 : 0);
+                const auto& compiled = condition.relationship ? executionPlan.relationshipResets->resets[condition.reset]
+                    : executionPlan.nodes[condition.node].resets->resets[condition.reset];
+                resetCrosses.push_back(compiled.crosses ? 1 : 0);
+                resetAdds.push_back(compiled.adds ? 1 : 0);
             }
             wholeResets.emplace(
                 ResetHeldFunction([this](double, const Values&, std::vector<unsigned char>& out) {
@@ -1797,7 +1815,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
                         first = last;
                     }
                 }),
-                std::move(resetStates), std::move(resetCrosses));
+                std::move(resetStates), std::move(resetCrosses), std::move(resetAdds));
         }
     }
     const auto requestedPartitions = configuration.get<std::size_t>("execution.partitionCount", executionSettings.workerThreads);
@@ -2504,6 +2522,13 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
         for (std::size_t index = 0; index < resetEventList.size(); ++index) writeResetEvent(json, resetEventList[index], index);
         json << "]}";
     }
+    // Kicks added together (docs/proposals/resetAtEvent.md, Additive kicks): on how many state-instants two or more kicks were added to one
+    // state, and the first, for the summary's line. Written only when it happened.
+    if (kickInstants) {
+        const auto& reset = resetAt(kicksPlace);
+        json << ",\"resetKicks\":{\"instants\":" << kickInstants << ",\"time\":" << kicksTime << ",\"stateId\":" << reset.stateId
+             << ",\"count\":" << kicksCount << '}';
+    }
     // The older program format's hazards that change no number (docs/proposals/programSdkV2.md, decision 8): written only
     // when there are some, so a result without them says what it always said. Ids only; the app names them.
     if (providerRuntime && !providerRuntime->warnings().empty()) {
@@ -2909,7 +2934,8 @@ void Simulation::reportResetConflict(double time, std::size_t taken, std::size_t
 }
 
 void Simulation::recordEulerFiring(std::size_t offset, const ResetFiringRecord& firing) {
-    if (firing.conflict) reportResetConflict(firing.time, offset + firing.reset, offset + firing.dropped);
+    if (firing.kicks) noteKicks(offset + firing.reset, firing.time, firing.kicks, firing.kickInstants);
+    else if (firing.conflict) reportResetConflict(firing.time, offset + firing.reset, offset + firing.dropped);
     else recordResetEvent(offset + firing.reset, firing.time, firing.round, firing.before, firing.after);
 }
 
@@ -2951,6 +2977,8 @@ bool Simulation::applyWholeResets(double time, Values& values) {
         reportResetConflict(resets.conflictTime, resets.conflictTaken, resets.conflictDropped);
         resets.conflict = false;
     }
+    noteKicks(resets.kicksReset, resets.kicksTime, resets.kicksCount, resets.kickInstants);
+    resets.kickInstants = 0;
     recordResets(resets.fired);
     resets.fired.clear();
     const auto culprit = [&] { return resetAt(resets.culprit); };
@@ -2990,10 +3018,12 @@ void Simulation::applyEulerGlobalResets(double time, Values& values) {
     const auto& relationship = *executionPlan.relationshipResets;
     std::vector<std::size_t> states;
     std::vector<unsigned char> crosses;
+    std::vector<unsigned char> adds;
     for (std::size_t place = 0; place < resetPlaces.size(); ++place) {
         const auto& reset = resetAt(place);
         states.push_back(reset.relationship ? reset.localState : executionPlan.nodes[resetPlaces[place].node].stateIndexes.at(reset.localState));
         crosses.push_back(reset.crosses ? 1 : 0);
+        adds.push_back(reset.adds ? 1 : 0);
     }
     // Node by node in plan order, each node's from its own states, then the relationships' from the whole vector: as the run's list has them.
     const auto localOf = [&](const NodeExecutionPlan& compiled, const Values& at) {
@@ -3030,7 +3060,7 @@ void Simulation::applyEulerGlobalResets(double time, Values& values) {
         for (const auto& compiled : executionPlan.nodes) if (compiled.resets) evaluate(*compiled.resets, localOf(compiled, at));
         evaluate(relationship, at);
     };
-    integrators::Resets<decltype(heldOf), decltype(valuesOf)> resets(heldOf, valuesOf, std::move(states), std::move(crosses));
+    integrators::Resets<decltype(heldOf), decltype(valuesOf)> resets(heldOf, valuesOf, std::move(states), std::move(crosses), std::move(adds));
     const auto split = [&] {
         for (std::size_t place = 0; place < resetPlaces.size(); ++place) {
             const auto& at = resetPlaces[place];
@@ -3053,6 +3083,7 @@ void Simulation::applyEulerGlobalResets(double time, Values& values) {
     resets.apply(time, values, [](double, Values&) {});
     split();
     if (resets.conflict) reportResetConflict(resets.conflictTime, resets.conflictTaken, resets.conflictDropped);
+    noteKicks(resets.kicksReset, resets.kicksTime, resets.kicksCount, resets.kickInstants);
     recordResets(resets.fired);
     if (resets.endless) throwResetsCascade(resetAt(resets.culprit), time, resets.roundLimit);
     if (resets.notFinite) throwResetValueNotFinite(resetAt(resets.culprit), time);

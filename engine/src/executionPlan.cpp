@@ -1451,6 +1451,31 @@ bool relationshipResetsOnly(const boost::property_tree::ptree& edge) {
     return value(edge, "equationModel.latex").empty() && value(edge, "equation").empty();
 }
 
+// A reset's kick (docs/proposals/resetAtEvent.md, Additive kicks): when its value is its own state plus or minus a term that does not read
+// the state, x + Δ, Δ + x or x − Δ (an Add of two operands, one of them the symbol its bindings give the state), the term Δ (−Δ for x − Δ,
+// as the reader writes it); none otherwise, and the reset sets its state (2x, k·x, x + 0.1·x).
+boost::optional<const boost::property_tree::ptree&> resetKick(const boost::property_tree::ptree& reset, EntityId stateId) {
+    std::string symbol;
+    if (const auto bindings = reset.get_child_optional("bindings")) for (const auto& binding : *bindings) {
+        if (value(binding.second, "kind") != "parameter" && value(binding.second, "kind") != "time" && idValue(binding.second, "stateId") == stateId) symbol = value(binding.second, "symbol");
+    }
+    const auto mathJson = reset.get_child_optional("value.mathJson");
+    if (symbol.empty() || !mathJson || mathJson->size() != 3) return boost::none;
+    auto item = mathJson->begin();
+    if (item->second.data() != "Add" || !item->second.empty()) return boost::none;
+    const auto& first = (++item)->second;
+    const auto& second = (++item)->second;
+    const auto isState = [&](const boost::property_tree::ptree& operand) { return operand.empty() && operand.data() == symbol; };
+    const std::function<bool(const boost::property_tree::ptree&)> reads = [&](const boost::property_tree::ptree& operand) {
+        if (isState(operand)) return true;
+        for (const auto& child : operand) if (reads(child.second)) return true;
+        return false;
+    };
+    if (isState(first) && !reads(second)) return second;
+    if (isState(second) && !reads(first)) return first;
+    return boost::none;
+}
+
 ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) {
     checkRequiredFeatures(document);
     // Only a version 2 program reads the model's names, units and labels: worked out the first time one does, not for every model.
@@ -1668,7 +1693,9 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                 }
                 ContributionTask newValue = condition;
                 condition.expression = compileExpression(reset.get_child("when.mathJson"));
-                newValue.expression = compileExpression(reset.get_child("value.mathJson"));
+                const auto kick = resetKick(reset, entry.stateId);
+                entry.adds = static_cast<bool>(kick);
+                newValue.expression = compileExpression(kick ? *kick : reset.get_child("value.mathJson"));
                 for (auto* task : {&condition, &newValue}) {
                     bindTask(*task);
                     task->program = compileExpressionProgram(task->expression);
@@ -1864,7 +1891,9 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                 }
                 ContributionTask newValue = condition;
                 condition.expression = compileExpression(reset.get_child("when.mathJson"));
-                newValue.expression = compileExpression(reset.get_child("value.mathJson"));
+                const auto kick = resetKick(reset, entry.stateId);
+                entry.adds = static_cast<bool>(kick);
+                newValue.expression = compileExpression(kick ? *kick : reset.get_child("value.mathJson"));
                 for (auto* task : {&condition, &newValue}) {
                     bindTask(*task);
                     task->program = compileExpressionProgram(task->expression);
@@ -2715,11 +2744,12 @@ bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const E
                      std::vector<ResetFiringRecord>& firings) {
     std::vector<std::size_t> states;
     std::vector<unsigned char> crosses;
+    std::vector<unsigned char> adds;
     for (const auto& reset : resets.resets) {
         states.push_back(reset.localState);
         crosses.push_back(reset.crosses ? 1 : 0);
+        adds.push_back(reset.adds ? 1 : 0);
     }
-    std::vector<double> scratch;
     integrators::Resets apply(
         [&](double when, const std::vector<double>& values, std::vector<unsigned char>& out) {
             readNodeResetConditions(resets, values, liveParameterValues, activeSchedules, when, out);
@@ -2727,12 +2757,13 @@ bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const E
         [&](double when, const std::vector<double>& values, const std::vector<unsigned char>& firing, std::vector<double>& out) {
             evaluateResetTasks(resets.values, values, liveParameterValues, activeSchedules, when, &firing, out);
         },
-        std::move(states), std::move(crosses));
+        std::move(states), std::move(crosses), std::move(adds));
     apply.held = held;
     const bool changed = apply.apply(time, localStates, [](double, std::vector<double>&) {});
     held = apply.held;
     for (const auto& firing : apply.fired) firings.push_back({firing.time, firing.reset, firing.round, firing.before, firing.after});
     if (apply.conflict) firings.push_back({apply.conflictTime, apply.conflictTaken, 0, 0, 0, true, apply.conflictDropped});
+    if (apply.kickInstants) firings.push_back({apply.kicksTime, apply.kicksReset, 0, 0, 0, false, 0, apply.kicksCount, apply.kickInstants});
     if (apply.endless) throwResetsCascade(resets.resets.at(apply.culprit), time, apply.roundLimit);
     if (apply.notFinite) throwResetValueNotFinite(resets.resets.at(apply.culprit), time);
     return changed;

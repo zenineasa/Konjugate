@@ -14019,6 +14019,9 @@ class Heater(Node):
         assert.ok(saved.edges[0].parameters.some((item) => item.symbol === 'width'), 'width, typed, became the relationship\'s parameter.');
         assert.equal(saved.edges[0].equation, '', 'The collision has no equation.');
         assert.equal(await evaluate(window, `document.querySelectorAll('#edgeResets .resetLine.invalid').length`), 0, 'Neither line has an issue.');
+        // Each line says whether it sets its state or adds to it (docs/proposals/resetAtEvent.md, Additive kicks): a collision's both set.
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#edgeResets .resetLine .resetKind')].map((chip) => chip.dataset.resetKind)`), ['sets', 'sets'],
+            'Both lines of a collision say they set their state.');
         // A relationship that only resets says it has no equation, and its empty equation field is no error.
         await waitFor(window, `Boolean(document.querySelector('#edgeResets .edgeResetsOnly'))`, 'The card does not say the collision has no equation.');
         assert.notEqual(await evaluate(window, `document.querySelector('#equationDiagnostics').dataset.verdict`), 'invalid', 'The empty equation of a collision is not an error.');

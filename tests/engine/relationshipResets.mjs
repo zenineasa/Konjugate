@@ -9,6 +9,8 @@
 //     so; its checkpoints keep whether each condition held;
 //   - pulse coupling: when node A's state crosses a threshold, A's state is set and B's is kicked; a kick taking B over its own threshold fires
 //     B's own reset in the next round of the same instant, as Mirollo and Strogatz's absorption asks;
+//   - additive kicks: k kicks of one state at one instant add up to k·Δ, a setting reset at that instant applies first, and kicks taking a
+//     state over its threshold fire its own reset in the next round;
 //   - validation refuses a reset onto a state its end does not have, one reading a third node, one onto a program's node, and one with no
 //     end named; a relationship with resets and no equation is valid, one with neither is not.
 
@@ -255,6 +257,45 @@ try {
         for (const absorbed of absorbedUnderEuler) assert.equal(absorbed.round, 1);
     }
 
+    // Additive kicks (docs/proposals/resetAtEvent.md, Additive kicks): k clocks, identical, each with a relationship to one hub that kicks it,
+    // x⁺ = x + Δ, when its clock passes 0.5; all k cross at one instant, and their kicks add up to k·Δ, each read from the hub's value just
+    // before. A relationship setting the hub (x⁺ = 10) at the same instant applies first, the kicks added to it, whatever their order; and kicks
+    // that take the hub over its own threshold fire its own reset in the next round (absorption).
+    function kicks(count, { setTo = null, threshold = null } = {}) {
+        const clocks = Array.from({ length: count }, (_, index) => node(100 + 10 * index, `Clock ${index + 1}`, [{ id: 101 + 10 * index, name: 'Phase', symbol: 'c', initialValue: 0, unit: '' }],
+            [{ ...term(102 + 10 * index, 101 + 10 * index, 1, []), state: 'c' }]));
+        const hub = node(50, 'Hub', [{ id: 51, name: 'Level', symbol: 'x', initialValue: 0, unit: '' }, { id: 52, name: 'Fired', symbol: 'n', initialValue: 0, unit: '' }], [],
+            threshold === null ? {} : { resets: [
+                { id: 53, state: 'x', stateId: 51, when: { latex: 'x > 1', mathJson: ['Greater', 'x', threshold] }, value: { latex: '0', mathJson: 0 }, bindings: [stateBinding(50, 51, 'x')], parameters: [] },
+                { id: 54, state: 'n', stateId: 52, when: { latex: 'x > 1', mathJson: ['Greater', 'x', threshold] }, value: { latex: 'n + 1', mathJson: ['Add', 'n', 1] },
+                    bindings: [stateBinding(50, 51, 'x'), stateBinding(50, 52, 'n')], parameters: [] }
+            ] });
+        const fires = ['Greater', 'clock', 0.5];
+        const edges = clocks.map((clock, index) => resetsOnly(200 + 10 * index, `Kick ${index + 1}`, clock, hub, [parameter(201 + 10 * index, 'delta', 0.25)],
+            [reset(202 + 10 * index, 'target', 51, fires, ['Add', 'level', 'delta'], [stateBinding(clock.id, clock.states[0].id, 'clock'), stateBinding(50, 51, 'level'), parameterBinding(201 + 10 * index, 'delta')])]));
+        // A setting reset listed last, at the same instant: still applied first.
+        if (setTo !== null) edges.push(resetsOnly(400, 'Set', clocks[0], hub, [], [reset(401, 'target', 51, fires, setTo, [stateBinding(clocks[0].id, clocks[0].states[0].id, 'clock')])]));
+        return project([...clocks, hub], edges);
+    }
+    const hubLevel = (result) => lastValue(result, 51);
+    for (const method of [{}, { method: 'rungeKutta4' }, { method: 'dormandPrince54' }, { method: 'rodas4' }]) {
+        const label = method.method ?? 'Euler';
+        const timing = { targetTime: 1, globalTimeStep: 0.125, outputInterval: 0.125, ...method };
+        for (const count of [1, 2, 3, 5]) {
+            const summed = await run(await modelPath(`kicks${count}${label}`, kicks(count)), timing);
+            assert.equal(hubLevel(summed), count * 0.25, `${label}: ${count} kicks at one instant add up to ${count}·Δ.`);
+            if (count > 1) assert.deepEqual(summed.resetKicks && { count: summed.resetKicks.count, stateId: summed.resetKicks.stateId, instants: summed.resetKicks.instants },
+                { count, stateId: 51, instants: 1 }, `${label}: the run says ${count} kicks were added at once.`);
+            else assert.equal(summed.resetKicks, undefined, `${label}: one kick at an instant is nothing to say.`);
+        }
+        const set = await run(await modelPath(`kicksSet${label}`, kicks(3, { setTo: 10 })), timing);
+        assert.equal(hubLevel(set), 10.75, `${label}: the setting reset applies first, and the three kicks are added to it.`);
+        const absorbed = await run(await modelPath(`kicksAbsorbed${label}`, kicks(5, { threshold: 1 })), timing);
+        assert.deepEqual([hubLevel(absorbed), lastValue(absorbed, 52)], [0, 1], `${label}: five kicks take the hub over 1, and its own reset fires in the next round.`);
+        const list = (absorbed.integration?.eventList ?? absorbed.resetsAtSubsteps.eventList).filter((event) => event.resetId !== undefined);
+        assert.ok(list.some((event) => event.resetId === 53 && event.round === 1 && event.before === 1.25), `${label}: absorbed in round 1, from 1.25.`);
+    }
+
     // Validation: what a relationship's reset may set and read; a relationship with resets and no equation is valid, one with neither is not.
     const valid = await validate('valid', carts(1));
     assert.equal(valid.valid, true, JSON.stringify(valid.issues));
@@ -276,7 +317,7 @@ try {
 
     console.log('✓ relationship resets: two carts collide at their exact instant under every located method, elastically and not, with the analytic '
         + 'velocities and momentum conserved; Euler sets them at the end of the global step they touched in; the same bits on every backend and from '
-        + 'checkpoints; pulse coupling sets A, kicks B and fires B\'s own reset in the next round when a kick takes it over; validation says what may be set and read.');
+        + 'checkpoints; pulse coupling sets A, kicks B and fires B\'s own reset in the next round when a kick takes it over; kicks at one instant add up, after a setting reset; validation says what may be set and read.');
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

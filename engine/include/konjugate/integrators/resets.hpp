@@ -29,13 +29,17 @@ struct ResetFiring {
 // `held(time, states, out)` writes into `out` whether each reset's condition holds now, 1 or 0; `values(time, states, firing, out)` writes
 // into `out[r]` the new value of each reset r that `firing` marks, from `states` as they are (the values just before). `states[r]` is the
 // place of reset r's state in the states, `crosses[r]` 1 when it fires on any change of its condition rather than on its becoming true.
-// Resets of one state are listed in the order they are written under it: when two fire in one round, the first is taken.
+// Resets of one state are listed in the order they are written under it: when two that set it fire in one round, the first is taken.
+// `adds[r]` 1 for a reset that adds (x⁺ = x + Δ, a kick): its value is Δ, and every kick of a state firing in one round is added, in the
+// order listed, to what the state is after that round's setting reset (the first listed), or to its value just before when none sets it,
+// so kicks at the same instant add up and the order they are written in changes nothing but rounding.
 template <typename Held, typename Values>
 struct Resets {
     Held heldOf;
     Values valuesOf;
     std::vector<std::size_t> states;
     std::vector<unsigned char> crosses;
+    std::vector<unsigned char> adds;
     std::size_t roundLimit = 100;
     // Whether each condition held when it was last read.
     std::vector<unsigned char> held;
@@ -46,6 +50,12 @@ struct Resets {
     double conflictTime = 0.0;
     std::size_t conflictTaken = 0;
     std::size_t conflictDropped = 0;
+    // Kicks added together: how many times a round added two or more kicks to one state, and the first time it did (when, a kick of it, and
+    // how many), for the run to say.
+    std::size_t kickInstants = 0;
+    double kicksTime = 0.0;
+    std::size_t kicksReset = 0;
+    std::size_t kicksCount = 0;
     // Why apply() stopped short, when it did: a reset that kept firing for roundLimit rounds at one instant (`endless`, the reset), or a
     // new value that is not a finite number (`notFinite`, the reset). Both stop the run; the caller says so.
     bool endless = false;
@@ -58,11 +68,16 @@ struct Resets {
     std::vector<double> newValues;
     std::vector<unsigned char> taken;
     std::vector<std::size_t> rounds;
+    std::vector<double> results;
 
-    Resets(Held heldFunction, Values valuesFunction, std::vector<std::size_t> resetStates, std::vector<unsigned char> resetCrosses)
+    Resets(Held heldFunction, Values valuesFunction, std::vector<std::size_t> resetStates, std::vector<unsigned char> resetCrosses,
+           std::vector<unsigned char> resetAdds = {})
         : heldOf(static_cast<Held&&>(heldFunction)), valuesOf(static_cast<Values&&>(valuesFunction)), states(static_cast<std::vector<std::size_t>&&>(resetStates)),
-          crosses(static_cast<std::vector<unsigned char>&&>(resetCrosses)), held(states.size(), 0), now(states.size(), 0), firing(states.size(), 0),
-          newValues(states.size(), 0.0), taken(states.size(), 0), rounds(states.size(), 0) {}
+          crosses(static_cast<std::vector<unsigned char>&&>(resetCrosses)), adds(static_cast<std::vector<unsigned char>&&>(resetAdds)), held(states.size(), 0),
+          now(states.size(), 0), firing(states.size(), 0), newValues(states.size(), 0.0), taken(states.size(), 0), rounds(states.size(), 0),
+          results(states.size(), 0.0) {
+        adds.resize(states.size(), 0);
+    }
 
     bool active() const { return !states.empty(); }
 
@@ -93,7 +108,7 @@ struct Resets {
                 return changed;
             }
             valuesOf(time, static_cast<const std::vector<double>&>(values), static_cast<const std::vector<unsigned char>&>(firing), newValues);
-            // The first listed of a state's resets that fire is taken; the rest are a conflict, said once.
+            // The first listed of a state's resets that set it and fire is taken; the rest are a conflict, said once. Every kick is taken.
             for (std::size_t index = 0; index < states.size(); ++index) {
                 taken[index] = 0;
                 if (!firing[index]) continue;
@@ -103,9 +118,13 @@ struct Resets {
                     stoppedAt = time;
                     return changed;
                 }
+                if (adds[index]) {
+                    taken[index] = 1;
+                    continue;
+                }
                 bool first = true;
                 for (std::size_t other = 0; other < index; ++other) {
-                    if (!taken[other] || states[other] != states[index]) continue;
+                    if (!taken[other] || adds[other] || states[other] != states[index]) continue;
                     first = false;
                     if (!conflict) {
                         conflict = true;
@@ -117,11 +136,37 @@ struct Resets {
                 }
                 taken[index] = first ? 1 : 0;
             }
+            // Each state's value after the round, worked out at the first of its resets taken: what its setting reset gives, or its value just
+            // before, then each of its kicks added, in the order listed.
             for (std::size_t index = 0; index < states.size(); ++index) {
                 if (!taken[index]) continue;
-                fired.push_back({time, index, round, values[states[index]], newValues[index]});
+                bool lead = true;
+                for (std::size_t other = 0; other < index && lead; ++other) lead = !(taken[other] && states[other] == states[index]);
+                if (!lead) continue;
+                double result = values[states[index]];
+                for (std::size_t other = index; other < states.size(); ++other) {
+                    if (taken[other] && !adds[other] && states[other] == states[index]) result = newValues[other];
+                }
+                std::size_t kicks = 0;
+                for (std::size_t other = index; other < states.size(); ++other) {
+                    if (!taken[other] || !adds[other] || states[other] != states[index]) continue;
+                    result += newValues[other];
+                    ++kicks;
+                }
+                if (kicks > 1) {
+                    if (!kickInstants++) {
+                        kicksTime = time;
+                        kicksReset = index;
+                        kicksCount = kicks;
+                    }
+                }
+                for (std::size_t other = index; other < states.size(); ++other) if (taken[other] && states[other] == states[index]) results[other] = result;
             }
-            for (std::size_t index = 0; index < states.size(); ++index) if (taken[index]) values[states[index]] = newValues[index];
+            for (std::size_t index = 0; index < states.size(); ++index) {
+                if (!taken[index]) continue;
+                fired.push_back({time, index, round, values[states[index]], results[index]});
+            }
+            for (std::size_t index = 0; index < states.size(); ++index) if (taken[index]) values[states[index]] = results[index];
             changed = true;
             reread(time, values);
             heldOf(time, static_cast<const std::vector<double>&>(values), now);

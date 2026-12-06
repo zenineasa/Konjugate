@@ -1,6 +1,7 @@
 {
     "results.execution.resets": "In the run's summary, beside the method. A reset gives a state a new value at the instant a condition becomes true.",
     "results.execution.resetsAtSubsteps": "In the run's summary under Euler, node by node. {late} is a time with its unit, 10 ms.",
+    "results.execution.kicksSummed": "In the run's summary: several kicks (resets that add, x⁺ = x + Δ) of one state at one instant were added together. {count} is how many, {state} a node and state name such as Firefly 4 · Phase, {time} a time with its unit; {instants} how many times it happened in the run.",
     "results.execution.resetsAtGlobalSteps": "In the run's summary under Euler, node by node, when relationships have resets. {late} is a time with its unit, 10 ms. Runge–Kutta 4, Adaptive and Stiff are method names.",
     "results.extent": "Each value is a simulation time with its unit, such as 2 s.",
     "results.branches.fromLibrary": "{component} is a component's name and the start of its fingerprint.",

@@ -505,6 +505,9 @@ struct CompiledReset {
     // The state's place among its node's states.
     std::size_t localState = 0;
     bool crosses = false;
+    // A kick (docs/proposals/resetAtEvent.md, Additive kicks): its value is the state plus or minus a term, x⁺ = x + Δ, and its task works
+    // out Δ alone, so every kick of the state at one instant is added to the same value.
+    bool adds = false;
     // For messages: the node's name and the state's.
     std::string nodeName;
     std::string stateName;
@@ -550,6 +553,10 @@ struct ResetFiringRecord {
     // Not a firing but the note that two resets of one state fired at `time`: `reset` was taken (the first listed), `dropped` was not.
     bool conflict = false;
     std::size_t dropped = 0;
+    // Not a firing but the note that kicks were added together (docs/proposals/resetAtEvent.md, Additive kicks): `kicks` added at once to
+    // `reset`'s state at `time`, the first time it happened, and on how many state-instants it did (`kickInstants`).
+    std::size_t kicks = 0;
+    std::size_t kickInstants = 0;
 };
 bool applyNodeResets(const NodeResets& resets, StateValues& localStates, const EntityValues& liveParameterValues,
                      const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held,

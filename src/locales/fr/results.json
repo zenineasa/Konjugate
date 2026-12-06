@@ -72,6 +72,7 @@
     "results.execution.jacobian.exact": "exacte, à partir des équations",
     "results.execution.jacobian.line": "{jacobians, plural, one {# jacobienne} many {# jacobiennes} other {# jacobiennes}}, {how} ; {factorisations, plural, one {# factorisation} many {# factorisations} other {# factorisations}} de {equations, plural, one {# équation} many {# équations} other {# équations}}{sparse, select, yes {, creuse} other {}}.",
     "results.execution.jacobian.partly": "exacte pour {exact} de ses {size} colonnes, le reste {rest}",
+    "results.execution.kicksSummed": "{count} impulsions ajoutées d’un coup à {state} à {time}{instants, plural, =1 {} one {} many { ; en tout, des impulsions ont été additionnées # fois} other { ; en tout, des impulsions ont été additionnées # fois}}.",
     "results.execution.messagePreparation": "Préparation des messages",
     "results.execution.method": "Méthode : {method}{stepsShown, select, yes {, {steps} pas par pas global} other {}}{toleranceShown, select, yes {, tolérance relative {relative}, absolue {absolute}} other {}}.",
     "results.execution.methods.bdf": "Raide, BDF : formules de différentiation numérique d’ordres 1 à 5, la jacobienne et sa factorisation conservées d’un pas à l’autre",

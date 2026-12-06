@@ -28,7 +28,7 @@ import { programSettlesUpdates, saysKinds, sourceTermStateId, stateKinds, termsR
 import { integrationMethod, methodOf, stepsPerGlobalStepOf, toleranceOf } from './integrationMethods.mjs';
 import { differentiateNode } from './expressionDerivative.mjs';
 import { resetsCpp, resetsPython } from './integratorSources.mjs';
-import { relationshipResetsOnly } from './resets.mjs';
+import { relationshipResetsOnly, resetKickTerm } from './resets.mjs';
 import { bdfCpp, bdfPython, dormandPrince54Cpp, dormandPrince54Python, tsit5Cpp, tsit5Python, eventsCpp, eventsPython, linearSolveCpp, rodas4Cpp, rodas4Python, rodas5pCpp, rodas5pPython, rungeKutta4Cpp,
     rungeKutta4Python, stiffSystemCpp, stiffSystemPython } from './integratorSources.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
@@ -365,7 +365,7 @@ function cppWholeResetLines(model, functions) {
         }),
         '    };',
         `    konjugate::integrators::Resets resets(resetHeldOf, resetValuesOf, std::vector<std::size_t>{ ${resets.map((entry) => entry.globalIndex).join(', ')} },`,
-        `        std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')} });`,
+        `        std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')} });`,
         '    std::size_t resetsThisGlobalStep = 0;',
         '    const auto applyWholeResets = [&](double resetTime, std::vector<double>& values) {',
         '        const std::size_t before = resets.fired.size();',
@@ -542,9 +542,11 @@ export function buildModel(sourceDocument, options = {}) {
                 time: 'reset', bindings: reset.bindings ?? [], outputStateId: stateId, mathJson: ['List', reset.when?.mathJson, reset.value?.mathJson], implementation: null,
                 negate: false, parameters: reset.parameters ?? [], identifierField: 'symbol', owner: { id: reset.id, text: `node ${plan.node.name}'s reset`, seed: 0 }
             }, stateRecord, schedules);
+            // A kick (docs/proposals/resetAtEvent.md, Additive kicks): its value is the state plus Δ, written as Δ and added with the others.
+            const kick = resetKickTerm(reset.value.mathJson, (reset.bindings ?? []).find((binding) => binding.kind === 'state' && binding.stateId === stateId)?.symbol);
             return {
-                id: reset.id, stateLocalIndex: built.outputLocalIndex, crosses: reset.fires === 'crosses', condition: reset.when.mathJson, value: reset.value.mathJson,
-                symbols: built.symbols, nodeName: plan.node.name, stateName: plan.node.states.find((state) => state.id === stateId)?.name ?? ''
+                id: reset.id, stateLocalIndex: built.outputLocalIndex, crosses: reset.fires === 'crosses', condition: reset.when.mathJson, value: kick ?? reset.value.mathJson,
+                adds: kick !== null, symbols: built.symbols, nodeName: plan.node.name, stateName: plan.node.states.find((state) => state.id === stateId)?.name ?? ''
             };
         });
     }
@@ -646,9 +648,10 @@ export function buildModel(sourceDocument, options = {}) {
                     symbols.set(binding.symbol, { text: `snapshot[${read.globalIndex}]`, comment: `${read.node.name}.${read.state.name}`, unit: read.state.unit ?? '', globalIndex: read.globalIndex });
                 }
             }
+            const kick = resetKickTerm(reset.value.mathJson, (reset.bindings ?? []).find((binding) => binding.kind === 'state' && binding.stateId === stateId)?.symbol);
             relationshipResets.push({
                 id: reset.id, globalIndex: record.globalIndex, nodeIndex: nodePlans.indexOf(nodePlanById.get(endId)), crosses: reset.fires === 'crosses',
-                condition: reset.when.mathJson, value: reset.value.mathJson, symbols, nodeName: edge.name, stateName: record.state.name, relationship: true
+                condition: reset.when.mathJson, value: kick ?? reset.value.mathJson, adds: kick !== null, symbols, nodeName: edge.name, stateName: record.state.name, relationship: true
             });
         }
     }
@@ -786,7 +789,7 @@ export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${
             `    const auto applyResets${nodeIndex} = [&](double resetTime, double* state, std::vector<unsigned char>& held) {`,
             `        std::vector<double> values(state, state + ${stateCount});`,
             `        konjugate::integrators::Resets resets(resetConditions${nodeIndex}, resetValues${nodeIndex}, std::vector<std::size_t>{ ${plan.resets.map((reset) => reset.stateLocalIndex).join(', ')} },`,
-            `            std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')} });`,
+            `            std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.adds ? 1 : 0)).join(', ')} });`,
             '        resets.held = held;',
             '        const bool changed = resets.apply(resetTime, values, [](double, std::vector<double>&) {});',
             '        held = resets.held;',
@@ -857,7 +860,7 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established }) {
         ...model.relationshipResets.map((reset, index) => `            if (firing[${relationshipOffset + index}]) next[${relationshipOffset + index}] = ${emitExpression(compileExpressionNode(reset.value), relationshipTexts(reset), cppOperators)};`),
         '        };',
         `        konjugate::integrators::Resets resets(heldOf, valuesOf, std::vector<std::size_t>{ ${places.map(globalIndex).join(', ')} },`,
-        `            std::vector<unsigned char>{ ${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')} });`,
+        `            std::vector<unsigned char>{ ${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')} });`,
         '        const auto split = [&] {',
         ...nodeRanges.map((range) => `            ${held(range.nodeIndex)}.assign(resets.held.begin() + ${range.offset}, resets.held.begin() + ${range.offset + range.count});`),
         `            ${relationshipHeld}.assign(resets.held.begin() + ${relationshipOffset}, resets.held.end());`,
@@ -2972,7 +2975,7 @@ function pythonResetDeclarations(model) {
             '        return next_values',
             '',
             `    def apply_resets_${nodeIndex}(reset_time, state, held):`,
-            `        resets = Resets(reset_conditions_${nodeIndex}, reset_values_${nodeIndex}, [${plan.resets.map((reset) => reset.stateLocalIndex).join(', ')}], [${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')}])`,
+            `        resets = Resets(reset_conditions_${nodeIndex}, reset_values_${nodeIndex}, [${plan.resets.map((reset) => reset.stateLocalIndex).join(', ')}], [${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')}], [${plan.resets.map((reset) => (reset.adds ? 1 : 0)).join(', ')}])`,
             '        resets.held = list(held)',
             '        changed = resets.apply(reset_time, state, lambda _time, _values: None)',
             '        held[:] = resets.held',
@@ -3038,7 +3041,7 @@ function pythonGlobalResetLines(model) {
         '',
         '    def apply_global_resets(reset_time, values):',
         '        nonlocal resets_established',
-        `        resets = Resets(global_reset_held_of, global_reset_values_of, [${places.map(globalIndex).join(', ')}], [${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')}])`,
+        `        resets = Resets(global_reset_held_of, global_reset_values_of, [${places.map(globalIndex).join(', ')}], [${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')}], [${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')}])`,
         '',
         '        def split():',
         ...nodeRanges.map((range) => `            reset_held_${range.nodeIndex}[:] = resets.held[${range.offset}:${range.offset + range.count}]`),
@@ -3234,7 +3237,7 @@ function pythonWholeResetLines(model, functions) {
         ]),
         '        return next_values',
         '',
-        `    resets = Resets(reset_held_of, reset_values_of, [${resets.map((entry) => entry.globalIndex).join(', ')}], [${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')}])`,
+        `    resets = Resets(reset_held_of, reset_values_of, [${resets.map((entry) => entry.globalIndex).join(', ')}], [${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')}], [${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')}])`,
         '    resets_this_global_step = [0]',
         '',
         '    def apply_whole_resets(reset_time, values):',

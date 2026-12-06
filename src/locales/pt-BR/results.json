@@ -72,6 +72,7 @@
     "results.execution.jacobian.exact": "exato, a partir das equações",
     "results.execution.jacobian.line": "{jacobians, plural, one {# jacobiano} many {# de jacobianos} other {# jacobianos}}, {how}; {factorisations, plural, one {# fatoração} many {# de fatorações} other {# fatorações}} de {equations, plural, one {# equação} many {# de equações} other {# equações}}{sparse, select, yes {, esparso} other {}}.",
     "results.execution.jacobian.partly": "exato para {exact} das suas {size} colunas, o resto {rest}",
+    "results.execution.kicksSummed": "{count} impulsos somados de uma vez a {state} em {time}{instants, plural, =1 {} one {} many {; ao todo, impulsos foram somados juntos # vezes} other {; ao todo, impulsos foram somados juntos # vezes}}.",
     "results.execution.messagePreparation": "Preparação de mensagens",
     "results.execution.method": "Método: {method}{stepsShown, select, yes {, {steps} passos por passo global} other {}}{toleranceShown, select, yes {, tolerância relativa {relative}, absoluta {absolute}} other {}}.",
     "results.execution.methods.bdf": "Rígido, BDF: fórmulas de diferenciação numérica de ordens 1 a 5, com o jacobiano e sua fatoração mantidos de um passo para o outro",

@@ -869,11 +869,25 @@ class Feed(RelationshipProvider):
             ])]
         }
     };
+    // Additive kicks (docs/proposals/resetAtEvent.md, Additive kicks): three clocks kick one hub at the same instant, their kicks added up,
+    // taking it over its threshold, where its own reset fires in the next round.
+    relationshipResetModels.kicks = {
+        format: 'konjugate', version: 1, requires: ['resets'], metadata: { units: 'SI' },
+        nodes: [
+            ...[1, 2, 3].map((index) => bodyNode(index, `Clock ${index}`, [{ id: 10 * index + 1, name: 'Phase', symbol: 'c', initialValue: 0, unit: '' }],
+                [ownPart(100 * index, 10 * index + 1, 'c', '1', [])])),
+            bodyNode(9, 'Hub', [{ id: 91, name: 'Level', symbol: 'x', initialValue: 0.1, unit: '' }], [ownPart(901, 91, 'x', ['Multiply', '-0.5', 'x'], [stateBinding(9, 91, 'x')])],
+                { resets: [resetOf(902, 91, 'x', ['Greater', 'x', '1'], '0', [stateBinding(9, 91, 'x')])] })
+        ],
+        edges: [1, 2, 3].map((index) => resetsOnlyEdge(50 + index, `Kick ${index}`, { nodeId: index, stateId: 10 * index + 1 }, { nodeId: 9, stateId: 91 },
+            [parameterOf(60 + index, 'delta', 0.4)],
+            [endsReset(70 + index, 'target', 91, ['Greater', 'c', '0.5'], ['Add', 'x', 'delta'], [stateBinding(index, 10 * index + 1, 'c'), stateBinding(9, 91, 'x'), parameterBinding(60 + index, 'delta')])]))
+    };
     for (const [name, model] of Object.entries(relationshipResetModels)) {
         const states = model.nodes.flatMap((node) => node.states.map((state) => state.id));
         const reference = await runEngine(model, `${name}RelationshipResets`);
         assert.ok((reference.resetsAtSubsteps?.fired ?? 0) > 0, `The ${name} must reset under Euler.`);
-        assert.ok(reference.resetsAtSubsteps.resets.some((reset) => reset.relationshipId === 30), `The ${name}'s relationship resets under Euler.`);
+        assert.ok(reference.resetsAtSubsteps.resets.some((reset) => reset.relationshipId !== undefined), `The ${name}'s relationship resets under Euler.`);
         const exported = { ...structuredClone(model), exportDefaultTargetTime: targetTime, runConfigurations: [{ id: 900, globalTimeStep, outputInterval }], activeRunConfigurationId: 900 };
         const digits = { absolute: 1e-12, relative: 1e-12 };
         await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, serial)`, 'cpp', 'serial', { tolerances: digits });
@@ -889,7 +903,7 @@ class Feed(RelationshipProvider):
     }
     assert.throws(() => generateStandaloneProgram({ ...structuredClone(relationshipResetModels.collision), runConfigurations: [{ id: 900, globalTimeStep, outputInterval, method: 'dormandPrince54', stepsPerGlobalStep: 3 }], activeRunConfigurationId: 900 }, 'cpp'),
         /Relationship "Collision" has resets, which need the instants/);
-    console.log('  Relationship resets: the collision and the pulses matched the engine under Euler in every C++ mode and Python, and under every located method.');
+    console.log('  Relationship resets: the collision, the pulses and three kicks at once matched the engine under Euler in every C++ mode and Python, and under every located method.');
 
     assert.ok(comparisons >= 5 * expectedTimes.length * 3, 'Expected at least 5 states compared at every sampled time across several variants.');
     console.log(`✓ code export fidelity: every generated variant matched the real engine across ${comparisons} state/time comparisons.`);

@@ -2911,6 +2911,10 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .addReset { margin: 2px 0 0 6px; padding: 1px 7px; color: #7d939c; background: none; border: 1px dashed #36515c; border-radius: 10px; font-size: 8px; cursor: pointer; }
 .addReset:hover { color: #b8c7ce; border-color: #3c6670; }
 .stateOnlyResets { color: #9fb2ba; }
+/* Whether a reset adds (a kick, kicks at one instant summed) or sets its state (docs/proposals/resetAtEvent.md, Additive kicks). */
+.resetKind { padding: 0 5px; border-radius: 8px; font-size: 7.5px; letter-spacing: .02em; white-space: nowrap; cursor: help; }
+.resetKind.adds { color: #7ed6a0; background: rgb(126 214 160 / 12%); border: 1px solid rgb(126 214 160 / 35%); }
+.resetKind.sets { color: #9fb2ba; background: rgb(159 178 186 / 8%); border: 1px solid rgb(159 178 186 / 25%); }
 /* A relationship's resets (stage 3): on its card under its equation, with the state each sets; on a node's card, a read-only chip each. */
 .edgeResets { margin-top: 8px; }
 .edgeResetsHeading { margin: 6px 0 2px; }

@@ -72,6 +72,7 @@
     "results.execution.jacobian.exact": "exakt, aus den Gleichungen",
     "results.execution.jacobian.line": "{jacobians, plural, one {# Jacobi-Matrix} other {# Jacobi-Matrizen}}, {how}; {factorisations, plural, one {# Faktorisierung} other {# Faktorisierungen}} von {equations, plural, one {# Gleichung} other {# Gleichungen}}{sparse, select, yes {, dünn besetzt} other {}}.",
     "results.execution.jacobian.partly": "exakt für {exact} ihrer {size} Spalten, der Rest {rest}",
+    "results.execution.kicksSummed": "{count} Stöße auf einmal zu {state} bei {time} addiert{instants, plural, =1 {} one {} other {; insgesamt wurden # Mal Stöße zusammen addiert}}.",
     "results.execution.messagePreparation": "Vorbereitung der Nachrichten",
     "results.execution.method": "Verfahren: {method}{stepsShown, select, yes {, {steps} Schritte pro globalem Zeitschritt} other {}}{toleranceShown, select, yes {, relative Toleranz {relative}, absolute {absolute}} other {}}.",
     "results.execution.methods.bdf": "Steif, BDF: numerische Differentiationsformeln der Ordnungen 1 bis 5, die Jacobi-Matrix und ihre Faktorisierung von Schritt zu Schritt beibehalten",

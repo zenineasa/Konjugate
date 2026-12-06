@@ -72,6 +72,7 @@
     "results.execution.jacobian.exact": "esatta, dalle equazioni",
     "results.execution.jacobian.line": "{jacobians, plural, one {# jacobiana} many {# jacobiane} other {# jacobiane}}, {how}; {factorisations, plural, one {# fattorizzazione} many {# fattorizzazioni} other {# fattorizzazioni}} di {equations, plural, one {# equazione} many {# equazioni} other {# equazioni}}{sparse, select, yes {, sparsa} other {}}.",
     "results.execution.jacobian.partly": "esatta per {exact} delle sue {size} colonne, il resto {rest}",
+    "results.execution.kicksSummed": "{count} impulsi sommati insieme a {state} a {time}{instants, plural, =1 {} one {} many {; in tutto, impulsi sommati insieme # volte} other {; in tutto, impulsi sommati insieme # volte}}.",
     "results.execution.messagePreparation": "Preparazione dei messaggi",
     "results.execution.method": "Metodo: {method}{stepsShown, select, yes {, {steps} passi per passo globale} other {}}{toleranceShown, select, yes {, tolleranza relativa {relative}, assoluta {absolute}} other {}}.",
     "results.execution.methods.bdf": "Stiff, BDF: formule di differenziazione numerica di ordine da 1 a 5, con la jacobiana e la sua fattorizzazione conservate da un passo all’altro",

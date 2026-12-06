@@ -124,7 +124,7 @@ import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshi
 import {
     movedRelationshipReset, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields, relationshipResetIssue,
     relationshipResetsOnState, relationshipResetsOnly, relationshipResetState, relationshipResetTargets, relationshipResetWords, resetBindingCandidates, resetFromFields,
-    resetIssue, resetWords, retargetedRelationshipReset, stateResets
+    resetIssue, resetWords, retargetedRelationshipReset, stateResets, relationshipResetAdds, resetAdds
 } from '../resets.mjs';
 import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
@@ -3951,6 +3951,13 @@ function resetLines(node, state, equations) {
     return container;
 }
 
+// Whether a reset adds or sets, said on its line (docs/proposals/resetAtEvent.md, Additive kicks): "adds · sums" for a kick, x⁺ = x + Δ, whose
+// kicks at one instant add up; "sets" for every other, the first listed taken when two fire at once.
+function resetKindChip(adds) {
+    const kind = adds ? 'adds' : 'sets';
+    return `<span class="resetKind ${kind}" data-reset-kind="${kind}" title="${escapeHtml(t(`cards.reset.kind.${kind}Title`))}">${escapeHtml(t(`cards.reset.kind.${kind}`))}</span>`;
+}
+
 function resetLine(node, state, reset, position, count, kind) {
     const definition = node.userData.definition;
     const stateName = state.label || state.symbol;
@@ -3962,6 +3969,7 @@ function resetLine(node, state, reset, position, count, kind) {
     line.innerHTML = /* i18n-ignore: every word in it is from t() */ `
         <div class="resetMath">
             <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
+            ${resetKindChip(resetAdds(definition, reset))}
             <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
             <math-field class="resetCondition equationMathField" aria-label="${escapeHtml(t('cards.reset.conditionLabel', { state: stateName }))}"></math-field>
             <select class="resetFires" aria-label="${escapeHtml(t('cards.reset.firesLabel', { state: stateName }))}" ${condition.single ? '' : 'hidden'}>
@@ -5901,6 +5909,7 @@ function relationshipResetLine(definition, reset, position, count, context) {
     line.innerHTML = /* i18n-ignore: every word in it is from t() */ `
         <div class="resetMath">
             <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
+            ${resetKindChip(relationshipResetAdds(definition, context.nodes, reset))}
             <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
             <math-field class="resetCondition equationMathField" aria-label="${escapeHtml(t('cards.reset.conditionLabel', { state: stateName }))}"></math-field>
             <select class="resetFires" aria-label="${escapeHtml(t('cards.reset.firesLabel', { state: stateName }))}" ${condition.single ? '' : 'hidden'}>
@@ -8514,6 +8523,13 @@ function renderExecutionSummary() {
     }
     // Resets (docs/proposals/resetAtEvent.md): how many fired, each at its located instant; or, under Euler, at substep ends, up to one late.
     if (integration?.resets !== undefined) methodLines.push(t('results.execution.resets', { count: integration.resets }));
+    // Kicks added together at one instant (docs/proposals/resetAtEvent.md, Additive kicks): the first time, and how often it happened.
+    const kicks = activeResult.resetKicks;
+    if (kicks) {
+        const owner = model.nodes.find((node) => !node.deleted && node.states.some((state) => Number(state.id) === Number(kicks.stateId)));
+        const state = owner?.states.find((candidate) => Number(candidate.id) === Number(kicks.stateId));
+        methodLines.push(t('results.execution.kicksSummed', { count: kicks.count, state: state ? `${owner.title} · ${state.label || state.symbol}` : '', time: formatResultTime(kicks.time), instants: kicks.instants }));
+    }
     const atSubsteps = activeResult.resetsAtSubsteps;
     if (atSubsteps) {
         const late = Math.max(0, ...(atSubsteps.resets ?? []).map((reset) => Number(reset.substep) || 0));

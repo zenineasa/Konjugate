@@ -72,6 +72,7 @@
     "results.execution.jacobian.exact": "정확, 방정식에서",
     "results.execution.jacobian.line": "야코비안 {jacobians, plural, other {#개}}, {how}; 방정식 {equations, plural, other {#개}}의 인수분해 {factorisations, plural, other {#회}}{sparse, select, yes {, 희소} other {}}.",
     "results.execution.jacobian.partly": "{size}개 열 중 {exact}개는 정확, 나머지는 {rest}",
+    "results.execution.kicksSummed": "{time}에 {state}에 킥 {count}개를 한꺼번에 더했습니다{instants, plural, =1 {} other {(킥을 함께 더한 것은 모두 #번)}}.",
     "results.execution.messagePreparation": "메시지 준비",
     "results.execution.method": "방법: {method}{stepsShown, select, yes {, 전역 스텝당 {steps}스텝} other {}}{toleranceShown, select, yes {, 상대 허용오차 {relative}, 절대 {absolute}} other {}}.",
     "results.execution.methods.bdf": "강성, BDF: 1~5차 수치 미분 공식, 야코비안과 인수분해를 스텝 간에 유지",

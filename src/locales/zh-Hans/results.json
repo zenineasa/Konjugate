@@ -72,6 +72,7 @@
     "results.execution.jacobian.exact": "精确，由方程求得",
     "results.execution.jacobian.line": "{jacobians, plural, other {# 个雅可比矩阵}}，{how}；对 {equations, plural, other {# 个方程}}进行了 {factorisations, plural, other {# 次分解}}{sparse, select, yes {，稀疏} other {}}。",
     "results.execution.jacobian.partly": "其 {size} 列中有 {exact} 列为精确值，其余{rest}",
+    "results.execution.kicksSummed": "在 {time} 一次向 {state} 加了 {count} 个冲击{instants, plural, =1 {} other {（共有 # 次把冲击加在一起）}}。",
     "results.execution.messagePreparation": "消息准备",
     "results.execution.method": "方法：{method}{stepsShown, select, yes {，每个全局时间步 {steps} 步} other {}}{toleranceShown, select, yes {，相对容差 {relative}，绝对容差 {absolute}} other {}}。",
     "results.execution.methods.bdf": "刚性，BDF：1 到 5 阶的数值微分公式，雅可比矩阵及其分解在各步之间沿用",

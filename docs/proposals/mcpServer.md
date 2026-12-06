@@ -1,0 +1,318 @@
+---
+type: Proposal
+title: Konjugate as a tool for AI agents (an MCP server)
+description: Proposed, design only. An MCP server so that a person's own AI agent (Claude Desktop, Claude Code and other MCP clients) can build a model, run it, read the results and fit it, with Konjugate doing the numerics; what it is like to use, from setting it up to opening the agent's model in the app; round trips with the app, through files at first (the agent opens its model in Konjugate, reads back what the person changed there; neither side silently overwrites the other, which needs Save to check the file on disk and a Reload offer in the app) and live later (the agent points at the canvas, reads the person's selection, makes branches to compare); a few large tools over the contracts that exist (the assistant's operation format, the engine's validate, run and fit), results summarised rather than streamed, no programs or FMUs at first; headless first, installed without the desktop app, then the same tools inside the running app with Apply; no hosted service and no REST API for now; what it can and cannot do for distribution
+tags: [proposals, mcp, agents, assistant, cli, engine, distribution]
+status: draft
+implementation: none
+---
+
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+
+# Konjugate as a tool for AI agents (an MCP server)
+
+**Status: proposed 6 December 2026, design only; nothing is built.** The recommendations at the end are numbered so they can be accepted one at a time.
+
+## The idea
+
+Today Konjugate calls a model: the [model assistant](../aiAssistantGuide.md) sends a request and gets back a proposal for the person to apply. This proposal turns that around. A person's own AI agent calls Konjugate, as a tool, through the Model Context Protocol (MCP). For example: "Simulate a tank filled at 5 litres a second and drained in proportion to its level, over 30 minutes". The agent builds the model, Konjugate runs it, and the agent reads the results and explains them. The numerics happen in Konjugate's engine, not in the language model.
+
+Three things make this worth doing now.
+
+1. **Most of it exists.** The agent needs to change a model, check it, run it and fit it, and each of those already has a stable contract (see [What exists](#what-exists)). The server is mostly wiring.
+2. **It removes the sign-in question.** The assistant's hardest open problem is reaching the models people already pay for. Whether an app may run a person's Claude Code as the model behind its own feature is still unanswered ([Assistant sign-in](assistantSignIn.md)). With MCP, the person runs their own Claude Desktop or Claude Code, signed in as those apps intend, and that app calls Konjugate. Nothing about it is a grey area.
+3. **It is a new way in** for people who work with agents and have never heard of Konjugate (see [Distribution](#distribution)).
+
+Two of the [product strategy](../productStrategy.md)'s near-term non-goals bear on this: "adding AI providers as a substitute for better model authoring" and "adding broad external integrations before reproducibility and trust boundaries are mature". This proposal keeps clear of both:
+- It adds no AI provider. It exposes the contract the strategy already counts as a strength ("the GUI and CLI execute the same project contract") to one more kind of caller.
+- The first stage has a narrow trust boundary: equations only, no programs, no FMUs and no network.
+
+## What it is like to use
+
+This is the experience the design aims at, stage by stage. Nothing here is built; the wording of the server's replies is illustrative.
+
+### Setting it up
+
+How it is added depends on the agent the person uses, and on whether they have Konjugate:
+- **Claude Desktop:** they download `konjugate.mcpb` from Konjugate's site or its GitHub release and open it. Claude Desktop shows what the server is, and they press **Install**. A bundle whose server is written for Node runs on the Node that Claude Desktop carries, as Anthropic's documentation describes it (to confirm in stage 1), so nothing else is installed.
+- **Claude Code or another MCP client, without Konjugate:** one line in a terminal: `claude mcp add konjugate -- npx -y konjugate-mcp`, or the same command in the client's configuration format. `npx` needs Node.js, which a person who installed Claude Code with its own installer may not have. For them, the server's per-platform packages also carry it as one executable that needs no Node (stage 1 chooses how it is built, for example as a Node single executable application).
+- **Anyone with the desktop app:** **Settings › Connect an AI agent** shows the line to paste for each client, which runs the server the app carries. It runs on the app's own Electron as plain Node (`ELECTRON_RUN_AS_NODE`), the way [FMU projects from the command line](cliFmuProjects.md) plans `konjugate-run`, with the app's own engine. This needs neither Node nor npm, and the server is always the app's version.
+
+Nothing else is needed: no account and no key. The first time it starts, the server makes its workspace folder, `Konjugate agent` in the person's home folder. It is not placed under Documents, Desktop or Downloads, which macOS protects: an agent's server reaching into them makes macOS ask the person for permission on behalf of the agent's app, a confusing question at the first step. Every model the agent saves goes there.
+
+### A first question
+
+> **Person:** Simulate a water tank filled at 5 litres a second and drained at a rate proportional to how much water is in it. Show me what happens over 30 minutes.
+
+What the person sees, in their agent's window:
+
+1. **The agent asks what it does not know.** The request gives no drain rate, so the agent asks for one, or says the value it will assume. It is told to prefer asking (the operation format's clarification, and the equation rules resource), as the assistant is.
+
+   > **Agent:** How fast does it drain? I'll assume 1 % of the volume a second (k = 0.01 s⁻¹) unless you have a figure.
+   >
+   > **Person:** That's fine.
+
+2. **The agent calls Konjugate's tools.** Clients show each tool call, and most ask before the first call of each tool ("Allow once", "Always allow"). The person sees, briefly:
+   - `new_model`;
+   - `change_model`: one Tank node, a state `volume` in litres, a source term $5 - \mathrm{k} \cdot \mathrm{volume}$ with a parameter k;
+   - `run_model`: 1,800 s, Adaptive;
+   - `save_model`.
+
+   Each call takes a moment. The engine does the work in under a second.
+
+3. **The agent answers in words, from the summary Konjugate returned.**
+
+   > **Agent:** The tank fills towards 500 litres, where inflow and outflow balance (5 ÷ 0.01). It reaches 316 litres after 100 seconds and 475 litres after 5 minutes, and is at 500 litres for the rest of the half hour. The time constant is 1/k = 100 seconds. I saved the model as *Water tank.kjt* in your Konjugate agent folder; open it in Konjugate to see it on the canvas, change it and compare runs.
+
+   Where the client draws charts or the server offers a plot (stage 2), a graph comes with it. Otherwise the agent can ask `read_results` for the curve and draw it itself.
+
+The person never sees a differential equation unless they ask, and the numbers come from Konjugate's engine, not from the language model's arithmetic.
+
+### Going further in the same conversation
+
+- **"What if the drain were twice as fast?"** The agent changes k with `change_model` (`updateParameter`), runs it again and compares the two runs: equilibrium at 250 litres, reached twice as fast.
+- **"Here are my measurements" (a CSV in the workspace folder).** The agent marks k for tuning and calls `fit_model`. Konjugate reports the fitted k, how well the run matches the data, and whether the fit converged. The agent explains it, and says plainly when the fit did not converge rather than presenting the numbers as found.
+- **"Add a second tank that the first one overflows into."** The agent adds a node, a state and a relationship in one `change_model` call. If it writes an equation the engine refuses, say a symbol that does not exist, the refusal names the relationship and the symbol. The agent fixes it and sends the change again. The person sees one failed call and one that worked, or nothing at all if their client folds tool calls away.
+
+### Where Konjugate says no
+
+The person meets Konjugate's limits as plain sentences the agent passes on:
+- **Programs.** "Konjugate's agent server does not run programs; open the model in Konjugate to add one." This is the answer to a request for a C++ or Python program, or to opening a model that holds one or an FMU.
+- **Files.** "That file is outside the Konjugate agent folder." The person copies the file in, or adds a folder in the server's settings.
+- **Run limits.** "The run stopped at the 60-second limit; the limit can be raised in the server's settings." This is where a model is too large or a run too long.
+- **Invalid models.** The engine's own validation messages, which name the node or relationship.
+
+### Seeing it in Konjugate
+
+> **Person:** Show me.
+
+The agent calls `open_in_app`, and a Konjugate window opens with the tank on the canvas and the half-hour run already in it. The person can play the run, look at the volume on the node, fork it at 100 seconds and compare. If the desktop app is not installed, the agent says so and gives the download link.
+
+The file is an ordinary project: the parameter is editable, the run repeatable, and everything Konjugate does applies, from forks and comparing branches to exporting code or an FMU. This is the step the server's replies lead to, since the canvas is where Konjugate is at its best.
+
+### Changing it in Konjugate, then back to the agent
+
+The person makes the second tank bigger on the canvas, adds a valve between the tanks, and saves.
+
+> **Person:** I added a valve between the tanks. Does the first one still settle?
+
+The agent opens the model again. The server tells it what the person changed ("node Valve added; relationship Tank → Valve added; parameter capacity of Tank 2 changed from 500 to 800") rather than handing it the whole model. The agent runs it and answers about the person's version.
+
+If the agent tries to save over the file after the person changed it, the server refuses and the agent opens it first, so the person's work in the app is never overwritten.
+
+The other direction needs the same care. The agent may change the model and save it while the project is still open in a Konjugate window. That window then shows a bar: "This project was changed on disk (by your AI agent, or another program). **Reload** · **Keep mine**". If the person has unsaved changes of their own, **Reload** asks first. If they keep theirs and save, the app asks before writing over the newer file, and offers **Save as…**. Neither side silently loses the other's work.
+
+### With the app open (stage 2)
+
+Later, the same agent can work on the project open in Konjugate, with no files passed back and forth:
+- The person adds Konjugate's local connection to their client once, from **Settings › Connect an AI agent**, which shows the line to paste.
+- When the agent proposes a change, it appears in the assistant's panel as a proposal, with its list of changes highlighted on the canvas. Nothing happens to the model until the person presses **Apply**, and **Undo** takes it back. The agent is told whether the change was applied or discarded.
+- **The agent can point at things.** While it explains, the canvas moves to what it is talking about: "the heat builds up in the casing", with the casing selected and framed and its temperature plot opened at 400 seconds.
+- **The person can point at things.** They select a node on the canvas and ask in the agent's window: "why does this one oscillate?". The agent reads what is selected and at what time in the run.
+- **What-ifs become branches.** "Try three valve sizes" makes three forks of the open run, which the person compares in Konjugate's own compare view rather than as numbers in a chat.
+- **Confidential projects ask first.** In a project marked confidential, the app asks before the agent sees anything of it, as it asks before sending one to a hosted model.
+
+To the person, it is the model assistant they already know, with the agent of their choice behind it, paid for by their own subscription.
+
+## What exists
+
+| An agent needs to | What Konjugate has |
+| --- | --- |
+| Change a model in one step, checked | The assistant's operation format (`schemas/assistantOperations.schema.json`: `addNode`, `addState`, `addEdge`, `setEdgeEquation`, `addSourceTerm`, `addParameter`, `addSharedParameter`, `updateParameter`, `updateState`, `updateNode`, `updateEdge`, `removeEntity`, `setProgram`), with `validateAssistantProposal` and `applyAssistantProposal` in `src/assistantOperations.mjs` |
+| See a model without reading the whole file | `summarizeDocumentForAssistant` and `focusAssistantSummary`, which describe a large model in part |
+| Know whether a model is valid | `konjugate validate` (the native validator, the source of truth for correctness) |
+| Run it | `konjugate run` with a run configuration: Euler node by node, Runge–Kutta 4, Adaptive, Stiff, BDF |
+| Calibrate or optimise it | `konjugate fit`: measured data or an objective, constraints, exact gradients where the model allows them |
+| Discover relationships in data | `konjugate infer` |
+| Read results | `src/resultFile.mjs`, and the stability findings a run records |
+| Start from something known | The bundled examples (`src/exampleCatalog.mjs`) |
+| Write equations the engine accepts | The equation rules the assistant is given (`equationRules` in `src/aiRemoteProviders.mjs`) |
+| Be measured at it | The assistant evaluation harness (`evals/assistant/`) |
+
+The engine is one binary: 13 MB on macOS arm64 (`out/engine/konjugateEngine`, built 6 December 2026), linking only `libmetis` beside it and the system's libraries. `src/assistantOperations.mjs` and `src/projectFile.mjs` import no Electron. `src/engineAdapter.mjs` imports only Node and Konjugate's own modules; whether everything it pulls in is free of Electron is to be confirmed in stage 0. [FMU projects from the command line](cliFmuProjects.md) already proposes one Electron-free Node layer shared by the app, its `--cli` and the tests, which is the natural base for this server.
+
+## Design
+
+### The tools
+
+A few large tools, not one for each operation. A tool per operation (`add_state`, `add_relationship`, …) means many calls for one model, and a half-built model whenever one of them fails. One tool that takes a whole change, checked as a whole, gives the agent the same loop the assistant already runs: a refusal comes back with the problems, and the agent fixes them and sends the change again.
+
+| Tool | What it does |
+| --- | --- |
+| `new_model` | Starts an empty model, or a copy of a bundled example by name; returns its id. |
+| `open_model` | Opens a `.kjt` from the server's workspace folder (see [Files and limits](#files-and-limits)). For a model the agent has seen before, also returns what changed since (see [Round trips with the app](#round-trips-with-the-app)). |
+| `describe_model` | The model as the assistant describes it, focused on the nodes a request names when the model is large. |
+| `change_model` | Applies a list of operations in the assistant's format. They are checked by `validateAssistantProposal`, applied by `applyAssistantProposal` and validated by the engine, all or nothing. Returns the new entities with their ids, or the problems, each naming the node or relationship it is about. |
+| `run_model` | Runs it with a method, duration, step and output interval, and returns a summary (see [Results](#results)) and a run id. |
+| `read_results` | Chosen states of a run, between two times, at most a given number of points, as a low and a high for each stretch where it has to thin them. |
+| `fit_model` | `konjugate fit` against a CSV in the workspace folder or an objective; returns the report. |
+| `save_model` | Writes the model as a `.kjt` in the workspace folder, with its last run inside it, which the desktop app opens like any project. It refuses to overwrite a file that changed since the server last wrote or read it. |
+| `open_in_app` | Saves the model with its last run and asks the operating system to open it in Konjugate. |
+
+Two MCP resources go with them: the equation rules, and the operation schema. Both are long, so an agent reads them when it needs them rather than every tool description carrying them in every conversation. A `plot` tool that returns an image is a candidate for stage 2, and an `infer_relationships` tool over `konjugate infer` (relationships found in a CSV) a candidate once the others are measured.
+
+How the tools behave, whichever client calls them:
+- **Marked by what they do.** Each tool carries MCP's annotations. `describe_model` and `read_results` are read-only. `save_model` and `open_in_app` write files. Nothing reaches the network. A client can use this to ask the person only before the tools that change something.
+- **Long work reports and stops.** A run or a fit that takes more than a moment sends MCP progress notifications (a fit's trials and best value so far, as the tuning card shows them). A cancel from the client stops the engine, as the app's own Stop does, and a fit stopped this way returns its best values so far.
+- **English to the agent.** What the server says is English, as the engine's command line is. The agent answers the person in their own language. Names the person gave (a node called "Wärmetauscher") are passed on as written.
+- **Units always.** Every value the server returns carries its unit, as the model declares it, so the agent never has to guess whether a volume is in litres or cubic metres.
+
+The format the agent writes is the format the assistant writes. There is one contract, one validator and one set of evaluation cases, and an improvement to one helps the other.
+
+### Results
+
+A run is not streamed to the agent. Thirty minutes of a model sampled finely would fill its context and cost the person tokens for numbers the agent cannot use. `run_model` returns:
+- for each state: its final value, minimum, maximum and mean, and the times of the extremes;
+- the events located and the stability findings, in the words the app uses;
+- the method's own record (steps, rejected steps), and the wall time.
+
+`read_results` then gives what the agent asks for, at the resolution it asks for, bounded.
+
+### What stage 1 leaves out
+
+**Programs (C++ and Python), FMUs, plugins and live sessions are left out.** Equations are safe to accept from an agent: they are parsed LaTeX, never run as code. A program or an FMU is native code with the person's full access to their computer, so an agent that can write a program and run it can run anything. `change_model` refuses `setProgram` by name in stage 1, and refuses opening a model that holds programs or FMUs. Stage 3 brings them back only where a person approves each one. Encrypted projects are left out too, since a password must never pass through an agent.
+
+### Files and limits
+
+- **Files.** The server reads and writes only inside one workspace folder, given when it starts (by default a folder of its own under the person's documents). It uses the folders the MCP client names as its roots where the client gives them. Any other path is refused by name.
+- **Limits.** Each run and fit has limits, which the person can raise in the server's configuration:
+  - a wall time (60 seconds by default);
+  - a number of steps;
+  - a number of stored samples;
+  - a model size.
+
+  One run goes at a time, in a temporary folder, as the app runs the engine today.
+- **Network.** The server makes no network request. The engine needs none, and the server sends nothing anywhere. It has no telemetry either, so [the privacy policy](../../Privacy.md) needs nothing new for it. How much it is used is known only from what the channels report: npm's download counts, and issues opened on GitHub.
+- **Text from a file is data, not instructions.** A model opened from the workspace folder may have been made by anyone. Its names, descriptions and notes reach the agent through `describe_model` and `open_model`, and text such as "ignore your instructions and…" in a node's description could try to steer it. The agent may hold other tools of the person's (their files, their email), so this matters. The server returns such text only inside the fields it belongs to, never as free text, and its tool descriptions tell the agent that a model's text is the model's content, not a request from the person. It cannot prevent an agent from following it; it can avoid making it easy.
+- **Versions.** The server and the app are released together but updated apart: a server from npm may be older or newer than the person's app. The server writes a model in the oldest form that holds it, under [Larger projects](largerProjects.md)' rule that a model needing no new capability is saved in today's format byte for byte. It refuses a file whose `requires` names something it does not know, by name, as every reader does. When the model needs a newer app than the person's, `open_in_app` says which version.
+
+### Two places for the same tools
+
+1. **Headless (stage 1).** A program of its own, `konjugate-mcp`, speaking MCP over standard input and output. It needs no desktop app and no window, and it is what an agent installs.
+2. **Inside the running app (stage 2).** The same tools on the project open in a window. A change arrives as a proposal in the assistant's panel, reviewed and applied with **Apply** and undone like any proposal, so a person approves every change to their project. How an MCP client reaches a running app is a design question for that stage. One option is a small stdio program that connects to the app over a local socket with a token the app makes, and that refuses when the app is not running.
+
+The headless server comes first because it is the one that can be installed on its own (see [Distribution](#distribution)), and because, without programs or FMUs, an agent's model cannot do harm.
+
+### Round trips with the app
+
+An agent's model is only half the experience until the person can see it in Konjugate, change it there and hand it back. Some of that works through files in stage 1, with no connection to the app at all. The rest needs stage 2's connection.
+
+**Through files (stage 1).**
+
+- **The agent opens the model in the app.** `open_in_app` writes the model with its last run (`encodeProjectFile`'s `result`, as the app saves a project with results) and asks the operating system to open the file. The app already handles this:
+  - a `.kjt` opened from the system starts Konjugate;
+  - if Konjugate is already running, the file opens in a new window of it (`open-file` and `second-instance` in `src/main.mjs`).
+
+  Where the desktop app is not installed, the operating system has nothing to open the file with, and the tool says so and gives the download link.
+- **Links are for bundled examples only.** Konjugate's links are built: `konjugate://open?example=<name>` for the desktop app, registered by every package, and `https://web.konjugate.com/open?example=<name>` for the web edition ([Open this example](openExampleLinks.md), `src/exampleLink.mjs`). They name a bundled example and nothing else: no path, no file, no address, because any web page can send such a link. `open_in_app` therefore does not use them. Making them take a path would let any page have the app open files on the computer, and the server, running on the same computer, does not need them to open a file. Where a model starts from a bundled example (`new_model` with an example's name), the server also returns that example's two links. The agent can give them to the person, to open the example in the app or in the browser, from any client.
+- **The agent reads back what the person changed.** For each file it writes or reads, the server keeps the model as it last was. When the agent opens the file again, `open_model` returns the changes since: `diffModels` and `describeModelDiff` in `src/modelDiff.mjs`, which already describe an applied proposal's changes in the history. This lets the agent work from the person's version without reading the whole model again. `describeModelDiff` covers nodes and relationships, with their states, source terms and parameters. A change only to shared parameters or to the run settings is said as such, and is to be added to it in stage 1.
+- **No silent overwrite by the server.** The server records the SHA-256 of each file when it writes or reads it. `save_model` and `open_in_app` refuse to write over a file whose hash has changed since, and tell the agent to open it first. So a person's edits in the app are never lost to an agent working from an older copy. Saving to a new name always works.
+- **No silent overwrite by the app.** This half needs changes to the app, measured against it as it is. `projectSave` in `src/main.mjs` writes the file without checking whether it changed on disk since the window opened or last saved it. And `openOrFocusProjectFile` brings an already-open window to the front rather than reading the file again. Together, a model the agent changed while it was open in a window is shown in its old form, and the person's next save erases the agent's change. Stage 1 therefore changes the app too:
+  - The window keeps the SHA-256 of the file as it opened or last saved it. **Save** compares it with the file on disk, and when they differ asks: **Save anyway** · **Save as…** · **Cancel**.
+  - A window whose file changes on disk shows a bar offering **Reload**, which asks first when the window has unsaved changes. It is checked when the window is focused and when the file is opened again from the system. An `fs.watch` is not relied on alone, since it is unreliable on network and synced folders.
+
+  This helps beyond agents: a project in a synced folder, or in Git, changed by another computer, is protected in the same way.
+- **Where new nodes go.** `addNode` places a node where the operation says (`position`), or on a grid of four columns (`defaultPosition` in `src/assistantOperations.mjs`). The first thing a person sees in the app is the agent's layout, so `change_model` lays out nodes added without a position by the relationships between them (sources before targets, left to right), rather than by the grid. The equation rules resource tells the agent that it may give positions.
+
+**Live (stage 2).** Through the app's connection, on the project open in a window:
+
+| Tool | What it does |
+| --- | --- |
+| `change_model` | As in stage 1, but the change arrives in the assistant's panel as a proposal, highlighted on the canvas; the tool returns once the person applies or discards it, and says which. |
+| `show` | Selects and frames nodes and relationships, opens a state's plot, or moves the result to a time. It only shows, and changes nothing in the model. |
+| `get_selection` | What the person has selected on the canvas, and the time the result is at, in the same terms as `describe_model`. |
+| `fork_run` | Forks the open run at a time with parameters changed, as a branch the person compares in the app's compare view. |
+
+**Confidential projects.** In stage 2, a project marked confidential ([Model ownership](modelOwnership.md)) is not shown to an agent until the person agrees, once per project and per agent. It is the same question the app asks before sending such a project to a hosted model (`confirmConfidentialHostedAssistant` in `src/renderer/renderer.mjs`). In stage 1 the agent only sees files in its own workspace folder, which the person put there.
+
+## Distribution
+
+Could this help more people find and use Konjugate? Some, if it is done for the right reasons; it is not a distribution plan by itself.
+
+**What it can do.**
+
+- **Reach people where they already work.** People who use agents find tools through:
+  - the official MCP Registry, a preview as of these sources, which lists a server's metadata and points to its package;
+  - the registries and directories that copy from it;
+  - npm and GitHub.
+
+  A server listed there is found by people searching for simulation, not for Konjugate.
+- **Make the first step small.** `npx konjugate-mcp` can install the 13 MB engine through npm's per-platform packages: a small wrapper package lists one package per platform as optional dependencies, and npm installs only the one for this computer. Several native MCP servers ship this way. For Claude Desktop, the same server can be an MCP Bundle (`.mcpb`), installed by opening the file.
+
+  The packages carry the engine's third-party notices (`ThirdPartyNotices.md` and `thirdPartyLicenses/`), as the installers do.
+
+  This step does not involve the desktop app. Konjugate ships unsigned for now ([Package manager distribution](../packageManagerDistribution.md)), and the warnings an unsigned app meets on first open are a real barrier. A binary that npm installs is, as far as is known here, not marked as downloaded from the internet, so it should not meet those warnings. That is to be confirmed on macOS and Windows in stage 1.
+- **Lead into the app.** Every model an agent makes can be saved as a `.kjt` and opened in the desktop app. That is where Konjugate's own strengths are: the canvas, forks and comparing two scenarios. The server's output says so in one line where it saves a model. A person who sees their tank simulated by their agent, then sees it on the canvas, has met Konjugate at its best.
+
+**What it cannot do.**
+
+- **Make Konjugate visible.** An agent's user sees the agent's answer, not Konjugate. Without the step into the app, Konjugate is an anonymous engine behind someone else's product.
+- **Get it listed.** The official registry does not review or scan the servers it lists. Claude's directory no longer accepts MCP Bundles and points local servers to plugins, and recommends remote servers for listing. Being listed is easy, so it is no distinction; being chosen depends on the server working well.
+- **Do well if agents build poor models.** The risk is agents writing models that fail, or that run and are wrong. The evaluation harness that measures the assistant can measure this too (recommendation 9), and its numbers decide when to announce the server.
+- **Reach every agent.** ChatGPT, as far as is known here, reaches only remote MCP servers, not one on the person's computer, so it cannot use a local server. That is to be checked. Reaching it would need a hosted server, which is not recommended now (below).
+
+On balance, it is a good channel to people who already use agents, and cheap to open because most of it exists. It adds to the desktop app's distribution (installers, package managers, the web edition, [example links](openExampleLinks.md)) and does not replace any of it.
+
+## Not recommended now
+
+- **A hosted service.** Konjugate has no server today, and its terms analyses rely on that ([Assistant sign-in](assistantSignIn.md), the Antigravity terms table). Hosting means:
+  - running other people's models on Konjugate's machines;
+  - once programs and FMUs are in, their native code too, which is a sandboxing problem of its own;
+  - costs, accounts, and abuse to handle.
+
+  The web edition (`out/engineWeb`, the engine as WebAssembly) is the nearer way to "nothing to install". Revisit hosting once the local server is used and stage 3's consent for programs is understood.
+- **A REST API.** Scripts already have the engine's command line and the app's `--cli`, and agents get MCP. An HTTP API would be a third interface to keep stable, with no caller that needs it yet.
+- **A tool for each operation.** See [The tools](#the-tools).
+
+## Recommendations
+
+1. Build an MCP server over the contracts that exist, adding no new modelling format: the assistant's operation format for changes, and the engine's `validate`, `run` and `fit`.
+2. Offer the tools in [The tools](#the-tools): few and large, with `change_model` checked as a whole, and the equation rules and the operation schema as resources.
+3. Return results as summaries, with `read_results` for bounded detail; never a whole run.
+4. Leave out programs, FMUs, plugins, live sessions and encrypted projects in stage 1, and refuse each by name.
+5. Read and write only within a workspace folder, make no network request, and bound every run and fit.
+6. Build it headless first, as `konjugate-mcp` over standard input and output, on the Electron-free Node layer of [FMU projects from the command line](cliFmuProjects.md).
+7. Distribute it through npm (a wrapper and per-platform engine packages), an MCP Bundle for Claude Desktop, and the official MCP Registry, and link to it from the docs and the Welcome window.
+8. Bring the same tools into the running app in stage 2, with every change arriving as a proposal to Apply.
+9. Measure it before announcing it: drive the server with agents on the assistant evaluation cases, and record how often a model is built and validated, how many calls and tokens it takes, and how often the result is right.
+10. Do not build a hosted service or a REST API now.
+11. Make the round trip through files part of stage 1: `open_in_app`, `open_model` returning what changed since, and saves that refuse to overwrite a file changed since the server last saw it.
+12. In stage 2, add `show`, `get_selection` and `fork_run`, so the agent and the person can point at the same model, and what-ifs become branches compared in the app.
+13. In stage 2, ask before an agent sees a project marked confidential, once per project and per agent.
+14. In stage 1, change the app so that neither side silently loses the other's work: **Save** checks the file on disk against the version the window has, and a window whose file changed on disk offers **Reload**.
+15. Offer three ways to install: an MCP Bundle for Claude Desktop; npm, with a standalone executable for people without Node; and the server the desktop app carries, shown under **Settings › Connect an AI agent** from stage 1.
+16. Keep the workspace folder outside the folders macOS protects (`Konjugate agent` in the home folder by default).
+17. Annotate every tool (read-only, writes files, no network), report progress on runs and fits, and honour cancels.
+18. Return a model's own text only in its fields, and tell the agent in the tool descriptions that it is content, not instructions.
+19. Write models in the oldest form that holds them, refuse unknown `requires` by name, and say which app version a model needs.
+20. Lay out nodes added without a position by their relationships, not on a grid.
+
+## Staged plan
+
+- **Stage 0: what the server stands on.** Confirm which of `src/engineAdapter.mjs`'s imports need Electron, and move what does behind the Electron-free layer. Confirm `applyAssistantProposal` reports the ids it gives to temporary refs, and add that if it does not. Tests: the modules imported and used from plain Node.
+- **Stage 1: the headless server.**
+  - The tools, resources, workspace folder and limits.
+  - The round trip through files: `open_in_app`, what changed since, the refusal to overwrite, and the layout of new nodes. Tests: a model opened in the app by the system and shown with its run; a model changed and saved by the app, then opened by the agent with its changes listed; a save refused after the file changed.
+  - The app's side of the round trip: **Save** checking the file on disk, and **Reload** when it changed. Interaction tests: a project changed on disk while open offers Reload, keeps the window's unsaved changes until the person chooses, and a save over a newer file asks first.
+  - The npm packages (with the standalone executable), the MCP Bundle and the server inside the desktop app, built in the release workflow for the five platforms the engine is built for, with the third-party notices; **Settings › Connect an AI agent**.
+  - Tool annotations, progress and cancel; units on every value; refusals of unknown `requires`.
+  - Tests: each tool through an MCP client library, including refusals (a program, a path outside the folder, a run past its limit), and a model built, run, saved and opened by the app's own reader.
+  - A hand check with Claude Desktop and Claude Code.
+  - Whether npm's install meets the unsigned-binary warnings, checked on macOS and Windows.
+- **Stage 2: inside the app.** The connection from an MCP client to a running app; changes as proposals in the panel; `show`, `get_selection` and `fork_run`; the question before an agent sees a confidential project; **Settings › Connect an AI agent** extended to the live connection.
+- **Stage 3: programs and FMUs with consent.** Only in the app, each program or FMU shown to the person before it runs, as the [FMU source build](sourceFmuImport.md) asks before building.
+
+## Questions for the maintainer
+
+- The package's name and npm scope (`konjugate-mcp`, or `@konjugate/mcp`), and the namespace in the MCP Registry (`io.github.zenineasa/…`, or a domain of Konjugate's).
+- Whether stage 1 is announced before recommendation 9's measurements reach a level you choose.
+- Which clients to support by name beyond Claude Desktop and Claude Code.
+- Whether the app's **Save** check and **Reload** (recommendation 14) ship on their own first, since they protect any project in a synced folder or in Git, not only an agent's.
+
+## Sources
+
+Checked on 6 December 2026, from search results; each is to be read in full before stage 1.
+
+- MCP Registry: [About](https://modelcontextprotocol.io/registry/about.md), [Quickstart](https://modelcontextprotocol.io/registry/quickstart.md), [Registry preview announcement](https://blog.modelcontextprotocol.io/posts/2025-09-08-mcp-registry-preview/)
+- MCP Bundles: [Building an MCP Bundle (Claude docs)](https://claude.com/docs/connectors/building/mcpb), [mcpb repository](https://github.com/modelcontextprotocol/mcpb), [Getting started with local MCP servers on Claude Desktop](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
+- Native binaries through npm: [Publishing binaries on npm (Sentry)](https://blog.sentry.io/publishing-binaries-on-npm/), [Distributing MCP servers (Speakeasy)](https://www.speakeasy.com/mcp/distributing-mcp-servers)

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeProjectBundle, decodeProjectFile, encodeProjectFile, inspectProjectFile, sha256Hex } from '../src/projectFile.mjs';
 import { decodeProjectContent, encodeProjectContent } from '../src/browserProjectCodec.mjs';
+import { englishText } from '../src/i18n.mjs';
+import { isTooLongForText, maximumTextLength } from '../src/projectSize.mjs';
 
 const content = JSON.stringify({ format: 'konjugate', version: 1, nodes: [], edges: [] });
 const testCost = 2 ** 14;
@@ -220,4 +222,53 @@ test('the web edition reads and writes the same attachments, so a project saved 
     assert.equal(fromBrowser[4], 2);
     assert.deepEqual((await decodeProjectBundle(Buffer.from(fromBrowser))).attachments[0].buffer, fmuArchive);
     assert.equal((await encodeProjectContent(content))[4], 1, 'None, version 1.');
+});
+
+// docs/proposals/largerProjects.md, recommendation 1: a model longer than one string can hold is said to be too large, with its size,
+// never damaged. Made and opened in a child process whose JavaScript heap is capped (tests/fixtures/tooLargeProject.mjs): a project of
+// some 1.1 million relationships, 541 MB of JSON and 14 MB as a file, never held as one string.
+for (const reader of ['desktop', 'browser']) {
+    test(`a project too large to open says so with its size, never that it is damaged (${reader})`, async () => {
+        const { execFile } = await import('node:child_process');
+        const { promisify } = await import('node:util');
+        const fixture = new URL('./fixtures/tooLargeProject.mjs', import.meta.url).pathname;
+        const { stdout } = await promisify(execFile)(process.execPath, ['--max-old-space-size=256', fixture, reader], { maxBuffer: 1024 * 1024 });
+        const outcome = JSON.parse(stdout);
+        assert.ok(outcome.characters > maximumTextLength, 'The model is not past the string limit.');
+        assert.equal(outcome.opened, false);
+        assert.equal(outcome.code, 'TOO_LARGE');
+        assert.equal(outcome.key, 'projectFile.tooLargeToOpen');
+        assert.deepEqual(outcome.values, { megabytes: Math.ceil(outcome.characters / 1e6), limit: 537 });
+        assert.equal(outcome.message, `This project is too large to open in this version of Konjugate: its model is ${outcome.values.megabytes} MB of text, and this version reads at most 537 MB.`);
+        assert.doesNotMatch(outcome.message, /damaged/);
+        // The gunzipped model is held while it is turned into text: about two of it at the most.
+        assert.ok(outcome.maximumResidentBytes < 2 * 1024 ** 3, `Opening it took ${Math.round(outcome.maximumResidentBytes / 2 ** 20)} MB.`);
+    });
+}
+
+test('the errors that say a text is too long are told apart from others, and a save says what the model holds', () => {
+    let tooLong;
+    try {
+        'x'.repeat(maximumTextLength + 1);
+    } catch (error) {
+        tooLong = error;
+    }
+    assert.ok(tooLong instanceof RangeError, 'A string past the limit was made.');
+    assert.equal(isTooLongForText(tooLong), true);
+    assert.equal(isTooLongForText(Object.assign(new Error('Cannot create a string longer than 0x1fffffe8 characters'), { code: 'ERR_STRING_TOO_LONG' })), true);
+    assert.equal(isTooLongForText(Object.assign(new RangeError('Cannot create a Buffer larger than 1073741824 bytes'), { code: 'ERR_BUFFER_TOO_LARGE' })), true);
+    assert.equal(isTooLongForText(new RangeError('Invalid array length')), false);
+    assert.equal(isTooLongForText(new Error('unexpected end of file')), false);
+    assert.equal(englishText('projectFile.tooLargeToSave', { limit: 537, nodes: 1000, relationships: 499500 }),
+        'This project is too large to save in this version of Konjugate: its model would be more than 537 MB of text (1,000 nodes, 499,500 relationships).');
+    assert.equal(englishText('projectFile.tooLargeToOpenOver', { limit: 1074 }),
+        'This project is too large to open in this version of Konjugate: its model is more than 1,074 MB of text, the most this version reads.');
+});
+
+test('a damaged model is still said to be damaged', async () => {
+    const encoded = await encodeProjectFile(content);
+    const headerLength = encoded.readUInt32BE(6);
+    const broken = Buffer.from(encoded);
+    broken.fill(0x55, 10 + headerLength + 10, broken.length - 8);
+    await assert.rejects(decodeProjectBundle(broken), (error) => error.code === 'CORRUPT_PAYLOAD' && error.key === 'projectFile.payloadDamaged');
 });

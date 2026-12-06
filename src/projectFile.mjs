@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { LocalizedError } from './i18n.mjs';
 import { normalizePublicNotice } from './ownership.mjs';
+import { isTooLongForText, maximumTextLength, megabytes } from './projectSize.mjs';
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
@@ -200,8 +201,25 @@ export async function decodeProjectBundle(buffer, { password = null } = {}) {
         }
         return { kind: String(entry.kind ?? ''), name: String(entry.name ?? ''), sha256: entry.sha256, buffer };
     });
+    // A model longer than this version can hold as one text is said to be too large, with its size, never damaged
+    // (docs/proposals/largerProjects.md, recommendation 1): past the gunzip limit its size is not known, only that it is more.
+    let inflated;
     try {
-        const content = (await gunzipAsync(plaintext.subarray(0, modelPayloadLength), { maxOutputLength })).toString('utf8');
+        inflated = await gunzipAsync(plaintext.subarray(0, modelPayloadLength), { maxOutputLength });
+    } catch (error) {
+        if (isTooLongForText(error)) throw new ProjectFileError('projectFile.tooLargeToOpenOver', { limit: megabytes(maxOutputLength) }, 'TOO_LARGE');
+        throw new ProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
+    }
+    let content;
+    try {
+        content = inflated.toString('utf8');
+    } catch (error) {
+        if (isTooLongForText(error)) {
+            throw new ProjectFileError('projectFile.tooLargeToOpen', { megabytes: megabytes(inflated.length), limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
+        }
+        throw new ProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
+    }
+    try {
         let offset = modelPayloadLength;
         const resultBranches = sections.map((section, index) => {
             const length = sectionLengths[index];

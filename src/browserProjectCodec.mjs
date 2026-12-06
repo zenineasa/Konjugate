@@ -20,6 +20,7 @@
 
 import { LocalizedError } from './i18n.mjs';
 import { normalizePublicNotice } from './ownership.mjs';
+import { isTooLongForText, maximumTextLength, megabytes } from './projectSize.mjs';
 
 const magic = new TextEncoder().encode('KJTF');
 const version = 1;
@@ -204,11 +205,24 @@ export async function decodeProjectContent(bytes, { password = null } = {}) {
         }
         attachments.push({ kind: String(entry.kind ?? ''), name: String(entry.name ?? ''), sha256: entry.sha256, buffer });
     }
+    // A model longer than the browser can hold as one text is said to be too large, with its size, never damaged
+    // (docs/proposals/largerProjects.md, recommendation 1); one too large even for a buffer, by how much it is more.
+    let inflated;
     try {
         const decompressedStream = new Blob([payload.subarray(0, modelPayloadLength)]).stream().pipeThrough(new DecompressionStream('gzip'));
-        const content = new TextDecoder('utf-8').decode(await new Response(decompressedStream).arrayBuffer());
-        return { content, result: resultPayloadLength ? payload.subarray(modelPayloadLength, modelPayloadLength + resultPayloadLength) : null, attachments };
-    } catch {
+        inflated = await new Response(decompressedStream).arrayBuffer();
+    } catch (error) {
+        if (error instanceof RangeError) throw new BrowserProjectFileError('projectFile.tooLargeToOpenOver', { limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
         throw new BrowserProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
     }
+    let content;
+    try {
+        content = new TextDecoder('utf-8').decode(inflated);
+    } catch (error) {
+        if (isTooLongForText(error) || error instanceof RangeError) {
+            throw new BrowserProjectFileError('projectFile.tooLargeToOpen', { megabytes: megabytes(inflated.byteLength), limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
+        }
+        throw new BrowserProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
+    }
+    return { content, result: resultPayloadLength ? payload.subarray(modelPayloadLength, modelPayloadLength + resultPayloadLength) : null, attachments };
 }

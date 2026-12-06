@@ -169,6 +169,7 @@ import {
 import { installNumberFields } from './numberFields.mjs';
 import { everyPlatformChecks } from '../everyPlatformChecks.mjs';
 import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedKey, localizedMessage, t, translateTree } from '../i18n.mjs';
+import { isTooLongForText, maximumTextLength, megabytes } from '../projectSize.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
 import { APP_LINKS_AVAILABLE, downloadPageUrl, exampleAppLinkUrl, exampleLinkFromSearch, exampleLinkUrl, linkValueForExample, OPEN_LINKS_IN_KEY, resolveLinkedExample } from '../exampleLink.mjs';
@@ -21900,9 +21901,11 @@ function flushAutosave() {
     if (!browserAutosave || !autosaveState.started) return autosaveState.writing;
     autosaveState.writing = autosaveState.writing.then(async () => {
         if (!await mayKeepLinkedExample()) return;
-        const snapshot = autosaveSnapshot();
-        if (snapshot.key === autosaveState.kept) return;
         try {
+            // Made inside: a model too large for one text (docs/proposals/largerProjects.md, recommendation 1) is not kept, and the
+            // keeping goes on for the next change rather than stopping here.
+            const snapshot = autosaveSnapshot();
+            if (snapshot.key === autosaveState.kept) return;
             if (snapshot.content) {
                 await browserAutosave.write(snapshot.content, snapshot.details);
                 autosaveState.owned = true;
@@ -22295,9 +22298,16 @@ async function saveProject(saveAs = false, password = currentProjectPassword, { 
         return true;
     } catch (error) {
         console.error(error);
-        $('#statusText').textContent = t('dialogs.save.failed', { error: localizedMessage(error) });
+        $('#statusText').textContent = t('dialogs.save.failed', { error: localizedMessage(isTooLongForText(error) ? tooLargeToSave() : error) });
         return false;
     }
+}
+
+// A model whose text is longer than one string can hold (docs/proposals/largerProjects.md, recommendation 1): said with what it holds.
+function tooLargeToSave() {
+    const nodes = model.nodes.filter((node) => !node.deleted).length;
+    const relationships = model.relationships.filter((edge) => !edge.deleted).length;
+    return new LocalizedError('projectFile.tooLargeToSave', { nodes, relationships, limit: megabytes(maximumTextLength) });
 }
 
 // The example just loaded, as it was loaded: a tutorial started from that example while it is still untouched (from its guide, say)

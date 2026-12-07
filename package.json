@@ -76,6 +76,7 @@
         "test:writeInCpp": "npm run build:engine && node tests/engine/writeInCpp.mjs",
         "test:fmuSourceImport": "npm run build:engine && node tests/engine/fmuSourceImport.mjs",
         "test:kindsExportFidelity": "npm run build:engine && node tests/engine/kindsExportFidelity.mjs",
+        "test:arrayExportLoops": "npm run build:engine && node tests/engine/arrayExportLoops.mjs",
         "test:fmiExamples": "npm run build:engine && node tests/engine/fmiExamples.mjs",
         "test:fmiPortsExport": "npm run build:engine && node tests/engine/fmiPortsExportFidelity.mjs",
         "test:rootPortSignals": "npm run build:engine && node tests/engine/rootPortSignals.mjs",

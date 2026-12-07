@@ -10271,7 +10271,8 @@ function showExportError(error, fallback) {
 
 async function exportGeneratedProgram(kind, parallelism) {
     try {
-        const document_ = stripEdgeGroups(executionProjectDocument(serializeProjectDocument()));
+        // A relationship array's members keep its id, so the export writes them as one loop (src/arrayLoops.mjs).
+        const document_ = stripEdgeGroups(executionProjectDocument(serializeProjectDocument()), { keepArrayIds: true });
         document_.exportDefaultTargetTime = runUntil();
         if (hasUserDetails(projectOwnership)) document_.ownership = projectOwnership;
         const source = generateStandaloneProgram(document_, kind, { parallelism });
@@ -10289,7 +10290,7 @@ async function exportGeneratedProgram(kind, parallelism) {
 // fmiVersion is '2.0' or '3.0', from the Format chosen: the same model either way (src/fmiExport.mjs).
 async function exportFmu(fmiVersion = '2.0') {
     try {
-        const document_ = stripEdgeGroups(executionProjectDocument(serializeProjectDocument()));
+        const document_ = stripEdgeGroups(executionProjectDocument(serializeProjectDocument()), { keepArrayIds: true });
         const modelName = filenameStem(currentProjectFilename);
         if (hasUserDetails(projectOwnership)) document_.ownership = projectOwnership;
         // Unlike exportGeneratedProgram, the document itself (not a pre-rendered source string) is

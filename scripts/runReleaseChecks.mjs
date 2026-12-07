@@ -119,6 +119,7 @@ const checks = [
     // a compiler.
     { name: 'Code export fidelity (C++ serial, openmp, stdThread, mpi; Python)', script: 'tests/engine/codeExportFidelity.mjs', args: [engine], gccStyle: true },
     { name: 'Export of once-per-step Updates and value-setting relationships (C++, Python, FMI 2.0 and 3.0)', script: 'tests/engine/kindsExportFidelity.mjs', args: [engine], gccStyle: true },
+    { name: 'Relationship arrays as loops in code and FMU export (C++, Python, FMI 2.0 and 3.0)', script: 'tests/engine/arrayExportLoops.mjs', args: [engine], gccStyle: true },
     // Not gccStyle: it builds with each C++ compiler there is, on Windows cl.exe as well as c++, as Konjugate finds cl.exe first there.
     { name: 'C++ programs built and loaded in-process (every compiler found; on Windows cl.exe and c++)', script: 'tests/engine/inProcessProviderLoading.mjs', args: [engine] },
     { name: 'FMU export fidelity (FMPy)', script: 'tests/engine/fmiExportFidelity.mjs', args: [engine] },

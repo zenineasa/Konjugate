@@ -15,6 +15,7 @@
 // doStep calls is a real runtime control stream, unlike a standalone program with no host
 // attached), instead of being baked to a constant.
 
+import { resetArrayLoopNames } from './arrayLoops.mjs';
 import { integrationMethod, methodOf } from './integrationMethods.mjs';
 import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
@@ -318,6 +319,7 @@ const methodName = (method) => (integrationMethod(method) ? messagePart(`codeExp
 
 export function generateFmiModel(document, { fmuInterface = null } = {}) {
     refuseFmuNodes(document);
+    resetArrayLoopNames();
     if (fmuInterface?.problems?.length) throw new LocalizedError('fmiExport.interfaceProblems', { problems: fmuInterface.problems.join(' ') });
     const linkedSharedParameter = linkedSharedParameters(document);
     const runConfiguration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0];

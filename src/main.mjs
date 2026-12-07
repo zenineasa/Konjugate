@@ -73,6 +73,7 @@ import { eventText } from './twinEventText.mjs';
 import { listenToBroker } from './mqttSource.mjs';
 import { PushServiceHost } from './pushServiceHost.mjs';
 import { pushCliUsage, runPushCli } from './pushCli.mjs';
+import { runProjectCatCli } from './projectCat.mjs';
 import { browseOpcUa } from './opcuaSource.mjs';
 import { listDiagnostics, onDiagnostic, recordDiagnostic } from './diagnosticsLog.mjs';
 import { inspectPackageArchive, installPackageArchive, listInstalledPackages, loadNamespaceRegistry, packageCompatibility, packageKey, registryVideoUrlPattern, uninstallPackage } from './packageArchive.mjs';
@@ -4808,6 +4809,7 @@ const launcherHost = registerLauncherHandlers({
 const cliUsage = 'Usage: konjugate --cli run <project.kjt> --target-time <seconds> '
     + '[--configuration <name-or-id>] [--output-kjt <path>] [--output-csv <path>]\n'
     + '       konjugate --cli validate <project.kjt>\n'
+    + '       konjugate --cli cat <project.kjt>\n'
     + '       konjugate --cli mcp [--workspace <folder>]\n'
     + pushCliUsage.replace(/^Usage: /, '       ');
 
@@ -4850,6 +4852,16 @@ async function runCliMode() {
     }
     if (subcommand === 'mcp') {
         app.exit(await runMcpServerCli(cliArgs.slice(1)));
+        return;
+    }
+    if (subcommand === 'cat') {
+        app.dock?.hide();
+        if (!inputPath || rest.length > 0) {
+            console.error(cliUsage);
+            app.exit(2);
+            return;
+        }
+        app.exit(await runProjectCatCli(inputPath));
         return;
     }
     if (!subcommand || !inputPath || !['run', 'validate'].includes(subcommand)) {

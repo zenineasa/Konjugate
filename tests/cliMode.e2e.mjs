@@ -230,3 +230,42 @@ test('mcp serves an agent over standard input and output, and exits when the age
     assert.equal(await exited, 0, stderr);
     assert.ok(stdout.split('\n').filter(Boolean).every((line) => JSON.parse(line).jsonrpc === '2.0'), 'Nothing but the protocol is written to standard output.');
 });
+
+test('cat prints canonical JSON lines, never decrypts even with KONJUGATE_PASSWORD, and keeps damaged files on exit 0', async () => {
+    const plain = await konjugate(['cat', example]);
+    assert.equal(plain.code, 0, plain.stderr);
+    const lines = plain.stdout.trim().split('\n');
+    const parsed = lines.map((line) => JSON.parse(line));
+    assert.equal(parsed[0].format, 'konjugate');
+    assert.ok(parsed.some((entry) => Array.isArray(entry.order?.nodes) && entry.order.nodes.join(',') === '1,3'));
+    assert.ok(parsed.some((entry) => Array.isArray(entry.order?.edges) && entry.order.edges.join(',') === '5'));
+    const entityLines = parsed.filter((entry) => entry.nodes || entry.edges);
+    assert.equal(entityLines.length, 3);
+    assert.equal(entityLines[0].nodes.id, 1);
+    assert.equal(entityLines[1].nodes.id, 3);
+    assert.equal(entityLines[2].edges.id, 5);
+
+    const locked = await projectFrom('cat-locked.kjt', () => {}, { password: 'secret', scryptCost: 2 ** 14, publicNotice: 'Ask owner' });
+    for (const password of [undefined, 'secret']) {
+        const encrypted = await konjugate(['cat', locked], { password });
+        assert.equal(encrypted.code, 0, encrypted.stderr);
+        const encryptedLines = encrypted.stdout.trim().split('\n');
+        assert.equal(encryptedLines.length, 1);
+        assert.deepEqual(JSON.parse(encryptedLines[0]), { encrypted: true, format: 'kjt', publicNotice: 'Ask owner', version: 1 });
+    }
+
+    const damaged = join(folder, 'cat-damaged.kjt');
+    await writeFile(damaged, 'not a konjugate file');
+    const damagedResult = await konjugate(['cat', damaged]);
+    assert.equal(damagedResult.code, 0, damagedResult.stderr);
+    assert.equal(damagedResult.stdout.trim().split('\n').length, 1);
+    assert.match(damagedResult.stdout, /This is not a Konjugate project file\./);
+    assert.match(damagedResult.stderr, /This is not a Konjugate project file\./);
+
+    const missing = await konjugate(['cat', join(folder, 'missing.kjt')]);
+    assert.notEqual(missing.code, 0);
+    assert.match(missing.stderr, /Could not read or decode/);
+
+    const usage = await konjugate(['cat']);
+    assert.equal(usage.code, 2);
+});

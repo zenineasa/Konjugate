@@ -83,10 +83,11 @@ Everything above is the low-level engine binary's own contract -- its `run` comm
 ```text
 konjugate --cli run <project.kjt> --target-time <seconds> [--configuration <name-or-id>] [--output-kjt <path>] [--output-csv <path>]
 konjugate --cli validate <project.kjt>
+konjugate --cli cat <project.kjt>
 konjugate --cli mcp [--workspace <folder>]
 ```
 
-In the development tree (unpackaged), invoke it as `electron . --cli run ...` from the repo root; the packaged/installed `konjugate` binary accepts the same `--cli run|validate ...` arguments directly. Call the app's own executable, not a shortcut or `open`, so that output streams back and the exit code is the run's:
+In the development tree (unpackaged), invoke it as `electron . --cli run ...` from the repo root; the packaged/installed `konjugate` binary accepts the same `--cli run|validate|cat ...` arguments directly. Call the app's own executable, not a shortcut or `open`, so that output streams back and the exit code is the run's:
 
 ```bash
 # macOS (installed with Homebrew, `konjugate` is on PATH)
@@ -109,6 +110,30 @@ A command-line run is always its own process, even while the app is open.
 - A project that keeps its FMUs (container version 2, which the engine binary refuses) runs as it does in the app: each attachment is checked against the SHA-256 its file records as it is read, each FMU it keeps is installed in the app's library when it is not there already, and its nodes are resolved for the engine. `examples/pidController/HeatedRoomPid.kjt` runs this way with no window, giving the app's numbers to the bit ([tests/cliMode.e2e.mjs](../tests/cliMode.e2e.mjs)); the bundled examples' digests ([tests/engine/exampleDigests.mjs](../tests/engine/exampleDigests.mjs)) run such a project the same way, and compare its digest on the platform it was recorded on only, since an FMU runs its own binary for each computer.
 - A project saved with a password is read with the password in the `KONJUGATE_PASSWORD` environment variable, never a flag, so it stays out of shell history and the process list.
 - Exit codes: `0` done, `1` the project could not be read or the engine failed, `2` the command was wrong (usage, `--target-time`, an unknown `--configuration`) or `validate` found blocking errors. [tests/cliMode.e2e.mjs](../tests/cliMode.e2e.mjs) checks each of these against the app itself (`npm run test:cli`).
+
+### Diffing `.kjt` projects in Git: `konjugate --cli cat`
+
+```text
+konjugate --cli cat <project.kjt>
+```
+
+`cat` prints a `.kjt` project as canonical JSON to standard output in three sections: header lines first (one line per top-level field other than non-empty known entity lists, in a fixed key order, with any unknown top-level lists kept in stored order), order lines next (one `{"order":{...}}` line per non-empty known entity list giving its entity `id`s in stored order), and entity lines last (one compact JSON line per node, relationship, relationship array, and other known top-level entity, sorted deterministically by `id` — numbers numerically before strings by code unit, then canonical JSON — with object keys in fixed lexicographical order). Because each header field, order list, and entity has its own line and canonical key order, saving a timestamp in `ownership` touches only the `ownership` line, reordering edges touches only the `edges` order line, editing a relationship array touches only that one line, and Git diffs show only what actually changed while preserving exact list order.
+
+To enable readable `.kjt` diffs in Git, add this line to `.gitattributes`:
+
+```text
+*.kjt diff=kjt
+```
+
+Then configure Git's text converter with:
+
+```bash
+git config diff.kjt.textconv "konjugate --cli cat"
+```
+
+When running from a source checkout without an installed `konjugate` binary on `PATH`, Git invokes `textconv` with the working directory set to the repository being diffed, so point `diff.kjt.textconv` at the checkout's Electron binary and repository directory (for example `git config diff.kjt.textconv "/path/to/konjugate/node_modules/.bin/electron /path/to/konjugate --cli cat"`).
+
+Encrypted projects never decrypt or prompt for a password: `cat` always prints a single JSON line containing `"encrypted":true` and whatever header metadata is readable without the password (`format`, `version`, and `publicNotice` if set) and exits `0` so `git diff` still succeeds. Files `cat` cannot read (damaged files, unknown formats, unsupported containers or versions, and documents naming an unknown `requires` feature) print one line saying why on standard output, also write the message to standard error, and exit `0` so `git log -p` keeps working across history; an unreadable or missing file path on disk exits `1`, and invalid command-line usage (such as omitting the file path) prints usage to standard error and exits `2`.
 
 ### Konjugate's MCP server
 

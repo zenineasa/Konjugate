@@ -336,6 +336,7 @@
     "phoneMenu.zoomInButton": "Größere Oberfläche",
     "phoneMenu.zoomOutButton": "Kleinere Oberfläche",
     "projectFile.attachmentDamaged": "Der Anhang {attachment} des Projekts ist beschädigt.",
+    "projectFile.chunkedNotSupported": "Dieses Projekt ist als gestückelte Datei gespeichert, die diese Version der Konjugate-App noch nicht öffnen kann.",
     "projectFile.document.edgeParameterMode": "Der Parametermodus in „{name}“ muss konstant oder live sein.",
     "projectFile.document.edgeParameterSymbols": "Die Parametersymbole in „{name}“ müssen eindeutige Bezeichner in lowerCamelCase sein.",
     "projectFile.document.liveRange": "Die Einstellungen des Live-Bereichs in „{name}“ sind ungültig.",

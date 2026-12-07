@@ -326,6 +326,7 @@
     "phoneMenu.zoomInButton": "放大界面",
     "phoneMenu.zoomOutButton": "缩小界面",
     "projectFile.attachmentDamaged": "项目附件 {attachment} 已损坏。",
+    "projectFile.chunkedNotSupported": "此项目已保存为分块文件，当前版本的 Konjugate 应用尚无法打开。",
     "projectFile.document.edgeParameterMode": "“{name}”中的参数模式必须为常量或实时。",
     "projectFile.document.edgeParameterSymbols": "“{name}”中的参数符号必须是唯一的小驼峰式标识符。",
     "projectFile.document.liveRange": "“{name}”中的实时范围设置无效。",

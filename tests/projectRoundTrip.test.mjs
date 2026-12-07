@@ -78,8 +78,14 @@ test('every project file is written again byte for byte as it was, and again the
         assert.equal(inspectProjectFile(original).encrypted, false, `${name} is encrypted; this test reads plain files.`);
         const once = await resave(original);
         const twice = await resave(once.bytes);
+        const third = await resave(twice.bytes);
+        const onceHeader = headerOf(once.bytes);
+        assert.equal(onceHeader.modelChunks, undefined, `${name} was not written in form 1.`);
+        assert.equal(onceHeader.modelPreludeLength, undefined, `${name} was not written in form 1.`);
         assert.ok(twice.bytes.equals(once.bytes), `${name} changes each time it is written.`);
+        assert.ok(third.bytes.equals(twice.bytes), `${name} changes after load->save->load->save.`);
         assert.equal(twice.bundle.content, once.bundle.content, `${name}'s project changes when it is written.`);
+        assert.equal(third.bundle.content, twice.bundle.content, `${name}'s content changes after load->save->load->save.`);
         if (writtenElsewhere.has(name)) {
             assert.equal((await decodeProjectBundle(once.bytes)).content, once.bundle.content, `${name}'s project changes when it is written.`);
             continue;

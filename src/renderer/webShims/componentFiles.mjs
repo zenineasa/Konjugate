@@ -7,7 +7,8 @@
 
 import { LocalizedError, t } from '../../i18n.mjs';
 import { publicNoticeOf } from '../../ownership.mjs';
-import { decodeProjectContent, encodeProjectContent, inspectProjectContent } from '../../browserProjectCodec.mjs';
+import { BrowserProjectFileError, decodeProjectContent, encodeProjectContent, inspectProjectContent } from '../../browserProjectCodec.mjs';
+import { requireAppBundleContent } from '../../projectFileForms.mjs';
 
 let pending = null;
 let counter = 0;
@@ -25,7 +26,8 @@ async function fromBytes(bytes, fileName, savedAt, password = null) {
         encrypted.set(path, { bytes, fileName, savedAt });
         return { path, fileName, encrypted: true, requiresPassword: true };
     }
-    const { content } = await decodeProjectContent(bytes, { password });
+    const decoded = await decodeProjectContent(bytes, { password });
+    const content = requireAppBundleContent(decoded, (key, values, code) => new BrowserProjectFileError(key, values, code));
     JSON.parse(content);
     return { path: null, fileName, encrypted: Boolean(password), content, sha256: await sha256(content), savedAt };
 }

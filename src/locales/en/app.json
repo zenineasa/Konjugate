@@ -312,6 +312,7 @@
     "phoneMenu.zoomInButton": "Larger interface",
     "phoneMenu.zoomOutButton": "Smaller interface",
     "projectFile.attachmentDamaged": "The projects attachment {attachment} is damaged.",
+    "projectFile.chunkedNotSupported": "This project is saved as a chunked file, which this version of the Konjugate app cannot open yet.",
     "projectFile.document.edgeParameterMode": "Parameter mode in “{name}” must be constant or live.",
     "projectFile.document.edgeParameterSymbols": "Parameter symbols in “{name}” must be unique lower camel case identifiers.",
     "projectFile.document.liveRange": "Live range settings in “{name}” are invalid.",

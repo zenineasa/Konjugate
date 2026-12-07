@@ -326,6 +326,7 @@
     "phoneMenu.zoomInButton": "Interfaccia più grande",
     "phoneMenu.zoomOutButton": "Interfaccia più piccola",
     "projectFile.attachmentDamaged": "L’allegato {attachment} del progetto è danneggiato.",
+    "projectFile.chunkedNotSupported": "Questo progetto è salvato come file suddiviso in blocchi, che questa versione dell’app Konjugate non può ancora aprire.",
     "projectFile.document.edgeParameterMode": "La modalità dei parametri in «{name}» deve essere costante o in tempo reale.",
     "projectFile.document.edgeParameterSymbols": "I simboli dei parametri in «{name}» devono essere identificatori univoci in lower camel case.",
     "projectFile.document.liveRange": "Le impostazioni dell’intervallo in tempo reale in «{name}» non sono valide.",

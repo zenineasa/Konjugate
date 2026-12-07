@@ -24,6 +24,7 @@ import {
     relationshipArraysSentinelName, relationshipsAlike, storeAsRelationshipArray, storeAsSeparateRelationships, storeGroupAsRelationshipArray, unpackRelationshipArrays
 } from '../src/relationshipArrays.mjs';
 import { knownProjectRequirements, unknownProjectRequirement } from '../src/projectRequirements.mjs';
+import { chunkedModelRequirement } from '../src/projectFileForms.mjs';
 import { englishText } from '../src/i18n.mjs';
 import { contentForEngine, rootPortSignalsRequirement } from '../src/components.mjs';
 import { engineDocument, stripEdgeGroups } from '../src/edgeGroups.mjs';
@@ -174,15 +175,15 @@ test('stored back as separate relationships, a model opens in the released apps'
 test('this version names a requires entry it does not know when it opens a project, and knows every one it writes', () => {
     assert.deepEqual([...knownProjectRequirements].sort(), [
         fmuStartValuesRequirement, fmuAttachmentsRequirement, settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement,
-        rootPortSignalsRequirement, relationshipArraysRequirement
+        rootPortSignalsRequirement, relationshipArraysRequirement, chunkedModelRequirement
     ].sort());
-    assert.equal(unknownProjectRequirement({ requires: ['resets', relationshipArraysRequirement] }), null);
+    assert.equal(unknownProjectRequirement({ requires: ['resets', relationshipArraysRequirement, chunkedModelRequirement] }), null);
     assert.equal(unknownProjectRequirement({}), null);
-    assert.equal(unknownProjectRequirement({ requires: ['resets', 'chunkedModel', 'other'] }), 'chunkedModel');
+    assert.equal(unknownProjectRequirement({ requires: ['resets', 'futureFeature', 'other'] }), 'futureFeature');
     const { arrayed } = allToAllFireflies();
     const file = JSON.parse(fileText(arrayed));
-    file.requires.push('chunkedModel');
-    assert.throws(() => open(JSON.stringify(file)), { message: 'This project needs “chunkedModel”, which this version of Konjugate does not know. Open it in a newer version of Konjugate.' });
+    file.requires.push('futureFeature');
+    assert.throws(() => open(JSON.stringify(file)), { message: 'This project needs “futureFeature”, which this version of Konjugate does not know. Open it in a newer version of Konjugate.' });
 });
 
 test('a member changed alone is detached when saved; its pulse strength alone becomes a column', () => {

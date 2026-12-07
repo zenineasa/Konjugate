@@ -21,6 +21,10 @@
 import { LocalizedError } from './i18n.mjs';
 import { normalizePublicNotice } from './ownership.mjs';
 import { isTooLongForText, maximumTextLength, megabytes } from './projectSize.mjs';
+import {
+    attachLazyContent, concatUint8Arrays, decodeChunkedModelSection, encodeModelSection, isChunkedModelHeader,
+    packEncryptedChunkedModel, unpackEncryptedChunkedModel
+} from './projectFileForms.mjs';
 
 const magic = new TextEncoder().encode('KJTF');
 const version = 1;
@@ -29,6 +33,7 @@ const attachmentsVersion = 2;
 const gzipFlag = 1;
 const encryptedFlag = 2;
 const fixedHeaderLength = 10;
+const maxHeaderLength = 64 * 1024;
 
 // A key and its values (src/locales, projectFile.*): the message is the English, and localizedMessage says it in the person's language.
 export class BrowserProjectFileError extends LocalizedError {
@@ -36,6 +41,23 @@ export class BrowserProjectFileError extends LocalizedError {
         super(key, values);
         this.name = 'BrowserProjectFileError';
         this.code = code;
+    }
+}
+
+const createBrowserProjectFileError = (key, values, code) => new BrowserProjectFileError(key, values, code);
+
+async function gzipBytes(bytes) {
+    const compressedStream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+    return new Uint8Array(await new Response(compressedStream).arrayBuffer());
+}
+
+async function gunzipBytes(bytes) {
+    try {
+        const decompressedStream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+        return new Uint8Array(await new Response(decompressedStream).arrayBuffer());
+    } catch (error) {
+        if (error instanceof RangeError) throw new BrowserProjectFileError('projectFile.tooLargeToOpenOver', { limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
+        throw new BrowserProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
     }
 }
 
@@ -88,16 +110,19 @@ async function deriveScryptKey(password, kdf) {
 
 // attachments: [{ kind, name, buffer }], as src/projectFile.mjs writes them (the web edition writes back the ones a file it opened
 // carried, so saving there never drops an FMU kept in the project).
-export async function encodeProjectContent(content, { result = null, password = null, scryptCost = 2 ** 17, publicNotice = null, attachments = null } = {}) {
-    const compressedStream = new Blob([new TextEncoder().encode(content)]).stream().pipeThrough(new CompressionStream('gzip'));
-    const compressed = new Uint8Array(await new Response(compressedStream).arrayBuffer());
+// formLimits: test-only { indented, compact, chunkSize } overriding the V8 string limit to exercise forms 2 and 3 on small models.
+export async function encodeProjectContent(content, { result = null, password = null, scryptCost = 2 ** 17, publicNotice = null, attachments = null, formLimits = null } = {}) {
+    const encodedModel = await encodeModelSection(content, { formLimits, gzip: gzipBytes, sha256Hex, createError: createBrowserProjectFileError });
+    const compressed = password && encodedModel.form === 3
+        ? packEncryptedChunkedModel(encodedModel.modelPayload, encodedModel.modelMetadata)
+        : encodedModel.modelPayload;
     const resultBytes = result ? (result instanceof Uint8Array ? result : new Uint8Array(result)) : new Uint8Array(0);
     let flags = gzipFlag;
-    let payload = concatBytes(compressed, resultBytes);
     const kept = (attachments ?? []).map((attachment) => ({ ...attachment, buffer: attachment.buffer instanceof Uint8Array ? attachment.buffer : new Uint8Array(attachment.buffer) }));
-    for (const attachment of kept) payload = concatBytes(payload, attachment.buffer);
+    let payload = concatUint8Arrays([compressed, resultBytes, ...kept.map((attachment) => attachment.buffer)]);
     const metadata = {
         compression: 'gzip', modelPayloadLength: compressed.length, resultPayloadLength: resultBytes.length,
+        ...(password ? {} : encodedModel.modelMetadata),
         ...(kept.length ? { attachments: await Promise.all(kept.map(async ({ kind, name, buffer }) => ({ kind: String(kind), name: String(name ?? ''), length: buffer.length, sha256: await sha256Hex(buffer) }))) } : {})
     };
 
@@ -120,6 +145,10 @@ export async function encodeProjectContent(content, { result = null, password = 
     }
 
     const header = new TextEncoder().encode(JSON.stringify(metadata));
+    if (header.length > maxHeaderLength) {
+        const counts = encodedModel.counts ?? { nodes: 0, relationships: 0 };
+        throw new BrowserProjectFileError('projectFile.tooLargeToSave', { limit: megabytes(maximumTextLength), ...counts }, 'TOO_LARGE');
+    }
     const bytes = new Uint8Array(fixedHeaderLength + header.length + payload.length);
     bytes.set(magic, 0);
     bytes[4] = kept.length ? attachmentsVersion : version;
@@ -205,16 +234,19 @@ export async function decodeProjectContent(bytes, { password = null } = {}) {
         }
         attachments.push({ kind: String(entry.kind ?? ''), name: String(entry.name ?? ''), sha256: entry.sha256, buffer });
     }
+    const modelSlice = payload.subarray(0, modelPayloadLength);
+    const unpackedEncrypted = encrypted ? unpackEncryptedChunkedModel(modelSlice) : null;
+    if (encrypted ? unpackedEncrypted : isChunkedModelHeader(metadata)) {
+        const chunkSection = unpackedEncrypted ? unpackedEncrypted.modelSection : modelSlice;
+        const chunkMetadata = unpackedEncrypted ? unpackedEncrypted.modelMetadata : metadata;
+        const document = await decodeChunkedModelSection(chunkSection, chunkMetadata, {
+            gunzip: gunzipBytes, sha256Hex, createError: createBrowserProjectFileError
+        });
+        return attachLazyContent({ form: 3, document, result: resultPayloadLength ? payload.subarray(modelPayloadLength, modelPayloadLength + resultPayloadLength) : null, attachments }, document);
+    }
     // A model longer than the browser can hold as one text is said to be too large, with its size, never damaged
     // (docs/proposals/largerProjects.md, recommendation 1); one too large even for a buffer, by how much it is more.
-    let inflated;
-    try {
-        const decompressedStream = new Blob([payload.subarray(0, modelPayloadLength)]).stream().pipeThrough(new DecompressionStream('gzip'));
-        inflated = await new Response(decompressedStream).arrayBuffer();
-    } catch (error) {
-        if (error instanceof RangeError) throw new BrowserProjectFileError('projectFile.tooLargeToOpenOver', { limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
-        throw new BrowserProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
-    }
+    const inflated = await gunzipBytes(payload.subarray(0, modelPayloadLength));
     let content;
     try {
         content = new TextDecoder('utf-8').decode(inflated);

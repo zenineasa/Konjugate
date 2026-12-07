@@ -14,7 +14,8 @@ export const knownProjectRequirements = Object.freeze([
     'resets', // src/resets.mjs
     'resetCrossings', // src/resets.mjs
     'rootPortSignals', // src/components.mjs
-    'relationshipArrays' // src/relationshipArrays.mjs
+    'relationshipArrays', // src/relationshipArrays.mjs
+    'chunkedModel' // src/projectFileForms.mjs
 ]);
 
 const known = new Set(knownProjectRequirements);
@@ -25,4 +26,16 @@ export function unknownProjectRequirement(document) {
     if (!Array.isArray(required)) return null;
     const unknown = required.find((entry) => typeof entry !== 'string' || !known.has(entry));
     return unknown === undefined ? null : String(typeof unknown === 'string' ? unknown : JSON.stringify(unknown));
+}
+
+// Sentinel relationship placed first in a file that needs a feature released versions lack: its source node (0) does not exist, so
+// every released app refuses the file at open, naming it, while this version recognises it by `sentinel`.
+export function sentinelEdge({ id, name, requirement }) {
+    return {
+        id,
+        name,
+        sentinel: requirement,
+        source: { nodeId: 0 },
+        target: { nodeId: 0 }
+    };
 }

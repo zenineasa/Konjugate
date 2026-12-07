@@ -435,7 +435,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             const fileName = (await exampleFiles()).find((name) => exampleIdFromFileName(name) === example.replace(/\.kjt$/, ''));
             if (!fileName) throw new ToolInputError(`There is no bundled example "${example}". Call new_model with list_examples true to see them.`);
             const bundle = await decodeProjectBundle(await readFile(join(examplesDirectory, fileName)));
-            const document = JSON.parse(bundle.content);
+            const document = bundle.document ?? JSON.parse(bundle.content);
             const refused = unsupportedReason(document);
             if (refused) throw new ToolInputError(`The example "${example}" is not available to agents, because ${refused}. Open it in the Konjugate app instead: ${exampleAppLinkUrl(fileName)}`);
             const created = addModel(document, { example: exampleIdFromFileName(fileName) });
@@ -465,7 +465,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
                 if (error.code === 'DECRYPTION_FAILED') throw new ToolInputError(`"${name}" is protected by a password. An agent never handles a project's password: the person opens it in the app.`);
                 throw new ToolInputError(`"${name}" is not a Konjugate project this version can read: ${error.message}`);
             }
-            const document = JSON.parse(bundle.content);
+            const document = bundle.document ?? JSON.parse(bundle.content);
             if (document.format !== 'konjugate' || document.version !== 1) throw new ToolInputError(`"${name}" is not a Konjugate project this version can read.`);
             const refused = unsupportedReason(document);
             if (refused) throw new ToolInputError(`"${name}" cannot be opened here, because ${refused}. The person can open it in the app.`);

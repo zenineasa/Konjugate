@@ -326,6 +326,7 @@
     "phoneMenu.zoomInButton": "Interface maior",
     "phoneMenu.zoomOutButton": "Interface menor",
     "projectFile.attachmentDamaged": "O anexo do projeto {attachment} está danificado.",
+    "projectFile.chunkedNotSupported": "Este projeto está salvo como um arquivo dividido em partes, que esta versão do aplicativo Konjugate ainda não consegue abrir.",
     "projectFile.document.edgeParameterMode": "O modo do parâmetro em “{name}” deve ser constante ou em tempo real.",
     "projectFile.document.edgeParameterSymbols": "Os símbolos de parâmetro em “{name}” devem ser identificadores únicos em lower camel case.",
     "projectFile.document.liveRange": "As configurações de faixa em tempo real em “{name}” são inválidas.",

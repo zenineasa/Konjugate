@@ -27,6 +27,7 @@
 // No DOM, no i18n strings of its own beyond the errors' keys: the renderer, the engine handoff, the tests and the scripts share it.
 
 import { LocalizedError } from './i18n.mjs';
+import { sentinelEdge } from './projectRequirements.mjs';
 
 export const relationshipArraysRequirement = 'relationshipArrays';
 // The sentinel's name: English in every language, since it is data; the version is the first release that reads arrays.
@@ -526,13 +527,7 @@ function sentinelFor(document, records, edges) {
         if (key === 'id' && Number.isSafeInteger(value)) largest = Math.max(largest, value);
     });
     records.forEach((record) => { largest = Math.max(largest, largestArrayId(record)); });
-    return {
-        id: largest + 1,
-        name: relationshipArraysSentinelName,
-        sentinel: relationshipArraysRequirement,
-        source: { nodeId: 0 },
-        target: { nodeId: 0 }
-    };
+    return sentinelEdge({ id: largest + 1, name: relationshipArraysSentinelName, requirement: relationshipArraysRequirement });
 }
 
 // ---- Storing relationships as an array, and back -----------------------------------------------------------------------------

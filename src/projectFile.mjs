@@ -6,6 +6,10 @@ import { gunzip, gzip } from 'node:zlib';
 import { LocalizedError } from './i18n.mjs';
 import { normalizePublicNotice } from './ownership.mjs';
 import { isTooLongForText, maximumTextLength, megabytes } from './projectSize.mjs';
+import {
+    attachLazyContent, decodeChunkedModelSection, documentCounts, encodeModelSection, isChunkedModelHeader,
+    packEncryptedChunkedModel, stringifyJsonChecked, unpackEncryptedChunkedModel
+} from './projectFileForms.mjs';
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
@@ -87,6 +91,21 @@ export function sha256Hex(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
 }
 
+const createProjectFileError = (key, values, code) => new ProjectFileError(key, values, code);
+
+async function gzipBuffer(bytes, level) {
+    return gzipAsync(bytes, { level });
+}
+
+async function gunzipBuffer(bytes) {
+    try {
+        return await gunzipAsync(bytes, { maxOutputLength });
+    } catch (error) {
+        if (isTooLongForText(error)) throw new ProjectFileError('projectFile.tooLargeToOpenOver', { limit: megabytes(maxOutputLength) }, 'TOO_LARGE');
+        throw new ProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
+    }
+}
+
 // resultBranches (an array of {buffer, branchUuid, parentBranchUuid, forkTime, label}) saves an
 // entire branch tree instead of the single active result `result` saves -- mutually exclusive
 // with `result`; pass at most one. A single-branch save (bare `result`, or `resultBranches` with
@@ -102,9 +121,26 @@ export function sha256Hex(bytes) {
 // attachments, when given, is [{ kind, name, buffer }]: each kept after the results, named in the header by its kind ("fmu"), a name to
 // show, its length and its SHA-256, by which the project's document refers to it. A file with any is container version 2.
 // compression: 'gzip' (every project file), or 'none' for the engine's own input alone (encodeEngineInput below).
-export async function encodeProjectFile(content, { password = null, scryptCost = 2 ** 17, result = null, resultBranches = null, publicNotice = null, attachments = null, compression = 'gzip' } = {}) {
+// formLimits: test-only { indented, compact, chunkSize } overriding the V8 string limit to exercise forms 2 and 3 on small models.
+export async function encodeProjectFile(content, { password = null, scryptCost = 2 ** 17, result = null, resultBranches = null, publicNotice = null, attachments = null, compression = 'gzip', formLimits = null } = {}) {
     const stored = compression === 'none';
-    const compressed = stored ? Buffer.from(content, 'utf8') : await gzipAsync(Buffer.from(content, 'utf8'), { level: 9 });
+    const encodedModel = stored
+        ? {
+            form: 1,
+            modelPayload: Buffer.from(
+                typeof content === 'string'
+                    ? content
+                    : stringifyJsonChecked(content, { createError: createProjectFileError, counts: documentCounts(content) }),
+                'utf8'
+            ),
+            modelMetadata: {},
+            counts: typeof content === 'string' ? null : documentCounts(content)
+        }
+        : await encodeModelSection(content, { formLimits, gzip: gzipBuffer, sha256Hex, createError: createProjectFileError });
+    let compressed = Buffer.isBuffer(encodedModel.modelPayload) ? encodedModel.modelPayload : Buffer.from(encodedModel.modelPayload);
+    if (password && encodedModel.form === 3) {
+        compressed = Buffer.from(packEncryptedChunkedModel(compressed, encodedModel.modelMetadata));
+    }
     const branches = (resultBranches ?? (result ? [{ buffer: result }] : []))
         .map((branch) => ({ ...branch, buffer: Buffer.isBuffer(branch.buffer) ? branch.buffer : Buffer.from(branch.buffer) }));
     const isLegacyShape = branches.length <= 1 && !branches.some((branch) => branch.branchUuid);
@@ -115,6 +151,7 @@ export async function encodeProjectFile(content, { password = null, scryptCost =
         compression: stored ? 'none' : 'gzip',
         modelPayloadLength: compressed.length,
         resultPayloadLength: isLegacyShape ? (branches[0]?.buffer.length ?? 0) : 0,
+        ...(password ? {} : encodedModel.modelMetadata),
         ...(isLegacyShape ? {} : {
             resultSections: branches.map(({ buffer, ...branchMetadata }) => ({ length: buffer.length, ...branchMetadata }))
         }),
@@ -140,6 +177,10 @@ export async function encodeProjectFile(content, { password = null, scryptCost =
     }
 
     const header = Buffer.from(JSON.stringify(metadata), 'utf8');
+    if (header.length > maxHeaderLength) {
+        const counts = encodedModel.counts ?? { nodes: 0, relationships: 0 };
+        throw new ProjectFileError('projectFile.tooLargeToSave', { limit: megabytes(maximumTextLength), ...counts }, 'TOO_LARGE');
+    }
     const prefix = Buffer.alloc(fixedHeaderLength);
     magic.copy(prefix);
     prefix[4] = kept.length ? attachmentsVersion : version;
@@ -211,23 +252,30 @@ export async function decodeProjectBundle(buffer, { password = null } = {}) {
         }
         return { kind: String(entry.kind ?? ''), name: String(entry.name ?? ''), sha256: entry.sha256, buffer };
     });
-    // A model longer than this version can hold as one text is said to be too large, with its size, never damaged
-    // (docs/proposals/largerProjects.md, recommendation 1): past the gunzip limit its size is not known, only that it is more.
-    let inflated;
-    try {
-        inflated = await gunzipAsync(plaintext.subarray(0, modelPayloadLength), { maxOutputLength });
-    } catch (error) {
-        if (isTooLongForText(error)) throw new ProjectFileError('projectFile.tooLargeToOpenOver', { limit: megabytes(maxOutputLength) }, 'TOO_LARGE');
-        throw new ProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
-    }
-    let content;
-    try {
-        content = inflated.toString('utf8');
-    } catch (error) {
-        if (isTooLongForText(error)) {
-            throw new ProjectFileError('projectFile.tooLargeToOpen', { megabytes: megabytes(inflated.length), limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
+    const encrypted = Boolean(flags & encryptedFlag);
+    const modelSlice = plaintext.subarray(0, modelPayloadLength);
+    const unpackedEncrypted = encrypted ? unpackEncryptedChunkedModel(modelSlice) : null;
+    const chunked = encrypted ? Boolean(unpackedEncrypted) : isChunkedModelHeader(metadata);
+    let document = null;
+    let content = null;
+    if (chunked) {
+        const chunkSection = unpackedEncrypted ? unpackedEncrypted.modelSection : modelSlice;
+        const chunkMetadata = unpackedEncrypted ? unpackedEncrypted.modelMetadata : metadata;
+        document = await decodeChunkedModelSection(chunkSection, chunkMetadata, {
+            gunzip: gunzipBuffer, sha256Hex, createError: createProjectFileError
+        });
+    } else {
+        // A model longer than this version can hold as one text is said to be too large, with its size, never damaged
+        // (docs/proposals/largerProjects.md, recommendation 1): past the gunzip limit its size is not known, only that it is more.
+        const inflated = await gunzipBuffer(plaintext.subarray(0, modelPayloadLength));
+        try {
+            content = inflated.toString('utf8');
+        } catch (error) {
+            if (isTooLongForText(error)) {
+                throw new ProjectFileError('projectFile.tooLargeToOpen', { megabytes: megabytes(inflated.length), limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
+            }
+            throw new ProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
         }
-        throw new ProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
     }
     try {
         let offset = modelPayloadLength;
@@ -237,19 +285,24 @@ export async function decodeProjectBundle(buffer, { password = null } = {}) {
             offset += length;
             return { ...section, buffer };
         }).filter((branch) => branch.buffer);
-        return {
-            content,
+        const bundle = {
             // result stays the first (in a legacy/single-branch file, the only) branch's buffer,
             // so every existing caller reading .result alone keeps working unchanged.
             result: resultBranches[0]?.buffer ?? null,
             resultBranches: resultBranches.length ? resultBranches : null,
             attachments
         };
+        if (chunked) return attachLazyContent({ ...bundle, form: 3, document }, document);
+        return { content, ...bundle };
     } catch {
         throw new ProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
     }
 }
 
 export async function decodeProjectFile(buffer, options = {}) {
-    return (await decodeProjectBundle(buffer, options)).content;
+    const bundle = await decodeProjectBundle(buffer, options);
+    if (bundle.content === null) {
+        throw new ProjectFileError('projectFile.tooLargeToOpenOver', { limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
+    }
+    return bundle.content;
 }

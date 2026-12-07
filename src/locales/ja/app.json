@@ -326,6 +326,7 @@
     "phoneMenu.zoomInButton": "画面表示を拡大",
     "phoneMenu.zoomOutButton": "画面表示を縮小",
     "projectFile.attachmentDamaged": "プロジェクトの添付ファイル {attachment} が破損しています。",
+    "projectFile.chunkedNotSupported": "このプロジェクトは分割ファイルとして保存されており、このバージョンの Konjugate アプリではまだ開けません。",
     "projectFile.document.edgeParameterMode": "「{name}」のパラメーターのモードは定数かライブでなければなりません。",
     "projectFile.document.edgeParameterSymbols": "「{name}」のパラメーター記号は、重複のないローワーキャメルケースの識別子でなければなりません。",
     "projectFile.document.liveRange": "「{name}」のライブ範囲の設定が無効です。",

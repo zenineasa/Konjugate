@@ -21,6 +21,7 @@ import { tutorialModelFiles, tutorialsForExample } from '../../tutorials/index.m
 import { publicNoticeOf } from '../../ownership.mjs';
 import { fmuKeptInProject } from '../../nodeProgram.mjs';
 import { BrowserProjectFileError, decodeProjectContent, encodeProjectContent, inspectProjectContent } from '../../browserProjectCodec.mjs';
+import { requireAppBundleContent } from '../../projectFileForms.mjs';
 import { rendererResultProjection } from '../../resultSession.mjs';
 import { registerCompletedResult } from '../../webEngineLiveShim.mjs';
 
@@ -75,6 +76,8 @@ function attachmentsFor(content) {
     return { attachments, missing };
 }
 
+const createBrowserProjectFileError = (key, values, code) => new BrowserProjectFileError(key, values, code);
+
 async function fileFromBytes(bytes, fileName, handle = null, password = null) {
     const inspection = inspectProjectContent(bytes);
     if (!password && inspection.encrypted) {
@@ -83,6 +86,7 @@ async function fileFromBytes(bytes, fileName, handle = null, password = null) {
         return { path, fileName, encrypted: true, requiresPassword: true, ...(inspection.publicNotice ? { publicNotice: inspection.publicNotice } : {}) };
     }
     const decoded = await decodeProjectContent(bytes, { password });
+    const content = requireAppBundleContent(decoded, createBrowserProjectFileError);
     for (const attachment of decoded.attachments ?? []) openedAttachments.set(attachment.sha256, attachment);
     const path = handle ? String(++handleCounter) : null;
     if (handle) fileHandles.set(path, handle);
@@ -94,7 +98,7 @@ async function fileFromBytes(bytes, fileName, handle = null, password = null) {
         registerCompletedResult(jobId, result);
         embeddedResult = { sessionId: jobId, result: rendererResultProjection(result) };
     }
-    return { path, fileName, encrypted: Boolean(password), content: decoded.content, embeddedResult };
+    return { path, fileName, encrypted: Boolean(password), content, embeddedResult };
 }
 
 async function open() {
@@ -289,7 +293,9 @@ const autosave = {
         const record = await autosaveRequest('readonly', (store) => store.get(autosaveKey));
         if (!record?.bytes) return null;
         const { bytes, ...details } = record;
-        return { ...details, content: (await decodeProjectContent(bytes)).content };
+        const decoded = await decodeProjectContent(bytes);
+        const content = requireAppBundleContent(decoded, createBrowserProjectFileError);
+        return { ...details, content };
     },
     clear: () => autosaveRequest('readwrite', (store) => store.delete(autosaveKey)),
     // The kept project downloaded as a file (its bytes are what Save writes), before something else is kept in its place. Whether

@@ -12,6 +12,7 @@
 import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { decodeResultColumns, decodeResultFile, forEachResultBatch } from '../../src/engineProtocol.mjs';
 import { decodeProjectBundle, encodeEngineInput, encodeProjectFile } from '../../src/projectFile.mjs';
 import { largeModel } from './models.mjs';
@@ -48,8 +49,7 @@ function engine(executable, args) {
 }
 
 async function opened(directory) {
-    const bundle = await decodeProjectBundle(await readFile(join(directory, 'model.kjt')));
-    return bundle.content;
+    return decodeProjectBundle(await readFile(join(directory, 'model.kjt')));
 }
 
 let report;
@@ -57,12 +57,20 @@ if (step === 'make') {
     const [family, size, periods, directory] = rest;
     const made = await timed(async () => {
         const { document, run, nodes, relationships } = largeModel(family, Number(size), { periods: Number(periods) });
-        // As the app saves a project: JSON indented by four (src/renderer/renderer.mjs, projectFileContent), gzip level 9.
-        const text = `${JSON.stringify(document, null, 4)}\n`;
-        const file = await encodeProjectFile(text);
+        // As the app saves a project: form 1 (indented by four, gzip level 9) when it fits, else compact or chunked (recommendation 9).
+        let textBytes = null;
+        let input = document;
+        try {
+            const text = `${JSON.stringify(document, null, 4)}\n`;
+            textBytes = Buffer.byteLength(text);
+            input = text;
+        } catch (error) {
+            if (error?.code !== 'ERR_STRING_TOO_LONG' && !(error instanceof RangeError)) throw error;
+        }
+        const file = await encodeProjectFile(input);
         await writeFile(join(directory, 'model.kjt'), file);
         await writeFile(join(directory, 'run.json'), JSON.stringify(run));
-        return { nodes, relationships, textBytes: Buffer.byteLength(text), fileBytes: file.length };
+        return { nodes, relationships, ...(textBytes !== null ? { textBytes } : {}), fileBytes: file.length };
     });
     report = { ...made.value, milliseconds: made.milliseconds };
 } else if (step === 'open') {
@@ -70,29 +78,38 @@ if (step === 'make') {
     const [directory] = rest;
     // A model with relationship arrays is unpacked as the window does, each member an ordinary relationship (until stage 2).
     const done = await timed(async () => {
-        const content = await opened(directory);
-        JSON.parse(content);
-        const document = JSON.parse(content);
+        const bundle = await opened(directory);
+        let document;
+        if (bundle.document) {
+            document = bundle.document;
+        } else {
+            JSON.parse(bundle.content);
+            document = JSON.parse(bundle.content);
+        }
         return (isPackedDocument(document) ? unpackRelationshipArrays(document) : document).edges.length;
     });
     report = { relationships: done.value, milliseconds: done.milliseconds };
 } else if (step === 'save') {
-    // As the app saves one: the document written as JSON indented by four, gzipped at level 9, read back and compared.
+    // As the app saves one: form 1, 2 or 3 depending on size, read back and compared.
     // A model with relationship arrays is held unpacked, as the window holds it, and packed as Save packs it.
     const [directory] = rest;
-    const read = JSON.parse(await opened(directory));
+    const initial = await opened(directory);
+    const read = initial.document ?? JSON.parse(initial.content);
     const document = isPackedDocument(read) ? unpackRelationshipArrays(read) : read;
     const done = await timed(async () => {
-        const text = `${JSON.stringify(packRelationshipArrays(document), null, 4)}\n`;
-        const file = await encodeProjectFile(text);
-        if ((await decodeProjectBundle(file)).content !== text) throw new Error('The saved project did not read back.');
+        const packed = packRelationshipArrays(document);
+        const file = await encodeProjectFile(packed);
+        const reopened = await decodeProjectBundle(file);
+        const actual = reopened.document ?? JSON.parse(reopened.content);
+        if (!isDeepStrictEqual(actual, packed)) throw new Error('The saved project did not read back.');
         return file.length;
     });
     report = { fileBytes: done.value, milliseconds: done.milliseconds };
 } else if (step === 'validate' || step === 'run') {
     // As the app hands a model to its engine (src/engineAdapter.mjs): compact JSON, as it is (encodeEngineInput).
     const [directory, executable] = rest;
-    const content = JSON.stringify(JSON.parse(await opened(directory)));
+    const bundle = await opened(directory);
+    const content = bundle.content ?? JSON.stringify(bundle.document);
     const prepared = await timed(async () => writeFile(join(directory, 'input.kjt'), await encodeEngineInput(content)));
     const args = step === 'validate'
         ? ['validate', join(directory, 'input.kjt'), '--report', join(directory, 'validation.bin')]

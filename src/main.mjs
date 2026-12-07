@@ -8,7 +8,8 @@ import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, wr
 import { homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
 import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { decodeProjectBundle, encodeProjectFile, inspectProjectFile } from './projectFile.mjs';
+import { decodeProjectBundle, encodeProjectFile, inspectProjectFile, ProjectFileError } from './projectFile.mjs';
+import { requireAppBundleContent } from './projectFileForms.mjs';
 import { createLintScheduler, lintHash } from './lintScheduler.mjs';
 import { pythonProgramLintScript } from './pythonProgramLint.mjs';
 import { choosePython, createKonjugatePython, downloadSize, missingModules, packageForModule, pythonVersion, shippedPython, validPackageName } from './pythonToolchain.mjs';
@@ -1544,18 +1545,21 @@ async function createEmbeddedResultSession(resultBytes, branchMetadata = {}) {
     }
 }
 
+const createProjectFileError = (key, values, code) => new ProjectFileError(key, values, code);
+
 // embeddedResult stays the first (in a legacy/single-branch file, the only) branch, so every
 // existing renderer code path that only knows about one embedded result keeps working unchanged.
 // embeddedBranches carries the rest (or, for a genuinely multi-branch save, all of them again --
 // see loadProjectDocument's own dedup-by-sessionId) for the renderer to rebuild its branch tree.
 async function decodeProjectForRenderer(bytes, options = {}) {
     const bundle = await decodeProjectBundle(bytes, options);
-    JSON.parse(bundle.content);
+    let content = requireAppBundleContent(bundle, createProjectFileError);
+    JSON.parse(content);
     // The FMUs the project keeps, installed in this computer's library where it does not have them (stage 8).
     let installedFromProject = [];
     if (bundle.attachments?.length) {
-        const placed = await installProjectAttachments(join(app.getPath('userData'), 'packages'), bundle.content, bundle.attachments);
-        bundle.content = placed.content;
+        const placed = await installProjectAttachments(join(app.getPath('userData'), 'packages'), content, bundle.attachments);
+        content = placed.content;
         installedFromProject = placed.installed;
     }
     const branchSessions = [];
@@ -1563,7 +1567,7 @@ async function decodeProjectForRenderer(bytes, options = {}) {
         branchSessions.push(await createEmbeddedResultSession(buffer, branchMetadata));
     }
     return {
-        content: bundle.content,
+        content,
         embeddedResult: branchSessions[0] ?? null,
         embeddedBranches: branchSessions.length > 1 ? branchSessions : null,
         ...(installedFromProject.length ? { installedFmus: installedFromProject } : {})
@@ -3089,7 +3093,7 @@ async function readComponentFile(path, { password = null } = {}) {
         pendingEncryptedComponents.add(path);
         return { path, fileName: basename(path), encrypted: true, requiresPassword: true };
     }
-    const { content } = await decodeProjectBundle(bytes, { password });
+    const content = requireAppBundleContent(await decodeProjectBundle(bytes, { password }), createProjectFileError);
     JSON.parse(content);
     return {
         path, fileName: basename(path), encrypted: Boolean(password), content,
@@ -4863,6 +4867,7 @@ async function runCliMode() {
         // KONJUGATE_PASSWORD, not a --password flag, matching the engine's own CLI convention
         // for the same input -- a password never belongs in shell history or a process list.
         bundle = await decodeProjectBundle(await readFile(inputPath), { password: process.env.KONJUGATE_PASSWORD });
+        requireAppBundleContent(bundle, createProjectFileError);
         // FMUs the project keeps, installed where this computer does not have them, so the run can resolve them (stage 8).
         if (bundle.attachments?.length) bundle.content = (await installProjectAttachments(join(app.getPath('userData'), 'packages'), bundle.content, bundle.attachments)).content;
     } catch (error) {
@@ -4871,7 +4876,7 @@ async function runCliMode() {
         return;
     }
     // A feature this version does not know is refused by name, as the app refuses it at open (src/projectRequirements.mjs).
-    const unknownRequirement = unknownProjectRequirement(JSON.parse(bundle.content));
+    const unknownRequirement = unknownProjectRequirement(bundle.document ?? JSON.parse(bundle.content));
     if (unknownRequirement !== null) {
         console.error(englishText('projectFile.document.unknownRequirement', { feature: unknownRequirement }));
         app.exit(1);

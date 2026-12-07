@@ -326,6 +326,7 @@
     "phoneMenu.zoomInButton": "인터페이스 크게",
     "phoneMenu.zoomOutButton": "인터페이스 작게",
     "projectFile.attachmentDamaged": "프로젝트 첨부 파일 {attachment}이(가) 손상되었습니다.",
+    "projectFile.chunkedNotSupported": "이 프로젝트는 분할된 파일로 저장되어 있어 이 버전의 Konjugate 앱에서는 아직 열 수 없습니다.",
     "projectFile.document.edgeParameterMode": "“{name}”의 파라미터 모드는 상수 또는 라이브여야 합니다.",
     "projectFile.document.edgeParameterSymbols": "“{name}”의 파라미터 기호는 고유한 lowerCamelCase 식별자여야 합니다.",
     "projectFile.document.liveRange": "“{name}”의 라이브 범위 설정이 잘못되었습니다.",

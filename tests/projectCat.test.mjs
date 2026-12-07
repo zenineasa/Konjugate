@@ -345,10 +345,10 @@ test('5. encrypted files never decrypt even with KONJUGATE_PASSWORD set; unreada
 
     // Unsupported document `requires` feature
     const futureDoc = JSON.parse(decoded);
-    futureDoc.requires = ['chunkedModel'];
+    futureDoc.requires = ['futureFeature'];
     const futureDocPath = join(folder, 'futureFeature.kjt');
     await writeFile(futureDocPath, await encodeProjectFile(JSON.stringify(futureDoc)));
-    await expectUnreadableOk(futureDocPath, /This project needs “chunkedModel”, which this version of Konjugate does not know\./);
+    await expectUnreadableOk(futureDocPath, /This project needs “futureFeature”, which this version of Konjugate does not know\./);
 
     // Non-Konjugate JSON document
     const foreignDocPath = join(folder, 'foreignDoc.kjt');

@@ -460,5 +460,6 @@
     "cards.reset.crossing.rises": "A chip beside a reset's condition that types the arrow ↗ into it: the condition fires when a value rises through another, carried by the motion. Short, lower case.",
     "cards.reset.firesNote": "Under a reset from an older file that fired when its comparison changed either way (fires: \"crosses\"). Its condition is now shown with the crossing arrow ↕. Keep ↕ as it is.",
     "cards.reset.words.crossingWhile": "A reset's condition in words: {crossing} is a phrase like \"when Excitation rises through 1\", {guard} a formula like \"Enabled > 0.5\" that must hold at that instant.",
-    "formula.crossingChain": "Under a reset's condition typed in LaTeX: a chain such as 0 ↗ x ↗ 1 cannot be read. Keep the arrows and symbols as they are."
+    "formula.crossingChain": "Under a reset's condition typed in LaTeX: a chain such as 0 ↗ x ↗ 1 cannot be read. Keep the arrows and symbols as they are.",
+    "cards.edge.results.arrayOmitted": "Shown on the Results tab of a relationship belonging to an omitted relationship array when the model's arrays exceed 10,000 parts and this array is among the largest left out. Keep \"Record array members' parts\" matching run.recordArrayParts."
 }

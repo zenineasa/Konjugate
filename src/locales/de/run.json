@@ -147,6 +147,8 @@
     "run.python.missing": "Die Python-Programme dieses Modells importieren {modules}, das Konjugates Python noch nicht hat.",
     "run.python.missingOwn": "Die Python-Programme dieses Modells importieren {modules}, das im verwendeten Python ({path}) fehlt. Installieren Sie es dort, oder wählen Sie Konjugates Python unter Einstellungen › Provider.",
     "run.realTime": "Echtzeit",
+    "run.recordArrayParts": "Teile der Array-Mitglieder aufzeichnen",
+    "run.recordArrayPartsHint": "Nur nötig, wenn Beziehungs-Arrays insgesamt mehr als 10.000 Teile haben.",
     "run.relativeTolerance": "Relative Toleranz",
     "run.repeat.aParameter": "einem Parameter",
     "run.repeat.continued": "Diese Simulation wurde nach ihrem Ende fortgesetzt und kann deshalb nicht aus ihrer Aufzeichnung wiederholt werden; wiederholen Sie eine Simulation, die in einem Zug vom Anfang bis zum Ende lief.",

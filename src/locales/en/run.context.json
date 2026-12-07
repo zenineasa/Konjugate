@@ -92,5 +92,7 @@
     "run.repeat.continued": "When a run of the web edition is repeated from its record, with the changes made to its controls during it: why it cannot be.",
     "run.repeat.notShared": "When a run of the web edition is repeated from its record, with the changes made to its controls during it: why it cannot be. {parameter} is a parameter's name.",
     "run.repeat.parameterUnnamed": "When a run of the web edition is repeated from its record, with the changes made to its controls during it: why it cannot be. Stands for {parameter} at the start of run.repeat.notShared when the parameter has no name.",
-    "run.python.missing": "In the Run dialog, before a run: Python modules (names never translated) that the model's programs import and that Konjugate's own Python lacks; Install buttons follow."
+    "run.python.missing": "In the Run dialog, before a run: Python modules (names never translated) that the model's programs import and that Konjugate's own Python lacks; Install buttons follow.",
+    "run.recordArrayParts": "A checkbox in the Run dialog's saved run-configuration options, off by default. Records each member's part in the results even when the model's relationship arrays have more than 10,000 parts.",
+    "run.recordArrayPartsHint": "Hint under the checkbox \"Record array members' parts\" in the Run dialog."
 }

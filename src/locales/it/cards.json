@@ -132,6 +132,7 @@
     "cards.edge.resets.undo.moved": "Reset di {relationship} riordinati",
     "cards.edge.resets.undo.removed": "Reset di {relationship} rimosso",
     "cards.edge.results": "Risultati",
+    "cards.edge.results.arrayOmitted": "Le parti dei membri di questo array non sono state registrate in questa esecuzione: gli array del modello hanno più di 10.000 parti e questo array è tra i più grandi. Attiva «Registra le parti dei membri dell'array» nelle impostazioni di esecuzione ed esegui di nuovo per vederle.",
     "cards.edge.results.notInRun": "Questa relazione non faceva parte della simulazione da cui provengono questi risultati.",
     "cards.edge.results.nothingRecorded": "Nulla di registrato",
     "cards.edge.results.older": "Questi risultati sono precedenti alla registrazione dei valori di ogni relazione. Eseguire di nuovo il modello per vederli.",

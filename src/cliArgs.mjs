@@ -1,21 +1,34 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// A rudimentary `--flag value` / `--flag` (boolean) parser -- no arg-parsing library, matching
-// how the engine's own CLI (engine/src/main.cpp) parses its flags by hand.
-export function parseCliFlags(args) {
+// Flags that never take a separate following value token on `--cli`, so they cannot swallow a positional file path after them.
+export const defaultBooleanCliFlags = new Set(['record-array-parts']);
+
+// Splits CLI arguments after a subcommand into positional arguments and `--flag value` / `--flag` pairs.
+export function splitCliArgs(args, { booleanFlags = defaultBooleanCliFlags } = {}) {
+    const positionals = [];
     const flags = {};
     for (let index = 0; index < args.length; index += 1) {
-        if (!args[index].startsWith('--')) continue;
-        const key = args[index].slice(2);
+        const token = args[index];
+        if (!token.startsWith('--')) {
+            positionals.push(token);
+            continue;
+        }
+        const key = token.slice(2);
         const next = args[index + 1];
-        if (next !== undefined && !next.startsWith('--')) {
+        if (!booleanFlags.has(key) && next !== undefined && !next.startsWith('--')) {
             flags[key] = next;
             index += 1;
         } else {
             flags[key] = true;
         }
     }
-    return flags;
+    return { positionals, flags };
+}
+
+// A rudimentary `--flag value` / `--flag` (boolean) parser -- no arg-parsing library, matching
+// how the engine's own CLI (engine/src/main.cpp) parses its flags by hand.
+export function parseCliFlags(args, options) {
+    return splitCliArgs(args, options).flags;
 }
 
 // requested (from --configuration) matches a run configuration's name first, then its numeric

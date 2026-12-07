@@ -36,5 +36,8 @@
     "results.compare.beforeTuning": "In a plot of a parameter tuning's result: the name of the line the model gave with the parameters before tuning.",
     "results.compare.afterTuning": "In a plot of a parameter tuning's result: the name of the line the model gives with the tuned parameters.",
     "results.runFailure.pythonMissingOwn": "A line in the notice saying why a run stopped. “python -m pip install {package}” is a command and stays as it is.",
-    "results.execution.checkpoints": "A line of the run's summary (Results, the method it ran with) for a run whose checkpoints, the points a run can be forked or continued from, were kept only every {every} samples so they fit in {megabytes} megabytes (10^6 bytes); keep the unit's usual short form in your language. A fork between two kept checkpoints starts from the earlier one and runs again to the chosen sample, so its numbers are the same."
+    "results.execution.checkpoints": "A line of the run's summary (Results, the method it ran with) for a run whose checkpoints, the points a run can be forked or continued from, were kept only every {every} samples so they fit in {megabytes} megabytes (10^6 bytes); keep the unit's usual short form in your language. A fork between two kept checkpoints starts from the earlier one and runs again to the chosen sample, so its numbers are the same.",
+    "results.execution.array": "Fallback name in the run summary when an omitted relationship array has no name. {id} is its number.",
+    "results.execution.arrayPartsOmitted": "In the run summary when the largest arrays' parts were left out largest-first so remaining arrays total at most 10,000 parts. {names} is a list of array names; keep \"Record array members' parts\" matching run.recordArrayParts.",
+    "results.partNotRecorded": "Short badge text shown on an omitted array member's equation chip while results are open."
 }

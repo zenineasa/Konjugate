@@ -132,6 +132,7 @@
     "cards.edge.resets.undo.moved": "{relationship}의 리셋 순서를 바꿨습니다",
     "cards.edge.resets.undo.removed": "{relationship}의 리셋을 제거했습니다",
     "cards.edge.results": "결과",
+    "cards.edge.results.arrayOmitted": "이번 실행에서는 이 배열 멤버의 부분값이 기록되지 않았습니다. 모델의 배열 부분값이 10,000개를 넘고 이 배열이 가장 큰 배열에 속하기 때문입니다. 보려면 실행 설정에서 ‘배열 멤버의 부분값 기록’을 켜고 다시 실행하세요.",
     "cards.edge.results.notInRun": "이 관계는 이 결과를 만든 시뮬레이션에 포함되지 않았습니다.",
     "cards.edge.results.nothingRecorded": "기록된 것 없음",
     "cards.edge.results.older": "이 결과는 각 관계의 값을 기록하기 전에 만들어졌습니다. 보려면 모델을 다시 실행하십시오.",

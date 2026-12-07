@@ -132,6 +132,7 @@
     "cards.edge.resets.undo.moved": "{relationship} のリセットを並べ替えました",
     "cards.edge.resets.undo.removed": "{relationship} のリセットを削除しました",
     "cards.edge.results": "結果",
+    "cards.edge.results.arrayOmitted": "この実行では、この配列のメンバーの寄与分は記録されませんでした。モデルの配列の寄与分が 10,000 を超えており、この配列は最大規模のもののひとつです。表示するには、実行設定で「配列メンバーの寄与分を記録する」をオンにして再実行してください。",
     "cards.edge.results.notInRun": "この関係は、この結果を出したシミュレーションに含まれていませんでした。",
     "cards.edge.results.nothingRecorded": "記録なし",
     "cards.edge.results.older": "この結果は、関係ごとの値を記録するようになる前のものです。見るにはモデルをもう一度実行してください。",

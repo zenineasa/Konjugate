@@ -132,6 +132,7 @@
     "cards.edge.resets.undo.moved": "Rücksetzungen von {relationship} umsortiert",
     "cards.edge.resets.undo.removed": "Rücksetzung von {relationship} entfernt",
     "cards.edge.results": "Ergebnisse",
+    "cards.edge.results.arrayOmitted": "Die Teile der Mitglieder dieses Arrays wurden in diesem Lauf nicht aufgezeichnet: Die Arrays des Modells haben mehr als 10.000 Teile, und dieses Array gehört zu den größten. Schalten Sie in den Simulationseinstellungen „Teile der Array-Mitglieder aufzeichnen“ ein und führen Sie das Modell erneut aus, um sie zu sehen.",
     "cards.edge.results.notInRun": "Diese Beziehung war nicht Teil der Simulation, aus der diese Ergebnisse stammen.",
     "cards.edge.results.nothingRecorded": "Nichts aufgezeichnet",
     "cards.edge.results.older": "Diese Ergebnisse stammen aus der Zeit, bevor die Werte jeder Beziehung aufgezeichnet wurden. Führen Sie das Modell erneut aus, um sie zu sehen.",

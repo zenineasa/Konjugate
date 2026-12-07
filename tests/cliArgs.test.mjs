@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultRunConfiguration, matchRunConfiguration, parseCliFlags } from '../src/cliArgs.mjs';
+import { defaultRunConfiguration, matchRunConfiguration, parseCliFlags, splitCliArgs } from '../src/cliArgs.mjs';
 
 test('parseCliFlags reads --flag value pairs', () => {
     assert.deepEqual(parseCliFlags(['--target-time', '10', '--configuration', 'Default']), {
@@ -16,8 +16,19 @@ test('parseCliFlags treats a flag with no following value (or another flag next)
     assert.deepEqual(parseCliFlags(['--verbose', '--target-time', '10']), { verbose: true, 'target-time': '10' });
 });
 
-test('parseCliFlags ignores non-flag tokens', () => {
-    assert.deepEqual(parseCliFlags(['project.kjt', '--target-time', '10']), { 'target-time': '10' });
+test('parseCliFlags and splitCliArgs keep boolean --record-array-parts from swallowing a following path', () => {
+    assert.deepEqual(parseCliFlags(['--record-array-parts', 'project.kjt', '--target-time', '10']), {
+        'record-array-parts': true,
+        'target-time': '10'
+    });
+    assert.deepEqual(splitCliArgs(['--record-array-parts', 'project.kjt', '--target-time', '10']), {
+        positionals: ['project.kjt'],
+        flags: { 'record-array-parts': true, 'target-time': '10' }
+    });
+    assert.deepEqual(splitCliArgs(['project.kjt', '--target-time', '10', '--record-array-parts']), {
+        positionals: ['project.kjt'],
+        flags: { 'target-time': '10', 'record-array-parts': true }
+    });
 });
 
 const runConfigurations = [

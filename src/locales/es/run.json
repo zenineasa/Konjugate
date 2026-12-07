@@ -147,6 +147,8 @@
     "run.python.missing": "Los programas Python de este modelo importan {modules}, que el Python de Konjugate aún no tiene.",
     "run.python.missingOwn": "Los programas Python de este modelo importan {modules}, que el Python que se usa ({path}) no tiene. Instálelo allí, o elija el Python de Konjugate en Configuración › Proveedores.",
     "run.realTime": "Tiempo real",
+    "run.recordArrayParts": "Registrar las partes de los miembros del arreglo",
+    "run.recordArrayPartsHint": "Solo es necesario cuando los arreglos de relaciones tienen más de 10.000 partes en total.",
     "run.relativeTolerance": "Tolerancia relativa",
     "run.repeat.aParameter": "un parámetro",
     "run.repeat.continued": "Esta simulación se continuó después de detenerse, así que no se puede repetir desde su registro; repita una simulación que fue del inicio al final de una vez.",

@@ -467,6 +467,78 @@ StoredResult readStoredResult(const std::filesystem::path& path) {
     return result;
 }
 
+// Reads the header and metadata of a stored result (KJR 2 or KJR 3) so a continued run uses the array-part recording
+// setting of the run it continues rather than mixing omitted and recorded parts across one result.
+bool resolveContinuedRecordArrayParts(const std::filesystem::path& path, const ExecutionPlan& plan, bool requestedRecordArrayParts) {
+    protocol::PartTable storedPartTable;
+    std::string metadataJson;
+    if (isGrowingResult(path)) {
+        try {
+            const auto stored = readGrowingResultBefore(path, -std::numeric_limits<double>::infinity(),
+                [&](const protocol::ResultRunHeader& header, const protocol::ResultFile&, const GrowingCheckpointLayout&) {
+                    storedPartTable = header.part_table();
+                },
+                [](std::uint64_t, double, const std::vector<double>&, const std::vector<double>&, const protocol::ResultCheckpoint*, bool) {});
+            metadataJson = stored.note.metadata_json();
+        } catch (const std::exception&) {
+            return requestedRecordArrayParts;
+        }
+    } else {
+        std::ifstream stream(path, std::ios::binary);
+        if (!stream) return requestedRecordArrayParts;
+        std::string prefix(8, '\0');
+        if (!stream.read(prefix.data(), 8) || prefix.compare(0, 4, "KJR\x02", 4) != 0) return requestedRecordArrayParts;
+        const auto headerLength = storedResultLength(prefix, 4);
+        std::string payload(headerLength, '\0');
+        protocol::ResultFile header;
+        if (!stream.read(payload.data(), static_cast<std::streamsize>(headerLength)) ||
+            !header.ParseFromArray(payload.data(), static_cast<int>(headerLength))) {
+            return requestedRecordArrayParts;
+        }
+        storedPartTable = std::move(*header.mutable_part_table());
+        metadataJson = header.metadata_json();
+    }
+    if (!metadataJson.empty()) {
+        try {
+            std::istringstream input(metadataJson);
+            boost::property_tree::ptree tree;
+            boost::property_tree::read_json(input, tree);
+            if (const auto omitted = tree.get_child_optional("omittedArrayParts"); omitted && !omitted->empty()) {
+                return false;
+            }
+        } catch (const std::exception&) {
+        }
+    }
+    const auto wouldOmit = omittedArrayParts(plan, false);
+    if (wouldOmit.empty()) return requestedRecordArrayParts;
+    std::unordered_set<EntityId> wouldOmitIds;
+    for (const auto& array : wouldOmit) wouldOmitIds.insert(array.id);
+    std::vector<RecordedPart> candidateParts;
+    for (const auto& node : plan.nodes) {
+        for (const auto* tasks : {&node.contributions, &node.valueTerms, &node.algebraicTasks}) {
+            for (const auto& task : *tasks) {
+                if (task.implementation != ContributionImplementation::equation || !wouldOmitIds.contains(task.relationshipArrayId)) continue;
+                const auto stateId = task.outputStateId ? task.outputStateId : node.stateIds.at(task.outputStateIndex);
+                candidateParts.push_back({task.sourceId, stateId, task.negateOutput});
+            }
+        }
+    }
+    if (candidateParts.empty()) return requestedRecordArrayParts;
+    const auto lessPart = [](const RecordedPart& left, const RecordedPart& right) {
+        if (left.sourceId != right.sourceId) return left.sourceId < right.sourceId;
+        if (left.stateId != right.stateId) return left.stateId < right.stateId;
+        return left.negated < right.negated;
+    };
+    std::sort(candidateParts.begin(), candidateParts.end(), lessPart);
+    for (const auto& descriptor : storedPartTable.parts()) {
+        if (std::binary_search(candidateParts.begin(), candidateParts.end(),
+                RecordedPart{descriptor.source_id(), descriptor.state_id(), descriptor.negated()}, lessPart)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Pacing pacingFromTree(const boost::property_tree::ptree& tree, const Pacing& fallback = {}) {
     Pacing pacing;
     pacing.mode = pacingModeFromString(tree.get<std::string>(
@@ -1611,9 +1683,12 @@ private:
     std::vector<Sample> samples;
     // The parts recorded with each sample (recordedParts), and their values from the states as they stand at `time`, with the
     // parameters as they stand then. Working them out reads the states and changes nothing.
+    bool recordArrayParts = false;
+    std::unordered_set<EntityId> omittedArrayIds;
+    std::vector<RelationshipArrayInfo> omittedArrays;
     std::vector<RecordedPart> partTable;
     Values partsAt(double time) const {
-        return evaluateRecordedParts(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time);
+        return evaluateRecordedParts(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, omittedArrayIds);
     }
     std::vector<Checkpoint> checkpoints;
     // The interventions of the run this one continues, before the restart: written first, so the result keeps the whole record.
@@ -1693,6 +1768,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
       planningStartedAt(std::chrono::steady_clock::now()),
       plan(compiledPlan ? std::move(compiledPlan) : std::make_shared<const ExecutionPlan>(compileExecutionPlan(document))),
       executionPlan(*plan),
+      recordArrayParts(configuration.get<bool>("recordArrayParts", false)),
       lastControlReadAt(std::chrono::steady_clock::now() - std::chrono::seconds(1)),
       sessionMode(session) {
     ProviderConfiguration providerConfig;
@@ -2007,7 +2083,14 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         applyInitialNodeOutputs(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, startTime, providerRuntime.get())) {
         stepExecutor->restore(states);
     }
-    partTable = recordedParts(executionPlan);
+    const auto continued = configuration.get_optional<std::string>("continuesResult");
+    if (continued && !sessionMode) {
+        recordArrayParts = resolveContinuedRecordArrayParts(*continued, executionPlan, recordArrayParts);
+    }
+    omittedArrays = omittedArrayParts(executionPlan, recordArrayParts);
+    omittedArrayIds.clear();
+    for (const auto& array : omittedArrays) omittedArrayIds.insert(array.id);
+    partTable = recordedParts(executionPlan, omittedArrayIds);
     samples = {{startTime, states, partsAt(startTime)}};
     checkpoints = {makeCheckpoint(startTime)};
     keptCheckpointBytes = checkpointSize(checkpoints.front());
@@ -2018,7 +2101,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     // A run extended from its last checkpoint ("Extend simulation"): the run it continues, up to that checkpoint, comes first in
     // this run's result, so the result file holds the whole run and not only the part since the restart -- what is exported,
     // saved, forked from and read back is then all of it. The app passes a copy of that run's result file.
-    if (const auto continued = configuration.get_optional<std::string>("continuesResult"); continued && !sessionMode) {
+    if (continued && !sessionMode) {
         prependContinuedResult(*continued, configuredBudget.has_value());
     }
     fitCheckpointsToBudget(checkpoints.front(), startTime);
@@ -2697,6 +2780,13 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
             json << "]";
             if (!warning.port.empty()) json << ",\"port\":\"" << escape(warning.port) << '"';
             json << '}';
+        }
+        json << ']';
+    }
+    if (!omittedArrays.empty()) {
+        json << ",\"omittedArrayParts\":[";
+        for (std::size_t index = 0; index < omittedArrays.size(); ++index) {
+            json << (index ? "," : "") << "{\"id\":" << omittedArrays[index].id << ",\"name\":\"" << escape(omittedArrays[index].name) << "\"}";
         }
         json << ']';
     }

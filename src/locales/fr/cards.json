@@ -132,6 +132,7 @@
     "cards.edge.resets.undo.moved": "Réinitialisations de {relationship} réordonnées",
     "cards.edge.resets.undo.removed": "Réinitialisation de {relationship} retirée",
     "cards.edge.results": "Résultats",
+    "cards.edge.results.arrayOmitted": "Les parts des membres de ce tableau n’ont pas été enregistrées lors de cette exécution : les tableaux du modèle comptent plus de 10 000 parts et ce tableau figure parmi les plus grands. Activez « Enregistrer les parts des membres du tableau » dans les paramètres d’exécution et relancez pour les voir.",
     "cards.edge.results.notInRun": "Cette relation ne faisait pas partie de la simulation dont proviennent ces résultats.",
     "cards.edge.results.nothingRecorded": "Rien d’enregistré",
     "cards.edge.results.older": "Ces résultats datent d’avant l’enregistrement des valeurs de chaque relation. Exécutez de nouveau le modèle pour les voir.",

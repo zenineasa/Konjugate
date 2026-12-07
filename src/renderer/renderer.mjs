@@ -26,7 +26,7 @@ import { ConnectionsPanel } from './connectionsPanel.mjs';
 import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShare, gradientText, limitOutcomeText, summarizeTuning, tuningWarnings } from './tuningProgress.mjs';
 import { normalizeTuningSetup, sameTuningSetup, tuningSetupFromRun } from '../tuningSetup.mjs';
 import { normalizeTwinSetup } from '../twinSetup.mjs';
-import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethodProblem, integrationMethods, methodGuide, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, withIntegrationMethod } from '../integrationMethods.mjs';
+import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethodProblem, integrationMethods, methodGuide, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, withIntegrationMethod, withRecordArrayParts } from '../integrationMethods.mjs';
 import { hasUserDetails, isSomeoneElses, makeOwnershipMine, normalizeOwnership, seedOwnership, stampOwnership } from '../ownership.mjs';
 import { editProjectProperties, editSaveOwnership, showOwnershipDefaults } from './ownershipEditor.mjs';
 import { createSettingsSheet } from './settingsSheet.mjs';
@@ -114,7 +114,7 @@ import { canvasFog, draggedNodePositions, eligibleEndpointIds, farPlaneFor, fogD
 import { groupRelationshipBundles } from '../relationshipBundles.mjs';
 import { clearLabelSpot, labelSpotPreferences } from '../labelPlacement.mjs';
 import { nearestSampleIndex, nodeResultSeries, renderBeforeAfterComparison, renderMeasuredVsSimulatedComparison, resultSeriesForStateIds, ResultPlot, withResetJumps } from './resultPlot.mjs';
-import { partKey, relationshipPartSeries, samplePartValues, suggestedPlaybackRate } from '../resultSession.mjs';
+import { partKey, relationshipPartSeries, relationshipResultsEmptyState, samplePartValues, suggestedPlaybackRate } from '../resultSession.mjs';
 import { seriesToCsv, withInstancePaths } from '../resultExport.mjs';
 import { generateStandaloneProgram } from '../codeExport.mjs';
 import { remapIds, createGraphFragment, remapGraphFragment, validateGraphFragment } from '../graphClipboard.mjs';
@@ -591,7 +591,8 @@ function hydrateProjectDocument(document) {
             ...(configuration.jacobian !== undefined ? { jacobian: configuration.jacobian } : {}),
             // How long the configuration runs, kept as the file says it (the command line's run length, and the Run dialog's
             // "Run until" when the project opens); never written into a configuration that did not have it.
-            ...(configuration.targetTime !== undefined ? { targetTime: configuration.targetTime } : {})
+            ...(configuration.targetTime !== undefined ? { targetTime: configuration.targetTime } : {}),
+            ...(configuration.recordArrayParts ? { recordArrayParts: true } : {})
         }))
         : [defaultRunConfiguration()];
     return {
@@ -3582,6 +3583,7 @@ function partChip(entry, node, equations, names, { reader = node.userData.id, st
     if (entry.type === 'relationship') {
         const edge = equations.edges.find((candidate) => candidate.id === entry.edgeId);
         chip.dataset.edgeId = String(entry.edgeId);
+        if (edge?.arrayId != null) chip.dataset.arrayId = String(edge.arrayId);
         label = edge?.title ?? t('cards.edge.edgeEditorTitle');
         const program = edge?.implementation?.kind;
         if (program && program !== 'equation') {
@@ -5426,12 +5428,9 @@ async function renderRelationshipResults(definition) {
     panel.classList.toggle('hasResults', hasShownSeries);
     if (!hasShownSeries) {
         edgeResultPlot.clear();
-        $('#edgeResultEmpty strong').textContent = activeResult ? t('cards.edge.results.nothingRecorded') : t('cards.edge.noSimulationResults');
-        $('#edgeResultEmpty span').textContent = !activeResult ? t('cards.edge.runTheModelTo')
-            : isProgram ? t('cards.edge.results.program')
-                : several ? t('cards.edge.results.several')
-                    : !(activeResult.parts ?? []).length ? t('cards.edge.results.older')
-                        : t('cards.edge.results.notInRun');
+        const { titleKey, messageKey } = relationshipResultsEmptyState(activeResult, definition, { isProgram, several });
+        $('#edgeResultEmpty strong').textContent = t(titleKey);
+        $('#edgeResultEmpty span').textContent = t(messageKey);
         return;
     }
     await edgeResultPlot.render(series, currentDisplayedSample()?.time ?? 0, { xRange });
@@ -8300,20 +8299,23 @@ const formatPartValue = (value) => {
 };
 function showPartValues(root = document) {
     const values = activeResult ? samplePartValues(activeResult, currentDisplayedSample()) : new Map();
+    const omittedArrays = new Set((activeResult?.omittedArrayParts ?? []).map((entry) => Number(entry.id)));
     $$('[data-part-keys]', root).forEach((element) => {
         const keys = element.dataset.partKeys.split(' ').filter(Boolean);
         const known = keys.length && keys.every((key) => values.has(key));
+        const omitted = !known && Boolean(activeResult) && element.dataset.arrayId != null && omittedArrays.has(Number(element.dataset.arrayId));
         const total = known ? keys.reduce((sum, key) => sum + values.get(key), 0) : null;
         let badge = element.classList.contains('partValue') ? element : $(':scope > .partValue', element);
-        if (!badge && known) {
+        if (!badge && (known || omitted)) {
             badge = document.createElement('span');
             badge.className = 'partValue';
             element.appendChild(badge);
         }
         if (!badge) return;
-        badge.hidden = !known;
-        badge.textContent = known ? `= ${formatPartValue(total)}` : '';
-        badge.title = known ? t('results.partValueTitle') : '';
+        badge.hidden = !known && !omitted;
+        badge.classList.toggle('omitted', omitted);
+        badge.textContent = known ? `= ${formatPartValue(total)}` : omitted ? t('results.partNotRecorded') : '';
+        badge.title = known ? t('results.partValueTitle') : omitted ? t('cards.edge.results.arrayOmitted') : '';
     });
 }
 
@@ -8740,6 +8742,13 @@ function renderExecutionSummary() {
         // A relationship's resets are applied at the end of each global step (stage 3), the nodes' at their substeps' ends.
         const atGlobalSteps = (atSubsteps.resets ?? []).some((reset) => reset.relationshipId !== undefined);
         methodLines.push(t(atGlobalSteps ? 'results.execution.resetsAtGlobalSteps' : 'results.execution.resetsAtSubsteps', { count: atSubsteps.fired ?? 0, late: formatResultTime(late) }));
+    }
+    const omittedArrays = activeResult.omittedArrayParts ?? [];
+    if (omittedArrays.length) {
+        methodLines.push(t('results.execution.arrayPartsOmitted', {
+            count: omittedArrays.length,
+            names: shownNames(omittedArrays.map((entry) => entry.name || t('results.execution.array', { id: entry.id })))
+        }));
     }
     $('#executionSummaryMethod').textContent = methodLines.join(' ');
     const communication = execution.partitionCommunication ?? {};
@@ -11068,7 +11077,10 @@ async function startSimulation() {
         // A continued run's method as the dialog has it, written as a saved configuration is: only what the method uses, and only where
         // it is not the default (under Adaptive, steps per global step would turn its error control off).
         const configuration = override
-            ? withIntegrationMethod({ ...activeRunConfiguration(), ...override }, override.method, override.stepsPerGlobalStep, override.tolerance)
+            ? withRecordArrayParts(
+                withIntegrationMethod({ ...activeRunConfiguration(), ...override }, override.method, override.stepsPerGlobalStep, override.tolerance),
+                override.recordArrayParts
+            )
             : activeRunConfiguration();
         // Every instance as its component has it now, before the engine is given the flat graph.
         syncComponents();
@@ -11297,6 +11309,19 @@ function fillRunConfigurationFields({ continuing }) {
     updateRunMethodFields();
     $('#runGlobalTimeStep').value = source.globalTimeStep;
     $('#runOutputInterval').value = source.outputInterval;
+    const extending = Boolean(continuing && pendingRestart && !pendingFork);
+    const hasRelationshipArrays = Boolean((model.relationshipArrays ?? []).length && model.relationships.some((relationship) => !relationship.deleted && relationship.arrayId != null));
+    $('#runRecordArrayPartsField').hidden = !hasRelationshipArrays;
+    $('#runRecordArrayParts').disabled = extending;
+    let recordArrayPartsChecked = Boolean(source.recordArrayParts);
+    if (extending && activeResult) {
+        if (activeResult.omittedArrayParts?.length) recordArrayPartsChecked = false;
+        else if (hasRelationshipArrays && activeResult.parts?.length) {
+            const arrayEdgeIds = new Set(model.relationships.filter((relationship) => !relationship.deleted && relationship.arrayId != null).map((relationship) => relationship.id));
+            if (activeResult.parts.filter((part) => arrayEdgeIds.has(part.sourceId)).length > 10000) recordArrayPartsChecked = true;
+        }
+    }
+    $('#runRecordArrayParts').checked = recordArrayPartsChecked;
     const execution = normalizeExecutionConfiguration(source.execution);
     $('#runExecutionBackend').value = execution.backend;
     $('#runWorkerThreads').value = execution.workerThreads;
@@ -11552,6 +11577,7 @@ function readRunConfigurationFields() {
         stepsPerGlobalStep: Number($('#runStepsPerGlobalStep').value),
         tolerance: { relative: Number($('#runRelativeTolerance').value), absolute: Number($('#runAbsoluteTolerance').value) },
         jacobian: $('#runStiffJacobian').value,
+        recordArrayParts: $('#runRecordArrayParts').checked,
         execution: {
             backend: $('#runExecutionBackend').value,
             partitionAlgorithm: $('#runPartitionAlgorithm').value,
@@ -11568,7 +11594,10 @@ function readRunConfigurationFields() {
 // changed. Only ever used for an ordinary run: a result on screen keeps the model locked.
 function saveRunConfigurationFields(values) {
     const before = structuredClone(activeRunConfiguration());
-    const after = withIntegrationMethod({ ...before, ...structuredClone(values) }, values.method, values.stepsPerGlobalStep, values.tolerance);
+    const after = withRecordArrayParts(
+        withIntegrationMethod({ ...before, ...structuredClone(values) }, values.method, values.stepsPerGlobalStep, values.tolerance),
+        values.recordArrayParts
+    );
     if (JSON.stringify(before) === JSON.stringify(after)) return false;
     applyRunConfiguration(after);
     recordHistory({ undo: () => applyRunConfiguration(before), redo: () => applyRunConfiguration(after) });

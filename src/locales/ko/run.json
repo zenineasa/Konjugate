@@ -147,6 +147,8 @@
     "run.python.missing": "이 모델의 Python 프로그램은 {modules}을(를) 가져오지만, Konjugate의 Python에는 아직 없습니다.",
     "run.python.missingOwn": "이 모델의 Python 프로그램은 {modules}을(를) 가져오지만, 사용 중인 Python({path})에는 없습니다. 그곳에 설치하거나, 설정 › 실행 환경에서 Konjugate의 Python을 선택하세요.",
     "run.realTime": "실시간",
+    "run.recordArrayParts": "배열 멤버의 부분값 기록",
+    "run.recordArrayPartsHint": "관계 배열의 부분값이 총 10,000개를 넘을 때만 필요합니다.",
     "run.relativeTolerance": "상대 허용오차",
     "run.repeat.aParameter": "파라미터",
     "run.repeat.continued": "이 시뮬레이션은 중지된 후 계속되었으므로 기록으로 반복할 수 없습니다. 처음부터 끝까지 한 번에 실행된 시뮬레이션을 반복하십시오.",

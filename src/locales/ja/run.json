@@ -147,6 +147,8 @@
     "run.python.missing": "このモデルの Python プログラムは {modules} をインポートしていますが、Konjugate の Python にはまだありません。",
     "run.python.missingOwn": "このモデルの Python プログラムは {modules} をインポートしていますが、使用中の Python（{path}）にはありません。そこにインストールするか、設定 › 実行環境 で Konjugate の Python を選んでください。",
     "run.realTime": "実時間",
+    "run.recordArrayParts": "配列メンバーの寄与分を記録する",
+    "run.recordArrayPartsHint": "関係の配列の寄与分が合計 10,000 を超える場合にのみ必要です。",
     "run.relativeTolerance": "相対許容誤差",
     "run.repeat.aParameter": "あるパラメーター",
     "run.repeat.continued": "このシミュレーションは停止後に続行されたため、記録から繰り返すことはできません。最初から最後まで一度に実行したシミュレーションを繰り返してください。",

@@ -123,6 +123,7 @@
     "cards.edge.references": "References",
     "cards.edge.relationship": "Relationship",
     "cards.edge.results": "Results",
+    "cards.edge.results.arrayOmitted": "Parts of this array's members weren't recorded in this run: the model's arrays have more than 10,000 parts, and this array is among the largest. Turn on “Record array members' parts” in the run settings and run again to see them.",
     "cards.edge.results.notInRun": "This relationship was not part of the run these results are from.",
     "cards.edge.results.nothingRecorded": "Nothing recorded",
     "cards.edge.results.older": "These results were made before each relationship's values were recorded. Run the model again to see them.",

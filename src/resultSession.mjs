@@ -134,6 +134,25 @@ export function samplePartValues(result, sample) {
     return values;
 }
 
+// Whether a relationship is an array member whose array's parts were omitted from `result`.
+export function arrayPartsOmittedFor(result, relationship) {
+    if (!result || relationship?.arrayId == null || !Array.isArray(result.omittedArrayParts)) return false;
+    return result.omittedArrayParts.some((entry) => Number(entry.id) === Number(relationship.arrayId));
+}
+
+// What the relationship's Results tab says when it has no series to plot.
+export function relationshipResultsEmptyState(result, relationship, { isProgram = false, several = false } = {}) {
+    if (!result) return { titleKey: 'cards.edge.noSimulationResults', messageKey: 'cards.edge.runTheModelTo' };
+    return {
+        titleKey: 'cards.edge.results.nothingRecorded',
+        messageKey: isProgram ? 'cards.edge.results.program'
+            : arrayPartsOmittedFor(result, relationship) ? 'cards.edge.results.arrayOmitted'
+                : several ? 'cards.edge.results.several'
+                    : !(result.parts ?? []).length ? 'cards.edge.results.older'
+                        : 'cards.edge.results.notInRun'
+    };
+}
+
 // The series of a relationship's recorded parts over a run, one for each end it lands on; `describe(part)` names each.
 export function relationshipPartSeries(result, relationshipId, describe) {
     return (result?.parts ?? [])

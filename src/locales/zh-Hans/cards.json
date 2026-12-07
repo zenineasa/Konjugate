@@ -132,6 +132,7 @@
     "cards.edge.resets.undo.moved": "已重新排列 {relationship} 的重置",
     "cards.edge.resets.undo.removed": "已移除 {relationship} 的重置",
     "cards.edge.results": "结果",
+    "cards.edge.results.arrayOmitted": "本次运行未记录此数组成员的分量：模型中的数组分量超过 10,000 个，且该数组属于其中最大的几个。请在运行设置中开启“记录数组成员的分量”并重新运行以查看。",
     "cards.edge.results.notInRun": "此关系不在产生这些结果的仿真中。",
     "cards.edge.results.nothingRecorded": "没有记录",
     "cards.edge.results.older": "这些结果是在记录每个关系的值之前产生的。请再次运行模型以查看它们。",

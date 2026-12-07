@@ -2950,6 +2950,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .partChip { max-width: 100%; overflow-x: auto; }
 /* A part's value at the timeline's point while results are open. */
 .partValue { color: #9fd3c9; font-size: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.partValue.omitted { color: #718690; font-style: italic; }
 .partChip > .partValue { align-self: flex-end; }
 .partValue[hidden] { display: none; }
 /* While results are open nothing in an editor can be typed into: a placeholder inviting input is hidden, and an empty equation

@@ -256,6 +256,14 @@ export function toleranceOf(configuration) {
     return { relative: configuration?.tolerance?.relative ?? defaultTolerance.relative, absolute: configuration?.tolerance?.absolute ?? defaultTolerance.absolute };
 }
 
+// `configuration` with `recordArrayParts` written only when true (off by default, so models without large arrays save unchanged).
+export function withRecordArrayParts(configuration, recordArrayParts) {
+    const result = { ...configuration };
+    if (recordArrayParts) result.recordArrayParts = true;
+    else delete result.recordArrayParts;
+    return result;
+}
+
 // `configuration` with `method`, `stepsPerGlobalStep` and `tolerance` set as chosen, each written only when the method uses it and it is
 // not its default (a tolerance, each of its two numbers on its own).
 export function withIntegrationMethod(configuration, method, stepsPerGlobalStep = 1, tolerance = defaultTolerance, jacobian = configuration?.jacobian) {

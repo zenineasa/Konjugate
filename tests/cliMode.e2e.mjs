@@ -15,7 +15,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import electronPath from 'electron';
+import { decodeResultFile } from '../src/engineProtocol.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
+import { conductionGroup } from './fixtures/relationshipArrayModels.mjs';
 
 const root = join(import.meta.dirname, '..');
 const packagedApp = process.env.KONJUGATE_CLI_APP;
@@ -142,6 +144,22 @@ test('run with a configuration named on the command line uses it', async () => {
     assert.equal(byId.code, 0, byId.stderr);
     assert.match(byId.stdout, /with configuration "Fine"/, 'With none named, the project\'s own active configuration is used.');
     assert.match(byId.stdout, /Pass --output-kjt and\/or --output-csv/);
+});
+
+test('run accepts --record-array-parts before or after the project path without swallowing it', async () => {
+    const arrayed = conductionGroup().arrayed;
+    const projectPath = join(folder, 'array-parts-cli.kjt');
+    await writeFile(projectPath, await encodeProjectFile(JSON.stringify(arrayed)));
+    const outBefore = join(folder, 'before.kjt');
+    const before = await konjugate(['run', '--record-array-parts', projectPath, '--target-time', '0.1', '--output-kjt', outBefore]);
+    assert.equal(before.code, 0, before.stderr);
+    const decodedBefore = decodeResultFile((await decodeProjectBundle(await readFile(outBefore))).result);
+    assert.equal(decodedBefore.parts.length, 25);
+    const outAfter = join(folder, 'after.kjt');
+    const after = await konjugate(['run', projectPath, '--record-array-parts', '--target-time', '0.1', '--output-kjt', outAfter]);
+    assert.equal(after.code, 0, after.stderr);
+    const decodedAfter = decodeResultFile((await decodeProjectBundle(await readFile(outAfter))).result);
+    assert.equal(decodedAfter.parts.length, 25);
 });
 
 // A project that keeps its FMU (container version 2, docs/engineCli.md): the app's command line checks the attachment's SHA-256 as it

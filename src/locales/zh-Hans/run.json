@@ -147,6 +147,8 @@
     "run.python.missing": "此模型的 Python 程序导入了 {modules}，而 Konjugate 自带的 Python 中还没有。",
     "run.python.missingOwn": "此模型的 Python 程序导入了 {modules}，而所用的 Python（{path}）中没有。请在其中安装，或在 设置 › 运行环境 中选择 Konjugate 自带的 Python。",
     "run.realTime": "实时",
+    "run.recordArrayParts": "记录数组成员的分量",
+    "run.recordArrayPartsHint": "仅当关系数组的分量总数超过 10,000 时才需要。",
     "run.relativeTolerance": "相对容差",
     "run.repeat.aParameter": "某个参数",
     "run.repeat.continued": "此次仿真在停止后又继续过，因此无法根据其记录重复；请重复一次从开始一口气运行到结束的仿真。",

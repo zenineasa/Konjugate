@@ -2169,6 +2169,7 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
     // The nodes by id, for a relationship reset's end (the last with an id, as a search of them all found it).
     std::unordered_map<EntityId, const boost::property_tree::ptree*> nodeDocuments;
     for (const auto& nodeItem : document.get_child("nodes")) nodeDocuments[idValue(nodeItem.second, "id")] = &nodeItem.second;
+    EntityId currentRelationshipArrayId = 0;
     // Each relationship, the model's own and then every relationship array's members, each made for the call and compiled (docs/relationshipArrays.md),
     // so the tree never holds an array's members all at once.
     const auto compileRelationship = [&](const boost::property_tree::ptree& edge) {
@@ -2281,6 +2282,7 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
             ContributionTask task;
             task.sequence = contributionNode.contributions.size();
             task.sourceId = idValue(edge, "id");
+            task.relationshipArrayId = currentRelationshipArrayId;
             task.outputStateId = contributionStateId;
             task.outputStateIndex = localStateIndexes.at(contributionStateId);
             task.negateOutput = negate;
@@ -2353,6 +2355,11 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
     // Relationship arrays (docs/relationshipArrays.md, stage 1b): when every array's members only reset, each array's resets are compiled
     // once and its members keep only what differs (ResetArray); otherwise every member is compiled as the relationship it stands for.
     const auto arrays = document.get_child_optional("relationshipArrays");
+    if (arrays) {
+        for (const auto& item : *arrays) {
+            plan.relationshipArrays.push_back({idValue(item.second, "id"), item.second.get<std::string>("name", item.second.get<std::string>("id", "?"))});
+        }
+    }
     const bool compileOnce = arrays && !arrays->empty() && std::all_of(arrays->begin(), arrays->end(), [](const auto& record) {
         const auto definition = record.second.get_child_optional("definition");
         return definition && relationshipResetsOnly(*definition);
@@ -2451,7 +2458,13 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
         memberResets = nullptr;
         std::erase_if(relationshipResets->arrays, [](const ResetArray& array) { return array.members() == 0; });
     }
-    if (!compiledOnce) forEachArrayMember(document, compileRelationship);
+    if (!compiledOnce && arrays && !arrays->empty()) {
+        forEachArrayMemberIndexed(document, [&](const boost::property_tree::ptree& member, std::size_t arrayIndex) {
+            currentRelationshipArrayId = plan.relationshipArrays.at(arrayIndex).id;
+            compileRelationship(member);
+        });
+        currentRelationshipArrayId = 0;
+    }
     // As the relationships the arrays stand for would leave it: none when no reset is left (every member disabled, say).
     if (relationshipResets && relationshipResets->resets.empty() && relationshipResets->arrays.empty()) relationshipResets.reset();
     if (relationshipResets && !relationshipResets->arrays.empty()) {
@@ -3669,13 +3682,15 @@ std::size_t evaluateAlgebraicRelationships(const ExecutionPlan& plan, StateValue
 namespace {
 
 // The tasks recorded, in their order: node by node, its Rate terms, its relationships' terms into its Update states, its own
-// Update terms; each only when written as an equation.
+// Update terms; each only when written as an equation, and skipping relationship-array members whose array is in `omittedArrayIds`.
 template <typename Visit>
-void forEachRecordedTask(const ExecutionPlan& plan, Visit&& visit) {
+void forEachRecordedTask(const ExecutionPlan& plan, const std::unordered_set<EntityId>& omittedArrayIds, Visit&& visit) {
     for (const auto& node : plan.nodes) {
         for (const auto* tasks : {&node.contributions, &node.valueTerms, &node.algebraicTasks}) {
             for (const auto& task : *tasks) {
-                if (task.implementation == ContributionImplementation::equation) visit(node, task);
+                if (task.implementation != ContributionImplementation::equation) continue;
+                if (!omittedArrayIds.empty() && task.relationshipArrayId != 0 && omittedArrayIds.contains(task.relationshipArrayId)) continue;
+                visit(node, task);
             }
         }
     }
@@ -3683,20 +3698,56 @@ void forEachRecordedTask(const ExecutionPlan& plan, Visit&& visit) {
 
 }
 
-std::vector<RecordedPart> recordedParts(const ExecutionPlan& plan) {
+std::vector<RecordedPart> recordedParts(const ExecutionPlan& plan, const std::unordered_set<EntityId>& omittedArrayIds) {
     std::vector<RecordedPart> parts;
-    forEachRecordedTask(plan, [&](const NodeExecutionPlan& node, const ContributionTask& task) {
+    forEachRecordedTask(plan, omittedArrayIds, [&](const NodeExecutionPlan& node, const ContributionTask& task) {
         const auto stateId = task.outputStateId ? task.outputStateId : node.stateIds.at(task.outputStateIndex);
         parts.push_back({task.sourceId, stateId, task.negateOutput});
     });
     return parts;
 }
 
+std::vector<RelationshipArrayInfo> omittedArrayParts(const ExecutionPlan& plan, bool recordArrayParts) {
+    if (recordArrayParts || plan.relationshipArrays.empty()) return {};
+    std::size_t arrayPartCount = 0;
+    std::unordered_map<EntityId, std::size_t> partCounts;
+    forEachRecordedTask(plan, {}, [&](const NodeExecutionPlan&, const ContributionTask& task) {
+        if (task.relationshipArrayId == 0) return;
+        ++arrayPartCount;
+        ++partCounts[task.relationshipArrayId];
+    });
+    if (arrayPartCount <= arrayPartsThreshold) return {};
+    // Leave out arrays largest-first (deterministic tie-break by id) until remaining array parts total at most `arrayPartsThreshold`.
+    std::vector<RelationshipArrayInfo> candidates;
+    for (const auto& array : plan.relationshipArrays) {
+        if (partCounts.contains(array.id)) candidates.push_back(array);
+    }
+    std::sort(candidates.begin(), candidates.end(), [&](const RelationshipArrayInfo& left, const RelationshipArrayInfo& right) {
+        const auto leftCount = partCounts.at(left.id);
+        const auto rightCount = partCounts.at(right.id);
+        if (leftCount != rightCount) return leftCount > rightCount;
+        return left.id < right.id;
+    });
+    std::unordered_set<EntityId> omittedIds;
+    std::size_t remaining = arrayPartCount;
+    for (const auto& candidate : candidates) {
+        if (remaining <= arrayPartsThreshold) break;
+        omittedIds.insert(candidate.id);
+        remaining -= partCounts.at(candidate.id);
+    }
+    std::vector<RelationshipArrayInfo> omitted;
+    for (const auto& array : plan.relationshipArrays) {
+        if (omittedIds.contains(array.id)) omitted.push_back(array);
+    }
+    return omitted;
+}
+
 std::vector<double> evaluateRecordedParts(const ExecutionPlan& plan, const StateValues& states, const EntityValues& liveParameterValues,
-                                          const std::vector<ParameterSchedule>& activeSchedules, double simulationTime) {
+                                          const std::vector<ParameterSchedule>& activeSchedules, double simulationTime,
+                                          const std::unordered_set<EntityId>& omittedArrayIds) {
     std::vector<double> values;
     std::vector<double> symbols;
-    forEachRecordedTask(plan, [&](const NodeExecutionPlan& node, const ContributionTask& task) {
+    forEachRecordedTask(plan, omittedArrayIds, [&](const NodeExecutionPlan& node, const ContributionTask& task) {
         try {
             symbols.assign(task.bindings.size(), 0);
             for (std::size_t index = 0; index < task.bindings.size(); ++index) {

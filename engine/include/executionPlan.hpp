@@ -14,6 +14,7 @@
 #include <span>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -226,6 +227,8 @@ struct ContributionTask {
     // other. False for every other contribution (source terms, directed edges, and a
     // bidirectional edge's own primary output).
     bool negateOutput = false;
+    // The relationship array this contribution came from, or 0 for a node's own term or an ordinary relationship.
+    EntityId relationshipArrayId = 0;
     // A program's SDK version (implementation.providerApiVersion): 1, or 2 for a program written against konjugate/sdk/v2 or
     // konjugate.v2, which is pure by its shape, keeps its memory with the engine and names its own errors. For a version 2 program:
     // what it belongs to, in words ("relationship Wall → Room", "node Heater's own part"), its optional seed, and the unit of the state
@@ -743,6 +746,11 @@ struct SettleGroup {
     std::size_t limit = 1000;
 };
 
+struct RelationshipArrayInfo {
+    EntityId id = 0;
+    std::string name;
+};
+
 struct ExecutionPlan {
     std::vector<AlgebraicRelationship> algebraicRelationships;
     // A relationship's several equations, each setting an Update state; where they form no ring, in an order in which
@@ -767,6 +775,7 @@ struct ExecutionPlan {
     // The relationships' resets (docs/proposals/resetAtEvent.md, stage 3), in the order of the relationships and, in each, as it lists
     // them: a collision setting both ends at one condition, or a condition watching another node. Null for a model with none.
     std::shared_ptr<const NodeResets> relationshipResets;
+    std::vector<RelationshipArrayInfo> relationshipArrays;
 };
 
 struct EvaluatedContribution {
@@ -789,14 +798,24 @@ struct RecordedPart {
     bool negated = false;
 };
 
+// Above this many parts from relationship-array members in total, array members' parts are left out of results unless requested.
+inline constexpr std::size_t arrayPartsThreshold = 10000;
+
 // Every recorded part, in the order evaluateRecordedParts gives their values: node by node, its Rate terms, then the
-// relationship terms into its Update states, then its own Update terms.
-std::vector<RecordedPart> recordedParts(const ExecutionPlan& plan);
+// relationship terms into its Update states, then its own Update terms. Arrays in `omittedArrayIds` are left out while
+// remaining arrays', ordinary relationships' and nodes' own parts stay as today.
+std::vector<RecordedPart> recordedParts(const ExecutionPlan& plan, const std::unordered_set<EntityId>& omittedArrayIds = {});
+
+// The relationship arrays whose parts are left out when `recordArrayParts` is false: when total array parts exceed
+// `arrayPartsThreshold`, arrays are omitted largest-first (ties broken deterministically by id) until the remaining arrays' parts
+// total at most `arrayPartsThreshold`.
+std::vector<RelationshipArrayInfo> omittedArrayParts(const ExecutionPlan& plan, bool recordArrayParts = false);
 
 // Each recorded part's value from the states of one sample (plan order) and the parameters as they stand at its time. Pure:
 // it changes nothing the run reads, so recording never changes a run's numbers. A part that cannot be worked out is NaN.
 std::vector<double> evaluateRecordedParts(const ExecutionPlan& plan, const StateValues& states, const EntityValues& liveParameterValues,
-                                          const std::vector<ParameterSchedule>& activeSchedules, double simulationTime);
+                                          const std::vector<ParameterSchedule>& activeSchedules, double simulationTime,
+                                          const std::unordered_set<EntityId>& omittedArrayIds = {});
 
 // localStates is only ever read here -- but a nodeProvider output with setsValue needs to write its
 // target state directly (see NodeProviderOutputBinding::setsValue), exactly like

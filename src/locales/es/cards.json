@@ -132,6 +132,7 @@
     "cards.edge.resets.undo.moved": "Reinicios de {relationship} reordenados",
     "cards.edge.resets.undo.removed": "Reinicio de {relationship} quitado",
     "cards.edge.results": "Resultados",
+    "cards.edge.results.arrayOmitted": "Las partes de los miembros de este arreglo no se registraron en esta ejecución: los arreglos del modelo tienen más de 10.000 partes y este arreglo está entre los más grandes. Active «Registrar las partes de los miembros del arreglo» en la configuración de ejecución y ejecute de nuevo para verlas.",
     "cards.edge.results.notInRun": "Esta relación no formaba parte de la simulación de la que proceden estos resultados.",
     "cards.edge.results.nothingRecorded": "No hay nada registrado",
     "cards.edge.results.older": "Estos resultados se hicieron antes de que se registraran los valores de cada relación. Vuelva a ejecutar el modelo para verlos.",

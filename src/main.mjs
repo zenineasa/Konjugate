@@ -24,7 +24,7 @@ import { installAgentLink } from './agentLinkMain.mjs';
 import { engineDocument } from './edgeGroups.mjs';
 import { unknownProjectRequirement } from './projectRequirements.mjs';
 import { projectDocumentSignals, resultSignalsToCsv } from './resultExport.mjs';
-import { matchRunConfiguration, parseCliFlags } from './cliArgs.mjs';
+import { matchRunConfiguration, splitCliArgs } from './cliArgs.mjs';
 import {
     buildVisualizerDataEntry,
     createVisualizerSession,
@@ -4888,7 +4888,7 @@ const launcherHost = registerLauncherHandlers({
 });
 
 const cliUsage = 'Usage: konjugate --cli run <project.kjt> --target-time <seconds> '
-    + '[--configuration <name-or-id>] [--output-kjt <path>] [--output-csv <path>]\n'
+    + '[--configuration <name-or-id>] [--record-array-parts] [--output-kjt <path>] [--output-csv <path>]\n'
     + '       konjugate --cli validate <project.kjt>\n'
     + '       konjugate --cli cat <project.kjt>\n'
     + '       konjugate --cli mcp [--workspace <folder>]\n'
@@ -4925,7 +4925,7 @@ async function runMcpServerCli(args) {
 // graceful app.quit(), since a CLI invocation is a one-shot batch job, not a long-lived instance.
 async function runCliMode() {
     const cliArgs = process.argv.slice(process.argv.indexOf('--cli') + 1);
-    const [subcommand, inputPath, ...rest] = cliArgs;
+    const subcommand = cliArgs[0];
     // The push service in the foreground, for a lab computer with no screen (src/pushCli.mjs), with the app's own keys.
     if (subcommand === 'serve') {
         app.exit(await runPushCli(cliArgs.slice(1), { directory: pushKeysDirectory() }));
@@ -4936,6 +4936,7 @@ async function runCliMode() {
         return;
     }
     if (subcommand === 'cat') {
+        const [, inputPath, ...rest] = cliArgs;
         app.dock?.hide();
         if (!inputPath || rest.length > 0) {
             console.error(cliUsage);
@@ -4945,12 +4946,13 @@ async function runCliMode() {
         app.exit(await runProjectCatCli(inputPath));
         return;
     }
+    const { positionals, flags } = splitCliArgs(cliArgs.slice(1));
+    const inputPath = positionals[0];
     if (!subcommand || !inputPath || !['run', 'validate'].includes(subcommand)) {
         console.error(cliUsage);
         app.exit(2);
         return;
     }
-    const flags = parseCliFlags(rest);
 
     providerToolchainStore = createProviderToolchainStore({ directory: join(app.getPath('userData'), 'providers') });
     extensionStateStore = createExtensionStateStore({ directory: join(app.getPath('userData'), 'packages') });
@@ -5004,7 +5006,12 @@ async function runCliMode() {
         return;
     }
 
-    const configuration = { ...runConfiguration, targetTime, pacing: { mode: 'fastest' } };
+    const configuration = {
+        ...runConfiguration,
+        targetTime,
+        pacing: { mode: 'fastest' },
+        ...(flags['record-array-parts'] !== undefined ? { recordArrayParts: flags['record-array-parts'] !== 'false' } : {})
+    };
     console.log(`Running "${inputPath}" with configuration "${runConfiguration.name}" for ${targetTime}s of simulated time...`);
     let execution;
     try {

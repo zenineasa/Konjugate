@@ -76,3 +76,81 @@ test('the cache keeps within its limit, lets go of what was used longest ago, an
     const big = await cache.get(cache.owner(), 'big', async () => ({ times: new Float64Array(500), count: 3 }));
     assert.equal(big.times.length, 500, 'One larger than the limit is given all the same.');
 });
+
+// docs/proposals/largerProjects.md, recommendation 16: a live run's plot keeps the lowest and highest of each stretch of its history as
+// it grows, so however often the history is taken again, every value it ever had lies between the two drawn for its stretch, and a spike
+// of one sample is drawn; a plot asks for a low and a high for each pixel column it has.
+test('a live history taken again and again keeps every value between its stretch\'s low and high, and every spike', async () => {
+    const { compactSamples, plotPointsForWidth } = await import('../src/signalEnvelope.mjs');
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const original = Array.from({ length: 10000 }, (_, index) => ({
+        time: index * 0.1,
+        states: [
+            { stateId: 3, value: index === 6789 ? 500 : Math.sin(index / 40) + random() * 0.2 },
+            { stateId: 8, value: index === 1234 ? -900 : index % 97 === 0 ? Number.NaN : Math.cos(index / 15) }
+        ]
+    }));
+    let history = original;
+    for (let round = 0; round < 6; round += 1) history = [...compactSamples(history.slice(0, Math.floor(history.length / 2)), 4), ...history.slice(Math.floor(history.length / 2))];
+    assert.ok(history.length < 3500, `${history.length} samples kept`);
+    for (const position of [0, 1]) {
+        const drawn = history.map((sample) => sample.states[position].value).filter((value) => !Number.isNaN(value));
+        const values = original.map((sample) => sample.states[position].value).filter((value) => !Number.isNaN(value));
+        assert.equal(Math.max(...drawn), Math.max(...values));
+        assert.equal(Math.min(...drawn), Math.min(...values));
+        // Each value lies between the two drawn at the times either side of it.
+        let place = 0;
+        for (const sample of original) {
+            const value = sample.states[position].value;
+            if (Number.isNaN(value)) continue;
+            while (place + 1 < history.length && history[place + 1].time <= sample.time) place += 1;
+            const around = [history[place], history[Math.min(place + 1, history.length - 1)]].map((kept) => kept.states[position].value);
+            const stretch = history[place].time === sample.time && place > 0 ? [...around, history[place - 1].states[position].value] : around;
+            assert.ok(value >= Math.min(...stretch.filter((item) => !Number.isNaN(item))) - 1e-12 && value <= Math.max(...stretch.filter((item) => !Number.isNaN(item))) + 1e-12,
+                `${value} at ${sample.time} lies outside what is drawn there`);
+        }
+    }
+    assert.deepEqual(compactSamples(original.slice(0, 1), 4), original.slice(0, 1), 'A stretch of one sample is kept as it is.');
+    assert.equal(plotPointsForWidth(400, 2), 2 * 800 + 4);
+    assert.equal(plotPointsForWidth(333.5, 1), 2 * 334 + 4);
+    assert.equal(plotPointsForWidth(0, 2), 4000, 'A plot not laid out yet asks for the default.');
+});
+
+test('every pixel column gets at most two points (plus endpoints) with the true extremes in each column', async () => {
+    const { plotPointsForWidth, samplesToAStretch } = await import('../src/signalEnvelope.mjs');
+    const count = 12000;
+    const raw = series(count, (index) => {
+        if (index === 5432) return 125;
+        if (index === 9876) return -140;
+        return Math.sin(index / 19) * 10 + Math.cos(index / 7) * 3;
+    });
+    for (const [width, dpr] of [[300, 1], [420, 2], [600, 1]]) {
+        const columns = Math.ceil(width * dpr);
+        const maxPoints = plotPointsForWidth(width, dpr);
+        const thinned = thinnedSeries(raw, maxPoints);
+        assert.ok(thinned.length <= maxPoints && thinned.length <= 2 * columns + 2, `${thinned.length} points for ${columns} columns`);
+        assert.deepEqual([thinned[0], thinned.at(-1)], [raw[0], raw.at(-1)]);
+        const each = samplesToAStretch(count, maxPoints);
+        // Strip the prepended `first` and appended `last` to verify every stretch has <= 2 points and exact column extremes.
+        const interior = thinned.slice(1, -1);
+        let cursor = 0;
+        for (let start = 0; start < count; start += each) {
+            const stretch = raw.slice(start, start + each);
+            const tMin = stretch[0].time;
+            const tMax = stretch.at(-1).time;
+            const inStretch = [];
+            while (cursor < interior.length && interior[cursor].time >= tMin && interior[cursor].time <= tMax) {
+                inStretch.push(interior[cursor]);
+                cursor += 1;
+            }
+            assert.ok(inStretch.length >= 1 && inStretch.length <= 2, `${inStretch.length} points in stretch starting at ${start}`);
+            const values = stretch.map((item) => item.value);
+            const expectedMin = Math.min(...values);
+            const expectedMax = Math.max(...values);
+            assert.equal(Math.min(...inStretch.map((item) => item.value)), expectedMin);
+            assert.equal(Math.max(...inStretch.map((item) => item.value)), expectedMax);
+        }
+        assert.equal(cursor, interior.length);
+    }
+});

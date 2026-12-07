@@ -60,6 +60,7 @@
     "results.execution.check.agree": "Verificado contra pequenas variações em {checks, plural, one {# jacobiano} many {# de jacobianos} other {# jacobianos}}: eles concordam. Pequenas variações são precisas até cerca de 1e-8, então mais que cerca de 1e-6 indica uma equação que vale a pena examinar.",
     "results.execution.check.differ": "Verificado contra pequenas variações em {checks, plural, one {# jacobiano} many {# de jacobianos} other {# jacobianos}}: diferem no máximo {difference} da maior entrada (conforme as tolerâncias as ponderam), na taxa de variação de {row} em relação a {column} em {time}. Pequenas variações são precisas até cerca de 1e-8, então mais que cerca de 1e-6 indica uma equação que vale a pena examinar.",
     "results.execution.check.state": "estado {id}",
+    "results.execution.checkpoints": "Pontos de retomada mantidos a cada {every, number} pontos, para ficar dentro de {megabytes, number} MB; uma bifurcação a partir de um ponto intermediário recalcula a simulação a partir do ponto de retomada anterior, com os mesmos números.",
     "results.execution.closeExecutionSummaryLabel": "Fechar resumo da execução",
     "results.execution.communicationCut": "Corte de comunicação",
     "results.execution.computeImbalance": "Desequilíbrio de cálculo",

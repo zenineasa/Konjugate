@@ -3945,6 +3945,7 @@
     "results.execution.check.agree": "7f070c8d341b67792dc42765ad8456ba",
     "results.execution.check.differ": "7bed34665415889610ad64b35466772f",
     "results.execution.check.state": "05e2055cfc7eaab425e74fb316ee8387",
+    "results.execution.checkpoints": "d42a3b04b9465672f710b9c954b6ab6f",
     "results.execution.closeExecutionSummaryLabel": "a14d4c66a1b26ffa290d2c1afd213deb",
     "results.execution.communicationCut": "0eae6f03677937e337f202da71f9638a",
     "results.execution.computeImbalance": "c70d1832c9148fb289295164cd283e5e",

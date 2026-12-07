@@ -358,6 +358,7 @@
     "results.compare.residual": "9519f34fc40e443ef632d854ffb28060",
     "results.compare.simulated": "82abd462f92fed638828a450a2ba1f2a",
     "results.compare.tolerance": "c7ed346ac45dbc346503b4bf6313d24c",
+    "results.execution.checkpoints": "d42a3b04b9465672f710b9c954b6ab6f",
     "results.execution.kicksSummed": "ba71484c27f21a4384c5027810e2171b",
     "results.execution.resets": "0aa8f797272045e23301e86ebdb1e3c1",
     "results.execution.resetsAtGlobalSteps": "1ac51417e2a73a31d7a1693db09abc7e",

@@ -60,6 +60,7 @@
     "results.execution.check.agree": "已在 {checks, plural, other {# 个雅可比矩阵}}处与微小变化法对照检查：两者一致。微小变化法精确到约 1e-8，因此超过约 1e-6 的差异说明某个方程值得检查。",
     "results.execution.check.differ": "已在 {checks, plural, other {# 个雅可比矩阵}}处与微小变化法对照检查：两者最多相差最大元素的 {difference}（按容差加权），出现在 {time} 时 {row} 的变化率对 {column} 的导数中。微小变化法精确到约 1e-8，因此超过约 1e-6 的差异说明某个方程值得检查。",
     "results.execution.check.state": "状态 {id}",
+    "results.execution.checkpoints": "为控制在 {megabytes, number} MB 以内，每 {every, number} 个数据点保留一个检查点；从两者之间的数据点分叉时，会从前一个检查点重新计算仿真，得到相同的数值。",
     "results.execution.closeExecutionSummaryLabel": "关闭执行摘要",
     "results.execution.communicationCut": "通信切分",
     "results.execution.computeImbalance": "计算不均衡",

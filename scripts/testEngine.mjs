@@ -14,6 +14,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'numericalRe
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'exampleDigests.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'resultDecoding.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'engineInputCompression.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'checkpointBudget.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'edgeDirectionalityContract.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'edgeNullStateIdContract.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'disabledEntityContract.mjs'), executable]);

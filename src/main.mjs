@@ -4,7 +4,7 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, saf
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, copyFile, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
 import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -43,6 +43,7 @@ import { createLocalModels } from './localModels.mjs';
 import { ollamaDownloadPage } from './suggestedLocalModels.mjs';
 import { alternativesPrompt, createRemoteAIProviders } from './aiRemoteProviders.mjs';
 import { ColumnCache } from './columnCache.mjs';
+import { compareReadersWithOriginal, prepareReaderComparison } from './fmuComparison.mjs';
 import { openResult } from './resultFile.mjs';
 import { readVisualizerSeries } from './visualizerSeries.mjs';
 import { defaultPlaybackSampleLimit, rendererResultProjection } from './resultSession.mjs';
@@ -298,6 +299,8 @@ const pendingWindowOpens = new WeakMap();
 const addonRegistry = new Map();
 const activeEngineJobs = new Map();
 const completedEngineResults = new Map();
+const comparisonResults = new Map();
+const senderComparisonRefs = new Map();
 // The numbers read from all of their files, kept while there is room: for the whole app, however many results are open.
 const resultColumns = new ColumnCache(Math.min(256 * 1024 * 1024, totalmem() / 8));
 const activeAIRequests = new Map();
@@ -1506,10 +1509,87 @@ async function shutdownEngineJobs(owner = null) {
 async function closeCompletedEngineResults() {
     const results = [...completedEngineResults.values()];
     completedEngineResults.clear();
-    await Promise.allSettled(results.map(async ({ reader, cleanup }) => {
-        await reader.close();
-        await cleanup();
-    }));
+    const comparisons = [...comparisonResults.values()];
+    comparisonResults.clear();
+    senderComparisonRefs.clear();
+    await Promise.allSettled([
+        ...results.map(async ({ reader, cleanup }) => {
+            await reader.close();
+            await cleanup();
+        }),
+        ...comparisons.map(async ({ reader, cleanup }) => {
+            await reader.close();
+            await cleanup();
+        })
+    ]);
+}
+
+function retainComparisonForSender(sender, comparisonId) {
+    const entry = comparisonResults.get(comparisonId);
+    if (!entry || !sender) return false;
+    entry.refCount += 1;
+    let refs = senderComparisonRefs.get(sender);
+    if (!refs) {
+        refs = new Map();
+        senderComparisonRefs.set(sender, refs);
+        sender.once('destroyed', () => {
+            const held = senderComparisonRefs.get(sender);
+            senderComparisonRefs.delete(sender);
+            if (!held) return;
+            for (const [id, count] of held.entries()) {
+                for (let step = 0; step < count; step += 1) void closeComparisonRef(id);
+            }
+        });
+    }
+    refs.set(comparisonId, (refs.get(comparisonId) ?? 0) + 1);
+    return true;
+}
+
+async function closeComparisonRef(comparisonId) {
+    const entry = comparisonResults.get(comparisonId);
+    if (!entry) return;
+    entry.refCount -= 1;
+    if (entry.refCount > 0) return;
+    comparisonResults.delete(comparisonId);
+    await entry.reader.close().catch(() => {});
+    await entry.cleanup().catch(() => {});
+}
+
+async function releaseComparisonForSender(sender, comparisonId) {
+    if (!comparisonId) return false;
+    const refs = senderComparisonRefs.get(sender);
+    const held = refs?.get(comparisonId) ?? 0;
+    if (held <= 0) return false;
+    if (held === 1) refs.delete(comparisonId);
+    else refs.set(comparisonId, held - 1);
+    await closeComparisonRef(comparisonId);
+    return true;
+}
+
+async function createComparisonEntry(jobId) {
+    const stored = completedEngineResults.get(jobId);
+    if (!stored?.path) return null;
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateComparison-'));
+    const path = join(directory, 'result.bin');
+    try {
+        await link(stored.path, path).catch(() => copyFile(stored.path, path));
+        const reader = await openResult(path, { cache: resultColumns });
+        const comparisonId = randomUUID();
+        const sampleCount = reader.metadata.sampleCount ?? stored.result?.sampleCount ?? 0;
+        const availableResultTime = stored.result?.availableResultTime ?? Infinity;
+        comparisonResults.set(comparisonId, {
+            reader,
+            path,
+            sampleCount,
+            availableResultTime,
+            refCount: 0,
+            cleanup: () => rm(directory, { recursive: true, force: true })
+        });
+        return comparisonId;
+    } catch (error) {
+        await rm(directory, { recursive: true, force: true }).catch(() => {});
+        throw error;
+    }
 }
 
 // A result kept in a project, stored as a run's own is (completedEngineResults): what the windows are shown of it, and its file,
@@ -3320,7 +3400,8 @@ ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, 
 ipcMain.handle('fmuTryAsNode', async (event, { path, original = null }) => {
     if (!senderIsProjectWindow(event)) return false;
     if (typeof path !== 'string' || !path.toLowerCase().endsWith('.fmu')) return false;
-    createProjectWindow(Promise.resolve({ tryFmu: { path, original } }));
+    const targetWindow = createProjectWindow(Promise.resolve({ tryFmu: { path, original } }));
+    if (original?.comparisonId) retainComparisonForSender(targetWindow.webContents, original.comparisonId);
     return true;
 });
 
@@ -5482,9 +5563,9 @@ ipcMain.handle('engineReadResultSample', async (event, jobId, time) => {
 });
 
 // The checkpoint nearest a time, read from the result's file: a fork starts from it.
-ipcMain.handle('engineReadCheckpoint', async (event, jobId, time) => {
+ipcMain.handle('engineReadCheckpoint', async (event, jobId, time, options) => {
     if (!senderIsProjectWindow(event)) return null;
-    return await completedEngineResults.get(jobId)?.reader.readCheckpoint(Number(time)) ?? null;
+    return await completedEngineResults.get(jobId)?.reader.readCheckpoint(Number(time), { atOrBefore: options?.atOrBefore === true }) ?? null;
 });
 
 ipcMain.handle('engineReleaseResult', async (event, jobId) => {
@@ -5495,6 +5576,58 @@ ipcMain.handle('engineReleaseResult', async (event, jobId) => {
     await stored.reader.close();
     await stored.cleanup();
     return true;
+});
+
+ipcMain.handle('engineRetainComparison', async (event, jobId) => {
+    if (!senderIsProjectWindow(event)) return null;
+    const comparisonId = await createComparisonEntry(jobId);
+    if (!comparisonId) return null;
+    retainComparisonForSender(event.sender, comparisonId);
+    const entry = comparisonResults.get(comparisonId);
+    return { comparisonId, sampleCount: entry.sampleCount, availableResultTime: entry.availableResultTime };
+});
+
+ipcMain.handle('enginePrepareComparison', async (event, { jobId = null, comparisonId = null, modelName = '', outputs = [], maxPoints = 4000 } = {}) => {
+    if (!senderIsProjectWindow(event)) return null;
+    let id = comparisonId;
+    if (!id && jobId) id = await createComparisonEntry(jobId);
+    if (!id || !comparisonResults.has(id)) return null;
+    retainComparisonForSender(event.sender, id);
+    const entry = comparisonResults.get(id);
+    const prepared = await prepareReaderComparison(entry.reader, {
+        modelName,
+        outputs,
+        availableResultTime: entry.availableResultTime,
+        maxPoints
+    });
+    if (!prepared) {
+        await releaseComparisonForSender(event.sender, id);
+        return null;
+    }
+    return { ...prepared, comparisonId: id };
+});
+
+ipcMain.handle('engineReadComparisonSeries', async (event, comparisonId, signalIds, options) => {
+    if (!senderIsProjectWindow(event)) return [];
+    return await comparisonResults.get(comparisonId)?.reader.readSeries(signalIds, options ?? {}) ?? [];
+});
+
+ipcMain.handle('engineCompareWithOriginal', async (event, { comparisonId, jobId, modelName = '', outputs = [] } = {}) => {
+    if (!senderIsProjectWindow(event)) return null;
+    const origEntry = comparisonResults.get(comparisonId);
+    const fmuEntry = completedEngineResults.get(jobId);
+    if (!origEntry || !fmuEntry) return null;
+    return await compareReadersWithOriginal({
+        originalReader: origEntry.reader,
+        fmuReader: fmuEntry.reader,
+        modelName,
+        outputs
+    });
+});
+
+ipcMain.handle('engineReleaseComparison', async (event, comparisonId) => {
+    if (!senderIsProjectWindow(event)) return false;
+    return await releaseComparisonForSender(event.sender, comparisonId);
 });
 
 app.whenReady().then(async () => {

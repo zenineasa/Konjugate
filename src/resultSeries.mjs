@@ -62,3 +62,28 @@ export async function readSeriesFrom(source, ids, signalIds, { startTime = 0, en
     places.forEach(({ place }, number) => { series[place].samples = envelopePoints(envelopes[number].result, ends[number].first, ends[number].last); });
     return series;
 }
+
+// Streams consecutive batches of at most `batchSize` samples ({ times: Float64Array, columns: Map<signalId, Float64Array> })
+// so callers such as FMU comparison can inspect large results in bounded memory.
+export async function* seriesBatches(source, ids, signalIds, { startTime = 0, endTime = Infinity, batchSize = 2048 } = {}) {
+    const asked = signalIds.map(Number);
+    const places = asked.map((signalId) => ({ signalId, column: ids.indexOf(signalId) })).filter(({ column }) => column >= 0);
+    const from = await source.sampleAt(startTime);
+    const to = await source.sampleAt(endTime, true);
+    if (to <= from || !places.length) return;
+    const columns = places.map(({ column }) => column);
+    const step = Math.max(1, Math.floor(batchSize));
+    for (let batchStart = from; batchStart < to; batchStart += step) {
+        const batchEnd = Math.min(to, batchStart + step);
+        const count = batchEnd - batchStart;
+        const times = new Float64Array(count);
+        const bySignal = new Map(places.map(({ signalId }) => [signalId, new Float64Array(count)]));
+        const arrays = places.map(({ signalId }) => bySignal.get(signalId));
+        await source.columns(columns, batchStart, batchEnd, (place, sample, time, value) => {
+            const row = sample - batchStart;
+            if (place === 0) times[row] = time;
+            arrays[place][row] = value;
+        });
+        yield { times, columns: bySignal };
+    }
+}

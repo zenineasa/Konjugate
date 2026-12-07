@@ -14289,7 +14289,9 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
     });
 
+    // A low and a high for each pixel column of the plot, and its first and last sample (docs/proposals/largerProjects.md, recommendation 16).
     await run('a long run is plotted from its whole record: every stretch\'s lowest and highest, for a node and for a relationship', async () => {
+        const pointsFor = (panel) => evaluate(window, `2 * Math.ceil(document.querySelector('${panel}').getBoundingClientRect().width * Math.max(1, window.devicePixelRatio || 1)) + 4`);
         await freshExample();
         await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
         await openRunDialog(window);
@@ -14310,14 +14312,16 @@ class Heater(Node):
         assert.ok(whole[0].count > 4000, `The run has more samples than are drawn (${whole[0].count}).`);
         await openNode('Enclosed air');
         await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="results"]').click()`);
-        await waitFor(window, `document.querySelector('#nodeResultPlot').data?.[0]?.x.length > 2000`, 'The node\'s plot was not drawn from the record.', 10000);
+        await waitFor(window, `document.querySelector('#nodeResultPlot').data?.[0]?.x.length > 100`, 'The node\'s plot was not drawn from the record.', 10000);
         const nodePlot = await drawn('#nodeResultPlot');
-        assert.ok(nodePlot[0].points <= 4000);
+        const nodePoints = await pointsFor('.nodeResultsPanel');
+        assert.ok(nodePlot[0].points <= nodePoints && nodePlot[0].points < whole[0].count, `${nodePlot[0].points} points drawn for ${nodePoints} asked for.`);
         assert.deepEqual(nodePlot.map(({ points: _points, ...rest }) => rest), whole.map(({ count: _count, ...rest }) => rest));
         await openRelationship('Air convection gain');
-        await waitFor(window, `document.querySelector('.edgeResultsPanel').classList.contains('hasResults') && document.querySelector('#edgeResultPlot').data?.[0]?.x.length > 2000`, 'The relationship\'s plot was not drawn.', 10000);
+        await waitFor(window, `document.querySelector('.edgeResultsPanel').classList.contains('hasResults') && document.querySelector('#edgeResultPlot').data?.[0]?.x.length > 100`, 'The relationship\'s plot was not drawn.', 10000);
         const parts = await evaluate(window, `window.__debugResults.partsOf('Air convection gain')`);
-        const stored = await evaluate(window, `window.engine.readResultPartSeries(${JSON.stringify(jobId)}, ${JSON.stringify(parts)}, { startTime: 0, endTime: Infinity, maxPoints: 4000 })`);
+        const edgePoints = await pointsFor('.edgeResultsPanel');
+        const stored = await evaluate(window, `window.engine.readResultPartSeries(${JSON.stringify(jobId)}, ${JSON.stringify(parts)}, { startTime: 0, endTime: Infinity, maxPoints: ${edgePoints} })`);
         assert.deepEqual(await evaluate(window, `document.querySelector('#edgeResultPlot').data.map((trace) => [...trace.y])`), stored.map(({ samples }) => samples.map(({ value }) => value)), 'Read from the record.');
     });
 

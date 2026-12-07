@@ -23,6 +23,7 @@
 #include "konjugate/integrators/rodas4.hpp"
 #include "konjugate/integrators/rodas5p.hpp"
 #include "konjugate/integrators/rungeKutta4.hpp"
+#include <boost/property_tree/json_parser.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -254,6 +255,21 @@ struct Checkpoint {
     // What the update phase started from at `time` (Simulation::settledFrom), in settledFromIndexes' order; empty for a model with none.
     Values settledFrom;
 };
+
+// About how many bytes a checkpoint takes in a result: its states, its method's state, its providers' and programs' memory. Its uuid
+// counted as 36 characters whether or not it has one yet (a growing result's are given theirs as it is written), so a run is spaced the
+// same in either result version.
+std::size_t checkpointBytes(const Checkpoint& checkpoint, std::size_t defaultSolverKindBytes = 0) {
+    const std::size_t solverKindBytes = checkpoint.solverKind.empty() ? defaultSolverKindBytes : checkpoint.solverKind.size();
+    std::size_t bytes = 64 + 36 + solverKindBytes + checkpoint.solverState.size() +
+        8 * (checkpoint.states.size() + checkpoint.settledFrom.size());
+    for (const auto& provider : checkpoint.providerStates) bytes += 16 + provider.second.size();
+    for (const auto& memory : checkpoint.programMemory) {
+        bytes += 32;
+        for (const auto& field : memory.fields) bytes += 16 + field.name.size() + 8 * field.words.size();
+    }
+    return bytes;
+}
 enum class PacingMode { fastest, realTime, limitedRatio };
 enum class RunState { running, paused, stopped };
 struct Pacing { PacingMode mode = PacingMode::fastest; double ratio = 1; };
@@ -1227,7 +1243,7 @@ private:
     // What was said while restoring programs' memory from a checkpoint (a field added or dropped since), told once on standard error.
     std::vector<std::string> programMemoryNotes;
     void restoreStartCheckpoint(const boost::property_tree::ptree& checkpoint);
-    void prependContinuedResult(const std::filesystem::path& path);
+    void prependContinuedResult(const std::filesystem::path& path, bool hasConfiguredBudget);
     // A result of version 3 (docs/resultFileFormat.md), when the run was asked for one (`resultVersion` in its configuration): written as
     // the run goes. `samples` and `checkpoints` then hold the newest alone, which may still be revised (settleIfParametersChanged): it
     // is written when the next one comes, and at the end.
@@ -1236,6 +1252,37 @@ private:
     SensitivityRequest* sensitivityRequest = nullptr;
     std::unique_ptr<SensitivityTracker> sensitivityTracker;
     bool growingNoted = false;
+    // The bytes a run's checkpoints may take (its configuration's `checkpointBudget`, 1 GiB by default), and how many samples apart they
+    // are kept to stay within it: 1, a checkpoint at every sample, unless at that they would not fit (docs/proposals/largerProjects.md,
+    // recommendation 17). Worked out from each checkpoint kept, and only ever made larger. A fork from a sample without one starts from
+    // the one before it, the run being the same to the bit.
+    double checkpointBudget = 1073741824.0;
+    std::size_t checkpointEvery = 1;
+    std::size_t samplesSinceCheckpoint = 0;
+    std::size_t keptCheckpointBytes = 0;
+    std::size_t checkpointSize(const Checkpoint& checkpoint) const {
+        return checkpointBytes(checkpoint, solverKindName(integration.method).size());
+    }
+    void fitCheckpointsToBudget(const Checkpoint& checkpoint, double atTime) {
+        if (sessionMode || !(outputInterval > 0)) return;
+        const double remainingSamples = std::max(0.0, std::floor((targetTime - atTime) / outputInterval + 1e-9));
+        if (remainingSamples <= 0.0) return;
+        const double bytes = static_cast<double>(checkpointSize(checkpoint));
+        const double available = checkpointBudget - static_cast<double>(keptCheckpointBytes);
+        const double maxFuture = available > 0.0 ? std::floor(available / bytes) : 0.0;
+        if (maxFuture >= remainingSamples) return;
+        const double wanted = maxFuture >= 1.0 ? std::ceil(remainingSamples / maxFuture) : remainingSamples + 1.0;
+        if (wanted > static_cast<double>(checkpointEvery)) checkpointEvery = static_cast<std::size_t>(wanted);
+    }
+    // A run that ends at its last sample keeps a checkpoint there, whatever its spacing, so it is extended from where it ended.
+    void keepLastCheckpoint() {
+        if (checkpointEvery == 1 || samples.empty() || checkpoints.empty()) return;
+        const double time = samples.back().time;
+        if (time <= checkpoints.back().time + 1e-12 || std::abs(currentTime - time) > 1e-12) return;
+        if (growing) checkpoints.back() = makeCheckpoint(time);
+        else checkpoints.push_back(makeCheckpoint(time));
+        keptCheckpointBytes += checkpointSize(checkpoints.back());
+    }
     std::vector<std::size_t> stateOrder;
     void startGrowing();
     void writeNewest();
@@ -1963,13 +2010,18 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     partTable = recordedParts(executionPlan);
     samples = {{startTime, states, partsAt(startTime)}};
     checkpoints = {makeCheckpoint(startTime)};
+    keptCheckpointBytes = checkpointSize(checkpoints.front());
+    const auto configuredBudget = configuration.get_optional<double>("checkpointBudget");
+    if (configuredBudget) checkpointBudget = *configuredBudget;
+    if (!(checkpointBudget > 0) || !std::isfinite(checkpointBudget)) throw std::runtime_error("checkpointBudget must be a finite positive number of bytes.");
     if (!sessionMode && configuration.get<int>("resultVersion", 2) == 3) startGrowing();
     // A run extended from its last checkpoint ("Extend simulation"): the run it continues, up to that checkpoint, comes first in
     // this run's result, so the result file holds the whole run and not only the part since the restart -- what is exported,
     // saved, forked from and read back is then all of it. The app passes a copy of that run's result file.
     if (const auto continued = configuration.get_optional<std::string>("continuesResult"); continued && !sessionMode) {
-        prependContinuedResult(*continued);
+        prependContinuedResult(*continued, configuredBudget.has_value());
     }
+    fitCheckpointsToBudget(checkpoints.front(), startTime);
     // During-run phase of docs/proposals/numericalStabilityDiagnostics.md -- entirely opt-in
     // (empty monitoredNodeIds, the default, makes observeGlobalStep() a no-op below) via the run
     // configuration's own stabilityMonitoring.nodeIds, not a project/schema concept: this is about
@@ -2107,16 +2159,19 @@ void Simulation::recordSample(double time) {
     // docs/resultExploration.md's "Checkpoints and reproducibility" section) -- previously
     // only the first and last checkpoints existed for an uninterrupted run, so "Fork here"
     // at an arbitrary scrubbed time silently snapped to the nearest of just those two.
-    if (time > checkpoints.back().time + 1e-12) {
+    if (time > checkpoints.back().time + 1e-12 && ++samplesSinceCheckpoint >= checkpointEvery) {
+        samplesSinceCheckpoint = 0;
         if (growing) checkpoints.back() = makeCheckpoint(time);
         else checkpoints.push_back(makeCheckpoint(time));
         appendStreamRecord("checkpoint", time, states, checkpoints.back().uuid);
+        keptCheckpointBytes += checkpointSize(checkpoints.back());
+        fitCheckpointsToBudget(checkpoints.back(), time);
     }
 }
 
 // Everything of the continued run before this run's start: its samples, its checkpoints (so a fork can be made from any of them)
 // and its interventions. Its states are matched by id, so a result from another model is refused rather than misread.
-void Simulation::prependContinuedResult(const std::filesystem::path& path) {
+void Simulation::prependContinuedResult(const std::filesystem::path& path, bool hasConfiguredBudget) {
     const auto before = [&](double time) { return time < startTime - 1e-12; };
     std::vector<std::size_t> planIndex;
     std::vector<std::size_t> storedPart;
@@ -2181,8 +2236,45 @@ void Simulation::prependContinuedResult(const std::filesystem::path& path) {
     };
     std::vector<Sample> earlierSamples;
     std::vector<Checkpoint> earlierCheckpoints;
+    const auto parseParentMetadata = [](std::string_view metadataJson) {
+        std::size_t every = 1;
+        std::optional<double> budget;
+        if (metadataJson.empty()) return std::pair{every, budget};
+        try {
+            std::istringstream input(std::string{metadataJson});
+            boost::property_tree::ptree tree;
+            boost::property_tree::read_json(input, tree);
+            if (const auto readEvery = tree.get_optional<std::size_t>("checkpointEvery"); readEvery && *readEvery > 1) {
+                every = *readEvery;
+            }
+            if (const auto readBudget = tree.get_optional<double>("checkpointBudget"); readBudget && *readBudget > 0 && std::isfinite(*readBudget)) {
+                budget = *readBudget;
+            }
+        } catch (const std::exception&) {
+        }
+        return std::pair{every, budget};
+    };
+    const auto frontBytes = checkpointSize(checkpoints.front());
+    const double remainingSamples = (outputInterval > 0) ? std::max(0.0, std::floor((targetTime - startTime) / outputInterval + 1e-9)) : 0.0;
+    const std::size_t minFutureNeeded = remainingSamples >= 1.0 ? 1 : 0;
+    const auto chooseParentStride = [&](std::size_t parentEvery, std::size_t parentCount, const std::function<std::size_t(std::size_t)>& keptBytesFor) {
+        std::size_t stride = 1;
+        while (stride < parentCount && keptBytesFor(stride) + frontBytes * (1 + minFutureNeeded) > checkpointBudget) {
+            ++stride;
+        }
+        checkpointEvery = std::max(checkpointEvery, stride * std::max<std::size_t>(1, parentEvery));
+        return stride;
+    };
+    std::size_t parentStride = 1;
+    std::size_t parentCheckpointIndex = 0;
     // One of the earlier run's samples, with its checkpoint when it has one: straight into a growing result, and else kept.
     const auto take = [&](Sample&& sample, std::optional<Checkpoint>&& checkpoint) {
+        if (checkpoint) {
+            const bool keep = (parentCheckpointIndex % parentStride == 0);
+            ++parentCheckpointIndex;
+            if (!keep) checkpoint.reset();
+            else keptCheckpointBytes += checkpointSize(*checkpoint);
+        }
         if (growing) {
             const auto extra = checkpoint ? checkpointExtra(*checkpoint) : std::nullopt;
             growing->add(sample.time, sample.states, stateOrder, sample.parts, extra ? &*extra : nullptr, checkpoint.has_value());
@@ -2193,9 +2285,16 @@ void Simulation::prependContinuedResult(const std::filesystem::path& path) {
     };
     if (isGrowingResult(path)) {
         protocol::ResultRunHeader header;
-        const auto stored = readGrowingResult(path, [&](const protocol::ResultRunHeader& read) {
+        const auto stored = readGrowingResultBefore(path, startTime, [&](const protocol::ResultRunHeader& read, const protocol::ResultFile& note, const GrowingCheckpointLayout& layout) {
             header = read;
             matchTables(header.state_table(), header.part_table());
+            const auto [metaEvery, metaBudget] = parseParentMetadata(note.metadata_json());
+            if (!hasConfiguredBudget && metaBudget) checkpointBudget = *metaBudget;
+            const auto parentEvery = std::max(metaEvery, layout.maxCheckpointGap);
+            parentStride = chooseParentStride(parentEvery, layout.checkpointCount, [&](std::size_t stride) {
+                const std::size_t kept = layout.checkpointCount ? 1 + (layout.checkpointCount - 1) / stride : 0;
+                return kept * frontBytes;
+            });
         }, [&](std::uint64_t number, double time, const std::vector<double>& values, const std::vector<double>& row, const protocol::ResultCheckpoint* extra, bool checkpointed) {
             if (!before(time)) return;
             auto sample = sampleOf(time, values, row);
@@ -2215,17 +2314,44 @@ void Simulation::prependContinuedResult(const std::filesystem::path& path) {
     } else {
         const auto stored = readStoredResult(path);
         matchTables(stored.header.state_table(), stored.header.part_table());
+        const auto [metaEvery, metaBudget] = parseParentMetadata(stored.header.metadata_json());
+        if (!hasConfiguredBudget && metaBudget) checkpointBudget = *metaBudget;
         const auto& checkpointList = stored.header.checkpoints();
+        std::vector<std::size_t> parentCheckpointSizes;
+        std::size_t parentMaxGap = 1;
+        std::size_t lastSampleIdx = 0;
+        bool hasLastCkpt = false;
+        std::size_t parentSamplesBefore = 0;
+        int ckptScan = 0;
+        for (std::size_t index = 0; index < stored.times.size(); ++index) {
+            if (!before(stored.times[index])) continue;
+            parentSamplesBefore += 1;
+            while (ckptScan < checkpointList.size() && checkpointList[ckptScan].time() < stored.times[index] - 1e-12) ++ckptScan;
+            if (ckptScan < checkpointList.size() && std::abs(checkpointList[ckptScan].time() - stored.times[index]) <= 1e-12) {
+                if (hasLastCkpt) parentMaxGap = std::max(parentMaxGap, index - lastSampleIdx);
+                lastSampleIdx = index;
+                hasLastCkpt = true;
+                parentCheckpointSizes.push_back(checkpointSize(checkpointOf(checkpointList[ckptScan])));
+                ++ckptScan;
+            }
+        }
+        if (hasLastCkpt) parentMaxGap = std::max(parentMaxGap, parentSamplesBefore - lastSampleIdx);
+        const auto parentEvery = std::max(metaEvery, parentMaxGap);
+        parentStride = chooseParentStride(parentEvery, parentCheckpointSizes.size(), [&](std::size_t stride) {
+            std::size_t bytes = 0;
+            for (std::size_t i = 0; i < parentCheckpointSizes.size(); i += stride) bytes += parentCheckpointSizes[i];
+            return bytes;
+        });
         int next = 0;
         for (std::size_t index = 0; index < stored.times.size(); ++index) {
             if (!before(stored.times[index])) continue;
-            while (growing && next < checkpointList.size() && checkpointList[next].time() < stored.times[index]) ++next;
+            while (next < checkpointList.size() && checkpointList[next].time() < stored.times[index] - 1e-12) ++next;
             std::optional<Checkpoint> checkpoint;
-            if (growing && next < checkpointList.size() && checkpointList[next].time() == stored.times[index]) checkpoint = checkpointOf(checkpointList[next]);
+            if (next < checkpointList.size() && std::abs(checkpointList[next].time() - stored.times[index]) <= 1e-12) {
+                checkpoint = checkpointOf(checkpointList[next]);
+                ++next;
+            }
             take(sampleOf(stored.times[index], stored.values[index], stored.parts[index]), std::move(checkpoint));
-        }
-        if (!growing) {
-            for (const auto& checkpoint : checkpointList) if (before(checkpoint.time())) earlierCheckpoints.push_back(checkpointOf(checkpoint));
         }
         for (const auto& intervention : stored.header.interventions()) {
             if (before(intervention.applied_time())) continuedInterventions.push_back(intervention);
@@ -2398,6 +2524,7 @@ void Simulation::captureBoundary() {
 // run while it goes is then beside it, in a file of its own replaced each time, as a result without samples always was.
 void Simulation::writeResult(const std::string& lifecycle, double simulationTime, bool completeSnapshot) {
     flushSampleEvents();
+    if (completeSnapshot) keepLastCheckpoint();
     if (growing) {
         if (completeSnapshot) {
             writeNewest();
@@ -2437,6 +2564,8 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
          << "\",\"simulationTime\":" << simulationTime << ",\"availableResultTime\":" << samples.back().time
          << ",\"pacing\":{\"mode\":\"" << pacingModeName(pacing.mode) << "\",\"simulationSecondsPerWallSecond\":" << pacing.ratio << "}"
          << ",\"targetTime\":" << targetTime << ",\"globalTimeStep\":" << globalTimeStep << ",\"outputInterval\":" << outputInterval;
+    // Written only when its checkpoints were spaced to fit their budget, so every other result says what it always said.
+    if (checkpointEvery > 1) json << ",\"checkpointEvery\":" << checkpointEvery << ",\"checkpointBudget\":" << checkpointBudget;
     // A whole-model method, with its settings, the nodes it stepped on their own and the programs it held (docs/proposals/
     // integrators.md): written only when the run used one, so a node-by-node result says what it always said.
     if (integration.method != IntegrationMethod::nodeByNode) {

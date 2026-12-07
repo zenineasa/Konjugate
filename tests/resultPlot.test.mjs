@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nearestSampleIndex, nodeResultSeries, paddedRange, renderBeforeAfterComparison, renderMeasuredVsSimulatedComparison, ResultPlot } from '../src/renderer/resultPlot.mjs';
+import { nearestSampleIndex, nodeResultSeries, paddedRange, renderBeforeAfterComparison, renderMeasuredVsSimulatedComparison, ResultPlot, withResetJumps, zoomRangeFromRelayout } from '../src/renderer/resultPlot.mjs';
 
 test('nodeResultSeries produces plot-independent state histories for one node', () => {
     const node = {
@@ -175,4 +175,64 @@ test('one unit alone is drawn as before: a single y axis', async () => {
     const { traces, layout } = await drawnWith(() => renderMeasuredVsSimulatedComparison({}, entries));
     assert.deepEqual([...new Set(traces.map((trace) => trace.yaxis ?? 'y'))].sort(), ['y', 'y2']);
     assert.equal(layout.yaxis3, undefined);
+});
+
+test('zoomRangeFromRelayout parses zoom/pan and reset events while ignoring cursor relayouts', () => {
+    assert.deepEqual(zoomRangeFromRelayout({ 'xaxis.range[0]': 5, 'xaxis.range[1]': 2 }), [2, 5]);
+    assert.deepEqual(zoomRangeFromRelayout({ 'xaxis.range': [1.5, 4.5] }), [1.5, 4.5]);
+    assert.equal(zoomRangeFromRelayout({ 'xaxis.autorange': true }), null);
+    assert.equal(zoomRangeFromRelayout({ shapes: [] }), undefined);
+});
+
+test('ResultPlot debounces zoom relayouts, preserves xRange, and filters reset jumps to the visible range', async () => {
+    const previousPlotly = globalThis.Plotly;
+    const listeners = new Map();
+    const element = {
+        clientWidth: 420,
+        on: (event, fn) => listeners.set(event, fn),
+        removeAllListeners: (event) => listeners.delete(event)
+    };
+    let lastLayout = null;
+    globalThis.Plotly = {
+        react: async (_el, _traces, layout) => { lastLayout = layout; },
+        relayout: () => {},
+        purge: () => {}
+    };
+    const zooms = [];
+    const plot = new ResultPlot(element, {
+        zoomDebounceMs: 15,
+        onZoom: (range) => zooms.push(range)
+    });
+    try {
+        await plot.render(
+            [{ name: 'x', symbol: 'x', unit: 'm', samples: [{ time: 2, value: 1 }, { time: 4, value: 3 }] }],
+            2,
+            { xRange: [2, 4] }
+        );
+        assert.deepEqual(lastLayout.xaxis.range, [2, 4]);
+        const relayout = listeners.get('plotly_relayout');
+        relayout({ shapes: [] });
+        relayout({ 'xaxis.range[0]': 1, 'xaxis.range[1]': 3 });
+        relayout({ 'xaxis.range[0]': 2, 'xaxis.range[1]': 2.5 });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        assert.deepEqual(zooms, [[2, 2.5]]);
+        relayout({ 'xaxis.autorange': true });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        assert.deepEqual(zooms, [[2, 2.5], null]);
+    } finally {
+        plot.clear();
+        globalThis.Plotly = previousPlotly;
+    }
+
+    const zoomed = withResetJumps(
+        [{ stateId: 7, samples: [{ time: 5, value: 10 }, { time: 6, value: 12 }] }],
+        { integration: { eventList: [{ resetId: 1, stateId: 7, time: 1, before: 0, after: 1 }, { resetId: 2, stateId: 7, time: 5.5, before: 10, after: 20 }] } }
+    );
+    assert.deepEqual(zoomed[0].samples, [
+        { time: 5, value: 10 },
+        { time: 5.5, value: 10 },
+        { time: 5.5, value: 20 },
+        { time: 6, value: 12 }
+    ]);
+    assert.deepEqual(zoomed[0].resetTimes, [5.5]);
 });

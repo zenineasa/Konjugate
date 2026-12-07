@@ -364,6 +364,13 @@ bool isGrowingResult(const std::filesystem::path& path) {
 }
 
 GrowingResult readGrowingResult(const std::filesystem::path& path, const std::function<void(const protocol::ResultRunHeader&)>& begin, const ResultSampleVisitor& visit) {
+    return readGrowingResultBefore(path, -std::numeric_limits<double>::infinity(),
+        [&](const protocol::ResultRunHeader& header, const protocol::ResultFile&, const GrowingCheckpointLayout&) { begin(header); }, visit);
+}
+
+GrowingResult readGrowingResultBefore(const std::filesystem::path& path, double beforeTime,
+    const std::function<void(const protocol::ResultRunHeader&, const protocol::ResultFile&, const GrowingCheckpointLayout&)>& begin,
+    const ResultSampleVisitor& visit) {
     std::ifstream stream(path, std::ios::binary);
     char magic[4];
     if (!stream || !stream.read(magic, 4) || std::memcmp(magic, "KJR\x03", 4) != 0) throw std::runtime_error("The result is not a result file.");
@@ -407,7 +414,53 @@ GrowingResult readGrowingResult(const std::filesystem::path& path, const std::fu
     stream.clear();
     stream.seekg(0, std::ios::end);
     result.complete = static_cast<std::uint64_t>(stream.tellg()) == position + 12;
-    begin(result.header);
+    GrowingCheckpointLayout layout;
+    if (std::isfinite(beforeTime)) {
+        std::uint64_t lastCheckpointSample = 0;
+        bool hasCheckpoint = false;
+        bool reachedCutoff = false;
+        for (const auto& [first, block] : blocks) {
+            if (reachedCutoff) break;
+            const auto many = block.second;
+            std::string blockHead(24, '\0');
+            stream.clear();
+            stream.seekg(static_cast<std::streamoff>(block.first.offset));
+            if (!stream.read(blockHead.data(), 24)) throw std::runtime_error("The result has samples that cannot be read.");
+            const auto withoutCount = static_cast<std::size_t>(readNumber<std::uint32_t>(blockHead.data() + 16));
+            const auto data = 24 + 4 * (withoutCount + withoutCount % 2);
+            const auto timesBytes = static_cast<std::size_t>(many) * 8;
+            if (data + timesBytes > block.first.length) throw std::runtime_error("The result has samples that cannot be read.");
+            std::string timesAndWithout(data - 24 + timesBytes, '\0');
+            if (!stream.read(timesAndWithout.data(), static_cast<std::streamsize>(timesAndWithout.size()))) {
+                throw std::runtime_error("The result has samples that cannot be read.");
+            }
+            const auto* withoutPtr = timesAndWithout.data();
+            const auto* timesPtr = timesAndWithout.data() + (data - 24);
+            std::size_t nextWithout = 0;
+            for (std::uint32_t row = 0; row < many; ++row) {
+                const double time = readNumber<double>(timesPtr + 8 * static_cast<std::size_t>(row));
+                if (!(time < beforeTime - 1e-12)) {
+                    reachedCutoff = true;
+                    break;
+                }
+                layout.sampleCount += 1;
+                bool checkpointed = true;
+                if (nextWithout < withoutCount && readNumber<std::uint32_t>(withoutPtr + 4 * nextWithout) == row) {
+                    checkpointed = false;
+                    ++nextWithout;
+                }
+                if (checkpointed) {
+                    const auto sampleIndex = first + row;
+                    if (hasCheckpoint) layout.maxCheckpointGap = std::max<std::size_t>(layout.maxCheckpointGap, static_cast<std::size_t>(sampleIndex - lastCheckpointSample));
+                    lastCheckpointSample = sampleIndex;
+                    hasCheckpoint = true;
+                    layout.checkpointCount += 1;
+                }
+            }
+        }
+        if (hasCheckpoint) layout.maxCheckpointGap = std::max<std::size_t>(layout.maxCheckpointGap, static_cast<std::size_t>(layout.sampleCount - lastCheckpointSample));
+    }
+    begin(result.header, result.note, layout);
     const auto stateCount = static_cast<std::size_t>(result.header.state_table().states_size());
     const auto partCount = static_cast<std::size_t>(result.header.part_table().parts_size());
     protocol::ResultCheckpointExtras extras;

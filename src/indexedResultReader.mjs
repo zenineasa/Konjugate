@@ -3,7 +3,7 @@
 import { open } from 'node:fs/promises';
 import { ColumnCache } from './columnCache.mjs';
 import { checkpointPayloadTime, decodeCheckpointPayload, decodeResultHeaderPayload, decodeResultIndexPayload, decodeSampleBatchNumbers } from './engineProtocol.mjs';
-import { giveWay, nearestRow, readSeriesFrom } from './resultSeries.mjs';
+import { giveWay, nearestRow, readSeriesFrom, seriesBatches } from './resultSeries.mjs';
 import { countBefore, countUpTo } from './readingSeries.mjs';
 
 async function readExactly(handle, length, position) {
@@ -141,11 +141,20 @@ export async function openIndexedResult(path, { cache = new ColumnCache(64 * 102
             },
             // A signal, or several, drawn with so many points (src/resultSeries.mjs).
             readSeries: (signalIds, options) => readSeriesFrom(source, header.stateIds.map(Number), signalIds, options),
+            // Streams state columns in bounded-size batches for comparison.
+            seriesBatches: (signalIds, options) => seriesBatches(source, header.stateIds.map(Number), signalIds, options),
             // A recorded part's, by its place in `parts`.
             readPartSeries: (parts, options) => readSeriesFrom(source, Array.from({ length: partCount }, (_, part) => part), parts, options, header.stateIds.length),
-            // The checkpoint nearest a time (the earlier of two as near), as a startCheckpoint takes it; null with none.
-            async readCheckpoint(time) {
+            // The checkpoint nearest a time (the earlier of two as near), as a startCheckpoint takes it; null with none. With `atOrBefore`,
+            // the last at or before it (the first when there is none so early): a fork from a sample without a checkpoint of its own, in a
+            // run whose checkpoints were spaced to fit their budget, replays from it (docs/proposals/largerProjects.md, recommendation 17).
+            async readCheckpoint(time, { atOrBefore = false } = {}) {
                 if (!checkpoints.times.length) return null;
+                if (atOrBefore) {
+                    let last = 0;
+                    for (let position = 1; position < checkpoints.times.length; position += 1) if (checkpoints.times[position] <= time + 1e-9) last = position;
+                    return checkpointAt(last);
+                }
                 let nearest = 0;
                 for (let position = 1; position < checkpoints.times.length; position += 1) {
                     if (Math.abs(checkpoints.times[position] - time) < Math.abs(checkpoints.times[nearest] - time)) nearest = position;

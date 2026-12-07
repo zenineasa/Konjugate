@@ -60,6 +60,7 @@
     "results.execution.check.agree": "Bei {checks, plural, one {# Jacobi-Matrix} other {# Jacobi-Matrizen}} mit kleinen Änderungen verglichen: Sie stimmen überein. Kleine Änderungen sind auf etwa 1e-8 genau; mehr als etwa 1e-6 deutet also auf eine Gleichung, die einen Blick wert ist.",
     "results.execution.check.differ": "Bei {checks, plural, one {# Jacobi-Matrix} other {# Jacobi-Matrizen}} mit kleinen Änderungen verglichen: Sie weichen um höchstens {difference} des größten Eintrags ab (so gewichtet, wie die Toleranzen es tun), in der Änderungsrate von {row} nach {column} bei {time}. Kleine Änderungen sind auf etwa 1e-8 genau; mehr als etwa 1e-6 deutet also auf eine Gleichung, die einen Blick wert ist.",
     "results.execution.check.state": "Zustand {id}",
+    "results.execution.checkpoints": "Schnappschüsse nur alle {every, number} Stützstellen behalten, um innerhalb von {megabytes, number} MB zu bleiben; ein Abzweig von einer Stützstelle dazwischen rechnet die Simulation ab dem vorherigen Schnappschuss neu, mit denselben Zahlen.",
     "results.execution.closeExecutionSummaryLabel": "Zusammenfassung der Ausführung schließen",
     "results.execution.communicationCut": "Kommunikationsschnitt",
     "results.execution.computeImbalance": "Ungleichgewicht der Rechenlast",

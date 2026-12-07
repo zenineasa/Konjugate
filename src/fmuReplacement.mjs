@@ -282,12 +282,14 @@ export function replaceInstanceWithFmu(document, subsystemId, { fmuPorts, guid, 
     return { document: next, nodeId };
 }
 
+export const instanceOutputPorts = (document, subsystemId) => instancePorts(document, subsystemId).filter((item) => item.declared && item.direction !== 'in');
+
 // The instance's run, by its out ports' names (the FMU's output names), for Compare with original once it is replaced: `{ modelName,
 // times, outputs }`, or null when the samples hold none of them. `samples` are a run's (state values by stateId, project ids).
 export function instanceRunByPortName(document, subsystemId, samples, modelName) {
     if (!samples?.length) return null;
     const outputs = {};
-    for (const port of instancePorts(document, subsystemId).filter((item) => item.declared && item.direction !== 'in')) {
+    for (const port of instanceOutputPorts(document, subsystemId)) {
         const values = samples.map((sample) => sample.states.find((state) => state.stateId === port.stateId)?.value);
         if (values.every((value) => Number.isFinite(value))) outputs[port.name] = values;
     }

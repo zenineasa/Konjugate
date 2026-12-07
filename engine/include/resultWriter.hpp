@@ -99,10 +99,19 @@ struct GrowingResult {
     protocol::ResultFile note;
     bool complete = false;
 };
+struct GrowingCheckpointLayout {
+    std::size_t sampleCount = 0;
+    std::size_t checkpointCount = 0;
+    std::size_t maxCheckpointGap = 1;
+};
 using ResultSampleVisitor = std::function<void(std::uint64_t, double, const std::vector<double>&, const std::vector<double>&, const protocol::ResultCheckpoint*, bool)>;
 bool isGrowingResult(const std::filesystem::path& path);
 // `begin` is given the header before the first sample.
 GrowingResult readGrowingResult(const std::filesystem::path& path, const std::function<void(const protocol::ResultRunHeader&)>& begin, const ResultSampleVisitor& visit);
+// The same, also reading the note and the checkpoint layout before `beforeTime` before visiting samples.
+GrowingResult readGrowingResultBefore(const std::filesystem::path& path, double beforeTime,
+    const std::function<void(const protocol::ResultRunHeader&, const protocol::ResultFile&, const GrowingCheckpointLayout&)>& begin,
+    const ResultSampleVisitor& visit);
 
 // The same result as a file of version 2, which a project keeps (a Konjugate that does not know version 3 opens it too): as the engine
 // would have written it, its checkpoints' uuids aside. Read and written a block at a time.

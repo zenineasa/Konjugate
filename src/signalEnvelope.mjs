@@ -63,3 +63,45 @@ export function thinnedSeries(samples, points) {
     samples.forEach(({ time, value }, index) => envelope.take(index, time, time, value, value));
     return envelopePoints(envelope.result, samples[0], samples.at(-1));
 }
+
+// How many points to ask for to draw a plot `cssWidth` wide on a screen of `pixelRatio`: a low and a high for each pixel column, and the
+// first and the last sample (docs/proposals/largerProjects.md, recommendation 16). A plot not laid out yet asks for `fallback`.
+export function plotPointsForWidth(cssWidth, pixelRatio = 1, fallback = 4000) {
+    const columns = Math.ceil(Number(cssWidth) * Math.max(1, Number(pixelRatio) || 1));
+    return Number.isFinite(columns) && columns > 0 ? 2 * columns + 4 : fallback;
+}
+
+// Samples (each { time, states: [{ stateId, value }] }, every one with the same states in the same order) taken `each` at a time into two
+// samples each: placed at the stretch's first and last times (not the extremes' own times, which differ from state to state), every state
+// with the lowest and the highest of its values in the stretch, in the order they came, so a state drawn from them keeps its every extreme
+// however often it is taken again (recommendation 16). A value that is not a number is passed over while there is one that is; a stretch of
+// one sample is kept as it is.
+export function compactSamples(samples, each) {
+    const compacted = [];
+    for (let start = 0; start < samples.length; start += each) {
+        const stretch = samples.slice(start, start + each);
+        if (stretch.length === 1) {
+            compacted.push(stretch[0]);
+            continue;
+        }
+        const first = { time: stretch[0].time, states: [] };
+        const second = { time: stretch.at(-1).time, states: [] };
+        stretch[0].states.forEach(({ stateId }, position) => {
+            let lowIndex = -1;
+            let highIndex = -1;
+            stretch.forEach((sample, index) => {
+                const value = sample.states[position].value;
+                if (Number.isNaN(value)) return;
+                if (lowIndex < 0 || value < stretch[lowIndex].states[position].value) lowIndex = index;
+                if (highIndex < 0 || value > stretch[highIndex].states[position].value) highIndex = index;
+            });
+            const low = lowIndex < 0 ? Number.NaN : stretch[lowIndex].states[position].value;
+            const high = highIndex < 0 ? Number.NaN : stretch[highIndex].states[position].value;
+            const [earlier, later] = lowIndex <= highIndex ? [low, high] : [high, low];
+            first.states.push({ stateId, value: earlier });
+            second.states.push({ stateId, value: later });
+        });
+        compacted.push(first, second);
+    }
+    return compacted;
+}

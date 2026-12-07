@@ -9,7 +9,7 @@ import { crc32 } from 'node:zlib';
 import { decodeResultCheckpointExtras, decodeResultFrameIndex, decodeResultNote, decodeResultRunHeader } from './engineProtocol.mjs';
 import { ColumnCache } from './columnCache.mjs';
 import { countBefore, countUpTo } from './readingSeries.mjs';
-import { giveWay, nearestRow, readSeriesFrom } from './resultSeries.mjs';
+import { giveWay, nearestRow, readSeriesFrom, seriesBatches } from './resultSeries.mjs';
 import { envelopeOf } from './signalEnvelope.mjs';
 
 const frameHeaderLength = 12;
@@ -323,10 +323,22 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
                 const whole = await wholeBlock(block);
                 return sampleOf(whole, nearestRow(whole.times, time));
             },
-            // The checkpoint nearest a time (the earlier of two as near), as a startCheckpoint takes it; null with none.
-            async readCheckpoint(time) {
+            // The checkpoint nearest a time (the earlier of two as near), as a startCheckpoint takes it; null with none. With `atOrBefore`,
+            // the last at or before it (the nearest when there is none so early), as src/indexedResultReader.mjs reads it.
+            async readCheckpoint(time, { atOrBefore = false } = {}) {
                 let best = null;
                 const at = time === Infinity ? blocks.at(-1)?.endTime ?? 0 : time;
+                if (atOrBefore) {
+                    for (const block of [...blocks].sort((a, b) => a.firstSample - b.firstSample)) {
+                        if (block.startTime > at + 1e-9) break;
+                        const without = await withoutCheckpoint(block);
+                        const times = await blockColumn(block, -1);
+                        for (let row = 0; row < times.length; row += 1) {
+                            if (!without.has(row) && times[row] <= at + 1e-9 && (!best || times[row] >= best.time)) best = { block, row, time: times[row] };
+                        }
+                    }
+                    if (best) return checkpointOf(best.block, best.row);
+                }
                 for (const block of [...blocks].sort((a, b) => distance(a, at) - distance(b, at) || a.firstSample - b.firstSample)) {
                     if (best && distance(block, at) > best.off) break;
                     const without = await withoutCheckpoint(block);
@@ -340,6 +352,8 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
             },
             // A signal, or several, drawn with so many points (src/resultSeries.mjs).
             readSeries: (signalIds, options) => readSeriesFrom(source, header.stateIds.map(Number), signalIds, options),
+            // Streams state columns in bounded-size batches for comparison.
+            seriesBatches: (signalIds, options) => seriesBatches(source, header.stateIds.map(Number), signalIds, options),
             // A recorded part's, by its place in `parts`.
             readPartSeries: (parts, options) => readSeriesFrom(source, header.parts.map((_, part) => part), parts, options, stateCount),
             // One column's stretches of so many samples, as they are drawn: { times, endTimes, low, high }.

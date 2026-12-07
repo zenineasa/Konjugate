@@ -19,7 +19,7 @@ import { objectiveNameLatex, objectiveSummaries } from '../objectiveText.mjs';
 import { ProgramSourceSection, ProgramSummaryView } from './programSourceSection.mjs';
 import { programStatusKey } from './programSummary.mjs';
 import { compareWithOriginal } from '../fmuComparison.mjs';
-import { fmuReplacementPlan, instanceRunByPortName, replaceInstanceWithFmu } from '../fmuReplacement.mjs';
+import { fmuReplacementPlan, instanceOutputPorts, instanceRunByPortName, replaceInstanceWithFmu } from '../fmuReplacement.mjs';
 import { bindPort, entryIndexByKey, referenceToProviderBinding, sourceTermReferenceToBinding } from '../programBinding.mjs';
 import { measuredAt, objectivePorts } from '../objectiveTest.mjs';
 import { ConnectionsPanel } from './connectionsPanel.mjs';
@@ -175,6 +175,7 @@ import { installNumberFields } from './numberFields.mjs';
 import { everyPlatformChecks } from '../everyPlatformChecks.mjs';
 import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedKey, localizedMessage, t, translateTree } from '../i18n.mjs';
 import { isTooLongForText, maximumTextLength, megabytes } from '../projectSize.mjs';
+import { compactSamples, plotPointsForWidth, thinnedSeries } from '../signalEnvelope.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
 import { nativePartsKey, nativePartsOf } from '../nativeParts.mjs';
@@ -835,10 +836,23 @@ steering.load();
 let projectRunUntil = null;
 // After an FMU export (docs/proposals/fmuImportWorkflow.md, stage 7): results kept to compare with (Keep them to compare), the FMU just
 // exported with the run to compare it with, and, in a window opened by Try it as a node, the original run by the FMU's output names.
-let keptComparisonSamples = null;
-let keptComparisonSamplesJustNow = false;
+let keptComparison = null;
+let keptComparisonJustNow = false;
 let lastExportedFmu = null;
 let originalComparison = null;
+
+function releaseComparisonHandle(comparison) {
+    if (comparison?.comparisonId) void window.engine.releaseComparison?.(comparison.comparisonId).catch(() => {});
+}
+async function releaseKeptComparison() {
+    const previous = keptComparison;
+    keptComparison = null;
+    if (!previous) return;
+    releaseComparisonHandle(previous);
+    if (previous.jobId && previous.jobId !== activeEngineJobId && ![...branches.values()].some((branch) => branch.jobId === previous.jobId)) {
+        await window.engine.releaseResult?.(previous.jobId).catch(() => {});
+    }
+}
 let runLaunchSettings = {
     startPaused: false,
     targetTime: 1,
@@ -868,6 +882,9 @@ let activeBranchUuid = null;
 // new hue, matching "a 9th series is never a generated hue."
 const branchColors = resultPalette;
 let activeResultSampleIndex = 0;
+let activeResultCurrentSample = null;
+let resultCursorRequest = 0;
+const currentDisplayedSample = () => activeResultCurrentSample ?? activeResult?.samples?.[activeResultSampleIndex] ?? null;
 let resultPlaybackTimer = null;
 let resultPlaying = false;
 let resultPlaybackStartedAt = 0;
@@ -894,18 +911,32 @@ let assistantConfigurationCatalog = { configurations: [], providers: [], credent
 let assistantConfigurationBaseline = '';
 let assistantDiscoveryTimer = null;
 let assistantDiscoveryRevision = 0;
+let nodeZoomState = { nodeId: null, range: null, thinned: false, requestId: 0 };
+let edgeZoomState = { edgeId: null, range: null, thinned: false, requestId: 0 };
 const nodeResultPlot = new ResultPlot($('#nodeResultPlot'), {
     onSeek: (time) => {
         if (!activeResult) return;
         stopResultPlayback();
-        projectResultSample(nearestSampleIndex(activeResult.samples, time));
+        void projectResultAtTime(time);
+    },
+    onZoom: (range) => {
+        if (!activeResult || !selectedNode || !nodeResultsShown()) return;
+        if (!nodeZoomState.thinned && nodeZoomState.range === null) return;
+        nodeZoomState.range = range;
+        void renderNodeResults(selectedNode);
     }
 });
 const edgeResultPlot = new ResultPlot($('#edgeResultPlot'), {
     onSeek: (time) => {
         if (!activeResult) return;
         stopResultPlayback();
-        projectResultSample(nearestSampleIndex(activeResult.samples, time));
+        void projectResultAtTime(time);
+    },
+    onZoom: (range) => {
+        if (!activeResult || !selectedRelationship || !relationshipResultsShown()) return;
+        if (!edgeZoomState.thinned && edgeZoomState.range === null) return;
+        edgeZoomState.range = range;
+        void renderRelationshipResults(selectedRelationship);
     }
 });
 const documentController = new DocumentController();
@@ -5263,8 +5294,10 @@ function previewSourceTermExpression(latex, origin) {
 
 
 // A live run's window gets only its latest samples with each update, and its record cannot be read back until it ends, so the samples
-// are kept here as they come, by run, for the node's plot to draw the run so far. Thinned to every other sample past a limit, so a long
-// run stays light; once the run ends, its result holds the whole record again and this is no longer read.
+// are kept here as they come, by run, for the node's plot to draw the run so far. Past a limit its older half is taken four samples at a
+// time into the lowest and highest of each state (compactSamples), so a long run stays light and a spike of one sample is still drawn
+// (docs/proposals/largerProjects.md, recommendation 16); once the run ends, its result holds the whole record again and this is no
+// longer read.
 const liveSampleHistory = new Map();
 const liveSampleLimit = 8000;
 function recordLiveSamples(jobId, result) {
@@ -5278,26 +5311,50 @@ function recordLiveSamples(jobId, result) {
     }
     const last = history.at(-1)?.time ?? -Infinity;
     for (const sample of result.samples ?? []) if (sample.time > last + 1e-12) history.push(sample);
-    if (history.length > liveSampleLimit) liveSampleHistory.set(jobId, history.filter((_sample, index) => index % 2 === 0 || index === history.length - 1));
+    if (history.length > liveSampleLimit) {
+        const older = Math.floor(history.length / 2);
+        liveSampleHistory.set(jobId, [...compactSamples(history.slice(0, older), 4), ...history.slice(older)]);
+    }
 }
 
 // Shared by the active branch and every branch selected for comparison (comparisonBranchUuids) --
 // branchLabel is only actually attached to the returned series when the caller passes one.
-async function branchNodeSeries(branch, node, branchLabel) {
+async function branchNodeSeries(branch, node, branchLabel, rangeOptions = {}) {
     // A state set by resets is drawn with its jumps (docs/proposals/resetAtEvent.md).
-    return withResetJumps(await branchSamplesSeries(branch, node, branchLabel), branch.result);
+    const { series, thinned } = await branchSamplesSeries(branch, node, branchLabel, rangeOptions);
+    return { series: withResetJumps(series, branch.result), thinned };
 }
 
-async function branchSamplesSeries(branch, node, branchLabel) {
+// A low and a high for each pixel column of the plot in `selector`, and its first and last sample (recommendation 16): what is read of a
+// run's record for it. Exact values are read when asked for, at the cursor (readResultSample).
+function plotPointsFor(selector) {
+    return plotPointsForWidth(document.querySelector(selector)?.getBoundingClientRect().width ?? 0, window.devicePixelRatio);
+}
+const thinPlotSeries = (series, maxPoints) => series.map((item) => ({
+    ...item,
+    samples: thinnedSeries(item.samples, Math.max(2, maxPoints))
+}));
+const sliceSeriesRange = (series, startTime, endTime) => (startTime <= 0 && !Number.isFinite(endTime)
+    ? series
+    : series.map((item) => ({
+        ...item,
+        samples: item.samples.filter((sample) => sample.time >= startTime && sample.time <= endTime)
+    })));
+
+async function branchSamplesSeries(branch, node, branchLabel, { startTime = 0, endTime = Infinity, maxPoints = plotPointsFor('.nodeResultsPanel'), keepEmpty = false } = {}) {
     const history = branch.result?.snapshotMode === 'live' ? liveSampleHistory.get(branch.jobId) : null;
-    if (history?.length) return nodeResultSeries({ ...branch.result, samples: history }, node.userData.definition, branchLabel);
+    if (history?.length) {
+        const raw = nodeResultSeries({ ...branch.result, samples: history }, node.userData.definition, branchLabel);
+        const ranged = sliceSeriesRange(raw, startTime, endTime);
+        return { series: thinPlotSeries(ranged, maxPoints), thinned: raw.some((item) => item.samples.length > maxPoints) };
+    }
     let series = nodeResultSeries(branch.result, node.userData.definition, branchLabel);
     if (branch.jobId && branch.result?.sampleCount > branch.result.samples.length) {
         const signalIds = node.userData.definition.states.map((state) => state.id);
         const storedSeries = await window.engine.readResultSeries(branch.jobId, signalIds, {
-            startTime: 0,
-            endTime: branch.result.availableResultTime,
-            maxPoints: 4000
+            startTime,
+            endTime: Math.min(branch.result.availableResultTime ?? Infinity, endTime),
+            maxPoints
         });
         const bySignal = new Map(storedSeries.map((item) => [item.signalId, item.samples]));
         series = node.userData.definition.states.map((state) => ({
@@ -5308,15 +5365,25 @@ async function branchSamplesSeries(branch, node, branchLabel) {
             unit: state.unit ?? '',
             samples: bySignal.get(state.id) ?? [],
             ...(branchLabel !== undefined ? { branchLabel } : {})
-        })).filter((item) => item.samples.length);
+        })).filter((item) => keepEmpty || item.samples.length);
+        return { series, thinned: branch.result.sampleCount > maxPoints };
     }
-    return series;
+    const thinned = series.some((item) => item.samples.length > maxPoints);
+    const ranged = sliceSeriesRange(series, startTime, endTime);
+    return { series: thinPlotSeries(ranged, maxPoints), thinned };
 }
 
 // A relationship's Results tab: what it added to each state it lands on over the run (decision 5), one line for each end, or why
 // there is nothing to show.
 async function renderRelationshipResults(definition) {
     const panel = $('.edgeResultsPanel');
+    if ((definition?.id ?? null) !== edgeZoomState.edgeId) {
+        edgeZoomState = { edgeId: definition?.id ?? null, range: null, thinned: false, requestId: edgeZoomState.requestId };
+    }
+    const requestId = ++edgeZoomState.requestId;
+    const xRange = edgeZoomState.range;
+    const startTime = xRange ? Math.max(0, xRange[0]) : 0;
+    const maxEdgePoints = plotPointsFor('.edgeResultsPanel');
     const isProgram = Boolean(definition?.implementation?.kind) && definition.implementation.kind !== 'equation';
     const several = Array.isArray(definition?.equationModel?.outputs);
     const nodes = model.nodes;
@@ -5334,17 +5401,30 @@ async function renderRelationshipResults(definition) {
             unit
         };
     }) : [];
+    const endTime = xRange ? Math.min(activeResult?.availableResultTime ?? Infinity, xRange[1]) : activeResult?.availableResultTime;
     // A long run's window holds some of its samples: the whole run's, thinned for drawing, are read from its file.
     if (series.length && activeEngineJobId && activeResult.sampleCount > activeResult.samples.length) {
         const stored = await window.engine.readResultPartSeries(activeEngineJobId, series.map(({ partIndex }) => partIndex), {
-            startTime: 0, endTime: activeResult.availableResultTime, maxPoints: 4000
+            startTime, endTime, maxPoints: maxEdgePoints
         });
-        // Another relationship was chosen meanwhile, and is drawn in its turn.
-        if (definition !== selectedRelationship) return;
-        stored.forEach(({ samples }, index) => { if (samples.length) series[index].samples = samples.filter(({ value }) => Number.isFinite(value)); });
+        // Another relationship or zoom was chosen meanwhile, and is drawn in its turn.
+        if (requestId !== edgeZoomState.requestId || definition !== selectedRelationship) return;
+        edgeZoomState.thinned = activeResult.sampleCount > maxEdgePoints;
+        stored.forEach(({ samples }, index) => {
+            series[index].samples = samples.filter(({ value }) => Number.isFinite(value));
+        });
+    } else if (series.length) {
+        edgeZoomState.thinned = series.some((item) => item.samples.length > maxEdgePoints);
+        series.forEach((item) => {
+            const ranged = xRange ? item.samples.filter((sample) => sample.time >= startTime && sample.time <= endTime) : item.samples;
+            item.samples = thinnedSeries(ranged, Math.max(2, maxEdgePoints));
+        });
+    } else {
+        edgeZoomState.thinned = false;
     }
-    panel.classList.toggle('hasResults', series.length > 0);
-    if (!series.length) {
+    const hasShownSeries = series.some((item) => item.samples.length) || (Boolean(xRange) && series.length > 0);
+    panel.classList.toggle('hasResults', hasShownSeries);
+    if (!hasShownSeries) {
         edgeResultPlot.clear();
         $('#edgeResultEmpty strong').textContent = activeResult ? t('cards.edge.results.nothingRecorded') : t('cards.edge.noSimulationResults');
         $('#edgeResultEmpty span').textContent = !activeResult ? t('cards.edge.runTheModelTo')
@@ -5354,11 +5434,19 @@ async function renderRelationshipResults(definition) {
                         : t('cards.edge.results.notInRun');
         return;
     }
-    await edgeResultPlot.render(series, activeResult.samples[activeResultSampleIndex]?.time ?? 0);
+    await edgeResultPlot.render(series, currentDisplayedSample()?.time ?? 0, { xRange });
 }
 
 async function renderNodeResults(node) {
     const panel = $('.nodeResultsPanel');
+    if (node.userData.definition.id !== nodeZoomState.nodeId) {
+        nodeZoomState = { nodeId: node.userData.definition.id, range: null, thinned: false, requestId: nodeZoomState.requestId };
+    }
+    const requestId = ++nodeZoomState.requestId;
+    const xRange = nodeZoomState.range;
+    const startTime = xRange ? Math.max(0, xRange[0]) : 0;
+    const endTime = xRange ? xRange[1] : Infinity;
+    const maxPoints = plotPointsFor('.nodeResultsPanel');
     // Keep the active branch's own record fresh before reading it -- this can run mid-live-update,
     // where the branches map entry for the active branch may still hold a stale result/jobId (only
     // activateBranch normally refreshes it, when parking a branch on switch-away).
@@ -5367,23 +5455,33 @@ async function renderNodeResults(node) {
     const otherBranchUuids = [...comparisonBranchUuids].filter((uuid) => uuid !== activeBranchUuid && branches.has(uuid));
     const comparing = otherBranchUuids.length > 0;
     const activeLabel = activeBranchRecord ? branchLabel(activeBranchRecord) : t('cards.node.results.active');
+    const keepEmpty = Boolean(xRange);
     // An FMU tried as a node: the original model's run of its outputs beside this run's (stage 7).
-    const original = comparing ? [] : originalSeriesFor(node.userData.definition);
-    let series = await branchNodeSeries({ result: activeResult, jobId: activeEngineJobId }, node, comparing ? activeLabel : original.length ? t('cards.node.results.thisRun') : undefined);
+    const originalOutcome = comparing ? { series: [], thinned: false } : await originalSeriesFor(node.userData.definition, { startTime, endTime, maxPoints });
+    if (requestId !== nodeZoomState.requestId || selectedNode !== node) return;
+    const activeOutcome = await branchNodeSeries({ result: activeResult, jobId: activeEngineJobId }, node, comparing ? activeLabel : originalOutcome.series.length ? t('cards.node.results.thisRun') : undefined, { startTime, endTime, maxPoints, keepEmpty });
+    if (requestId !== nodeZoomState.requestId || selectedNode !== node) return;
+    let series = activeOutcome.series;
+    let anyThinned = originalOutcome.thinned || activeOutcome.thinned;
     for (const uuid of otherBranchUuids) {
-        series = series.concat(await branchNodeSeries(branches.get(uuid), node, branchLabel(branches.get(uuid))));
+        const branchOutcome = await branchNodeSeries(branches.get(uuid), node, branchLabel(branches.get(uuid)), { startTime, endTime, maxPoints, keepEmpty });
+        if (requestId !== nodeZoomState.requestId || selectedNode !== node) return;
+        series = series.concat(branchOutcome.series);
+        anyThinned = anyThinned || branchOutcome.thinned;
     }
-    if (original.length && series.length) series = series.concat(original);
-    panel.classList.toggle('hasResults', Boolean(series.length));
-    if (!series.length) {
+    if (originalOutcome.series.length && series.length) series = series.concat(originalOutcome.series);
+    nodeZoomState.thinned = anyThinned;
+    const hasShownSeries = series.some((item) => item.samples.length) || (keepEmpty && series.length > 0);
+    panel.classList.toggle('hasResults', hasShownSeries);
+    if (!hasShownSeries) {
         nodeResultPlot.clear();
         return;
     }
     const branchColorMap = comparing ? new Map([
         [activeLabel, activeBranchRecord?.color ?? branchColors[0]],
         ...otherBranchUuids.map((uuid) => [branchLabel(branches.get(uuid)), branches.get(uuid).color])
-    ]) : original.length ? new Map([[t('cards.node.results.thisRun'), branchColors[0]], [t('cards.node.results.original'), branchColors[1]]]) : undefined;
-    await nodeResultPlot.render(series, activeResult.samples[activeResultSampleIndex]?.time ?? 0, { branchColors: branchColorMap });
+    ]) : originalOutcome.series.length ? new Map([[t('cards.node.results.thisRun'), branchColors[0]], [t('cards.node.results.original'), branchColors[1]]]) : undefined;
+    await nodeResultPlot.render(series, currentDisplayedSample()?.time ?? 0, { branchColors: branchColorMap, xRange });
 }
 
 // While a run goes, a live run's window holds only its latest sample, so the selected node's plot is read again from the run's record
@@ -8106,7 +8204,7 @@ function updateDisplayedState(stateId, numericValue) {
     if (value) { value.textContent = state.value; value.title = state.exactValue; }
 }
 
-function projectResultSample(index) {
+function projectProjectedSample(index) {
     if (!activeResult?.samples.length) return;
     activeResultSampleIndex = Math.max(0, Math.min(index, activeResult.samples.length - 1));
     projectResultSampleValue(activeResult.samples[activeResultSampleIndex]);
@@ -8114,8 +8212,30 @@ function projectResultSample(index) {
     updateControlHistoryCursor();
 }
 
+function projectResultSample(index) {
+    resultCursorRequest += 1;
+    projectProjectedSample(index);
+}
+
+// Reads the exact stored sample nearest `targetTime` from the result record when the window only holds a projection.
+async function projectResultAtTime(targetTime) {
+    if (!activeResult?.samples.length) return;
+    const index = nearestSampleIndex(activeResult.samples, targetTime);
+    const requestId = ++resultCursorRequest;
+    projectProjectedSample(index);
+    if (!simulationRunning && activeEngineJobId && activeResult.sampleCount > activeResult.samples.length) {
+        const exact = await window.engine.readResultSample(activeEngineJobId, targetTime).catch(() => null);
+        if (!exact || requestId !== resultCursorRequest || !activeResult) return;
+        activeResultSampleIndex = nearestSampleIndex(activeResult.samples, exact.time);
+        projectResultSampleValue(exact);
+        if (!$('#branchesPanel').hidden) updateForkHereLabel();
+        updateControlHistoryCursor();
+    }
+}
+
 function projectResultSampleValue(sample) {
     if (!sample) return;
+    activeResultCurrentSample = sample;
     sample.states.forEach((state) => updateDisplayedState(state.stateId, state.value));
     $('#resultTimeline').value = String(sample.time);
     $('#resultCurrentTime').value = formatResultTime(sample.time);
@@ -8179,7 +8299,7 @@ const formatPartValue = (value) => {
     return magnitude >= 1e5 || magnitude < 1e-3 ? value.toExponential(3) : String(Number(value.toPrecision(4)));
 };
 function showPartValues(root = document) {
-    const values = activeResult ? samplePartValues(activeResult, activeResult.samples?.[activeResultSampleIndex]) : new Map();
+    const values = activeResult ? samplePartValues(activeResult, currentDisplayedSample()) : new Map();
     $$('[data-part-keys]', root).forEach((element) => {
         const keys = element.dataset.partKeys.split(' ').filter(Boolean);
         const known = keys.length && keys.every((key) => values.has(key));
@@ -8362,7 +8482,7 @@ function branchLabel(branch) {
 }
 
 function updateForkHereLabel() {
-    const time = Number(activeResult?.samples[activeResultSampleIndex]?.time ?? 0);
+    const time = Number(currentDisplayedSample()?.time ?? 0);
     $('#forkHereLabel').textContent = t('results.branches.forkAt', { time: formatResultTime(time) });
 }
 
@@ -8488,9 +8608,12 @@ function activateBranch(targetUuid) {
 
 function activateResult(result) {
     stopResultPlayback();
+    nodeZoomState = { nodeId: nodeZoomState.nodeId, range: null, thinned: false, requestId: nodeZoomState.requestId + 1 };
+    edgeZoomState = { edgeId: edgeZoomState.edgeId, range: null, thinned: false, requestId: edgeZoomState.requestId + 1 };
     if (!activeResult) nodeDetailsBeforeResult = labelModes.nodes;
     if (!activeResult) toolBeforeResult = currentTool;
     activeResult = result;
+    activeResultCurrentSample = null;
     const forkInfo = pendingFork ? { parentBranchUuid: pendingFork.parentBranchUuid, forkTime: pendingFork.forkTime } : {};
     if (pendingFork || !activeBranchUuid) activeBranchUuid = crypto.randomUUID();
     registerActiveBranch(forkInfo);
@@ -8577,6 +8700,11 @@ function renderExecutionSummary() {
     // BDF: the highest order it reached, and how often its history started again at order 1 (at a jump in the model's inputs).
     if (integration?.highestOrder !== undefined) {
         methodLines.push(t('results.execution.bdf', { order: integration.highestOrder, iterations: integration.newtonIterations ?? 0, restarts: integration.restarts ?? 0 }));
+    }
+    // A run whose checkpoints were spaced to fit their budget (docs/proposals/largerProjects.md, recommendation 17): how far apart, and
+    // that a fork between two replays from the one before.
+    if (activeResult.checkpointEvery > 1) {
+        methodLines.push(t('results.execution.checkpoints', { every: activeResult.checkpointEvery, megabytes: Math.max(1, Math.round((activeResult.checkpointBudget ?? 0) / 1e6)) }));
     }
     const nodeName = (nodeId) => model.nodes.find((node) => node.id === nodeId)?.name ?? t('results.execution.node', { id: nodeId });
     if (integration?.steppedNodeIds?.length) {
@@ -8864,7 +8992,7 @@ function navigateToStabilityFinding(finding) {
         openNodeEditor(node.userData.definition);
     }
     if (Number.isFinite(finding.globalTime) && activeResult?.samples.length) {
-        projectResultSample(nearestSampleIndex(activeResult.samples, finding.globalTime));
+        void projectResultAtTime(finding.globalTime);
     }
 }
 
@@ -9638,7 +9766,7 @@ function controlHistoryCard(entry) {
 function updateControlHistoryCursor() {
     const panel = $('#controlHistoryPanel');
     if (panel.hidden || !activeResult?.samples?.length) return;
-    const time = activeResult.samples[activeResultSampleIndex]?.time ?? 0;
+    const time = currentDisplayedSample()?.time ?? 0;
     const { width, left, right } = controlHistoryFrame;
     $$('.controlHistoryCard', panel).forEach((card) => {
         const cursor = $('.controlHistoryCursor', card);
@@ -9952,7 +10080,7 @@ function renderForkParameterControls() {
     parameterOwnersInModel().filter(({ parameter }) => parameter.mode === 'live')
         .forEach(({ parameter, ownerLabel }) => {
             // A scheduled parameter starts from what its schedule gives at the fork's moment, which is what the run has there.
-            const baseValue = (parameter.schedule ? scheduleValueAt(parameter.schedule, pendingFork.checkpoint.time) : Number(parameter.value)) || 0;
+            const baseValue = (parameter.schedule ? scheduleValueAt(parameter.schedule, pendingFork.forkTime) : Number(parameter.value)) || 0;
             forkOverrideValues.set(parameter.id, { kind: 'instant', value: baseValue });
             container.appendChild(buildParameterRow(parameter, ownerLabel, baseValue,
                 // Any value set on a scheduled parameter takes over from its schedule, whatever the parameter's stored value is.
@@ -9987,6 +10115,7 @@ function applyLiveResult(jobId, result) {
     }
     else {
         activeResult = result;
+        activeResultCurrentSample = null;
         updateResultExtent();
         projectResultSample(followLatest ? result.samples.length - 1 : Math.min(activeResultSampleIndex, result.samples.length - 1));
         updateLiveResultControls();
@@ -10030,11 +10159,16 @@ async function discardResultPlayback({ markProjectChanged = false } = {}) {
     stopResultPlayback();
     const jobIds = new Set([...branches.values()].map((branch) => branch.jobId).filter(Boolean));
     if (activeEngineJobId) jobIds.add(activeEngineJobId);
+    if (keptComparison?.jobId) jobIds.delete(keptComparison.jobId);
     await Promise.all([...jobIds].map((jobId) => window.engine.releaseResult(jobId).catch((error) => {
         console.error('A branch result session could not be released.', error);
     })));
     window.addons.closeContext('resultSession');
     activeResult = null;
+    activeResultCurrentSample = null;
+    resultCursorRequest += 1;
+    nodeZoomState = { nodeId: null, range: null, thinned: false, requestId: nodeZoomState.requestId + 1 };
+    edgeZoomState = { edgeId: null, range: null, thinned: false, requestId: edgeZoomState.requestId + 1 };
     renderControlHistory();
     activeEngineJobId = null;
     activeResultPersistedInProject = false;
@@ -10171,7 +10305,34 @@ async function exportFmu(fmiVersion = '2.0') {
         if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
         if (outcome) {
             let original = null;
-            try { original = exportComparison(document_, activeResult?.samples ?? keptComparisonSamples, fmuInterface); } catch { original = null; }
+            try {
+                const outputs = generateFmiModel(document_, { fmuInterface }).stateVariables.map((variable) => ({ name: variable.name, stateId: variable.stateId }));
+                const maxPoints = plotPointsFor('.nodeResultsPanel');
+                const modelName = filenameStem(currentProjectFilename);
+                if (activeResult) {
+                    original = await prepareComparisonFrom({
+                        jobId: activeEngineJobId,
+                        samples: activeResult.samples,
+                        availableResultTime: activeResult.availableResultTime,
+                        outputs,
+                        modelName,
+                        maxPoints,
+                        fallbackBuild: () => exportComparison(document_, activeResult.samples, fmuInterface)
+                    });
+                } else if (keptComparison) {
+                    original = await prepareComparisonFrom({
+                        comparisonId: keptComparison.comparisonId,
+                        jobId: keptComparison.jobId,
+                        samples: keptComparison.samples,
+                        availableResultTime: keptComparison.availableResultTime,
+                        outputs,
+                        modelName,
+                        maxPoints,
+                        fallbackBuild: () => exportComparison(document_, keptComparison.samples, fmuInterface)
+                    });
+                }
+            } catch { original = null; }
+            releaseComparisonHandle(lastExportedFmu?.original);
             lastExportedFmu = { path: outcome.path, original };
             showExportFmuNotice(outcome, original);
         }
@@ -10195,24 +10356,20 @@ function requestCloseResultsConfirmation() {
     $('#closeResultsMessage').textContent = activeResultPersistedInProject ? t('dialogs.closeResults.savedMessage') : t('dialogs.closeResults.closeResultsMessage');
     return new Promise((resolve) => {
         const keep = $('#keepCloseResults');
-        const finish = (confirmed) => {
+        const finish = (confirmed, kept = false) => {
             form.removeEventListener('submit', onSubmit);
             dialog.removeEventListener('cancel', onCancel);
             cancel.removeEventListener('click', onCancelClick);
             keep.removeEventListener('click', onKeep);
             dialog.close();
-            resolve(confirmed);
+            resolve(confirmed ? { confirmed: true, kept } : null);
         };
-        const onSubmit = (event) => { event.preventDefault(); finish(true); };
+        const onSubmit = (event) => { event.preventDefault(); finish(true, false); };
         const onCancel = (event) => { event.preventDefault(); finish(false); };
         const onCancelClick = () => finish(false);
         // Closed, and kept in this window for an exported FMU's run to be compared with (stage 7 of
         // docs/proposals/fmuImportWorkflow.md); a later run's results, or another project, replace them.
-        const onKeep = () => {
-            keptComparisonSamples = activeResult?.samples ? structuredClone(activeResult.samples) : null;
-            keptComparisonSamplesJustNow = true;
-            finish(true);
-        };
+        const onKeep = () => finish(true, true);
         form.addEventListener('submit', onSubmit);
         dialog.addEventListener('cancel', onCancel);
         cancel.addEventListener('click', onCancelClick);
@@ -10223,16 +10380,43 @@ function requestCloseResultsConfirmation() {
 
 // `confirm: false` is a tutorial's "Skip this step", which closes the results the person was asked to close.
 async function closeResultPlayback({ confirm = true } = {}) {
-    if (!activeResult || simulationRunning || (confirm && !await requestCloseResultsConfirmation())) return;
-    const kept = keptComparisonSamples !== null && keptComparisonSamplesJustNow;
-    keptComparisonSamplesJustNow = false;
+    if (!activeResult || simulationRunning) return;
+    let kept = false;
+    if (confirm) {
+        const choice = await requestCloseResultsConfirmation();
+        if (!choice?.confirmed) return;
+        kept = choice.kept;
+    }
+    if (kept) {
+        await releaseKeptComparison();
+        if (activeEngineJobId && window.engine.retainComparison) {
+            const retained = await window.engine.retainComparison(activeEngineJobId).catch(() => null);
+            keptComparison = retained ? { ...retained, samples: null } : null;
+        } else if (activeEngineJobId) {
+            keptComparison = {
+                jobId: activeEngineJobId,
+                sampleCount: activeResult.sampleCount ?? activeResult.samples?.length ?? 0,
+                availableResultTime: activeResult.availableResultTime ?? Infinity,
+                samples: null
+            };
+        } else if (activeResult.samples) {
+            keptComparison = {
+                sampleCount: activeResult.samples.length,
+                availableResultTime: activeResult.availableResultTime ?? Infinity,
+                samples: structuredClone(activeResult.samples)
+            };
+        }
+        keptComparisonJustNow = keptComparison !== null;
+    }
+    const showedKept = keptComparison !== null && keptComparisonJustNow;
+    keptComparisonJustNow = false;
     await discardResultPlayback({ markProjectChanged: activeResultPersistedInProject });
-    $('#statusText').textContent = kept ? t('dialogs.closeResults.kept') : t('dialogs.closeResults.removed');
+    $('#statusText').textContent = showedKept ? t('dialogs.closeResults.kept') : t('dialogs.closeResults.removed');
 }
 
 $('#resultTimeline').addEventListener('input', (event) => {
     stopResultPlayback();
-    projectResultSample(nearestSampleIndex(activeResult.samples, Number(event.target.value)));
+    void projectResultAtTime(Number(event.target.value));
     updateLiveResultControls();
 });
 $('#resultStart').addEventListener('click', () => { stopResultPlayback(); projectResultSample(0); });
@@ -10247,7 +10431,7 @@ $('#resultPlayPause').addEventListener('click', () => {
     if (activeResultSampleIndex >= activeResult.samples.length - 1) projectResultSample(0);
     resultPlaying = true;
     resultPlaybackStartedAt = performance.now();
-    resultPlaybackStartedFrom = Number(activeResult.samples[activeResultSampleIndex].time);
+    resultPlaybackStartedFrom = Number(currentDisplayedSample().time);
     $('#resultPlayPause').textContent = '❚❚';
     $('#resultPlayPause').ariaLabel = t('results.pauseResults');
     scheduleResultPlayback();
@@ -10256,7 +10440,7 @@ $('#resultPlaybackRate').addEventListener('change', () => {
     if (resultPlaying) {
         clearTimeout(resultPlaybackTimer);
         resultPlaybackStartedAt = performance.now();
-        resultPlaybackStartedFrom = Number(activeResult.samples[activeResultSampleIndex].time);
+        resultPlaybackStartedFrom = Number(currentDisplayedSample().time);
         scheduleResultPlayback();
     }
 });
@@ -10316,10 +10500,13 @@ $('#continueRun').addEventListener('click', () => {
 $('#forkHereButton').addEventListener('click', async () => {
     if (!activeResult || !activeEngineJobId || simulationRunning) return;
     setBranchesPanelOpen(false);
-    const scrubTime = Number(activeResult.samples[activeResultSampleIndex]?.time ?? 0);
+    const scrubTime = Number(currentDisplayedSample()?.time ?? 0);
+    // The checkpoint at the instant, or, in a run whose checkpoints were spaced to fit their budget, the last before it: the fork then
+    // replays from there, the same to the bit, and its changes are held until the instant (docs/proposals/largerProjects.md,
+    // recommendation 17).
     let checkpoint;
     try {
-        checkpoint = await window.engine.readCheckpoint(activeEngineJobId, scrubTime);
+        checkpoint = await window.engine.readCheckpoint(activeEngineJobId, scrubTime, { atOrBefore: true });
     } catch (error) {
         console.error('The checkpoint could not be read.', error);
     }
@@ -10327,8 +10514,9 @@ $('#forkHereButton').addEventListener('click', async () => {
         $('#statusText').textContent = t('results.fork.noCheckpoint');
         return;
     }
-    pendingFork = { parentBranchUuid: activeBranchUuid, forkTime: checkpoint.time, checkpoint, overrides: [] };
-    $('#forkParameterDescription').textContent = t('results.fork.from', { time: formatResultTime(checkpoint.time) });
+    const forkTime = checkpoint.time < scrubTime - 1e-9 ? scrubTime : checkpoint.time;
+    pendingFork = { parentBranchUuid: activeBranchUuid, forkTime, checkpoint, overrides: [] };
+    $('#forkParameterDescription').textContent = t('results.fork.from', { time: formatResultTime(forkTime) });
     renderForkParameterControls();
     if ($('#forkParameterRows').children.length > 0) {
         $('#forkParameterPanel').hidden = false;
@@ -10354,8 +10542,8 @@ function openForkLaunchDialog() {
         .map(([parameterId, entry]) => ({ parameterId, entry }));
     pendingRestart = null;
     const forkSource = fillRunConfigurationFields({ continuing: true });
-    runLaunchSettings.targetTime = Math.max(runUntil(), pendingFork.checkpoint.time + forkSource.globalTimeStep);
-    $('#runLaunchDescription').textContent = t(pendingFork.overrides.length ? 'run.forkChangedDescription' : 'run.forkDescription', { time: formatResultTime(pendingFork.checkpoint.time) });
+    runLaunchSettings.targetTime = Math.max(runUntil(), pendingFork.forkTime + forkSource.globalTimeStep);
+    $('#runLaunchDescription').textContent = t(pendingFork.overrides.length ? 'run.forkChangedDescription' : 'run.forkDescription', { time: formatResultTime(pendingFork.forkTime) });
     $('#runTargetTime').value = runLaunchSettings.targetTime;
     $('#runOnlineMode').checked = runLaunchSettings.online;
     $('#runPacingMode').value = runLaunchSettings.pacing.mode === 'limitedRatio' ? 'limitedRatio' : 'realTime';
@@ -10464,7 +10652,40 @@ function exportFmuSummaryLines() {
 
 // ---- After an FMU export: Try it as a node, and Compare with original (stage 7) -------------------------------------------------
 // The run to compare an exported FMU with: the results open now, or the ones kept when they were closed (Keep them to compare).
-// keptComparisonSamples, lastExportedFmu and originalComparison are declared at the top, with projectRunUntil.
+// keptComparison, lastExportedFmu and originalComparison are declared at the top, with projectRunUntil.
+
+// Prepares plot-resolution comparison traces plus a file handle when a result file exists, never copying full runs into the renderer.
+async function prepareComparisonFrom({ jobId = null, comparisonId = null, samples = null, availableResultTime = Infinity, outputs = [], modelName = '', maxPoints = 4000, fallbackBuild = null } = {}) {
+    if ((jobId || comparisonId) && window.engine.prepareComparison) {
+        return await window.engine.prepareComparison({ jobId, comparisonId, modelName, outputs, maxPoints });
+    }
+    if (jobId && window.engine.readResultSeries && outputs.length) {
+        const stateIds = [...new Set(outputs.map((output) => output.stateId))];
+        const series = await window.engine.readResultSeries(jobId, stateIds, { startTime: 0, endTime: availableResultTime ?? Infinity, maxPoints });
+        const byId = new Map(series.map((item) => [item.signalId, item.samples]));
+        const traces = {};
+        const stateIdsByOutput = {};
+        for (const output of outputs) {
+            const points = byId.get(output.stateId);
+            if (points?.length) {
+                traces[output.name] = points;
+                stateIdsByOutput[output.name] = output.stateId;
+            }
+        }
+        const sampleCount = Math.max(0, ...Object.values(traces).map((list) => list.length));
+        return Object.keys(traces).length ? { modelName, sampleCount, traces, stateIdsByOutput } : null;
+    }
+    const built = fallbackBuild ? fallbackBuild() : null;
+    if (!built) return null;
+    if (built.outputs) {
+        const traces = {};
+        for (const [name, values] of Object.entries(built.outputs)) {
+            traces[name] = thinnedSeries(values.map((value, index) => ({ time: Number(built.times[index]), value })), Math.max(2, maxPoints));
+        }
+        return { ...built, sampleCount: built.times.length, traces };
+    }
+    return built;
+}
 
 // The original's run by the exported FMU's output names (generateFmiModel names each state as the export does).
 function exportComparison(document_, samples, fmuInterface = null) {
@@ -10542,7 +10763,7 @@ function showExportFmuNotice(outcome, original) {
         ...(outcome.everyPlatform ? [t('notices.exportFmu.everyPlatform', { platforms: platformNames(everyPlatformInfo?.targets ?? []) })] : []),
         ...(outcome.leftOut?.some((target) => target.reason === 'noMacHeaders') ? [t('dialogs.exportCode.everyLeftOutMac', { platforms: platformNames(outcome.leftOut) })] : []),
         t('notices.exportFmu.tryHint'),
-        original ? t('notices.exportFmu.compared', { count: original.times.length }) : t('notices.exportFmu.runFirst')
+        original ? t('notices.exportFmu.compared', { count: original.sampleCount ?? original.times?.length ?? 0 }) : t('notices.exportFmu.runFirst')
     ].map((line) => Object.assign(document.createElement('li'), { textContent: line })));
     $('#exportFmuNotice').hidden = false;
 }
@@ -10559,14 +10780,22 @@ async function tryExportedFmuHere() {
     const original = lastExportedFmu.original ?? null;
     const node = await addFmuToModel({ path: lastExportedFmu.path });
     // Compared as the node it was placed as, and only that one.
+    if (originalComparison?.comparisonId && originalComparison.comparisonId !== original?.comparisonId) {
+        releaseComparisonHandle(originalComparison);
+    }
     originalComparison = node && original ? { ...original, nodeId: node.userData.id } : null;
+    if (originalComparison && originalComparison.comparisonId === original?.comparisonId) lastExportedFmu.original = null;
     return node;
 }
 
 // A window opened by Try it as a node: the FMU placed, and its run to be compared with the original.
 async function startTryFmu({ path, original }) {
     const node = await addFmuToModel({ path });
+    if (originalComparison?.comparisonId && originalComparison.comparisonId !== original?.comparisonId) {
+        releaseComparisonHandle(originalComparison);
+    }
     originalComparison = node && original ? { ...original, nodeId: node.userData.id } : null;
+    if (!originalComparison && original?.comparisonId) releaseComparisonHandle(original);
     if (!node) return;
     $('#statusText').textContent = originalComparison
         ? t('notices.exportFmu.addedCompare', { node: node.userData.definition.title })
@@ -10576,10 +10805,49 @@ async function startTryFmu({ path, original }) {
 // The FMU node's outputs in the last run against the original's by name: the largest difference, output by output (src/fmuComparison.mjs).
 // Only the node the exported FMU was placed as is compared; the comparison goes with the project (loadProjectDocument clears it).
 const originalOutputName = (node, output) => fmuPortsFor(node.implementation)?.outputs?.find((port) => port.key === output.key)?.name ?? output.key;
-function updateOriginalComparison() {
+async function updateOriginalComparison() {
     $('#compareOriginalPanel').hidden = true;
-    const outcome = compareWithOriginal({ original: originalComparison, nodes: model.nodes, samples: activeResult?.samples, outputName: originalOutputName });
-    if (!outcome) return;
+    const comparison = originalComparison;
+    const result = activeResult;
+    const jobId = activeEngineJobId;
+    if (!comparison || !result) return;
+    const node = model.nodes.find((candidate) => candidate.id === comparison.nodeId && !candidate.deleted && candidate.implementation?.kind === 'fmi');
+    if (!node) return;
+    let outcome = null;
+    if (comparison.comparisonId && jobId && window.engine.compareWithOriginal) {
+        const outputs = (node.implementation.outputs ?? [])
+            .map((output) => {
+                const name = originalOutputName(node, output);
+                const originalStateId = comparison.stateIdsByOutput?.[name];
+                return originalStateId !== undefined ? { name, originalStateId, fmuStateId: output.stateId } : null;
+            })
+            .filter(Boolean);
+        outcome = await window.engine.compareWithOriginal({
+            comparisonId: comparison.comparisonId,
+            jobId,
+            modelName: comparison.modelName,
+            outputs
+        }).catch(() => null);
+    } else if (comparison.outputs) {
+        let samples = result.samples;
+        if (jobId && result.sampleCount > (result.samples?.length ?? 0) && window.engine.readResultSeries) {
+            const ids = node.states.map((state) => state.id);
+            const series = await window.engine.readResultSeries(jobId, ids, {
+                startTime: 0,
+                endTime: result.availableResultTime ?? Infinity,
+                maxPoints: Infinity
+            }).catch(() => []);
+            const first = series.find((item) => item.samples.length);
+            if (first) {
+                samples = first.samples.map((point, index) => ({
+                    time: point.time,
+                    states: series.map((item) => ({ stateId: item.signalId, value: item.samples[index]?.value }))
+                }));
+            }
+        }
+        outcome = compareWithOriginal({ original: comparison, nodes: model.nodes, samples, outputName: originalOutputName });
+    }
+    if (activeResult !== result || activeEngineJobId !== jobId || originalComparison !== comparison || !outcome) return;
     $('#compareOriginalTitle').textContent = outcome.title;
     $('#compareOriginalLines').replaceChildren(...outcome.lines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
     $('#compareOriginalPanel').hidden = false;
@@ -10587,20 +10855,62 @@ function updateOriginalComparison() {
 }
 $('#closeCompareOriginal').addEventListener('click', () => { $('#compareOriginalPanel').hidden = true; });
 
-// The original's series for an FMU node's outputs, beside the run's own on the node's plot.
-function originalSeriesFor(definition) {
-    if (!originalComparison || definition?.implementation?.kind !== 'fmi' || definition.id !== originalComparison.nodeId) return [];
+// The original's series for an FMU node's outputs, beside the run's own on the node's plot, at plot resolution.
+async function originalSeriesFor(definition, { startTime = 0, endTime = Infinity, maxPoints = plotPointsFor('.nodeResultsPanel') } = {}) {
+    if (!originalComparison || definition?.implementation?.kind !== 'fmi' || definition.id !== originalComparison.nodeId) {
+        return { series: [], thinned: false };
+    }
     const ports = fmuPortsFor(definition.implementation);
-    return (definition.implementation.outputs ?? []).map((output) => {
-        const name = ports?.outputs?.find((port) => port.key === output.key)?.name ?? output.key;
-        const values = originalComparison.outputs[name];
+    const descriptor = (output, samples) => {
         const state = definition.states.find((candidate) => candidate.id === output.stateId);
-        if (!values || !state) return null;
+        if (!state || !samples) return null;
         return {
             nodeId: definition.id, stateId: state.id, name: state.label, symbol: state.symbol, unit: state.unit ?? '',
-            samples: values.map((value, index) => ({ time: Number(originalComparison.times[index]), value })), branchLabel: t('cards.node.results.original')
+            samples,
+            branchLabel: t('cards.node.results.original')
         };
+    };
+    const isZoomed = startTime > 0 || Number.isFinite(endTime);
+    if (originalComparison.comparisonId && window.engine.readComparisonSeries && originalComparison.stateIdsByOutput && (isZoomed || (originalComparison.sampleCount ?? 0) > maxPoints)) {
+        const mapped = (definition.implementation.outputs ?? [])
+            .map((output) => {
+                const name = ports?.outputs?.find((port) => port.key === output.key)?.name ?? output.key;
+                const origStateId = originalComparison.stateIdsByOutput[name];
+                return origStateId !== undefined ? { output, name, origStateId } : null;
+            })
+            .filter(Boolean);
+        if (mapped.length) {
+            const stored = await window.engine.readComparisonSeries(
+                originalComparison.comparisonId,
+                mapped.map((item) => item.origStateId),
+                { startTime, endTime, maxPoints }
+            );
+            const byId = new Map(stored.map((item) => [Number(item.signalId), item.samples]));
+            const series = mapped.map(({ output, origStateId }) => descriptor(output, byId.get(Number(origStateId)) ?? [])).filter(Boolean);
+            return { series, thinned: (originalComparison.sampleCount ?? 0) > maxPoints };
+        }
+    }
+    if (originalComparison.traces) {
+        const series = (definition.implementation.outputs ?? []).map((output) => {
+            const name = ports?.outputs?.find((port) => port.key === output.key)?.name ?? output.key;
+            const raw = originalComparison.traces[name];
+            if (!raw) return null;
+            const ranged = isZoomed ? raw.filter((point) => point.time >= startTime && point.time <= endTime) : raw;
+            return descriptor(output, thinnedSeries(ranged, Math.max(2, maxPoints)));
+        }).filter(Boolean);
+        const thinned = (originalComparison.sampleCount ?? 0) > maxPoints || Object.values(originalComparison.traces).some((raw) => raw.length > maxPoints);
+        return { series, thinned };
+    }
+    const series = (definition.implementation.outputs ?? []).map((output) => {
+        const name = ports?.outputs?.find((port) => port.key === output.key)?.name ?? output.key;
+        const values = originalComparison.outputs?.[name];
+        if (!values) return null;
+        const raw = values.map((value, index) => ({ time: Number(originalComparison.times[index]), value }));
+        const ranged = isZoomed ? raw.filter((point) => point.time >= startTime && point.time <= endTime) : raw;
+        return descriptor(output, thinnedSeries(ranged, Math.max(2, maxPoints)));
     }).filter(Boolean);
+    const thinned = (originalComparison.times?.length ?? 0) > maxPoints;
+    return { series, thinned };
 }
 $('#exportCodeButton').addEventListener('click', () => {
     $('#exportCodeFormat').value = 'source';
@@ -10635,7 +10945,7 @@ $('#exportCodeDialog form').addEventListener('submit', (event) => {
 window.addons.onRequest('timeline.seek', (time) => {
     if (!activeResult) return;
     stopResultPlayback();
-    projectResultSample(nearestSampleIndex(activeResult.samples, Number(time)));
+    void projectResultAtTime(Number(time));
 });
 
 function createAddonContext(contextNames) {
@@ -10674,7 +10984,7 @@ function createAddonContext(contextNames) {
                 targetNodeId: edge.target
             })),
             selectedNodeId: selectedNode?.userData.id ?? null,
-            time: activeResult.samples[activeResultSampleIndex]?.time ?? 0
+            time: currentDisplayedSample()?.time ?? 0
         };
     }
     return contexts;
@@ -10802,12 +11112,14 @@ async function startSimulation() {
         // The fork started held (startPaused, above), so its changed values are in before its first step however fast it runs: the
         // engine reads every queued command before integrating step 0 (simulationRunner.cpp). It is let go once they are, unless the
         // person asked for it to start paused.
+        // A fork replaying from a checkpoint before its instant holds each change until the run reaches the instant (recommendation 17).
         const overrides = pendingFork?.overrides ?? [];
+        const heldUntilFork = pendingFork && pendingFork.forkTime > pendingFork.checkpoint.time + 1e-9 ? { applyAt: pendingFork.forkTime } : {};
         for (const { parameterId, entry } of overrides) {
             if (entry.kind === 'schedule') {
-                await window.engine.scheduleParameterValue(execution.jobId, parameterId, { ...entry.schedule, startTime: pendingFork.checkpoint.time });
+                await window.engine.scheduleParameterValue(execution.jobId, parameterId, { ...entry.schedule, startTime: pendingFork.forkTime }, heldUntilFork);
             } else {
-                await window.engine.setParameterValue(execution.jobId, parameterId, entry.value);
+                await window.engine.setParameterValue(execution.jobId, parameterId, entry.value, heldUntilFork);
             }
         }
         // What a tutorial's step asks of the fork: the values it runs with, once they are in.
@@ -12830,9 +13142,12 @@ async function loadProjectDocument(document, {
     hideAssistantPanel();
     hideRestoredNotice();
     hideRunFailure();
-    keptComparisonSamples = null;
+    await releaseKeptComparison();
+    releaseComparisonHandle(lastExportedFmu?.original);
+    lastExportedFmu = null;
     $('#exportFmuNotice').hidden = true;
     // Compare with original belongs to the project its FMU was tried in, never to the one opened after it.
+    releaseComparisonHandle(originalComparison);
     originalComparison = null;
     $('#compareOriginalPanel').hidden = true;
     demonstrationProject = false;
@@ -18273,7 +18588,7 @@ function agentStateValues(sample) {
     return sample.states.map(({ stateId, value }) => ({ stateId, ...(states.get(stateId) ?? {}), value: Number(Number(value).toPrecision(6)) }));
 }
 const agentResultInfo = () => (activeResult ? {
-    time: Number(Number(activeResult.samples[activeResultSampleIndex]?.time ?? 0).toPrecision(6)),
+    time: Number(Number(currentDisplayedSample()?.time ?? 0).toPrecision(6)),
     end: Number(Number(activeResult.samples.at(-1)?.time ?? 0).toPrecision(6)),
     running: simulationRunning,
     branch: branches.get(activeBranchUuid)?.label ?? null,
@@ -18336,7 +18651,7 @@ const agentHandlers = {
     },
     // Points at what the agent is talking about: selects and frames nodes and relationships, opens a node's card (with its plots when a
     // run is shown), and moves the shown run to a time. Changes nothing in the model.
-    show({ entities = [], time, open = true }, agent) {
+    async show({ entities = [], time, open = true }, agent) {
         requireAgentConsent(agent);
         const ids = entities.map(Number);
         const nodes = ids.map((id) => nodeObjects.get(id)).filter((node) => node?.visible);
@@ -18355,7 +18670,7 @@ const agentHandlers = {
             const framed = new Set([...nodes.map((node) => node.userData.id), ...relationships.flatMap((relationship) => [relationship.definition.source, relationship.definition.target])]);
             fitCurrentView({ only: framed });
         }
-        if (time !== undefined) projectResultSample(nearestSampleIndex(activeResult.samples, Number(time)));
+        if (time !== undefined) await projectResultAtTime(Number(time));
         return { shown: { nodes: nodes.length, relationships: relationships.length }, result: agentResultInfo() };
     },
     selection(_params, agent) {
@@ -18363,7 +18678,7 @@ const agentHandlers = {
         const nodes = [...selectedNodeIds].map((id) => model.nodes.find((node) => node.id === id && !node.deleted)).filter(Boolean).map((node) => ({ id: node.id, name: node.title }));
         const relationship = selectedRelationship ? { id: selectedRelationship.definition.id, name: selectedRelationship.definition.title } : null;
         const result = agentResultInfo();
-        return { nodes, relationship, result, ...(result ? { values: agentStateValues(activeResult.samples[activeResultSampleIndex]).filter((value) => !nodes.length || nodes.some((node) => node.name === value.node)) } : {}) };
+        return { nodes, relationship, result, ...(result ? { values: agentStateValues(currentDisplayedSample()).filter((value) => !nodes.length || nodes.some((node) => node.name === value.node)) } : {}) };
     },
     // A fork of the shown run at a time, with parameters changed, as a branch of the run the person compares in the branches panel. It
     // starts as the person's own fork would (the run settings they last chose), and is answered when it ends.
@@ -18380,14 +18695,15 @@ const agentHandlers = {
             if (!Number.isFinite(Number(value))) throw new Error(`The value for parameter ${parameter} must be a number.`);
             return { parameterId: found.parameter.id, entry: { kind: 'value', value: Number(value) } };
         });
-        const at = time === undefined ? Number(activeResult.samples[activeResultSampleIndex]?.time ?? 0) : Number(time);
-        const checkpoint = await window.engine.readCheckpoint(activeEngineJobId, at).catch(() => null);
+        const at = time === undefined ? Number(currentDisplayedSample()?.time ?? 0) : Number(time);
+        const checkpoint = await window.engine.readCheckpoint(activeEngineJobId, at, { atOrBefore: true }).catch(() => null);
         if (!checkpoint) throw new Error(`The run keeps no checkpoint at or before ${at} s to fork from.`);
+        const forkTime = checkpoint.time < at - 1e-9 ? at : checkpoint.time;
         setBranchesPanelOpen(false);
         pendingRestart = null;
-        pendingFork = { parentBranchUuid: activeBranchUuid, forkTime: checkpoint.time, checkpoint, overrides };
+        pendingFork = { parentBranchUuid: activeBranchUuid, forkTime, checkpoint, overrides };
         const source = fillRunConfigurationFields({ continuing: true });
-        runLaunchSettings.targetTime = Math.max(runUntil(), checkpoint.time + source.globalTimeStep);
+        runLaunchSettings.targetTime = Math.max(runUntil(), forkTime + source.globalTimeStep);
         const parent = activeBranchUuid;
         const parentJob = activeEngineJobId;
         // Started running even when the person's runs start paused: the agent is answered when the fork ends.
@@ -18413,7 +18729,7 @@ const agentHandlers = {
         }
         signal.removeEventListener('abort', onAbort);
         const result = agentResultInfo();
-        return { forkTime: checkpoint.time, branch: result?.branch ?? null, end: result?.end ?? null, lifecycle: activeResult?.lifecycle ?? null, final: agentStateValues(activeResult?.samples.at(-1)) };
+        return { forkTime, branch: result?.branch ?? null, end: result?.end ?? null, lifecycle: activeResult?.lifecycle ?? null, final: agentStateValues(activeResult?.samples.at(-1)) };
     },
     // A run of a project that holds programs or FMUs (docs/proposals/mcpServer.md, stage 3): each shown to the person, who agrees or
     // not, then run as their own run would be (the project's run settings, to `duration` or the time the Run dialog offers), and
@@ -20989,7 +21305,7 @@ const tour = createTour({
                 ownershipDialogOpen: $('#ownershipDialog').open,
                 exportDialogOpen: $('#exportCodeDialog').open,
                 // The FMU round trip (src/tutorials/fmuRoundTrip.mjs).
-                keptForComparison: keptComparisonSamples !== null,
+                keptForComparison: keptComparison !== null,
                 resultsOpen: Boolean(activeResult),
                 closeResultsAsking: $('#closeResultsDialog').open,
                 exportNoticeOpen: !$('#exportFmuNotice').hidden,
@@ -26888,7 +27204,7 @@ function chooseReplacementFmu(fmu, ports) {
     $('#replaceFmuNotes').replaceChildren(...plan.notes.filter((text) => !shown.has(text)).map((text) => item(text)));
     $('#replaceFmuCompare').textContent = !plan.ok
         ? t('dialogs.replaceFmu.notMatching', { count: plan.problems.length })
-        : keptComparisonSamples ? t('dialogs.replaceFmu.compared') : t('dialogs.replaceFmu.runFirst');
+        : keptComparison ? t('dialogs.replaceFmu.compared') : t('dialogs.replaceFmu.runFirst');
     $('#replaceFmuMatch').hidden = false;
     $('#replaceFmuError').textContent = '';
     $('#replaceFmuConfirm').disabled = !plan.ok;
@@ -26912,19 +27228,29 @@ $('#replaceFmuChooseFile').addEventListener('click', async () => {
 });
 $('#replaceFmuCancel').addEventListener('click', () => $('#replaceFmuDialog').close());
 $('#replaceFmuDialog').addEventListener('close', () => { replaceFmuSubsystemId = null; });
-$('#replaceFmuDialog form').addEventListener('submit', (event) => {
+$('#replaceFmuDialog form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const id = replaceFmuSubsystemId;
     const choice = replaceFmuChoice;
     $('#replaceFmuDialog').close();
-    if (id !== null && choice) replaceSubsystemWithFmu(id, choice.fmu, choice.ports);
+    if (id !== null && choice) await replaceSubsystemWithFmu(id, choice.fmu, choice.ports);
 });
 
 // The replacement itself, one undoable change; the FMU node is then selected, and its run compared with the instance's kept run.
-function replaceSubsystemWithFmu(id, fmu, ports) {
+async function replaceSubsystemWithFmu(id, fmu, ports) {
     const before = serializeProjectDocument();
     const name = subsystemById(id)?.name ?? t('dialogs.replaceFmu.theInstance');
-    const original = instanceRunByPortName(before, id, keptComparisonSamples, name);
+    const portOutputs = instanceOutputPorts(before, id).map((port) => ({ name: port.name, stateId: port.stateId }));
+    const original = keptComparison ? await prepareComparisonFrom({
+        comparisonId: keptComparison.comparisonId,
+        jobId: keptComparison.jobId,
+        samples: keptComparison.samples,
+        availableResultTime: keptComparison.availableResultTime,
+        outputs: portOutputs,
+        modelName: name,
+        maxPoints: plotPointsFor('.nodeResultsPanel'),
+        fallbackBuild: () => instanceRunByPortName(before, id, keptComparison.samples, name)
+    }).catch(() => null) : null;
     let nodeId = null;
     let error = null;
     applyDocumentChange((document_) => {
@@ -26938,10 +27264,16 @@ function replaceSubsystemWithFmu(id, fmu, ports) {
         }
     }, () => (original ? t('dialogs.replaceFmu.undo.replacedCompare', { name, fmu: fmu.name ?? ports.name }) : t('dialogs.replaceFmu.undo.replaced', { name, fmu: fmu.name ?? ports.name })));
     if (error || nodeId === null) {
+        releaseComparisonHandle(original);
         showFmuNotice(t('dialogs.replaceFmu.notReplaced', { name }), [error ? localizedMessage(error) : t('dialogs.replaceFmu.nothingChanged')]);
         return;
     }
-    originalComparison = original ? { ...original, nodeId } : originalComparison;
+    if (original) {
+        if (originalComparison?.comparisonId && originalComparison.comparisonId !== original.comparisonId) {
+            releaseComparisonHandle(originalComparison);
+        }
+        originalComparison = { ...original, nodeId };
+    }
     const object = nodeObjects.get(nodeId);
     if (object) {
         bringIntoViewWithLabel(object);

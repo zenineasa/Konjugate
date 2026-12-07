@@ -35,5 +35,6 @@
     "results.compare.tolerance": "In a plot comparing a model's run with measured data (a twin's replay, a tuning's fit): the band either side of zero on the residual within which the model counts as in step. {name} is a signal's name.",
     "results.compare.beforeTuning": "In a plot of a parameter tuning's result: the name of the line the model gave with the parameters before tuning.",
     "results.compare.afterTuning": "In a plot of a parameter tuning's result: the name of the line the model gives with the tuned parameters.",
-    "results.runFailure.pythonMissingOwn": "A line in the notice saying why a run stopped. “python -m pip install {package}” is a command and stays as it is."
+    "results.runFailure.pythonMissingOwn": "A line in the notice saying why a run stopped. “python -m pip install {package}” is a command and stays as it is.",
+    "results.execution.checkpoints": "A line of the run's summary (Results, the method it ran with) for a run whose checkpoints, the points a run can be forked or continued from, were kept only every {every} samples so they fit in {megabytes} megabytes (10^6 bytes); keep the unit's usual short form in your language. A fork between two kept checkpoints starts from the earlier one and runs again to the chosen sample, so its numbers are the same."
 }

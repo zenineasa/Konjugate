@@ -60,6 +60,7 @@
     "results.execution.check.agree": "Checked against small changes at {checks, plural, one {# Jacobian} other {# Jacobians}}: they agree. Small changes are good to about 1e-8, so more than about 1e-6 points at an equation worth a look.",
     "results.execution.check.differ": "Checked against small changes at {checks, plural, one {# Jacobian} other {# Jacobians}}: they differ by at most {difference} of the largest entry (as the tolerances weigh them), in the rate of {row} by {column} at {time}. Small changes are good to about 1e-8, so more than about 1e-6 points at an equation worth a look.",
     "results.execution.check.state": "state {id}",
+    "results.execution.checkpoints": "Checkpoints kept every {every, number} samples, to stay within {megabytes, number} MB; a fork from a sample between two replays the run from the one before, to the same numbers.",
     "results.execution.closeExecutionSummaryLabel": "Close execution summary",
     "results.execution.communicationCut": "Communication cut",
     "results.execution.computeImbalance": "Compute imbalance",

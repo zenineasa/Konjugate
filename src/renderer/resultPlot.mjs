@@ -51,16 +51,22 @@ export function withResetJumps(series, result) {
     return series.map((item) => {
         const jumps = byState.get(Number(item.stateId));
         if (!jumps) return item;
+        const minTime = item.samples[0]?.time ?? -Infinity;
+        const maxTime = item.samples.at(-1)?.time ?? Infinity;
         const samples = [];
         let next = 0;
+        while (next < jumps.length && jumps[next].time < minTime) next += 1;
+        const shownResetTimes = [];
         for (const sample of item.samples) {
             while (next < jumps.length && jumps[next].time <= sample.time) {
+                shownResetTimes.push(jumps[next].time);
                 samples.push({ time: jumps[next].time, value: Number(jumps[next].before) }, { time: jumps[next].time, value: Number(jumps[next].after) });
                 next += 1;
             }
             samples.push(sample);
         }
-        return { ...item, samples, resetTimes: [...new Set(jumps.map((jump) => jump.time))], ...(beyond ? { resetsBeyondList: true } : {}) };
+        const resetTimes = [...new Set(shownResetTimes.length ? shownResetTimes : jumps.filter((jump) => jump.time >= minTime && jump.time <= maxTime).map((jump) => jump.time))];
+        return { ...item, samples, resetTimes, ...(beyond ? { resetsBeyondList: true } : {}) };
     });
 }
 
@@ -161,10 +167,28 @@ export function fitPlotToNarrowScreen(layout, config) {
 // One chip per curve under a narrow plot: its colour, its name, and a tap that shows or hides the curve.
 const chipColors = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf'];
 
+// Extracts an x-axis zoom/pan range ([min, max]) or zoom reset (null) from a Plotly relayout event, or undefined when the
+// event did not change the x-axis range (for example, moving the cursor shape).
+export function zoomRangeFromRelayout(event) {
+    if (!event || typeof event !== 'object') return undefined;
+    if (event['xaxis.autorange'] === true) return null;
+    const range = Array.isArray(event['xaxis.range']) ? event['xaxis.range']
+        : ('xaxis.range[0]' in event && 'xaxis.range[1]' in event) ? [event['xaxis.range[0]'], event['xaxis.range[1]']] : null;
+    if (!range || range.length < 2) return undefined;
+    const start = Number(range[0]);
+    const end = Number(range[1]);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined;
+    return start <= end ? [start, end] : [end, start];
+}
+
 export class ResultPlot {
-    constructor(element, { onSeek } = {}) {
+    constructor(element, { onSeek, onZoom, zoomDebounceMs = 120 } = {}) {
         this.element = element;
         this.onSeek = onSeek;
+        this.onZoom = onZoom;
+        this.zoomDebounceMs = zoomDebounceMs;
+        this.zoomTimer = null;
+        this.isRendering = false;
         this.rendered = false;
     }
 
@@ -198,7 +222,7 @@ export class ResultPlot {
         this.chips = chips;
     }
 
-    async render(series, currentTime = 0, { branchColors } = {}) {
+    async render(series, currentTime = 0, { branchColors, xRange = null } = {}) {
         if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
         const unitOf = (item) => item.unit || t('results.plot.value');
         const units = [...new Set(series.map(unitOf))];
@@ -233,7 +257,7 @@ export class ResultPlot {
                 itemclick: 'toggle',
                 itemdoubleclick: 'toggleothers'
             },
-            xaxis: { title: { text: t('results.plot.time') }, range: paddedRange(times, 0.04), gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine },
+            xaxis: { title: { text: t('results.plot.time') }, range: xRange ?? paddedRange(times, 0.04), gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine },
             ...axes.layout,
             shapes: [this.cursorShape(currentTime)]
         };
@@ -255,12 +279,28 @@ export class ResultPlot {
             if (units.length > 1) traces.forEach((trace, index) => { trace.name = `${trace.name} (${unitOf(series[index])})`; });
             fitPlotToNarrowScreen(layout, config);
         }
-        await globalThis.Plotly.react(this.element, traces, layout, config);
+        this.isRendering = true;
+        try {
+            await globalThis.Plotly.react(this.element, traces, layout, config);
+        } finally {
+            this.isRendering = false;
+        }
         this.drawChipLegend(isNarrowPlot() ? traces : []);
         this.element.removeAllListeners?.('plotly_click');
         this.element.on?.('plotly_click', (event) => {
             const time = Number(event.points?.[0]?.x);
             if (Number.isFinite(time)) this.onSeek?.(time);
+        });
+        this.element.removeAllListeners?.('plotly_relayout');
+        this.element.on?.('plotly_relayout', (event) => {
+            if (this.isRendering || !this.onZoom) return;
+            const range = zoomRangeFromRelayout(event);
+            if (range === undefined) return;
+            if (this.zoomTimer !== null) clearTimeout(this.zoomTimer);
+            this.zoomTimer = setTimeout(() => {
+                this.zoomTimer = null;
+                this.onZoom?.(range);
+            }, this.zoomDebounceMs);
         });
         this.rendered = true;
     }
@@ -278,6 +318,11 @@ export class ResultPlot {
     }
 
     clear() {
+        if (this.zoomTimer !== null) {
+            clearTimeout(this.zoomTimer);
+            this.zoomTimer = null;
+        }
+        this.element.removeAllListeners?.('plotly_relayout');
         if (this.rendered) globalThis.Plotly?.purge(this.element);
         this.drawChipLegend([]);
         this.rendered = false;

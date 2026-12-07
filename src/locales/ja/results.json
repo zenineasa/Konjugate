@@ -60,6 +60,7 @@
     "results.execution.check.agree": "{checks, plural, other {# 個のヤコビアン}}で小さな変化による値と照合しました：一致しています。小さな変化の精度は約 1e-8 なので、約 1e-6 を超える差があれば、その式を確認する価値があります。",
     "results.execution.check.differ": "{checks, plural, other {# 個のヤコビアン}}で小さな変化による値と照合しました：差は最大でも最大要素の {difference}（許容誤差で重み付け）で、{time} における {row} の変化率の {column} による微分です。小さな変化の精度は約 1e-8 なので、約 1e-6 を超える差があれば、その式を確認する価値があります。",
     "results.execution.check.state": "状態 {id}",
+    "results.execution.checkpoints": "チェックポイントは {megabytes, number} MB に収めるため {every, number} データ点ごとに保存されています。間のデータ点から分岐すると、直前のチェックポイントからシミュレーションを再計算し、同じ数値になります。",
     "results.execution.closeExecutionSummaryLabel": "実行の概要を閉じる",
     "results.execution.communicationCut": "通信カット",
     "results.execution.computeImbalance": "計算の不均衡",

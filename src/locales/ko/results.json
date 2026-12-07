@@ -60,6 +60,7 @@
     "results.execution.check.agree": "야코비안 {checks, plural, other {#개}}에서 작은 변화와 비교했습니다: 일치합니다. 작은 변화는 약 1e-8까지 정확하므로 약 1e-6보다 크면 살펴볼 만한 방정식이 있다는 뜻입니다.",
     "results.execution.check.differ": "야코비안 {checks, plural, other {#개}}에서 작은 변화와 비교했습니다: {time}에서 {column}에 대한 {row}의 변화율에서 가장 큰 항목의 최대 {difference}만큼(허용오차로 가중) 다릅니다. 작은 변화는 약 1e-8까지 정확하므로 약 1e-6보다 크면 살펴볼 만한 방정식이 있다는 뜻입니다.",
     "results.execution.check.state": "상태 {id}",
+    "results.execution.checkpoints": "{megabytes, number}MB 안에 들도록 체크포인트를 {every, number}개 데이터 점마다 저장했습니다. 그 사이의 데이터 점에서 분기하면 직전 체크포인트부터 시뮬레이션을 다시 계산하며, 같은 수치가 나옵니다.",
     "results.execution.closeExecutionSummaryLabel": "실행 요약 닫기",
     "results.execution.communicationCut": "통신 절단",
     "results.execution.computeImbalance": "계산 불균형",

@@ -3,6 +3,7 @@
 #include "messageArguments.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -171,6 +172,14 @@ bool hasRelationshipArrays(const ptree& document) {
 }
 
 void forEachArrayMember(const ptree& document, const std::function<void(const ptree&)>& visit) {
+    forEachArrayMemberIndexed(document, [&](const ptree& member, std::size_t) { visit(member); });
+}
+
+void forEachArrayMemberIndexed(const ptree& document, const std::function<void(const ptree&, std::size_t)>& visit) {
+    forEachArrayMemberLazily(document, [&](const ArrayMemberSlot& slot, const std::function<const ptree&()>& member) { visit(member(), slot.array); });
+}
+
+void forEachArrayMemberLazily(const ptree& document, const std::function<void(const ArrayMemberSlot&, const std::function<const ptree&()>&)>& visit) {
     const auto arrays = document.get_child_optional("relationshipArrays");
     if (!arrays || arrays->empty()) return;
     // Each node's states by symbol, for "source.x" and "target.x".
@@ -183,16 +192,16 @@ void forEachArrayMember(const ptree& document, const std::function<void(const pt
             }
         }
     }
+    std::size_t arrayIndex = 0;
     for (const auto& arrayEntry : *arrays) {
         const auto array = readArray(arrayEntry.second, states);
+        const auto thisArray = arrayIndex++;
         const auto& definition = *array.definition;
         const auto named = static_cast<bool>(definition.get_child_optional("name"));
         const auto groupId = definition.get_child_optional("groupId");
-        const auto emit = [&](std::size_t index, std::uint64_t source, std::uint64_t target, std::size_t sourcePlace, std::size_t targetPlace) {
-            const auto id = array.memberId(index);
-            if (array.detached.contains(id)) return;
-            const std::uint64_t ends[2] = {source, target};
-            ptree member;
+        // A member's relationship: the definition with the member's id, name, ends and states, and its own values where it has them.
+        const auto buildMember = [&](ptree& member, std::size_t index, std::uint64_t id, const std::uint64_t ends[2], std::size_t sourcePlace,
+                                     std::size_t targetPlace) {
             member.put("id", std::to_string(id));
             if (groupId) member.put_child("groupId", *groupId);
             if (named) {
@@ -217,7 +226,23 @@ void forEachArrayMember(const ptree& document, const std::function<void(const pt
                     }
                 }
             }
-            visit(member);
+        };
+        const auto emit = [&](std::size_t index, std::uint64_t source, std::uint64_t target, std::size_t sourcePlace, std::size_t targetPlace) {
+            const auto id = array.memberId(index);
+            if (array.detached.contains(id)) return;
+            const std::uint64_t ends[2] = {source, target};
+            std::optional<ptree> made;
+            const std::function<const ptree&()> make = [&]() -> const ptree& {
+                if (made) return *made;
+                auto& member = made.emplace();
+                buildMember(member, index, id, ends, sourcePlace, targetPlace);
+                return member;
+            };
+            std::string name;
+            if (named) name = definition.get<std::string>("name", "");
+            else if (!array.names.empty() && !isNull(*array.names[index])) name = array.names[index]->data();
+            else name = array.name + " " + std::to_string(sourcePlace) + "\xE2\x80\x93" + std::to_string(targetPlace);
+            visit(ArrayMemberSlot{thisArray, index, id, source, target, std::move(name), !array.parameterColumns.empty()}, make);
         };
         if (array.pattern == "pairs") {
             for (std::size_t index = 0; index < array.pairs.size(); ++index) {
@@ -236,6 +261,34 @@ void forEachArrayMember(const ptree& document, const std::function<void(const pt
             }
         }
     }
+}
+
+bool definitionIsUniform(const ptree& definition) {
+    if (definition.get_child_optional("groupId")) return false;
+    std::unordered_set<std::uint64_t> offsets;
+    bool uniform = true;
+    const std::function<void(const ptree&, const std::string&)> walk = [&](const ptree& tree, const std::string& key) {
+        if (!uniform) return;
+        if (!tree.empty()) {
+            for (const auto& [childKey, child] : tree) walk(child, childKey.empty() ? key : childKey);
+            return;
+        }
+        const auto& text = tree.data();
+        if (key == "nodeId") {
+            if (text != "source" && text != "target") uniform = false;
+        } else if (key == "stateId") {
+            if (!text.empty() && text.rfind("source.", 0) != 0 && text.rfind("target.", 0) != 0) uniform = false;
+        } else if (key == "sharedParameterId") {
+            // A shared parameter's id: the same for every member, and outside the relationship; one made from the member's id is not.
+            if (text.rfind("member+", 0) == 0) uniform = false;
+        } else if (key == "id" || endsWith(key, "Id")) {
+            // Its own ids each a different offset; a reference to one of them (a binding's parameterId) the same offset again.
+            const auto offset = text.rfind("member+", 0) == 0 ? idOf(text.substr(7)) : 0;
+            if (!offset || (key == "id" && !offsets.insert(offset).second)) uniform = false;
+        }
+    };
+    walk(definition, "");
+    return uniform;
 }
 
 void expandRelationshipArrays(ptree& document) {

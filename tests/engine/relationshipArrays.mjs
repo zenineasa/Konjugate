@@ -24,7 +24,7 @@ import { decodeValidationReport } from '../../src/reportProtocol.mjs';
 import { contentForEngine } from '../../src/components.mjs';
 import { issueMessage } from '../../src/engineMessages.mjs';
 import { expandRelationshipArrays, packRelationshipArrays, storeAsRelationshipArray } from '../../src/relationshipArrays.mjs';
-import { arrayModels } from '../fixtures/relationshipArrayModels.mjs';
+import { allToAllFireflies, arrayModels } from '../fixtures/relationshipArrayModels.mjs';
 
 const executable = process.argv[2];
 if (!executable) throw new Error('Pass the konjugateEngine executable path.');
@@ -60,10 +60,10 @@ async function run(path, configuration) {
     await writeFile(configurationPath, JSON.stringify(configuration));
     const { code, diagnostics } = await execute(['run', path, '--configuration', configurationPath, '--output', outputPath]);
     assert.equal(code, 0, `The run must succeed: ${diagnostics}`);
-    return decodeResultFile(await readFile(outputPath));
+    return decodeResultFile(await readFile(outputPath), { checkpoints: 'all' });
 }
 
-// Every sample's time and states as the bytes of their doubles, so -0 and 0, and every last bit, count.
+// Every sample's time and states as the bytes of their doubles, so -0 and 0, and every last bit, count; and every checkpoint.
 function digest(result) {
     const hash = createHash('sha256');
     for (const sample of result.samples) {
@@ -73,6 +73,11 @@ function digest(result) {
             hash.update(new Uint8Array(new Float64Array([state.value]).buffer));
         }
     }
+    // And every checkpoint but its id, new at every run: the state and the method's solver state, every switching function's latch and
+    // arming among it; and the result's header, every reset and event it lists with the reset and state it names, but for its timings.
+    hash.update(JSON.stringify((result.checkpoints ?? []).map(({ uuid: unusedId, ...checkpoint }) => checkpoint)));
+    const { samples: unusedSamples, checkpoints: unusedCheckpoints, execution: unusedExecution, ...header } = result;
+    hash.update(JSON.stringify(header));
     return hash.digest('hex');
 }
 
@@ -82,8 +87,10 @@ try {
         const expanded = `${JSON.stringify(expandRelationshipArrays(JSON.parse(file)), null, 4)}\n`;
         const arrayPath = await engineFile(file);
         const expandedPath = await engineFile(expanded);
-        await validate(arrayPath);
-        await validate(expandedPath);
+        // Validated, the same: every issue, error or warning, in the same order and words.
+        const arrayReport = await validate(arrayPath);
+        const expandedReport = await validate(expandedPath);
+        assert.deepEqual(arrayReport.issues, expandedReport.issues, `${name}: validation says otherwise of the array than of its expanded model`);
         const [configuration] = arrayed.runConfigurations;
         for (const method of [configuration, { ...configuration, name: 'Euler', method: undefined, tolerance: undefined }]) {
             const settings = { ...method, name: method.name.replace(/\W/g, '') };
@@ -109,6 +116,164 @@ try {
     assert.equal(digest(fromArray), digest(fromExample), 'The Firefly Synchrony example as one array does not run to the example\'s bits.');
     console.log(`✓ the Firefly Synchrony example as one array: the example's bits, ${fromExample.samples.length} samples`);
 
+    // Validation reads a member from its array alone only where that provably gives what validating its relationship would; every input
+    // the review of stage 1b named, each validated as an array and expanded: the same report, issue for issue, in the same order and words.
+    // Expanded array by array, so two arrays whose ids meet (which the app refuses at open) give the relationships they stand for.
+    const expandEach = (document) => {
+        const relationships = document.relationshipArrays.flatMap((array) => expandRelationshipArrays({ ...document, relationshipArrays: [array] }).edges);
+        return { ...expandRelationshipArrays({ ...document, relationshipArrays: [] }), edges: relationships };
+    };
+    const sameReport = async (label, document) => {
+        const reports = [];
+        for (const content of [document, expandEach(document)]) {
+            const path = join(directory, `report${files++}.kjt`);
+            await writeFile(path, await encodeProjectFile(JSON.stringify(content)));
+            await execute(['validate', path, '--report', `${path}.report`]);
+            reports.push(decodeValidationReport(await readFile(`${path}.report`)));
+        }
+        assert.deepEqual(reports[0], reports[1], `${label}: validation says otherwise of the array than of its expanded model`);
+        return reports[0];
+    };
+    const small = (count = 3) => packRelationshipArrays(allToAllFireflies(count, 1).arrayed);
+    const definitionOf = (document) => document.relationshipArrays[0].definition;
+    const cases = [];
+    {
+        // A group's members share its parameter's id.
+        const document = small();
+        document.relationshipArrays[0].definition = JSON.parse(JSON.stringify(definitionOf(document)).replaceAll('"member+1"', '500'));
+        definitionOf(document).groupId = 900;
+        cases.push(['a group\'s shared parameter', document, true]);
+    }
+    {
+        // Two arrays whose ids meet.
+        const document = small();
+        document.relationshipArrays.push({ ...structuredClone(document.relationshipArrays[0]), id: 90005, memberIds: { first: 10010, step: 10 } });
+        cases.push(['two arrays whose ids meet', document, false]);
+    }
+    {
+        const document = small();
+        definitionOf(document).resets[0].id = 'member+1';
+        cases.push(['an offset twice in one definition', document, false]);
+    }
+    {
+        const document = small();
+        definitionOf(document).resets[0].id = 'abc';
+        cases.push(['an id that is not one', document, false]);
+    }
+    {
+        const document = small();
+        definitionOf(document).resets[0].stateId = '101';
+        cases.push(['a state named by its id, not by its end', document, false]);
+    }
+    {
+        // Resets naming their state by symbol, and one firefly's x made an Update by a term that sets its value.
+        const document = small();
+        definitionOf(document).resets.forEach((reset) => { delete reset.stateId; });
+        cases.push(['resets naming their state by symbol', structuredClone(document), true]);
+        document.nodes[2].sourceTerms[0].setsValue = true;
+        cases.push(['a reset into a state a term sets', document, false]);
+    }
+    {
+        // An issue of the definition's, which every member reports in its own words, not the first member of a kind of ends alone. (Nodes
+        // without the states a definition names make an array that cannot be read, refused as such above, with no expanded model.)
+        const document = small(4);
+        definitionOf(document).parameters[0].mode = 'sometimes';
+        cases.push(['an issue every member has', document, false]);
+    }
+    {
+        // A shared parameter whose id is made from the member's: only the first member's exists (the re-review's blocker 1).
+        const document = small();
+        document.sharedParameters.push({ id: 10001, name: 'g', symbol: 'g', value: 1, unit: '', mode: 'constant' });
+        const [parameter] = definitionOf(document).parameters;
+        parameter.sharedParameterId = 'member+1';
+        parameter.id = 'member+4';
+        definitionOf(document).resets.forEach((reset) => reset.bindings.forEach((binding) => { if (binding.kind === 'parameter') binding.parameterId = 'member+4'; }));
+        cases.push(['a shared parameter id made from the member\'s', document, false]);
+    }
+    {
+        // Two states of one symbol on every node, the second an Update, and resets naming their state by symbol (should-fix 3).
+        const document = small();
+        document.nodes.forEach((node) => node.states.push({ id: node.id + 9, name: 'Shadow', symbol: 'x', initialValue: 0, unit: '', kind: 'update' }));
+        definitionOf(document).resets.forEach((reset) => { delete reset.stateId; });
+        cases.push(['two states of one symbol', document, false]);
+    }
+    for (const [label, document, valid] of cases) {
+        const report = await sameReport(label, document);
+        assert.equal(report.valid, valid, `${label}: ${valid ? 'refused' : 'taken'} (${report.issues.map((issue) => issue.code).join(', ')})`);
+    }
+    console.log(`✓ validation reports the same of an array as of its expanded model, issue for issue, on ${cases.length} inputs the review named`);
+
+    // An array with no member, before another: the second's members compile and run as theirs, every one (the re-review's blocker 2).
+    {
+        const document = small();
+        const empty = structuredClone(document.relationshipArrays[0]);
+        Object.assign(empty, { id: 90007, members: { pattern: 'pairs', pairs: [[100, 110]] }, memberIds: { first: 30000, step: 10 }, detached: [30000] });
+        empty.definition.enabled = false;
+        document.relationshipArrays.unshift(empty);
+        await sameReport('an array with no member before another', document);
+        const arrayPath = await engineFile(JSON.stringify(document));
+        const expandedPath = await engineFile(JSON.stringify(expandEach(document)));
+        const settings = { ...document.runConfigurations[0], name: 'afterEmpty' };
+        const fromArray = await run(arrayPath, settings);
+        assert.equal(digest(fromArray), digest(await run(expandedPath, settings)), 'An array after one with no member does not run as its relationships.');
+        assert.ok(fromArray.integration.resets > 0, 'No pulse fired.');
+        console.log('✓ an array after one with no member runs every member, as its relationships, header and checkpoints included');
+    }
+    // A first id that is not a positive whole number: the array cannot be read, and validation says so, naming it.
+    {
+        const document = small();
+        document.relationshipArrays[0].memberIds = { first: -1, step: 10 };
+        const path = join(directory, `negative${files++}.kjt`);
+        await writeFile(path, await encodeProjectFile(JSON.stringify(document)));
+        assert.equal((await execute(['validate', path, '--report', `${path}.report`])).code, 2);
+        const [issue] = decodeValidationReport(await readFile(`${path}.report`)).issues;
+        assert.equal(issueMessage(issue), 'The relationship array "Pulses" cannot be read.');
+    }
+
+    // A member whose resets compile otherwise than the first's is compiled as its relationship: two members joining the same two fireflies
+    // each way, each reset adding to its own end what the other end's named state holds (a kick that strips a different named state in each).
+    {
+        const document = small();
+        const array = document.relationshipArrays[0];
+        array.members = { pattern: 'orderedPairs', nodes: { list: [100, 110] } };
+        const [reset] = array.definition.resets;
+        reset.bindings.push({ kind: 'state', role: 'source', nodeId: '100', stateId: '101', symbol: 'a' }, { kind: 'state', role: 'target', nodeId: '110', stateId: '111', symbol: 'b' });
+        reset.value = { latex: '\\mathrm{a} + \\mathrm{b}', mathJson: ['Add', 'a', 'b'] };
+        await sameReport('a kick stripping another state in each member', document);
+        const arrayPath = await engineFile(JSON.stringify(document));
+        const expandedPath = await engineFile(JSON.stringify(expandRelationshipArrays(document)));
+        const settings = { ...document.runConfigurations[0], name: 'unlike' };
+        assert.equal(digest(await run(arrayPath, settings)), digest(await run(expandedPath, settings)), 'An unlike member does not run as its relationship.');
+        // A reset with an id of its own, not the member's plus an offset, in a one-member array.
+        const single = small();
+        single.relationshipArrays[0].members = { pattern: 'pairs', pairs: [[100, 110]] };
+        definitionOf(single).resets[0].id = 500;
+        await sameReport('a reset id of its own', single);
+        const singlePath = await engineFile(JSON.stringify(single));
+        const singleExpanded = await engineFile(JSON.stringify(expandRelationshipArrays(single)));
+        assert.equal(digest(await run(singlePath, settings)), digest(await run(singleExpanded, settings)), 'A reset id of its own is not reported as its relationship\'s.');
+        console.log('✓ a member unlike the first, and a reset id of its own, run as their relationships, header and checkpoints included');
+    }
+
+    // A kick that is not finite stops the run, naming the member whose kick it is, as the relationship it stands for would.
+    const { arrayed: kicking } = allToAllFireflies(6, 1);
+    kicking.edges.filter((edge) => edge.arrayId != null).forEach((edge) => {
+        edge.resets.forEach((reset) => { reset.value = { latex: '\\mathrm{targetX} + \\mathrm{epsilon} \\cdot 10^{308}', mathJson: ['Add', 'targetX', ['Multiply', 'epsilon', 1e308]] }; });
+        edge.parameters = [{ ...edge.parameters[0], value: 10 }];
+        delete edge.parameters[0].sharedParameterId;
+    });
+    const failures = [];
+    for (const content of [packRelationshipArrays(kicking), expandRelationshipArrays(packRelationshipArrays(kicking))]) {
+        const path = await engineFile(JSON.stringify(content));
+        await writeFile(`${path}.json`, JSON.stringify({ ...kicking.runConfigurations[0], name: 'kick' }));
+        const { code, diagnostics } = await execute(['run', path, '--configuration', `${path}.json`, '--output', `${path}.kjr`]);
+        failures.push({ code, diagnostics: diagnostics.trim() });
+    }
+    assert.notEqual(failures[0].code, 0, 'A kick that is not finite did not stop the run.');
+    assert.deepEqual(failures[0], failures[1], 'The array\'s member is not named as the relationship it stands for is.');
+    assert.match(failures[0].diagnostics, /Pulses \d–\d/, `It does not name a pulse: ${failures[0].diagnostics}`);
+    console.log(`✓ a kick that is not finite stops the run naming the member, as its relationship would: ${failures[0].diagnostics.slice(0, 80)}`);
+
     // An array whose definition reads a state its members' nodes do not have cannot be read: validation says so, naming the array.
     const broken = structuredClone(packed);
     broken.relationshipArrays[0].definition.resets[0].stateId = 'target.y';
@@ -119,6 +284,16 @@ try {
     assert.equal(issue.code, 'modelCompileFailed');
     assert.equal(issueMessage(issue), 'The relationship array "Pulses" cannot be read.');
     console.log('✓ an array that cannot be read is refused by validation, named');
+
+    // Validation checks a member whole once for each pair of ends like it, and only the ids of the others: a member whose id is a node's
+    // (member 3 of ids 70, 80, … is 100, Firefly 1) is still refused as a duplicate.
+    const clashing = structuredClone(packed);
+    clashing.relationshipArrays[0].memberIds = { first: 70, step: 10 };
+    const clashingPath = await engineFile(JSON.stringify(clashing));
+    assert.equal((await execute(['validate', clashingPath, '--report', `${clashingPath}.report`])).code, 2);
+    const clashes = decodeValidationReport(await readFile(`${clashingPath}.report`)).issues.filter((entry) => entry.code === 'duplicateId');
+    assert.ok(clashes.some((entry) => entry.location.entityId === '100'), `The member whose id is a node's is not refused: ${JSON.stringify(clashes.map((entry) => entry.location))}`);
+    console.log('✓ a member whose id is another\'s is refused, though only its ids are checked');
 
     if (olderEngine) {
         const path = await engineFile(`${JSON.stringify(packed, null, 4)}\n`);

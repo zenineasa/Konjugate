@@ -12,7 +12,7 @@
 //              (benchmarks/scaling/graphScalability/graphs.mjs) of N / 4 masses, each conduction path with a conductance of its own,
 //              one relationship each way; a model large because it is large, not because it repeats. A second of Euler.
 
-import { fireflySynchronyProject, period, startingStates } from '../../scripts/generateFireflySynchronyExample.mjs';
+import { firstPulseId, fireflySynchronyProject, period, startingStates } from '../../scripts/generateFireflySynchronyExample.mjs';
 import { generateGraph, graphDocument } from '../scaling/graphScalability/graphs.mjs';
 import { storeAsRelationshipArray, withRelationshipArrays } from '../../src/relationshipArrays.mjs';
 
@@ -30,12 +30,15 @@ export function largeModel(family, size, { periods = 1 } = {}) {
             const document = fireflySynchronyProject({ count: size, starts, runs: [{ id: 5, ...run }] });
             return { document, run, nodes: document.nodes.length, relationships: document.edges.length };
         }
-        // The pulses' array as storing the first three fireflies' pulses gives it (the generator numbers every pair's pulses 10000 + 10k
-        // in the order unorderedPairs takes them), over every firefly.
+        // The pulses' array as storing the first three fireflies' pulses gives it (the generator numbers every pair's pulses from
+        // firstPulseId, 10 apart, in the order unorderedPairs takes them), over every firefly.
         const three = fireflySynchronyProject({ count: 3, starts: starts.slice(0, 3), runs: [{ id: 5, ...run }] });
-        const { record } = storeAsRelationshipArray(three, three.edges.map((edge) => edge.id), { id: 9000000 });
+        const { record } = storeAsRelationshipArray(three, three.edges.map((edge) => edge.id), { id: 99 });
         const nodes = fireflySynchronyProject({ count: size, starts, runs: [{ id: 5, ...run }], pulses: false });
-        const array = { ...record, members: { pattern: 'unorderedPairs', nodes: { list: nodes.nodes.map((node) => node.id) } } };
+        const array = {
+            ...record, members: { pattern: 'unorderedPairs', nodes: { list: nodes.nodes.map((node) => node.id) } },
+            memberIds: { ...record.memberIds, first: firstPulseId(size) }
+        };
         const document = withRelationshipArrays(nodes, [array]);
         return { document, run, nodes: size, relationships: size * (size - 1) / 2, arrayed: true };
     }

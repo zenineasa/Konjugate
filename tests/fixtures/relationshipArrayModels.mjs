@@ -107,4 +107,11 @@ export function conductionGroup() {
     return { name: 'a relationship group of equations', flat, arrayed: document, record };
 }
 
-export const arrayModels = () => [allToAllFireflies(), sparseFireflies(), perMemberFireflies(), detachedFireflies(), chainFireflies(), conductionGroup()];
+// Every pulse disabled: the fireflies' own resets only, with nothing of the array's to compile or apply.
+export function disabledFireflies() {
+    const flat = fireflySynchronyProject({ count: 6, runs: [shortRun(2)] });
+    flat.edges.forEach((edge) => { edge.enabled = false; });
+    return arrayed('fireflies, every pulse disabled', flat, allOf(flat));
+}
+
+export const arrayModels = () => [allToAllFireflies(), sparseFireflies(), perMemberFireflies(), detachedFireflies(), chainFireflies(), disabledFireflies(), conductionGroup()];

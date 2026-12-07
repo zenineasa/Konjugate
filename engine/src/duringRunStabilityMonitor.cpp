@@ -39,7 +39,7 @@ DuringRunStabilityMonitor::DuringRunStabilityMonitor(
         if (!node.resets) continue;
         for (const auto& reset : node.resets->resets) resetStates_.insert(node.stateIndexes.at(reset.localState));
     }
-    if (plan_.relationshipResets) for (const auto& reset : plan_.relationshipResets->resets) resetStates_.insert(reset.localState);
+    if (plan_.relationshipResets) for (std::size_t reset = 0; reset < plan_.relationshipResets->size(); ++reset) resetStates_.insert(plan_.relationshipResets->localStateAt(reset));
 }
 
 std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalStep(

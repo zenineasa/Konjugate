@@ -37,7 +37,7 @@ test('the network as one relationship array is the all-to-all network with its p
         const flat = largeModel('allToAll', size, { periods: 2 });
         const arrayed = largeModel('allToAllArray', size, { periods: 2 });
         assert.equal(arrayed.relationships, flat.relationships);
-        const stored = packRelationshipArrays(storeAsRelationshipArray(flat.document, flat.document.edges.map((edge) => edge.id), { id: 9000000 }).document);
+        const stored = packRelationshipArrays(storeAsRelationshipArray(flat.document, flat.document.edges.map((edge) => edge.id), { id: 99 }).document);
         assert.equal(JSON.stringify(arrayed.document), JSON.stringify(stored), `${size} fireflies`);
         assert.deepEqual(JSON.parse(JSON.stringify(expandRelationshipArrays(arrayed.document))), JSON.parse(JSON.stringify(flat.document)));
     }

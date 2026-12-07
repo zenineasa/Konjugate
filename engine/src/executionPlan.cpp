@@ -11,6 +11,7 @@
 #include <set>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <numbers>
 #include <numeric>
@@ -1586,6 +1587,233 @@ void compileResetCrossing(const boost::property_tree::ptree& reset, CompiledRese
     crossing.expression = compileExpression(difference);
 }
 
+namespace {
+
+double resolveParameterValue(const CompiledParameter& parameter, const EntityValues& liveParameterValues,
+                              const std::vector<ParameterSchedule>& activeSchedules, double simulationTime);
+
+// A relationship's reset as compiled: its entry and its three tasks.
+struct MemberReset {
+    CompiledReset entry;
+    ContributionTask condition;
+    ContributionTask value;
+    ContributionTask crossing;
+};
+
+// A member whose resets compile otherwise than its array's first member's (a binding that names a fixed state its own reset sets, say):
+// the array is then compiled member by member, as the relationships it stands for.
+struct ArrayTemplateMismatch {};
+
+bool readsState(const CompiledBinding& binding) {
+    return binding.source != BindingSource::parameter && binding.source != BindingSource::simulationTime;
+}
+
+void appendMemberParameters(ResetArray& array, const std::vector<CompiledParameter>& parameters);
+
+// A member of a relationship array that only resets, its resets just compiled as the relationship it stands for, added to the array: the
+// first member's resets become the array's (its template), and every member keeps its id, name, slots and parameters. A member whose resets
+// are not its template's but for their states (a definition is the same for every member) is a fault here.
+void addResetArrayMember(ResetArray& array, EntityId memberId, const std::string& name, std::vector<MemberReset>& compiled) {
+    if (array.resets.empty()) {
+        array.firstMemberId = memberId;
+        std::size_t offset = 0;
+        for (auto& reset : compiled) {
+            std::vector<std::size_t> positions;
+            for (std::size_t index = 0; index < reset.condition.bindings.size(); ++index) if (readsState(reset.condition.bindings[index])) positions.push_back(index);
+            array.slotOffsets.push_back(offset);
+            offset += 2 + positions.size();
+            array.statePositions.push_back(std::move(positions));
+        }
+        array.slotsPerMember = offset;
+        array.parametersPerMember = compiled.front().condition.parameters.size();
+        for (auto& reset : compiled) {
+            array.resets.push_back(reset.entry);
+            array.conditions.push_back(reset.condition);
+            array.values.push_back(reset.value);
+            array.crossings.push_back(reset.crossing);
+        }
+    }
+    if (compiled.size() != array.resets.size()) throw ArrayTemplateMismatch();
+    for (std::size_t reset = 0; reset < compiled.size(); ++reset) {
+        const auto& bindings = compiled[reset].condition.bindings;
+        const auto& template_ = array.conditions[reset].bindings;
+        if (bindings.size() != template_.size() || compiled[reset].condition.parameters.size() != array.parametersPerMember) {
+            throw ArrayTemplateMismatch();
+        }
+        for (std::size_t index = 0; index < bindings.size(); ++index) {
+            if (bindings[index].source != template_[index].source || bindings[index].parameterIndex != template_[index].parameterIndex) {
+                throw ArrayTemplateMismatch();
+            }
+        }
+        const auto& entry = compiled[reset].entry;
+        if (entry.crossing != array.resets[reset].crossing || entry.adds != array.resets[reset].adds || entry.crosses != array.resets[reset].crosses) {
+            throw ArrayTemplateMismatch();
+        }
+        // The same programs (a kick that strips another of two named states, say, is not), and an id that moves with the member's.
+        const auto sameProgram = [](const ContributionTask& a, const ContributionTask& b) {
+            const auto& x = a.program.instructions;
+            const auto& y = b.program.instructions;
+            return x.size() == y.size() && std::equal(x.begin(), x.end(), y.begin(), [](const ExpressionInstruction& i, const ExpressionInstruction& j) {
+                return i.code == j.code && i.index == j.index && std::memcmp(&i.value, &j.value, sizeof i.value) == 0;
+            });
+        };
+        if (!sameProgram(compiled[reset].condition, array.conditions[reset]) || !sameProgram(compiled[reset].value, array.values[reset])
+            || !sameProgram(compiled[reset].crossing, array.crossings[reset])
+            || entry.resetId - memberId != array.resets[reset].resetId - array.firstMemberId) {
+            throw ArrayTemplateMismatch();
+        }
+        array.slots.push_back(static_cast<std::uint32_t>(entry.localState));
+        array.slots.push_back(static_cast<std::uint32_t>(entry.node));
+        for (const auto position : array.statePositions[reset]) array.slots.push_back(static_cast<std::uint32_t>(bindings[position].valueIndex));
+    }
+    appendMemberParameters(array, compiled.front().condition.parameters);
+    array.memberIds.push_back(memberId);
+    array.memberNames.push_back(name);
+}
+
+// A member's parameters added to its array's: kept once while every member's resolve as the first's.
+void appendMemberParameters(ResetArray& array, const std::vector<CompiledParameter>& parameters) {
+    const auto resolvesAlike = [](const CompiledParameter& a, const CompiledParameter& b) {
+        return a.value == b.value && std::signbit(a.value) == std::signbit(b.value) && a.live == b.live && a.schedule == b.schedule
+            && (a.controlId ? a.controlId : a.id) == (b.controlId ? b.controlId : b.id);
+    };
+    if (array.memberIds.empty()) {
+        array.parameters.assign(parameters.begin(), parameters.end());
+    } else if (array.parametersShared && !std::equal(parameters.begin(), parameters.end(), array.parameters.begin(), resolvesAlike)) {
+        // A member's own: every member's kept from here on, the first's for those before.
+        const std::vector<CompiledParameter> first(array.parameters);
+        array.parameters.clear();
+        for (std::size_t member = 0; member < array.memberIds.size(); ++member) array.parameters.insert(array.parameters.end(), first.begin(), first.end());
+        array.parametersShared = false;
+    }
+    if (!array.parametersShared && !array.memberIds.empty()) array.parameters.insert(array.parameters.end(), parameters.begin(), parameters.end());
+}
+
+// What a member after the first is read from, its relationship never made: for each of the definition's resets, the end and symbol of the
+// state it sets and of each state its bindings read, found from the first member's; and the first member's parameters, whose ids (and
+// controls, when they are their own) move with the member's id.
+struct ArrayEnds {
+    bool usable = false;
+    std::vector<std::pair<bool, std::string>> sets;
+    std::vector<std::vector<std::pair<bool, std::string>>> reads;
+    std::vector<CompiledParameter> parameters;
+    EntityId step = 0;
+};
+
+}
+
+std::size_t NodeResets::size() const noexcept {
+    std::size_t count = resets.size();
+    for (const auto& array : arrays) count += array.members() * array.resets.size();
+    return count;
+}
+
+NodeResets::Place NodeResets::place(std::size_t index) const {
+    if (index < resets.size()) return {static_cast<std::size_t>(-1), 0, index};
+    index -= resets.size();
+    for (std::size_t at = 0; at < arrays.size(); ++at) {
+        const auto count = arrays[at].members() * arrays[at].resets.size();
+        if (index < count) return {at, index / arrays[at].resets.size(), index % arrays[at].resets.size()};
+        index -= count;
+    }
+    throw std::out_of_range("No reset has this place.");
+}
+
+CompiledReset NodeResets::entry(std::size_t index) const {
+    const auto at = place(index);
+    if (at.array == static_cast<std::size_t>(-1)) return resets[at.reset];
+    const auto& array = arrays[at.array];
+    auto made = array.resets[at.reset];
+    const auto* slots = array.slotsOf(at.member, at.reset);
+    made.localState = slots[0];
+    made.node = slots[1];
+    made.ownerId = array.memberIds[at.member];
+    made.resetId = made.resetId - array.firstMemberId + array.memberIds[at.member];
+    made.nodeName = array.memberNames[at.member];
+    if (slots[0] < stateIdAt.size()) {
+        made.stateId = stateIdAt[slots[0]];
+        made.stateName = stateNameAt[slots[0]];
+    }
+    return made;
+}
+
+const CompiledReset& NodeResets::kindAt(std::size_t index) const {
+    const auto at = place(index);
+    return at.array == static_cast<std::size_t>(-1) ? resets[at.reset] : arrays[at.array].resets[at.reset];
+}
+
+int NodeResets::crossingAt(std::size_t index) const {
+    const auto at = place(index);
+    return at.array == static_cast<std::size_t>(-1) ? resets[at.reset].crossing : arrays[at.array].resets[at.reset].crossing;
+}
+
+std::size_t NodeResets::localStateAt(std::size_t index) const {
+    const auto at = place(index);
+    return at.array == static_cast<std::size_t>(-1) ? resets[at.reset].localState : arrays[at.array].slotsOf(at.member, at.reset)[0];
+}
+
+std::size_t NodeResets::nodeAt(std::size_t index) const {
+    const auto at = place(index);
+    return at.array == static_cast<std::size_t>(-1) ? resets[at.reset].node : arrays[at.array].slotsOf(at.member, at.reset)[1];
+}
+
+void resolveArrayMemberParameters(const ResetArray& array, std::size_t member, const EntityValues& liveParameterValues,
+                                  const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<double>& out) {
+    out.resize(array.parametersPerMember);
+    const auto* parameters = array.parametersOf(member);
+    for (std::size_t index = 0; index < array.parametersPerMember; ++index) out[index] = resolveParameterValue(parameters[index], liveParameterValues, activeSchedules, time);
+}
+
+double evaluateArrayResetTask(const ResetArray& array, std::size_t member, std::size_t reset, const ContributionTask& task, const StateValues& states,
+                              const std::vector<double>& parameterValues, double time) {
+    // As evaluateResetTasks reads a task's symbols: a parameter's resolved value, the time, or the state its binding reads.
+    thread_local std::vector<double> symbols;
+    symbols.resize(task.bindings.size());
+    const auto* read = array.slotsOf(member, reset) + 2;
+    std::size_t state = 0;
+    for (std::size_t index = 0; index < task.bindings.size(); ++index) {
+        const auto& binding = task.bindings[index];
+        if (binding.source == BindingSource::parameter) symbols[index] = parameterValues.at(binding.parameterIndex);
+        else if (binding.source == BindingSource::simulationTime) symbols[index] = time;
+        else symbols[index] = states.at(read[state++]);
+    }
+    return evaluateTask(task, symbols);
+}
+
+void evaluateAllResetTasks(const NodeResets& resets, ResetTaskKind kind, const StateValues& localStates, const EntityValues& liveParameterValues,
+                           const std::vector<ParameterSchedule>& activeSchedules, double time, const std::vector<unsigned char>* only,
+                           std::vector<double>& out) {
+    const auto& plain = kind == ResetTaskKind::condition ? resets.conditions : kind == ResetTaskKind::value ? resets.values : resets.crossings;
+    out.assign(resets.size(), 0.0);
+    std::vector<double> part;
+    if (only) {
+        const std::vector<unsigned char> plainOnly(only->begin(), only->begin() + static_cast<std::ptrdiff_t>(plain.size()));
+        if (std::any_of(plainOnly.begin(), plainOnly.end(), [](unsigned char flag) { return flag != 0; })) {
+            evaluateResetTasks(plain, localStates, liveParameterValues, activeSchedules, time, &plainOnly, part);
+        }
+    } else if (!plain.empty()) {
+        evaluateResetTasks(plain, localStates, liveParameterValues, activeSchedules, time, nullptr, part);
+    }
+    for (std::size_t index = 0; index < part.size() && index < plain.size(); ++index) if (!only || (*only)[index]) out[index] = part[index];
+    std::size_t offset = plain.size();
+    std::vector<double> parameters;
+    for (const auto& array : resets.arrays) {
+        const auto& tasks = kind == ResetTaskKind::condition ? array.conditions : kind == ResetTaskKind::value ? array.values : array.crossings;
+        const auto count = tasks.size();
+        for (std::size_t member = 0; member < array.members(); ++member, offset += count) {
+            bool resolved = false;
+            for (std::size_t reset = 0; reset < count; ++reset) {
+                if (only && !(*only)[offset + reset]) continue;
+                if (!resolved) {
+                    resolveArrayMemberParameters(array, member, liveParameterValues, activeSchedules, time, parameters);
+                    resolved = true;
+                }
+                out[offset + reset] = evaluateArrayResetTask(array, member, reset, tasks[reset], localStates, parameters, time);
+            }
+        }
+    }
+}
+
 ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) {
     checkRequiredFeatures(document);
     // Only a version 2 program reads the model's names, units and labels: worked out the first time one does, not for every model.
@@ -1936,6 +2164,8 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
     }
 
     std::shared_ptr<NodeResets> relationshipResets;
+    // An array member's resets, while one is compiled for its array (below), rather than the plan's.
+    std::vector<MemberReset>* memberResets = nullptr;
     // The nodes by id, for a relationship reset's end (the last with an id, as a search of them all found it).
     std::unordered_map<EntityId, const boost::property_tree::ptree*> nodeDocuments;
     for (const auto& nodeItem : document.get_child("nodes")) nodeDocuments[idValue(nodeItem.second, "id")] = &nodeItem.second;
@@ -2017,8 +2247,12 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                     bindTask(*task);
                     task->program = compileExpressionProgram(task->expression);
                 }
-                relationshipResets->resets.push_back(std::move(entry));
                 relationshipResets->hasCrossings = relationshipResets->hasCrossings || entry.crossing != 0;
+                if (memberResets) {
+                    memberResets->push_back({std::move(entry), std::move(condition), std::move(newValue), std::move(crossing)});
+                    continue;
+                }
+                relationshipResets->resets.push_back(std::move(entry));
                 relationshipResets->conditions.push_back(std::move(condition));
                 relationshipResets->crossings.push_back(std::move(crossing));
                 relationshipResets->values.push_back(std::move(newValue));
@@ -2116,7 +2350,122 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
     for (const auto& edgeItem : document.get_child("edges")) {
         if (!isSentinelRelationship(edgeItem.second)) compileRelationship(edgeItem.second);
     }
-    forEachArrayMember(document, compileRelationship);
+    // Relationship arrays (docs/relationshipArrays.md, stage 1b): when every array's members only reset, each array's resets are compiled
+    // once and its members keep only what differs (ResetArray); otherwise every member is compiled as the relationship it stands for.
+    const auto arrays = document.get_child_optional("relationshipArrays");
+    const bool compileOnce = arrays && !arrays->empty() && std::all_of(arrays->begin(), arrays->end(), [](const auto& record) {
+        const auto definition = record.second.get_child_optional("definition");
+        return definition && relationshipResetsOnly(*definition);
+    });
+    bool compiledOnce = false;
+    if (compileOnce) {
+        if (!relationshipResets) relationshipResets = std::make_shared<NodeResets>();
+        std::size_t currentArray = static_cast<std::size_t>(-1);
+        std::vector<MemberReset> compiled;
+        memberResets = &compiled;
+        // Each node's states' places by symbol, and every place's state id, to read a member's slots from its ends.
+        std::unordered_map<EntityId, std::unordered_map<std::string, std::size_t>> placesBySymbol;
+        std::unordered_map<std::size_t, std::pair<EntityId, std::string>> stateAtPlace;
+        for (const auto& nodeItem : document.get_child("nodes")) {
+            const auto nodeId = idValue(nodeItem.second, "id");
+            if (const auto states = nodeItem.second.get_child_optional("states")) for (const auto& stateItem : *states) {
+                const auto found = plan.stateIndexes.find(idValue(stateItem.second, "id"));
+                if (found == plan.stateIndexes.end()) continue;
+                placesBySymbol[nodeId].emplace(value(stateItem.second, "symbol"), found->second);
+                stateAtPlace.emplace(found->second, std::make_pair(nodeId, value(stateItem.second, "symbol")));
+            }
+        }
+        ArrayEnds ends;
+        // The arrays' records by their place among the document's, as the member walk names them (an array may have no member at all).
+        std::vector<const boost::property_tree::ptree*> records;
+        for (const auto& item : *arrays) records.push_back(&item.second);
+        try {
+            forEachArrayMemberLazily(document, [&](const ArrayMemberSlot& slot, const std::function<const boost::property_tree::ptree&()>& made) {
+                if (slot.array != currentArray) {
+                    relationshipResets->arrays.emplace_back();
+                    currentArray = slot.array;
+                    ends = ArrayEnds{};
+                }
+                const auto& record = *records.at(slot.array);
+                auto& array = relationshipResets->arrays.back();
+                if (array.resets.empty() || !ends.usable) {
+                    const auto& member = made();
+                    compiled.clear();
+                    compileRelationship(member);
+                    if (compiled.empty()) return;
+                    const bool first = array.resets.empty();
+                    addResetArrayMember(array, slot.id, slot.name, compiled);
+                    // Read from its ends only in a uniform array whose ids are first + step·k (listed ids make every member, as the docs say).
+                    if (!first || slot.ownValues || !record.get_child_optional("definition") || !definitionIsUniform(record.get_child("definition"))
+                        || record.get_child_optional("memberIds.list")) return;
+                    // From the first member: which end and symbol each state its resets set and read is.
+                    const auto endOf = [&](std::size_t place) -> std::optional<std::pair<bool, std::string>> {
+                        const auto found = stateAtPlace.find(place);
+                        if (found == stateAtPlace.end() || (found->second.first != slot.source && found->second.first != slot.target)) return std::nullopt;
+                        return std::make_pair(found->second.first == slot.target, found->second.second);
+                    };
+                    ends.usable = true;
+                    ends.step = record.get<EntityId>("memberIds.step", 0);
+                    for (std::size_t reset = 0; reset < compiled.size() && ends.usable; ++reset) {
+                        const auto sets = endOf(compiled[reset].entry.localState);
+                        if (!sets) ends.usable = false;
+                        else ends.sets.push_back(*sets);
+                        std::vector<std::pair<bool, std::string>> reads;
+                        for (const auto position : array.statePositions[reset]) {
+                            const auto read = endOf(compiled[reset].condition.bindings[position].valueIndex);
+                            if (!read) ends.usable = false;
+                            else reads.push_back(*read);
+                        }
+                        ends.reads.push_back(std::move(reads));
+                    }
+                    ends.parameters = compiled.front().condition.parameters;
+                    for (const auto& parameter : ends.parameters) {
+                        if (!ends.step || parameter.id <= slot.id || parameter.id - slot.id >= ends.step) ends.usable = false;
+                    }
+                    return;
+                }
+                // A member after the first: skipped as its relationship would be, else its slots read from its ends.
+                if (value(record, "definition.enabled") == "false" || disabledNodeIds.contains(slot.source) || disabledNodeIds.contains(slot.target)) return;
+                const auto placeOf = [&](const std::pair<bool, std::string>& end) {
+                    return placesBySymbol.at(end.first ? slot.target : slot.source).at(end.second);
+                };
+                for (std::size_t reset = 0; reset < array.resets.size(); ++reset) {
+                    array.slots.push_back(static_cast<std::uint32_t>(placeOf(ends.sets[reset])));
+                    array.slots.push_back(static_cast<std::uint32_t>(nodeIndexes.at(ends.sets[reset].first ? slot.target : slot.source)));
+                    for (const auto& read : ends.reads[reset]) array.slots.push_back(static_cast<std::uint32_t>(placeOf(read)));
+                }
+                std::vector<CompiledParameter> parameters(ends.parameters);
+                for (auto& parameter : parameters) {
+                    const auto own = parameter.controlId == parameter.id;
+                    parameter.id = parameter.id - array.firstMemberId + slot.id;
+                    if (own) parameter.controlId = parameter.id;
+                }
+                appendMemberParameters(array, parameters);
+                array.memberIds.push_back(slot.id);
+                array.memberNames.push_back(slot.name);
+            });
+            compiledOnce = true;
+        } catch (const ArrayTemplateMismatch&) {
+            relationshipResets->arrays.clear();
+        }
+        memberResets = nullptr;
+        std::erase_if(relationshipResets->arrays, [](const ResetArray& array) { return array.members() == 0; });
+    }
+    if (!compiledOnce) forEachArrayMember(document, compileRelationship);
+    // As the relationships the arrays stand for would leave it: none when no reset is left (every member disabled, say).
+    if (relationshipResets && relationshipResets->resets.empty() && relationshipResets->arrays.empty()) relationshipResets.reset();
+    if (relationshipResets && !relationshipResets->arrays.empty()) {
+        relationshipResets->stateIdAt.assign(plan.initialStates.size(), 0);
+        relationshipResets->stateNameAt.assign(plan.initialStates.size(), std::string());
+        for (const auto& nodeItem : document.get_child("nodes")) {
+            if (const auto states = nodeItem.second.get_child_optional("states")) for (const auto& stateItem : *states) {
+                const auto found = plan.stateIndexes.find(idValue(stateItem.second, "id"));
+                if (found == plan.stateIndexes.end() || found->second >= relationshipResets->stateIdAt.size()) continue;
+                relationshipResets->stateIdAt[found->second] = found->first;
+                relationshipResets->stateNameAt[found->second] = value(stateItem.second, "name");
+            }
+        }
+    }
     for (auto& node : plan.nodes) if (node.verlet) assignVerletParts(node, verletNames);
     orderAlgebraicOutputs(plan);
     buildUpdatePhase(plan);
@@ -2858,7 +3207,7 @@ void evaluateResetTasks(const std::vector<ContributionTask>& tasks, const StateV
 void readNodeResetConditions(const NodeResets& resets, const StateValues& localStates, const EntityValues& liveParameterValues,
                              const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& held) {
     std::vector<double> values;
-    evaluateResetTasks(resets.conditions, localStates, liveParameterValues, activeSchedules, time, nullptr, values);
+    evaluateAllResetTasks(resets, ResetTaskKind::condition, localStates, liveParameterValues, activeSchedules, time, nullptr, values);
     held.resize(values.size());
     for (std::size_t index = 0; index < values.size(); ++index) held[index] = values[index] != 0.0 ? 1 : 0;
 }
@@ -2891,12 +3240,12 @@ void throwResetValueNotFinite(const CompiledReset& reset, double time) {
 
 void readResetCrossingSides(const NodeResets& resets, const StateValues& localStates, const EntityValues& liveParameterValues,
                             const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<unsigned char>& sides) {
-    sides.assign(resets.resets.size(), 2);
+    sides.assign(resets.size(), 2);
     if (!resets.hasCrossings) return;
-    std::vector<unsigned char> only(resets.resets.size(), 0);
-    for (std::size_t index = 0; index < only.size(); ++index) only[index] = resets.resets[index].crossing ? 1 : 0;
+    std::vector<unsigned char> only(resets.size(), 0);
+    for (std::size_t index = 0; index < only.size(); ++index) only[index] = resets.crossingAt(index) ? 1 : 0;
     std::vector<double> values;
-    evaluateResetTasks(resets.crossings, localStates, liveParameterValues, activeSchedules, time, &only, values);
+    evaluateAllResetTasks(resets, ResetTaskKind::crossing, localStates, liveParameterValues, activeSchedules, time, &only, values);
     for (std::size_t index = 0; index < only.size(); ++index) if (only[index]) sides[index] = crossingSide(values[index]);
 }
 

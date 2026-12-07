@@ -243,6 +243,7 @@ private:
     StateValues stepStartStates_;
     // Located events: the functions, the latches the stages read, each function's derivatives (g = left - right), the jumps waiting.
     const EventPlan* events_ = nullptr;
+    std::vector<SwitchingFunction> switchingFunctions_;
     const std::vector<double>* latches_ = nullptr;
     std::vector<std::pair<TaskTerms, TaskTerms>> switchingTerms_;
     std::vector<std::pair<std::optional<CompiledExpression>, std::optional<CompiledExpression>>> switchingTimeTerms_;

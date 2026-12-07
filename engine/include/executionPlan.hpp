@@ -540,6 +540,38 @@ struct CompiledReset {
 // the reset's parameters and the time.
 // The relationships' resets share the shape: their tasks read the plan's whole state vector (every state binding's index is its place
 // there), so they are applied to that vector, never inside a node's substeps.
+// A relationship array whose members only reset (docs/relationshipArrays.md, stage 1b): its definition's resets compiled once, as for its first
+// member, and every member reduced to what differs: its id and name, for each of the definition's resets the state it sets and that state's
+// node and the states its bindings read, and the relationship's parameters. A member's reset is its template's tasks evaluated with the
+// member's states and parameters in its bindings' places: the same program reading the same values, so the same numbers as the reset
+// compiled for the member alone.
+struct ResetArray {
+    std::vector<CompiledReset> resets;
+    std::vector<ContributionTask> conditions;
+    std::vector<ContributionTask> values;
+    std::vector<ContributionTask> crossings;
+    // For each of the definition's resets, the places among its tasks' bindings (the same for its condition, value and crossing) that read a
+    // state, in order.
+    std::vector<std::vector<std::size_t>> statePositions;
+    EntityId firstMemberId = 0;
+    std::vector<EntityId> memberIds;
+    std::vector<std::string> memberNames;
+    // For each member, for each of the definition's resets from slotOffsets: the state it sets (its place in the plan's state vector), that
+    // state's node, then the states its statePositions read.
+    std::vector<std::uint32_t> slots;
+    std::vector<std::size_t> slotOffsets;
+    std::size_t slotsPerMember = 0;
+    // The relationship's parameters, every member's in turn; or, while every member's resolve as the first's (the same value, schedule,
+    // live flag and control: one shared parameter, say), the first member's alone.
+    std::vector<CompiledParameter> parameters;
+    std::size_t parametersPerMember = 0;
+    bool parametersShared = true;
+
+    std::size_t members() const noexcept { return memberIds.size(); }
+    const CompiledParameter* parametersOf(std::size_t member) const noexcept { return parameters.data() + (parametersShared ? 0 : member * parametersPerMember); }
+    const std::uint32_t* slotsOf(std::size_t member, std::size_t reset) const noexcept { return slots.data() + member * slotsPerMember + slotOffsets[reset]; }
+};
+
 struct NodeResets {
     std::vector<CompiledReset> resets;
     std::vector<ContributionTask> conditions;
@@ -547,7 +579,42 @@ struct NodeResets {
     // Each reset's crossing's event function g = a - b (0 for a reset without one), and whether any reset has a crossing.
     std::vector<ContributionTask> crossings;
     bool hasCrossings = false;
+    // The relationship arrays' resets (the plan's relationship resets only), after `resets`: array by array, member by member, each member's
+    // in its definition's order, as the relationships the arrays stand for would list them.
+    std::vector<ResetArray> arrays;
+    // With arrays: the plan's state ids and names by their place in its state vector, for a member's reset's state.
+    std::vector<EntityId> stateIdAt;
+    std::vector<std::string> stateNameAt;
+
+    // Where a reset is: array npos for resets[reset].
+    struct Place {
+        std::size_t array = static_cast<std::size_t>(-1);
+        std::size_t member = 0;
+        std::size_t reset = 0;
+    };
+    std::size_t size() const noexcept;
+    Place place(std::size_t index) const;
+    // A reset's entry, an array member's made for it.
+    CompiledReset entry(std::size_t index) const;
+    // A reset's entry, or an array member's template's (the same flags, crossing and kind for every member), without making one.
+    const CompiledReset& kindAt(std::size_t index) const;
+    int crossingAt(std::size_t index) const;
+    std::size_t localStateAt(std::size_t index) const;
+    std::size_t nodeAt(std::size_t index) const;
 };
+
+enum class ResetTaskKind { condition, value, crossing };
+// Every reset's task of a kind (resets.size() of them, arrays' members included), each one `only` marks, from `localStates` (the plan's whole
+// state vector for the relationships'); `out` resets.size() long, 0 for the others.
+void evaluateAllResetTasks(const NodeResets& resets, ResetTaskKind kind, const StateValues& localStates, const EntityValues& liveParameterValues,
+                           const std::vector<ParameterSchedule>& activeSchedules, double time, const std::vector<unsigned char>* only,
+                           std::vector<double>& out);
+// An array member's reset task evaluated: the template's program with the member's states and resolved parameters in its bindings' places.
+double evaluateArrayResetTask(const ResetArray& array, std::size_t member, std::size_t reset, const ContributionTask& task, const StateValues& states,
+                              const std::vector<double>& parameterValues, double time);
+// An array member's parameters resolved, as resolveParameterValues resolves a task's.
+void resolveArrayMemberParameters(const ResetArray& array, std::size_t member, const EntityValues& liveParameterValues,
+                                  const std::vector<ParameterSchedule>& activeSchedules, double time, std::vector<double>& out);
 
 // A reset's condition split into its crossing and its guard (docs/proposals/resetAtEvent.md, Addendum: crossing operators): `crossing` the
 // RisesThrough, FallsThrough or Crosses comparison (null when there is none), `direction` +1, -1 or 2, `guard` the levels joined to it by

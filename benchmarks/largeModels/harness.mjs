@@ -39,9 +39,9 @@ const defaultSizes = { allToAll: [100, 200, 300], allToAllArray: [100, 200, 300,
 // relationship): 5.0 KB of indented JSON, 3.4 KB of objects, 26 KB of the engine's property tree and some 11 KB more to run it.
 const megabyte = 2 ** 20;
 const perRelationship = { make: 20e3, open: 18e3, save: 20e3, validate: 30e3, run: 42e3, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3 };
-// A relationship array's member, measured at 100 and 200 fireflies (docs/relationshipArrays.md, What it costs): nothing in the file, every
-// member an object once the window unpacks it (stage 1), and some 11 KB to validate and 23 KB to run, its compiled plan its own.
-const perArrayMember = { make: 0, open: 18e3, save: 24e3, validate: 12e3, run: 24e3, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3 };
+// A relationship array's member, measured at 500 and 1,000 fireflies (docs/relationshipArrays.md, What it costs): nothing in the file,
+// every member an object once the window unpacks it (stage 1), some 150 bytes to validate and 800 to run, its resets compiled once.
+const perArrayMember = { make: 0, open: 18e3, save: 24e3, validate: 150, run: 800, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3 };
 const estimatedBytes = (step, relationships, arrayed = false) => 200 * megabyte + (arrayed ? perArrayMember : perRelationship)[step] * relationships;
 
 const { values: options } = parseArgs({

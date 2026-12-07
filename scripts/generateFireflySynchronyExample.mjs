@@ -128,13 +128,19 @@ function pulses(edgeId, source, target, chain) {
     return edge;
 }
 
+// The first pulse's id: 10000, past every firefly's (100 + 10 i, and its states and parts below the next), or past the last firefly's for
+// more than 990 of them.
+export function firstPulseId(count) {
+    return Math.max(10000, 10000 * Math.ceil((100 + 10 * count) / 10000));
+}
+
 // `pulses: false` leaves the pulses out, for a model that writes them otherwise (benchmarks/largeModels, as one relationship array).
 export function fireflySynchronyProject({
     count = exampleCount, starts = startingStates(count, exampleSeed), pulse = examplePulse, runs = [exampleRun], record = false, chain = false, pulses: withPulses = true
 } = {}) {
     const nodes = starts.map((start, index) => fireflyNode(index, starts.length, start, record));
     const edges = [];
-    let edgeId = 10000;
+    let edgeId = firstPulseId(starts.length);
     for (let i = 0; withPulses && i < nodes.length; ++i) {
         for (let j = i + 1; j < nodes.length; ++j) {
             edges.push(pulses(edgeId, nodes[i], nodes[j], chain));

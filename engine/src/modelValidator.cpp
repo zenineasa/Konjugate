@@ -19,6 +19,7 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace konjugate {
 namespace {
@@ -1745,10 +1746,228 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         ++relationshipCount;
         validateRelationship(entry.second);
     }
+    // Relationship arrays' members (docs/relationshipArrays.md, stage 1b). When every array only resets, as the plan then compiles them, a
+    // member whose two ends are like an earlier member's (the same enabled, program and stateless flags and the same states by symbol and
+    // kind) would be found valid or not exactly as that member was: it is validated whole once per such pair of ends, and every other
+    // member only has its ids checked against those registered (its own are unique among the array's, first + step·k plus offsets below
+    // the step, and the arrays' spans do not meet) and the states its resets set noted, so validation holds no id or state per member.
+    // An array with a column of values, ids in a list, an offset not below its step or a span meeting another's has every member validated
+    // whole.
+    // What a member that is not validated whole is checked for, read once from its array's definition: the offsets of its parameters' and
+    // resets' ids from its own, with their names, and for each reset the end and symbol of the state it sets.
+    struct LightReset {
+        std::uint64_t offset = 0;
+        bool target = true;
+        std::string symbol;
+    };
+    struct ArrayCheck {
+        bool light = false;
+        std::vector<std::pair<std::uint64_t, std::string>> parameters;
+        std::vector<LightReset> resets;
+    };
+    std::vector<ArrayCheck> arrayChecks;
+    const auto arrays = document.get_child_optional("relationshipArrays");
+    const bool resetsOnly = arrays && !arrays->empty() && std::all_of(arrays->begin(), arrays->end(), [](const auto& record) {
+        const auto definition = record.second.get_child_optional("definition");
+        return definition && relationshipResetsOnly(*definition);
+    });
+    // "member+k" as k, or 0 for anything else.
+    const auto memberOffset = [](const std::string& text) -> std::uint64_t {
+        if (text.rfind("member+", 0) != 0 || text.size() > 23 || text.find_first_not_of("0123456789", 7) != std::string::npos || text.size() == 7) return 0;
+        return std::stoull(text.substr(7));
+    };
+    if (resetsOnly) {
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> spans;
+        for (const auto& record : *arrays) {
+            ArrayCheck check;
+            const auto& array = record.second;
+            // As readArray reads them: positive safe integers written as whole numbers, nothing else.
+            const auto safeId = [&](const std::string& path) -> std::optional<std::uint64_t> {
+                const auto text = array.get<std::string>(path, "");
+                if (text.empty() || text.size() > 16 || text.find_first_not_of("0123456789") != std::string::npos) return std::nullopt;
+                const auto id = std::stoull(text);
+                if (!id || id > 9007199254740991ULL) return std::nullopt;
+                return id;
+            };
+            const auto first = safeId("memberIds.first");
+            const auto step = safeId("memberIds.step");
+            std::size_t count = 0;
+            if (const auto list = array.get_child_optional("members.nodes.list")) {
+                const auto n = list->size();
+                count = array.get<std::string>("members.pattern", "") == "orderedPairs" ? n * (n ? n - 1 : 0) : n * (n ? n - 1 : 0) / 2;
+            } else if (const auto pairs = array.get_child_optional("members.pairs")) {
+                count = pairs->size();
+            }
+            // Every id of the definition's own an offset below the step; every other id-valued field "member+k" or outside the relationship.
+            std::uint64_t largest = 0;
+            bool offsetsFine = step && *step;
+            std::function<void(const boost::property_tree::ptree&, const std::string&)> collect = [&](const boost::property_tree::ptree& tree, const std::string& key) {
+                if (tree.empty()) {
+                    const auto& text = tree.data();
+                    if ((key == "id" || (key.size() > 2 && key.compare(key.size() - 2, 2, "Id") == 0)) && text.rfind("member+", 0) == 0) {
+                        const auto offset = memberOffset(text);
+                        if (!offset || !step || offset >= *step) offsetsFine = false;
+                        largest = std::max(largest, offset);
+                    }
+                    return;
+                }
+                for (const auto& [childKey, child] : tree) collect(child, childKey.empty() ? key : childKey);
+            };
+            const auto definition = array.get_child_optional("definition");
+            if (definition) {
+                collect(*definition, "");
+                if (const auto parameters = definition->get_child_optional("parameters")) for (const auto& parameter : *parameters) {
+                    const auto offset = memberOffset(value(parameter.second, "id"));
+                    if (!offset) offsetsFine = false;
+                    check.parameters.emplace_back(offset, value(parameter.second, "name"));
+                }
+                if (const auto resets = definition->get_child_optional("resets")) for (const auto& reset : *resets) {
+                    LightReset light;
+                    light.offset = memberOffset(value(reset.second, "id"));
+                    // The state it sets, as validateRelationship finds it: by its stateId, or by its symbol on the end its role names.
+                    const auto state = value(reset.second, "stateId");
+                    if (state.rfind("source.", 0) == 0 || state.rfind("target.", 0) == 0) {
+                        light.target = state[0] == 't';
+                        light.symbol = state.substr(7);
+                    } else if (state.empty()) {
+                        light.target = value(reset.second, "role") == "target";
+                        light.symbol = value(reset.second, "state");
+                        if (value(reset.second, "role") != "source" && !light.target) offsetsFine = false;
+                    } else {
+                        offsetsFine = false;
+                    }
+                    if (!light.offset) offsetsFine = false;
+                    check.resets.push_back(std::move(light));
+                }
+            }
+            check.light = definition && definitionIsUniform(*definition) && first && step && *first && *step && count && offsetsFine
+                && !array.get_child_optional("perMember.parameters") && !array.get_child_optional("memberIds.list")
+                && count - 1 <= (9007199254740991ULL - *first) / *step && largest <= 9007199254740991ULL - (*first + *step * (count - 1));
+            if (check.light) {
+                const std::pair<std::uint64_t, std::uint64_t> span{*first, *first + *step * (count - 1) + largest};
+                for (const auto& other : spans) {
+                    if (span.first <= other.second && other.first <= span.second) {
+                        for (auto& earlier : arrayChecks) earlier.light = false;
+                        check.light = false;
+                    }
+                }
+                spans.push_back(span);
+            }
+            arrayChecks.push_back(std::move(check));
+        }
+        // A node with two states of one symbol: validating a reset by symbol takes the last, reading by symbol the first; such a model is
+        // refused anyway, so every member is validated whole, as its relationship.
+        bool duplicateSymbols = false;
+        if (const auto nodes = document.get_child_optional("nodes")) for (const auto& node : *nodes) {
+            std::set<std::string> symbols;
+            if (const auto states = node.second.get_child_optional("states")) for (const auto& state : *states) {
+                if (!symbols.insert(value(state.second, "symbol")).second) duplicateSymbols = true;
+            }
+        }
+        if (duplicateSymbols) for (auto& check : arrayChecks) check.light = false;
+        // Several arrays: only checked one by one when every one may be and no two spans meet, so no member's id can be another array's.
+        if (arrayChecks.size() > 1 && std::any_of(arrayChecks.begin(), arrayChecks.end(), [](const ArrayCheck& check) { return !check.light; })) {
+            for (auto& check : arrayChecks) check.light = false;
+        }
+    }
+    // Each node's kind as an end (enabled, a program, stateless, its states by symbol and kind), as a small number, and its states by symbol.
+    std::unordered_map<std::uint64_t, std::uint32_t> endKinds;
+    std::unordered_map<std::string, std::uint32_t> endKindNumbers;
+    const auto endKind = [&](std::uint64_t nodeIdNumber) -> std::uint32_t {
+        if (const auto found = endKinds.find(nodeIdNumber); found != endKinds.end()) return found->second;
+        const auto nodeId = std::to_string(nodeIdNumber);
+        std::string key = disabledNodeIds.contains(nodeId) ? "off" : "on";
+        const auto node = nodesById.find(nodeId);
+        if (node == nodesById.end()) {
+            key += "|gone";
+        } else {
+            key += node->second->get_child_optional("implementation") ? "|program" : "|";
+            key += stateIds.contains(nodeId) ? "|states" : "|none";
+            if (const auto states = node->second->get_child_optional("states")) {
+                // Each state by symbol, its declared kind, and whether something makes it an Update (a term that sets its value, a
+                // relationship's several equations, a program's value): what validating a reset into it reads.
+                for (const auto& state : *states) {
+                    const auto stateId = value(state.second, "id");
+                    const bool update = termValueStateIds.contains(stateId) || relationshipStateIds.contains(stateId) || programValueStateIds.contains(stateId);
+                    key += "|" + value(state.second, "symbol") + ":" + std::string(declaredKind(stateId)) + (update ? ":update" : "");
+                }
+            }
+        }
+        const auto number = endKindNumbers.emplace(std::move(key), static_cast<std::uint32_t>(endKindNumbers.size())).first->second;
+        endKinds.emplace(nodeIdNumber, number);
+        return number;
+    };
+    std::unordered_map<std::uint64_t, std::unordered_map<std::string, std::uint64_t>> statesBySymbol;
+    if (!arrayChecks.empty()) {
+        for (const auto& [nodeId, node] : nodesById) {
+            std::uint64_t nodeNumber = 0;
+            try { nodeNumber = std::stoull(nodeId); } catch (...) { continue; }
+            auto& bySymbol = statesBySymbol[nodeNumber];
+            if (const auto states = node->get_child_optional("states")) for (const auto& state : *states) {
+                try { bySymbol.emplace(value(state.second, "symbol"), std::stoull(value(state.second, "id"))); } catch (...) {}
+            }
+        }
+    }
+    // The ids registered, as numbers, for the members only checked against them; a member validated whole adds its own.
+    std::unordered_set<std::uint64_t> registeredIds;
+    const auto noteRegistered = [&](const std::string& id) {
+        try { registeredIds.insert(std::stoull(id)); } catch (...) {}
+    };
+    if (!arrayChecks.empty()) for (const auto& id : allIds) noteRegistered(id);
+    std::set<std::pair<std::size_t, std::uint64_t>> validatedEnds;
+    // Classes validated member by member: their first member reported something, so every member is, each in its own words; or a reset
+    // of theirs sets a state that is an Update, which every member's reset is told.
+    std::set<std::pair<std::size_t, std::uint64_t>> wholeEnds;
+    const auto setsUpdate = [&](const ArrayCheck& check, const ArrayMemberSlot& slot) {
+        for (const auto& reset : check.resets) {
+            const auto end = statesBySymbol.find(reset.target ? slot.target : slot.source);
+            if (end == statesBySymbol.end()) return true;
+            const auto state = end->second.find(reset.symbol);
+            if (state == end->second.end()) return true;
+            const auto stateId = std::to_string(state->second);
+            if (declaredKind(stateId) == std::string("update") || termValueStateIds.contains(stateId) || relationshipStateIds.contains(stateId)
+                || programValueStateIds.contains(stateId)) return true;
+        }
+        return false;
+    };
+    std::unordered_set<std::uint64_t> arrayResetStates;
     try {
-        forEachArrayMember(document, [&](const boost::property_tree::ptree& member) {
+        forEachArrayMemberLazily(document, [&](const ArrayMemberSlot& slot, const std::function<const boost::property_tree::ptree&()>& made) {
             ++relationshipCount;
-            validateRelationship(member);
+            const bool light = slot.array < arrayChecks.size() && arrayChecks[slot.array].light;
+            const auto ends = light ? (static_cast<std::uint64_t>(endKind(slot.source)) << 32) | endKind(slot.target) : 0;
+            const bool firstOfEnds = light && validatedEnds.emplace(slot.array, ends).second;
+            if (!light || firstOfEnds || wholeEnds.contains({slot.array, ends})) {
+                const auto& member = made();
+                const auto issuesBefore = result.issues.size();
+                validateRelationship(member);
+                if (!light) return;
+                if (firstOfEnds && (result.issues.size() != issuesBefore || setsUpdate(arrayChecks[slot.array], slot))) wholeEnds.emplace(slot.array, ends);
+                noteRegistered(value(member, "id"));
+                if (const auto parameters = member.get_child_optional("parameters")) for (const auto& parameter : *parameters) noteRegistered(value(parameter.second, "id"));
+                if (const auto resets = member.get_child_optional("resets")) for (const auto& reset : *resets) {
+                    noteRegistered(value(reset.second, "id"));
+                    try { arrayResetStates.insert(std::stoull(value(reset.second, "stateId"))); } catch (...) {}
+                }
+                return;
+            }
+            // Only its ids against those registered (the relationship made only to name a clash), and the states its resets set, each once.
+            const auto& check = arrayChecks[slot.array];
+            const auto clash = [&](std::uint64_t id, const std::string& label, const std::string& what, const std::string& name) {
+                if (!registeredIds.contains(id)) return;
+                add(result, "duplicateId", "error", label + " reuses an existing id.", "edge", std::to_string(slot.id), "id").arguments.text("what", what).text("name", name);
+            };
+            clash(slot.id, "Relationship \"" + slot.name + "\"", "relationship", slot.name);
+            for (const auto& [offset, name] : check.parameters) clash(slot.id + offset, "Parameter \"" + name + "\"", "parameter", name);
+            for (const auto& reset : check.resets) {
+                clash(slot.id + reset.offset, "Reset", "reset", "");
+                const auto end = statesBySymbol.find(reset.target ? slot.target : slot.source);
+                if (end == statesBySymbol.end()) continue;
+                const auto state = end->second.find(reset.symbol);
+                if (state != end->second.end() && arrayResetStates.insert(state->second).second) {
+                    resetStates.emplace_back("edge", std::to_string(slot.id), std::to_string(state->second));
+                }
+            }
         });
     } catch (const CodedError& error) {
         // An array that cannot be read, named, as a model that cannot be compiled is.

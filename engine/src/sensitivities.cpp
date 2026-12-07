@@ -213,7 +213,7 @@ std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const 
     // A located switch's instant moves with what its condition reads, at the rate the states move, a program's part of it included: a
     // condition reading a state a program moves is a program's to answer for.
     if (events) {
-        for (const auto& function : events->functions) {
+        for (const auto& function : everySwitchingFunction(plan, *events)) {
             const auto& node = plan.nodes.at(function.node);
             bool readsMoved = false;
             for (const auto* side : {&function.left, &function.right}) {
@@ -1187,6 +1187,8 @@ void SensitivityTracker::endWholeModelStep(double time, const StateValues& state
 
 void SensitivityTracker::setEvents(const EventPlan* events, const std::vector<double>* latches) {
     events_ = events;
+    // Every function, a relationship array member's written out (docs/relationshipArrays.md, stage 1b), as conditionIndex numbers them.
+    switchingFunctions_ = events ? everySwitchingFunction(plan_, *events) : std::vector<SwitchingFunction>{};
     latches_ = latches;
     switchingTerms_.clear();
     switchingTimeTerms_.clear();
@@ -1222,7 +1224,7 @@ void SensitivityTracker::setEvents(const EventPlan* events, const std::vector<do
         }
         return std::nullopt;
     };
-    for (const auto& function : events_->functions) {
+    for (const auto& function : switchingFunctions_) {
         switchingTerms_.emplace_back(compileSide(function.left), compileSide(function.right));
         switchingTimeTerms_.emplace_back(timeDerivative(function.left), timeDerivative(function.right));
     }
@@ -1280,7 +1282,7 @@ void SensitivityTracker::applyJumps(const StateValues& states) {
         rates(time, states, *latches_, after);
         // The first condition that changed fixes the instant: dtau/dp from its function g = left - right.
         const auto conditionIndex = jump.flipping.front();
-        const auto& function = events_->functions.at(conditionIndex);
+        const auto& function = switchingFunctions_.at(conditionIndex);
         const auto& node = plan_.nodes.at(function.node);
         std::vector<double> movedG(count, 0.0);
         double slope = 0.0;

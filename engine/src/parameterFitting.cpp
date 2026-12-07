@@ -367,7 +367,7 @@ std::vector<std::optional<GradientLimitation>> gradientLimitations(const Fitting
         const bool locates = integration.method == IntegrationMethod::rungeKutta4 || isAdaptive(integration) || isStiff(integration) ||
             integration.method == IntegrationMethod::bdf;
         const auto events = locates ? compileEventPlan(plan, whole) : EventPlan{};
-        const bool switching = !events.functions.empty();
+        const bool switching = events.functionCount() > 0;
         if (const auto unsupported = sensitivitiesUnsupported(plan, integration, &whole, switching)) return all(*unsupported);
         return parametersReachingPrograms(plan, parameters, &whole, switching ? &events : nullptr, programTermRule(integration));
     } catch (const std::exception& error) {

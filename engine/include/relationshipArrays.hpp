@@ -27,6 +27,33 @@ bool hasRelationshipArrays(const boost::property_tree::ptree& document);
 // call and dropped after it), skipping detached members and those of a node that is null in the list. Throws a CodedError
 // ("relationshipArrayInvalid", naming the array) for an array that cannot be read.
 void forEachArrayMember(const boost::property_tree::ptree& document, const std::function<void(const boost::property_tree::ptree&)>& visit);
+// The same, `visit` told also which array (its place among the document's) the member is of.
+void forEachArrayMemberIndexed(const boost::property_tree::ptree& document,
+                               const std::function<void(const boost::property_tree::ptree&, std::size_t)>& visit);
+
+// A member as its array gives it, before its relationship is made: its array (its place among the document's), its place in the
+// pattern, its id and its two nodes.
+struct ArrayMemberSlot {
+    std::size_t array = 0;
+    std::size_t index = 0;
+    std::uint64_t id = 0;
+    std::uint64_t source = 0;
+    std::uint64_t target = 0;
+    std::string name;
+    // Whether the array gives its members values of their own (perMember.parameters), which only their relationships hold.
+    bool ownValues = false;
+};
+// The members forEachArrayMemberIndexed visits, in its order, `visit` given each one's slot and a call that makes its relationship (made
+// once, on the first call, for the visit): what needs only the slot never makes the tree.
+void forEachArrayMemberLazily(const boost::property_tree::ptree& document,
+                              const std::function<void(const ArrayMemberSlot&, const std::function<const boost::property_tree::ptree&()>&)>& visit);
+
+// Whether an array's definition gives every member the same relationship but for its ends and ids, provably: its node references are
+// "source" or "target", its state references "source.x" or "target.x" (or empty, or a reset's state by its symbol), every id of its own
+// "member+k" with no k twice, every reference to one "member+k" too, every other id-valued field one outside the relationship (a shared
+// parameter's), and no group. What reads
+// members from their array alone (validation and compiling, docs/relationshipArrays.md) does so only for such an array.
+bool definitionIsUniform(const boost::property_tree::ptree& definition);
 
 // The document with its sentinels taken out of `edges` and every array's members appended to it as ordinary relationships, the arrays
 // themselves removed: the model as it would be with every array stored as separate relationships. A document without arrays is left as

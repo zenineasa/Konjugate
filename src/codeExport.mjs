@@ -1002,12 +1002,20 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
     }
     const detachedIndices = [...detachedIndicesSet].sort((a, b) => a - b);
     let activeCount = 0;
+    // The members that run, by index in the pattern's order: kept only for an FMU keeping columns of the members' own parameters, whose
+    // resets meet each member's parameters member by member (fmiCodeGen.mjs, assignValueReferences).
+    const activeMemberIndices = [];
     const usedAnyMask = new Array(rawNodes.length).fill(false);
     // Each node's members in the pattern's order, as [the other end's place, the member's index, its index among the active members, 1
     // when the node is the member's target]: what a node's term reads under a list of pairs.
     // Made only where a node's members cannot be worked out from its place: a list of pairs, a member detached, a node disabled, or values
     // of each member's own.
-    const tables = listed || detachedIndicesSet.size > 0 || !allEnabled || Object.keys(record.perMember?.parameters ?? {}).length > 0;
+    // In an FMU, each parameter of the members' own (an id "member+k" of the definition's, not shared, not scheduled) is a column the FMU
+    // keeps, one FMI variable a member, as the expanded model's relationships have them (fmiCodeGen.mjs, assignValueReferences).
+    const ownParameters = options.fmu
+        ? (rawRecord?.definition?.parameters ?? []).filter((p) => typeof p.id === 'string' && /^member\+[1-9][0-9]*$/.test(p.id) && p.sharedParameterId == null && p.schedule == null)
+        : [];
+    const tables = listed || detachedIndicesSet.size > 0 || !allEnabled || Object.keys(record.perMember?.parameters ?? {}).length > 0 || ownParameters.length > 0;
     const nodeMembers = tables ? rawNodes.map(() => []) : null;
     forEachMember((i, j, index) => {
         if (i < 0 || detachedIndicesSet.has(index) || !rawNodes[i].enabled || !rawNodes[j].enabled) return;
@@ -1016,6 +1024,7 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
             nodeMembers[j].push([i, index, activeCount, 1]);
         }
         ++activeCount;
+        if (ownParameters.length) activeMemberIndices.push(index);
         usedAnyMask[i] = true;
         usedAnyMask[j] = true;
     });
@@ -1058,6 +1067,21 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
         const colIndex = perMemberColumns.length;
         perMemberColumns.push({ symbol, values });
         perMemberColBySymbol.set(symbol, colIndex);
+    }
+    if (ownParameters.length) {
+        const total = memberCount(record.members);
+        for (const parameter of ownParameters) {
+            if (!perMemberColBySymbol.has(parameter.symbol)) {
+                perMemberColBySymbol.set(parameter.symbol, perMemberColumns.length);
+                perMemberColumns.push({ symbol: parameter.symbol, values: Array(total).fill(Number(parameter.value ?? 0)) });
+            }
+            const colIndex = perMemberColBySymbol.get(parameter.symbol);
+            // The parameter the column is, and the member it belongs to: member k's is its id plus the offset, as expandMember gives it.
+            perMemberColumns[colIndex].own = {
+                offset: Number(/^member\+([1-9][0-9]*)$/.exec(parameter.id)[1]), symbol: parameter.symbol, unit: parameter.unit ?? '',
+                live: parameter.mode === 'live', storage: `arrayParameter_${arrayIndex}_${colIndex}_`
+            };
+        }
     }
 
     const buildTemplateSymbols = (bindings, parameters, time, rawParameters = []) => {
@@ -1159,6 +1183,8 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
         perMemberColumns,
         // Every member's name in the names column, a member without one of its own named as the engine names it (arrayMemberName), so the
         // exported program never works a name out; an index that is not a member (detached, at a hole) is never named, and is written empty.
+        memberIds: record.memberIds,
+        activeMemberIndices,
         perMemberNames: record.perMember?.names
             ? (record.perMember.names.includes(null)
                 ? (() => {
@@ -1302,10 +1328,15 @@ export function buildModel(sourceDocument, options = {}) {
         let skipPattern = (pattern !== 'unorderedPairs' && pattern !== 'orderedPairs' && pattern !== 'pairs')
             || def.implementation || Array.isArray(def.equationModel?.outputs)
             || (unpackedEdges.length > 0 && !unpackedMatchesRecord(record, unpackedEdges));
+        // In an FMU each member's own parameter is an FMI variable of its own, as the expanded model's relationship has it: the definition's
+        // own parameters are columns the FMU keeps and a host sets (buildPatternArrayPlan, fmiCodeGen.mjs), so the array stays packed. A
+        // reset's own parameters are not read by the array's templates, so an array with them is still written out member by member.
         if (!skipPattern && options.fmu) {
-            const rawParams = [...(rawRecord?.definition?.parameters ?? []), ...(rawRecord?.definition?.resets ?? []).flatMap((r) => r.parameters ?? [])];
-            if (rawParams.some((p) => typeof p.id === 'string' && p.sharedParameterId == null && p.schedule == null)
-                || Object.keys(record.perMember?.parameters ?? {}).length > 0) skipPattern = true;
+            const resetParams = (rawRecord?.definition?.resets ?? []).flatMap((r) => r.parameters ?? []);
+            if (resetParams.some((p) => typeof p.id === 'string' && p.sharedParameterId == null && p.schedule == null)) skipPattern = true;
+            // A column of values that is not one of the definition's own parameters has no FMI variable to be: written out, as before.
+            const ownSymbols = new Set((rawRecord?.definition?.parameters ?? []).filter((p) => typeof p.id === 'string' && p.sharedParameterId == null && p.schedule == null).map((p) => p.symbol));
+            if (Object.keys(record.perMember?.parameters ?? {}).some((symbol) => !ownSymbols.has(symbol))) skipPattern = true;
         }
         const eqOnly = !relationshipResetsOnly(def);
         if (!skipPattern && eqOnly && (options.equationPatternLoop === false || saidKinds)) {

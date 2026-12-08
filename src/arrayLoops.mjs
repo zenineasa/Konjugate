@@ -395,7 +395,10 @@ export function patternArraySetupLines(model, functions, language, indent, { nee
         const cmt = py ? '#' : '//';
         lines.push(`${indent}${cmt} Relationship array ${arr.id}: ${arr.activeCount} members, generated from ${arr.pattern}(${arr.nodes.length} nodes).`);
         arr.stateTables.forEach((tbl, ti) => lines.push(...emitIntTable(`${p}_s_${ti}`, tbl.map((x) => (x < 0 ? 0 : x)))));
-        arr.perMemberColumns.forEach((col, ci) => lines.push(...emitDoubleTable(`${p}_p_${ci}`, col.values)));
+        // A column an FMU keeps (each member's own parameter, an FMI variable a host sets) is read where the FMU holds it.
+        arr.perMemberColumns.forEach((col, ci) => lines.push(...(col.own && !py
+            ? [`${indent}const double* const ${p}_p_${ci} = ${col.own.storage}.data();`]
+            : emitDoubleTable(`${p}_p_${ci}`, col.values))));
         if (arr.perMemberNames) {
             const quoted = arr.perMemberNames.map((n) => (py ? `"${pythonStringContents(n)}"` : `"${n.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`));
             const rows = [];

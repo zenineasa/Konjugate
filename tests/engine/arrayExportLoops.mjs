@@ -146,7 +146,7 @@ try {
         console.log('  (skipping the FMU part: fmpy not importable -- pip install fmpy)');
     } else {
         const eulerFireflies = euler(fireflies);
-        const simulate = async (fmiVersion, looped, document = eulerFireflies) => {
+        const simulate = async (fmiVersion, looped, document = eulerFireflies, startValues = {}) => {
             const { outputInterval } = document.runConfigurations.find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations[0];
             const fmu = join(directory, `fireflies${count++}.fmu`);
             await writeFile(fmu, await generateFmuPackage(stripEdgeGroups(document, { keepArrayIds: looped }), {
@@ -157,7 +157,7 @@ try {
 import json
 ${fmpyPlatforms}
 from fmpy import simulate_fmu
-result = simulate_fmu(${JSON.stringify(fmu)}, start_time=0.0, stop_time=${targetTime}, output_interval=${outputInterval})
+result = simulate_fmu(${JSON.stringify(fmu)}, start_time=0.0, stop_time=${targetTime}, output_interval=${outputInterval}, start_values=json.loads(${JSON.stringify(JSON.stringify(startValues))}))
 print(json.dumps([[float(value) for value in row] for row in result]))
 `, 'utf8');
             const ran = await execute(python, [driver]);
@@ -198,6 +198,34 @@ print(json.dumps([[float(value) for value in row] for row in result]))
             assert.deepEqual(await simulate('2.0', true, equations), await simulate('2.0', false, equations), `An array of equations (FMU, ${method}): written from the pattern, the numbers differ.`);
         }
         lines.push('FMUs of an array of equations under Runge–Kutta 4, Adaptive, Stiff and BDF = expanded, to the bit');
+        // Each member's own parameter an FMI variable, the array kept packed (decision 1a): the pulse strengths of each member's own (a
+        // column) under Euler, and a conductance of each member's own (one value in the definition) under Euler, Adaptive and Stiff: the
+        // same interface and numbers as the FMU with every member written out, to the bit, and a value a host sets for one member's
+        // parameter reaching that member alone, as in the expanded FMU.
+        const ownParameterCases = [
+            ['pulse strengths of each member\'s own', euler(perMemberFireflies().arrayed), [undefined]],
+            ['a conductance of each member\'s own', diffusionArray().arrayed, [undefined, 'dormandPrince54', 'rodas4']]
+        ];
+        for (const [name, base, methods] of ownParameterCases) {
+            for (const method of methods) {
+                const document = structuredClone(base);
+                document.runConfigurations = document.runConfigurations.map((item) => ({ ...item, method, targetTime, ...(method ? {} : { tolerance: undefined }) }));
+                const packedSource = describeFmu(stripEdgeGroups(document, { keepArrayIds: true }), 'arrayFireflies').source;
+                assert.ok(loopsIn(packedSource) > 0, `${name} (${method ?? 'Euler'}): the FMU must write the array as loops.`);
+                assert.doesNotMatch(packedSource, /written out one by one/, `${name} (${method ?? 'Euler'}): no member may be written out.`);
+                assert.deepEqual(await simulate('2.0', true, document), await simulate('2.0', false, document), `${name} (${method ?? 'Euler'}): the packed FMU's numbers differ from the expanded one's.`);
+                // A member's parameter from the middle of the list, by its name in the expanded FMU, set to another value (the last pair of
+                // fireflies flashes together, so its pulse, which kicks only a firefly below 1, never applies).
+                const variables = [...describeFmu(stripEdgeGroups(document), 'arrayFireflies').xml.matchAll(/<ScalarVariable name="([^"]+)"[^>]*causality="parameter"[^>]*>\s*<Real[^>]*start="([^"]+)"/g)];
+                assert.ok(variables.length > 1, `${name}: each member's parameter must be a variable of its own.`);
+                const [, variable, start] = variables[Math.floor(variables.length / 2)];
+                const set = { [variable.replace(/&quot;/g, '"').replace(/&amp;/g, '&')]: Number(start) * 1.5 + 0.01 };
+                const packedSet = await simulate('2.0', true, document, set);
+                assert.deepEqual(packedSet, await simulate('2.0', false, document, set), `${name} (${method ?? 'Euler'}): a member's parameter set by the host does not reach the same member.`);
+                assert.notDeepEqual(packedSet, await simulate('2.0', true, document), `${name} (${method ?? 'Euler'}): setting ${variable} changed nothing.`);
+            }
+        }
+        lines.push(`FMUs keeping each member's own parameter as a variable, the array packed: ${ownParameterCases.map(([name, , methods]) => `${name} (${methods.map((method) => method ?? 'Euler').join(', ')})`).join('; ')} = expanded, to the bit, a member's parameter set by the host included`);
     }
 
     // 4. Equation array with one-ended & two-ended Which conditions: Rec 20 deduplicates one-ended conditions per node (5 + 20 = 25

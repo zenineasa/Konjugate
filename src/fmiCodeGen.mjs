@@ -16,7 +16,7 @@
 // attached), instead of being baked to a constant.
 
 import { resetArrayLoopNames } from './arrayLoops.mjs';
-import { arrayMemberName, arrayMembers } from './relationshipArrays.mjs';
+import { arrayMemberName, arrayMembers, memberId } from './relationshipArrays.mjs';
 import { integrationMethod, methodOf } from './integrationMethods.mjs';
 import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
@@ -29,6 +29,13 @@ import { resetsCpp } from './integratorSources.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 import { programSdkCpp } from './programSdkSources.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
+
+// Where a parameter variable's value is kept: a member of its own, or its place in an array's column the FMU keeps.
+const storageOf = (variable) => variable.storage ?? `parameterValue_${variable.valueReference}`;
+// The columns of each member's own parameters the FMU keeps (codeExport.mjs's buildPatternArrayPlan), one value a member, each starting at
+// the member's value; a member that is not one (detached, at a hole) keeps a place it never reads.
+const arrayColumnMembers = (model) => (model.patternArrays ?? []).flatMap((array) => array.perMemberColumns.filter((column) => column.own)
+    .map((column) => `    std::vector<double> ${column.own.storage} = { ${column.values.map((value) => doubleLiteral(Number(value ?? 0))).join(', ')} };`));
 
 // The symbols of every term, and of a node's own program (in the current format or the older one), that a parameter can reach.
 const resetHeldMember = (nodeIndex) => `resetHeld${nodeIndex}_`;
@@ -114,6 +121,7 @@ function assignValueReferences(model, document, linkedSharedParameter) {
             // A parameter that follows a stored schedule is computed inside the FMU from its samples,
             // as the engine computes it, so it is not an FMI variable a host sets.
             if (!parameter || value.schedule !== undefined || parameterValueReferences.has(parameter.id)) continue;
+            if (value.kind === 'perMemberParam') continue;
             const sharedId = linkedSharedParameter.get(parameter.id);
             if (sharedValueReferences.has(sharedId)) {
                 parameterValueReferences.set(parameter.id, sharedValueReferences.get(sharedId));
@@ -131,7 +139,50 @@ function assignValueReferences(model, document, linkedSharedParameter) {
             nextValueReference += 1;
         }
     };
-    for (const owner of allSymbolOwners(model)) visitSymbols(owner.symbols);
+    // A parameter of each member's own (an array's column the FMU keeps, codeExport.mjs's buildPatternArrayPlan) is one variable for each
+    // member, met where the expanded model meets that member's relationship: at each node, its members in the order its loop adds them
+    // (the node's table of members, which is the expanded model's order), and at the resets, member by member. So each has the value
+    // reference, name, start and causality the expanded model's FMU gives it, and is kept at its place in the column.
+    const visitMember = (symbols, array, memberIndex) => {
+        for (const value of symbols.values()) {
+            const own = value.kind === 'perMemberParam' ? array.perMemberColumns[value.colIndex].own : null;
+            if (!own) {
+                visitSymbols(new Map([[null, value]]));
+                continue;
+            }
+            const id = memberId(array, memberIndex) + own.offset;
+            if (parameterValueReferences.has(id)) continue;
+            parameterValueReferences.set(id, nextValueReference);
+            ownerParameterIds.push(id);
+            parameterVariables.push({
+                valueReference: nextValueReference, causality: own.live ? 'input' : 'parameter', variability: own.live ? 'continuous' : 'tunable',
+                name: own.symbol, unit: own.unit, start: Number(array.perMemberColumns[value.colIndex].values[memberIndex] ?? 0),
+                storage: `${own.storage}[${memberIndex}]`
+            });
+            nextValueReference += 1;
+        }
+    };
+    const keepsColumns = (array) => array.perMemberColumns.some((column) => column.own);
+    for (const plan of model.nodePlans) {
+        for (const owner of symbolOwners(plan)) {
+            const loop = owner.patternLoop;
+            if (!loop || !keepsColumns(loop.arrayPlan)) {
+                visitSymbols(owner.symbols);
+                continue;
+            }
+            for (const [, memberIndex, , isTarget] of loop.arrayPlan.nodeMembers[loop.nodePos]) {
+                if (loop.directionality === 'directed' && (isTarget ? 'target' : 'source') !== loop.outputRole) continue;
+                visitMember(loop.symbols, loop.arrayPlan, memberIndex);
+            }
+        }
+    }
+    for (const reset of model.relationshipResets ?? []) visitSymbols(reset.symbols);
+    for (const array of model.patternArrays ?? []) {
+        if (keepsColumns(array) && array.resets.length) {
+            for (const memberIndex of array.activeMemberIndices) for (const reset of array.resets) visitMember(reset.symbols, array, memberIndex);
+        }
+    }
+    for (const owner of patternOwners(model)) visitSymbols(owner.symbols);
     uniqueVariableNames(document, stateVariables, parameterVariables, ownerParameterIds);
 
     return { stateVariables, parameterVariables, parameterValueReferences };
@@ -221,7 +272,7 @@ function rewriteParameterSymbols(model, parameterValueReferences) {
     for (const contribution of allSymbolOwners(model)) {
         for (const value of contribution.symbols.values()) {
             const parameter = value.parameter;
-            if (!parameter || value.schedule !== undefined) continue;
+            if (!parameter || value.schedule !== undefined || value.kind === 'perMemberParam') continue;
             value.text = `parameterValue_${parameterValueReferences.get(parameter.id)}`;
         }
     }
@@ -469,18 +520,19 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
 
     const parameterSwitchCases = [
         ...inputVariables.map((variable) => `            case ${variable.valueReference}: inputValue_${variable.valueReference} = value; state_[${stateIndex.get(variable.stateId)}] = value; break;`),
-        ...parameterVariables.map((variable) => `            case ${variable.valueReference}: parameterValue_${variable.valueReference} = value; break;`)
+        ...parameterVariables.map((variable) => `            case ${variable.valueReference}: ${storageOf(variable)} = value; break;`)
     ].join('\n');
     // getOutput answers fmi2GetReal for ANY value reference, not just state outputs -- a host
     // reading back what it just set via fmi2SetReal, or a parameter's current value, needs a real
     // answer here too, not the default 0.0.
     const outputSwitchCases = [
         ...stateVariables.map((variable, index) => `            case ${variable.valueReference}: return state_[${index}];`),
-        ...parameterVariables.map((variable) => `            case ${variable.valueReference}: return parameterValue_${variable.valueReference};`)
+        ...parameterVariables.map((variable) => `            case ${variable.valueReference}: return ${storageOf(variable)};`)
     ].join('\n');
     const parameterMembers = [
         ...inputVariables.map((variable) => `    double inputValue_${variable.valueReference} = ${doubleLiteral(variable.start)};`),
-        ...parameterVariables.map((variable) => `    double parameterValue_${variable.valueReference} = ${doubleLiteral(variable.start)};`)
+        ...parameterVariables.filter((variable) => !variable.storage).map((variable) => `    double parameterValue_${variable.valueReference} = ${doubleLiteral(variable.start)};`),
+        ...arrayColumnMembers(model)
     ].join('\n');
 
     // A captured state keeps whether each reset's condition held (docs/proposals/resetAtEvent.md, Export): a flag, then each list, its length first.
@@ -506,7 +558,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '',
         '    std::vector<double> captureState() const override {',
         '        std::vector<double> snapshot = state_;',
-        parameterVariables.map((variable) => `        snapshot.push_back(parameterValue_${variable.valueReference});`).join('\n'),
+        parameterVariables.map((variable) => `        snapshot.push_back(${storageOf(variable)});`).join('\n'),
         programMemoryCapture,
         ...(wholeModelPieces?.memory.capture ?? []),
         ...resetMemory.capture,
@@ -518,7 +570,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         // starting the programs afresh from the initial values (FMI review #2).
         '        started_ = true;',
         '        for (std::size_t index = 0; index < state_.size(); ++index) state_[index] = snapshot[index];',
-        parameterVariables.map((variable, index) => `        parameterValue_${variable.valueReference} = snapshot[state_.size() + ${index}];`).join('\n'),
+        parameterVariables.map((variable, index) => `        ${storageOf(variable)} = snapshot[state_.size() + ${index}];`).join('\n'),
         inputVariables.map((variable) => `        inputValue_${variable.valueReference} = state_[${stateIndex.get(variable.stateId)}];`).join('\n'),
         programMemoryRestore || wholeModelPieces?.memory.restore.length || resetMemory.restore.length ? `        std::size_t cursor = state_.size() + ${parameterVariables.length};` : '',
         programMemoryRestore,
@@ -617,7 +669,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         ...(stiff ? [
             ...wholeModelPieces.members,
             '    // Every input a host may set, for BDF to tell whether one changed between steps.',
-            `    std::vector<double> currentInputs() const { return { ${[...inputVariables.map((variable) => `inputValue_${variable.valueReference}`), ...parameterVariables.map((variable) => `parameterValue_${variable.valueReference}`)].join(', ')} }; }`
+            `    std::vector<double> currentInputs() const { return { ${[...inputVariables.map((variable) => `inputValue_${variable.valueReference}`), ...parameterVariables.map(storageOf)].join(', ')} }; }`
         ] : []),
         '    bool started_ = false;',
         ...(hasResets(model) ? [

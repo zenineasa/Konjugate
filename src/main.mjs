@@ -5144,7 +5144,12 @@ ipcMain.handle('engineCapabilities', async () => getEngineCapabilities(await eng
 // away. A validation cancelled that way, or because its window closed, resolves to
 // { cancelled: true } -- a cancellation is an outcome, not an engine failure. Real failures still
 // reject.
-ipcMain.handle('engineValidate', async (event, content, { supersede = null } = {}) => {
+// A model for the engine: its text, or a model too large for one text sent in parts as Save sends one (projectTransferBegin), taken here as
+// its document, which the engine is given in the form it fits (validateWithEngine, startEngineRun).
+const engineContentOf = (given, event) => (typeof given === 'string' ? given : takeSavedProjectTransfer(given?.transfer, event.sender.id));
+
+ipcMain.handle('engineValidate', async (event, given, { supersede = null } = {}) => {
+    const content = engineContentOf(given, event);
     if (supersede) {
         for (const previous of activeValidationOperations) {
             if (previous.owner === event.sender && previous.supersede === supersede) previous.controller.abort();
@@ -5507,8 +5512,8 @@ ipcMain.handle('liveTwinSandboxSetInput', async (event, signal, value) => liveTw
 ipcMain.handle('liveTwinSandboxRunFor', async (event, seconds) => liveTwinFor(event).sandboxRunFor(seconds));
 ipcMain.handle('liveTwinSandboxClose', async (event) => liveTwins.get(event.sender.id)?.closeSandbox() ?? null);
 
-ipcMain.handle('engineRun', async (event, content, configuration) => {
-    const execution = await startEngineRun(content, configuration, await engineOptions());
+ipcMain.handle('engineRun', async (event, given, configuration) => {
+    const execution = await startEngineRun(engineContentOf(given, event), configuration, await engineOptions());
     if (!execution.available) return execution;
     activeEngineJobs.set(execution.jobId, { owner: event.sender, latestResult: null, ...execution });
     try {
@@ -5518,7 +5523,8 @@ ipcMain.handle('engineRun', async (event, content, configuration) => {
     }
 });
 
-ipcMain.handle('engineStart', async (event, content, configuration) => {
+ipcMain.handle('engineStart', async (event, given, configuration) => {
+    const content = engineContentOf(given, event);
     const owner = event.sender;
     const projectWindow = getWindowFromEvent(event);
     let execution;

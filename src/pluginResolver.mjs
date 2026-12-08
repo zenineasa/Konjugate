@@ -62,6 +62,7 @@ async function resolvePluginSource(implementation, pluginDirectory, disabledPlug
     return { ...implementation, kind: contribution.runtime, providerApiVersion: contribution.apiVersion, source: sourcePath };
 }
 
-export async function resolveInstalledPlugins(content, { pluginDirectory, disabledPluginKeys = [], incompatiblePluginKeys = {} } = {}) {
-    return resolveReferencesInDocument(content, (implementation) => resolvePluginSource(implementation, pluginDirectory, disabledPluginKeys, incompatiblePluginKeys));
+// `owned` as resolveReferencesInDocument takes it.
+export async function resolveInstalledPlugins(content, { pluginDirectory, disabledPluginKeys = [], incompatiblePluginKeys = {} } = {}, { owned = false } = {}) {
+    return resolveReferencesInDocument(content, (implementation) => resolvePluginSource(implementation, pluginDirectory, disabledPluginKeys, incompatiblePluginKeys), { owned });
 }

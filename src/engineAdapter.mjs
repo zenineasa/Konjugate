@@ -97,7 +97,7 @@ export async function getEngineCapabilities(options) {
 export async function preparePython(options, ...texts) {
     const prepare = options?.providerToolchains?.python?.prepare;
     if (typeof prepare !== 'function') return;
-    if (!texts.some((text) => text && (typeof text === 'string' ? text : JSON.stringify(text)).includes('python'))) return;
+    if (!texts.some((text) => text && mentionsPython(text))) return;
     try {
         await prepare();
     } catch (error) {
@@ -173,6 +173,22 @@ export async function describeProgramWithEngine({ kind, source, inputs = {}, por
     return programCommand('describeProgram', { kind, source, inputs, ports }, options);
 }
 
+// Whether a model's text, or its document, says "python" anywhere: a document read a field, and a node or relationship, at a time, so one too
+// large for one text is never made one (the same answer, since the word cannot run across two of them in JSON).
+function mentionsPython(content) {
+    if (typeof content === 'string') return content.includes('python');
+    return Object.values(content).some((value) => (Array.isArray(value)
+        ? value.some((item) => JSON.stringify(item ?? null).includes('python'))
+        : JSON.stringify(value ?? null).includes('python')));
+}
+
+// A model as the engine is given it, its plugins and FMUs resolved: text as text, and a document (a model too large for one text, sent in
+// parts: docs/proposals/largerProjects.md) as a document, changed in place, which encodeEngineInput writes in the form it fits.
+async function resolveForEngine(content, options) {
+    if (typeof content === 'string') return resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
+    return resolveInstalledFmus(await resolveInstalledPlugins(content, options, { owned: true }), options, { owned: true });
+}
+
 export async function validateWithEngine(content, options) {
     const executable = await resolveEnginePath(options);
     if (!executable) return { available: false };
@@ -180,7 +196,7 @@ export async function validateWithEngine(content, options) {
     const inputPath = join(directory, 'input.kjt');
     const reportPath = join(directory, 'validation.bin');
     try {
-        const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
+        const resolvedContent = await resolveForEngine(content, options);
         await preparePython(options, resolvedContent);
         await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
         const execution = await runEngine(executable, ['validate', inputPath, '--report', reportPath], {}, options.signal);
@@ -504,10 +520,12 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     const outputPath = join(directory, 'simulationResult.bin');
     const jobId = randomUUID();
     const initialPacing = normalizePacing(configuration.pacing);
-    const resolvedContent = await resolveInstalledFmus(await resolveInstalledPlugins(content, options), options);
+    // Its live parameters, read before a document is resolved in place (resolving changes no parameter).
+    const liveParameterIds = liveControlParameterIds(typeof content === 'string' ? JSON.parse(content) : content);
+    const resolvedContent = await resolveForEngine(content, options);
     await preparePython(options, resolvedContent);
     await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
-    const resolvedDocument = JSON.parse(resolvedContent);
+    const resolvedDocument = typeof resolvedContent === 'string' ? JSON.parse(resolvedContent) : resolvedContent;
     options = await withCompilerReady(options, documentCompilesCpp(resolvedDocument));
     // An extended run continues another's result (`continuesResultPath`, the main process's own): a copy in this job's folder,
     // so the run it continues can be released at once without taking the file from under the engine.
@@ -532,8 +550,6 @@ export async function startEngineRun(content, configuration, options, { onUpdate
         stabilityMonitoring: configuration.stabilityMonitoring ?? { nodeIds: (resolvedDocument.nodes ?? []).map((node) => node.id) },
         providers: buildProvidersConfiguration(configuration, options, resolvedDocument)
     }));
-    const parsedDocument = JSON.parse(content);
-    const liveParameterIds = liveControlParameterIds(parsedDocument);
     const child = spawn(executable, [
         'run', inputPath,
         '--configuration', configurationPath,

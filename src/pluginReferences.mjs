@@ -36,15 +36,17 @@ function* implementationsOf(document) {
 export const isPluginReference = (implementation) => implementation?.kind === 'plugin';
 
 // Replaces each plugin reference in `content` (JSON text or an object) with what `resolveImplementation(reference)` returns, awaiting
-// them in turn. Returns the model as JSON text, and the text unchanged when it holds no reference.
-export async function resolveReferencesInDocument(content, resolveImplementation) {
-    const document = typeof content === 'string' ? JSON.parse(content) : structuredClone(content);
+// them in turn. Returns the model as JSON text, and the text unchanged when it holds no reference. `owned`: `content` is the caller's own
+// document, changed in place and given back as a document (a model too large for one text never becomes one: docs/proposals/largerProjects.md).
+export async function resolveReferencesInDocument(content, resolveImplementation, { owned = false } = {}) {
+    const document = typeof content === 'string' ? JSON.parse(content) : owned ? content : structuredClone(content);
     let changed = false;
     for (const [owner, implementation] of implementationsOf(document)) {
         if (!isPluginReference(implementation)) continue;
         changed = true;
         owner.implementation = await resolveImplementation(implementation);
     }
+    if (owned && typeof content !== 'string') return document;
     return changed ? JSON.stringify(document) : (typeof content === 'string' ? content : JSON.stringify(document));
 }
 

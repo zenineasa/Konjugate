@@ -121,3 +121,18 @@ test('a run that fails carries the engine\'s code and values for why', { skip: !
         arguments: [{ name: 'feature', text: 'teleportation' }]
     });
 });
+
+// A large model reaches the engine as its document, never one text (docs/proposals/largerProjects.md, stage 4): validated and run, it gives
+// what its text gives, and the document handed over is the one changed in place, so nothing copies it again.
+test('a model given as its document validates and runs as its text does', { skip: !existsSync(enginePath) && 'the engine is not built' }, async () => {
+    const { validateWithEngine } = await import('../src/engineAdapter.mjs');
+    const content = await decodeProjectFile(await readFile(join(root, 'examples', 'positionControlledJoint.kjt')));
+    const engineOptions = { applicationPath: root, resourcesPath: '', packaged: false };
+    const fromText = await validateWithEngine(content, engineOptions);
+    const fromDocument = await validateWithEngine(JSON.parse(content), engineOptions);
+    assert.equal(fromText.available, true);
+    assert.deepEqual(fromDocument, fromText);
+    const configuration = { name: 'Short', targetTime: 0.5, globalTimeStep: 0.01, outputInterval: 0.1 };
+    const ran = async (given) => (await (await startEngineRun(given, configuration, engineOptions)).completion).samples;
+    assert.deepEqual(await ran(JSON.parse(content)), await ran(content));
+});

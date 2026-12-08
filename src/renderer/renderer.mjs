@@ -12,6 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { convertLatexToMarkup } from 'mathlive';
 import { DocumentController } from './documentController.mjs';
 import { createIdIndex } from './idIndex.mjs';
+import { createRelationshipBatch } from './relationshipBatch.mjs';
 import { EntityEditor, resultLockedControls, resultLockedMathFields } from './entityEditor.mjs';
 import { createTour } from './tour.mjs';
 import { bindingInsertTitle, EquationEditor, referenceLabel, letMathFieldsWrap, ReferenceChips, showAddParameterActions } from './equationEditor.mjs';
@@ -768,6 +769,18 @@ const relationshipObjects = new Map();
 const subsystemObjects = new Map();
 const nodePickTargets = [];
 const relationshipPickTargets = [];
+// A model opened with more relationships than this draws them as one (relationshipBatch.mjs): each drawn as a line of its own costs a draw
+// call a frame and the objects of its own, which a large model cannot afford. The model's relationships are held and edited the same way
+// either way; null while they are drawn separately. A test sets the limit low to try the batched drawing on a small model.
+const relationshipBatchLimit = 3000;
+let relationshipBatch = null;
+function chooseRelationshipDrawing(count) {
+    const limit = window.__debugRelationshipBatchLimit ?? relationshipBatchLimit;
+    if (relationshipObjects.size || count <= limit) return;
+    relationshipBatch = createRelationshipBatch(THREE, scene);
+    relationshipPickTargets.push(relationshipBatch.picker);
+}
+window.__debugRelationshipBatch = { active: () => relationshipBatch !== null, size: () => relationshipBatch?.size ?? 0 };
 
 // Label detail per group: 'compact' (the default), 'expanded', or 'hidden'. A hidden label still shows
 // while it is selected, hovered, flagged, pinned, or needed to pick an endpoint, so the canvas never
@@ -1374,7 +1387,7 @@ window.__debugProject = {
 };
 // The interaction tests' limit on a save's text (sendInPartsOver), and how the last open and save went.
 let saveTextLimitForTesting = null;
-const lastProjectTransfers = { open: null, save: null };
+const lastProjectTransfers = { open: null, save: null, engine: null };
 
 // For the interaction tests: the run whose results are open, and where a relationship's parts are among those it recorded.
 window.__debugResults = {
@@ -2190,6 +2203,12 @@ function createDirectionMarker(definition, curve) {
     if (definition.directionality !== 'directed') return null;
 
     const enabled = isEdgeEffectivelyEnabled(definition);
+    if (relationshipBatch) {
+        const marker = relationshipBatch.addMarker({ color: enabled ? definition.color : disabledDisplayColor(definition.color), opacity: enabled ? 1 : 0.4 });
+        marker.userData = { kind: 'relationship', id: definition.id, definition };
+        positionDirectionMarker(marker, curve);
+        return marker;
+    }
     const marker = new THREE.Mesh(
         new THREE.ConeGeometry(0.14, 0.42, 14),
         new THREE.MeshBasicMaterial({
@@ -2215,6 +2234,8 @@ function positionDirectionMarker(marker, curve) {
     const tangent = curve.getTangent(0.64).normalize();
     marker.position.copy(position);
     marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
+    // One of a batched drawing's markers is drawn from its place, written at the next frame.
+    marker.moved?.();
 }
 
 function createRelationship(definition) {
@@ -2224,20 +2245,21 @@ function createRelationship(definition) {
         ...points.controlPoints,
         points.end
     ]);
-    const geometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(42));
     const enabled = isEdgeEffectivelyEnabled(definition);
-    const material = new THREE.LineBasicMaterial({
-        color: enabled ? definition.color : disabledDisplayColor(definition.color),
-        transparent: true,
-        opacity: enabled ? 0.92 : 0.4
-    });
+    const color = enabled ? definition.color : disabledDisplayColor(definition.color);
+    const opacity = enabled ? 0.92 : 0.4;
+    const userData = { kind: 'relationship', id: definition.id, definition, curve };
+    if (relationshipBatch) {
+        // Drawn in the batch (picked through its picker, already a pick target).
+        const line = relationshipBatch.addLine(curve, { color, opacity });
+        line.userData = userData;
+        relationshipObjects.set(definition.id, { line, marker: createDirectionMarker(definition, curve), definition });
+        return;
+    }
+    const geometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(42));
+    const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
     const line = new THREE.Line(geometry, material);
-    line.userData = {
-        kind: 'relationship',
-        id: definition.id,
-        definition,
-        curve
-    };
+    line.userData = userData;
     scene.add(line);
 
     const marker = createDirectionMarker(definition, curve);
@@ -2256,7 +2278,8 @@ function setRelationshipVisibility(id, visible) {
 function setRelationshipDirectionality(definition, directionality) {
     const relationship = relationshipObjects.get(definition.id);
     if (!relationship) return;
-    if (relationship.marker) {
+    if (relationship.marker?.isBatchedMarker) relationship.marker.remove();
+    else if (relationship.marker) {
         scene.remove(relationship.marker);
         const markerIndex = relationshipPickTargets.indexOf(relationship.marker);
         if (markerIndex >= 0) relationshipPickTargets.splice(markerIndex, 1);
@@ -2265,7 +2288,8 @@ function setRelationshipDirectionality(definition, directionality) {
     }
     definition.directionality = directionality;
     relationship.marker = createDirectionMarker(definition, relationship.line.userData.curve);
-    if (relationship.marker) relationshipPickTargets.push(relationship.marker);
+    // A batched drawing's marker is picked through its line (the batch's picker).
+    if (relationship.marker && !relationship.marker.isBatchedMarker) relationshipPickTargets.push(relationship.marker);
     invalidateRelationshipBundles();
     syncContextualOverlays();
 }
@@ -2579,7 +2603,8 @@ function arrayMemberNameById(id) {
 // parameter of its own (first, so its id is the one the live controls use), its in ports' test signals applied, its components flattened,
 // its groups' records taken off and its relationship arrays packed as a file holds them (engineDocument).
 function documentForEngine(document_) {
-    return engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(document_))));
+    // executionProjectDocument gives a copy of its own (stripComponents), which engineDocument may change in place.
+    return engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(document_))), { owned: true });
 }
 
 // How many relationships the model has: its own and every member of its packed arrays.
@@ -2826,8 +2851,11 @@ function updateRelationships() {
             return;
         }
         const curve = new THREE.CatmullRomCurve3(through);
-        relationship.line.geometry.dispose();
-        relationship.line.geometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(42));
+        if (relationship.line.isBatchedLine) relationshipBatch.setCurve(relationship.line, curve);
+        else {
+            relationship.line.geometry.dispose();
+            relationship.line.geometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(42));
+        }
         relationship.line.userData.curve = curve;
         if (relationship.marker) positionDirectionMarker(relationship.marker, curve);
     });
@@ -6053,8 +6081,24 @@ function normalizeEdgeEquationModel(definition, equationModel = definition.equat
     const output = outputNode?.states.some((state) => state.id === base.output?.stateId)
         ? base.output
         : { role: 'target', stateId: targetNode?.states[0]?.id ?? null };
-    const validation = validateEquationLatex(base.latex, bindings);
+    const validation = rememberedEquationReading(base.latex, bindings);
     return { latex: base.latex ?? '', output, bindings, mathJson: validation.valid ? validation.mathJson : null };
+}
+
+// An equation's LaTeX read as validateEquationLatex reads it, remembered by the LaTeX and the symbols it may use (all the reader reads of its
+// bindings): a model of many relationships has a few equations many times over, each read again at every save and validation. Each answer
+// is a copy, so one changed by its caller changes no other's. Forgotten all at once past a few thousand.
+const equationReadings = new Map();
+function rememberedEquationReading(latex, bindings) {
+    const key = `${typeof latex}:${latex}\u0000${bindings.map((binding) => binding.symbol).join('\u0001')}`;
+    let reading = equationReadings.get(key);
+    if (!reading) {
+        const validation = validateEquationLatex(latex, bindings);
+        reading = { valid: validation.valid, mathJson: validation.valid ? validation.mathJson : null };
+        if (equationReadings.size >= 5000) equationReadings.clear();
+        equationReadings.set(key, reading);
+    }
+    return { valid: reading.valid, mathJson: reading.valid ? structuredClone(reading.mathJson) : null };
 }
 
 function captureEdgeModel(definition) {
@@ -8378,7 +8422,7 @@ function scheduleEngineValidation(projectDocument = null) {
     renderValidationPending();
     engineValidationTimer = setTimeout(async () => {
         try {
-            const result = await window.engine.validate(JSON.stringify(documentForEngine(projectDocument ?? serializeProjectDocument())), { supersede: 'model' });
+            const result = await window.engine.validate(await engineContent(documentForEngine(projectDocument ?? serializeProjectDocument())), { supersede: 'model' });
             // A cancelled validation was superseded by a newer one, which will render its own result.
             if (result.cancelled || revision !== validationRevision) return;
             if (!result.available) {
@@ -11713,7 +11757,7 @@ async function startSimulation() {
         // moment it is asked for, so nothing seen with the one before counts as seen with it while the engine is starting.
         if (tour.active) tutorialRunModel = { jobId: null, document: runDocument, finished: false };
         // The project run on its own: its in ports' test signals applied (stage 6); an instance or an export never applies them.
-        const execution = await window.engine.start(JSON.stringify(documentForEngine(runDocument)), {
+        const execution = await window.engine.start(await engineContent(documentForEngine(runDocument)), {
             ...configuration,
             targetTime: runLaunchSettings.targetTime,
             pacing: runLaunchSettings.pacing,
@@ -13770,7 +13814,10 @@ function clearRenderedModel() {
         overlay.element.remove();
     });
     relationshipBundleObjects.clear();
-    relationshipObjects.forEach((relationship) => {
+    if (relationshipBatch) {
+        relationshipBatch.dispose();
+        relationshipBatch = null;
+    } else relationshipObjects.forEach((relationship) => {
         scene.remove(relationship.line);
         relationship.line.geometry.dispose();
         relationship.line.material.dispose();
@@ -13916,6 +13963,7 @@ async function loadProjectDocumentNow(document, {
     model.sharedParameters = nextModel.sharedParameters;
     model.nodes.forEach(createNode);
     model.subsystems.forEach(createSubsystemObject);
+    chooseRelationshipDrawing(model.relationships.length);
     model.relationships.forEach(createRelationship);
     activeSubsystemId = null;
     refreshSubsystemView();
@@ -13982,6 +14030,7 @@ function replaceModelContents(document) {
     model.sharedParameters = nextModel.sharedParameters;
     model.nodes.forEach(createNode);
     model.subsystems.forEach(createSubsystemObject);
+    chooseRelationshipDrawing(model.relationships.length);
     model.relationships.forEach(createRelationship);
     activeSubsystemId = null;
     refreshSubsystemView();
@@ -15075,7 +15124,7 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
             updateAssistantCollapsedStatus(t('assistant.status.ready'));
             return { valid: true, changes: structuredClone(prepared.changes) };
         }
-        const validation = await window.engine.validate(JSON.stringify(documentForEngine(prepared.document)));
+        const validation = await window.engine.validate(await engineContent(documentForEngine(prepared.document)));
         if (validation.cancelled || revision !== assistantPreviewRevision) return { valid: false, superseded: true };
         if (!validation.available) throw new LocalizedError('assistant.validatorUnavailable');
         if (!validation.report.valid) {
@@ -15623,7 +15672,7 @@ async function commitCausalInference() {
         status.textContent = localizedMessage(error);
         return;
     }
-    const validation = await window.engine.validate(JSON.stringify(documentForEngine(prepared.document)));
+    const validation = await window.engine.validate(await engineContent(documentForEngine(prepared.document)));
     if (validation.cancelled) return;
     if (!validation.available || !validation.report.valid) {
         status.className = 'equationDiagnostics';
@@ -16910,7 +16959,7 @@ async function runParameterTuningReplay() {
     rememberReplaySetup();
     status.textContent = t('tuning.replay.replaying', { span: formatDuration(plan.configuration.targetTime) });
     try {
-        const run = await window.engine.run(JSON.stringify(documentForEngine(plan.document)), plan.configuration);
+        const run = await window.engine.run(await engineContent(documentForEngine(plan.document)), plan.configuration);
         if (parameterTuningReplay !== replay) return; // the card was reset while it ran
         if (!run.available) throw new Error(t('engineUnavailable.simulation'));
         replay.lastRun = { plan, series: resultSeriesForStateIds(run.result, plan.outputs.map((output) => output.stateId)) };
@@ -17440,7 +17489,7 @@ async function renderParameterTuningComparison() {
 
         const document_ = documentWithFittedValues();
 
-        const runResult = await window.engine.run(JSON.stringify(documentForEngine(document_)), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
+        const runResult = await window.engine.run(await engineContent(documentForEngine(document_)), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
         if (!runResult.available) throw new Error(t('engineUnavailable.simulation'));
 
         const simulatedByState = resultSeriesForStateIds(runResult.result, parameterTuningState.mapping.map((entry) => entry.stateId));
@@ -17748,8 +17797,8 @@ async function renderParameterTuningObjectiveOutcome(run, objective) {
         if (!stateIds.length) return;
         status.textContent = `${summary} ${t('tuning.outcome.plotting')}`;
         const configuration = { globalTimeStep: objective.timeStep, outputInterval: objective.timeStep, targetTime: objective.targetTime };
-        const before = await window.engine.run(JSON.stringify(documentForEngine(serializeProjectDocument())), configuration);
-        const after = await window.engine.run(JSON.stringify(documentForEngine(documentWithFittedValues())), configuration);
+        const before = await window.engine.run(await engineContent(documentForEngine(serializeProjectDocument())), configuration);
+        const after = await window.engine.run(await engineContent(documentForEngine(documentWithFittedValues())), configuration);
         if (!before.available || !after.available) throw new Error(t('engineUnavailable.simulation'));
         const beforeSeries = resultSeriesForStateIds(before.result, stateIds);
         const afterSeries = resultSeriesForStateIds(after.result, stateIds);
@@ -17802,7 +17851,7 @@ async function applyFittedValues(values) {
     } catch (error) {
         return { applied: false, message: localizedMessage(error) };
     }
-    const validation = await window.engine.validate(JSON.stringify(documentForEngine(prepared.document)));
+    const validation = await window.engine.validate(await engineContent(documentForEngine(prepared.document)));
     if (validation.cancelled) return { applied: false, message: '' };
     if (!validation.available || !validation.report.valid) {
         return {
@@ -21264,7 +21313,7 @@ async function objectiveTrial() {
     if (problem) return { error: problem };
     const unbound = parameterTuningProgram.bindings.find((binding) => !binding.key || (binding.kind === 'measured' ? !binding.column : binding.id === null || binding.id === undefined));
     if (unbound) return { error: t('tuning.objectiveTest.unbound', { key: unbound.key }) };
-    const run = await window.engine.run(JSON.stringify(documentForEngine(serializeProjectDocument())), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
+    const run = await window.engine.run(await engineContent(documentForEngine(serializeProjectDocument())), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
     if (!run?.available) return { error: t('tuning.objectiveTest.engineUnavailable') };
     const times = (run.result?.samples ?? []).map((sample) => Number(sample.time));
     const stateSeries = resultSeriesForStateIds(run.result, parameterTuningProgram.bindings.filter((binding) => binding.kind === 'state').map((binding) => binding.id));
@@ -23772,6 +23821,22 @@ function projectFileDocument(projectDocument, ownership) {
 
 function projectFileText(fileDocument) {
     return `${JSON.stringify(fileDocument, null, 4)}\n`;
+}
+
+// A model as the engine is sent it (validation, a run): its text; or, for a large model, its document in parts as Save sends one
+// (src/projectTransfer.mjs), which main hands the engine without ever making it one text (docs/proposals/largerProjects.md, stage 4). The
+// text of a model of 100,000 relationships is some 200 MB, made, sent and read again at every validation; past the string limit it cannot
+// be made at all. The web edition's engine runs in the page and takes the text.
+const engineTransferAbove = 20000;
+async function engineContent(document_) {
+    const size = (document_.nodes?.length ?? 0) + (document_.edges?.length ?? 0);
+    const above = window.__debugEngineTransferAbove ?? engineTransferAbove;
+    if (!window.projectFiles?.beginTransfer || size <= above) {
+        lastProjectTransfers.engine = 'text';
+        return JSON.stringify(document_);
+    }
+    lastProjectTransfers.engine = 'parts';
+    return { transfer: await sendTransfer(document_, { begin: window.projectFiles.beginTransfer, put: window.projectFiles.putTransferPart }) };
 }
 
 // What Save sends main: the file's text, as it always was; or, for a model whose text would pass the string limit, the document in parts
@@ -29932,6 +29997,7 @@ function render(time) {
         labelsRefreshed = true;
     }
     ensureArrayDrawings();
+    relationshipBatch?.flush();
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
     // The reads into an FMU end at its terminals, laid out just now: drawn again when one has moved, for whatever reason.

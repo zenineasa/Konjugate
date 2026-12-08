@@ -167,8 +167,10 @@ export function stripEdgeGroups(document, { keepArrayIds = false } = {}) {
 // What the engine is given: no group records (members keep their groupId, as stripEdgeGroups says), and every relationship array packed
 // as a file holds it, which the engine expands itself (docs/relationshipArrays.md). A model without arrays is the flat graph
 // stripEdgeGroups gives.
-export function engineDocument(document) {
-    const flattened = structuredClone(document);
+// `owned`: the document is the caller's own copy, made for this (executionProjectDocument's answer is), so it is changed in place rather than
+// copied again: a large model's document copied twice over for each validation took a second.
+export function engineDocument(document, { owned = false } = {}) {
+    const flattened = owned ? document : structuredClone(document);
     delete flattened.edgeGroups;
     return relationshipArraysForEngine(flattened);
 }

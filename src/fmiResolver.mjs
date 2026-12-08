@@ -391,10 +391,11 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
 // on an edge or source term. Kept as its own pass rather than folded into resolveInstalledPlugins
 // (a different storage layout, a different resolver, the same "resolve before validate" shape);
 // src/engineAdapter.mjs runs both passes before every validate/run.
-export async function resolveInstalledFmus(content, { fmuDirectory } = {}) {
+// `owned`: `content` is the caller's own document, changed in place and given back as a document (resolveReferencesInDocument).
+export async function resolveInstalledFmus(content, { fmuDirectory } = {}, { owned = false } = {}) {
     // An in port's test signal is the host's too, applied before anything else (docs/proposals/rootPorts.md, stage 6).
     content = contentForEngine(content);
-    const document = typeof content === 'string' ? JSON.parse(content) : structuredClone(content);
+    const document = typeof content === 'string' ? JSON.parse(content) : owned ? content : structuredClone(content);
     let changed = false;
     // An FMU that may be loaded only once in a process (canBeInstantiatedOnlyOncePerProcess) cannot be two nodes: refused, naming them.
     const byFmu = new Map();
@@ -437,5 +438,6 @@ export async function resolveInstalledFmus(content, { fmuDirectory } = {}) {
         document.requires = document.requires.filter((entry) => !handled.has(entry));
         if (!document.requires.length) delete document.requires;
     }
+    if (owned && typeof content !== 'string') return document;
     return changed ? JSON.stringify(document) : (typeof content === 'string' ? content : JSON.stringify(document));
 }

@@ -11,6 +11,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { convertLatexToMarkup } from 'mathlive';
 import { DocumentController } from './documentController.mjs';
+import { createIdIndex } from './idIndex.mjs';
 import { EntityEditor, resultLockedControls, resultLockedMathFields } from './entityEditor.mjs';
 import { createTour } from './tour.mjs';
 import { bindingInsertTitle, EquationEditor, referenceLabel, letMathFieldsWrap, ReferenceChips, showAddParameterActions } from './equationEditor.mjs';
@@ -664,6 +665,18 @@ const emptyProjectDocument = {
     edgeGroups: []
 };
 const model = hydrateProjectDocument(emptyProjectDocument);
+// A node or relationship by its id, as `model.nodes.find((node) => node.id === id)` finds it, without reading the model through (idIndex.mjs):
+// a large model's drawing asks for every relationship's two ends.
+const nodeById = createIdIndex(() => model.nodes);
+const ownRelationshipById = createIdIndex(() => model.relationships);
+// The list's items become those of `items`, the list itself kept (code holds it): item by item, since a list as long as a large model's
+// relationships (somewhere past 100,000) is more than one call takes as its arguments, and `list.splice(0, n, ...items)` throws.
+function replaceListContents(list, items) {
+    list.length = items.length;
+    for (let index = 0; index < items.length; index += 1) list[index] = items[index];
+}
+const liveNodeById = (id) => { const node = nodeById(id); return node && !node.deleted ? node : undefined; };
+const liveRelationshipById = (id) => { const relationship = ownRelationshipById(id); return relationship && !relationship.deleted ? relationship : undefined; };
 let currentProjectPath = null;
 // Data launcher add-ons keep with the project ({ addonId: entry }; see docs/projectSchema.md). It sits beside the
 // model rather than in it: it is read when a project is loaded and written when it is saved, and never reaches
@@ -1466,8 +1479,8 @@ function disabledDisplayColor(color) {
 // Re-enabling the node alone is enough to bring every edge on it back, with no per-edge cleanup.
 function isEdgeEffectivelyEnabled(edge) {
     if (edge.enabled === false) return false;
-    const sourceNode = model.nodes.find((node) => node.id === edge.source);
-    const targetNode = model.nodes.find((node) => node.id === edge.target);
+    const sourceNode = nodeById(edge.source);
+    const targetNode = nodeById(edge.target);
     return sourceNode?.enabled !== false && targetNode?.enabled !== false;
 }
 
@@ -1648,7 +1661,7 @@ function subsystemForNodeInView(node) {
 }
 
 function displayObjectForNode(nodeId) {
-    const definition = model.nodes.find((node) => node.id === nodeId);
+    const definition = nodeById(nodeId);
     if (!definition || definition.deleted) return null;
     if (definition.subsystemId === activeSubsystemId) return nodeObjects.get(nodeId);
     const subsystem = subsystemForNodeInView(definition);
@@ -1839,7 +1852,7 @@ function showRootPort(portKey) {
 
 function describeBoundaryCrossing(crossing) {
     const edge = relationshipById(crossing.edgeId);
-    const outside = model.nodes.find((node) => node.id === crossing.externalNodeId);
+    const outside = nodeById(crossing.externalNodeId);
     // The outside node is the edge's target when the inside node is its source.
     const outsideStateId = crossing.role === 'source' ? edge.targetStateId : edge.sourceStateId;
     const state = outside.states?.find((candidate) => candidate.id === outsideStateId) ?? null;
@@ -1960,7 +1973,7 @@ function createSubsystemTerminal(description, { position, side }) {
 // Selects a terminal's relationship and opens its editor: a click on the terminal's label or on its diamond.
 function selectSubsystemTerminal(edgeId) {
     const terminal = subsystemTerminals.get(edgeId);
-    const definition = model.relationships.find((relationship) => relationship.id === edgeId && !relationship.deleted);
+    const definition = liveRelationshipById(edgeId);
     // An array's member: its array's card, the member picked.
     if (!definition) {
         openRelationshipOrMember(edgeId);
@@ -1991,7 +2004,7 @@ function moveSubsystemTerminal(subsystemId, edgeId, position) {
 
 // Leaves the subsystem for the view that shows the outside node itself, and selects it there.
 function goToOutsideNode(nodeId) {
-    const definition = model.nodes.find((node) => node.id === nodeId && !node.deleted);
+    const definition = liveNodeById(nodeId);
     if (!definition) return;
     enterSubsystem(definition.subsystemId ?? null);
     const object = nodeObjects.get(nodeId);
@@ -2576,7 +2589,7 @@ function relationshipCount() {
 
 // A relationship by its id: the model's own, or an array's member made, or null.
 function relationshipById(id) {
-    return model.relationships.find((relationship) => relationship.id === Number(id) && !relationship.deleted) ?? heldRelationships().memberEdge(id);
+    return liveRelationshipById(Number(id)) ?? heldRelationships().memberEdge(id);
 }
 
 // What a reader of some nodes needs of the model's relationships: its own, every member touching those nodes, and one member for each
@@ -2621,7 +2634,7 @@ function arrayDegrees() {
 
 // A relationship's editor, or for a member of a packed array its array's card with it picked.
 function openRelationshipOrMember(relationshipId, options = {}) {
-    const relationship = model.relationships.find((candidate) => candidate.id === relationshipId && !candidate.deleted);
+    const relationship = liveRelationshipById(relationshipId);
     if (relationship) {
         selectRelationship(relationship);
         openRelationshipEditor(relationship, undefined, undefined, options);
@@ -2790,7 +2803,7 @@ function arrayMemberOfRow(arrayId, row) {
 
 // A member's name by its nodes ("Firefly 17 ↔ Firefly 42").
 function arrayMemberName(record, member) {
-    const name = (id) => model.nodes.find((node) => node.id === id)?.title ?? model.nodes.find((node) => node.id === id)?.name ?? String(id);
+    const name = (id) => nodeById(id)?.title ?? nodeById(id)?.name ?? String(id);
     return memberName(record, member, name);
 }
 
@@ -2799,15 +2812,20 @@ model.relationships.forEach(createRelationship);
 const relationshipBundleObjects = new Map();
 
 function updateRelationships() {
+    requestFrame();
     syncSubsystemBoundaries();
     arrayDrawingsStale = true;
     relationshipObjects.forEach((relationship) => {
         const points = relationshipPoints(relationship.definition);
-        const curve = new THREE.CatmullRomCurve3([
-            points.start,
-            ...points.controlPoints,
-            points.end
-        ]);
+        const through = [points.start, ...points.controlPoints, points.end];
+        // Its ends and bends where they were (a rename, a parameter changed): its line kept. Made again, every relationship's line would
+        // be sent to the graphics card again at the next frame, which for a large model takes many seconds.
+        const { curve: drawn } = relationship.line.userData;
+        if (drawn && drawn.points.length === through.length && drawn.points.every((point, index) => point.equals(through[index]))) {
+            if (relationship.marker) positionDirectionMarker(relationship.marker, drawn);
+            return;
+        }
+        const curve = new THREE.CatmullRomCurve3(through);
         relationship.line.geometry.dispose();
         relationship.line.geometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(42));
         relationship.line.userData.curve = curve;
@@ -2833,7 +2851,7 @@ function programReads() {
         if (node.deleted || !['cpp', 'python', 'fmi'].includes(implementation?.kind)) continue;
         for (const binding of implementation.bindings ?? []) {
             if (binding?.kind !== 'state' || binding.nodeId === undefined || binding.nodeId === null || binding.nodeId === node.id) continue;
-            const source = model.nodes.find((candidate) => candidate.id === binding.nodeId && !candidate.deleted);
+            const source = liveNodeById(binding.nodeId);
             const state = source?.states?.find((candidate) => candidate.id === binding.stateId);
             if (!state) continue;
             // An FMU's input by the FMU's own name, once its ports are known (they may not be, as the page starts).
@@ -3032,7 +3050,7 @@ function removeBoxTerminals(key) {
 
 function boxTerminalStart(box, input) {
     if (box.kind !== 'fmu') {
-        const node = model.nodes.find((candidate) => candidate.id === input.nodeId);
+        const node = nodeById(input.nodeId);
         const state = node?.states.find((candidate) => candidate.id === input.stateId);
         return state ? stateValueText(state.initialValue, state.unit).text : null;
     }
@@ -3242,7 +3260,7 @@ function boxDropTarget(event, drag = null) {
     }
     const label = under?.closest('.node-label-container');
     if (label) {
-        const node = model.nodes.find((candidate) => candidate.id === Number(label.dataset.node) && !candidate.deleted);
+        const node = liveNodeById(Number(label.dataset.node));
         const row = !drag || drag.rowsShown?.has(Number(label.dataset.node)) ? under.closest('dl > div') : null;
         const index = row ? [...row.parentElement.children].indexOf(row) : -1;
         return node ? { kind: 'node', node, stateId: index >= 0 ? node.states[index]?.id ?? null : null } : null;
@@ -3250,7 +3268,7 @@ function boxDropTarget(event, drag = null) {
     if (under === renderer.domElement) {
         setPointerFromEvent(event);
         const hit = rootNodeFromIntersection(firstIntersection(nodePickTargets));
-        const node = hit ? model.nodes.find((candidate) => candidate.id === hit.userData.id && !candidate.deleted) : null;
+        const node = hit ? liveNodeById(hit.userData.id) : null;
         return node ? { kind: 'node', node, stateId: null } : null;
     }
     return null;
@@ -3342,7 +3360,7 @@ async function endBoxPortDrag(event) {
 // then reads a step late, as it reads every input.
 function connectFmuInput(box, input, source) {
     const object = nodeObjects.get(box.id);
-    const from = model.nodes.find((node) => node.id === source.nodeId);
+    const from = nodeById(source.nodeId);
     const state = from?.states.find((candidate) => candidate.id === source.stateId);
     if (!object || !state) return;
     changeNodeModel(object, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, input.key, fmuInputBinding(input.key, source, box.id)); });
@@ -3806,7 +3824,9 @@ function captureNodeModel(node) {
         // Shared parameters ride along so linking, unlinking and editing a shared value are one
         // undoable step with the source-term edit that caused them.
         sharedParameters: structuredClone(model.sharedParameters),
-        bindings: model.relationships.map((edge) => ({
+        // The states its relationships read and write: only those on this node, since an edit of the node changes no other's (a state
+        // removed clears the bindings to it, changeNodeModel), and a large model's every relationship would make each edit read it through.
+        bindings: model.relationships.filter((edge) => edge.source === definition.id || edge.target === definition.id).map((edge) => ({
             id: edge.id,
             sourceStateId: edge.sourceStateId,
             targetStateId: edge.targetStateId
@@ -3836,7 +3856,7 @@ function applyNodeModel(node, snapshot) {
     if (!snapshot.resets?.length) delete definition.resets;
     definition.appearanceParts = snapshot.appearanceParts?.length ? definition.appearanceParts : null;
     snapshot.bindings.forEach((binding) => {
-        const edge = model.relationships.find((candidate) => candidate.id === binding.id);
+        const edge = ownRelationshipById(binding.id);
         if (edge) {
             edge.sourceStateId = binding.sourceStateId;
             edge.targetStateId = binding.targetStateId;
@@ -3887,7 +3907,7 @@ function changeNodeModel(node, mutate, describe = null) {
     }
     const validStateIds = new Set(after.states.map((state) => state.id));
     after.bindings.forEach((binding) => {
-        const edge = model.relationships.find((candidate) => candidate.id === binding.id);
+        const edge = ownRelationshipById(binding.id);
         if (edge?.source === node.userData.id && !validStateIds.has(binding.sourceStateId)) binding.sourceStateId = null;
         if (edge?.target === node.userData.id && !validStateIds.has(binding.targetStateId)) binding.targetStateId = null;
     });
@@ -6020,8 +6040,8 @@ function normalizeEdgeEquationModel(definition, equationModel = definition.equat
     // A relationship with several equations (equationModel.outputs) is kept as it is: its own editor
     // (renderSeveralEquations) changes it, and nothing else may rewrite its bindings or drop its equations.
     if (Array.isArray(equationModel?.outputs)) return structuredClone(equationModel);
-    const sourceNode = model.nodes.find((node) => node.id === definition.source);
-    const targetNode = model.nodes.find((node) => node.id === definition.target);
+    const sourceNode = nodeById(definition.source);
+    const targetNode = nodeById(definition.target);
     const base = equationModel ?? {
         latex: definition.equation ?? '',
         output: { role: 'target', stateId: definition.targetStateId ?? null },
@@ -6240,7 +6260,7 @@ function renderEdgeDirection(definition, several = isSeveralEquations(definition
         button.setAttribute('aria-checked', String(on));
         button.disabled = several || Boolean(activeResult);
     }
-    const title = (id) => model.nodes.find((node) => node.id === id)?.title ?? '';
+    const title = (id) => nodeById(id)?.title ?? '';
     const from = title(definition.source);
     const to = title(definition.target);
     $('#edgeDirectionReadout').textContent = bothWays ? t('cards.edge.direction.readoutBoth', { from, to }) : t('cards.edge.direction.readoutOne', { from, to });
@@ -6441,7 +6461,7 @@ function renderEdgeEditor(definition) {
     output.replaceChildren();
     // The states of both ends, by name, each end its own group.
     [['source', definition.source], ['target', definition.target]].forEach(([role, nodeId]) => {
-        const node = model.nodes.find((candidate) => candidate.id === nodeId);
+        const node = nodeById(nodeId);
         if (!node) return;
         const group = document.createElement('optgroup');
         group.label = t('cards.edge.outputGroup', { role, node: node.title });
@@ -6659,8 +6679,8 @@ function addRelationshipReset(definition) {
 
 // The relationship's two nodes and what its equations may read.
 function severalContext(snapshot) {
-    const sourceNode = model.nodes.find((node) => node.id === snapshot.source);
-    const targetNode = model.nodes.find((node) => node.id === snapshot.target);
+    const sourceNode = nodeById(snapshot.source);
+    const targetNode = nodeById(snapshot.target);
     return { sourceNode, targetNode, candidates: equationCandidates(snapshot.equationModel, sourceNode, targetNode, snapshot.parameters) };
 }
 
@@ -7015,8 +7035,8 @@ $('#termPluginProvider').addEventListener('change', (event) => {
 
 // Providers get simulation time from their evaluation context, so time is not a bindable input.
 function providerReferenceCandidates(definition) {
-    const sourceNode = model.nodes.find((node) => node.id === definition.source);
-    const targetNode = model.nodes.find((node) => node.id === definition.target);
+    const sourceNode = nodeById(definition.source);
+    const targetNode = nodeById(definition.target);
     return reconcileEquationBindings([], sourceNode, targetNode, definition.parameters).filter((binding) => binding.kind !== 'time');
 }
 
@@ -8043,7 +8063,7 @@ function applyBundleTemplate(template) {
         hint.hidden = false;
         $('#statusText').textContent = message;
     };
-    const selected = [...selectedNodeIds].map((id) => model.nodes.find((node) => node.id === id)).filter((node) => node && !node.deleted);
+    const selected = [...selectedNodeIds].map((id) => nodeById(id)).filter((node) => node && !node.deleted);
     const labels = template.endpoints.map((endpoint) => endpoint.label).join(listSeparator());
     if (selected.length !== template.endpoints.length) {
         fail(t('library.bundle.selectFirst', { count: template.endpoints.length, labels, name: template.name }));
@@ -8277,7 +8297,7 @@ function navigateToValidationIssue(item) {
     // strictly more useful destination than the issue's own generic `location` -- jump straight to
     // it instead, focusing the row's value input specifically rather than its first (Name) field.
     if (item.attributedParameter?.kind === 'edge') {
-        const relationship = model.relationships.find((candidate) => candidate.id === Number(item.attributedParameter.ownerId));
+        const relationship = ownRelationshipById(Number(item.attributedParameter.ownerId));
         // A member of an array drawn as one: its array's card, the member picked.
         if (!relationship && openRelationshipOrMember(Number(item.attributedParameter.ownerId))) return;
         if (relationship) {
@@ -8320,7 +8340,7 @@ function navigateToValidationIssue(item) {
             : { name: '#editNodeName', numerics: '#editNodeUpdates', states: '#nodeEditorStates .editorStateRow input', sourceTerms: '#nodeEditorStates .ownPart' }[item.location.field];
         if (field) requestAnimationFrame(() => $(field)?.focus());
     } else if (item.location.kind === 'edge') {
-        const relationship = model.relationships.find((candidate) => candidate.id === Number(item.location.entityId));
+        const relationship = ownRelationshipById(Number(item.location.entityId));
         if (!relationship) {
             openRelationshipOrMember(Number(item.location.entityId));
             return;
@@ -8333,6 +8353,8 @@ function navigateToValidationIssue(item) {
 
 function updateValidationStatus() {
     lateReadsCache = null;
+    // The model changed: drawn again.
+    requestFrame();
     scheduleEngineValidation();
     scheduleAutosave();
 }
@@ -8655,7 +8677,7 @@ async function cutRingAt(issue, cut) {
     applyDocumentChange((document_) => {
         const current = ringCutsOfIssue(document_, issue).find((candidate) => candidate.edgeId === cut.edgeId && candidate.readStateId === cut.readStateId);
         return current ? cutRingWithPreviousStep(document_, current, allocateModelEntityId) : null;
-    }, t('canvas.ring.cutDone', { relationship: model.relationships.find((relationship) => relationship.id === cut.edgeId)?.title ?? t('canvas.ring.theLink') }));
+    }, t('canvas.ring.cutDone', { relationship: ownRelationshipById(cut.edgeId)?.title ?? t('canvas.ring.theLink') }));
 }
 
 // With a result shown the model is locked: the button says it closes the result first, and asks as Close and edit does.
@@ -8734,6 +8756,7 @@ async function projectResultAtTime(targetTime) {
 }
 
 function projectResultSampleValue(sample) {
+    requestFrame();
     if (!sample) return;
     activeResultCurrentSample = sample;
     sample.states.forEach((state) => updateDisplayedState(state.stateId, state.value));
@@ -8824,7 +8847,7 @@ function showPartValues(root = document) {
 // it), which are changed where the component lives, not here; null when the card's entity is the model's own.
 function linkedComponentShownIn(card) {
     const linkedDefinitionOfNode = (nodeId) => {
-        const node = model.nodes.find((item) => item.id === nodeId);
+        const node = nodeById(nodeId);
         const definition = node?.subsystemId == null ? null : subsystemDefinitionOf(subsystemById(owningInstanceId(node.subsystemId)));
         return definition?.link && !definition.link.editing ? definition : null;
     };
@@ -9211,17 +9234,17 @@ function renderExecutionSummary() {
     if (activeResult.checkpointEvery > 1) {
         methodLines.push(t('results.execution.checkpoints', { every: activeResult.checkpointEvery, megabytes: Math.max(1, Math.round((activeResult.checkpointBudget ?? 0) / 1e6)) }));
     }
-    const nodeName = (nodeId) => model.nodes.find((node) => node.id === nodeId)?.name ?? t('results.execution.node', { id: nodeId });
+    const nodeName = (nodeId) => nodeById(nodeId)?.name ?? t('results.execution.node', { id: nodeId });
     if (integration?.steppedNodeIds?.length) {
         methodLines.push(t('results.execution.stepped', { count: integration.steppedNodeIds.length, names: shownNames(integration.steppedNodeIds.map(nodeName)) }));
     }
     if (integration?.heldTerms?.length) {
-        const termName = ({ sourceId }) => model.relationships.find((edge) => edge.id === sourceId)?.name ?? arrayMemberNameById(sourceId)
+        const termName = ({ sourceId }) => ownRelationshipById(sourceId)?.name ?? arrayMemberNameById(sourceId)
             ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? t('results.execution.term', { id: sourceId });
         methodLines.push(t('results.execution.held', { count: integration.heldTerms.length, names: shownNames(integration.heldTerms.map(termName)) }));
     }
     // Event location (docs/proposals/integrators.md): the switches located and stepped to, or, under Euler, the conditions it did not locate.
-    const conditionName = ({ sourceId }) => model.relationships.find((edge) => edge.id === sourceId)?.name ?? arrayMemberNameById(sourceId)
+    const conditionName = ({ sourceId }) => ownRelationshipById(sourceId)?.name ?? arrayMemberNameById(sourceId)
         ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? t('results.execution.term', { id: sourceId });
     if (integration?.switchingConditions) {
         methodLines.push(t('results.execution.switches', { events: integration.events ?? 0, conditions: integration.switchingConditions }));
@@ -9330,7 +9353,7 @@ function describeStabilityFinding(finding) {
     // source navigateToValidationIssue's openNodeEditor(node.userData.definition) call already
     // trusts), not on model.nodes[] directly -- state lookups (symbol) still use model.nodes[],
     // which does carry real per-state data.
-    const node = model.nodes.find((candidate) => candidate.id === finding.nodeId);
+    const node = nodeById(finding.nodeId);
     const nodeTitle = nodeObjects.get(finding.nodeId)?.userData?.definition?.title;
     const state = finding.stateId ? node?.states.find((candidate) => candidate.id === finding.stateId) : null;
     // A finding about the whole model (Adaptive's stiffness test) names no node.
@@ -9751,8 +9774,8 @@ function parameterOwnersInModel() {
 const expandedSharedParameters = new Set();
 
 function edgeOwnerLabel(relationship) {
-    const source = model.nodes.find((node) => node.id === relationship.source)?.title ?? '?';
-    const target = model.nodes.find((node) => node.id === relationship.target)?.title ?? '?';
+    const source = nodeById(relationship.source)?.title ?? '?';
+    const target = nodeById(relationship.target)?.title ?? '?';
     return `${relationship.title} (${source} → ${target})`;
 }
 
@@ -10654,6 +10677,7 @@ function renderForkParameterControls() {
 }
 
 function applyLiveResult(jobId, result) {
+    requestFrame();
     if (!simulationRunning || (activeEngineJobId && jobId !== activeEngineJobId)) return;
     activeEngineJobId ??= jobId;
     recordLiveSamples(jobId, result);
@@ -13520,8 +13544,8 @@ function createRelationshipBundleOverlay(key) {
 }
 
 function renderRelationshipBundle(overlay, bundle) {
-    const source = model.nodes.find((node) => node.id === bundle.source);
-    const target = model.nodes.find((node) => node.id === bundle.target);
+    const source = nodeById(bundle.source);
+    const target = nodeById(bundle.target);
     // Its arrow says which way what it holds acts, as each row's does: one way (→, from the node it runs from), both ways (⇄), or a mix.
     const directed = bundle.relationships.filter((relationship) => relationship.directionality === 'directed');
     const forward = directed.every((relationship) => relationship.source === bundle.source);
@@ -13882,12 +13906,12 @@ async function loadProjectDocumentNow(document, {
     model.activeRunConfigurationId = nextModel.activeRunConfigurationId;
     // Run until is the opened project's own, never the one before's.
     projectRunUntil = null;
-    model.nodes.splice(0, model.nodes.length, ...nextModel.nodes);
-    model.relationships.splice(0, model.relationships.length, ...nextModel.relationships);
-    model.subsystems.splice(0, model.subsystems.length, ...nextModel.subsystems);
+    replaceListContents(model.nodes, nextModel.nodes);
+    replaceListContents(model.relationships, nextModel.relationships);
+    replaceListContents(model.subsystems, nextModel.subsystems);
     model.subsystemDefinitions = nextModel.subsystemDefinitions;
     // Edge groups too: the project's own, or none, never the ones of the project before.
-    model.edgeGroups.splice(0, model.edgeGroups.length, ...nextModel.edgeGroups);
+    replaceListContents(model.edgeGroups, nextModel.edgeGroups);
     model.relationshipArrays = nextModel.relationshipArrays;
     model.sharedParameters = nextModel.sharedParameters;
     model.nodes.forEach(createNode);
@@ -13948,12 +13972,12 @@ function replaceModelContents(document) {
     model.requires = nextModel.requires;
     model.runConfigurations = nextModel.runConfigurations;
     model.activeRunConfigurationId = nextModel.activeRunConfigurationId;
-    model.nodes.splice(0, model.nodes.length, ...nextModel.nodes);
-    model.relationships.splice(0, model.relationships.length, ...nextModel.relationships);
-    model.subsystems.splice(0, model.subsystems.length, ...nextModel.subsystems);
+    replaceListContents(model.nodes, nextModel.nodes);
+    replaceListContents(model.relationships, nextModel.relationships);
+    replaceListContents(model.subsystems, nextModel.subsystems);
     model.subsystemDefinitions = nextModel.subsystemDefinitions;
     // Edge groups too: the project's own, or none, never the ones of the project before.
-    model.edgeGroups.splice(0, model.edgeGroups.length, ...nextModel.edgeGroups);
+    replaceListContents(model.edgeGroups, nextModel.edgeGroups);
     model.relationshipArrays = nextModel.relationshipArrays;
     model.sharedParameters = nextModel.sharedParameters;
     model.nodes.forEach(createNode);
@@ -15230,7 +15254,7 @@ function renderCausalInferenceMapping() {
         const select = document.createElement('select');
         select.append(new Option(t('causal.createNode', { name: entry.suggestedSymbol ?? suggestSymbol(entry.columnName) }), causalMappingCreateValue));
         nodesForMapping.forEach((node) => {
-            const modelNode = model.nodes.find((candidate) => candidate.id === node.id);
+            const modelNode = nodeById(node.id);
             node.states.forEach((state) => {
                 select.append(new Option(`${qualifiedNodeTitle(modelNode)} · ${state.name}`, causalMappingValue(node.id, state.id)));
             });
@@ -15515,7 +15539,7 @@ async function commitCausalInference() {
     const newEntryCount = causalInferenceState.mapping.filter((entry) => entry.createNew).length;
     const existingPositions = causalInferenceState.mapping
         .filter((entry) => !entry.createNew)
-        .map((entry) => model.nodes.find((node) => node.id === entry.nodeId)?.position)
+        .map((entry) => nodeById(entry.nodeId)?.position)
         .filter((position) => position?.length === 3);
     const circleCenter = existingPositions.length
         ? existingPositions.reduce((sum, position) => [0, 1, 2].map((axis) => sum[axis] + position[axis] / existingPositions.length), [0, 0, 0])
@@ -15546,7 +15570,7 @@ async function commitCausalInference() {
             });
             resolvedColumns.set(entry.columnName, { nodeRef, stateRef, symbol });
         } else {
-            const node = model.nodes.find((candidate) => candidate.id === entry.nodeId);
+            const node = nodeById(entry.nodeId);
             const state = node.states.find((candidate) => candidate.id === entry.stateId);
             resolvedColumns.set(entry.columnName, { nodeId: entry.nodeId, stateId: entry.stateId, symbol: state.symbol });
         }
@@ -16264,7 +16288,7 @@ function glowForTwin(request, { hold = false, picking = false } = {}) {
 function showInModelForTwin({ stateId, parameterId } = {}) {
     const node = stateId !== undefined
         ? model.nodes.find((candidate) => !candidate.deleted && candidate.states?.some((state) => state.id === stateId))
-        : model.nodes.find((candidate) => candidate.id === nodesForTwin({ parameterIds: [parameterId] })[0]);
+        : nodeById(nodesForTwin({ parameterIds: [parameterId] })[0]);
     if (!node) return false;
     if ((node.subsystemId ?? null) !== activeSubsystemId) enterSubsystem(node.subsystemId ?? null);
     const object = nodeObjects.get(node.id);
@@ -16477,7 +16501,7 @@ function renderParameterTuningMapping() {
     const container = $('#parameterTuningMappingRows');
     container.replaceChildren();
     parameterTuningState.mapping.forEach((entry) => {
-        const modelNode = model.nodes.find((node) => node.id === entry.nodeId);
+        const modelNode = nodeById(entry.nodeId);
         const state = modelNode?.states.find((candidate) => candidate.id === entry.stateId);
         const row = document.createElement('div');
         row.className = 'causalInferenceMappingRow';
@@ -17422,7 +17446,7 @@ async function renderParameterTuningComparison() {
         const simulatedByState = resultSeriesForStateIds(runResult.result, parameterTuningState.mapping.map((entry) => entry.stateId));
         const times = parsed.rows.map((row) => row.time);
         const entries = parameterTuningState.mapping.map((entry) => {
-            const node = model.nodes.find((candidate) => candidate.id === entry.nodeId);
+            const node = nodeById(entry.nodeId);
             const state = node?.states.find((candidate) => candidate.id === entry.stateId);
             const columnIndex = parsed.columnNames.indexOf(entry.columnName);
             const simulatedSamples = simulatedByState.get(entry.stateId) ?? [];
@@ -19402,7 +19426,7 @@ const agentHandlers = {
     },
     selection(_params, agent) {
         requireAgentConsent(agent);
-        const nodes = [...selectedNodeIds].map((id) => model.nodes.find((node) => node.id === id && !node.deleted)).filter(Boolean).map((node) => ({ id: node.id, name: node.title }));
+        const nodes = [...selectedNodeIds].map((id) => liveNodeById(id)).filter(Boolean).map((node) => ({ id: node.id, name: node.title }));
         const relationship = selectedRelationship ? { id: selectedRelationship.definition.id, name: selectedRelationship.definition.title } : null;
         const result = agentResultInfo();
         return { nodes, relationship, result, ...(result ? { values: agentStateValues(currentDisplayedSample()).filter((value) => !nodes.length || nodes.some((node) => node.name === value.node)) } : {}) };
@@ -20017,8 +20041,8 @@ function createPickedRelationship() {
     relationshipPick.template = null;
     $('#componentLibraryHint').hidden = true;
     if (!source || !target || source === target || activeResult) return;
-    const sourceNode = model.nodes.find((node) => node.id === source);
-    const targetNode = model.nodes.find((node) => node.id === target);
+    const sourceNode = nodeById(source);
+    const targetNode = nodeById(target);
     const parameters = (template?.parameters ?? []).map((parameter) => ({
         id: allocateModelEntityId(), name: parameter.name, symbol: parameter.symbol, value: Number(parameter.value) || 0, unit: parameter.unit ?? '',
         mode: parameter.mode ?? 'constant', ...(parameter.mode === 'live' && parameter.control ? { control: structuredClone(parameter.control) } : {})
@@ -20826,7 +20850,7 @@ function renderProgramOutputRows(definition) {
     // One state's equation around this part says where a single output lands; several outputs say it row by row.
     edgeProgramSection.addOutputButton.hidden = !canAdd && !several;
     edgeProgramSection.outputRows.hidden = !several;
-    const ends = [['source', definition.source], ['target', definition.target]].map(([role, nodeId]) => [role, model.nodes.find((node) => node.id === nodeId)]).filter(([, node]) => node);
+    const ends = [['source', definition.source], ['target', definition.target]].map(([role, nodeId]) => [role, nodeById(nodeId)]).filter(([, node]) => node);
     edgeProgramSection.outputRows.replaceChildren(...outputs.map((output, index) => {
         const row = document.createElement('div');
         row.className = 'programOutputRow';
@@ -21042,7 +21066,7 @@ function arrayProgramMember(record) {
 
 // The relationship a code editor target's program belongs to: the model's own, or a relationship array's member it is read by.
 function relationshipOfTarget(target) {
-    if (target?.type === 'editor') return model.relationships.find((candidate) => candidate.id === target.relationshipId) ?? null;
+    if (target?.type === 'editor') return ownRelationshipById(target.relationshipId) ?? null;
     if (target?.type === 'array') return programOfTarget(target)?.member ?? null;
     return null;
 }
@@ -21060,7 +21084,7 @@ function programOfTarget(target) {
     // Write it in C++: the C++ version being written of the program at `of`, which is the program its ports and bindings are.
     if (target?.type === 'cppVersion') return programOfTarget(target.of);
     if (target?.type === 'editor') {
-        const relationship = model.relationships.find((candidate) => candidate.id === target.relationshipId && !candidate.deleted);
+        const relationship = liveRelationshipById(target.relationshipId);
         const implementation = relationship?.implementation;
         if (!implementation || implementation.kind === 'plugin' || implementation.kind === 'equation') return null;
         return { implementation, title: relationship.title, parameters: relationship.parameters, program: true,
@@ -21211,7 +21235,7 @@ function bindProgramPort(target, { key, value }) {
     }
     const rebind = (implementation) => { implementation.bindings = bindPort(implementation.bindings, key, binding); };
     if (target.type === 'editor') {
-        const relationship = model.relationships.find((candidate) => candidate.id === target.relationshipId);
+        const relationship = ownRelationshipById(target.relationshipId);
         changeEdgeModel(relationship, (snapshot) => rebind(snapshot.implementation));
     } else if (target.type === 'array') {
         // The port bound on its member, written into the array's definition by role, for every member.
@@ -21270,7 +21294,7 @@ window.providerEditor.onRequest?.(async ({ action, target, payload }) => {
         if (!found?.implementation.previous?.length) return { applied: false, error: t('codeEditor.bind.programGone') };
         if (activeResult) return { applied: false, error: t('codeEditor.cannotApply.resultsLocked') };
         const restore = (implementation) => backToPrevious(implementation) ?? implementation;
-        if (at.type === 'editor') changeEdgeModel(model.relationships.find((candidate) => candidate.id === at.relationshipId), (snapshot) => { snapshot.implementation = restore(snapshot.implementation); });
+        if (at.type === 'editor') changeEdgeModel(ownRelationshipById(at.relationshipId), (snapshot) => { snapshot.implementation = restore(snapshot.implementation); });
         else if (at.type === 'node') changeNodeModel(nodeObjects.get(at.nodeId), (snapshot) => { snapshot.implementation = restore(snapshot.implementation); });
         else if (at.type === 'sourceTerm') changeSourceTermModel(nodeObjects.get(at.nodeId), at.termId, (term) => { term.implementation = restore(term.implementation); });
         else if (at.type === 'array') changeArrayProgram(at.arrayId, restore);
@@ -21388,7 +21412,7 @@ window.providerEditor.onApplied(({ source, target }) => {
         const of = editTarget.of;
         const swap = (implementation) => (implementation.kind === 'python' ? swapToCpp(implementation, source) : { ...implementation, source });
         if (!programOfTarget(of)) return fail(t('codeEditor.cannotApply.partGone'));
-        if (of.type === 'editor') changeEdgeModel(model.relationships.find((candidate) => candidate.id === of.relationshipId), (snapshot) => { snapshot.implementation = swap(snapshot.implementation); });
+        if (of.type === 'editor') changeEdgeModel(ownRelationshipById(of.relationshipId), (snapshot) => { snapshot.implementation = swap(snapshot.implementation); });
         else if (of.type === 'node') changeNodeModel(nodeObjects.get(of.nodeId), (snapshot) => { snapshot.implementation = swap(snapshot.implementation); });
         else if (of.type === 'array') changeArrayProgram(of.arrayId, swap);
         else changeSourceTermModel(nodeObjects.get(of.nodeId), of.termId, (term) => { term.implementation = swap(term.implementation); });
@@ -21396,7 +21420,7 @@ window.providerEditor.onApplied(({ source, target }) => {
     }
     if (editTarget.type === 'editor') {
         if (activeResult) return fail(t('codeEditor.cannotApply.resultsLocked'));
-        const relationship = model.relationships.find((candidate) => candidate.id === editTarget.relationshipId);
+        const relationship = ownRelationshipById(editTarget.relationshipId);
         if (!relationship?.implementation || relationship.deleted) return fail(t('codeEditor.cannotApply.relationshipGone'));
         changeEdgeModel(relationship, (snapshot) => {
             snapshot.implementation.source = source;
@@ -25617,7 +25641,7 @@ function updateLabelPeek() {
     $$('.node-label-container').forEach((label) => label.classList.toggle('peek', Number(label.dataset.node) === hoveredNodeId));
     const keys = new Set();
     for (const id of [selectedRelationship?.id, hoveredRelationshipId]) {
-        const relationship = id == null ? null : model.relationships.find((candidate) => candidate.id === id);
+        const relationship = id == null ? null : ownRelationshipById(id);
         if (relationship) keys.add(relationshipBundleKey(relationship));
     }
     relationshipBundleObjects.forEach((overlay, key) => overlay.element.classList.toggle('peek', keys.has(key)));
@@ -26121,7 +26145,7 @@ function memberEdgesForGroup(groupId) {
 
 function groupPreviewPair(group) {
     const resolvable = group.memberNodeIds
-        .map((id) => model.nodes.find((node) => node.id === id))
+        .map((id) => nodeById(id))
         .filter((node) => node && !node.deleted);
     return [resolvable[0] ?? null, resolvable[1] ?? null];
 }
@@ -26267,7 +26291,7 @@ function renderEdgeGroupEditor(group) {
     const membersList = $('#groupMembersList');
     membersList.replaceChildren();
     const members = group.memberNodeIds
-        .map((id) => model.nodes.find((node) => node.id === id))
+        .map((id) => nodeById(id))
         .filter((node) => node && !node.deleted);
     if (!members.length) membersList.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.edgeGroup.noMembers'))}</p>`;
     members.forEach((node) => {
@@ -26423,7 +26447,7 @@ function changeGroupOutputSymbol(group) {
     const autoAdd = $('#groupAutoAddStates').checked;
     const affectedNodes = autoAdd
         ? group.memberNodeIds
-            .map((id) => model.nodes.find((node) => node.id === id))
+            .map((id) => nodeById(id))
             .filter((node) => node && !node.deleted && unresolvedGroupSymbols({ group: { definition: after.definition }, node }).length)
         : [];
     const nodeStatesBefore = new Map(affectedNodes.map((node) => [node.id, structuredClone(node.states)]));
@@ -26432,7 +26456,7 @@ function changeGroupOutputSymbol(group) {
     });
     const nodeStatesAfter = new Map(affectedNodes.map((node) => [node.id, structuredClone(node.states)]));
     const applyNodeStates = (statesById) => statesById.forEach((states, nodeId) => {
-        const node = model.nodes.find((candidate) => candidate.id === nodeId);
+        const node = nodeById(nodeId);
         if (node) node.states = structuredClone(states);
     });
 
@@ -26601,7 +26625,7 @@ function findArrayMembers(text, { step = false } = {}) {
     const drawing = record && arrayDrawings.get(record.id);
     if (!drawing) return;
     if (!step) {
-        const names = drawing.nodeIds.map((id) => { const node = model.nodes.find((candidate) => candidate.id === id); return node?.title ?? node?.name ?? ''; });
+        const names = drawing.nodeIds.map((id) => { const node = nodeById(id); return node?.title ?? node?.name ?? ''; });
         arrayFindRows = findMembers(drawing.table, parseMemberQuery(text, { words: [memberWord()] }), names, { twoWay: bothWays(record) });
         arrayFindAt = 0;
     } else if (arrayFindRows.length) {
@@ -26653,7 +26677,7 @@ function renderArrayMembersList({ revealPicked = false } = {}) {
     const columns = Object.entries(record.perMember?.parameters ?? {});
     const nodeNames = new Map();
     const nodeName = (id) => {
-        if (!nodeNames.has(id)) { const node = model.nodes.find((candidate) => candidate.id === id); nodeNames.set(id, node?.title ?? node?.name ?? String(id)); }
+        if (!nodeNames.has(id)) { const node = nodeById(id); nodeNames.set(id, node?.title ?? node?.name ?? String(id)); }
         return nodeNames.get(id);
     };
     const rows = [];
@@ -26685,7 +26709,7 @@ async function plotArrayMember() {
     const record = activeArrayRecord();
     const member = pickedMemberOf(record);
     if (!member || !activeResult) return;
-    const nodeOf = (id) => model.nodes.find((node) => node.id === id);
+    const nodeOf = (id) => nodeById(id);
     const endState = (role, nodeId) => {
         const node = nodeOf(nodeId);
         const symbol = /^(?:source|target)\.(.+)$/.exec(record.definition[role]?.stateId ?? '')?.[1];
@@ -27035,7 +27059,7 @@ function createEdgeGroupFromSelection() {
 
 function addNodeToGroup(group, nodeId) {
     if (activeResult || group.memberNodeIds.includes(nodeId)) return false;
-    const node = model.nodes.find((candidate) => candidate.id === nodeId && !candidate.deleted);
+    const node = liveNodeById(nodeId);
     if (!node) return false;
     if (!confirmEdgeGroupSize(group.memberNodeIds.length + 1)) return false;
     const autoAdd = $('#groupAutoAddStates').checked;
@@ -27261,8 +27285,8 @@ function deleteSubsystemAction(id, { confirmed = false } = {}) {
     ].filter(Boolean);
     if (!confirmed && !window.confirm(t('cards.subsystem.confirmDelete', { subsystem: subsystem.name, parts: joinList(parts) }))) return false;
     const subsystems = plan.subsystemIds.map(subsystemById).filter(Boolean);
-    const nodes = plan.nodeIds.map((nodeId) => model.nodes.find((node) => node.id === nodeId)).filter(Boolean);
-    const edges = [...plan.insideEdgeIds, ...plan.boundaryEdgeIds].map((edgeId) => model.relationships.find((edge) => edge.id === edgeId)).filter(Boolean);
+    const nodes = plan.nodeIds.map((nodeId) => nodeById(nodeId)).filter(Boolean);
+    const edges = [...plan.insideEdgeIds, ...plan.boundaryEdgeIds].map((edgeId) => ownRelationshipById(edgeId)).filter(Boolean);
     const apply = (deleted) => {
         [...subsystems, ...nodes, ...edges].forEach((entity) => { entity.deleted = deleted; });
         hideCards();
@@ -27286,12 +27310,12 @@ function insideLinkedInstance(subsystemId) {
 function moveNodesToSubsystem(nodeIds, targetSubsystemId, { positions = null } = {}) {
     if (activeResult) return false;
     if (targetSubsystemId !== null && !subsystemById(targetSubsystemId)) return false;
-    const linkedEnd = [targetSubsystemId, ...nodeIds.map((nodeId) => model.nodes.find((node) => node.id === nodeId)?.subsystemId ?? null)].find((id) => id !== null && insideLinkedInstance(id));
+    const linkedEnd = [targetSubsystemId, ...nodeIds.map((nodeId) => nodeById(nodeId)?.subsystemId ?? null)].find((id) => id !== null && insideLinkedInstance(id));
     if (linkedEnd !== undefined) {
         $('#statusText').textContent = t('cards.subsystem.linkedMove', { subsystem: subsystemById(owningInstanceId(linkedEnd))?.name ?? '', where: editComponentLabel(subsystemDefinitionOf(subsystemById(owningInstanceId(linkedEnd)))?.link) ?? t('cards.subsystem.itsFile') });
         return false;
     }
-    const nodes = nodeIds.map((nodeId) => model.nodes.find((node) => node.id === nodeId && !node.deleted))
+    const nodes = nodeIds.map((nodeId) => liveNodeById(nodeId))
         .filter((node) => node && (node.subsystemId ?? null) !== targetSubsystemId);
     if (!nodes.length) return false;
     const previous = new Map(nodes.map((node) => [node.id, node.subsystemId ?? null]));
@@ -27444,7 +27468,7 @@ function reconcileModel(current, next) {
     };
     nextModel.nodes.forEach((definition) => {
         const before = currentNodes.get(definition.id);
-        const existing = model.nodes.find((node) => node.id === definition.id);
+        const existing = nodeById(definition.id);
         if (!existing) {
             model.nodes.push(definition);
             createNode(definition);
@@ -27481,14 +27505,14 @@ function reconcileModel(current, next) {
         object.scale.fromArray(definition.scale ?? [1, 1, 1]);
     });
     currentNodes.forEach((unused, id) => {
-        const existing = model.nodes.find((node) => node.id === id);
+        const existing = nodeById(id);
         if (existing) existing.deleted = true;
     });
     const currentEdges = byId(current.edges);
     const nextEdges = byId(next.edges);
     nextModel.relationships.forEach((definition) => {
         const before = currentEdges.get(definition.id);
-        const existing = model.relationships.find((edge) => edge.id === definition.id);
+        const existing = ownRelationshipById(definition.id);
         if (!existing) {
             model.relationships.push(definition);
             createRelationship(definition);
@@ -27507,7 +27531,7 @@ function reconcileModel(current, next) {
         if (definition.extraFields) existing.extraFields = definition.extraFields; else delete existing.extraFields;
     });
     currentEdges.forEach((unused, id) => {
-        const existing = model.relationships.find((edge) => edge.id === id);
+        const existing = ownRelationshipById(id);
         if (existing) existing.deleted = true;
     });
     nextModel.subsystems.forEach((definition) => {
@@ -28911,7 +28935,7 @@ function setPortsPanelOpen(open, { highlight = null } = {}) {
 
 // A port's node and state, as a person finds them: "Room · Temperature", with where it is when inside a subsystem.
 function portOwnerText(port) {
-    const node = model.nodes.find((candidate) => candidate.id === port.nodeId);
+    const node = nodeById(port.nodeId);
     const state = node?.states.find((candidate) => candidate.id === port.stateId);
     const path = node?.subsystemId != null ? ` · ${subsystemPathName(node.subsystemId)}` : '';
     return `${node?.title ?? ''} · ${state?.label || state?.symbol || port.symbol}${path}`;
@@ -28919,7 +28943,7 @@ function portOwnerText(port) {
 
 // The value a port's state shows now: its value at the time shown while results are open.
 function portValueNow(port) {
-    const state = model.nodes.find((candidate) => candidate.id === port.nodeId)?.states.find((candidate) => candidate.id === port.stateId);
+    const state = nodeById(port.nodeId)?.states.find((candidate) => candidate.id === port.stateId);
     return state?.value ?? portStartText(port);
 }
 
@@ -29016,7 +29040,7 @@ function portRow(port, locked) {
         edit.addEventListener('click', () => openPortScheduleDialog(port));
     }
     $('[data-port-node]', row).addEventListener('click', () => {
-        const node = model.nodes.find((candidate) => candidate.id === port.nodeId && !candidate.deleted);
+        const node = liveNodeById(port.nodeId);
         if (!node) return;
         if ((node.subsystemId ?? null) !== activeSubsystemId) enterSubsystem(node.subsystemId ?? null);
         const object = nodeObjects.get(node.id);
@@ -29836,6 +29860,7 @@ window.__debugFirstSteps = { offer: offerFirstSteps, offered: () => firstStepsOf
 const settleWaiters = { frame: [], camera: [], labels: [] };
 let cameraStillFrames = 0;
 function settleWaiter(kind) {
+    requestFrame();
     return new Promise((resolve) => settleWaiters[kind].push(resolve));
 }
 function releaseSettleWaiters(kind) {
@@ -29850,14 +29875,35 @@ window.__debugSettle = {
     labels: () => settleWaiter('labels')
 };
 
+// The canvas is drawn when something asks for it (requestFrame) and otherwise only now and then, so a model whose every frame is costly
+// does not keep the page busy drawing what has not changed. A frame asked for is drawn once the last one's cost allows (at most 30 a
+// second, and half the time left to the rest of the page); one nobody asked for, once ten frames' cost has passed: as often as asked
+// frames for a model that draws in a few milliseconds (so nothing changes for it), every few seconds for one that takes most of a second,
+// which still shows anything changed without asking. Asking: anything a person does in the window, a change to the model, a result's
+// sample shown, the camera moving, and anyone waiting for a frame (window.__debugSettle).
+// A function's own property, not a variable: asked for by code that runs while the module is still being read.
+function requestFrame() {
+    requestFrame.pending = true;
+}
+requestFrame.pending = true;
+let frameMilliseconds = 0;
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'input', 'change', 'click', 'resize', 'focus', 'blur']) {
+    window.addEventListener(type, requestFrame, { capture: true, passive: true });
+}
 let lastRenderTime = 0;
 let lastLabelRefresh = 0;
 function render(time) {
     requestAnimationFrame(render);
-    if (document.hidden || time - lastRenderTime < 1000 / 30) return;
+    if (document.hidden) return;
+    const gap = requestFrame.pending ? Math.max(1000 / 30, 2 * frameMilliseconds) : Math.max(1000 / 30, 10 * frameMilliseconds);
+    if (time - lastRenderTime < gap) return;
+    requestFrame.pending = false;
+    const frameStarted = performance.now();
     lastRenderTime = time;
     const cameraMoved = updateCameraAnimation(time) || orbitControls.update();
     cameraStillFrames = cameraMoved ? 0 : cameraStillFrames + 1;
+    // Moving, or not yet still for two frames (when the camera's waiters are let go): the next frame is wanted too.
+    if (cameraMoved || cameraStillFrames < 2) requestFrame();
     let labelsRefreshed = false;
     updateViewCube();
     // A model seen from far back keeps its shapes: the fog thins with the distance, and the far plane keeps up.
@@ -29897,6 +29943,11 @@ function render(time) {
         releaseSettleWaiters('camera');
         if (labelsRefreshed) releaseSettleWaiters('labels');
     }
+    // Still waited for (the labels, refreshed every quarter second): drawn again until they are let go.
+    if (settleWaiters.camera.length || settleWaiters.labels.length) requestFrame();
+    // What a frame costs, smoothed: a single slow one (a shader compiled) does not slow the drawing for long.
+    const cost = performance.now() - frameStarted;
+    frameMilliseconds = frameMilliseconds === 0 ? cost : 0.7 * frameMilliseconds + 0.3 * cost;
 }
 
 // The status line's whole message on hover, however it was set: shortened on the bar when it is long (styles.css).

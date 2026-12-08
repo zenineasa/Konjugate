@@ -21,7 +21,7 @@ import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument } from '../src/modelCodec.mjs';
 import {
     arrayMembers, checkRelationshipArray, expandRelationshipArrays, isPackedDocument, packRelationshipArrays, relationshipArraysRequirement,
-    relationshipArraysSentinelName, relationshipsAlike, storeAsRelationshipArray, storeAsSeparateRelationships, storeGroupAsRelationshipArray, unpackRelationshipArrays
+    relationshipArraysSentinelName, relationshipArraysSentinelStateId, relationshipsAlike, storeAsRelationshipArray, storeAsSeparateRelationships, storeGroupAsRelationshipArray, unpackRelationshipArrays
 } from '../src/relationshipArrays.mjs';
 import { knownProjectRequirements, unknownProjectRequirement } from '../src/projectRequirements.mjs';
 import { chunkedModelRequirement } from '../src/projectFileForms.mjs';
@@ -114,8 +114,10 @@ test('a file with an array says it needs relationship arrays and starts with the
     const { arrayed, flat } = allToAllFireflies();
     const file = JSON.parse(fileText(arrayed));
     assert.ok(file.requires.includes(relationshipArraysRequirement));
+    // Its ends are the first node, at a state no node has (docs/relationshipArrays.md, The sentinel).
+    const end = { nodeId: file.nodes[0].id, stateId: relationshipArraysSentinelStateId };
     assert.deepEqual(file.edges[0], {
-        id: file.edges[0].id, name: relationshipArraysSentinelName, sentinel: relationshipArraysRequirement, source: { nodeId: 0 }, target: { nodeId: 0 }
+        id: file.edges[0].id, name: relationshipArraysSentinelName, sentinel: relationshipArraysRequirement, source: end, target: end
     });
     assert.equal(file.edges.length, 1, 'All the pulses are the array\'s.');
     assert.deepEqual(Object.keys(file).slice(Object.keys(file).indexOf('edges'), Object.keys(file).indexOf('edges') + 2), ['edges', 'relationshipArrays']);
@@ -157,8 +159,8 @@ test('the released apps refuse a file with an array at open, naming what it need
         // v1.4.15's own reader decodes the file (the container is version 1, the model one gzip member) ...
         const text = await releasedProjectFile.decodeProjectFile(bytes);
         // ... and its open path refuses it at the sentinel, naming it.
-        assert.throws(() => openInV1(JSON.parse(text)), { message: `Edge “${relationshipArraysSentinelName}” references a missing node.` }, `${name}: v1.4.15 does not refuse it by name`);
-        assert.throws(() => openInV2(JSON.parse(text)), { message: `The relationship “${relationshipArraysSentinelName}” references a missing node.` }, `${name}: v2.3.5 does not refuse it by name`);
+        assert.throws(() => openInV1(JSON.parse(text)), { message: `Edge “${relationshipArraysSentinelName}” references a missing source state.` }, `${name}: v1.4.15 does not refuse it by name`);
+        assert.throws(() => openInV2(JSON.parse(text)), { message: `The relationship “${relationshipArraysSentinelName}” references a missing state at its from end.` }, `${name}: v2.3.5 does not refuse it by name`);
     }
 });
 

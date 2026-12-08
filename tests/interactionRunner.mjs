@@ -20,6 +20,8 @@ import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { decodeProjectFile, encodeProjectFile } from '../src/projectFile.mjs';
 import { arrayParameterIds, detachArrayMember, fileFormOfHeld, heldRelationshipArrays, packRelationshipArrays, storeAsRelationshipArray } from '../src/relationshipArrays.mjs';
+import { describeComponentDocument as describeInV1, placeComponentAsReleased as placeInV1 } from './fixtures/olderVersions/v1.4.15/readers/componentPlacement.mjs';
+import { describeComponentDocument as describeInV2, placeComponentAsReleased as placeInV2 } from './fixtures/olderVersions/v2.3.5/readers/componentPlacement.mjs';
 import { allToAllFireflies, conductionGroup, diffusionArray, programArray } from './fixtures/relationshipArrayModels.mjs';
 import { largeModel } from '../benchmarks/largeModels/models.mjs';
 import { projectFilesIn, savedFingerprint } from './fixtures/roundTripSaves.mjs';
@@ -7787,6 +7789,106 @@ export async function runInteractionTests(driver) {
         sameFile(await fileContent(), beforeDeleting, 'Undoing the deletion did not give the file back byte for byte.');
         await undoRedo('undo');
         sameFile(await fileContent(), before, 'Undoing the subsystem did not give the file back byte for byte.');
+    });
+
+    await run('fireflies coupled by a relationship array wholly in a subsystem: its component holds the array packed, another instance, a component file placed, and the subsystem dissolved, each undone byte for byte', async () => {
+        const opened = await loadArrayedFireflies();
+        const before = await fileContent();
+        const count = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`);
+        const sameFile = (now, then, what) => {
+            if (now === then) return;
+            let at = 0;
+            while (now[at] === then[at]) at += 1;
+            assert.fail(`${what} It differs at ${at}: …${now.slice(Math.max(0, at - 300), at + 200)}… where it was …${then.slice(Math.max(0, at - 300), at + 200)}…`);
+        };
+        await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(opened.nodes.map((node) => node.id))})`);
+        assert.equal(await evaluate(window, `window.__debugArrays.createSubsystem('Swarm')`), true);
+        await evaluate(window, `window.__debugArrays.sync()`);
+        const made = await savedProject();
+        const swarm = made.subsystems.find((subsystem) => subsystem.name === 'Swarm');
+        // Its definition holds the array as its entry, not its 45 pulses; the project's entry carries its key.
+        const definition = made.subsystemDefinitions.find((entry) => entry.id === swarm.definitionId).document;
+        assert.equal(definition.relationshipArrays.length, 1);
+        assert.equal(definition.edges.length, 0);
+        assert.equal(made.relationshipArrays.length, 1);
+        assert.equal(made.relationshipArrays[0].definitionKey, definition.relationshipArrays[0].id);
+        assert.equal(await count(), '45');
+        const withSwarm = await fileContent();
+        // Another instance: its own entry, over its own fireflies, no pulse made a relationship of its own.
+        assert.equal(await evaluate(window, `window.__debugArrays.placeAnother(${swarm.id})`), true);
+        await waitFor(window, `window.__debugProject.nodeCount() === 20`, 'Another instance was not placed.');
+        assert.equal(await count(), '90');
+        const placed = await savedProject();
+        assert.equal(placed.relationshipArrays.length, 2);
+        assert.equal(placed.edges.filter((edge) => edge.sentinel === undefined).length, 0);
+        assert.ok(placed.relationshipArrays.every((entry) => entry.detached === undefined));
+        await waitFor(window, `window.__arrayMembersDrawn() === 90`, 'The other instance\'s pulses are not drawn.');
+        await undoRedo('undo');
+        sameFile(await fileContent(), withSwarm, 'Undoing the other instance did not give the file back byte for byte.');
+        // Saved as a component file: the array packed, with what a Konjugate needs to read it; placed as a copy, and saved again the same.
+        const file = await evaluate(window, `window.__debugArrays.componentFile(${swarm.id})`);
+        const component = JSON.parse(file);
+        assert.equal(component.relationshipArrays.length, 1);
+        assert.ok(component.requires.includes('relationshipArrays'));
+        assert.ok(component.edges[0].sentinel !== undefined);
+        const copyId = await evaluate(window, `window.__debugArrays.placeComponentFile(${JSON.stringify(file)}, 'Swarm')`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 20`, 'The component file was not placed.');
+        assert.equal(await count(), '90');
+        const copyFile = JSON.parse(await evaluate(window, `window.__debugArrays.componentFile(${copyId})`));
+        assert.equal(JSON.stringify({ ...copyFile, component: { ...copyFile.component, name: component.component.name } }), file, 'The placed component saved again is not its file.');
+        await undoRedo('undo');
+        sameFile(await fileContent(), withSwarm, 'Undoing the placed component file did not give the file back byte for byte.');
+        // Dissolved: the array is the model's again, its key taken off, every pulse kept.
+        assert.equal(await evaluate(window, `window.__debugArrays.dissolve(${swarm.id})`), true);
+        await evaluate(window, `window.__debugArrays.sync()`);
+        const dissolved = await savedProject();
+        assert.equal(dissolved.relationshipArrays.length, 1);
+        assert.equal(dissolved.relationshipArrays[0].definitionKey, undefined);
+        assert.equal(await count(), '45');
+        await undoRedo('undo');
+        sameFile(await fileContent(), withSwarm, 'Undoing the dissolving did not give the file back byte for byte.');
+        // One firefly moved out: the subsystem's entry keeps its other nine, and its nine pulses cross the boundary as an entry of the model's
+        // own, packed, listed by pair; no pulse is made a relationship of its own. Undone, redone and undone, the file each time as it was.
+        assert.equal(await evaluate(window, `window.__debugArrays.move([${opened.nodes[0].id}], null)`), true);
+        await evaluate(window, `window.__debugArrays.sync()`);
+        const movedOut = await savedProject();
+        assert.equal(movedOut.edges.filter((edge) => edge.sentinel === undefined).length, 0);
+        assert.equal(movedOut.relationshipArrays.length, 2);
+        const crossing = movedOut.relationshipArrays.find((entry) => entry.members.pattern === 'pairs');
+        assert.equal(crossing.members.pairs.length, 9);
+        assert.equal(crossing.definitionKey, undefined);
+        assert.ok(movedOut.relationshipArrays.find((entry) => entry !== crossing).definitionKey != null);
+        assert.equal(await count(), '45');
+        await waitFor(window, `window.__arrayMembersDrawn() === 45`, 'The pulses crossing the boundary are not drawn.');
+        const movedOutFile = await fileContent();
+        await undoRedo('undo');
+        await evaluate(window, `window.__debugArrays.sync()`);
+        sameFile(await fileContent(), withSwarm, 'Undoing the move did not give the file back byte for byte.');
+        await undoRedo('redo');
+        await evaluate(window, `window.__debugArrays.sync()`);
+        sameFile(await fileContent(), movedOutFile, 'Redoing the move did not give the moved file back byte for byte.');
+        await undoRedo('undo');
+        await evaluate(window, `window.__debugArrays.sync()`);
+        sameFile(await fileContent(), withSwarm, 'Undoing the move again did not give the file back byte for byte.');
+        await undoRedo('undo');
+        sameFile(await fileContent(), before, 'Undoing the subsystem did not give the file back byte for byte.');
+        // The component file opened as a project and saved (what Save, Save as and autosave write): still refused by released placement,
+        // naming what it needs, with the notice on their card, its array as the file has it and every sentinel at a node it has.
+        await evaluate(window, `(async () => { await window.__debugProject.load(${file}, 'swarm.kjt'); })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 10 && window.__arrayMembersDrawn() === 45`, 'The component file did not open as a project.');
+        const resaved = JSON.parse(await fileContent());
+        assert.deepEqual(resaved.relationshipArrays, component.relationshipArrays, 'The component file opened and saved lost its array.');
+        assert.ok(resaved.requires.includes('relationshipArrays'));
+        assert.equal(resaved.component.description, component.component.description);
+        const sentinels = resaved.edges.filter((edge) => edge.sentinel !== undefined);
+        assert.ok(sentinels.length && sentinels.every((edge) => edge.source.stateId === -1 && resaved.nodes.some((node) => node.id === edge.source.nodeId)), 'A sentinel of the saved file is not at a node it has.');
+        for (const [place, describe, message] of [
+            [placeInV1, describeInV1, 'Edge “Needs a newer Konjugate (2.4 or later): relationship arrays” references a missing source state.'],
+            [placeInV2, describeInV2, 'The relationship “Needs a newer Konjugate (2.4 or later): relationship arrays” references a missing state at its from end.']
+        ]) {
+            assert.throws(() => place({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], nodes: [], edges: [] }, structuredClone(resaved)), { message });
+            assert.ok(describe(resaved).description.startsWith('Needs a newer Konjugate (2.4 or later): relationship arrays.'));
+        }
     });
 
     await run('a relationship array\'s own parameter made live in the parameters table is one live control for every member during a run and in a fork', async () => {

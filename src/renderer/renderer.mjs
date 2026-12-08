@@ -151,7 +151,7 @@ import {
     unresolvedGroupSymbols
 } from '../edgeGroups.mjs';
 import {
-    arrayMemberAt, arrayMemberById, withArrayMemberImplementation, arrayLiveVariables, arrayTuningVariables, changeArrayDefinition, withArrayLiveLinked, checkRelationshipArray, withArrayFittedValues, withArrayTuningLinked, withArrayTwinLinked, detachArrayMember, fileFormOfHeld, setArrayMemberParameter, unpackRecords, heldRelationshipArrays, largestArrayId, relationshipsAlike, separateHeldArray, storeGroupAsRelationshipArray, storeHeldAsArray
+    arrayMemberAt, arrayMemberById, withArrayMemberImplementation, arrayLiveVariables, arrayTuningVariables, changeArrayDefinition, withArrayLiveLinked, checkRelationshipArray, withArrayFittedValues, withArrayTuningLinked, withArrayTwinLinked, detachArrayMember, fileFormOfHeld, heldComponentBlock, setArrayMemberParameter, unpackRecords, heldRelationshipArrays, largestArrayId, relationshipsAlike, separateHeldArray, storeGroupAsRelationshipArray, storeHeldAsArray
 } from '../relationshipArrays.mjs';
 import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
@@ -13659,6 +13659,10 @@ function serializeProjectDocument() {
         // Relationships that can no longer be one array (changed one by one meanwhile) stay the group's ordinary relationships.
         if (document_.edges.filter((edge) => edge.groupId === group.id).length >= 2) {
             try { document_ = storeGroupAsRelationshipArray(document_, group.id, { id: record.id }).document; } catch { /* left as relationships */ }
+            // An array made from a component's definition keeps its key (docs/relationshipArrays.md, Arrays in components).
+            if (record.definitionKey != null) {
+                document_ = { ...document_, relationshipArrays: (document_.relationshipArrays ?? []).map((entry) => (entry.id === record.id ? { ...entry, definitionKey: record.definitionKey } : entry)) };
+            }
         }
     }
     return heldRelationshipArrays(document_, { normalize: (edge) => relationshipToDocument(relationshipFromDocument(edge), modelCodecContext), packed });
@@ -13833,9 +13837,11 @@ async function loadProjectDocumentNow(document, {
     (document.subsystemDefinitions ?? []).forEach((definition) => { if (definition.link) delete definition.link.editing; });
     // A component file opened as a project opens like any project; a bar says what it is.
     $('#componentProjectBar').hidden = !document.component;
-    projectComponentBlock = document.component ? structuredClone(document.component) : null;
+    // Held as the app holds it: a file with relationship arrays starts its description with a notice for released versions.
+    const componentBlock = heldComponentBlock(document);
+    projectComponentBlock = componentBlock ? structuredClone(componentBlock) : null;
     projectOpenedAsComponent = Boolean(document.component);
-    savedInterfaceDocument = path && document.component ? structuredClone({ nodes: document.nodes ?? [], sharedParameters: document.sharedParameters ?? [], component: document.component }) : null;
+    savedInterfaceDocument = path && document.component ? structuredClone({ nodes: document.nodes ?? [], sharedParameters: document.sharedParameters ?? [], component: componentBlock }) : null;
     linkedWarningSignature = null;
     const nextModel = hydrateProjectDocument(document);
     projectAddonData = addonDataOf(document);
@@ -26706,7 +26712,11 @@ window.__debugArrays = {
     // Definitions brought in step now, as they are a moment after an edit.
     sync: () => { syncComponents(); return true; },
     // Place another instance, as its card's button does.
-    placeAnother: (id) => applyDocumentChange((document_) => placeAnotherInstance(document_, id).document, t('cards.subsystem.undo.placedAnother', { subsystem: '' }))
+    placeAnother: (id) => applyDocumentChange((document_) => placeAnotherInstance(document_, id).document, t('cards.subsystem.undo.placedAnother', { subsystem: '' })),
+    // The component file Save as component file writes for a subsystem (without its ownership), and a component document placed as a copy,
+    // as the place card places it: the new instance's id.
+    componentFile: (id) => { syncComponents(); return JSON.stringify(componentDocumentOf(serializeProjectDocument(), id)); },
+    placeComponentFile: (content, name) => placeComponentDocument(JSON.parse(content), { name })
 };
 // How many members the arrays' drawings hold: the canvas has drawn an opened model's arrays.
 window.__arrayMembersDrawn = () => ensureArrayDrawings() ?? [...arrayDrawings.values()].reduce((sum, drawing) => sum + drawing.table.size, 0);
@@ -26929,7 +26939,25 @@ function dissolveSubsystemAction(id) {
     ];
     const keyedBefore = keyed.map((entity) => [entity, structuredClone({ extraFields: entity.extraFields, states: entity.states, sourceTerms: entity.sourceTerms, parameters: entity.parameters })]);
     const nestedBefore = model.subsystems.filter((candidate) => contents.nestedSubsystemIds.includes(candidate.id)).map((candidate) => [candidate, candidate.definitionKey]);
+    // So do the relationship arrays wholly inside it (docs/relationshipArrays.md, Arrays in components): each entry is replaced by one
+    // without its key, never changed in place, and undo puts the entry it had back.
+    // A node deleted on the canvas is still listed in the held entry (it becomes a hole when saved), so it does not count.
+    const deletedNodeIds = new Set(model.nodes.filter((node) => node.deleted).map((node) => node.id));
+    const arrayNodes = (record) => (record.members.pattern === 'pairs' ? record.members.pairs.flat() : record.members.nodes.list).filter((nodeId) => nodeId != null && !deletedNodeIds.has(nodeId));
+    const keyedArrays = new Map((model.relationshipArrays ?? [])
+        .filter((record) => record.definitionKey != null && arrayNodes(record).length && arrayNodes(record).every((nodeId) => inside.has(nodeId)))
+        .map((record) => {
+            const { definitionKey: unusedKey, ...unkeyed } = record;
+            return [record.id, { keyed: record, unkeyed }];
+        }));
     const apply = (dissolved) => {
+        if (keyedArrays.size) {
+            model.relationshipArrays = (model.relationshipArrays ?? []).map((record) => {
+                const entry = keyedArrays.get(record.id);
+                return entry ? (dissolved ? entry.unkeyed : entry.keyed) : record;
+            });
+            refreshArrayDrawings();
+        }
         keyedBefore.forEach(([entity, saved]) => {
             if (dissolved) forgetDefinitionKeys(entity);
             else Object.entries(structuredClone(saved)).forEach(([key, value]) => { if (value === undefined) delete entity[key]; else entity[key] = value; });
@@ -27015,7 +27043,33 @@ function moveNodesToSubsystem(nodeIds, targetSubsystemId, { positions = null } =
     const leavingIds = new Set(leaving.map((node) => node.id));
     const touched = model.relationships.filter((edge) => leavingIds.has(edge.source) || leavingIds.has(edge.target));
     const keyedBefore = [...leaving, ...touched].map((entity) => [entity, structuredClone({ extraFields: entity.extraFields, states: entity.states, sourceTerms: entity.sourceTerms, parameters: entity.parameters })]);
+    // Relationship arrays (docs/relationshipArrays.md, Arrays in components): one every node of which leaves its instance loses its key, as
+    // the nodes do; one some nodes of which leave is split when components are next brought in step (its members at them the model's, packed).
+    // Undo puts the entries back as they were before the move, whatever that split made, so the model is as it was, byte for byte; redo
+    // puts back the ones undo found.
+    const deletedNodeIds = new Set(model.nodes.filter((node) => node.deleted).map((node) => node.id));
+    const arrayNodes = (record) => (record.members.pattern === 'pairs' ? record.members.pairs.flat() : record.members.nodes.list).filter((nodeId) => nodeId != null && !deletedNodeIds.has(nodeId));
+    const arraysBefore = model.relationshipArrays;
+    const arraysMoved = arraysBefore?.length && leaving.length
+        ? arraysBefore.map((record) => {
+            if (record.definitionKey == null || !arrayNodes(record).length || !arrayNodes(record).every((nodeId) => leavingIds.has(nodeId))) return record;
+            const { definitionKey: unusedKey, ...unkeyed } = record;
+            return unkeyed;
+        })
+        : arraysBefore;
+    let arraysAfter = arraysMoved;
+    const setArrays = (records) => {
+        if (records === model.relationshipArrays) return;
+        if (records === undefined) delete model.relationshipArrays;
+        else model.relationshipArrays = records;
+        refreshArrayDrawings();
+    };
     const apply = (moved) => {
+        if (moved) setArrays(arraysAfter);
+        else {
+            arraysAfter = model.relationshipArrays;
+            setArrays(arraysBefore);
+        }
         keyedBefore.forEach(([entity, saved]) => {
             if (moved) forgetDefinitionKeys(entity);
             else Object.entries(structuredClone(saved)).forEach(([key, value]) => { if (value === undefined) delete entity[key]; else entity[key] = value; });
@@ -27277,7 +27331,7 @@ function applyDocumentChange(transform, message) {
     if (!after) return false;
     // Nodes the change brings in -- a component placed or pasted -- say their states' kinds as the model does.
     const known = new Set(before.nodes.map((node) => node.id));
-    sayKindsAlike(after.nodes.filter((node) => known.has(node.id)), after.nodes.filter((node) => !known.has(node.id)), [...after.edges, ...modelRelationships(after).representatives()]);
+    sayKindsAlike(after.nodes.filter((node) => known.has(node.id)), after.nodes.filter((node) => !known.has(node.id)), () => [...after.edges, ...modelRelationships(after).representatives()]);
     if (sameJson(before, after)) return false;
     reconcileModel(before, after);
     recordHistory({
@@ -27609,7 +27663,8 @@ function linkInstanceToFile(subsystemId, saved) {
     if (!subsystem || subsystem.definitionId == null) return;
     applyDocumentChange((document) => {
         const definition = document.subsystemDefinitions.find((item) => item.id === subsystem.definitionId);
-        definition.document = JSON.parse(saved.content);
+        // Held as the project holds a definition: its relationship arrays packed, the file's sentinel left out.
+        definition.document = heldRelationshipArrays(JSON.parse(saved.content));
         delete definition.document.ownership;
         definition.link = linkRecordFor({ kind: 'file', fileName: saved.fileName, path: saved.path, sha256: saved.sha256, savedAt: saved.savedAt });
         syncDefinitions(document, { allocateId: allocateModelEntityId });

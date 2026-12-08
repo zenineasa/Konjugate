@@ -227,12 +227,14 @@ export function sayKinds(nodes, edges) {
 export function sayKindsAlike(existingNodes, incomingNodes, edges) {
     const existingSays = saysKinds(existingNodes);
     if (existingSays === saysKinds(incomingNodes) || !incomingNodes.length) return null;
+    // `edges` may be a function giving them, read only when one side is made to say its kinds (a model's arrays' members are made then).
+    const read = () => (typeof edges === 'function' ? edges() : edges);
     if (existingSays) {
-        sayKinds(incomingNodes, edges);
+        sayKinds(incomingNodes, read());
         return 'incoming';
     }
     if (!existingNodes.length) return null;
-    sayKinds(existingNodes, edges);
+    sayKinds(existingNodes, read());
     return 'existing';
 }
 

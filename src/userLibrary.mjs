@@ -9,6 +9,7 @@ import { fragmentTemplateProblems, referenceById, validateComponentTemplate } fr
 import { createGraphFragment } from './graphClipboard.mjs';
 import { LocalizedError } from './i18n.mjs';
 import { sectionPathProblem } from './librarySections.mjs';
+import { relationshipArraysNotice } from './relationshipArrays.mjs';
 
 // The selection cannot be stored, and why, each reason a sentence that says what to change.
 export class UnstorableSelectionError extends Error {
@@ -87,7 +88,10 @@ export function buildUserComponentTemplate({ componentDocument, name, descriptio
     const sectionProblem = sectionPathProblem(section);
     if (sectionProblem) throw new Error(sectionProblem);
     const document = structuredClone(componentDocument);
-    document.component = { ...(document.component ?? {}), name: title, ...(description.trim() ? { description: description.trim() } : {}) };
+    // A document with arrays (as a file holds them) keeps the notice its description starts with for released versions
+    // (docs/relationshipArrays.md, How a released Konjugate refuses it).
+    const noticed = (text) => ((document.edges ?? []).some((edge) => edge.sentinel !== undefined) && (document.relationshipArrays ?? []).length ? `${relationshipArraysNotice} ${text}` : text);
+    document.component = { ...(document.component ?? {}), name: title, ...(description.trim() ? { description: noticed(description.trim()) } : {}) };
     return validateComponentTemplate({
         id: userTemplateId(title, takenIds),
         kind: 'component',

@@ -472,11 +472,11 @@ export function packRelationshipArrays(document, { normalize = (edge) => edge, p
             continue;
         }
         if (key === 'edges') {
-            result.edges = written.length ? [sentinelFor(document, written, edges), ...edges] : edges;
+            result.edges = written.length ? [...sentinelsFor(document, written, edges), ...edges] : edges;
             if (written.length) result.relationshipArrays = written;
             continue;
         }
-        result[key] = value;
+        result[key] = key === 'component' && written.length ? withNotice(value) : value;
     }
     if (requires.length && !('requires' in result)) {
         // Written where a released Konjugate writes it: after metadata.
@@ -499,7 +499,8 @@ export function withRelationshipArrays(document, records) {
     const result = {};
     for (const [key, value] of Object.entries(unpacked)) {
         if (key === 'requires') result.requires = requires;
-        else if (key === 'edges') result.edges = [sentinelFor(unpacked, records, value), ...value];
+        else if (key === 'edges') result.edges = [...sentinelsFor(unpacked, records, value), ...value];
+        else if (key === 'component') result.component = withNotice(value);
         else result[key] = value;
         if (key === 'metadata' && !('requires' in unpacked)) result.requires = requires;
     }
@@ -538,15 +539,100 @@ function packOne(record, present, nodesById, normalize) {
 
 const withoutArrayId = ({ arrayId: unusedArrayId, ...edge }) => edge;
 
-// The sentinel relationship for the arrays: named for what the file needs, its ends a node that does not exist (0), its id one more than
-// any id the file uses, so that it is the same at every save of the same model.
-function sentinelFor(document, records, edges) {
+// The sentinels for the arrays: relationships named for what the file needs, their ids one more than any id the file uses, so that they are
+// the same at every save of the same model. Every file this version writes with arrays has them in this one form
+// (docs/relationshipArrays.md, How a released Konjugate refuses it): both ends at a node the document has, at a state no node has
+// (`stateId` -1). Released versions open a project through checks that refuse a relationship at a missing state, naming it: "The
+// relationship “Needs a newer Konjugate (2.4 or later): relationship arrays” references a missing state at its from end." They place a
+// component (a component file, a library entry, a copied subsystem, a subsystem out of a project file) without opening it, keeping the
+// relationships whose nodes are in it, and then load the placed project through the same checks: a sentinel at a node of the component is
+// kept and refused, where one at a missing node would be dropped, with every array, unread. So the first is at the first node an array
+// names (or the first node), and one more is at the first node an array names in each top-level subsystem that has such a node and no
+// sentinel yet, for a released "place a subsystem out of this project file". This version reads them by their `sentinel` field, as any. A
+// document without nodes has one at node 0.
+export const relationshipArraysSentinelStateId = -1;
+function sentinelsFor(document, records, edges) {
     let largest = 0;
     walk({ ...document, edges }, (value, key) => {
         if (key === 'id' && Number.isSafeInteger(value)) largest = Math.max(largest, value);
     });
     records.forEach((record) => { largest = Math.max(largest, largestArrayId(record)); });
-    return sentinelEdge({ id: largest + 1, name: relationshipArraysSentinelName, requirement: relationshipArraysRequirement });
+    const made = (index, nodeId) => {
+        const edge = sentinelEdge({ id: largest + 1 + index, name: relationshipArraysSentinelName, requirement: relationshipArraysRequirement });
+        if (nodeId == null) return edge;
+        return { ...edge, source: { nodeId, stateId: relationshipArraysSentinelStateId }, target: { nodeId, stateId: relationshipArraysSentinelStateId } };
+    };
+    const nodes = document.nodes ?? [];
+    if (nodes[0]?.id == null) return [made(0, null)];
+    const topOf = topSubsystemOf(document);
+    const named = new Set();
+    records.forEach((record) => {
+        const ids = record.members?.pattern === 'pairs' ? (record.members.pairs ?? []).flat() : (record.members?.nodes?.list ?? []);
+        ids.forEach((id) => { if (id != null) named.add(id); });
+    });
+    const first = nodes.find((node) => named.has(node.id)) ?? nodes[0];
+    const at = [first.id];
+    const covered = new Set([topOf(first.subsystemId)]);
+    for (const node of nodes) {
+        if (!named.has(node.id)) continue;
+        const top = topOf(node.subsystemId);
+        if (top === null || covered.has(top)) continue;
+        covered.add(top);
+        at.push(node.id);
+    }
+    return at.map((nodeId, index) => made(index, nodeId));
+}
+
+// The top-level subsystem a subsystem is in (itself at the top), or null at the top: a function of the subsystem's id.
+function topSubsystemOf(document) {
+    const parentOf = new Map((document.subsystems ?? []).map((subsystem) => [subsystem.id, subsystem.parentSubsystemId ?? null]));
+    return (subsystemId) => {
+        let id = subsystemId ?? null;
+        for (const seen = new Set(); id !== null && parentOf.has(id) && parentOf.get(id) !== null && !seen.has(id);) { seen.add(id); id = parentOf.get(id); }
+        return id;
+    };
+}
+
+// The definitions of the top-level subsystems a sentinel of the document is in: a released version shows such a definition's description
+// on the card for "place a subsystem out of this project file", so each local one says why Place does nothing with the notice, arrays or not.
+function definitionsWithSentinels(document) {
+    const sentinels = (document?.edges ?? []).filter(isSentinel);
+    if (!sentinels.length || !(document.subsystems ?? []).length) return new Set();
+    const nodeSubsystem = new Map((document.nodes ?? []).map((node) => [node.id, node.subsystemId ?? null]));
+    const topOf = topSubsystemOf(document);
+    const tops = new Set(sentinels.map((edge) => topOf(nodeSubsystem.get(edge.source?.nodeId) ?? null)).filter((id) => id !== null));
+    // A linked one is not: a released version puts its instance back as its file has it and places that, which is right.
+    const linked = new Set((document.subsystemDefinitions ?? []).filter((definition) => definition?.link).map((definition) => definition.id));
+    return new Set((document.subsystems ?? []).filter((subsystem) => tops.has(subsystem.id) && subsystem.definitionId != null && !linked.has(subsystem.definitionId))
+        .map((subsystem) => subsystem.definitionId));
+}
+
+// The notice a component file with arrays starts its description with (docs/relationshipArrays.md, How a released Konjugate refuses it): the card a released
+// version shows before Place says why Place then does nothing. Written with the sentinel, and taken off where the sentinel is.
+export const relationshipArraysNotice = `${relationshipArraysSentinelName}.`;
+const withNotice = (component) => {
+    if (!component || typeof component !== 'object') return component;
+    const description = typeof component.description === 'string' ? `${relationshipArraysNotice} ${component.description}` : relationshipArraysNotice;
+    return { ...component, description };
+};
+// A description without the notice: the description as the app holds it (no key at all when the notice was all of it, `undefined`).
+export function withoutRelationshipArraysNotice(description) {
+    if (typeof description !== 'string') return description;
+    if (description === relationshipArraysNotice) return undefined;
+    return description.startsWith(`${relationshipArraysNotice} `) ? description.slice(relationshipArraysNotice.length + 1) : description;
+}
+const withoutNotice = (component) => {
+    if (!component || typeof component !== 'object' || typeof component.description !== 'string') return component;
+    const description = withoutRelationshipArraysNotice(component.description);
+    if (description === component.description) return component;
+    const { description: unusedDescription, ...rest } = component;
+    return description === undefined ? rest : { ...component, description };
+};
+
+// A file's component block as the app holds it: without the notice, when the file has the sentinel it comes with.
+export function heldComponentBlock(document) {
+    const component = document?.component;
+    return component && (document.edges ?? []).some(isSentinel) ? withoutNotice(component) : component;
 }
 
 // ---- Storing relationships as an array, and back -----------------------------------------------------------------------------
@@ -632,8 +718,9 @@ function withArrays(document, edges, records) {
 
 // ---- The packed model the app holds (docs/relationshipArrays.md, How the app holds it) ---------------------------------------------
 
-// The document as the app holds it: its arrays packed, the sentinel taken out. A file's document (packed, with its sentinel) loses the
-// sentinel; an unpacked one (members carrying arrayId) is packed. A document without arrays is returned as it is.
+// The document as the app holds it: its arrays packed, the sentinels and the notice taken out, in it and in every definition document it
+// holds (fileFormOfHeld). A file's document (packed, with its sentinels) loses them; an unpacked one (members carrying arrayId) is packed. A
+// document without arrays is returned as it is.
 export function heldRelationshipArrays(document, { normalize, packed } = {}) {
     const edges = document?.edges ?? [];
     let held = document;
@@ -645,26 +732,78 @@ export function heldRelationshipArrays(document, { normalize, packed } = {}) {
         const keep = packed ?? new Set((document.relationshipArrays ?? []).filter((record) => !present.has(record.id)).map((record) => record.id));
         held = packRelationshipArrays(document, { normalize, packed: keep });
     }
-    if (!(held.edges ?? []).some(isSentinel)) return held;
-    return { ...held, edges: held.edges.filter((edge) => !isSentinel(edge)) };
+    const noticed = definitionsWithSentinels(held);
+    if ((held?.edges ?? []).some(isSentinel)) {
+        held = { ...held, edges: held.edges.filter((edge) => !isSentinel(edge)) };
+        if (held.component) held.component = withoutNotice(held.component);
+    }
+    return withDefinitions(held, (definition) => {
+        const own = (definition.document?.edges ?? []).some(isSentinel);
+        const result = heldRelationshipArrays(definition.document);
+        return !own && noticed.has(definition.id) && result?.component ? { ...result, component: withoutNotice(result.component) } : result;
+    }, (definition) => noticed.has(definition.id) || hasSentinels(definition.document));
 }
 
-// The held document as a file holds it: the entries after `edges`, relationshipArrays last in `requires` and the sentinel first, an
-// unchanged array written exactly as it was read (withRelationshipArrays). Without an array, the document without the requirement.
+// The held document as a file holds it: the entries after `edges`, relationshipArrays last in `requires`, the sentinels first and the notice
+// in its component block, an unchanged array written exactly as it was read (withRelationshipArrays). Without an array, the document without
+// the requirement. Each definition document it holds that has arrays (a subsystem's, a placed component's, at any depth) is written with its
+// sentinels and notice too, though not the requirement: a released version reads a definition document when it places a subsystem out of the
+// project, or a linked one when it puts an instance back as its file has it. This is the one writer of a file with arrays: Save, Save as,
+// autosave, Save as component, the library, a copied subsystem and the engine's document all write through it.
 export function fileFormOfHeld(document) {
     const records = Array.isArray(document.relationshipArrays) ? document.relationshipArrays : [];
-    if (records.length) return withRelationshipArrays(document, records);
-    const result = {};
-    for (const [key, value] of Object.entries(document)) {
-        if (key === 'relationshipArrays') continue;
-        if (key === 'requires') {
-            const requires = value.filter((entry) => entry !== relationshipArraysRequirement);
-            if (requires.length) result.requires = requires;
-            continue;
+    let result;
+    if (records.length) result = withRelationshipArrays(document, records);
+    else {
+        result = {};
+        for (const [key, value] of Object.entries(document)) {
+            if (key === 'relationshipArrays') continue;
+            if (key === 'requires') {
+                const requires = value.filter((entry) => entry !== relationshipArraysRequirement);
+                if (requires.length) result.requires = requires;
+                continue;
+            }
+            result[key] = value;
         }
-        result[key] = value;
     }
-    return result;
+    return withDefinitionsFiled(result);
+}
+
+// Whether a document holds an array, itself or in a definition document at any depth.
+export function holdsRelationshipArrays(document) {
+    return Boolean((document?.relationshipArrays ?? []).length) || (document?.subsystemDefinitions ?? []).some((definition) => holdsRelationshipArrays(definition?.document));
+}
+
+const hasSentinels = (document) => (document?.edges ?? []).some(isSentinel) || (document?.subsystemDefinitions ?? []).some((definition) => hasSentinels(definition?.document));
+
+// The document with each definition `applies` to (given the definition) changed to `change(definition)` as its document, every key where it
+// was; the document itself when none.
+function withDefinitions(document, change, applies) {
+    const definitions = document?.subsystemDefinitions;
+    if (!Array.isArray(definitions) || !definitions.some((definition) => definition && applies(definition))) return document;
+    return { ...document, subsystemDefinitions: definitions.map((definition) => (definition && applies(definition) ? { ...definition, document: change(definition) } : definition)) };
+}
+
+// The document's definition documents as a file holds them: one with arrays with its sentinels first and the notice in its component block,
+// one whose instance holds a sentinel of the document with the notice, at any depth.
+function withDefinitionsFiled(document) {
+    const noticed = definitionsWithSentinels(document);
+    return withDefinitions(document, (definition) => definitionFileForm(definition.document, noticed.has(definition.id)),
+        (definition) => noticed.has(definition.id) || holdsRelationshipArrays(definition.document));
+}
+
+function definitionFileForm(document, noticed) {
+    const records = document.relationshipArrays ?? [];
+    let result = document;
+    if (records.length || noticed) {
+        const edges = (document.edges ?? []).filter((edge) => !isSentinel(edge));
+        result = Object.fromEntries(Object.entries(document).map(([key, value]) => {
+            if (key === 'edges' && records.length) return [key, [...sentinelsFor(document, records, edges), ...edges]];
+            if (key === 'component') return [key, withNotice(value)];
+            return [key, value];
+        }));
+    }
+    return withDefinitionsFiled(result);
 }
 
 // The held document with `records` in place of its arrays, every other key where it was.

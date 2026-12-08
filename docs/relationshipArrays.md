@@ -127,16 +127,22 @@ A condition or term that reads only one end of a member (the firefly's x_A ↗ 1
 
 ### What it costs
 
-Measured on this 8 GB Mac with the Firefly Synchrony generator, every pair of N fireflies coupled by one relationship with two resets, the engine's peak memory (one step of Dormand–Prince with event location, about what it holds before its first step):
+Measured on this 8 GB Mac with the Firefly Synchrony generator (`benchmarks/largeModels`, the `allToAll` and `allToAllArray` families), every pair of N fireflies coupled by one relationship with two resets, the engine's peak memory; the arrays' figures re-measured on 8 December 2026, with one-ended conditions evaluated once per node (above), the separate relationships' as they were:
 
 | N fireflies (relationships) | Indented JSON, separate / one array | `.kjt`, separate / one array | Validate, separate / one array | Before the first step, separate / one array |
 | --- | ---: | ---: | ---: | ---: |
-| 100 (4,950) | 25.2 MB / 0.45 MB | 323 KB / 10.6 KB | 232 MB / 16 MB | 279 MB / 20 MB |
-| 200 (19,900) | 100.6 MB / 0.89 MB | 1,269 KB / 19.1 KB | 900 MB / 32 MB | 928 MB / 45 MB |
-| 300 (44,850) | 226 MB / 1.33 MB | 2,839 KB / 27.3 KB | -- / 32 MB | -- / 74 MB |
-| 500 (124,750) | -- / 2.2 MB | -- / 46 KB | -- / 40 MB | -- / 154 MB |
-| 1,000 (499,500) | -- / 4.4 MB | -- / 86 KB | -- / 96 MB | -- / 412 MB |
+| 100 (4,950) | 25.2 MB / 0.45 MB | 323 KB / 10.6 KB | 232 MB / 14 MB | 279 MB / 16 MB |
+| 200 (19,900) | 100.6 MB / 0.89 MB | 1,269 KB / 19.1 KB | 900 MB / 21 MB | 928 MB / 24 MB |
+| 300 (44,850) | 226 MB / 1.33 MB | 2,839 KB / 27.3 KB | -- / 32 MB | -- / 34 MB |
+| 500 (124,750) | -- / 2.2 MB | -- / 46 KB | -- / 45 MB | -- / 60 MB |
+| 1,000 (499,500) | -- / 4.4 MB | -- / 86 KB | -- / 117 MB | -- / 155 MB |
 
-Validation reads a member from its array alone only where that provably gives what validating its relationship gives: in an array whose definition is uniform (its node references "source" or "target", its state references "source.x" or "target.x" or a reset's state by symbol, every id of its own "member+k" with no offset twice, a shared parameter's id never made from the member's, no group; `definitionIsUniform`), on nodes with no two states of one symbol, with arithmetic ids that stay within safe integers, no column of values, and, when there are several arrays, every one such and no two id spans meeting. There, the first member of each kind of ends (the same enabled, program and stateless flags, and the same states by symbol, declared kind and whether something makes them Updates) is validated whole; if it reports anything, or a reset of its sets an Update, every member of that kind is validated whole too, so the issues and their number, order and words are the expanded model's; every other member only has its ids checked, by arithmetic, against those registered. Every other array has every member validated whole. Compiling reads a member after the first from its ends in the same uniform arrays, and checks that a member compiled whole compiles to its template's programs, else compiles every member.
+At 1,000 fireflies the engine validates the array in 1.1 s and holds 155 MB when its first step begins, inside the proposal's 2 s and 300 MB (412 MB before conditions were evaluated per node), and at most 177 MB through five of the fireflies' periods, every firefly flashing about five times. A run of Dormand–Prince with event location (relative tolerance 1e-10) starts in about 2 s (reading, validating and compiling the model) and then takes about 2.7 ms a global step of 0.01 s; a checkpoint's solver state is 40 KB, 40 bytes a firefly, and the result about 60 KB a sample. Against the same network as separate relationships, where it can still be held, the array runs to the same numbers, bit for bit, far faster and smaller:
 
-At 1,000 fireflies a step's memory is the event location of 999,000 resets with 1,998,000 switching functions, each with a latch, an arming flag, an overshoot, a scale and its values, and the resets' own bookkeeping, about 400 bytes a member: the proposal's 300 MB before the first step needs fewer switching functions, a condition that reads one end evaluated once for that end (recommendation 20). Validating it takes 0.5 s (0.1 s at 300 fireflies, 0.05 s at 100); the engine holds about 195 MB when its first step begins, and that step takes about 20 s, nearly all of it locating events among those functions.
+| N fireflies | A global step, separate / one array | A checkpoint's solver state, separate / one array | The engine's peak over five periods, separate / one array |
+| --- | ---: | ---: | ---: |
+| 100 | 42 ms / 0.24 ms | 265 KB / 4.1 KB | 323 MB / 18 MB |
+| 200 | 169 ms / 0.51 ms | 1,064 KB / 8.1 KB | 1,276 MB / 28 MB |
+| 1,000 | -- / 2.7 ms | -- / 40 KB | -- / 177 MB |
+
+A step is timed as the difference between runs of one and five periods, divided by the global steps between them, so reading, validating and compiling the model are left out. The solver state is the switching functions' latches, arming flags, overshoots and scales, one set a node for the conditions reading one end, so it grows with the nodes and not the members.

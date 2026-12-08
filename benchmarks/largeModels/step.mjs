@@ -9,6 +9,7 @@
 //   node benchmarks/largeModels/step.mjs validate|run <directory> <konjugateEngine>
 //   node benchmarks/largeModels/step.mjs decode <directory> last|all|stream|columns
 //   node benchmarks/largeModels/step.mjs app-open <directory> <nodes> array|none
+//   node benchmarks/largeModels/step.mjs app <directory> <nodes> array|none [edit,save,run]
 
 import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -113,14 +114,16 @@ if (step === 'make') {
         return file.length;
     });
     report = { fileBytes: done.value, milliseconds: done.milliseconds };
-} else if (step === 'app-open') {
+} else if (step === 'app-open' || step === 'app') {
     // The model opened in the app itself, off the screen (docs/drivingTheApp.md): from the file handed to the app as the system hands it
     // one, to its nodes and its arrays drawn; the window's renderer's peak memory (benchmarks/largeModels/appOpen.mjs measures both).
-    const [directory, nodes, arrays = 'array'] = rest;
+    // The app step goes on in the same window: an edit and its validation, Save, a run (appOpen.mjs, KONJUGATE_LARGE_MODEL_ACTIONS).
+    const [directory, nodes, arrays = 'array', actions = 'edit,save,run'] = rest;
     const root = join(import.meta.dirname, '..', '..');
     const output = await new Promise((resolve, reject) => {
-        const child = spawn(process.env.KONJUGATE_NODE ?? 'node', [join(root, 'scripts', 'exploreApp.mjs'), join(import.meta.dirname, 'appOpen.mjs'), '--out', join(directory, 'appOpen'), '--minutes', '10'], {
-            cwd: root, env: { ...process.env, KONJUGATE_LARGE_MODEL: join(directory, 'model.kjt'), KONJUGATE_LARGE_MODEL_NODES: String(nodes), ...(arrays === 'none' ? { KONJUGATE_LARGE_MODEL_MEMBERS: '0' } : {}) }, stdio: ['ignore', 'pipe', 'pipe']
+        const child = spawn(process.env.KONJUGATE_NODE ?? 'node', [join(root, 'scripts', 'exploreApp.mjs'), join(import.meta.dirname, 'appOpen.mjs'), '--out', join(directory, 'appOpen'), '--minutes', step === 'app' ? '60' : '10'], {
+            cwd: root, env: { ...process.env, KONJUGATE_LARGE_MODEL: join(directory, 'model.kjt'), KONJUGATE_LARGE_MODEL_NODES: String(nodes), ...(arrays === 'none' ? { KONJUGATE_LARGE_MODEL_MEMBERS: '0' } : {}),
+                ...(step === 'app' ? { KONJUGATE_LARGE_MODEL_ACTIONS: actions, KONJUGATE_LARGE_MODEL_RUN_TIME: process.env.KONJUGATE_LARGE_MODEL_RUN_TIME ?? '0.1' } : {}) }, stdio: ['ignore', 'pipe', 'pipe']
         });
         let text = '';
         child.stdout.on('data', (chunk) => { text += chunk; });

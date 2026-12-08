@@ -5698,6 +5698,8 @@ function editorCard(id) {
             onSelect: (tab) => {
                 if (id === 'nodeEditor' && tab === 'results' && selectedNode) requestAnimationFrame(() => renderNodeResults(selectedNode));
                 if (id === 'edgeEditor' && tab === 'results' && selectedRelationship) requestAnimationFrame(() => renderRelationshipResults(selectedRelationship));
+                // The members list measures its rows only once its tab shows.
+                if (id === 'relationshipArrayEditor' && tab === 'members') requestAnimationFrame(() => renderArrayMembersList({ revealPicked: true }));
             }
         }));
     }
@@ -5957,6 +5959,7 @@ async function renderNodeResults(node) {
     nodeZoomState.thinned = anyThinned;
     const hasShownSeries = series.some((item) => item.samples.length) || (keepEmpty && series.length > 0);
     panel.classList.toggle('hasResults', hasShownSeries);
+    void renderNodeArrayMembers(node.userData.definition);
     if (!hasShownSeries) {
         nodeResultPlot.clear();
         return;
@@ -26510,10 +26513,11 @@ function renderArrayEditor() {
     $('#arrayDefinition').replaceChildren(...lines.map((latex) => Object.assign(document.createElement('div'), { innerHTML: latexMarkup(latex) })),
         // A program written once: said by its language, as the relationship editor names it, and opened in the code editor for every member.
         ...(program ? [Object.assign(document.createElement('div'), { textContent: program === 'cpp' ? t('cards.edgeGroup.cProgram') : program === 'python' ? t('cards.edgeGroup.pythonProgram') : t('cards.edgeGroup.installedPluginProvider') })] : []),
+        // Marked as only going somewhere, so it stays open to read with results open, as it was before the card had tabs.
         ...(program === 'cpp' || program === 'python' ? [Object.assign(document.createElement('button'), {
             type: 'button', id: 'arrayEditProgram', className: 'linkButton', textContent: `${t('cards.program.edit')} ›`, disabled: false,
             onclick: () => openProgramEditor({ type: 'array', arrayId: record.id })
-        })] : []),
+        })].map((button) => { button.dataset.navigation = ''; return button; }) : []),
         // Members detached from it are relationships of their own: they keep the program they had when the array's is edited.
         ...((program === 'cpp' || program === 'python') && (record.detached ?? []).length ? [Object.assign(document.createElement('small'), {
             id: 'arrayDetachedKeepProgram', className: 'arrayDetachedKeepProgram', textContent: t('cards.relationshipArray.detachedKeepProgram', { count: record.detached.length })
@@ -26540,6 +26544,7 @@ function renderArrayEditor() {
     $('#arrayDetachedLink').textContent = t('cards.relationshipArray.detached', { count: detached.length });
     $('#arrayStoreBack').disabled = Boolean(activeResult);
     renderArrayMemberCard();
+    renderArrayMembersList({ revealPicked: true });
 }
 
 function renderArrayMemberCard() {
@@ -26603,11 +26608,75 @@ function findArrayMembers(text, { step = false } = {}) {
         arrayFindAt = (arrayFindAt + 1) % arrayFindRows.length;
     }
     $('#arrayFindCount').textContent = text.trim() ? t('cards.relationshipArray.found', { count: arrayFindRows.length }) : '';
-    if (!arrayFindRows.length) return;
-    pickedArrayMember = { arrayId: record.id, index: drawing.table.index[arrayFindRows[arrayFindAt]] };
+    if (!arrayFindRows.length) { renderArrayMembersList(); return; }
+    pickArrayMemberRow(record, arrayFindRows[arrayFindAt]);
+}
+
+// Member `row` of the array's drawing picked, as a click on the canvas picks it: highlighted, its card shown, its row in view in the list.
+function pickArrayMemberRow(record, row) {
+    const drawing = arrayDrawings.get(record.id);
+    pickedArrayMember = { arrayId: record.id, index: drawing.table.index[row] };
     $('#arrayMemberHover').hidden = true;
     updateArrayHighlights();
     renderArrayMemberCard();
+    renderArrayMembersList({ revealPicked: true });
+}
+
+// The Members tab's list: every member of the array (or those Find found), a row each, its number, its nodes and its own values. Only
+// the rows in view are made, so an array of half a million members lists as cheaply as one of ten.
+const arrayListRowHeight = 28;
+function arrayListedRows(record) {
+    const drawing = arrayDrawings.get(record.id);
+    if (!drawing) return { size: 0, rowAt: () => 0 };
+    if ($('#arrayFindInput').value.trim()) return { size: arrayFindRows.length, rowAt: (at) => arrayFindRows[at] };
+    return { size: drawing.table.size, rowAt: (at) => at };
+}
+
+function renderArrayMembersList({ revealPicked = false } = {}) {
+    const list = $('#arrayMembersList');
+    const record = activeArrayRecord();
+    const spacer = $('.arrayMembersSpacer', list);
+    if (!record) { spacer.replaceChildren(); return; }
+    const drawing = arrayDrawings.get(record.id);
+    const listed = arrayListedRows(record);
+    spacer.style.height = `${listed.size * arrayListRowHeight}px`;
+    const pickedRow = pickedArrayMember?.arrayId === record.id && drawing ? arrayRowOf(drawing, pickedArrayMember.index) : -1;
+    if (revealPicked && pickedRow >= 0 && list.clientHeight > 0) {
+        let at = -1;
+        for (let k = 0; k < listed.size; ++k) if (listed.rowAt(k) === pickedRow) { at = k; break; }
+        const top = at * arrayListRowHeight;
+        if (at >= 0 && (top < list.scrollTop || top + arrayListRowHeight > list.scrollTop + list.clientHeight)) list.scrollTop = Math.max(0, top - list.clientHeight / 2);
+    }
+    // The rows in view, and a few either side so a quick scroll shows no gap.
+    const first = Math.max(0, Math.floor(list.scrollTop / arrayListRowHeight) - 5);
+    const last = Math.min(listed.size, Math.ceil((list.scrollTop + (list.clientHeight || 280)) / arrayListRowHeight) + 5);
+    const columns = Object.entries(record.perMember?.parameters ?? {});
+    const nodeNames = new Map();
+    const nodeName = (id) => {
+        if (!nodeNames.has(id)) { const node = model.nodes.find((candidate) => candidate.id === id); nodeNames.set(id, node?.title ?? node?.name ?? String(id)); }
+        return nodeNames.get(id);
+    };
+    const rows = [];
+    for (let at = first; at < last; ++at) {
+        const row = listed.rowAt(at);
+        const index = drawing.table.index[row];
+        const member = { source: drawing.nodeIds[drawing.table.source[row]], target: drawing.nodeIds[drawing.table.target[row]] };
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'arrayMembersRow';
+        button.setAttribute('role', 'option');
+        button.dataset.navigation = '';
+        button.dataset.row = String(row);
+        button.style.top = `${at * arrayListRowHeight}px`;
+        button.setAttribute('aria-selected', String(row === pickedRow));
+        const own = columns.filter(([, column]) => column[index] !== null && column[index] !== undefined)
+            .map(([symbol, column]) => `${symbol} = ${formatExactNumber(column[index])}`).join(' · ');
+        button.append(Object.assign(document.createElement('span'), { className: 'arrayMembersNumber', textContent: `#${localizedNumber(index + 1)}` }),
+            Object.assign(document.createElement('span'), { className: 'arrayMembersName', textContent: memberName(record, member, nodeName) }),
+            Object.assign(document.createElement('span'), { className: 'arrayMembersOwn', textContent: own }));
+        rows.push(button);
+    }
+    spacer.replaceChildren(...rows);
 }
 
 // The member's part (what it adds to each end, when the run recorded it) and its two ends' states over the run, as a relationship's
@@ -26635,10 +26704,20 @@ async function plotArrayMember() {
         return { stateId: part.stateId, name: where, symbol: where, unit: state?.unit ? (kind === 'update' ? state.unit : `${state.unit}/s`) : '' };
     });
     const states = ends.map(([nodeId, state]) => ({ nodeId, stateId: state.id, name: `${nodeOf(nodeId)?.title} · ${state.label || state.symbol}`, symbol: `${nodeOf(nodeId)?.title} · ${state.symbol}`, unit: state.unit ?? '', samples: [] }));
+    await readMemberPlotSeries(states, parts, maxPoints);
+    $('#arrayMemberPlotNote').hidden = !omitted;
+    $('#arrayMemberPlotNote').textContent = omitted ? t('cards.edge.results.arrayOmitted') : '';
+    $('#arrayMemberPlot').hidden = false;
+    await arrayMemberPlot.render([...states, ...parts].filter((item) => item.samples.length), currentDisplayedSample()?.time ?? 0);
+}
+
+// States' and members' parts' samples over the whole run, thinned to `maxPoints`: read from the run's file when its window holds only some
+// samples, else from the run in memory. `parts` come from relationshipPartSeries, holding their samples already.
+async function readMemberPlotSeries(states, parts, maxPoints) {
     if (activeEngineJobId && activeResult.sampleCount > activeResult.samples.length) {
         const range = { startTime: 0, endTime: activeResult.availableResultTime, maxPoints };
         const [stored, storedParts] = await Promise.all([
-            window.engine.readResultSeries(activeEngineJobId, states.map((item) => item.stateId), range),
+            states.length ? window.engine.readResultSeries(activeEngineJobId, states.map((item) => item.stateId), range) : [],
             parts.length ? window.engine.readResultPartSeries(activeEngineJobId, parts.map(({ partIndex }) => partIndex), range) : []
         ]);
         stored.forEach(({ samples }, index) => { states[index].samples = samples; });
@@ -26648,11 +26727,132 @@ async function plotArrayMember() {
         states.forEach((item) => { item.samples = thinnedSeries(byState.get(item.stateId) ?? [], Math.max(2, maxPoints)); });
         parts.forEach((item) => { item.samples = thinnedSeries(item.samples, Math.max(2, maxPoints)); });
     }
-    $('#arrayMemberPlotNote').hidden = !omitted;
-    $('#arrayMemberPlotNote').textContent = omitted ? t('cards.edge.results.arrayOmitted') : '';
-    $('#arrayMemberPlot').hidden = false;
-    await arrayMemberPlot.render([...states, ...parts].filter((item) => item.samples.length), currentDisplayedSample()?.time ?? 0);
 }
+
+// "Plot its array members…" on a node's Results tab: the node's members, in every array it is in, chosen in a dialog (at most
+// `nodeArrayPlotLimit`), then plotted beside the node's state as what each adds to it. The choice is kept for the node while results are open.
+const nodeArrayPlotLimit = 20;
+let nodeArrayPlotChoice = { nodeId: null, memberIds: [] };
+const nodeArrayMemberPlot = new ResultPlot($('#nodeArrayMembersPlot'), {
+    onSeek: (time) => {
+        if (!activeResult) return;
+        stopResultPlayback();
+        void projectResultAtTime(time);
+    }
+});
+
+// The members touching node `nodeId`, in every array it is in: { id, name } each, named "Firefly 3 ↔ Firefly 1 · Pulses".
+function nodeArrayMembers(nodeId) {
+    const relationships = heldRelationships();
+    if (!relationships.arrays.length) return [];
+    const members = [];
+    for (const [arrayId, ids] of relationships.idsTouching([nodeId])) {
+        const record = relationships.arrays.find((entry) => entry.id === arrayId);
+        for (const id of ids) {
+            const found = relationships.byId(id);
+            if (found) members.push({ id, name: `${arrayMemberName(record, found.member)} · ${record.name}` });
+        }
+    }
+    return members;
+}
+
+async function renderNodeArrayMembers(definition) {
+    const section = $('#nodeArrayMembersSection');
+    const touching = activeResult ? nodeArrayMembers(definition.id) : [];
+    section.hidden = touching.length === 0;
+    if (nodeArrayPlotChoice.nodeId !== definition.id) nodeArrayPlotChoice = { nodeId: definition.id, memberIds: [] };
+    const chosen = nodeArrayPlotChoice.memberIds.filter((id) => touching.some((member) => member.id === id));
+    if (section.hidden || !chosen.length) {
+        $('#nodeArrayMembersPlot').hidden = true;
+        $('#nodeArrayMembersNote').hidden = true;
+        return;
+    }
+    const relationships = heldRelationships();
+    const ownStates = new Map(definition.states.map((state) => [Number(state.id), state]));
+    const omittedArrays = new Set((activeResult.omittedArrayParts ?? []).map((entry) => Number(entry.id)));
+    const kinds = stateKinds(model.nodes.filter((node) => !node.deleted), relationshipsAround([definition.id]));
+    // What each chosen member adds to this node's states (not to its other end's), named by the member.
+    const parts = chosen.flatMap((id) => {
+        const found = relationships.byId(id);
+        if (!found || omittedArrays.has(found.record.id)) return [];
+        const name = arrayMemberName(found.record, found.member);
+        return relationshipPartSeries(activeResult, id, (part) => {
+            const state = ownStates.get(Number(part.stateId));
+            const kind = kinds.get(Number(part.stateId))?.kind ?? 'rate';
+            return { stateId: part.stateId, name: `${name}${part.negated ? ' ⇠' : ''}`, symbol: name, unit: state?.unit ? (kind === 'update' ? state.unit : `${state.unit}/s`) : '' };
+        }).filter((part) => ownStates.has(Number(part.stateId)));
+    });
+    // The node's states those parts act on, or its first when none was recorded.
+    const stateIds = [...new Set(parts.map((part) => Number(part.stateId)))];
+    const shownStates = (stateIds.length ? stateIds.map((id) => ownStates.get(id)) : definition.states.slice(0, 1)).filter(Boolean);
+    const states = shownStates.map((state) => ({ nodeId: definition.id, stateId: state.id, name: `${definition.title} · ${state.label || state.symbol}`, symbol: `${definition.title} · ${state.symbol}`, unit: state.unit ?? '', samples: [] }));
+    const maxPoints = plotPointsFor('#nodeArrayMembersSection');
+    await readMemberPlotSeries(states, parts, maxPoints);
+    if (nodeArrayPlotChoice.nodeId !== definition.id) return;
+    // Said rather than left out unseen: a run that left the members' parts out, and members that add nothing to this node (a one-way
+    // member acting on its other end).
+    const omitted = chosen.some((id) => omittedArrays.has(relationships.byId(id)?.record.id));
+    const plotted = new Set(parts.map((part) => part.symbol));
+    const addNothing = omitted ? [] : chosen.map((id) => relationships.byId(id)).filter(Boolean)
+        .map((found) => arrayMemberName(found.record, found.member)).filter((name) => !plotted.has(name));
+    const notes = [omitted ? t('cards.edge.results.arrayOmitted') : '', addNothing.length ? t('cards.node.arrayMembersAddNothing', { members: formatList(addNothing), count: addNothing.length, node: definition.title }) : ''].filter(Boolean);
+    $('#nodeArrayMembersNote').hidden = !notes.length;
+    $('#nodeArrayMembersNote').textContent = notes.join(' ');
+    $('#nodeArrayMembersPlot').hidden = false;
+    await nodeArrayMemberPlot.render([...states, ...parts].filter((item) => item.samples.length), currentDisplayedSample()?.time ?? 0);
+}
+
+// The dialog: the node's members with a box each, found by name, at most `nodeArrayPlotLimit` chosen.
+let nodeArrayPlotDialogMembers = [];
+function renderNodeArrayPlotChoices() {
+    const query = $('#arrayMembersPlotFind').value.trim().toLocaleLowerCase();
+    const chosen = new Set([...$('#arrayMembersPlotChoices').querySelectorAll('input:checked')].map((input) => Number(input.value)));
+    const kept = nodeArrayPlotDialogMembers.filter((member) => chosen.has(member.id) || !query || member.name.toLocaleLowerCase().includes(query));
+    $('#arrayMembersPlotChoices').replaceChildren(...kept.map((member) => {
+        const label = document.createElement('label');
+        const input = Object.assign(document.createElement('input'), { type: 'checkbox', value: String(member.id), checked: chosen.has(member.id) });
+        label.append(input, member.name);
+        return label;
+    }));
+    updateNodeArrayPlotCount();
+}
+
+function updateNodeArrayPlotCount() {
+    const boxes = [...$('#arrayMembersPlotChoices').querySelectorAll('input')];
+    const count = boxes.filter((input) => input.checked).length;
+    for (const input of boxes) input.disabled = !input.checked && count >= nodeArrayPlotLimit;
+    $('#arrayMembersPlotCount').textContent = t('dialogs.arrayMembersPlot.count', { count, total: nodeArrayPlotDialogMembers.length, limit: nodeArrayPlotLimit });
+    $('#arrayMembersPlotConfirm').disabled = count === 0;
+}
+
+function openNodeArrayPlotDialog() {
+    const definition = selectedNode?.userData.definition;
+    if (!definition || !activeResult) return;
+    nodeArrayPlotDialogMembers = nodeArrayMembers(definition.id);
+    const chosen = new Set(nodeArrayPlotChoice.nodeId === definition.id ? nodeArrayPlotChoice.memberIds : []);
+    $('#arrayMembersPlotTitle').textContent = t('dialogs.arrayMembersPlot.title', { node: definition.title });
+    $('#arrayMembersPlotFind').value = '';
+    $('#arrayMembersPlotChoices').replaceChildren(...nodeArrayPlotDialogMembers.map((member) => {
+        const label = document.createElement('label');
+        label.append(Object.assign(document.createElement('input'), { type: 'checkbox', value: String(member.id), checked: chosen.has(member.id) }), member.name);
+        return label;
+    }));
+    updateNodeArrayPlotCount();
+    $('#arrayMembersPlotDialog').showModal();
+}
+
+$('#nodePlotArrayMembers').addEventListener('click', openNodeArrayPlotDialog);
+$('#arrayMembersPlotFind').addEventListener('input', renderNodeArrayPlotChoices);
+$('#arrayMembersPlotChoices').addEventListener('change', updateNodeArrayPlotCount);
+$('#arrayMembersPlotCancel').addEventListener('click', () => $('#arrayMembersPlotDialog').close());
+$('#arrayMembersPlotConfirm').addEventListener('click', (event) => {
+    event.preventDefault();
+    const definition = selectedNode?.userData.definition;
+    $('#arrayMembersPlotDialog').close();
+    if (!definition) return;
+    nodeArrayPlotChoice = { nodeId: definition.id, memberIds: [...$('#arrayMembersPlotChoices').querySelectorAll('input:checked')].map((input) => Number(input.value)) };
+    void renderNodeArrayMembers(definition);
+});
 
 // Detaching a member, asked first: an ordinary relationship of its own, one undoable step (Undo also in the notice that says so).
 function detachPickedArrayMember() {
@@ -26681,6 +26881,12 @@ $('#arrayToastUndo').addEventListener('click', () => {
     if (activeArrayId !== null && !$('#relationshipArrayEditor').classList.contains('hidden')) renderArrayEditor();
 });
 $('#arrayFindInput').addEventListener('input', (event) => findArrayMembers(event.target.value));
+$('#arrayMembersList').addEventListener('scroll', () => renderArrayMembersList());
+$('#arrayMembersList').addEventListener('click', (event) => {
+    const button = event.target.closest('.arrayMembersRow');
+    const record = activeArrayRecord();
+    if (button && record) pickArrayMemberRow(record, Number(button.dataset.row));
+});
 $('#arrayFindInput').addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
     event.preventDefault();

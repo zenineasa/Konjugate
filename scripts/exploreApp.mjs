@@ -126,10 +126,14 @@ async function main() {
         child.kill('SIGKILL');
     };
     const startedAt = Date.now();
+    let lastBeat = null;
     const watchdog = setInterval(async () => {
         if (Date.now() - startedAt > options.minutes * 60_000) { stop(`the run took longer than ${options.minutes} minutes (--minutes).`); return; }
         // The heartbeat starts once the app has loaded its first window; until then the start-up is given a minute.
-        const beat = await readFile(heartbeatFile, 'utf8').then(Number, () => null);
+        // A file read while it is written is empty, which Number reads as 0 (silent since 1970): not a beat, the last one stands.
+        const read = await readFile(heartbeatFile, 'utf8').then((text) => Number(text) || null, () => null);
+        if (read !== null) lastBeat = read;
+        const beat = lastBeat;
         const silentFor = Date.now() - (beat ?? startedAt);
         if (silentFor > (beat ? 30_000 : 60_000)) stop(`the app's main process did not answer for ${Math.round(silentFor / 1000)} s (a synchronous wait or a busy loop${beat ? '' : '; it may not have started'}).`);
     }, 2000);

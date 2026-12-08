@@ -212,6 +212,16 @@
         </form>
     </dialog>
 
+    <dialog id="arrayMembersPlotDialog" class="passwordDialog arrayMembersPlotDialog" aria-labelledby="arrayMembersPlotTitle">
+        <form method="dialog">
+            <span class="contextKicker" data-i18n="dialogs.arrayMembersPlot.kicker">Relationship arrays</span>
+            <strong id="arrayMembersPlotTitle"></strong>
+            <label class="editorField"><span data-i18n="cards.relationshipArray.find">Find a member</span><input id="arrayMembersPlotFind" type="search" autocomplete="off"></label>
+            <div id="arrayMembersPlotChoices" class="arrayMembersPlotChoices"></div>
+            <p id="arrayMembersPlotCount" class="builderHint" role="status"></p>
+            <footer><button id="arrayMembersPlotCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="arrayMembersPlotConfirm" class="doneButton" type="submit" data-i18n="dialogs.arrayMembersPlot.plot">Plot</button></footer>
+        </form>
+    </dialog>
     <dialog id="closeResultsDialog" class="passwordDialog">
         <form method="dialog">
             <span class="contextKicker" data-i18n="dialogs.closeResults.simulationResults">Simulation results</span>
@@ -1309,6 +1319,12 @@
                         <span data-i18n="cards.node.runTheModelTo">Run the model to inspect this node's state history.</span>
                     </div>
                 </section>
+                <!-- A node in relationship arrays: what chosen members add to it, beside its state (docs/relationshipArrays.md). -->
+                <section id="nodeArrayMembersSection" class="nodeArrayMembersSection" hidden>
+                    <button id="nodePlotArrayMembers" type="button" class="linkButton" data-navigation data-i18n="cards.node.plotArrayMembers">Plot its array members…</button>
+                    <p id="nodeArrayMembersNote" class="builderHint" hidden></p>
+                    <div id="nodeArrayMembersPlot" class="nodeResultPlot" role="img" hidden aria-label="What the chosen array members add to this node, and its state" data-i18n-attr="aria-label:cards.node.arrayMembersPlotLabel"></div>
+                </section>
             </div>
             <div data-editor-panel="numerics" hidden>
                 <section>
@@ -1523,18 +1539,26 @@
         <!-- A relationship array (docs/relationshipArrays.md, The canvas and the editor): what is written once, finding a member, the member picked with its own values, and storing it back. -->
         <div id="relationshipArrayEditor" data-entity-editor="relationshipArray" class="contextCard editorCard relationshipArrayEditor hidden">
             <header><div><span class="contextKicker" data-i18n="cards.relationshipArray.kicker">Relationship array</span><strong id="arrayEditorName"></strong><span id="arrayEditorCount" class="arrayEditorCount"></span></div><button data-close-card type="button">×</button></header>
+            <nav class="cardTabs"><button class="active" data-editor-tab="array" type="button" data-i18n="cards.relationshipArray.tabArray">Array</button><button data-editor-tab="members" type="button" data-i18n="cards.relationshipArray.tabMembers">Members</button></nav>
             <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.edgeGroup.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.edgeGroup.closeResultsToMake">Close results to make changes.</span></div>
+            <div data-editor-panel="array">
             <section class="arrayWrittenOnce">
                 <h3 data-i18n="cards.relationshipArray.writtenOnce">Written once for every member</h3>
                 <div id="arrayDefinition" class="arrayDefinition"></div>
                 <dl class="arrayFacts"><dt data-i18n="cards.relationshipArray.between">Between</dt><dd id="arrayBetween"></dd></dl>
                 <div id="arrayParameters" class="arrayParameters"></div>
-                <button id="arrayDetachedLink" type="button" class="arrayLink" hidden></button>
+                <button id="arrayDetachedLink" type="button" class="arrayLink" data-navigation hidden></button>
             </section>
+            <section><button id="arrayStoreBack" type="button" class="arrayStoreBack" data-i18n="cards.relationshipArray.storeBack">Store back as separate relationships</button></section>
+            </div>
+            <!-- Every member, drawn only as far as it is scrolled (renderArrayMembersList); Find narrows it, a click picks one. -->
+            <div data-editor-panel="members" hidden>
             <section class="arrayFind">
-                <label class="editorField"><span data-i18n="cards.relationshipArray.find">Find a member</span><input id="arrayFindInput" type="search" autocomplete="off" placeholder="Node names, as 17 ↔ 42, or a member number" data-i18n-attr="placeholder:cards.relationshipArray.findPlaceholder"></label>
+                <label class="editorField"><span data-i18n="cards.relationshipArray.find">Find a member</span><input id="arrayFindInput" type="search" autocomplete="off" data-navigation placeholder="Node names, as 17 ↔ 42, or a member number" data-i18n-attr="placeholder:cards.relationshipArray.findPlaceholder"></label>
                 <p id="arrayFindCount" class="builderHint" role="status"></p>
+                <div id="arrayMembersList" class="arrayMembersList" role="listbox" tabindex="0" aria-label="The array's members" data-i18n-attr="aria-label:cards.relationshipArray.membersList"><div class="arrayMembersSpacer"></div></div>
             </section>
+            </div>
             <section id="arrayMemberCard" class="arrayMemberCard" hidden>
                 <strong id="arrayMemberName"></strong>
                 <span id="arrayMemberNumber" class="arrayMemberNumber"></span>
@@ -1544,7 +1568,6 @@
                 <p id="arrayMemberPlotNote" class="builderHint" hidden></p>
                 <div id="arrayMemberPlot" class="nodeResultPlot" role="img" hidden aria-label="This member's part and its two ends over the run" data-i18n-attr="aria-label:cards.relationshipArray.plotLabel"></div>
             </section>
-            <section><button id="arrayStoreBack" type="button" class="arrayStoreBack" data-i18n="cards.relationshipArray.storeBack">Store back as separate relationships</button></section>
         </div>
         <div id="arrayMemberHover" class="arrayMemberHover" hidden><strong></strong><span></span></div>
         <div id="arrayToast" class="arrayToast" role="status" hidden><span id="arrayToastText"></span><button id="arrayToastUndo" type="button" data-i18n="toolstrip.undoButtonLabel">Undo</button></div>

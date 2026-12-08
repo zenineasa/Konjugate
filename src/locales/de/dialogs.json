@@ -419,5 +419,9 @@
     "dialogs.tutorials.tutorialsEmpty": "Dazu gibt es noch kein Tutorial. Das Menü „Beispiele“ und die Dokumentation decken mehr ab.",
     "dialogs.tutorials.tutorialsSearch": "Tutorials suchen, z. B. kalibrieren, Regler, Diagramm",
     "dialogs.tutorials.tutorialsSearchLabel": "Tutorials suchen",
-    "dialogs.tutorials.tutorialsTitle": "Tutorials"
+    "dialogs.tutorials.tutorialsTitle": "Tutorials",
+    "dialogs.arrayMembersPlot.kicker": "Beziehungs-Arrays",
+    "dialogs.arrayMembersPlot.title": "Array-Mitglieder von {node} darstellen",
+    "dialogs.arrayMembersPlot.count": "{count} von {total} gewählt (höchstens {limit})",
+    "dialogs.arrayMembersPlot.plot": "Darstellen"
 }

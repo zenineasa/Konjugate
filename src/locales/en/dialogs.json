@@ -419,5 +419,9 @@
     "dialogs.tutorials.tutorialsEmpty": "No tutorial matches that yet. The Examples menu and the documentation cover more.",
     "dialogs.tutorials.tutorialsSearch": "Search tutorials, e.g. calibrate, controller, plot",
     "dialogs.tutorials.tutorialsSearchLabel": "Search tutorials",
-    "dialogs.tutorials.tutorialsTitle": "Tutorials"
+    "dialogs.tutorials.tutorialsTitle": "Tutorials",
+    "dialogs.arrayMembersPlot.kicker": "Relationship arrays",
+    "dialogs.arrayMembersPlot.title": "Plot {node}'s array members",
+    "dialogs.arrayMembersPlot.count": "{count} of {total} chosen (at most {limit})",
+    "dialogs.arrayMembersPlot.plot": "Plot"
 }

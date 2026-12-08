@@ -7461,6 +7461,8 @@ export async function runInteractionTests(driver) {
     };
     const fileContent = () => evaluate(window, `window.__debugProject.fileContent()`);
     const arrayCardOpen = `!document.querySelector('#relationshipArrayEditor').classList.contains('hidden')`;
+    // The array's card on one of its tabs: "array" (what is written once, Store back) or "members" (the list, Find).
+    const arrayTab = (tab) => clickElement(window, `document.querySelector('#relationshipArrayEditor [data-editor-tab="${tab}"]')`);
     // Member `index` (its place in the pattern) picked as a person picks it: pointed at, then clicked. Where members cross (the example's
     // ring), `anyMember` takes whichever is nearest the pointer there.
     const pickArrayMember = async (index, { anyMember = false, array = 'Pulses' } = {}) => {
@@ -7470,8 +7472,11 @@ export async function runInteractionTests(driver) {
         let point = null;
         const named = await retryGesture(window, async () => {
             // A third of the way along it, not its middle: in a ring every diameter's middle is the same point, where the member nearer
-            // the eye is the one picked.
-            point = await canvasPoint(window, `window.__arrayMemberScreenPoint(${JSON.stringify(array)}, ${index}, 0.3)`);
+            // the eye is the one picked. Where a label covers that place (a node's, in a small window such as the web edition's), a
+            // place further along that only the canvas covers.
+            point = await canvasPoint(window, `[0.3, 0.38, 0.22, 0.62, 0.7, 0.78].map((along) => window.__arrayMemberScreenPoint(${JSON.stringify(array)}, ${index}, along))
+                .find((place) => place && document.elementFromPoint(place.x, place.y)?.classList.contains('webglSurface'))
+                ?? window.__arrayMemberScreenPoint(${JSON.stringify(array)}, ${index}, 0.3)`);
             await window.mouseMove({ x: point.x + 1, y: point.y });
             await window.mouseMove(point);
         }, `!document.querySelector('#arrayMemberHover').hidden`);
@@ -7518,6 +7523,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await fileContent(), arrayed, 'Opened and saved again, the file with the array is not the same bytes.');
         // Its card stores it back: every pulse its own relationship again, the file the example's.
         await pickArrayMember(20, { anyMember: true });
+        await arrayTab('array');
         await clickElement(window, `document.querySelector('#arrayStoreBack')`);
         await waitFor(window, `document.querySelectorAll('.relationshipRow[data-relationship]').length === 45 && window.__arrayMembersDrawn() === 0`, 'The array was not stored as separate relationships.');
         assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.edgeMenu.storedAsSeparate', { count: 45, name: 'Pulses' }));
@@ -7547,16 +7553,28 @@ export async function runInteractionTests(driver) {
         assert.ok(picked.highlightOpacity >= 0.35, `The selected node's members are drawn at ${picked.highlightOpacity}.`);
         assert.ok(picked.hazeOpacity < picked.hazeOwnOpacity, 'The haze did not step back behind the selected node\'s members.');
         // A click on the empty canvas lets the member go.
-        // Outside the fireflies' ring, beyond the first of them from its middle: no node and no member there.
-        const ring = await evaluate(window, `Array.from({ length: 10 }, (unused, at) => window.__nodeScreenPoint('Firefly ' + (at + 1)))`);
-        const middle = { x: ring.reduce((sum, point) => sum + point.x, 0) / ring.length, y: ring.reduce((sum, point) => sum + point.y, 0) / ring.length };
-        await window.click({ x: middle.x + 1.4 * (ring[0].x - middle.x), y: middle.y + 1.4 * (ring[0].y - middle.y) });
+        // Outside the fireflies' ring, beyond one of them from its middle: no node and no member there. The first such place only the
+        // canvas covers (above the ring, the web edition's notice may be).
+        const outside = await evaluate(window, `(() => {
+            const ring = Array.from({ length: 10 }, (unused, at) => window.__nodeScreenPoint('Firefly ' + (at + 1)));
+            const middle = { x: ring.reduce((sum, point) => sum + point.x, 0) / ring.length, y: ring.reduce((sum, point) => sum + point.y, 0) / ring.length };
+            return ring.map((point) => ({ x: Math.round(middle.x + 1.4 * (point.x - middle.x)), y: Math.round(middle.y + 1.4 * (point.y - middle.y)) }))
+                .find((place) => document.elementFromPoint(place.x, place.y)?.classList.contains('webglSurface')) ?? null;
+        })()`);
+        assert.ok(outside, 'No place outside the ring is open canvas.');
+        await window.click(outside);
         await waitFor(window, `window.__arrayPicked() === null`, 'A click on the empty canvas did not let the member go.');
     });
 
     await run('a relationship array\'s member is found by its nodes\' names or its number', async () => {
         await loadArrayedFireflies();
         await pickArrayMember(0);
+        await arrayTab('members');
+        // The Members tab lists every member, a row each, only those in view made; the one picked is marked.
+        const listed = `[...document.querySelectorAll('#arrayMembersList .arrayMembersRow')]`;
+        await waitFor(window, `${listed}.length > 0 && document.querySelector('#arrayMembersList .arrayMembersSpacer').style.height === '${45 * 28}px'`, 'The Members tab does not list the array\'s 45 members.');
+        assert.deepEqual(await evaluate(window, `${listed}.filter((row) => row.getAttribute('aria-selected') === 'true').map((row) => row.querySelector('.arrayMembersNumber').textContent)`), ['#1'], 'The member picked is not the one marked in the list.');
+        assert.equal(await evaluate(window, `${listed}[1].querySelector('.arrayMembersName').textContent`), 'Firefly 1 ↔ Firefly 3');
         const find = async (text) => {
             await typeInto(`document.querySelector('#arrayFindInput')`, text, 'input');
             return evaluate(window, `document.querySelector('#arrayFindCount').textContent`);
@@ -7567,6 +7585,13 @@ export async function runInteractionTests(driver) {
         assert.equal(await find('#13'), tr('cards.relationshipArray.found', { count: 1 }));
         assert.equal((await evaluate(window, `window.__arrayPicked()`)).index, 12);
         assert.equal(await find('Firefly 3'), tr('cards.relationshipArray.found', { count: 9 }));
+        // Find narrows the list to what it found; a click on a row picks that member, as on the canvas.
+        assert.equal(await evaluate(window, `${listed}.length`), 9, 'The list was not narrowed to the nine members found.');
+        assert.ok(await evaluate(window, `${listed}.every((row) => row.querySelector('.arrayMembersName').textContent.includes('Firefly 3'))`), 'The list holds a member that was not found.');
+        const clicked = await evaluate(window, `${listed}[4].querySelector('.arrayMembersName').textContent`);
+        await clickElement(window, `${listed}[4]`);
+        await waitFor(window, `document.querySelector('#arrayMemberName').textContent === ${JSON.stringify(clicked)}`, 'A click on a row of the list did not pick its member.');
+        assert.equal(await evaluate(window, `${listed}[4].getAttribute('aria-selected')`), 'true');
         // Enter steps to the next one found.
         const first = (await evaluate(window, `window.__arrayPicked()`)).index;
         await evaluate(window, `document.querySelector('#arrayFindInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
@@ -7632,6 +7657,7 @@ export async function runInteractionTests(driver) {
         assert.ok(await evaluate(window, `window.__debugArrays.membersMade()`) < 20, 'Finishing the run made every member of the array.');
         // With the results open, the member is found in its card (picked on the canvas as before the run).
         if (!await evaluate(window, arrayCardOpen)) await pickArrayMember(2, { array: 'Conduction' });
+        await arrayTab('members');
         await typeInto(`document.querySelector('#arrayFindInput')`, '#3', 'input');
         await waitFor(window, `window.__arrayPicked()?.index === 2 && !document.querySelector('#arrayPlotMember').disabled`, 'The member was not found to plot.');
         await clickElement(window, `document.querySelector('#arrayPlotMember')`);
@@ -7640,6 +7666,28 @@ export async function runInteractionTests(driver) {
         // Its two ends' states and its part (what it adds), each over the run; the run recorded the part, so nothing says it did not.
         assert.ok(traces.length >= 3 && traces.every((trace) => trace.points > 2), `The plot does not show the member's ends and part over the run: ${JSON.stringify(traces)}.`);
         assert.equal(await evaluate(window, `document.querySelector('#arrayMemberPlotNote').hidden`), true);
+        // From a node: Plot its array members… on its Results tab lists the eight members it is in (four each way), at most 20 chosen, and
+        // plots the node's temperature and what each chosen member adds to it.
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await window.click(await canvasPoint(window, `window.__nodeScreenPoint('Body 2')`));
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && !document.querySelector('#nodeEditor [data-editor-panel="results"]').hidden && !document.querySelector('#nodeArrayMembersSection').hidden`, 'The node\'s Results tab does not offer its array members to plot.');
+        await clickElement(window, `document.querySelector('#nodePlotArrayMembers')`);
+        await waitFor(window, `document.querySelector('#arrayMembersPlotDialog').open`, 'Plot its array members… did not ask which.');
+        const boxes = `[...document.querySelectorAll('#arrayMembersPlotChoices input')]`;
+        assert.equal(await evaluate(window, `${boxes}.length`), 8, 'The dialog does not list the node\'s eight members.');
+        assert.equal(await evaluate(window, `document.querySelector('#arrayMembersPlotConfirm').disabled`), true, 'Plot is offered with nothing chosen.');
+        // One member acting on Body 2 (one way, into it) and one acting on its other end only.
+        const choose = (name) => evaluate(window, `(() => { const box = ${boxes}.find((candidate) => candidate.parentElement.textContent.startsWith(${JSON.stringify(name)})); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await choose('Body 1 → Body 2');
+        await choose('Body 2 → Body 3');
+        assert.equal(await evaluate(window, `document.querySelector('#arrayMembersPlotCount').textContent`), tr('dialogs.arrayMembersPlot.count', { count: 2, total: 8, limit: 20 }));
+        await evaluate(window, `document.querySelector('#arrayMembersPlotConfirm').click()`);
+        await waitFor(window, `!document.querySelector('#arrayMembersPlotDialog').open && !document.querySelector('#nodeArrayMembersPlot').hidden && (document.querySelector('#nodeArrayMembersPlot').data?.length ?? 0) >= 2`, 'The chosen members were not plotted on the node.', 15000);
+        const nodeTraces = await evaluate(window, `document.querySelector('#nodeArrayMembersPlot').data.map((trace) => ({ name: trace.name, points: trace.x.length }))`);
+        // The node's temperature and the one member adding to it; the other is said to add nothing to it, not left out unseen.
+        assert.deepEqual(nodeTraces.map((trace) => trace.name), ['Body 2 · temperature', 'Body 1 → Body 2'], 'The node\'s plot is not its state and the member adding to it.');
+        assert.ok(nodeTraces.every((trace) => trace.points > 2), `A plotted line does not cover the run: ${JSON.stringify(nodeTraces)}.`);
+        assert.equal(await evaluate(window, `document.querySelector('#nodeArrayMembersNote').textContent`), tr('cards.node.arrayMembersAddNothing', { members: 'Body 2 → Body 3', count: 1, node: 'Body 2' }));
     });
 
     await run('a relationship array\'s member is detached, asked first, said with Undo, and undoing it gives the file back byte for byte', async () => {
@@ -7666,6 +7714,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#arrayMemberHover').hidden`), true, 'A member was named over the detached member\'s own line.');
         await pickArrayMember(0);
         // The detached member's own card leads back to its array's.
+        await arrayTab('array');
         await clickElement(window, `document.querySelector('#arrayDetachedLink')`);
         await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && !document.querySelector('#edgeEditorArrayLink').hidden`, 'The detached member\'s card does not lead back to its array.');
         await clickElement(window, `document.querySelector('#edgeEditorArrayLink')`);
@@ -8044,8 +8093,9 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `(() => { const input = ${liveRow}.querySelector('input[type="number"]:not([data-wave]):not([data-schedule-duration])'); input.value = '0.5'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         // Forked at 1 s with the conductance 0.9 for every member: the fork holds the change until 1 s, as for any live parameter.
         let forked = null;
+        // The web engine keeps no checkpoints to fork from: there, the live control alone.
         const live = await finish({
-            fork: async (parent) => {
+            fork: driver.capabilities.forks ? async (parent) => {
                 await evaluate(window, `(() => { const timeline = document.querySelector('#resultTimeline'); timeline.value = '1'; timeline.dispatchEvent(new Event('input', { bubbles: true })); })()`);
                 await evaluate(window, `document.querySelector('#branchesButton').click()`);
                 await waitFor(window, `!document.querySelector('#branchesPanel').hidden && ${trPatternIn('results.branches.forkAt', { time: `1${ANY}` })}.test(document.querySelector('#forkHereLabel').textContent)`, 'The branches panel did not offer a fork at 1 s.');
@@ -8065,9 +8115,9 @@ export async function runInteractionTests(driver) {
                 assert.deepEqual(at(forked.samples, 1).states, at(parent.samples, 1).states, 'At 1 s the fork is not where the run it came from was.');
                 assert.ok(at(forked.samples, 1).parts.every((part, index) => Math.abs(part / at(parent.samples, 1).parts[index] - 0.9 / 0.5) < 1e-9), 'Not every member took the fork\'s conductance.');
                 assert.notDeepEqual(forked.last, parent.last, 'After 1 s the fork\'s conductance made no difference.');
-            }
+            } : null,
         });
-        assert.ok(forked, 'The fork was not run.');
+        if (driver.capabilities.forks) assert.ok(forked, 'The fork was not run.');
         assert.equal(live.interventions.filter((change) => change.kind === 'value').length, 1, 'The live change was not recorded.');
         assert.equal(live.interventions.find((change) => change.kind === 'value').value, 0.5);
         // The same run with every member's conductance 0.5 from the start: the live value reached every member.
@@ -8230,6 +8280,7 @@ export async function runInteractionTests(driver) {
         assert.ok(made <= 2 * opened.nodes.length, `Saying the FMU's summary made ${made} members.`);
         // Stored back as separate relationships: the same summary.
         await pickArrayMember(0);
+        await arrayTab('array');
         await clickElement(window, `document.querySelector('#arrayStoreBack')`);
         await waitFor(window, `window.__arrayMembersDrawn() === 0`, 'The array was not stored as separate relationships.');
         assert.deepEqual(await openFmuExport(), packed, 'The summary of the array is not that of its separate relationships.');
@@ -8408,6 +8459,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `window.__debugProject.nodeCount() === 4 && window.__arrayMembersDrawn() === 12`, 'The bodies did not open.');
             await pickArrayMember(1, { array: 'Conduction', anyMember: true });
             const handles = driver.allHandles();
+            await arrayTab('array');
             await clickElement(window, `document.querySelector('#arrayEditProgram')`);
             if (programEditorWeb) {
                 await waitFor(window, programEditorShown, 'The code editor panel did not open.', 30000);
@@ -8417,15 +8469,18 @@ export async function runInteractionTests(driver) {
             await waitFor(editor, `document.querySelector('.cm-editor') !== null`, 'CodeMirror did not mount in the code editor window.');
             return editor;
         };
-        // Checked as its first member has it: a real compiler's check.
-        const cpp = await readFile(join(process.cwd(), 'examples', 'providers', 'conduction.cpp'), 'utf8');
-        let editor = await openArrayProgram(packRelationshipArrays(programArray('cpp', cpp).arrayed), 'bodies.kjt');
-        await waitFor(editor, `document.querySelector('#programEditorProblems').classList.contains('valid')`, 'The array\'s C++ program was not reported valid.', 30000);
-        await setEditorSource(editor, 'this is not valid c plus plus');
-        await waitFor(editor, `document.querySelector('#programEditorProblems').classList.contains('invalid')`, 'Invalid C++ was not flagged.', 30000);
-        await clickToClose(editor, programEditorWeb ? '.webProgramEditorClose' : '#programEditorCancel');
-        if (await evaluate(editor, `!document.querySelector('#programEditorLeave')?.hidden`).catch(() => false)) await evaluate(editor, `document.querySelector('#programEditorLeaveDiscard')?.click()`);
-        await programEditorClosed(editor);
+        // Checked as its first member has it: a real compiler's check, where there is one (the web edition cannot compile C++).
+        let editor = null;
+        if (driver.capabilities.cppProviders) {
+            const cpp = await readFile(join(process.cwd(), 'examples', 'providers', 'conduction.cpp'), 'utf8');
+            editor = await openArrayProgram(packRelationshipArrays(programArray('cpp', cpp).arrayed), 'bodies.kjt');
+            await waitFor(editor, `document.querySelector('#programEditorProblems').classList.contains('valid')`, 'The array\'s C++ program was not reported valid.', 30000);
+            await setEditorSource(editor, 'this is not valid c plus plus');
+            await waitFor(editor, `document.querySelector('#programEditorProblems').classList.contains('invalid')`, 'Invalid C++ was not flagged.', 30000);
+            await clickToClose(editor, programEditorWeb ? '.webProgramEditorClose' : '#programEditorCancel');
+            if (await evaluate(editor, `!document.querySelector('#programEditorLeave')?.hidden`).catch(() => false)) await evaluate(editor, `document.querySelector('#programEditorLeaveDiscard')?.click()`);
+            await programEditorClosed(editor);
+        }
         // A program in the older format, converted and applied: the array's definition, for every member.
         const older = olderProviderSource('python', [{ key: 'hot' }, { key: 'cold' }, { key: 'conductance' }, { key: 'capacity' }], 'warming', 'Conduction');
         const { arrayed } = programArray('python', older);

@@ -951,6 +951,20 @@ function patternEntries(arrayPlan, nodePos, template) {
     return entries.sort((left, right) => left[1] - right[1]);
 }
 
+// Whether every node of an array has the same unit for each state its program reads or sets: the program's ports are converted once for
+// all of its members.
+function programArrayUnitsAgree(record, nodeById) {
+    const implementation = record.definition?.implementation ?? {};
+    const symbols = new Set([...(implementation.bindings ?? []).map((binding) => binding.stateId), implementation.output?.stateId]
+        .map((stateId) => (typeof stateId === 'string' ? /^(?:source|target)\.(.+)$/.exec(stateId)?.[1] : null)).filter(Boolean));
+    const ids = record.members.pattern === 'pairs' ? record.members.pairs.flat().filter((id) => id != null) : record.members.nodes?.list ?? [];
+    for (const symbol of symbols) {
+        const units = new Set(ids.map((id) => nodeById.get(id)?.states.find((state) => state.symbol === symbol)).filter(Boolean).map((state) => state.unit ?? ''));
+        if (units.size > 1) return false;
+    }
+    return true;
+}
+
 function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
     const { nodeById, nodePlanById, nodePlans, stateRecord, disabledNodeIds, saidKinds, updateStateIds, options, schedules } = ctx;
     const def = record.definition ?? {};
@@ -1015,7 +1029,9 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
     const ownParameters = options.fmu
         ? (rawRecord?.definition?.parameters ?? []).filter((p) => typeof p.id === 'string' && /^member\+[1-9][0-9]*$/.test(p.id) && p.sharedParameterId == null && p.schedule == null)
         : [];
-    const tables = listed || detachedIndicesSet.size > 0 || !allEnabled || Object.keys(record.perMember?.parameters ?? {}).length > 0 || ownParameters.length > 0;
+    // A program's members are each an instance of their own, started and advanced member by member, read through the table too.
+    const tables = listed || detachedIndicesSet.size > 0 || !allEnabled || Object.keys(record.perMember?.parameters ?? {}).length > 0 || ownParameters.length > 0
+        || Boolean(def.implementation);
     const nodeMembers = tables ? rawNodes.map(() => []) : null;
     forEachMember((i, j, index) => {
         if (i < 0 || detachedIndicesSet.has(index) || !rawNodes[i].enabled || !rawNodes[j].enabled) return;
@@ -1038,6 +1054,7 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
         const symbol = match[2];
         const globals = [];
         const locals = [];
+        let unit;
         for (const entry of rawNodes) {
             if (!entry.enabled) {
                 globals.push(-1);
@@ -1046,9 +1063,10 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
             }
             const state = entry.node.states.find((s) => s.symbol === symbol);
             const rec = state ? stateRecord.get(state.id) : null;
-            if (!rec) throw new Error(`Relationship array "${record.name}" reads state "${symbol}" missing on node "${entry.node.name}".`);
+            if (!rec) throw new Error(`Relationship array "${record.name}" reads state "${symbol}" missing on node "${entry.node.name}".`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
             globals.push(rec.globalIndex);
             locals.push(entry.plan.localIndexByStateId.get(state.id));
+            unit ??= state.unit ?? '';
         }
         const key = globals.join(',');
         let tableIndex = stateTableKeys.get(key);
@@ -1057,7 +1075,8 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
             stateTables.push(globals);
             stateTableKeys.set(key, tableIndex);
         }
-        return { fixed: false, end, tableIndex, localByNode: locals };
+        // The state's unit, the same on every node (a program's array whose nodes differ in it is written out: programArrayUnitsAgree).
+        return { fixed: false, end, tableIndex, localByNode: locals, unit: unit ?? '' };
     };
 
     const perMemberColumns = [];
@@ -1098,7 +1117,7 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
                 symbols.set(binding.symbol, { time, comment: 'simulation time', unit: 's' });
             } else if (binding.kind === 'parameter') {
                 const param = paramById.get(binding.parameterId) ?? paramBySymbol.get(binding.symbol);
-                if (!param) throw new Error(`Relationship array "${record.name}" has an unresolved parameter binding.`);
+                if (!param) throw new Error(`Relationship array "${record.name}" has an unresolved parameter binding.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
                 if (perMemberColBySymbol.has(param.symbol)) {
                     symbols.set(binding.symbol, { kind: 'perMemberParam', colIndex: perMemberColBySymbol.get(param.symbol), parameter: param, unit: param.unit ?? '' });
                 } else {
@@ -1108,10 +1127,11 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
                 const resolved = registerStateTable(binding.stateId);
                 if (resolved.fixed) {
                     const rec = stateRecord.get(binding.stateId);
-                    if (!rec) throw new Error(`Relationship array "${record.name}" reads a disabled or missing state.`);
+                    if (!rec) throw new Error(`Relationship array "${record.name}" reads a disabled or missing state.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
                     symbols.set(binding.symbol, { text: `snapshot[${rec.globalIndex}]`, globalIndex: rec.globalIndex, unit: rec.state.unit ?? '' });
                 } else {
-                    symbols.set(binding.symbol, { kind: 'nodeState', end: resolved.end, tableIndex: resolved.tableIndex, localByNode: resolved.localByNode });
+                    symbols.set(binding.symbol, { kind: 'nodeState', end: resolved.end, tableIndex: resolved.tableIndex, localByNode: resolved.localByNode, unit: resolved.unit,
+                        comment: String(binding.stateId) });
                 }
             }
         }
@@ -1126,7 +1146,7 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
         const stateSymbol = reset.state ?? (/^(?:source|target)\.(.+)$/.exec(reset.stateId ?? '')?.[1] ?? null);
         const firstActive = rawNodes.find((entry) => entry.enabled);
         const targetState = stateSymbol && firstActive ? firstActive.node.states.find((s) => s.symbol === stateSymbol) : null;
-        if (!targetState) throw new Error(`A reset of relationship array "${record.name}" sets a state missing from its nodes.`);
+        if (!targetState) throw new Error(`A reset of relationship array "${record.name}" sets a state missing from its nodes.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         const targetTable = registerStateTable(`${role}.${targetState.symbol}`);
         const targetSym = (reset.bindings ?? []).find((b) => b.kind === 'state' && (b.stateId === reset.stateId || b.stateId === `${role}.${targetState.symbol}`))?.symbol;
         const kick = resetKickTerm(reset.value.mathJson, targetSym);
@@ -1141,7 +1161,22 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
 
     const hasEquation = !relationshipResetsOnly(def) && activeCount > 0;
     let equationTemplate = null;
-    if (hasEquation) {
+    if (hasEquation && def.implementation) {
+        // A program (in the current format): its bindings by key, as the expanded model's relationships bind them; one instance a member,
+        // kept by the array (programEntries).
+        const output = def.implementation.output ?? {};
+        const outMatch = typeof output.stateId === 'string' ? /^(source|target)\.(.+)$/.exec(output.stateId) : null;
+        const bindings = (def.implementation.bindings ?? []).map((binding) => ({ ...binding, symbol: binding.key }));
+        equationTemplate = {
+            directionality: def.directionality ?? 'directed',
+            outputRole: output.role ?? outMatch?.[1] ?? 'target',
+            outputSymbol: outMatch?.[2] ?? rawNodes.find((entry) => entry.enabled)?.node.states[0]?.symbol,
+            mathJson: null,
+            program: true,
+            seed: def.implementation.seed ?? 0,
+            symbols: buildTemplateSymbols(bindings, def.parameters ?? [], 'start', rawDef.parameters ?? [])
+        };
+    } else if (hasEquation) {
         const outRef = def.equationModel?.output?.stateId;
         const outMatch = typeof outRef === 'string' ? /^(source|target)\.(.+)$/.exec(outRef) : null;
         const outputRole = def.equationModel?.output?.role ?? outMatch?.[1] ?? 'target';
@@ -1316,6 +1351,7 @@ export function buildModel(sourceDocument, options = {}) {
     const handledArrayIds = new Set();
     const patternArrays = [];
     const allNodesById = new Map((document.nodes ?? []).map((node) => [node.id, node]));
+    const stateIdByGlobalIndex = new Map([...stateRecord.values()].map((rec) => [rec.globalIndex, rec.state.id]));
     // After the model's own relationships, each array in its turn, as the expanded model lists its members: a member written out on its own
     // as a relationship, or an array's terms (added to their nodes when the relationships reach the array, so each node adds them in the
     // expanded model's order).
@@ -1325,8 +1361,12 @@ export function buildModel(sourceDocument, options = {}) {
         const pattern = record.members?.pattern;
         const unpackedEdges = unpackedByArrayId.get(record.id) ?? [];
         const rawRecord = rawArraysById.get(record.id);
+        // A program in the current format, with one output, is kept packed: one instance a member (programEntries); any other program, or
+        // one whose nodes differ in a unit it reads or sets, is written out member by member.
+        const packedProgram = def.implementation ? programSourceVersion(def.implementation.kind, def.implementation.source) === 2
+            && !Array.isArray(def.implementation.outputs) && programArrayUnitsAgree(record, allNodesById) : true;
         let skipPattern = (pattern !== 'unorderedPairs' && pattern !== 'orderedPairs' && pattern !== 'pairs')
-            || def.implementation || Array.isArray(def.equationModel?.outputs)
+            || !packedProgram || Array.isArray(def.equationModel?.outputs)
             || (unpackedEdges.length > 0 && !unpackedMatchesRecord(record, unpackedEdges));
         // In an FMU each member's own parameter is an FMI variable of its own, as the expanded model's relationship has it: the definition's
         // own parameters are columns the FMU keeps and a host sets (buildPatternArrayPlan, fmiCodeGen.mjs), so the array stays packed. A
@@ -1386,6 +1426,17 @@ export function buildModel(sourceDocument, options = {}) {
                         for (const rec of stateRecord.values()) if (rec.globalIndex === v.globalIndex) boundIds.push(rec.state.id);
                     }
                 }
+                // A program's bindings to states, by key, over the node's members: what Stiff's Jacobian structure reads (stageReadsOf).
+                const stateBindings = [];
+                if (tpl.program) {
+                    for (const entry of patternEntries(arrayPlan, nodePos, tpl)) {
+                        const ownEnd = entry[3] ? 'target' : 'source';
+                        for (const [key, v] of tpl.symbols) {
+                            const gid = v.kind === 'nodeState' ? arrayPlan.stateTables[v.tableIndex][v.end === ownEnd ? nodePos : entry[0]] : v.globalIndex;
+                            if (gid !== undefined && gid >= 0) stateBindings.push({ key, stateId: stateIdByGlobalIndex.get(gid) });
+                        }
+                    }
+                }
                 arrayTerms.arrayTerms.push({ plan, contribution: {
                     entityLabel: `relationship array "${arrayPlan.name}"`,
                     entity: messagePart('codeExport.entity.relationship', { name: arrayPlan.name }),
@@ -1394,18 +1445,19 @@ export function buildModel(sourceDocument, options = {}) {
                     negate: false,
                     symbols: new Map(tpl.symbols),
                     mathJson: tpl.mathJson,
-                    implementation: null,
+                    implementation: tpl.program ? def.implementation : null,
                     boundStateIds: [...new Set(boundIds)],
                     algebraic: false,
-                    stateBindings: [],
+                    stateBindings,
                     outputUnit: targetState.unit ?? '',
-                    programOwner: null,
+                    programOwner: tpl.program ? { arrayIndex, seed: tpl.seed } : null,
                     plan,
                     editorTarget: { targetType: 'edge', edgeId: record.id },
                     arrayId: record.id,
                     patternLoop: {
                         arrayPlan, arrayIndex, nodePos, mathJson: tpl.mathJson, symbols: new Map(tpl.symbols),
-                        outputLocalIndex: outLocal, outputRole: tpl.outputRole, ordered: arrayPlan.ordered, directionality: tpl.directionality
+                        outputLocalIndex: outLocal, outputRole: tpl.outputRole, ordered: arrayPlan.ordered, directionality: tpl.directionality,
+                        program: Boolean(tpl.program)
                     }
                 } });
             });
@@ -2226,7 +2278,10 @@ function contributionCode(contributions, emit, language) {
         batch = [];
     };
     for (const c of contributions) {
-        if (c.patternLoop) {
+        if (c.patternLoop?.program) {
+            flush();
+            out.push(...arrayProgramContributionLines(c, emit, language));
+        } else if (c.patternLoop) {
             flush();
             out.push(...emitPatternContribution(c, language, { emitExpr, operators, doubleLiteral }));
         } else {
@@ -2235,6 +2290,43 @@ function contributionCode(contributions, emit, language) {
     }
     flush();
     return out.join('\n');
+}
+
+// A node's term of an array's program: each of the node's members, in the pattern's order, from a table of [the other end's place, the
+// member's index, its index among the active members, 1 when the node is the target], written as `emit` writes the expanded model's
+// relationship at that end, its instance the member's.
+function arrayProgramContributionLines(contribution, emit, language) {
+    const loop = contribution.patternLoop;
+    const py = language === 'python';
+    const entries = patternEntries(loop.arrayPlan, loop.nodePos, loop);
+    if (!entries.length) return [];
+    const name = py ? `array_program_${loop.arrayIndex}_node_${loop.nodePos}` : `arrayProgram${loop.arrayIndex}Node${loop.nodePos}`;
+    const flat = entries.flat();
+    const rows = [];
+    for (let at = 0; at < flat.length; at += 32) rows.push(flat.slice(at, at + 32).join(', ')); // i18n-ignore: values in the generated code
+    const [k, row] = py ? ['array_member', 'array_row'] : ['arrayMember', 'arrayRow'];
+    const field = (index) => `${row}[${index}]`;
+    const fields = { other: field(0), member: field(1), active: field(2) };
+    const body = (ownEnd) => emit(arrayMemberTask(contribution, language, fields, ownEnd)).split('\n');
+    const roles = [...new Set(entries.map((entry) => entry[3]))];
+    const indented = (lines, by) => lines.map((line) => `${by}${line}`);
+    if (py) {
+        return [
+            `        ${name} = (`, ...rows.map((row) => `            ${row},`), '        )',
+            `        for ${k} in range(${entries.length}):`,
+            `            ${row} = ${name}[4 * ${k}:4 * ${k} + 4]`,
+            ...(roles.length === 1 ? indented(body(roles[0] ? 'target' : 'source'), '    ')
+                : [`            if ${field(3)}:`, ...indented(body('target'), '        '), '            else:', ...indented(body('source'), '        ')])
+        ];
+    }
+    return [
+        `        static const std::size_t ${name}[${flat.length}] = {`, ...rows.map((row, at) => `            ${row}${at < rows.length - 1 ? ',' : ''}`), '        };',
+        `        for (std::size_t ${k} = 0; ${k} < ${entries.length}; ++${k}) {`,
+        `            const std::size_t* const ${row} = ${name} + 4 * ${k};`,
+        ...(roles.length === 1 ? indented(body(roles[0] ? 'target' : 'source'), '    ')
+            : [`            if (${field(3)}) {`, ...indented(body('target'), '        '), '            } else {', ...indented(body('source'), '        '), '            }']),
+        '        }'
+    ];
 }
 
 function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Set()) {
@@ -2309,6 +2401,12 @@ export function collectProviders(model, kind, { olderCppNodePrograms = false, fm
         }
         // The far end of a two-way relationship written as a program in the current format is the same program, one instance.
         if (owner.program && owner.negate) return;
+        // An array's program is written once, its first node's term standing for the array (shareProgramInstances).
+        if (owner.patternLoop?.program) {
+            const arrayPlan = owner.patternLoop.arrayPlan;
+            arrayPlan.programProvider ??= owner;
+            if (arrayPlan.programProvider !== owner) return;
+        }
         providers.push(owner);
     };
     for (const plan of model.nodePlans) {
@@ -2684,7 +2782,7 @@ function cppProgramCall(task, info, timeName, valueName, rate) {
     const { values, output } = programCall(task, task.program, 'cpp', task.outputUnit, rate);
     return [
         values.length ? `            const double programInputs[] = { ${values.join(', ')} };` : '            const double* programInputs = nullptr;',
-        `            double ${valueName} = ${info.instanceVariable}.evaluate(${timeName}, programInputs);`,
+        `            double ${valueName} = ${task.instance ?? info.instanceVariable}.evaluate(${timeName}, programInputs);`,
         output ? `            ${valueName} = ${valueName} * ${output.scale} + ${output.offset};` : ''
     ].filter(Boolean);
 }
@@ -3107,9 +3205,9 @@ function patternJacobianLines({ loop, entries, derivatives, targets }, language,
     const roles = new Set(entries.map((entry) => entry[3]));
     const lines = [...table(entryName, entries.flat()), ...table(targetName, targets.map((target) => (target < 0 ? none : target)))];
     if (py) {
-        lines.push(`${indent}for ${k} in range(${entries.length}):`);
+        lines.push(`${indent}for ${k} in range(${entries.length}):`); // i18n-ignore: written into the exported code
         if (roles.size === 1) lines.push(...statements([...roles][0] ? 'target' : 'source', `${indent}    `));
-        else lines.push(`${indent}    if ${field(3)}:`, ...statements('target', `${indent}        `), `${indent}    else:`, ...statements('source', `${indent}        `));
+        else lines.push(`${indent}    if ${field(3)}:`, ...statements('target', `${indent}        `), `${indent}    else:`, ...statements('source', `${indent}        `)); // i18n-ignore: written into the exported code
     } else {
         lines.push(`${indent}for (std::size_t ${k} = 0; ${k} < ${entries.length}; ++${k}) {`);
         if (roles.size === 1) lines.push(...statements([...roles][0] ? 'target' : 'source', `${indent}    `));
@@ -3841,10 +3939,11 @@ function generateCpp(model, providers, meta, document) {
     const providerBlocks = providers.map((provider) => {
         const namespaceName = `provider${providerIndex}`;
         providerIndex += 1;
-        providerInfo.set(provider, { namespaceName, instanceVariable: `${namespaceName}Instance`, index: providerIndex - 1 });
+        providerInfo.set(provider, { namespaceName, instanceVariable: `${namespaceName}Instance${provider.patternLoop ? 's' : ''}`, index: providerIndex - 1 });
         const source = provider.program
             ? provider.implementation.source.replace(/^#include\s*<konjugate\/sdk\/v2\/program\.hpp>\s*\n/m, '') : stripLeadingCppInclude(provider.implementation.source);
-        return `namespace ${namespaceName} {\n${source}\n}\n`;
+        const tables = arrayProgramTableLines(provider, 'cpp');
+        return `namespace ${namespaceName} {\n${source}\n}\n${tables.length ? `\n${tables.join('\n')}\n` : ''}`;
     });
 
     shareProgramInstances(model, providerInfo);
@@ -3858,6 +3957,10 @@ function generateCpp(model, providers, meta, document) {
 
     const providerDeclarations = providers.map((provider) => {
         const info = providerInfo.get(provider);
+        if (provider.patternLoop) {
+            return [`    std::vector<ProgramInstance> ${info.instanceVariable}(${provider.patternLoop.arrayPlan.activeCount});`,
+                `    for (auto& instance : ${info.instanceVariable}) instance.program = ${info.namespaceName}::createProgram();`].join('\n');
+        }
         if (provider.program) return `    ProgramInstance ${info.instanceVariable};\n    ${info.instanceVariable}.program = ${info.namespaceName}::createProgram();`;
         return `    auto ${info.instanceVariable} = ${info.namespaceName}::createRelationshipProvider();\n    ${info.instanceVariable}->initialize({});`;
     }).join('\n');
@@ -4086,7 +4189,7 @@ function emitPythonRegularContribution(contribution) {
 function pythonProgramCall(task, info, timeName, valueName, rate) {
     const { values, output } = programCall(task, task.program, 'python', task.outputUnit, rate);
     return [
-        `        ${valueName} = float(${info.instanceVariable}.evaluate(${timeName}, [${values.join(', ')}]))`,
+        `        ${valueName} = float(${task.instance ?? info.instanceVariable}.evaluate(${timeName}, [${values.join(', ')}]))`,
         output ? `        ${valueName} = ${valueName} * ${output.scale} + ${output.offset}` : ''
     ].filter(Boolean);
 }
@@ -4318,7 +4421,7 @@ function pythonGlobalResetLines(model) {
             `        for _pair in arr_${ai}_pairs:`,
             ...arr.resets.map((r) => {
                 const symTexts = patternSymbolTexts(r.symbols, 'python', { arrayIndex: ai, vector: 'at', endVars: { source: '_pair[0]', target: '_pair[1]' }, memberVar: '_pair[2]', time: 'reset', doubleLiteral });
-                return `            out.append(1 if ${emitExpression(compileExpressionNode(r.condition), symTexts, pythonOperators)} else 0)`;
+                return `            out.append(1 if ${emitExpression(compileExpressionNode(r.condition), symTexts, pythonOperators)} else 0)`; // i18n-ignore: written into the exported code
             })
         ]),
         '        return out',
@@ -4600,7 +4703,7 @@ function pythonSwitchingLines(model, functions) {
                 time: g.isReset ? 'reset' : 'start', doubleLiteral
             });
             const diff = `${emitExpression(compileExpressionNode(g.left), symTexts, pythonOperators)} - ${emitExpression(compileExpressionNode(g.right), symTexts, pythonOperators)}`;
-            lines.push(`        for _u in range(${arr.nodes.length}):`);
+            lines.push(`        for _u in range(${arr.nodes.length}):`); // i18n-ignore: written into the exported code
             if (g.count < arr.nodes.length) {
                 lines.push(`            _fn = arr_${g.arrayIndex}_fn_${g.groupIndex}[_u]`);
                 lines.push(`            if _fn < ${fnTotal}:`, `                values[_fn] = ${diff}`);
@@ -4613,7 +4716,7 @@ function pythonSwitchingLines(model, functions) {
                 time: g.isReset ? 'reset' : 'start', doubleLiteral
             });
             const diff = `${emitExpression(compileExpressionNode(g.left), symTexts, pythonOperators)} - ${emitExpression(compileExpressionNode(g.right), symTexts, pythonOperators)}`;
-            lines.push(`        for _m, _pair in enumerate(arr_${g.arrayIndex}_pairs):`);
+            lines.push(`        for _m, _pair in enumerate(arr_${g.arrayIndex}_pairs):`); // i18n-ignore: written into the exported code
             lines.push(`            values[${g.baseFn} + _m] = ${diff}`);
         }
     }
@@ -4661,7 +4764,7 @@ function pythonWholeResetLines(model, functions) {
                 ...slots.map((slot) => {
                     const syms = new Map([...slot.reset.symbols, ...patLatchMap(slot)]);
                     const symTexts = patternSymbolTexts(syms, 'python', { arrayIndex, vector: 'switching.latches', endVars: { source: '_pair[0]', target: '_pair[1]' }, memberVar: '_pair[2]', activeVar: '_m', doubleLiteral });
-                    return `            held.append(1 if ${emitExpression(compileExpressionNode(slot.latched), symTexts, pythonOperators)} else 0)`;
+                    return `            held.append(1 if ${emitExpression(compileExpressionNode(slot.latched), symTexts, pythonOperators)} else 0)`; // i18n-ignore: written into the exported code
                 })
             ]),
             '        return held'
@@ -4972,9 +5075,10 @@ function generatePython(model, providers, meta, document) {
             if (!match) throw new LocalizedError('codeExport.noProgramClass', { entity: provider.entity });
             const uniqueName = `${match[1]}Program${providerIndex}`;
             providerIndex += 1;
-            providerInfo.set(provider, { className: uniqueName, instanceVariable: `${uniqueName.charAt(0).toLowerCase()}${uniqueName.slice(1)}`, index: providerIndex - 1 });
+            providerInfo.set(provider, { className: uniqueName, instanceVariable: `${uniqueName.charAt(0).toLowerCase()}${uniqueName.slice(1)}${provider.patternLoop ? 'Instances' : ''}`, index: providerIndex - 1 });
+            const tables = arrayProgramTableLines(provider, 'python');
             return provider.implementation.source.replace(/^from konjugate\.v2 import\s*(\([^)]*\)|[^\n]*)\n?/m, '')
-                .replace(new RegExp(`\\bclass\\s+${match[1]}\\s*\\(`), `class ${uniqueName}(`);
+                .replace(new RegExp(`\\bclass\\s+${match[1]}\\s*\\(`), `class ${uniqueName}(`) + (tables.length ? `\n\n${tables.join('\n')}\n` : '');
         }
         const { className, pattern } = pythonProviderClassName(provider.implementation.source, provider.entity);
         const uniqueName = `${className}Provider${providerIndex}`;
@@ -4991,6 +5095,7 @@ function generatePython(model, providers, meta, document) {
 
     const providerInstances = providers.map((provider) => {
         const info = providerInfo.get(provider);
+        if (provider.patternLoop) return `    ${info.instanceVariable} = [ProgramInstance(${info.className}) for _ in range(${provider.patternLoop.arrayPlan.activeCount})]`;
         if (provider.program) return `    ${info.instanceVariable} = ProgramInstance(${info.className})`;
         return [
             `    ${info.instanceVariable} = ${info.className}()`,
@@ -5298,25 +5403,167 @@ function programCall(task, declared, language, stateUnit, rate) {
 // Update states at the update instant; in the engine's order, so the export gives the engine's numbers.
 
 // Every program in the current format once, in the order the engine starts them (ProviderRuntime::initialize): node by node, a node's
-// terms (rates, then values), then its own program. The far end of a two-way relationship is the same program, not another.
+// terms (rates, then values), then its own program. The far end of a two-way relationship is the same program, not another. `id`: the
+// instance's number, from 1 in that order. A relationship array's program at a node (`array`) is the instances of the node's members it
+// is the output end of, rows `from` to `to` of the array's table of starts, numbered from `firstId` (arrayProgramStarts).
 export function programEntries(model) {
     const entries = [];
+    let next = 1;
     for (const plan of model.nodePlans) {
-        for (const task of [...plan.contributions, ...plan.algebraic]) if (task.program && !task.negate) entries.push({ task, plan, node: false });
-        if (plan.nodeProvider?.program) entries.push({ task: plan.nodeProvider, plan, node: true });
+        for (const task of [...plan.contributions, ...plan.algebraic]) {
+            if (!task.program || task.negate) continue;
+            if (task.patternLoop) {
+                const { from, to } = arrayProgramStarts(task.patternLoop.arrayPlan).segments.get(task.patternLoop.nodePos);
+                if (to > from) entries.push({ task, plan, node: false, array: { from, to, firstId: next } });
+                next += to - from;
+                continue;
+            }
+            entries.push({ task, plan, node: false, id: next++ });
+        }
+        if (plan.nodeProvider?.program) entries.push({ task: plan.nodeProvider, plan, node: true, id: next++ });
     }
     return entries;
 }
 
-// The far end of a two-way relationship uses the instance of the program it is the far end of.
+// The far end of a two-way relationship uses the instance of the program it is the far end of; each node's term of an array's program, the
+// array's instances.
 export function shareProgramInstances(model, providerInfo) {
     const byOwner = new Map();
-    for (const { task } of programEntries(model)) byOwner.set(task.programOwner.id, providerInfo.get(task));
+    for (const { task, array } of programEntries(model)) if (!array) byOwner.set(task.programOwner.id, providerInfo.get(task));
     for (const plan of model.nodePlans) {
         for (const task of plan.contributions) {
+            if (task.patternLoop?.program) {
+                const info = providerInfo.get(task.patternLoop.arrayPlan.programProvider);
+                if (!providerInfo.has(task)) providerInfo.set(task, info);
+                task.patternLoop.instances = info.instanceVariable;
+                continue;
+            }
             if (task.program && task.negate && !providerInfo.has(task)) providerInfo.set(task, byOwner.get(task.programOwner.id));
         }
     }
+}
+
+// ---- A relationship array's program (docs/relationshipArrays.md): one instance a member, as the expanded model's relationships each have
+// one, kept in a list by the member's index among the active members, started, advanced and ticked member by member in the order the
+// expanded model's would be; the array's code written once. ----
+
+// The array's members in the order their instances start: node by node in the model's order, each node's members it is the output end
+// of, in the pattern's order, as [the node's place, the other end's place, the member's index, its index among the active members]; and
+// each node's rows (`segments`, by place).
+function arrayProgramStarts(arrayPlan) {
+    if (arrayPlan.programStarts) return arrayPlan.programStarts;
+    const role = arrayPlan.equationTemplate.outputRole;
+    const places = arrayPlan.nodes.map((entry, place) => ({ entry, place })).filter(({ entry }) => entry.enabled)
+        .sort((left, right) => left.entry.nodeIndex - right.entry.nodeIndex);
+    const rows = [];
+    const segments = new Map();
+    for (const { place } of places) {
+        const from = rows.length;
+        for (const [other, member, active, isTarget] of arrayPlan.nodeMembers[place]) {
+            if ((isTarget ? 'target' : 'source') === role) rows.push([place, other, member, active]);
+        }
+        segments.set(place, { from, to: rows.length });
+    }
+    arrayPlan.programStarts = { rows, segments };
+    return arrayPlan.programStarts;
+}
+
+const arrayProgramPrefix = (arrayIndex, language) => (language === 'python' ? `array_program_${arrayIndex}` : `arrayProgram${arrayIndex}`);
+
+// A member of an array's program as a term of its own (what the expanded model's relationship is at `ownEnd`): its inputs read through the
+// array's tables (`fields`: the other end's place, the member's index and its index among the active members, as expressions), its
+// instance the member's.
+function arrayMemberTask(task, language, fields, ownEnd, instance = `${task.patternLoop.instances}[${fields.active}]`) {
+    const loop = task.patternLoop;
+    const arrayPlan = loop.arrayPlan;
+    const otherEnd = ownEnd === 'target' ? 'source' : 'target';
+    const texts = patternSymbolTexts(loop.symbols, language, {
+        arrayIndex: loop.arrayIndex, vector: 'snapshot', endVars: { [ownEnd]: String(loop.nodePos), [otherEnd]: fields.other }, memberVar: fields.member,
+        activeVar: fields.active, ownNode: { end: ownEnd, nodePos: loop.nodePos }, doubleLiteral, prefix: arrayProgramPrefix(loop.arrayIndex, language)
+    });
+    const symbols = new Map([...loop.symbols].map(([key, value]) => {
+        // A column an FMU keeps (each member's own parameter, an FMI variable) is read where the FMU holds it.
+        const own = value.kind === 'perMemberParam' ? arrayPlan.perMemberColumns[value.colIndex].own : null;
+        return [key, { text: own ? `${own.storage}[${fields.member}]` : texts.get(key), unit: value.unit ?? '', comment: value.comment ?? value.parameter?.symbol ?? key }];
+    }));
+    return { ...task, symbols, negate: ownEnd !== loop.outputRole, patternLoop: null, instance };
+}
+
+// The lines `body` writes for each instance an entry of programEntries stands for, body(task, instance, id, owner): the task, its instance,
+// and its number, what it belongs to (text, a C++ const char* or a Python str) and that one's id, as expressions; an array's, inside a loop
+// over its rows of the array's table of starts, at `indent`, the body's lines indented once more.
+function programInstanceLines(entry, providerInfo, language, indent, body) {
+    const py = language === 'python';
+    if (!entry.array) {
+        const owner = entry.task.programOwner;
+        return body(entry.task, providerInfo.get(entry.task).instanceVariable, String(entry.id),
+            { text: `"${py ? pythonStringContents(owner.text) : cppText(owner.text)}"`, id: String(owner.id), seed: String(owner.seed) });
+    }
+    const { from, to, firstId } = entry.array;
+    const loop = entry.task.patternLoop;
+    const prefix = arrayProgramPrefix(loop.arrayIndex, language);
+    const [k, row, instance] = py ? ['array_at', 'array_row', 'array_instance'] : ['arrayAt', 'arrayRow', 'arrayInstance'];
+    const field = (index) => `${row}[${index}]`;
+    const member = arrayMemberTask(entry.task, language, { other: field(1), member: field(2), active: field(3) }, loop.outputRole, instance);
+    const ids = loop.arrayPlan.memberIds;
+    const ownerId = Array.isArray(ids.list) ? `${prefix}_ids[${field(2)}]`
+        : py ? `${ids.first} + ${ids.step} * ${field(2)}` : `static_cast<std::uint64_t>(${ids.first}LL + ${ids.step}LL * static_cast<long long>(${field(2)}))`;
+    const owner = { text: py ? `${prefix}_owners[${field(3)}]` : `${prefix}_owners[${field(3)}].c_str()`, id: ownerId, seed: String(entry.task.programOwner.seed) };
+    const lines = body(member, instance, `${firstId - from} + ${k}`, owner).flatMap((line) => line.split('\n')).map((line) => `    ${line}`);
+    return py
+        ? [`${indent}for ${k} in range(${from}, ${to}):`, `${indent}    ${row} = ${prefix}_starts[4 * ${k}:4 * ${k} + 4]`,
+            `${indent}    ${instance} = ${loop.instances}[${row}[3]]`, ...lines]
+        : [`${indent}for (std::size_t ${k} = ${from}; ${k} < ${to}; ++${k}) {`, `${indent}    const std::size_t* const ${row} = ${prefix}_starts + 4 * ${k};`,
+            `${indent}    ProgramInstance& ${instance} = ${loop.instances}[${row}[3]];`, ...lines, `${indent}}`];
+}
+
+// At the file's scope, for an array's program: its tables (its states' places, its columns of values, its table of starts, its members'
+// ids where they are listed), each member's owner text ("relationship <source> → <target>", as the expanded model's), and in C++ its
+// instances' list's declaration is the caller's.
+export function arrayProgramTableLines(provider, language) {
+    const loop = provider.patternLoop;
+    if (!loop?.program) return [];
+    const arrayPlan = loop.arrayPlan;
+    const py = language === 'python';
+    const prefix = arrayProgramPrefix(loop.arrayIndex, language);
+    const rowsOf = (values, width) => {
+        const rows = [];
+        for (let at = 0; at < values.length; at += width) rows.push(values.slice(at, at + width).join(', ')); // i18n-ignore: values in the generated code
+        return rows;
+    };
+    const table = (name, values, type) => (py
+        ? [`${name} = (`, ...rowsOf(values, 32).map((row) => `    ${row},`), ')']
+        : [`static const ${type} ${name}[${Math.max(values.length, 1)}] = {`, ...rowsOf(values.length ? values : ['0'], 32).map((row, at, all) => `    ${row}${at < all.length - 1 ? ',' : ''}`), '};']);
+    const { rows } = arrayProgramStarts(arrayPlan);
+    const names = arrayPlan.nodes.map((entry) => entry.node?.name ?? '');
+    const quoted = names.map((name) => `"${py ? pythonStringContents(name) : cppText(name)}"`);
+    const role = loop.outputRole;
+    const lines = [`${py ? '#' : '//'} The program of the relationship array ${arrayPlan.id}: its tables, at the file's scope, read wherever its members are.`];
+    arrayPlan.stateTables.forEach((values, index) => lines.push(...table(`${prefix}_s_${index}`, values.map((value) => (value < 0 ? 0 : value)), 'std::size_t')));
+    arrayPlan.perMemberColumns.forEach((column, index) => {
+        // A place that is no member (detached, or a hole) holds no value, and is never read: written 0.
+        if (!column.own) lines.push(...table(`${prefix}_p_${index}`, column.values.map((value) => doubleLiteral(value ?? 0)), 'double'));
+    });
+    lines.push(...table(`${prefix}_starts`, rows.flat(), 'std::size_t'));
+    if (Array.isArray(arrayPlan.memberIds.list)) lines.push(...table(`${prefix}_ids`, arrayPlan.memberIds.list, 'std::uint64_t'));
+    lines.push(...table(`${prefix}_nodeNames`.replace('nodeNames', py ? 'node_names' : 'nodeNames'), quoted, 'char* const'));
+    const nodeNames = `${prefix}_${py ? 'node_names' : 'nodeNames'}`;
+    const ends = role === 'target' ? ['row[1]', 'row[0]'] : ['row[0]', 'row[1]'];
+    if (py) {
+        lines.push(`${prefix}_owners = [""] * ${arrayPlan.activeCount}`,
+            `for row in zip(*[iter(${prefix}_starts)] * 4):`,
+            `    ${prefix}_owners[row[3]] = f"relationship {${nodeNames}[${ends[0]}]} → {${nodeNames}[${ends[1]}]}"`);
+    } else {
+        lines.push(`static const std::vector<std::string> ${prefix}_owners = [] {`,
+            `    std::vector<std::string> owners(${arrayPlan.activeCount});`,
+            `    for (std::size_t at = 0; at < ${rows.length}; ++at) {`,
+            `        const std::size_t* const row = ${prefix}_starts + 4 * at;`,
+            `        owners[row[3]] = std::string("relationship ") + ${nodeNames}[${ends[0]}] + " → " + ${nodeNames}[${ends[1]}];`,
+            '    }',
+            '    return owners;',
+            '}();');
+    }
+    return lines;
 }
 
 // The states the update phase sets (Update states): read at their values from the step's start by the programs' ticks and Updates, as
@@ -5520,30 +5767,30 @@ const programValues = (task, language) => (task.outputs && task.program.node ? n
 
 // Every program started, with its inputs at the run's start, from the initial states: before anything evaluates it.
 export function cppProgramStartLines(model, providerInfo, states = 'globalState') {
-    return programEntries(model).map(({ task, plan }, index) => {
-        const info = providerInfo.get(task);
-        const values = programValues(task, 'cpp');
-        return [
-            `    // Start: the program of the ${task.entityLabel}`,
-            '    {',
-            ...cppProgramScope(plan, model, states, '0.0').map((line) => line.slice(8)),
-            `        ${info.instanceVariable}.bound = { ${boundFlags(task).join(', ') || ''} };`,
-            values.length ? `        const double programInputs[] = { ${values.join(', ')} };` : '        const double* programInputs = nullptr;',
-            `        ${info.instanceVariable}.start(${index + 1}, "${task.programOwner.text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}", ${task.programOwner.id}, ${task.programOwner.seed}, programInputs);`,
-            '    }'
-        ].join('\n');
-    }).join('\n');
+    return programEntries(model).map((entry) => [
+        `    // Start: the program of the ${entry.task.entityLabel}`,
+        ...programInstanceLines(entry, providerInfo, 'cpp', '    ', (task, instance, id, owner) => {
+            const values = programValues(task, 'cpp');
+            return [
+                '    {',
+                ...cppProgramScope(entry.plan, model, states, '0.0').map((line) => line.slice(8)),
+                `        ${instance}.bound = { ${boundFlags(task).join(', ') || ''} };`,
+                values.length ? `        const double programInputs[] = { ${values.join(', ')} };` : '        const double* programInputs = nullptr;',
+                `        ${instance}.start(${id}, ${owner.text}, ${owner.id}, ${owner.seed}, programInputs);`,
+                '    }'
+            ];
+        })
+    ].join('\n')).join('\n');
 }
 
 function pythonProgramStartLines(model, providerInfo) {
-    return programEntries(model).map(({ task, plan }, index) => {
-        const info = providerInfo.get(task);
-        return [
-            `    # Start: the program of the ${task.entityLabel}`,
-            ...pythonProgramScope(plan, model, 'global_state', '0.0').map((line) => line.slice(4)),
-            `    ${info.instanceVariable}.start(${index + 1}, "${pythonStringContents(task.programOwner.text)}", ${task.programOwner.id}, ${task.programOwner.seed}, [${programValues(task, 'python').join(', ')}])`
-        ].join('\n');
-    }).join('\n');
+    return programEntries(model).map((entry) => [
+        `    # Start: the program of the ${entry.task.entityLabel}`,
+        ...programInstanceLines(entry, providerInfo, 'python', '    ', (task, instance, id, owner) => [
+            ...pythonProgramScope(entry.plan, model, 'global_state', '0.0').map((line) => line.slice(4)),
+            `    ${instance}.start(${id}, ${owner.text}, ${owner.id}, ${owner.seed}, [${programValues(task, 'python').join(', ')}])`
+        ])
+    ].join('\n')).join('\n');
 }
 
 // advance() for a node's programs with memory and no clock, after a substep, at its end, with the states it reached (C++, inside the
@@ -5555,16 +5802,15 @@ export function cppProgramAdvanceLines(plan, providerInfo, model) {
         '            {',
         '                [[maybe_unused]] const double stepTime = currentTime + (substep + 1) * nodeTimeStep;',
         '                [[maybe_unused]] const double algebraicTime = stepTime;',
-        ...entries.map(({ task }) => {
-            const info = providerInfo.get(task);
+        ...entries.map((entry) => programInstanceLines(entry, providerInfo, 'cpp', '                ', (task, instance) => {
             const values = programValues(task, 'cpp');
             return [
-                `                if (${info.instanceVariable}.advancesEachStep()) {`,
+                `                if (${instance}.advancesEachStep()) {`,
                 values.length ? `                    const double programInputs[] = { ${values.join(', ')} };` : '                    const double* programInputs = nullptr;',
-                `                    ${info.instanceVariable}.advance(stepTime, nodeTimeStep, programInputs);`,
+                `                    ${instance}.advance(stepTime, nodeTimeStep, programInputs);`,
                 '                }'
-            ].join('\n');
-        }),
+            ];
+        }).join('\n')),
         '            }'
     ];
 }
@@ -5575,13 +5821,10 @@ function pythonProgramAdvanceLines(plan, providerInfo, model) {
     return [
         '        step_time = current_time + (substep + 1) * node_time_step',
         '        algebraic_time = step_time',
-        ...entries.map(({ task }) => {
-            const info = providerInfo.get(task);
-            return [
-                `        if ${info.instanceVariable}.advances_each_step():`,
-                `            ${info.instanceVariable}.advance(step_time, node_time_step, [${programValues(task, 'python').join(', ')}])`
-            ].join('\n');
-        })
+        ...entries.map((entry) => programInstanceLines(entry, providerInfo, 'python', '        ', (task, instance) => [
+            `        if ${instance}.advances_each_step():`,
+            `            ${instance}.advance(step_time, node_time_step, [${programValues(task, 'python').join(', ')}])`
+        ]).join('\n'))
     ];
 }
 
@@ -5627,19 +5870,20 @@ function emitPythonNodeProgram(task, info, rejection = 'RuntimeError') {
 // program's Update outputs, both reading the states before the update phase: `read` (C++ vector, Python list) built by the caller.
 export function cppProgramInstantLines(model, providerInfo, time, trackTicks = false, states = 'globalState') {
     const lines = [];
-    for (const { task, plan } of programEntries(model)) {
-        const info = providerInfo.get(task);
-        const values = programValues(task, 'cpp');
-        lines.push(
-            `            if (${info.instanceVariable}.ticksAt(${time})) {`,
-            ...cppProgramScope(plan, model, 'read', time),
-            values.length ? `                const double programInputs[] = { ${values.join(', ')} };` : '                const double* programInputs = nullptr;',
-            trackTicks ? `                const auto before = ${info.instanceVariable}.memory;` : '',
-            `                ${info.instanceVariable}.advance(stepTime, ${info.instanceVariable}.clockPeriod, programInputs);`,
-            // BDF's table starts again at the next global step where a tick changed memory, as the engine starts it.
-            trackTicks ? `                if (${info.instanceVariable}.memory != before) programMemoryTicked = true;` : '',
-            '            }'
-        );
+    for (const entry of programEntries(model)) {
+        lines.push(...programInstanceLines(entry, providerInfo, 'cpp', '            ', (task, instance) => {
+            const values = programValues(task, 'cpp');
+            return [
+                `            if (${instance}.ticksAt(${time})) {`,
+                ...cppProgramScope(entry.plan, model, 'read', time),
+                values.length ? `                const double programInputs[] = { ${values.join(', ')} };` : '                const double* programInputs = nullptr;',
+                trackTicks ? `                const auto before = ${instance}.memory;` : '',
+                `                ${instance}.advance(stepTime, ${instance}.clockPeriod, programInputs);`,
+                // BDF's table starts again at the next global step where a tick changed memory, as the engine starts it.
+                trackTicks ? `                if (${instance}.memory != before) programMemoryTicked = true;` : '',
+                '            }'
+            ].filter(Boolean);
+        }));
     }
     for (const { task, plan, node } of programEntries(model)) {
         if (!node || !task.outputs.some((output) => output.setsValue)) continue;
@@ -5665,15 +5909,14 @@ export function cppProgramInstantLines(model, providerInfo, time, trackTicks = f
 
 function pythonProgramInstantLines(model, providerInfo, time, trackTicks = false) {
     const lines = [];
-    for (const { task, plan } of programEntries(model)) {
-        const info = providerInfo.get(task);
-        lines.push(
-            `    if ${info.instanceVariable}.ticks_at(${time}):`,
-            ...pythonProgramScope(plan, model, 'read', time),
-            ...(trackTicks ? [`        before = ${info.instanceVariable}.memory()`] : []),
-            `        ${info.instanceVariable}.advance(step_time, ${info.instanceVariable}.clock_period, [${programValues(task, 'python').join(', ')}])`,
-            ...(trackTicks ? [`        if ${info.instanceVariable}.memory() != before:`, '            program_memory_ticked = True'] : [])
-        );
+    for (const entry of programEntries(model)) {
+        lines.push(...programInstanceLines(entry, providerInfo, 'python', '    ', (task, instance) => [
+            `    if ${instance}.ticks_at(${time}):`,
+            ...pythonProgramScope(entry.plan, model, 'read', time),
+            ...(trackTicks ? [`        before = ${instance}.memory()`] : []),
+            `        ${instance}.advance(step_time, ${instance}.clock_period, [${programValues(task, 'python').join(', ')}])`,
+            ...(trackTicks ? [`        if ${instance}.memory() != before:`, '            program_memory_ticked = True'] : [])
+        ]));
     }
     for (const { task, plan, node } of programEntries(model)) {
         if (!node || !task.outputs.some((output) => output.setsValue)) continue;
@@ -5750,7 +5993,7 @@ function emitCppStageProgramContribution(contribution, info, rejection) {
         ...commentLines(contribution.symbols, '            ', '//'),
         values.length ? `            const double programInputs[] = { ${values.join(', ')} };` : '            const double* programInputs = nullptr;',
         '            double contributionValue = 0;',
-        `            try { contributionValue = ${info.instanceVariable}.evaluate(stepTime, programInputs); }`,
+        `            try { contributionValue = ${contribution.instance ?? info.instanceVariable}.evaluate(stepTime, programInputs); }`,
         `            catch (const konjugate::sdk::v2::OutOfDomain& refusal) { throw ${rejection}(std::string("${label} refused its inputs at t = ") + std::to_string(stepTime) + " s: " + refusal.what()); }`,
         `            if (!std::isfinite(contributionValue)) throw ${rejection}("${label} gave a value that is not a finite number.");`,
         output ? `            contributionValue = contributionValue * ${output.scale} + ${output.offset};` : '',
@@ -5766,7 +6009,7 @@ function emitPythonStageProgramContribution(contribution, info, rejection) {
     return [
         ...commentLines(contribution.symbols, '        ', '#'),
         '        try:',
-        `            contribution_value = float(${info.instanceVariable}.evaluate(step_time, [${values.join(', ')}]))`,
+        `            contribution_value = float(${contribution.instance ?? info.instanceVariable}.evaluate(step_time, [${values.join(', ')}]))`,
         '        except OutOfDomain as refusal:',
         `            raise ${rejection}(f"${label} refused its inputs at t = {step_time!r} s: {refusal}") from None`,
         `        if not math.isfinite(contribution_value): raise ${rejection}("${label} gave a value that is not a finite number.")`,
@@ -5782,22 +6025,24 @@ function cppAdvanceProgramsLambda(model, providerInfo) {
     return [
         '    const auto advancePrograms = [&](double time, double size, const std::vector<double>& reached) {',
         '        bool changed = false;',
-        ...programEntries(model).map(({ task, plan }) => {
-            const info = providerInfo.get(task);
+        ...programEntries(model).map((entry) => programInstanceLines(entry, providerInfo, 'cpp', '        ', (task, instance) => {
             const values = programValues(task, 'cpp');
             return [
-                `        if (${info.instanceVariable}.advancesEachStep()) {`,
-                `            const auto before = ${info.instanceVariable}.memory;`,
-                ...cppProgramScope(plan, model, 'reached', 'time').map((line) => line.slice(4)),
+                `        if (${instance}.advancesEachStep()) {`,
+                `            const auto before = ${instance}.memory;`,
+                ...cppProgramScope(entry.plan, model, 'reached', 'time').map((line) => line.slice(4)),
                 values.length ? `            const double programInputs[] = { ${values.join(', ')} };` : '            const double* programInputs = nullptr;',
-                `            ${info.instanceVariable}.advance(stepTime, size, programInputs);`,
-                `            changed = changed || ${info.instanceVariable}.memory != before;`,
+                `            ${instance}.advance(stepTime, size, programInputs);`,
+                `            changed = changed || ${instance}.memory != before;`,
                 '        }'
-            ].join('\n');
-        }),
+            ];
+        }).join('\n')),
         '        return changed;',
         '    };',
-        `    const bool programsAdvanceEachStep = ${programEntries(model).map(({ task }) => `${providerInfo.get(task).instanceVariable}.advancesEachStep()`).join(' || ')};`
+        `    const bool programsAdvanceEachStep = ${programEntries(model).map(({ task, array }) => {
+            const instance = providerInfo.get(task).instanceVariable;
+            return array ? `std::any_of(${instance}.begin(), ${instance}.end(), [](const ProgramInstance& instance) { return instance.advancesEachStep(); })` : `${instance}.advancesEachStep()`;
+        }).join(' || ')};`
     ];
 }
 
@@ -5805,18 +6050,18 @@ function pythonAdvanceProgramsLines(model, providerInfo) {
     return [
         '    def advance_programs(time, size, reached):',
         '        changed = False',
-        ...programEntries(model).map(({ task, plan }) => {
-            const info = providerInfo.get(task);
-            return [
-                `        if ${info.instanceVariable}.advances_each_step():`,
-                `            before = ${info.instanceVariable}.memory()`,
-                ...pythonProgramScope(plan, model, 'reached', 'time').map((line) => `    ${line}`),
-                `            ${info.instanceVariable}.advance(step_time, size, [${programValues(task, 'python').join(', ')}])`,
-                `            changed = changed or ${info.instanceVariable}.memory() != before`
-            ].join('\n');
-        }),
+        ...programEntries(model).map((entry) => programInstanceLines(entry, providerInfo, 'python', '        ', (task, instance) => [
+            `        if ${instance}.advances_each_step():`,
+            `            before = ${instance}.memory()`,
+            ...pythonProgramScope(entry.plan, model, 'reached', 'time').map((line) => `    ${line}`),
+            `            ${instance}.advance(step_time, size, [${programValues(task, 'python').join(', ')}])`,
+            `            changed = changed or ${instance}.memory() != before`
+        ]).join('\n')),
         '        return changed',
         '',
-        `    programs_advance_each_step = ${programEntries(model).map(({ task }) => `${providerInfo.get(task).instanceVariable}.advances_each_step()`).join(' or ')}`
+        `    programs_advance_each_step = ${programEntries(model).map(({ task, array }) => {
+            const instance = providerInfo.get(task).instanceVariable;
+            return array ? `any(instance.advances_each_step() for instance in ${instance})` : `${instance}.advances_each_step()`;
+        }).join(' or ')}`
     ];
 }

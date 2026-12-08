@@ -325,10 +325,11 @@ export function canonicalPatternComparison(comparison, left, right, symbols, act
 // Resolves a template's symbol map for C++/Python code inside a pattern loop (`u`, `pair.src`, `pair.dst`, `pair.member`, or fixed `state`).
 // `memberVar` is the member's index in the array (its column values), `activeVar` its index among the members that run (a two-ended
 // comparison's switching function, one for each of them): the loop's index over the active pairs.
-export function patternSymbolTexts(symbols, language, { arrayIndex, vector = 'snapshot', endVars = { source: 'pair.src', target: 'pair.dst' }, memberVar = 'pair.member', activeVar = 'm', ownNode = null, time, doubleLiteral }) {
+export function patternSymbolTexts(symbols, language, { arrayIndex, vector = 'snapshot', endVars = { source: 'pair.src', target: 'pair.dst' }, memberVar = 'pair.member', activeVar = 'm', ownNode = null, time, doubleLiteral, prefix = null }) {
     const texts = new Map();
     const py = language === 'python';
-    const arrPrefix = py ? `arr_${arrayIndex}` : `arr${arrayIndex}`;
+    // `prefix`: the tables' names, where they are not the setup's (an array's program reads its own, at the file's scope).
+    const arrPrefix = prefix ?? (py ? `arr_${arrayIndex}` : `arr${arrayIndex}`);
     for (const [key, value] of symbols) {
         if (value.time) {
             texts.set(key, py ? ({ start: 'step_time', algebraic: 'algebraic_time', reset: 'reset_time' }[time ?? value.time])
@@ -383,17 +384,19 @@ export function patternArraySetupLines(model, functions, language, indent, { nee
         return [`${indent}static const std::size_t ${name}[${vals.length}] = {`, ...rows.map((r, idx) => `${indent}    ${r}${idx < rows.length - 1 ? ',' : ''}`), `${indent}};`];
     };
     const emitDoubleTable = (name, vals) => {
-        const textVals = vals.map(doubleLiteral);
+        // A place that is no member (detached, or a hole) holds no value, and is never read: written 0.
+        const textVals = vals.map((value) => doubleLiteral(value ?? 0));
         const rows = [];
         for (let i = 0; i < textVals.length; i += 32) rows.push(textVals.slice(i, i + 32).join(', '));
         if (py) return [`${indent}${name} = (`, ...rows.map((r, idx) => `${indent}    ${r}${idx === rows.length - 1 && vals.length === 1 ? ',' : idx < rows.length - 1 ? ',' : ''}`), `${indent})`];
         return [`${indent}static const double ${name}[${vals.length}] = {`, ...rows.map((r, idx) => `${indent}    ${r}${idx < rows.length - 1 ? ',' : ''}`), `${indent}};`];
     };
     arrays.forEach((arr, ai) => {
-        if (!arr.resets.length && !arr.hasEquation) return;
+        // An array's program reads tables of its own, at the file's scope (codeExport.mjs, arrayProgramTableLines).
+        if (!arr.resets.length && (!arr.hasEquation || arr.equationTemplate?.program)) return;
         const p = py ? `arr_${ai}` : `arr${ai}`;
         const cmt = py ? '#' : '//';
-        lines.push(`${indent}${cmt} Relationship array ${arr.id}: ${arr.activeCount} members, generated from ${arr.pattern}(${arr.nodes.length} nodes).`);
+        lines.push(`${indent}${cmt} Relationship array ${arr.id}: ${arr.activeCount} members, generated from ${arr.pattern}(${arr.nodes.length} nodes).`); // i18n-ignore: written into the exported code
         arr.stateTables.forEach((tbl, ti) => lines.push(...emitIntTable(`${p}_s_${ti}`, tbl.map((x) => (x < 0 ? 0 : x)))));
         // A column an FMU keeps (each member's own parameter, an FMI variable a host sets) is read where the FMU holds it.
         arr.perMemberColumns.forEach((col, ci) => lines.push(...(col.own && !py
@@ -433,12 +436,12 @@ export function patternArraySetupLines(model, functions, language, indent, { nee
             if (py) {
                 lines.push(`${indent}${p}_pairs = []`);
                 if (hasDetached) lines.push(`${indent}_det_pos = 0`);
-                lines.push(`${indent}for _m in range(${count}):`, `${indent}    _i = ${p}_pairTable[2 * _m]`, `${indent}    _j = ${p}_pairTable[2 * _m + 1]`);
+                lines.push(`${indent}for _m in range(${count}):`, `${indent}    _i = ${p}_pairTable[2 * _m]`, `${indent}    _j = ${p}_pairTable[2 * _m + 1]`); // i18n-ignore: written into the exported code
                 if (hasDetached) {
-                    lines.push(`${indent}    if _det_pos < ${arr.detachedIndices.length} and ${p}_detached[_det_pos] == _m:`, `${indent}        _det_pos += 1`, `${indent}        continue`);
+                    lines.push(`${indent}    if _det_pos < ${arr.detachedIndices.length} and ${p}_detached[_det_pos] == _m:`, `${indent}        _det_pos += 1`, `${indent}        continue`); // i18n-ignore: written into the exported code
                 }
                 lines.push(`${indent}    if _i == ${nLen}:`, `${indent}        continue`);
-                if (hasDisabled) lines.push(`${indent}    if not ${p}_enabled[_i] or not ${p}_enabled[_j]:`, `${indent}        continue`);
+                if (hasDisabled) lines.push(`${indent}    if not ${p}_enabled[_i] or not ${p}_enabled[_j]:`, `${indent}        continue`); // i18n-ignore: written into the exported code
                 lines.push(`${indent}    ${p}_pairs.append((_i, _j${needMember ? ', _m' : ''}))`);
             } else {
                 lines.push(
@@ -464,15 +467,15 @@ export function patternArraySetupLines(model, functions, language, indent, { nee
             lines.push(`${indent}${p}_pairs = []`);
             if (hasDetached || hasDisabled || needMember) lines.push(`${indent}_member_idx = 0`);
             if (hasDetached) lines.push(`${indent}_det_pos = 0`);
-            lines.push(`${indent}for _i in range(${nLen}):`);
-            lines.push(`${indent}    for _j in range(${jStart}, ${nLen}):`);
+            lines.push(`${indent}for _i in range(${nLen}):`); // i18n-ignore: written into the exported code
+            lines.push(`${indent}    for _j in range(${jStart}, ${nLen}):`); // i18n-ignore: written into the exported code
             if (arr.ordered) lines.push(`${indent}        if _i == _j:`, `${indent}            continue`);
             if (hasDetached) {
-                lines.push(`${indent}        if _det_pos < ${arr.detachedIndices.length} and ${p}_detached[_det_pos] == _member_idx:`,
+                lines.push(`${indent}        if _det_pos < ${arr.detachedIndices.length} and ${p}_detached[_det_pos] == _member_idx:`, // i18n-ignore: written into the exported code
                     `${indent}            _det_pos += 1`, `${indent}            _member_idx += 1`, `${indent}            continue`);
             }
             if (hasDisabled) {
-                lines.push(`${indent}        if not ${p}_enabled[_i] or not ${p}_enabled[_j]:`,
+                lines.push(`${indent}        if not ${p}_enabled[_i] or not ${p}_enabled[_j]:`, // i18n-ignore: written into the exported code
                     ...(needMember || hasDetached ? [`${indent}            _member_idx += 1`] : []),
                     `${indent}            continue`);
             }

@@ -148,7 +148,10 @@ export function diffusionArray(conductance = 0.2) {
 // Four bodies conducting heat along every ordered pair, each pair's relationship a version 2 program (`kind`, `source`: a conduction program,
 // examples/providers/conduction.cpp or .py) with a conductance and a capacity of its own, stored as one array whose definition is the program
 // (tests/engine/arrayPrograms.mjs, and the code editor's scenario). Not among arrayModels: running it needs the program toolchains.
-export function programArray(kind, source) {
+// `directionality`: the members' (a two-way member's far end is the same program, negated); `varied`: each member's conductance its own,
+// a column of the array's; `keep(from, to)`: the pairs that are members (by the bodies' places), the rest left out; `seeded`: the member from
+// body `seeded[0]` to body `seeded[1]` with a seed of its own, unlike the others, so written out on its own.
+export function programArray(kind, source, { directionality = 'directed', varied = false, keep = () => true, seeded = null } = {}) {
     const nodes = [330, 310, 295, 280].map((initialValue, index) => ({
         id: 100 + 10 * index, name: `Body ${index + 1}`, position: [12 * Math.cos(index * Math.PI / 2), 12 * Math.sin(index * Math.PI / 2), 0],
         states: [{ id: 101 + 10 * index, name: 'Temperature', symbol: 'temperature', initialValue, unit: 'K' }], sourceTerms: []
@@ -159,15 +162,17 @@ export function programArray(kind, source) {
         for (const to of nodes) {
             if (from === to) continue;
             id += 10;
+            if (!keep(nodes.indexOf(from), nodes.indexOf(to))) continue;
             edges.push({
                 id, name: 'Conduction', source: { nodeId: from.id, stateId: from.states[0].id }, target: { nodeId: to.id, stateId: to.states[0].id },
-                directionality: 'directed', equation: '',
+                directionality, equation: '',
                 parameters: [
-                    { id: id + 1, name: 'Conductance', symbol: 'conductance', value: 4, unit: 'W/K', mode: 'constant' },
+                    { id: id + 1, name: 'Conductance', symbol: 'conductance', value: varied ? 3 + ((id / 10) % 5) : 4, unit: 'W/K', mode: 'constant' },
                     { id: id + 2, name: 'Capacity', symbol: 'capacity', value: 2, unit: 'J/K', mode: 'constant' }
                 ],
                 implementation: {
                     kind, providerApiVersion: 2, source,
+                    ...(seeded && nodes.indexOf(from) === seeded[0] && nodes.indexOf(to) === seeded[1] ? { seed: 7 } : {}),
                     bindings: [
                         { key: 'hot', kind: 'state', nodeId: from.id, stateId: from.states[0].id },
                         { key: 'cold', kind: 'state', nodeId: to.id, stateId: to.states[0].id },
@@ -185,6 +190,65 @@ export function programArray(kind, source) {
         nodes, edges, subsystems: [], edgeGroups: []
     };
     return arrayed(`four bodies, a ${kind} program on every pair`, flat, allOf(flat), { id: 90000, name: 'Conduction' });
+}
+
+// A conduction that remembers the heat it has passed, stirred by a Random drawn as it advances, its memory started from its instance's number
+// and what it belongs to (Setup's instanceId and owner): each member's instance must be started, numbered, seeded and advanced as the
+// expanded model's relationship's is, or the numbers differ. `clock`: advanced at a clock's ticks (every 0.05 s) instead of every step.
+export function stirredProgram(kind, { clock = false } = {}) {
+    if (kind === 'python') {
+        return `from konjugate.v2 import Clock, Input, Memory, Output, Parameter, Random, Relationship
+
+
+class Stirred(Relationship):
+    hot = Input("K")
+    cold = Input("K")
+    conductance = Parameter("W/K")
+    capacity = Parameter("J/K")
+    warming = Output("K/s")
+    passed = Memory(0.0)
+    noise = Random()
+${clock ? '    clock = Clock(0.05)\n' : ''}
+    def initialize(self, setup, m):
+        m.passed = 0.001 * setup.instance_id + (0.5 if setup.owner.startswith("relationship Body 3") else 0.0)
+
+    def evaluate(self, t, x):
+        return x.conductance * (x.hot - x.cold) / (x.capacity * (1.0 + 0.01 * x.passed))
+
+    def advance(self, step, x, m):
+        m.passed = x.passed + step.size * abs(x.hot - x.cold) * (1.0 + 0.1 * m.noise.uniform())
+`;
+    }
+    return `#include <konjugate/sdk/v2/program.hpp>
+
+#include <cmath>
+#include <memory>
+
+namespace k = konjugate::sdk::v2;
+
+class Stirred final : public k::Relationship {
+public:
+    k::Input hot{this, "hot", "K"};
+    k::Input cold{this, "cold", "K"};
+    k::Parameter conductance{this, "conductance", "W/K"};
+    k::Parameter capacity{this, "capacity", "J/K"};
+    k::Output warming{this, "warming", "K/s"};
+    k::Memory<double> passed{this, "passed", 0.0};
+    k::Memory<k::Random> noise{this, "noise"};
+${clock ? '    k::Clock clock{this, 0.05};\n' : ''}
+    void initialize(const k::Setup& setup, k::MemoryWriter& m) override {
+        m[passed] = 0.001 * static_cast<double>(setup.instanceId) + (setup.owner.starts_with("relationship Body 3") ? 0.5 : 0.0);
+    }
+    double evaluate(double, const k::Inputs& x) const override {
+        return x[conductance] * (x[hot] - x[cold]) / (x[capacity] * (1.0 + 0.01 * x[passed]));
+    }
+    void advance(const k::Step& step, const k::Inputs& x, k::MemoryWriter& m) const override {
+        m[passed] = x[passed] + step.size * std::abs(x[hot] - x[cold]) * (1.0 + 0.1 * m[noise].uniform());
+    }
+};
+
+std::unique_ptr<k::Program> createProgram() { return std::make_unique<Stirred>(); }
+`;
 }
 
 // Every pulse disabled: the fireflies' own resets only, with nothing of the array's to compile or apply.

@@ -21,7 +21,7 @@ import { integrationMethod, methodOf } from './integrationMethods.mjs';
 import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
-    cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
+    arrayProgramTableLines, cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
     cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
     cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines
 } from './codeExport.mjs';
@@ -447,10 +447,11 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     const providerBlocks = providers.map((provider) => {
         const namespaceName = `provider${providerIndex}`;
         providerIndex += 1;
-        providerInfo.set(provider, { namespaceName, instanceVariable: `${namespaceName}Instance` });
+        providerInfo.set(provider, { namespaceName, instanceVariable: `${namespaceName}Instance${provider.patternLoop ? 's' : ''}` });
         const source = provider.program
             ? provider.implementation.source.replace(/^#include\s*<konjugate\/sdk\/v2\/program\.hpp>\s*\n/m, '') : stripLeadingCppInclude(provider.implementation.source);
-        return `namespace ${namespaceName} {\n${source}\n}\n`;
+        const tables = arrayProgramTableLines(provider, 'cpp');
+        return `namespace ${namespaceName} {\n${source}\n}\n${tables.length ? `\n${tables.join('\n')}\n` : ''}`;
     });
     shareProgramInstances(model, providerInfo);
 
@@ -462,6 +463,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
     const factory = (provider) => (provider.isNodeProvider ? 'createNodeProvider' : 'createRelationshipProvider');
     const providerMembers = providers.map((provider) => {
         const info = providerInfo.get(provider);
+        if (provider.patternLoop) return `    std::vector<ProgramInstance> ${info.instanceVariable} = std::vector<ProgramInstance>(${provider.patternLoop.arrayPlan.activeCount});`;
         if (provider.program) return `    ProgramInstance ${info.instanceVariable};`;
         return `    decltype(${info.namespaceName}::${factory(provider)}()) ${info.instanceVariable};`;
     }).join('\n');
@@ -480,6 +482,9 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         ...inputVariables.map((variable) => `        state_[${stateIndex.get(variable.stateId)}] = inputValue_${variable.valueReference};`),
         ...providers.filter((provider) => provider.program).map((provider) => {
             const info = providerInfo.get(provider);
+            if (provider.patternLoop) {
+                return `        for (auto& instance : ${info.instanceVariable}) {\n            instance.program = ${info.namespaceName}::createProgram();\n            instance.advanced = false;\n        }`;
+            }
             return `        ${info.instanceVariable}.program = ${info.namespaceName}::createProgram();\n        ${info.instanceVariable}.advanced = false;`;
         }),
         cppProgramStartLines(model, providerInfo, 'state_').split('\n').map((line) => `    ${line}`).join('\n'),
@@ -499,24 +504,24 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '        }'
     ].join('\n') : '';
     // The FMU state: the states, the parameters, and each program's memory, word by word, with whether it has been advanced yet.
-    const programMemoryCapture = providers.filter((provider) => provider.program).map((provider) => {
+    // An array's program: each member's instance in turn, by its index among the active members.
+    const eachInstance = (provider, lines) => {
         const info = providerInfo.get(provider);
-        return [
-            `        snapshot.push_back(${info.instanceVariable}.advanced ? 1.0 : 0.0);`,
-            `        for (std::size_t at = 0; at < ${info.instanceVariable}.memory.size(); at += 8) {`,
-            '            double word = 0;',
-            `            std::memcpy(&word, ${info.instanceVariable}.memory.data() + at, 8);`,
-            '            snapshot.push_back(word);',
-            '        }'
-        ].join('\n');
-    }).join('\n');
-    const programMemoryRestore = providers.filter((provider) => provider.program).map((provider) => {
-        const info = providerInfo.get(provider);
-        return [
-            `        ${info.instanceVariable}.advanced = snapshot[cursor++] != 0.0;`,
-            `        for (std::size_t at = 0; at < ${info.instanceVariable}.memory.size(); at += 8) std::memcpy(${info.instanceVariable}.memory.data() + at, &snapshot[cursor++], 8);`
-        ].join('\n');
-    }).join('\n');
+        if (!provider.patternLoop) return lines(info.instanceVariable).join('\n');
+        return [`        for (auto& instance : ${info.instanceVariable}) {`, ...lines('instance').map((line) => `    ${line}`), '        }'].join('\n');
+    };
+    const programMemoryCapture = providers.filter((provider) => provider.program).map((provider) => eachInstance(provider, (instance) => [
+        `        snapshot.push_back(${instance}.advanced ? 1.0 : 0.0);`,
+        `        for (std::size_t at = 0; at < ${instance}.memory.size(); at += 8) {`,
+        '            double word = 0;',
+        `            std::memcpy(&word, ${instance}.memory.data() + at, 8);`,
+        '            snapshot.push_back(word);',
+        '        }'
+    ])).join('\n');
+    const programMemoryRestore = providers.filter((provider) => provider.program).map((provider) => eachInstance(provider, (instance) => [
+        `        ${instance}.advanced = snapshot[cursor++] != 0.0;`,
+        `        for (std::size_t at = 0; at < ${instance}.memory.size(); at += 8) std::memcpy(${instance}.memory.data() + at, &snapshot[cursor++], 8);`
+    ])).join('\n');
 
     const parameterSwitchCases = [
         ...inputVariables.map((variable) => `            case ${variable.valueReference}: inputValue_${variable.valueReference} = value; state_[${stateIndex.get(variable.stateId)}] = value; break;`),

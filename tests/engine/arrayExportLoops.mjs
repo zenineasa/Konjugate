@@ -25,7 +25,9 @@ import { describeFmu, generateFmuPackage } from '../../src/fmiExport.mjs';
 import { encodeProjectFile } from '../../src/projectFile.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
 import { expandedMemberCount, packRelationshipArrays, storeAsRelationshipArray } from '../../src/relationshipArrays.mjs';
-import { allToAllFireflies, conductionGroup, detachedFireflies, diffusionArray, disabledFireflies, perMemberFireflies, sparseFireflies } from '../fixtures/relationshipArrayModels.mjs';
+import {
+    allToAllFireflies, conductionGroup, detachedFireflies, diffusionArray, disabledFireflies, perMemberFireflies, programArray, sparseFireflies, stirredProgram
+} from '../fixtures/relationshipArrayModels.mjs';
 import { fmpyPlatforms } from './fixtures/fmuFidelityFixture.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -226,6 +228,31 @@ print(json.dumps([[float(value) for value in row] for row in result]))
             }
         }
         lines.push(`FMUs keeping each member's own parameter as a variable, the array packed: ${ownParameterCases.map(([name, , methods]) => `${name} (${methods.map((method) => method ?? 'Euler').join(', ')})`).join('; ')} = expanded, to the bit, a member's parameter set by the host included`);
+        // An array's program in an FMU: its instances in the FMU, its members' parameters FMI variables, the interface and numbers of the FMU
+        // with every member written out, to the bit, a value a host sets for one member's parameter included.
+        const programFmuCases = [
+            ['a two-way program with memory, each member\'s conductance its own', programArray('cpp', stirredProgram('cpp'), { directionality: 'bidirectional', varied: true }).arrayed, [undefined]],
+            ['a program with a clock, members left out and one with a seed of its own', programArray('cpp', stirredProgram('cpp', { clock: true }), {
+                keep: (from, to) => !(from === 1 && to === 2) && !(from === 3 && to === 1), seeded: [2, 1]
+            }).arrayed, [undefined, 'rodas4']]
+        ];
+        for (const [name, base, methods] of programFmuCases) {
+            for (const method of methods) {
+                const document = structuredClone(base);
+                document.runConfigurations = document.runConfigurations.map((item) => ({ ...item, method, targetTime, ...(method ? { tolerance: { relative: 1e-6, absolute: 1e-9 } } : {}) }));
+                const xml = (looped) => describeFmu(stripEdgeGroups(document, { keepArrayIds: looped }), 'arrayProgram').xml.replace(/(guid|instantiationToken)="[^"]*"/g, '');
+                assert.equal(xml(true), xml(false), `${name} (${method ?? 'Euler'}): the FMU's interface differs from the expanded model's.`);
+                assert.match(describeFmu(stripEdgeGroups(document, { keepArrayIds: true }), 'arrayProgram').source, /std::vector<ProgramInstance> provider\d+Instances/, `${name}: the FMU keeps no list of instances.`);
+                assert.deepEqual(await simulate('2.0', true, document), await simulate('2.0', false, document), `${name} (${method ?? 'Euler'}): the packed FMU's numbers differ from the expanded one's.`);
+                const variables = [...describeFmu(stripEdgeGroups(document), 'arrayProgram').xml.matchAll(/<ScalarVariable name="([^"]+)"[^>]*causality="parameter"[^>]*>\s*<Real[^>]*start="([^"]+)"/g)];
+                const [, variable, start] = variables[Math.floor(variables.length / 2)];
+                const set = { [variable.replace(/&quot;/g, '"').replace(/&amp;/g, '&')]: Number(start) * 1.5 + 0.01 };
+                const packedSet = await simulate('2.0', true, document, set);
+                assert.deepEqual(packedSet, await simulate('2.0', false, document, set), `${name} (${method ?? 'Euler'}): a member's parameter set by the host does not reach the same member.`);
+                assert.notDeepEqual(packedSet, await simulate('2.0', true, document), `${name} (${method ?? 'Euler'}): setting ${variable} changed nothing.`);
+            }
+        }
+        lines.push(`FMUs of an array's program: ${programFmuCases.map(([name, , methods]) => `${name} (${methods.map((method) => method ?? 'Euler').join(', ')})`).join('; ')} = expanded, interface and numbers, to the bit, a member's parameter set by the host included`);
     }
 
     // 4. Equation array with one-ended & two-ended Which conditions: Rec 20 deduplicates one-ended conditions per node (5 + 20 = 25
@@ -356,6 +383,37 @@ print(json.dumps([[float(value) for value in row] for row in result]))
         }
         lines.push(`${interfaces} FMU interfaces (modelDescription.xml) the expanded model's, variable for variable`);
         lines.push(`written from the packed array, no member made: ${cases.map(([name, , methods]) => `${name} (${methods.map((method) => method ?? 'Euler').join(', ')})`).join('; ')}: C++ and Python = every member written out, byte for byte`);
+    }
+
+    // 5b. An array's program (in the current format) written from the pattern: its code once, one instance a member, started, numbered,
+    // seeded, advanced and ticked as the expanded model's relationships' are (a program with memory and a Random, started from its
+    // instance's number and what it belongs to, with and without a clock), under Euler and the whole-model methods, a two-way array,
+    // unordered pairs, members left out, and a member with a seed of its own written out among them: the same CSV as every member written
+    // out, byte for byte, and no member made.
+    {
+        const programCases = [
+            ['memory and a Random, each member\'s conductance its own', (kind) => programArray(kind, stirredProgram(kind), { varied: true }), [undefined, 'dormandPrince54']],
+            ['a clock, two members left out and one with a seed of its own', (kind) => programArray(kind, stirredProgram(kind, { clock: true }), {
+                keep: (from, to) => !(from === 1 && to === 2) && !(from === 3 && to === 1), seeded: [2, 1]
+            }), [undefined, 'rodas4', 'bdf']],
+            ['two-way', (kind) => programArray(kind, stirredProgram(kind), { directionality: 'bidirectional', varied: true }), [undefined, 'rungeKutta4']],
+            ['unordered pairs', (kind) => programArray(kind, stirredProgram(kind, { clock: true }), { keep: (from, to) => from < to }), [undefined]]
+        ];
+        for (const [name, make, methods] of programCases) {
+            for (const kind of ['cpp', 'python']) {
+                const { arrayed } = make(kind);
+                for (const method of methods) {
+                    const model = structuredClone(arrayed);
+                    model.runConfigurations = model.runConfigurations.map((item) => ({ ...item, method, targetTime, ...(method && method !== 'rungeKutta4' ? { tolerance: { relative: 1e-6, absolute: 1e-9 } } : {}) }));
+                    const before = expandedMemberCount();
+                    const packed = exported(model, kind, 'serial', true);
+                    assert.equal(expandedMemberCount() - before, 0, `A program's array, ${name} (${method ?? 'Euler'}, ${kind}): the export made members.`);
+                    assert.match(packed, kind === 'cpp' ? /std::vector<ProgramInstance> provider\d+Instances\(/ : /Instances = \[ProgramInstance\(/, `A program's array, ${name} (${method ?? 'Euler'}, ${kind}): no list of instances.`);
+                    assert.equal(await run(packed, kind, 'serial'), await run(exported(model, kind, 'serial', false), kind, 'serial'), `A program's array, ${name} (${method ?? 'Euler'}, ${kind}): written from the pattern, the numbers differ.`);
+                }
+            }
+        }
+        lines.push(`an array's program written from the pattern, no member made: ${programCases.map(([name, , methods]) => `${name} (${methods.map((method) => method ?? 'Euler').join(', ')})`).join('; ')}: C++ and Python = every member written out, byte for byte`);
     }
 
     // 6. Size: the looped export of 100 fireflies against the expanded one.

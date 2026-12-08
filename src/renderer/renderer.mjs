@@ -179,6 +179,7 @@ import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatL
 import { isTooLongForText, maximumTextLength, megabytes } from '../projectSize.mjs';
 import { receiveTransfer, sendTransfer } from '../projectTransfer.mjs';
 import { applyDocumentDiff, diffIsEmpty, documentDiff } from '../documentDiff.mjs';
+import { projectSlices } from '../projectKeeping.mjs';
 import { compactSamples, plotPointsForWidth, thinnedSeries } from '../signalEnvelope.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
@@ -23392,35 +23393,41 @@ async function checkPendingProjectOpen() {
 // (the web edition cannot save them; the notice says so). Until a change is kept, closing or reloading the tab asks first. An empty
 // project keeps nothing, and clears what this tab kept before; a tab that never kept anything (a new window) leaves another's alone.
 
-// What this tab would keep now, as the text compared with what was kept last: '' when there is nothing to keep.
+// What this tab would keep now (docs/proposals/largerProjects.md, recommendation 11): the project file's document in slices
+// (src/projectKeeping.mjs), `key` what tells it from what was kept last ('' when there is nothing to keep), and `model` the fingerprint of
+// its model alone, which an untouched linked example is told by. No text of the whole model is made.
 function autosaveSnapshot() {
     const projectDocument = serializeProjectDocument();
     (projectDocument.subsystemDefinitions ?? []).forEach((definition) => { if (definition.link) delete definition.link.editing; });
+    const kept = projectSlices(projectFileDocument(projectDocument, projectOwnership));
     const empty = !projectDocument.nodes.length && !projectDocument.edges.length && !projectDocument.subsystems.length;
-    if (empty || currentProjectPassword) return { key: '', content: '', details: null };
-    const content = projectFileContent(projectDocument, projectOwnership);
+    if (empty || currentProjectPassword) return { key: '', kept: null, details: null, model: kept.modelFingerprint };
     const details = { fileName: currentProjectFilename, unsaved: documentController.dirty, resultLeftOut: Boolean(activeResult), exampleId: activeExampleId };
-    return { key: `${JSON.stringify(details)}\n${content}`, content, details };
+    return { key: `${JSON.stringify(details)}\n${kept.fingerprint}`, kept, details, model: kept.modelFingerprint };
 }
 
+// A change is kept once the page is idle: a moment after the last change, when the browser has nothing else to do (or within two seconds
+// at the latest), so keeping never comes between a person and what they are typing.
 function scheduleAutosave() {
     if (!browserAutosave || !autosaveState.started) return;
     clearTimeout(autosaveState.timer);
-    autosaveState.timer = setTimeout(flushAutosave, 600);
+    autosaveState.timer = setTimeout(() => {
+        if (window.requestIdleCallback) window.requestIdleCallback(() => flushAutosave(), { timeout: 2000 });
+        else flushAutosave();
+    }, 600);
 }
 
 function flushAutosave() {
     clearTimeout(autosaveState.timer);
     if (!browserAutosave || !autosaveState.started) return autosaveState.writing;
     autosaveState.writing = autosaveState.writing.then(async () => {
-        if (!await mayKeepLinkedExample()) return;
         try {
-            // Made inside: a model too large for one text (docs/proposals/largerProjects.md, recommendation 1) is not kept, and the
-            // keeping goes on for the next change rather than stopping here.
+            // Made inside: a project that cannot be kept now is tried again at the next change rather than stopping here.
             const snapshot = autosaveSnapshot();
+            if (!await mayKeepLinkedExample(snapshot)) return;
             if (snapshot.key === autosaveState.kept) return;
-            if (snapshot.content) {
-                await browserAutosave.write(snapshot.content, snapshot.details);
+            if (snapshot.kept) {
+                await browserAutosave.write(snapshot.kept, snapshot.details);
                 autosaveState.owned = true;
             } else if (autosaveState.owned) {
                 await browserAutosave.clear();
@@ -23474,7 +23481,7 @@ async function restoreBrowserAutosave() {
         }
         const kept = freshTab || tutorialResumePending || projectOpen || tour.active ? null : await browserAutosave.read();
         if (kept) {
-            await loadProjectDocument(JSON.parse(kept.content), { fileName: kept.fileName || UNTITLED_FILENAME, saved: !kept.unsaved });
+            await loadProjectDocument(kept.document, { fileName: kept.fileName || UNTITLED_FILENAME, saved: !kept.unsaved });
             activeExampleId = kept.exampleId ?? null;
             exampleAsLoaded = null;
             $('#exampleGuideButton').hidden = !activeExampleId;
@@ -23505,8 +23512,9 @@ async function restoreBrowserAutosave() {
 let linkedExample = null;
 let linkedExampleDeciding = null;
 
-function linkedExampleUntouched() {
-    return Boolean(linkedExample) && JSON.stringify(serializeProjectDocument()) === linkedExample.loaded;
+// Whether the linked example's model is as it was loaded: told by its fingerprint (autosaveSnapshot), from `snapshot` when one was just made.
+function linkedExampleUntouched(snapshot = autosaveSnapshot()) {
+    return Boolean(linkedExample) && snapshot.model === linkedExample.loaded;
 }
 
 function setExampleInAddress(value) {
@@ -23586,7 +23594,7 @@ async function openLinkedExample(link) {
     }
     // A link to the example's former id: the address says its id now.
     setExampleInAddress(linkValueForExample(example.id));
-    linkedExample = { id: example.id, label: example.label, loaded: JSON.stringify(serializeProjectDocument()), decision: null };
+    linkedExample = { id: example.id, label: example.label, loaded: autosaveSnapshot().model, decision: null };
     const kept = await browserAutosave.read().catch(() => null);
     const keptName = kept && !isUntitledFilename(kept.fileName) ? String(kept.fileName ?? '').replace(/\.kjt$/i, '') : '';
     // What in it only the desktop app does, said plainly, with the app and the download beside it; the model is still here to explore.
@@ -23603,9 +23611,9 @@ async function openLinkedExample(link) {
 
 // Called before every autosave: whether this tab may keep its project now. While the linked example is untouched, no; at its first
 // change, yes unless the browser keeps a project never saved to a file and the person chooses not to replace it.
-async function mayKeepLinkedExample() {
+async function mayKeepLinkedExample(snapshot) {
     if (!linkedExample || linkedExample.decision === 'keep') return true;
-    if (linkedExample.decision === 'notKept' || linkedExampleUntouched()) return false;
+    if (linkedExample.decision === 'notKept' || linkedExampleUntouched(snapshot)) return false;
     linkedExampleDeciding ??= decideLinkedExampleKeeping().finally(() => { linkedExampleDeciding = null; });
     linkedExample.decision = await linkedExampleDeciding;
     if (linkedExample.decision !== 'keep') return false;

@@ -21,6 +21,7 @@ import { tutorialModelFiles, tutorialsForExample } from '../../tutorials/index.m
 import { publicNoticeOf } from '../../ownership.mjs';
 import { fmuKeptInProject } from '../../nodeProgram.mjs';
 import { BrowserProjectFileError, decodeProjectContent, encodeProjectContent, inspectProjectContent } from '../../browserProjectCodec.mjs';
+import { keepingPlan, keptDocument } from '../../projectKeeping.mjs';
 import { requireAppBundleContent } from '../../projectFileForms.mjs';
 import { rendererResultProjection } from '../../resultSession.mjs';
 import { registerCompletedResult } from '../../webEngineLiveShim.mjs';
@@ -254,9 +255,12 @@ async function exportGeneratedProgram(suggestedFilename, source, kind) {
 }
 
 // The project open in this tab, kept in the browser (IndexedDB, which holds far more than local storage) so a reload or a closed tab
-// does not lose it: written as the same bytes Save writes (browserProjectCodec.mjs, model only), read back when the page opens. One
-// project is kept, the latest any tab wrote. Where the browser has no IndexedDB (or refuses it, as some private windows do) every call
-// rejects, and the page asks before it is closed with unsaved changes instead.
+// does not lose it, read back when the page opens. One project is kept, the latest any tab wrote. Kept in slices (src/projectKeeping.mjs;
+// docs/proposals/largerProjects.md, recommendation 11): the record under `current` holds the file's core and the keys of its slices in
+// order, each slice's text stored under its key, so a change writes only the slices it changed, in one transaction, and a model too large
+// for one text is kept too. Made into a file, it is the bytes Save writes (model only). A record kept by an earlier version, the file's
+// bytes, is read as it was. Where the browser has no IndexedDB (or refuses it, as some private windows do) every call rejects, and the page
+// asks before it is closed with unsaved changes instead.
 const autosaveDatabaseName = 'konjugate.autosave';
 const autosaveStoreName = 'projects';
 const autosaveKey = 'current';
@@ -270,40 +274,72 @@ function autosaveDatabase() {
     });
     return autosaveDatabasePromise;
 }
-async function autosaveRequest(mode, action) {
+// One transaction: `action(store, finish)` makes its requests and calls finish(value) with what the transaction gives once it completes.
+async function autosaveTransaction(mode, action) {
     const database = await autosaveDatabase();
     return new Promise((resolve, reject) => {
         const transaction = database.transaction(autosaveStoreName, mode);
-        const request = action(transaction.objectStore(autosaveStoreName));
-        transaction.oncomplete = () => resolve(request.result);
+        let value;
+        action(transaction.objectStore(autosaveStoreName), (result) => { value = result; });
+        transaction.oncomplete = () => resolve(value);
         transaction.onerror = () => reject(transaction.error);
         transaction.onabort = () => reject(transaction.error ?? new LocalizedError('webEdition.project.notKept'));
     });
 }
+// The kept record and, for one in slices, every slice's text by its key: { record, texts }, in one transaction.
+function readKept() {
+    return autosaveTransaction('readonly', (store, finish) => {
+        const request = store.get(autosaveKey);
+        request.onsuccess = () => {
+            const record = request.result ?? null;
+            const texts = new Map();
+            finish({ record, texts });
+            for (const { key } of record?.slices ?? []) {
+                const slice = store.get(key);
+                slice.onsuccess = () => texts.set(key, slice.result);
+            }
+        };
+    });
+}
+// The kept project's document, or null when none is kept.
+async function keptProjectDocument() {
+    const { record, texts } = await readKept();
+    if (!record) return { record: null, document: null };
+    if (record.bytes) {
+        const content = requireAppBundleContent(await decodeProjectContent(record.bytes), createBrowserProjectFileError);
+        return { record, document: JSON.parse(content) };
+    }
+    const document = await keptDocument(record, (key) => texts.get(key) ?? null);
+    if (!document) throw new LocalizedError('webEdition.project.notKept');
+    return { record, document };
+}
+const keptDetails = ({ bytes: unusedBytes, core: unusedCore, slices: unusedSlices, ...details }) => details;
 
 const autosave = {
-    // `content` is a project file's text; `details` are kept beside it as they are (its file name, whether it had unsaved changes,
-    // whether a result was left out, the example it came from).
-    write: async (content, details) => {
-        const bytes = await encodeProjectContent(content);
-        await autosaveRequest('readwrite', (store) => store.put({ ...details, bytes, savedAt: Date.now() }, autosaveKey));
-    },
-    // The kept project as { content, savedAt, ...details }, or null when none is kept.
+    // `kept` is a project file's document in slices (projectSlices); `details` are kept beside it as they are (its file name, whether it had
+    // unsaved changes, whether a result was left out, the example it came from).
+    write: (kept, details) => autosaveTransaction('readwrite', (store) => {
+        const request = store.get(autosaveKey);
+        request.onsuccess = () => {
+            const plan = keepingPlan(kept, (request.result?.slices ?? []).map((slice) => slice.key));
+            for (const { key, text } of plan.put) store.put(text, key);
+            store.put({ ...details, ...plan.record, savedAt: Date.now() }, autosaveKey);
+            for (const key of plan.remove) store.delete(key);
+        };
+    }),
+    // The kept project as { document, savedAt, ...details }, or null when none is kept.
     read: async () => {
-        const record = await autosaveRequest('readonly', (store) => store.get(autosaveKey));
-        if (!record?.bytes) return null;
-        const { bytes, ...details } = record;
-        const decoded = await decodeProjectContent(bytes);
-        const content = requireAppBundleContent(decoded, createBrowserProjectFileError);
-        return { ...details, content };
+        const { record, document } = await keptProjectDocument();
+        return record ? { ...keptDetails(record), document } : null;
     },
-    clear: () => autosaveRequest('readwrite', (store) => store.delete(autosaveKey)),
-    // The kept project downloaded as a file (its bytes are what Save writes), before something else is kept in its place. Whether
-    // there was one.
+    clear: () => autosaveTransaction('readwrite', (store) => { store.clear(); }),
+    // The kept project downloaded as a file (the bytes Save writes), before something else is kept in its place. Whether there was one.
     download: async () => {
-        const record = await autosaveRequest('readonly', (store) => store.get(autosaveKey));
-        if (!record?.bytes) return false;
-        downloadBlob(record.bytes, record.fileName || untitledFilename(), 'application/octet-stream');
+        const { record, document } = await keptProjectDocument();
+        if (!record) return false;
+        let content = document;
+        try { content = `${JSON.stringify(document, null, 4)}\n`; } catch { /* past the string limit: written from the document, compact or chunked */ }
+        downloadBlob(record.bytes ?? await encodeProjectContent(content), record.fileName || untitledFilename(), 'application/octet-stream');
         return true;
     }
 };

@@ -178,6 +178,7 @@ import { everyPlatformChecks } from '../everyPlatformChecks.mjs';
 import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedKey, localizedMessage, t, translateTree } from '../i18n.mjs';
 import { isTooLongForText, maximumTextLength, megabytes } from '../projectSize.mjs';
 import { receiveTransfer, sendTransfer } from '../projectTransfer.mjs';
+import { applyDocumentDiff, diffIsEmpty, documentDiff } from '../documentDiff.mjs';
 import { compactSamples, plotPointsForWidth, thinnedSeries } from '../signalEnvelope.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
@@ -27374,12 +27375,20 @@ function applyDocumentChange(transform, message) {
     // Nodes the change brings in -- a component placed or pasted -- say their states' kinds as the model does.
     const known = new Set(before.nodes.map((node) => node.id));
     sayKindsAlike(after.nodes.filter((node) => known.has(node.id)), after.nodes.filter((node) => !known.has(node.id)), () => [...after.edges, ...modelRelationships(after).representatives()]);
-    if (sameJson(before, after)) return false;
+    if (diffIsEmpty(documentDiff(before, after))) return false;
     reconcileModel(before, after);
-    recordHistory({
-        undo: () => reconcileModel(serializeProjectDocument(), before),
-        redo: () => reconcileModel(serializeProjectDocument(), after)
-    });
+    // What the change makes of the model's components (their keys, their definitions brought in step) is part of the step: done now rather
+    // than at the next sync, so that undoing the step takes it away too.
+    syncComponents();
+    // The step keeps what the change changed, not the documents either side (src/documentDiff.mjs): from the document before to the one the
+    // canvas holds now (which can differ from `after` where the canvas takes a field in its own way), each made again from the canvas's
+    // document when the step is undone or redone.
+    const diff = documentDiff(before, serializeProjectDocument());
+    const toSide = (side) => {
+        const current = serializeProjectDocument();
+        reconcileModel(current, applyDocumentDiff(current, diff, side));
+    };
+    recordHistory({ undo: () => toSide('before'), redo: () => toSide('after') });
     if (message) $('#statusText').textContent = typeof message === 'function' ? message(after) : message;
     return true;
 }

@@ -12,7 +12,7 @@ status: stable
 
 **This document previously described a file-based status/cancellation protocol (`status.json`, `cancel.request`, `diagnostics.json`) that no longer exists.** It's been replaced by the live protobuf control/event stream described here and in [Protobuf architecture](protobufArchitecture.md); nothing in the current codebase reads or writes those three file names (confirmed by search — see `src/engineAdapter.mjs` for the real mechanism).
 
-Each execution (`startEngineRun` in `src/engineAdapter.mjs`) uses a private temp directory holding only the static input/output files:
+Each execution (`startEngineRun` in `src/engineAdapter.mjs`, as well as validation, fitting, gradient checks, and live sessions) uses a private temp directory holding only the static input/output files:
 
 ```text
 konjugateRun-<random>/
@@ -21,7 +21,7 @@ konjugateRun-<random>/
 └── simulationResult.bin
 ```
 
-Everything else — lifecycle, progress, cancellation, diagnostics — is live, not file-polled-on-disk-by-name:
+`input.kjt` is written by `encodeEngineInput` (`src/projectFile.mjs`) with `"compression": "none"` — either a single raw UTF-8 JSON document or, when exceeding `formLimits` / given pre-chunked `{ core, chunks }`, uncompressed `modelChunks` (`[{ kind, length }]`) concatenated without gzip or per-chunk hashes (see [KJT container format](kjtFormat.md)). Everything else — lifecycle, progress, cancellation, diagnostics — is live, not file-polled-on-disk-by-name:
 
 - **The engine subprocess is spawned with `--control-stream protobuf`** (and `--event-stream protobuf` when a live consumer is attached). Sample data streams out over the child's **stdout** as framed protobuf `EngineEvent` messages (`FramedEngineEventDecoder`), decoded incrementally as they arrive — not read back from a file.
 - **Cancellation and pacing changes are sent as commands over the child's stdin**, framed protobuf `EngineCommand` messages (e.g. `sendCommand({ type: 'setRunState', state: 'stopped' })`), not by creating a `cancel.request` file.

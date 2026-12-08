@@ -99,6 +99,69 @@ function parseJsonObject(text, createError) {
     }
 }
 
+function preChunkedCounts(content) {
+    const counts = typeof content.core === 'object' && content.core ? documentCounts(content.core) : { nodes: 0, relationships: 0 };
+    for (const chunk of content.chunks) {
+        const field = chunk?.kind === 'nodes' ? 'nodes' : chunk?.kind === 'edges' ? 'relationships' : null;
+        if (field) counts[field] += chunkItemCount(chunk.bytes ?? chunk.json ?? chunk.text);
+    }
+    return counts;
+}
+
+export function isPreChunkedModel(content) {
+    return Boolean(
+        content &&
+        typeof content === 'object' &&
+        !Array.isArray(content) &&
+        !Array.isArray(content.nodes) &&
+        !Array.isArray(content.edges) &&
+        Array.isArray(content.chunks) &&
+        content.core !== undefined
+    );
+}
+
+// How many items a chunk's JSON array holds, read from its text (a string or its UTF-8 bytes) without parsing it: the commas at its top level,
+// outside strings. An array given as it is, its length.
+export function chunkItemCount(value) {
+    if (Array.isArray(value)) return value.length;
+    const text = typeof value === 'string' ? value : null;
+    const length = text !== null ? text.length : value?.length ?? 0;
+    const at = text !== null ? (index) => text.charCodeAt(index) : (index) => value[index];
+    let depth = 0;
+    let inString = false;
+    let items = 0;
+    let empty = true;
+    for (let index = 0; index < length; ++index) {
+        const code = at(index);
+        if (inString) {
+            if (code === 0x5c) ++index;
+            else if (code === 0x22) inString = false;
+            continue;
+        }
+        if (code === 0x22) inString = true;
+        if (code === 0x5b || code === 0x7b) {
+            if (depth === 1 && empty) empty = false;
+            ++depth;
+            continue;
+        }
+        if (code === 0x5d || code === 0x7d) {
+            --depth;
+            continue;
+        }
+        if (depth === 1 && code === 0x2c) ++items;
+        else if (depth === 1 && empty && code > 0x20) empty = false;
+    }
+    return empty ? 0 : items + 1;
+}
+
+function encodePreChunkedBytes(value, textLimit, createError, counts) {
+    if (value instanceof Uint8Array) return value;
+    const text = typeof value === 'string'
+        ? value
+        : stringifyJsonChecked(value, { textLimit, createError, counts });
+    return textEncoder.encode(text);
+}
+
 function joinEncodedArrayChunk(encodedItems) {
     let total = 2; // '[' and ']'
     for (let index = 0; index < encodedItems.length; ++index) {
@@ -116,9 +179,10 @@ function joinEncodedArrayChunk(encodedItems) {
     return bytes;
 }
 
-// Encodes `content` (a JSON string or a project document object) in the first form that fits `formLimits`:
+// Encodes `content` (a JSON string, a project document object, or a pre-chunked `{ core, chunks }` descriptor) in the first form that fits `formLimits`:
 // returns { form, modelPayload, modelMetadata, counts }.
-export async function encodeModelSection(content, { formLimits = null, gzip, sha256Hex, createError }) {
+// `compressed: false` produces temporary engine input (`"compression": "none"`), omitting gzip and prelude/SHA-256 on chunked payloads.
+export async function encodeModelSection(content, { formLimits = null, compressed = true, gzip, sha256Hex, createError }) {
     const indentedLimit = formLimits?.indented ?? maximumTextLength;
     const compactLimit = formLimits?.compact ?? maximumTextLength;
     const chunkBytes = formLimits?.chunkBytes ?? defaultModelChunkBytes;
@@ -131,58 +195,107 @@ export async function encodeModelSection(content, { formLimits = null, gzip, sha
         throw new RangeError('chunkSize must be a positive integer.'); // i18n-ignore: for the code calling it, not for a person
     }
 
-    if (typeof content === 'string') {
-        if (content.length <= indentedLimit) {
-            return { form: 1, modelPayload: await gzip(textEncoder.encode(content), 9), modelMetadata: {}, counts: null };
+    const preChunked = isPreChunkedModel(content);
+    if (!preChunked) {
+        if (typeof content === 'string') {
+            const stringLimit = compressed ? indentedLimit : compactLimit;
+            if (content.length <= stringLimit) {
+                return {
+                    form: 1,
+                    modelPayload: compressed ? await gzip(textEncoder.encode(content), 9) : textEncoder.encode(content),
+                    modelMetadata: {},
+                    counts: null
+                };
+            }
+            content = parseJsonObject(content, createError);
+        } else if (!content || typeof content !== 'object' || Array.isArray(content)) {
+            throw createError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
         }
-        content = parseJsonObject(content, createError);
-    } else if (!content || typeof content !== 'object' || Array.isArray(content)) {
-        throw createError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
     }
 
-    const counts = documentCounts(content);
+    // A pre-chunked model's counts are its core's and its chunks' items: a kind's chunks follow any items the core holds for it, as the
+    // readers take them (decodeChunkedModelSection, and the engine's ChunkedModelSource).
+    const counts = preChunked ? preChunkedCounts(content) : documentCounts(content);
 
-    const indented = stringifyJsonChecked(content, {
-        space: 4, textLimit: indentedLimit, allowTooLongReturnNull: true, createError, counts
-    });
-    if (indented !== null) {
-        return { form: 1, modelPayload: await gzip(textEncoder.encode(indented), 9), modelMetadata: {}, counts };
+    if (!preChunked) {
+        if (compressed) {
+            const indented = stringifyJsonChecked(content, {
+                space: 4, textLimit: indentedLimit, allowTooLongReturnNull: true, createError, counts
+            });
+            if (indented !== null) {
+                return { form: 1, modelPayload: await gzip(textEncoder.encode(indented), 9), modelMetadata: {}, counts };
+            }
+        }
+
+        const compact = stringifyJsonChecked(content, {
+            textLimit: compactLimit, allowTooLongReturnNull: true, createError, counts
+        });
+        if (compact !== null) {
+            return {
+                form: compressed ? 2 : 1,
+                modelPayload: compressed ? await gzip(textEncoder.encode(compact), 6) : textEncoder.encode(compact),
+                modelMetadata: {},
+                counts
+            };
+        }
     }
 
-    const compact = stringifyJsonChecked(content, {
-        textLimit: compactLimit, allowTooLongReturnNull: true, createError, counts
-    });
-    if (compact !== null) {
-        return { form: 2, modelPayload: await gzip(textEncoder.encode(compact), 6), modelMetadata: {}, counts };
+    // Form 3 (or uncompressed chunked engine input): core + byte-bounded array chunks.
+    const finalizeChunk = async ({ kind, rawBytes }) => {
+        if (!compressed) return { kind, bytes: rawBytes, length: rawBytes.length };
+        const bytes = await gzip(rawBytes, 6);
+        return { kind, bytes, length: bytes.length, sha256: await sha256Hex(bytes) };
+    };
+
+    if (preChunked) {
+        const rawChunks = [
+            { kind: 'core', rawBytes: encodePreChunkedBytes(content.core, chunkTextLimit, createError, counts) }
+        ];
+        for (const chunk of content.chunks) {
+            if (!chunk || !chunkedArrayFields.includes(chunk.kind)) {
+                throw createError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
+            }
+            const payload = chunk.bytes ?? chunk.json ?? chunk.text;
+            rawChunks.push({ kind: chunk.kind, rawBytes: encodePreChunkedBytes(payload, chunkTextLimit, createError, counts) });
+        }
+        const encodedChunks = await Promise.all(rawChunks.map(finalizeChunk));
+        const preludeBytes = compressed
+            ? await gzip(textEncoder.encode(stringifyJsonChecked(minimalSentinelDocument(), { textLimit: chunkTextLimit, createError, counts })), 6)
+            : null;
+        const modelPayload = concatUint8Arrays(
+            compressed
+                ? [preludeBytes, new Uint8Array([0]), ...encodedChunks.map((chunk) => chunk.bytes)]
+                : encodedChunks.map((chunk) => chunk.bytes)
+        );
+        return {
+            form: 3,
+            modelPayload,
+            modelMetadata: {
+                ...(compressed ? { modelPreludeLength: preludeBytes.length } : {}),
+                modelChunks: encodedChunks.map(({ kind, length, sha256 }) => (sha256 ? { kind, length, sha256 } : { kind, length }))
+            },
+            counts
+        };
     }
 
-    // Form 3: minimal sentinel prelude + 0x00 stop byte + core + byte-bounded array chunks, each a gzip level-6 member.
-    // Leaving out the large arrays (`nodes`, `edges`, `relationshipArrays`, `subsystemDefinitions`, `resultComponents`) keeps `core` small;
-    // smaller metadata fields (`subsystems`, `edgeGroups`, `sharedParameters`, `scenarios`, and the keyed `addonData` object) stay in `core`.
     const core = { ...content };
     for (const field of chunkedArrayFields) {
         if (Array.isArray(content[field])) core[field] = [];
     }
     const coreText = stringifyJsonChecked(core, { textLimit: chunkTextLimit, createError, counts });
-    const preludeText = stringifyJsonChecked(minimalSentinelDocument(), { textLimit: chunkTextLimit, createError, counts });
-
-    const compressChunk = async ({ kind, rawBytes }) => {
-        const bytes = await gzip(rawBytes, 6);
-        return { kind, bytes, length: bytes.length, sha256: await sha256Hex(bytes) };
-    };
-
-    const [preludeCompressed, coreChunk] = await Promise.all([
-        gzip(textEncoder.encode(preludeText), 6),
-        compressChunk({ kind: 'core', rawBytes: textEncoder.encode(coreText) })
-    ]);
-    const encodedChunks = [coreChunk];
+    const encodedChunks = [await finalizeChunk({ kind: 'core', rawBytes: textEncoder.encode(coreText) })];
+    let preludeCompressed = null;
+    if (compressed) {
+        const preludeText = stringifyJsonChecked(minimalSentinelDocument(), { textLimit: chunkTextLimit, createError, counts });
+        preludeCompressed = await gzip(textEncoder.encode(preludeText), 6);
+    }
 
     // Stream chunks in small parallel batches so large models never materialize all uncompressed chunk buffers at once.
     let pendingBatch = [];
     const flushBatch = async () => {
         if (!pendingBatch.length) return;
-        const compressed = await Promise.all(pendingBatch.map(compressChunk));
-        encodedChunks.push(...compressed);
+        const done = await Promise.all(pendingBatch.map(finalizeChunk));
+        encodedChunks.push(...done);
         pendingBatch = [];
     };
     const pushChunk = async (kind, encodedItems) => {
@@ -227,18 +340,22 @@ export async function encodeModelSection(content, { formLimits = null, gzip, sha
     }
     await flushBatch();
 
-    const modelPayload = concatUint8Arrays([
-        preludeCompressed,
-        new Uint8Array([0]),
-        ...encodedChunks.map((chunk) => chunk.bytes)
-    ]);
+    const modelPayload = concatUint8Arrays(
+        compressed
+            ? [preludeCompressed, new Uint8Array([0]), ...encodedChunks.map((chunk) => chunk.bytes)]
+            : encodedChunks.map((chunk) => chunk.bytes)
+    );
     return {
         form: 3,
         modelPayload,
-        modelMetadata: {
-            modelPreludeLength: preludeCompressed.length,
-            modelChunks: encodedChunks.map(({ kind, length, sha256 }) => ({ kind, length, sha256 }))
-        },
+        modelMetadata: compressed
+            ? {
+                modelPreludeLength: preludeCompressed.length,
+                modelChunks: encodedChunks.map(({ kind, length, sha256 }) => ({ kind, length, sha256 }))
+            }
+            : {
+                modelChunks: encodedChunks.map(({ kind, length }) => ({ kind, length }))
+            },
         counts
     };
 }

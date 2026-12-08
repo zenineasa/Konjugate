@@ -2062,12 +2062,18 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     }
     nodeMetrics.resize(executionPlan.nodes.size());
     if (std::any_of(executionPlan.settleGroups.begin(), executionPlan.settleGroups.end(), [](const auto& group) { return group.ring; })) {
-        for (const auto& nodeItem : document.get_child("nodes")) {
-            const auto nodeName = nodeItem.second.get<std::string>("name", "");
-            for (const auto& stateItem : nodeItem.second.get_child("states")) {
-                const auto stateId = stateItem.second.get<EntityId>("id", 0);
-                const auto symbol = stateItem.second.get<std::string>("symbol", stateItem.second.get<std::string>("name", ""));
-                stateLabels[stateId] = nodeName.empty() ? symbol : nodeName + "'s " + symbol;
+        if (!executionPlan.stateRingLabels.empty()) {
+            stateLabels = executionPlan.stateRingLabels;
+        } else if (const auto nodes = document.get_child_optional("nodes")) {
+            for (const auto& nodeItem : *nodes) {
+                const auto nodeName = nodeItem.second.get<std::string>("name", "");
+                if (const auto states = nodeItem.second.get_child_optional("states")) {
+                    for (const auto& stateItem : *states) {
+                        const auto stateId = stateItem.second.get<EntityId>("id", 0);
+                        const auto symbol = stateItem.second.get<std::string>("symbol", stateItem.second.get<std::string>("name", ""));
+                        stateLabels[stateId] = nodeName.empty() ? symbol : nodeName + "'s " + symbol;
+                    }
+                }
             }
         }
     }

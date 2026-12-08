@@ -20,6 +20,8 @@
 
 namespace konjugate {
 
+class ModelSource;
+
 using EntityId = std::uint64_t;
 using EntityValues = std::unordered_map<EntityId, double>;
 using StateValues = std::vector<double>;
@@ -776,6 +778,11 @@ struct ExecutionPlan {
     // them: a collision setting both ends at one condition, or a condition watching another node. Null for a model with none.
     std::shared_ptr<const NodeResets> relationshipResets;
     std::vector<RelationshipArrayInfo> relationshipArrays;
+    // Per-state absolute tolerances (numerics.absoluteTolerance) and ring state labels, captured at plan compile time so
+    // simulations of chunked models never need the full document tree.
+    bool hasCompiledAbsoluteTolerances = false;
+    std::vector<std::pair<EntityId, std::string>> stateAbsoluteToleranceTexts;
+    std::unordered_map<EntityId, std::string> stateRingLabels;
 };
 
 struct EvaluatedContribution {
@@ -785,6 +792,7 @@ struct EvaluatedContribution {
 };
 
 ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document);
+ExecutionPlan compileExecutionPlan(const ModelSource& source);
 
 std::vector<std::size_t> planTaskSubmissionOrder(const std::vector<NodeExecutionPlan>& nodes);
 

@@ -4,7 +4,9 @@
 // they replace (kept here as the reference): the same errors, in the same order, for hand-picked equations and for many random ones
 // made of the pieces those expressions look at.
 
+#include "executionPlan.hpp"
 #include "modelValidator.hpp"
+#include "projectContainer.hpp"
 #include <algorithm>
 #include <boost/property_tree/json_parser.hpp>
 #include <sstream>
@@ -201,6 +203,56 @@ void tunedInitialValueKeepsItsState() {
     require(has("stateSymbolDuplicate"), "A tuned state's symbol did not count for duplicates.");
 }
 
+// Per-chunk reading through ChunkedModelSource yields identical validation and plan outputs as the assembled single-document tree.
+void chunkedSourceMatchesSingleDocumentValidation() {
+    const std::string fullJson = R"json({
+        "format": "konjugate",
+        "version": 1,
+        "requires": ["chunkedModel"],
+        "activeRunConfigurationId": 9,
+        "runConfigurations": [{"id": 9, "name": "Default", "targetTime": 1, "globalTimeStep": 0.1, "outputInterval": 0.1}],
+        "nodes": [
+            {"id": 1, "name": "A", "numerics": {"integration": "explicit", "substepsPerGlobalStep": 1}, "states": [{"id": 11, "name": "x", "symbol": "x", "initialValue": 1}], "sourceTerms": []},
+            {"id": 2, "name": "B", "numerics": {"integration": "explicit", "substepsPerGlobalStep": 1}, "states": [{"id": 21, "name": "y", "symbol": "y", "initialValue": 0}], "sourceTerms": []}
+        ],
+        "edges": [
+            {"id": 3, "name": "E", "source": {"nodeId": 1, "stateId": 11}, "target": {"nodeId": 2, "stateId": 21},
+             "equation": "k * x",
+             "equationModel": {"latex": "k \\cdot x", "mathJson": ["Multiply", "k", "x"],
+                 "bindings": [{"kind": "parameter", "parameterId": 4, "symbol": "k"}, {"kind": "state", "nodeId": 1, "stateId": 11, "symbol": "x"}],
+                 "output": {"role": "target", "stateId": 21}},
+             "parameters": [{"id": 4, "name": "k", "symbol": "k", "value": 2, "mode": "constant"}]}
+        ]
+    })json";
+
+    boost::property_tree::ptree fullDoc;
+    std::istringstream stream(fullJson);
+    boost::property_tree::read_json(stream, fullDoc);
+    const auto wholeResult = konjugate::validateModel(fullDoc);
+
+    struct MemoryChunks final : konjugate::ChunkedModelReader {
+        std::vector<std::string> extras;
+        std::vector<std::pair<std::string, std::string>> chunks;
+        const std::vector<std::string>& extraPreludeRequirements() const override { return extras; }
+        std::size_t chunkCount() const override { return chunks.size(); }
+        const std::string& chunkKind(std::size_t index) const override { return chunks.at(index).first; }
+        std::string readChunkJson(std::size_t index) override { return chunks.at(index).second; }
+    } reader;
+    reader.chunks = {
+        {"core", R"({"format":"konjugate","version":1,"requires":["chunkedModel"],"activeRunConfigurationId":9,"runConfigurations":[{"id":9,"name":"Default","targetTime":1,"globalTimeStep":0.1,"outputInterval":0.1}],"nodes":[],"edges":[]})"},
+        {"nodes", R"([{"id":1,"name":"A","numerics":{"integration":"explicit","substepsPerGlobalStep":1},"states":[{"id":11,"name":"x","symbol":"x","initialValue":1}],"sourceTerms":[]}])"},
+        {"nodes", R"([{"id":2,"name":"B","numerics":{"integration":"explicit","substepsPerGlobalStep":1},"states":[{"id":21,"name":"y","symbol":"y","initialValue":0}],"sourceTerms":[]}])"},
+        {"edges", R"([{"id":3,"name":"E","source":{"nodeId":1,"stateId":11},"target":{"nodeId":2,"stateId":21},"equation":"k * x","equationModel":{"latex":"k \\cdot x","mathJson":["Multiply","k","x"],"bindings":[{"kind":"parameter","parameterId":4,"symbol":"k"},{"kind":"state","nodeId":1,"stateId":11,"symbol":"x"}],"output":{"role":"target","stateId":21}},"parameters":[{"id":4,"name":"k","symbol":"k","value":2,"mode":"constant"}]}])"}
+    };
+    konjugate::ChunkedModelSource source(reader);
+    const auto chunkedResult = konjugate::validateModel(source);
+
+    require(wholeResult.valid && chunkedResult.valid, "Chunked validation failed unexpectedly.");
+    require(wholeResult.nodeCount == chunkedResult.nodeCount && wholeResult.edgeCount == chunkedResult.edgeCount, "Entity counts differed for chunked validation.");
+    require(wholeResult.issues.size() == chunkedResult.issues.size(), "Issue count differed for chunked validation.");
+    require(wholeResult.plan && chunkedResult.plan && wholeResult.plan->initialStates == chunkedResult.plan->initialStates, "Compiled plan initial states differed.");
+}
+
 int main() {
     try {
         latexScanMatchesTheRegularExpressions();
@@ -208,6 +260,7 @@ int main() {
         nameChecksMatchTheRegularExpressions();
         relationshipToANodeWithoutStatesNamesIt();
         tunedInitialValueKeepsItsState();
+        chunkedSourceMatchesSingleDocumentValidation();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

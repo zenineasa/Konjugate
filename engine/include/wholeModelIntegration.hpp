@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -111,6 +112,8 @@ bool decodeBdfSolverState(const std::string& record, std::size_t integratedCount
 // The project document's `requires`: features a model needs that change its numbers, each named. An engine refuses, by name, any
 // it does not know, rather than running the model as if the feature were not there. Absent from every document that needs none.
 void checkRequiredFeatures(const boost::property_tree::ptree& document);
+// The features checkRequiredFeatures knows.
+const std::set<std::string>& knownRequirements();
 
 // How one node takes part in a whole-model step.
 struct WholeModelNode {

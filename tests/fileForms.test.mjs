@@ -24,7 +24,7 @@ import { stripEdgeGroups } from '../src/edgeGroups.mjs';
 import { resolveEnginePath, runWithEngine } from '../src/engineAdapter.mjs';
 import { englishText } from '../src/i18n.mjs';
 import { ProjectFileError, decodeProjectBundle, decodeProjectFile, encodeProjectFile, inspectProjectFile, sha256Hex } from '../src/projectFile.mjs';
-import { chunkedModelRequirement, chunkedModelSentinelName, requireAppBundleContent } from '../src/projectFileForms.mjs';
+import { chunkedModelRequirement, chunkedModelSentinelName, chunkItemCount, encodeModelSection, requireAppBundleContent } from '../src/projectFileForms.mjs';
 import { sentinelEdge, unknownProjectRequirement } from '../src/projectRequirements.mjs';
 import { packRelationshipArrays } from '../src/relationshipArrays.mjs';
 import { executionProjectDocument } from '../src/subsystems.mjs';
@@ -546,4 +546,59 @@ test('benchmarks/largeModels/step.mjs save deep-compares the reopened document o
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
+});
+
+test('encodeEngineInput writes uncompressed modelChunks from formLimits or pre-chunked payloads', async () => {
+    const { encodeEngineInput } = await import('../src/projectFile.mjs');
+    const model = {
+        format: 'konjugate',
+        version: 1,
+        nodes: [
+            { id: 1, name: 'A', states: [] },
+            { id: 2, name: 'B', states: [] }
+        ],
+        edges: []
+    };
+    const chunked = await encodeEngineInput(model, { formLimits: { indented: 60, compact: 60, chunkBytes: 128, chunkSize: 1 } });
+    assert.equal(chunked[5] & 1, 0);
+    const headerLength = chunked.readUInt32BE(6);
+    const header = JSON.parse(chunked.subarray(10, 10 + headerLength).toString('utf8'));
+    assert.equal(header.compression, 'none');
+    assert.equal(header.modelPreludeLength, undefined);
+    assert.deepEqual(header.modelChunks.map((entry) => entry.kind), ['core', 'nodes', 'nodes']);
+    let cursor = 10 + headerLength;
+    const decodedCore = JSON.parse(chunked.subarray(cursor, cursor + header.modelChunks[0].length).toString('utf8'));
+    assert.deepEqual(decodedCore.nodes, []);
+    cursor += header.modelChunks[0].length;
+    const nodeChunk1 = JSON.parse(chunked.subarray(cursor, cursor + header.modelChunks[1].length).toString('utf8'));
+    assert.deepEqual(nodeChunk1, [model.nodes[0]]);
+
+    const preChunked = await encodeEngineInput({
+        core: { format: 'konjugate', version: 1, nodes: [], edges: [] },
+        chunks: [{ kind: 'nodes', json: JSON.stringify(model.nodes) }]
+    });
+    const preHeaderLength = preChunked.readUInt32BE(6);
+    const preHeader = JSON.parse(preChunked.subarray(10, 10 + preHeaderLength).toString('utf8'));
+    assert.equal(preHeader.compression, 'none');
+    assert.deepEqual(preHeader.modelChunks.map((entry) => entry.kind), ['core', 'nodes']);
+});
+
+test('a model handed over in chunks is counted from its chunks: arrays as they are, and JSON text or bytes by their top-level items', async () => {
+    assert.equal(chunkItemCount('[]'), 0);
+    assert.equal(chunkItemCount(' [ ] '), 0);
+    assert.equal(chunkItemCount('[{"name":"a, [b]","list":[1,2,{"c":"\\""}]},{}]'), 2);
+    assert.equal(chunkItemCount(new TextEncoder().encode('[1,"]",3]')), 3);
+    assert.equal(chunkItemCount([{}, {}, {}, {}]), 4);
+    const createError = (key) => new Error(key);
+    const { counts, form } = await encodeModelSection({
+        core: { format: 'konjugate', version: 1, nodes: [{ id: 1 }], edges: [] },
+        chunks: [
+            { kind: 'nodes', json: '[{"id":2,"name":"a,b"},{"id":3}]' },
+            { kind: 'nodes', bytes: new TextEncoder().encode('[{"id":4}]') },
+            { kind: 'edges', json: '[{"id":10},{"id":11},{"id":12}]' },
+            { kind: 'relationshipArrays', json: '[{"id":20}]' }
+        ]
+    }, { compressed: false, createError });
+    assert.equal(form, 3);
+    assert.deepEqual(counts, { nodes: 4, relationships: 3 });
 });

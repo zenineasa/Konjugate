@@ -8,6 +8,9 @@
 #include "nloptBackend.hpp"
 #include "levenbergMarquardt.hpp"
 #include "simulationRunner.hpp"
+#include "projectContainer.hpp"
+#include "relationshipArrays.hpp"
+#include "executionPlan.hpp"
 #include "taskExecutor.hpp"
 #include "engineProtocol.pb.h"
 #include <boost/property_tree/json_parser.hpp>
@@ -30,6 +33,107 @@ boost::property_tree::ptree& childAt(boost::property_tree::ptree& parent, std::s
     std::advance(iterator, static_cast<std::ptrdiff_t>(index));
     return iterator->second;
 }
+
+// A key read as one name, never as a path: a symbol is lower camel case, but a dot in one must not split it.
+boost::property_tree::ptree::path_type keyPath(const std::string& key) {
+    return boost::property_tree::ptree::path_type(key, '\0');
+}
+
+// Writes a value tried for an array member's parameter into the array's perMember column for that symbol (docs/relationshipArrays.md),
+// which a member's parameter takes its value from: made, the first time, with every place given the definition's value (or the column's
+// it had), so every other member keeps its own. The value is put as put("value", v) puts a relationship's, so the member is given the same
+// text, and the same number, as its expanded relationship would be.
+void writeArrayMemberValue(boost::property_tree::ptree& record, const TunableParameter& tunable, double value) {
+    auto& perMember = record.get_child_optional("perMember") ? record.get_child("perMember") : record.put_child("perMember", {});
+    auto& columns = perMember.get_child_optional("parameters") ? perMember.get_child("parameters") : perMember.put_child("parameters", {});
+    auto column = columns.get_child_optional(keyPath(tunable.symbol));
+    if (!column) {
+        boost::property_tree::ptree initial;
+        if (const auto parameters = record.get_child_optional("definition.parameters")) {
+            for (const auto& [unusedKey, parameter] : *parameters) {
+                if (parameter.get<std::string>("symbol", "") == tunable.symbol) {
+                    if (const auto given = parameter.get_child_optional("value")) initial = *given;
+                    break;
+                }
+            }
+        }
+        boost::property_tree::ptree made;
+        const auto count = relationshipArrayMemberCount(record);
+        for (std::size_t index = 0; index < count; ++index) made.push_back(std::make_pair(std::string(), initial));
+        column = columns.put_child(keyPath(tunable.symbol), made);
+    }
+    childAt(*column, tunable.memberIndex).put_value(value);
+}
+
+// A model read chunk by chunk with a trial's values in it: each node, relationship or array holding a tuned value is copied as it is read
+// and the value written into the copy, as scoreFittingTrial writes a whole document's; every other tree is the base's, as it is read.
+class FittingTrialSource final : public ModelSource {
+public:
+    FittingTrialSource(const ModelSource& base, const std::vector<TunableParameter>& tunables, const std::vector<double>& values)
+        : base_(base), tunables_(tunables), values_(values) {
+        // The core without the kinds read through base_ (a core read whole is the whole document): its settings, shared parameters among them.
+        for (const auto& [key, child] : base_.core()) {
+            if (key != "nodes" && key != "edges" && key != "relationshipArrays") core_.push_back(std::make_pair(key, child));
+        }
+        for (std::size_t index = 0; index < tunables_.size(); ++index) {
+            const auto& tunable = tunables_[index];
+            if (tunable.shared) childAt(core_.get_child("sharedParameters"), tunable.sharedIndex).put("value", values_[index]);
+            else if (tunable.arrayMember) arrays_[tunable.arrayIndex].push_back(index);
+            else if (tunable.state || tunable.sourceTerm) nodes_[tunable.nodeIndex].push_back(index);
+            else edges_[tunable.edgeIndex].push_back(index);
+        }
+    }
+    const boost::property_tree::ptree& core() const override { return core_; }
+    bool hasNodesField() const override { return base_.hasNodesField(); }
+    bool hasEdgesField() const override { return base_.hasEdgesField(); }
+    void forEachNode(const std::function<void(const boost::property_tree::ptree&)>& visit) const override {
+        std::size_t place = 0;
+        base_.forEachNode([&](const boost::property_tree::ptree& node) {
+            const auto tuned = nodes_.find(place++);
+            if (tuned == nodes_.end()) return visit(node);
+            auto copy = node;
+            for (const auto index : tuned->second) {
+                const auto& tunable = tunables_[index];
+                if (tunable.state) childAt(copy.get_child("states"), tunable.stateIndex).put("initialValue", values_[index]);
+                else childAt(childAt(copy.get_child("sourceTerms"), tunable.sourceTermIndex).get_child("parameters"), tunable.parameterIndex).put("value", values_[index]);
+            }
+            visit(copy);
+        });
+    }
+    void forEachEdge(const std::function<void(const boost::property_tree::ptree&)>& visit) const override {
+        std::size_t place = 0;
+        base_.forEachEdge([&](const boost::property_tree::ptree& edge) {
+            const auto tuned = edges_.find(place++);
+            if (tuned == edges_.end()) return visit(edge);
+            auto copy = edge;
+            for (const auto index : tuned->second) {
+                const auto& tunable = tunables_[index];
+                childAt(copy.get_child("parameters"), tunable.parameterIndex).put("value", values_[index]);
+            }
+            visit(copy);
+        });
+    }
+    void forEachRelationshipArray(const std::function<void(const boost::property_tree::ptree&)>& visit) const override {
+        std::size_t place = 0;
+        base_.forEachRelationshipArray([&](const boost::property_tree::ptree& record) {
+            const auto tuned = arrays_.find(place++);
+            if (tuned == arrays_.end()) return visit(record);
+            auto copy = record;
+            for (const auto index : tuned->second) writeArrayMemberValue(copy, tunables_[index], values_[index]);
+            visit(copy);
+        });
+    }
+    void forEachTree(const std::function<void(const boost::property_tree::ptree&)>& visit) const override { base_.forEachTree(visit); }
+    // A trial changes values, never a node's states: the base's index serves every trial.
+    const NodeStatesBySymbol& nodeStatesBySymbol() const override { return base_.nodeStatesBySymbol(); }
+
+private:
+    const ModelSource& base_;
+    const std::vector<TunableParameter>& tunables_;
+    const std::vector<double>& values_;
+    boost::property_tree::ptree core_;
+    std::unordered_map<std::size_t, std::vector<std::size_t>> nodes_, edges_, arrays_;
+};
 
 std::unique_ptr<OptimizerBackend> createOptimizerBackend(const std::string& backendId) {
     if (backendId.starts_with("nlopt-")) return createNloptBackend(backendId);
@@ -112,8 +216,12 @@ SimulationSamples readSimulationSamples(const std::filesystem::path& path) {
 }
 
 std::vector<TunableParameter> findTunableParameters(const boost::property_tree::ptree& document) {
+    return findTunableParameters(PtreeModelSource(document));
+}
+
+std::vector<TunableParameter> findTunableParameters(const ModelSource& source) {
     std::vector<TunableParameter> found;
-    if (const auto sharedParameters = document.get_child_optional("sharedParameters")) {
+    if (const auto sharedParameters = source.core().get_child_optional("sharedParameters")) {
         std::size_t sharedIndex = 0;
         for (const auto& sharedEntry : *sharedParameters) {
             const auto& parameter = sharedEntry.second;
@@ -131,10 +239,8 @@ std::vector<TunableParameter> findTunableParameters(const boost::property_tree::
             ++sharedIndex;
         }
     }
-    const auto edgesOptional = document.get_child_optional("edges");
     std::size_t edgeIndex = 0;
-    if (edgesOptional) for (const auto& edgeEntry : *edgesOptional) {
-        const auto& edge = edgeEntry.second;
+    source.forEachEdge([&](const boost::property_tree::ptree& edge) {
         if (const auto parameterList = edge.get_child_optional("parameters")) {
             std::size_t parameterIndex = 0;
             for (const auto& parameterEntry : *parameterList) {
@@ -154,12 +260,39 @@ std::vector<TunableParameter> findTunableParameters(const boost::property_tree::
             }
         }
         ++edgeIndex;
-    }
-    if (const auto nodes = document.get_child_optional("nodes")) {
+    });
+    // A relationship array's members, after the model's relationships, as expanding the arrays lists them.
+    forEachArrayMemberLazily(source, [&](const ArrayMemberSlot& slot, const std::function<const boost::property_tree::ptree&()>& made) {
+        const auto& member = made();
+        if (const auto parameterList = member.get_child_optional("parameters")) {
+            std::size_t parameterIndex = 0;
+            for (const auto& parameterEntry : *parameterList) {
+                const auto& parameter = parameterEntry.second;
+                if (parameter.get_child_optional("tuning")) {
+                    TunableParameter tunable;
+                    tunable.arrayMember = true;
+                    tunable.arrayIndex = slot.array;
+                    tunable.memberIndex = slot.index;
+                    tunable.symbol = parameter.get<std::string>("symbol", "");
+                    tunable.edgeIndex = edgeIndex;
+                    tunable.parameterIndex = parameterIndex;
+                    tunable.parameterId = parameter.get<std::uint64_t>("id");
+                    tunable.name = parameter.get<std::string>("name", "");
+                    tunable.initialValue = parameter.get<double>("value");
+                    tunable.bounds.minimum = parameter.get<double>("tuning.minimum");
+                    tunable.bounds.maximum = parameter.get<double>("tuning.maximum");
+                    found.push_back(std::move(tunable));
+                }
+                ++parameterIndex;
+            }
+        }
+        ++edgeIndex;
+    });
+    {
         std::size_t nodeIndex = 0;
-        for (const auto& nodeEntry : *nodes) {
+        source.forEachNode([&](const boost::property_tree::ptree& node) {
             std::size_t stateIndex = 0;
-            if (const auto states = nodeEntry.second.get_child_optional("states")) for (const auto& stateEntry : *states) {
+            if (const auto states = node.get_child_optional("states")) for (const auto& stateEntry : *states) {
                 const auto& state = stateEntry.second;
                 if (state.get_child_optional("tuning")) {
                     TunableParameter tunable;
@@ -176,7 +309,7 @@ std::vector<TunableParameter> findTunableParameters(const boost::property_tree::
                 ++stateIndex;
             }
             std::size_t sourceTermIndex = 0;
-            if (const auto terms = nodeEntry.second.get_child_optional("sourceTerms")) for (const auto& termEntry : *terms) {
+            if (const auto terms = node.get_child_optional("sourceTerms")) for (const auto& termEntry : *terms) {
                 std::size_t parameterIndex = 0;
                 if (const auto parameters = termEntry.second.get_child_optional("parameters")) for (const auto& parameterEntry : *parameters) {
                     const auto& parameter = parameterEntry.second;
@@ -198,7 +331,7 @@ std::vector<TunableParameter> findTunableParameters(const boost::property_tree::
                 ++sourceTermIndex;
             }
             ++nodeIndex;
-        }
+        });
     }
     return found;
 }
@@ -242,6 +375,57 @@ std::vector<FittingSignalMapping> autoMapColumnsToStates(const std::vector<std::
                 }
             }
         }
+    }
+    return mapping;
+}
+
+std::vector<FittingSignalMapping> autoMapColumnsToStates(const std::vector<std::string>& csvColumnNames, const ModelSource& source) {
+    const auto lowercase = [](std::string text) {
+        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+        return text;
+    };
+    // One pass over the nodes, chunk by chunk, each column taking the first state that matches it in the document's order, as the
+    // document's search above finds it column by column.
+    struct Column {
+        std::string normalized;
+        std::string qualified;
+        std::optional<std::uint64_t> stateId;
+    };
+    std::vector<Column> columns;
+    for (const auto& columnName : csvColumnNames) {
+        Column column{lowercase(columnName), {}, std::nullopt};
+        column.qualified = column.normalized;
+        if (!column.qualified.empty() && column.qualified.back() == ')') {
+            const auto open = column.qualified.rfind('(');
+            if (open != std::string::npos) {
+                column.qualified.erase(open);
+                while (!column.qualified.empty() && column.qualified.back() == ' ') column.qualified.pop_back();
+            }
+        }
+        columns.push_back(std::move(column));
+    }
+    if (!source.hasNodesField()) return {};
+    source.forEachNode([&](const boost::property_tree::ptree& node) {
+        const auto statesOptional = node.get_child_optional("states");
+        if (!statesOptional) return;
+        const auto nodeName = lowercase(node.get<std::string>("name", ""));
+        for (auto& column : columns) {
+            if (column.stateId) continue;
+            for (const auto& stateEntry : *statesOptional) {
+                const auto& state = stateEntry.second;
+                const auto symbol = lowercase(state.get<std::string>("symbol", ""));
+                const auto name = lowercase(state.get<std::string>("name", ""));
+                if (column.normalized == symbol || column.normalized == name ||
+                    (!nodeName.empty() && column.qualified == nodeName + " \xE2\x80\x94 " + name)) {
+                    column.stateId = state.get<std::uint64_t>("id");
+                    break;
+                }
+            }
+        }
+    });
+    std::vector<FittingSignalMapping> mapping;
+    for (std::size_t index = 0; index < columns.size(); ++index) {
+        if (columns[index].stateId) mapping.push_back({csvColumnNames[index], *columns[index].stateId, 1.0});
     }
     return mapping;
 }
@@ -338,6 +522,11 @@ boost::property_tree::ptree fittingRunConfiguration(const boost::property_tree::
     return configuration;
 }
 
+// The document's settings a fit reads (its run configurations): the base document's, or the core of the model read chunk by chunk.
+static const boost::property_tree::ptree& fittingCore(const FittingProblem& problem) {
+    return problem.baseSource ? problem.baseSource->core() : problem.baseDocument;
+}
+
 std::vector<SensitivityParameter> sensitivityParameters(const FittingProblem& problem) {
     std::vector<SensitivityParameter> parameters;
     parameters.reserve(problem.tunableParameters.size());
@@ -353,8 +542,8 @@ std::vector<std::optional<GradientLimitation>> gradientLimitations(const Fitting
         if (const auto* reason = measure->noGradient()) return all(GradientLimitation{"programObjective", reason, {}});
     }
     try {
-        const auto configuration = fittingRunConfiguration(problem.baseDocument, measures.objective->runLength());
-        const auto plan = compileExecutionPlan(problem.baseDocument);
+        const auto configuration = fittingRunConfiguration(fittingCore(problem), measures.objective->runLength());
+        const auto plan = problem.baseSource ? compileExecutionPlan(*problem.baseSource) : compileExecutionPlan(problem.baseDocument);
         const auto integration = integrationSettingsFromTree(configuration);
         const auto parameters = sensitivityParameters(problem);
         if (integration.method == IntegrationMethod::nodeByNode) {
@@ -383,23 +572,40 @@ std::optional<GradientLimitation> exactGradientUnavailable(const FittingProblem&
 
 std::string exactGradientNote(const FittingProblem& problem, const FittingMeasures& measures) {
     try {
-        const auto configuration = fittingRunConfiguration(problem.baseDocument, measures.objective->runLength());
+        const auto configuration = fittingRunConfiguration(fittingCore(problem), measures.objective->runLength());
         if (integrationSettingsFromTree(configuration).method != IntegrationMethod::nodeByNode) return {};
-        if (unlocatedConditions(compileExecutionPlan(problem.baseDocument)).empty()) return {};
+        const auto plan = problem.baseSource ? compileExecutionPlan(*problem.baseSource) : compileExecutionPlan(problem.baseDocument);
+        if (unlocatedConditions(plan).empty()) return {};
         return "switches are not located under Euler, node by node, so the gradient does not see them; Runge–Kutta 4 gives a gradient that sees them";
     } catch (const std::exception&) {
         return {};
     }
 }
 
+static FittingTrialScore scoreTrialRun(const FittingProblem& problem, const FittingMeasures& measures, const std::vector<double>& parameterValues,
+    const std::filesystem::path& scratchOutputPath, SensitivityRequest* sensitivities);
+
 FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const FittingMeasures& measures, const std::vector<double>& parameterValues,
     const std::filesystem::path& scratchOutputPath, SensitivityRequest* sensitivities) {
+    if (problem.baseSource) {
+        // Chunk by chunk: the trial's plan compiled from the chunks with its values written in, then run as the document's would be.
+        const FittingTrialSource trial(*problem.baseSource, problem.tunableParameters, parameterValues);
+        auto configuration = fittingRunConfiguration(trial.core(), measures.objective->runLength());
+        if (!problem.providers.empty()) configuration.put_child("providers", problem.providers);
+        auto plan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(trial));
+        runSimulation(boost::property_tree::ptree{}, configuration, scratchOutputPath, nullptr, nullptr, std::move(plan), sensitivities);
+        return scoreTrialRun(problem, measures, parameterValues, scratchOutputPath, sensitivities);
+    }
     // ptree assignment is a deep copy -- each trial gets its own document, the base is untouched.
     boost::property_tree::ptree document = problem.baseDocument;
     auto& edges = document.get_child("edges");
     auto& nodes = document.get_child("nodes");
     for (std::size_t index = 0; index < problem.tunableParameters.size(); ++index) {
         const auto& tunable = problem.tunableParameters[index];
+        if (tunable.arrayMember) {
+            writeArrayMemberValue(childAt(document.get_child("relationshipArrays"), tunable.arrayIndex), tunable, parameterValues[index]);
+            continue;
+        }
         if (tunable.shared) {
             childAt(document.get_child("sharedParameters"), tunable.sharedIndex).put("value", parameterValues[index]);
             continue;
@@ -418,6 +624,12 @@ FittingTrialScore scoreFittingTrial(const FittingProblem& problem, const Fitting
     auto configuration = fittingRunConfiguration(document, measures.objective->runLength());
     if (!problem.providers.empty()) configuration.put_child("providers", problem.providers);
     runSimulation(document, configuration, scratchOutputPath, nullptr, nullptr, nullptr, sensitivities);
+    return scoreTrialRun(problem, measures, parameterValues, scratchOutputPath, sensitivities);
+}
+
+// A trial's score from the run it wrote: the objective, every limit, and their gradients when the run gave sensitivities.
+static FittingTrialScore scoreTrialRun(const FittingProblem& problem, const FittingMeasures& measures, const std::vector<double>& parameterValues,
+    const std::filesystem::path& scratchOutputPath, SensitivityRequest* sensitivities) {
     const auto samples = readSimulationSamples(scratchOutputPath);
     const TrialRun run(samples, problem, parameterValues, sensitivities);
 
@@ -483,6 +695,13 @@ bool namesAnImplementation(const boost::property_tree::ptree& tree) {
         if (key == "implementation" || namesAnImplementation(child)) return true;
     }
     return false;
+}
+
+bool fittingNamesAnImplementation(const FittingProblem& problem) {
+    if (!problem.baseSource) return namesAnImplementation(problem.baseDocument);
+    bool found = false;
+    problem.baseSource->forEachTree([&](const boost::property_tree::ptree& tree) { found = found || namesAnImplementation(tree); });
+    return found;
 }
 
 // Thrown from inside the loss to unwind an optimizer when the fit is to end now; the optimizer backends turn any exception from the
@@ -770,7 +989,7 @@ FittingReport runParameterFit(const FittingProblem& problem, const FittingProgre
     // The default web build has no threads; a TaskExecutor there would abort the whole WASM instance (see simulationRunner.cpp).
     const bool probesSideBySide = false;
 #else
-    const bool probesSideBySide = problem.options.probeThreads != 1 && !problem.program && !namesAnImplementation(problem.baseDocument);
+    const bool probesSideBySide = problem.options.probeThreads != 1 && !problem.program && !fittingNamesAnImplementation(problem);
 #endif
     std::unique_ptr<TaskExecutor> probeExecutor;
     if (probesSideBySide) {

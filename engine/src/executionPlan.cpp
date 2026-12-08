@@ -339,10 +339,11 @@ struct ProgramContext {
     std::unordered_map<EntityId, std::string> parameterLabels;
 };
 
-ProgramContext scanProgramContext(const boost::property_tree::ptree& document) {
+ProgramContext scanProgramContext(const ModelSource& source) {
     ProgramContext context;
     std::unordered_map<EntityId, std::string> sharedUnits;
-    if (const auto shared = document.get_child_optional("sharedParameters")) {
+    const auto& core = source.core();
+    if (const auto shared = core.get_child_optional("sharedParameters")) {
         for (const auto& item : *shared) sharedUnits[idValue(item.second, "id")] = value(item.second, "unit");
     }
     const auto parameterUnit = [&](const boost::property_tree::ptree& parameter) {
@@ -355,11 +356,10 @@ ProgramContext scanProgramContext(const boost::property_tree::ptree& document) {
         const auto name = value(parameter, "name");
         return "the parameter " + (name.empty() ? value(parameter, "symbol") : name);
     };
-    if (const auto shared = document.get_child_optional("sharedParameters")) {
+    if (const auto shared = core.get_child_optional("sharedParameters")) {
         for (const auto& item : *shared) context.parameterLabels[idValue(item.second, "id")] = parameterLabel(item.second);
     }
-    if (const auto nodes = document.get_child_optional("nodes")) for (const auto& nodeItem : *nodes) {
-        const auto& node = nodeItem.second;
+    source.forEachNode([&](const boost::property_tree::ptree& node) {
         context.nodeNames[idValue(node, "id")] = value(node, "name");
         if (const auto states = node.get_child_optional("states")) for (const auto& state : *states) {
             const auto stateId = idValue(state.second, "id");
@@ -375,7 +375,7 @@ ProgramContext scanProgramContext(const boost::property_tree::ptree& document) {
                 }
             }
         }
-    }
+    });
     const auto relationshipParameters = [&](const boost::property_tree::ptree& edge) {
         if (const auto parameters = edge.get_child_optional("parameters")) {
             for (const auto& parameter : *parameters) {
@@ -384,10 +384,10 @@ ProgramContext scanProgramContext(const boost::property_tree::ptree& document) {
             }
         }
     };
-    if (const auto edges = document.get_child_optional("edges")) for (const auto& edgeItem : *edges) {
-        if (!isSentinelRelationship(edgeItem.second)) relationshipParameters(edgeItem.second);
-    }
-    forEachArrayMember(document, relationshipParameters);
+    source.forEachEdge([&](const boost::property_tree::ptree& edge) {
+        if (!isSentinelRelationship(edge)) relationshipParameters(edge);
+    });
+    forEachArrayMember(source, relationshipParameters);
     return context;
 }
 
@@ -1329,17 +1329,15 @@ struct StateKinds {
     bool legacy = true;
 };
 
-StateKinds scanStateKinds(const boost::property_tree::ptree& document) {
-    StateKinds kinds;
-    for (const auto& nodeItem : document.get_child("nodes")) {
-        for (const auto& stateItem : nodeItem.second.get_child("states")) {
-            const auto kind = value(stateItem.second, "kind");
-            if (kind.empty()) continue;
-            kinds.legacy = false;
-            if (kind == "update") kinds.explicitUpdates.insert(idValue(stateItem.second, "id"));
-        }
+// A node's states' kinds into `kinds`: any state saying its kind makes the document not legacy; an Update is noted by id. A node, disabled
+// or not, without a states field is refused here, before it is compiled, as reading every node's kinds first always refused it.
+void noteStateKinds(StateKinds& kinds, const boost::property_tree::ptree& node) {
+    for (const auto& stateItem : node.get_child("states")) {
+        const auto kind = value(stateItem.second, "kind");
+        if (kind.empty()) continue;
+        kinds.legacy = false;
+        if (kind == "update") kinds.explicitUpdates.insert(idValue(stateItem.second, "id"));
     }
-    return kinds;
 }
 
 }
@@ -1815,33 +1813,72 @@ void evaluateAllResetTasks(const NodeResets& resets, ResetTaskKind kind, const S
 }
 
 ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) {
-    checkRequiredFeatures(document);
+    return compileExecutionPlan(PtreeModelSource(document));
+}
+
+ExecutionPlan compileExecutionPlan(const ModelSource& source) {
+    const auto& core = source.core();
+    checkRequiredFeatures(core);
     // Only a version 2 program reads the model's names, units and labels: worked out the first time one does, not for every model.
     std::optional<ProgramContext> programContextStore;
     const auto programContext = [&]() -> const ProgramContext& {
-        if (!programContextStore) programContextStore = scanProgramContext(document);
+        if (!programContextStore) programContextStore = scanProgramContext(source);
         return *programContextStore;
     };
-    const auto sharedParameters = collectSharedParameters(document);
-    const auto stateKinds = scanStateKinds(document);
-    const auto subsystemUpdates = readSubsystemUpdates(document);
+    const auto sharedParameters = collectSharedParameters(core);
+    // Each state's kind, gathered as the nodes are compiled rather than by a pass of its own over every node (for a model read chunk by
+    // chunk, one more reading of every node chunk): what the node pass asks of it is whether one of the node's own states is an Update,
+    // known once the node's own states are; whether the document is legacy (no state says its kind), which every node's settling
+    // depends on, is applied to them all after the pass.
+    StateKinds stateKinds;
+    const auto subsystemUpdates = readSubsystemUpdates(core);
     std::unordered_map<EntityId, std::shared_ptr<const ParameterSchedule>> storedSchedules;
     ExecutionPlan plan;
+    plan.hasCompiledAbsoluteTolerances = true;
     std::unordered_map<EntityId, std::size_t> nodeIndexes;
     // The names of Verlet nodes and their states, for saying in words why one cannot be integrated so.
     std::unordered_map<EntityId, std::string> verletNames;
+    // Compact per-node metadata kept across chunks so node property trees can be dropped after each chunk.
+    struct StateCompilationSummary {
+        EntityId id = 0;
+        std::string symbol;
+        std::string name;
+    };
+    struct NodeCompilationSummary {
+        std::string name;
+        bool hasImplementation = false;
+        std::vector<StateCompilationSummary> states;
+    };
+    std::unordered_map<EntityId, NodeCompilationSummary> nodeSummaries;
     // A disabled node contributes no state and no contribution tasks -- exactly as if it, and
     // every edge touching it, had been deleted from the model. Tracked so the edge loop below
     // can skip edges into a disabled node too, since their endpoint's state was never allocated.
     std::unordered_set<EntityId> disabledNodeIds;
-    for (const auto& nodeItem : document.get_child("nodes")) {
-        const auto& node = nodeItem.second;
+    source.forEachNode([&](const boost::property_tree::ptree& node) {
+        const auto rawNodeId = idValue(node, "id");
+        noteStateKinds(stateKinds, node);
+        {
+            NodeCompilationSummary summary;
+            summary.name = value(node, "name");
+            summary.hasImplementation = static_cast<bool>(node.get_child_optional("implementation"));
+            if (const auto states = node.get_child_optional("states")) {
+                summary.states.reserve(states->size());
+                for (const auto& stateItem : *states) {
+                    const auto stateId = idValue(stateItem.second, "id");
+                    if (const auto tol = stateItem.second.get_optional<std::string>("numerics.absoluteTolerance")) {
+                        plan.stateAbsoluteToleranceTexts.emplace_back(stateId, *tol);
+                    }
+                    summary.states.push_back({stateId, value(stateItem.second, "symbol"), value(stateItem.second, "name")});
+                }
+            }
+            nodeSummaries[rawNodeId] = std::move(summary);
+        }
         if (value(node, "enabled") == "false") {
-            disabledNodeIds.insert(idValue(node, "id"));
-            continue;
+            disabledNodeIds.insert(rawNodeId);
+            return;
         }
         NodeExecutionPlan compiledNode;
-        compiledNode.nodeId = idValue(node, "id");
+        compiledNode.nodeId = rawNodeId;
         compiledNode.substeps = node.get<std::size_t>("numerics.substepsPerGlobalStep", 1);
         const auto integration = node.get<std::string>("numerics.integration", "explicit");
         if (integration != "explicit" && integration != "semiImplicit" && integration != "verlet") {
@@ -1856,7 +1893,8 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
         // How its Updates are worked out: settled within the step, or once per step; a legacy document settles them all.
         const auto updates = value(node, "updates");
         if (!updates.empty() && updates != "oncePerStep" && updates != "settle") throw std::runtime_error("A node's updates must be oncePerStep or settle.");
-        compiledNode.settles = stateKinds.legacy || updates == "settle";
+        // A legacy document settles every node's Updates: applied once every node's states are read, after this pass.
+        compiledNode.settles = updates == "settle";
         // The nearest that says decides (docs/proposals/updateTiming.md): the node, then the subsystem it is in, then the one
         // around that; a node nothing says anything for is once per step. Its limit is the largest the node or a settling
         // subsystem whose settling reaches it gives -- each saying settle, out to the first saying oncePerStep -- 1000 when none
@@ -2149,7 +2187,8 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
         }
         nodeIndexes[compiledNode.nodeId] = plan.nodes.size();
         plan.nodes.push_back(std::move(compiledNode));
-    }
+    });
+    if (stateKinds.legacy) for (auto& compiledNode : plan.nodes) compiledNode.settles = true;
 
     for (auto& compiledNode : plan.nodes) {
         if (!compiledNode.nodeProvider) continue;
@@ -2166,9 +2205,6 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
     std::shared_ptr<NodeResets> relationshipResets;
     // An array member's resets, while one is compiled for its array (below), rather than the plan's.
     std::vector<MemberReset>* memberResets = nullptr;
-    // The nodes by id, for a relationship reset's end (the last with an id, as a search of them all found it).
-    std::unordered_map<EntityId, const boost::property_tree::ptree*> nodeDocuments;
-    for (const auto& nodeItem : document.get_child("nodes")) nodeDocuments[idValue(nodeItem.second, "id")] = &nodeItem.second;
     EntityId currentRelationshipArrayId = 0;
     // Each relationship, the model's own and then every relationship array's members, each made for the call and compiled (docs/relationshipArrays.md),
     // so the tree never holds an array's members all at once.
@@ -2202,23 +2238,23 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
                     throw CodedError("resetStateInvalid", "A reset of relationship " + entry.nodeName + " must say which end's state it sets.", messageArguments("role"));
                 }
                 const auto endNodeId = idValue(edge, role + ".nodeId");
-                const auto endFound = nodeDocuments.find(endNodeId);
-                const boost::property_tree::ptree* endNode = endFound == nodeDocuments.end() ? nullptr : endFound->second;
+                const auto endFound = nodeSummaries.find(endNodeId);
+                const NodeCompilationSummary* endNode = endFound == nodeSummaries.end() ? nullptr : &endFound->second;
                 if (reset.get_child_optional("stateId")) entry.stateId = idValue(reset, "stateId");
-                else if (endNode) for (const auto& stateItem : endNode->get_child("states")) {
-                    if (value(stateItem.second, "symbol") == value(reset, "state")) entry.stateId = idValue(stateItem.second, "id");
+                else if (endNode) for (const auto& stateItem : endNode->states) {
+                    if (stateItem.symbol == value(reset, "state")) entry.stateId = stateItem.id;
                 }
                 const auto owner = plan.stateNodes.find(entry.stateId);
                 if (!endNode || owner == plan.stateNodes.end() || owner->second != endNodeId) {
                     throw CodedError("resetStateInvalid", "A reset of relationship " + entry.nodeName + " sets a state its end does not have.",
                         messageArguments("relationshipMissing"));
                 }
-                if (endNode->get_child_optional("implementation")) {
+                if (endNode->hasImplementation) {
                     throw CodedError("resetStateInvalid", "A relationship's reset cannot set a state of a node whose program or FMU owns its states.",
                         messageArguments("programEnd"));
                 }
-                for (const auto& stateItem : endNode->get_child("states")) {
-                    if (idValue(stateItem.second, "id") == entry.stateId) entry.stateName = value(stateItem.second, "name");
+                for (const auto& stateItem : endNode->states) {
+                    if (stateItem.id == entry.stateId) entry.stateName = stateItem.name;
                 }
                 if (stateKinds.explicitUpdates.contains(entry.stateId)) {
                     throw CodedError("resetIntoUpdateState", entry.stateName + " is an Update: it is worked out again at every global "
@@ -2349,21 +2385,18 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
             buildContribution(otherNodeId, otherStateId, true, value(edge, "implementation.output.key"));
         }
     };
-    for (const auto& edgeItem : document.get_child("edges")) {
-        if (!isSentinelRelationship(edgeItem.second)) compileRelationship(edgeItem.second);
-    }
+    source.forEachEdge([&](const boost::property_tree::ptree& edge) {
+        if (!isSentinelRelationship(edge)) compileRelationship(edge);
+    });
     // Relationship arrays (docs/relationshipArrays.md, stage 1b): when every array's members only reset, each array's resets are compiled
     // once and its members keep only what differs (ResetArray); otherwise every member is compiled as the relationship it stands for.
-    const auto arrays = document.get_child_optional("relationshipArrays");
-    if (arrays) {
-        for (const auto& item : *arrays) {
-            plan.relationshipArrays.push_back({idValue(item.second, "id"), item.second.get<std::string>("name", item.second.get<std::string>("id", "?"))});
-        }
-    }
-    const bool compileOnce = arrays && !arrays->empty() && std::all_of(arrays->begin(), arrays->end(), [](const auto& record) {
-        const auto definition = record.second.get_child_optional("definition");
-        return definition && relationshipResetsOnly(*definition);
+    bool compileOnce = true;
+    source.forEachRelationshipArray([&](const boost::property_tree::ptree& arrayRecord) {
+        plan.relationshipArrays.push_back({idValue(arrayRecord, "id"), arrayRecord.get<std::string>("name", arrayRecord.get<std::string>("id", "?"))});
+        const auto definition = arrayRecord.get_child_optional("definition");
+        if (!definition || !relationshipResetsOnly(*definition)) compileOnce = false;
     });
+    compileOnce = compileOnce && !plan.relationshipArrays.empty();
     bool compiledOnce = false;
     if (compileOnce) {
         if (!relationshipResets) relationshipResets = std::make_shared<NodeResets>();
@@ -2373,27 +2406,23 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
         // Each node's states' places by symbol, and every place's state id, to read a member's slots from its ends.
         std::unordered_map<EntityId, std::unordered_map<std::string, std::size_t>> placesBySymbol;
         std::unordered_map<std::size_t, std::pair<EntityId, std::string>> stateAtPlace;
-        for (const auto& nodeItem : document.get_child("nodes")) {
-            const auto nodeId = idValue(nodeItem.second, "id");
-            if (const auto states = nodeItem.second.get_child_optional("states")) for (const auto& stateItem : *states) {
-                const auto found = plan.stateIndexes.find(idValue(stateItem.second, "id"));
+        for (const auto& [nodeId, summary] : nodeSummaries) {
+            for (const auto& state : summary.states) {
+                const auto found = plan.stateIndexes.find(state.id);
                 if (found == plan.stateIndexes.end()) continue;
-                placesBySymbol[nodeId].emplace(value(stateItem.second, "symbol"), found->second);
-                stateAtPlace.emplace(found->second, std::make_pair(nodeId, value(stateItem.second, "symbol")));
+                placesBySymbol[nodeId].emplace(state.symbol, found->second);
+                stateAtPlace.emplace(found->second, std::make_pair(nodeId, state.symbol));
             }
         }
         ArrayEnds ends;
-        // The arrays' records by their place among the document's, as the member walk names them (an array may have no member at all).
-        std::vector<const boost::property_tree::ptree*> records;
-        for (const auto& item : *arrays) records.push_back(&item.second);
         try {
-            forEachArrayMemberLazily(document, [&](const ArrayMemberSlot& slot, const std::function<const boost::property_tree::ptree&()>& made) {
+            forEachArrayMemberLazily(source, [&](const ArrayMemberSlot& slot, const std::function<const boost::property_tree::ptree&()>& made) {
                 if (slot.array != currentArray) {
                     relationshipResets->arrays.emplace_back();
                     currentArray = slot.array;
                     ends = ArrayEnds{};
                 }
-                const auto& record = *records.at(slot.array);
+                const auto& record = *slot.record;
                 auto& array = relationshipResets->arrays.back();
                 if (array.resets.empty() || !ends.usable) {
                     const auto& member = made();
@@ -2458,8 +2487,8 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
         memberResets = nullptr;
         std::erase_if(relationshipResets->arrays, [](const ResetArray& array) { return array.members() == 0; });
     }
-    if (!compiledOnce && arrays && !arrays->empty()) {
-        forEachArrayMemberIndexed(document, [&](const boost::property_tree::ptree& member, std::size_t arrayIndex) {
+    if (!compiledOnce && !plan.relationshipArrays.empty()) {
+        forEachArrayMemberIndexed(source, [&](const boost::property_tree::ptree& member, std::size_t arrayIndex) {
             currentRelationshipArrayId = plan.relationshipArrays.at(arrayIndex).id;
             compileRelationship(member);
         });
@@ -2470,18 +2499,28 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
     if (relationshipResets && !relationshipResets->arrays.empty()) {
         relationshipResets->stateIdAt.assign(plan.initialStates.size(), 0);
         relationshipResets->stateNameAt.assign(plan.initialStates.size(), std::string());
-        for (const auto& nodeItem : document.get_child("nodes")) {
-            if (const auto states = nodeItem.second.get_child_optional("states")) for (const auto& stateItem : *states) {
-                const auto found = plan.stateIndexes.find(idValue(stateItem.second, "id"));
+        for (const auto& [nodeId, summary] : nodeSummaries) {
+            static_cast<void>(nodeId);
+            for (const auto& state : summary.states) {
+                const auto found = plan.stateIndexes.find(state.id);
                 if (found == plan.stateIndexes.end() || found->second >= relationshipResets->stateIdAt.size()) continue;
                 relationshipResets->stateIdAt[found->second] = found->first;
-                relationshipResets->stateNameAt[found->second] = value(stateItem.second, "name");
+                relationshipResets->stateNameAt[found->second] = state.name;
             }
         }
     }
     for (auto& node : plan.nodes) if (node.verlet) assignVerletParts(node, verletNames);
     orderAlgebraicOutputs(plan);
     buildUpdatePhase(plan);
+    if (std::any_of(plan.settleGroups.begin(), plan.settleGroups.end(), [](const auto& group) { return group.ring; })) {
+        for (const auto& [nodeId, summary] : nodeSummaries) {
+            static_cast<void>(nodeId);
+            for (const auto& state : summary.states) {
+                const auto& symbol = state.symbol.empty() ? state.name : state.symbol;
+                plan.stateRingLabels[state.id] = summary.name.empty() ? symbol : summary.name + "'s " + symbol;
+            }
+        }
+    }
     std::sort(plan.stateIds.begin(), plan.stateIds.end());
     plan.taskSubmissionOrder = planTaskSubmissionOrder(plan.nodes);
     const auto scheduled = [](const std::vector<ContributionTask>& tasks) {

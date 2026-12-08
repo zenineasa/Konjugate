@@ -12,6 +12,8 @@
 
 namespace konjugate {
 
+class ModelSource;
+
 struct IssueLocation {
     std::string kind = "model";
     std::string entityId;
@@ -50,6 +52,7 @@ struct ValidationResult {
 };
 
 ValidationResult validateModel(const boost::property_tree::ptree& document);
+ValidationResult validateModel(const ModelSource& source);
 
 // What a relationship equation's LaTeX text gives against the symbols it may name, in this order: each environment but cases
 // ("Unsupported LaTeX environment: X."), each \operatorname{X} that names no supported function, each command not supported once

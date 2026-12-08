@@ -1,0 +1,185 @@
+{
+    "duplicateNodeIdAcrossChunks": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgEEAMqcwoLZHVwbGljYXRlSWQSBWVycm9yGipOb2RlICJUYW5rIEEgYWdhaW4iIHJldXNlcyBhbiBleGlzdGluZyBpZC4iDQoEbm9kZRIBMRoCaWQyDAoEd2hhdBoEbm9kZTIUCgRuYW1lGgxUYW5rIEEgYWdhaW4quwEKGXByb3ZpZGVyQXBpVmVyc2lvbkludmFsaWQSBWVycm9yGltBIHByb2dyYW0gbXVzdCBzYXkgd2hpY2ggdmVyc2lvbiBvZiB0aGUgcHJvZ3JhbSBTREsgaXQgaXMgd3JpdHRlbiBmb3IgKHByb3ZpZGVyQXBpVmVyc2lvbikuIhkKBG5vZGUSATEaDmltcGxlbWVudGF0aW9uMhIKB3ZhcmlhbnQaB21pc3NpbmcyCwoHdmVyc2lvbhoAKpEBChNwcm92aWRlclNvdXJjZUVtcHR5EgVlcnJvchpAUHJvZ3JhbW1hYmxlIGNvbXB1dGF0aW9uYWwtbm9kZSBwcm92aWRlcnMgcmVxdWlyZSBpbmxpbmUgc291cmNlLiIZCgRub2RlEgExGg5pbXBsZW1lbnRhdGlvbjIWCgd2YXJpYW50Ggtub2RlUHJvZ3JhbSqDAQoYbm9kZVByb3ZpZGVyT3V0cHV0c0VtcHR5EgVlcnJvchpFQSBjb21wdXRhdGlvbmFsLW5vZGUgcHJvdmlkZXIgbXVzdCBkZWNsYXJlIGF0IGxlYXN0IG9uZSBuYW1lZCBvdXRwdXQuIhkKBG5vZGUSATEaDmltcGxlbWVudGF0aW9uKlsKC2R1cGxpY2F0ZUlkEgVlcnJvchocUmVzZXQgcmV1c2VzIGFuIGV4aXN0aW5nIGlkLiIOCgRlZGdlEgI0MhoCaWQyDQoEd2hhdBoFcmVzZXQyCAoEbmFtZRoAKokBChFyZXNldFN0YXRlSW52YWxpZBIFZXJyb3IaSEEgcmVsYXRpb25zaGlwJ3MgcmVzZXQgc2F5cyB3aGljaCBlbmQncyBzdGF0ZSBpdCBzZXRzOiBzb3VyY2Ugb3IgdGFyZ2V0LiISCgRlZGdlEgI0MhoGcmVzZXRzMg8KB3ZhcmlhbnQaBHJvbGU=",
+        "issues": [
+            "duplicateId node 1",
+            "providerApiVersionInvalid node 1",
+            "providerSourceEmpty node 1",
+            "nodeProviderOutputsEmpty node 1",
+            "duplicateId edge 42",
+            "resetStateInvalid edge 42"
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    },
+    "idsReusedAcrossChunks": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgDEAMqZwoLZHVwbGljYXRlSWQSBWVycm9yGiRTdGF0ZSAibGV2ZWwiIHJldXNlcyBhbiBleGlzdGluZyBpZC4iDQoEbm9kZRIBMhoCaWQyDQoEd2hhdBoFc3RhdGUyDQoEbmFtZRoFbGV2ZWwqhQEKC2R1cGxpY2F0ZUlkEgVlcnJvchozUmVsYXRpb25zaGlwICJSZXVzZXMgbm9kZSAyIiByZXVzZXMgYW4gZXhpc3RpbmcgaWQuIg0KBGVkZ2USATIaAmlkMhQKBHdoYXQaDHJlbGF0aW9uc2hpcDIVCgRuYW1lGg1SZXVzZXMgbm9kZSAyKnwKC2R1cGxpY2F0ZUlkEgVlcnJvchouUGFyYW1ldGVyICJDb25kdWN0YW5jZSIgcmV1c2VzIGFuIGV4aXN0aW5nIGlkLiIOCgRlZGdlEgI0NBoCaWQyEQoEd2hhdBoJcGFyYW1ldGVyMhMKBG5hbWUaC0NvbmR1Y3RhbmNlKnkKEmVkZ2VCaW5kaW5nTWlzc2luZxIFZXJyb3IaMEVxdWF0aW9uIGJpbmRpbmcgcmVmZXJlbmNlcyBhIG1pc3NpbmcgcGFyYW1ldGVyLiIUCgRlZGdlEgI0NBoIZXF1YXRpb24yFAoHdmFyaWFudBoJcGFyYW1ldGVyKpgBCgtkdXBsaWNhdGVJZBIFZXJyb3IaPFJlbGF0aW9uc2hpcCAiUmV1c2VzIHJlbGF0aW9uc2hpcCA0NCIgcmV1c2VzIGFuIGV4aXN0aW5nIGlkLiIOCgRlZGdlEgI0NBoCaWQyFAoEd2hhdBoMcmVsYXRpb25zaGlwMh4KBG5hbWUaFlJldXNlcyByZWxhdGlvbnNoaXAgNDQ=",
+        "issues": [
+            "duplicateId node 2",
+            "duplicateId edge 2",
+            "duplicateId edge 44",
+            "edgeBindingMissing edge 44",
+            "duplicateId edge 44"
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    },
+    "referencesToLaterChunks": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgEEAQquwEKGXByb3ZpZGVyQXBpVmVyc2lvbkludmFsaWQSBWVycm9yGltBIHByb2dyYW0gbXVzdCBzYXkgd2hpY2ggdmVyc2lvbiBvZiB0aGUgcHJvZ3JhbSBTREsgaXQgaXMgd3JpdHRlbiBmb3IgKHByb3ZpZGVyQXBpVmVyc2lvbikuIhkKBG5vZGUSATEaDmltcGxlbWVudGF0aW9uMhIKB3ZhcmlhbnQaB21pc3NpbmcyCwoHdmVyc2lvbhoAKpEBChNwcm92aWRlclNvdXJjZUVtcHR5EgVlcnJvchpAUHJvZ3JhbW1hYmxlIGNvbXB1dGF0aW9uYWwtbm9kZSBwcm92aWRlcnMgcmVxdWlyZSBpbmxpbmUgc291cmNlLiIZCgRub2RlEgExGg5pbXBsZW1lbnRhdGlvbjIWCgd2YXJpYW50Ggtub2RlUHJvZ3JhbSpsChlwcm92aWRlckJpbmRpbmdLZXlJbnZhbGlkEgVlcnJvchotUHJvdmlkZXIgaW5wdXQga2V5cyBtdXN0IGJlIGxvd2VyIGNhbWVsIGNhc2UuIhkKBG5vZGUSATEaDmltcGxlbWVudGF0aW9uKmwKGXByb3ZpZGVyQmluZGluZ0tleUludmFsaWQSBWVycm9yGi1Qcm92aWRlciBpbnB1dCBrZXlzIG11c3QgYmUgbG93ZXIgY2FtZWwgY2FzZS4iGQoEbm9kZRIBMRoOaW1wbGVtZW50YXRpb24qdAoccHJvdmlkZXJCaW5kaW5nU3RhdGVEaXNhYmxlZBIFZXJyb3IaMlByb3ZpZGVyIGJpbmRpbmcgcmVhZHMgYSBzdGF0ZSBvZiBhIGRpc2FibGVkIG5vZGUuIhkKBG5vZGUSATEaDmltcGxlbWVudGF0aW9uKnoKFnByb3ZpZGVyQmluZGluZ01pc3NpbmcSBWVycm9yGixQcm92aWRlciBiaW5kaW5nIHJlZmVyZW5jZXMgYSBtaXNzaW5nIHN0YXRlLiIZCgRub2RlEgExGg5pbXBsZW1lbnRhdGlvbjIQCgd2YXJpYW50GgVzdGF0ZSpaChFlZGdlVGFyZ2V0TWlzc2luZxIFZXJyb3IaKlJlbGF0aW9uc2hpcCB0YXJnZXQgbm9kZSBubyBsb25nZXIgZXhpc3RzLiISCgRlZGdlEgI0MhoGdGFyZ2V0KmAKFmVkZ2VUYXJnZXRTdGF0ZU1pc3NpbmcSBWVycm9yGitSZWxhdGlvbnNoaXAgdGFyZ2V0IHN0YXRlIG5vIGxvbmdlciBleGlzdHMuIhIKBGVkZ2USAjQyGgZ0YXJnZXQqggEKEmVkZ2VCaW5kaW5nTWlzc2luZxIFZXJyb3IaNUVxdWF0aW9uIGJpbmRpbmcgcmVmZXJlbmNlcyBhIG1pc3NpbmcgZW5kcG9pbnQgc3RhdGUuIhQKBGVkZ2USAjQyGghlcXVhdGlvbjIYCgd2YXJpYW50Gg1lbmRwb2ludFN0YXRlKnwKEWVkZ2VPdXRwdXRNaXNzaW5nEgVlcnJvchoyQ2hvb3NlIGFuIGV4aXN0aW5nIHN0YXRlIHVwZGF0ZWQgYnkgdGhpcyBlcXVhdGlvbi4iEgoEZWRnZRICNDIaBm91dHB1dDIYCgd2YXJpYW50Gg1leGlzdGluZ1N0YXRlKmAKFmVkZ2VTb3VyY2VTdGF0ZU1pc3NpbmcSBWVycm9yGitSZWxhdGlvbnNoaXAgc291cmNlIHN0YXRlIG5vIGxvbmdlciBleGlzdHMuIhIKBGVkZ2USAjQzGgZzb3VyY2UqggEKEmVkZ2VCaW5kaW5nTWlzc2luZxIFZXJyb3IaNUVxdWF0aW9uIGJpbmRpbmcgcmVmZXJlbmNlcyBhIG1pc3NpbmcgZW5kcG9pbnQgc3RhdGUuIhQKBGVkZ2USAjQzGghlcXVhdGlvbjIYCgd2YXJpYW50Gg1lbmRwb2ludFN0YXRl",
+        "issues": [
+            "providerApiVersionInvalid node 1",
+            "providerSourceEmpty node 1",
+            "providerBindingKeyInvalid node 1",
+            "providerBindingKeyInvalid node 1",
+            "providerBindingStateDisabled node 1",
+            "providerBindingMissing node 1",
+            "edgeTargetMissing edge 42",
+            "edgeTargetStateMissing edge 42",
+            "edgeBindingMissing edge 42",
+            "edgeOutputMissing edge 42",
+            "edgeSourceStateMissing edge 43",
+            "edgeBindingMissing edge 43"
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    },
+    "statelessNodes": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgDEAUqUAoPbm9kZVN0YXRlc0VtcHR5Egd3YXJuaW5nGiFUaGlzIG5vZGUgaGFzIG5vIHN0YXRlIHZhcmlhYmxlcy4iEQoEbm9kZRIBMxoGc3RhdGVzKlAKD25vZGVTdGF0ZXNFbXB0eRIHd2FybmluZxohVGhpcyBub2RlIGhhcyBubyBzdGF0ZSB2YXJpYWJsZXMuIhEKBG5vZGUSATQaBnN0YXRlcypuChJzb3VyY2VTdGF0ZU1pc3NpbmcSBWVycm9yGjlBIG5vZGUncyBvd24gcGFydCBsYW5kcyBvbiBhIHN0YXRlIHRoYXQgbm8gbG9uZ2VyIGV4aXN0cy4iFgoEbm9kZRIBNBoLc291cmNlVGVybXMqYQoTc291cmNlT3V0cHV0TWlzc2luZxIFZXJyb3IaK0Egbm9kZSdzIG93biBwYXJ0IG5lZWRzIGEgc3RhdGUgdG8gbGFuZCBvbi4iFgoEbm9kZRIBNBoLc291cmNlVGVybXMqzgEKE2VkZ2VUYXJnZXRTdGF0ZWxlc3MSBWVycm9yGoMBUmVsYXRpb25zaGlwIHRhcmdldCBub2RlICJFbXB0eSIgaGFzIG5vIHN0YXRlIHZhcmlhYmxlcyBmb3IgdGhlIHJlbGF0aW9uc2hpcCB0byBhY3Qgb24uIEFkZCBhIHN0YXRlIHRvIGl0LCBvciBjb25uZWN0IGFub3RoZXIgbm9kZS4iEgoEZWRnZRICNTAaBnRhcmdldDIWCgRub2RlGgVFbXB0eSIEbm9kZSoBMyqCAQoSZWRnZUJpbmRpbmdNaXNzaW5nEgVlcnJvcho1RXF1YXRpb24gYmluZGluZyByZWZlcmVuY2VzIGEgbWlzc2luZyBlbmRwb2ludCBzdGF0ZS4iFAoEZWRnZRICNTAaCGVxdWF0aW9uMhgKB3ZhcmlhbnQaDWVuZHBvaW50U3RhdGUqfAoRZWRnZU91dHB1dE1pc3NpbmcSBWVycm9yGjJDaG9vc2UgYW4gZXhpc3Rpbmcgc3RhdGUgdXBkYXRlZCBieSB0aGlzIGVxdWF0aW9uLiISCgRlZGdlEgI1MBoGb3V0cHV0MhgKB3ZhcmlhbnQaDWV4aXN0aW5nU3RhdGUqggEKEmVkZ2VCaW5kaW5nTWlzc2luZxIFZXJyb3IaNUVxdWF0aW9uIGJpbmRpbmcgcmVmZXJlbmNlcyBhIG1pc3NpbmcgZW5kcG9pbnQgc3RhdGUuIhQKBGVkZ2USAjUxGghlcXVhdGlvbjIYCgd2YXJpYW50Gg1lbmRwb2ludFN0YXRlKoIBChJlZGdlQmluZGluZ01pc3NpbmcSBWVycm9yGjVFcXVhdGlvbiBiaW5kaW5nIHJlZmVyZW5jZXMgYSBtaXNzaW5nIGVuZHBvaW50IHN0YXRlLiIUCgRlZGdlEgI1MhoIZXF1YXRpb24yGAoHdmFyaWFudBoNZW5kcG9pbnRTdGF0ZSp8ChFlZGdlT3V0cHV0TWlzc2luZxIFZXJyb3IaMkNob29zZSBhbiBleGlzdGluZyBzdGF0ZSB1cGRhdGVkIGJ5IHRoaXMgZXF1YXRpb24uIhIKBGVkZ2USAjUyGgZvdXRwdXQyGAoHdmFyaWFudBoNZXhpc3RpbmdTdGF0ZSqCAQoSZWRnZUJpbmRpbmdNaXNzaW5nEgVlcnJvcho1RXF1YXRpb24gYmluZGluZyByZWZlcmVuY2VzIGEgbWlzc2luZyBlbmRwb2ludCBzdGF0ZS4iFAoEZWRnZRICNTMaCGVxdWF0aW9uMhgKB3ZhcmlhbnQaDWVuZHBvaW50U3RhdGUqfAoRZWRnZU91dHB1dE1pc3NpbmcSBWVycm9yGjJDaG9vc2UgYW4gZXhpc3Rpbmcgc3RhdGUgdXBkYXRlZCBieSB0aGlzIGVxdWF0aW9uLiISCgRlZGdlEgI1MxoGb3V0cHV0MhgKB3ZhcmlhbnQaDWV4aXN0aW5nU3RhdGUqggEKEmVkZ2VCaW5kaW5nTWlzc2luZxIFZXJyb3IaNUVxdWF0aW9uIGJpbmRpbmcgcmVmZXJlbmNlcyBhIG1pc3NpbmcgZW5kcG9pbnQgc3RhdGUuIhQKBGVkZ2USAjU0GghlcXVhdGlvbjIYCgd2YXJpYW50Gg1lbmRwb2ludFN0YXRl",
+        "issues": [
+            "nodeStatesEmpty node 3",
+            "nodeStatesEmpty node 4",
+            "sourceStateMissing node 4",
+            "sourceOutputMissing node 4",
+            "edgeTargetStateless edge 50",
+            "edgeBindingMissing edge 50",
+            "edgeOutputMissing edge 50",
+            "edgeBindingMissing edge 51",
+            "edgeBindingMissing edge 52",
+            "edgeOutputMissing edge 52",
+            "edgeBindingMissing edge 53",
+            "edgeOutputMissing edge 53",
+            "edgeBindingMissing edge 54"
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    },
+    "duplicateSymbols": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgEEAEqVgoSc3RhdGVTeW1ib2xJbnZhbGlkEgVlcnJvchomU3RhdGUgc3ltYm9sIG11c3QgYmUgbG93ZXIgY2FtZWwgY2FzZS4iEQoEbm9kZRIBMRoGc3RhdGVzKlYKEnN0YXRlU3ltYm9sSW52YWxpZBIFZXJyb3IaJlN0YXRlIHN5bWJvbCBtdXN0IGJlIGxvd2VyIGNhbWVsIGNhc2UuIhEKBG5vZGUSATEaBnN0YXRlcyruAQoQc3RhdGVLaW5kSW52YWxpZBIFZXJyb3IakQFTdGF0ZSAiTGV2ZWwiIGhhcyBraW5kICJzb21ldGltZXMiOiBhIHN0YXRlIGlzIGEgcmF0ZSAoaXQgY2hhbmdlcyBvdmVyIHRpbWUgYnkgd2hhdCByZWFjaGVzIGl0KSBvciBhbiB1cGRhdGUgKHdoYXQgcmVhY2hlcyBpdCBpcyBpdHMgbmV4dCB2YWx1ZSkuIhEKBG5vZGUSATEaBnN0YXRlczIZCgVzdGF0ZRoFTGV2ZWwiBXN0YXRlKgIxMjIRCgRraW5kGglzb21ldGltZXMqogEKHXN0YXRlQWJzb2x1dGVUb2xlcmFuY2VJbnZhbGlkEgVlcnJvchpKU3RhdGUgIkxldmVsIidzIGFic29sdXRlIHRvbGVyYW5jZSBtdXN0IGJlIGEgZmluaXRlIG51bWJlciBncmVhdGVyIHRoYW4gMC4iEwoEbm9kZRIBMRoIbnVtZXJpY3MyGQoFc3RhdGUaBUxldmVsIgVzdGF0ZSoCMTIqcwoUc3RhdGVTeW1ib2xEdXBsaWNhdGUSBWVycm9yGjBTdGF0ZSBzeW1ib2wgIkxldmVsIiBpcyBkdXBsaWNhdGVkIGluIHRoaXMgbm9kZS4iEQoEbm9kZRIBMRoGc3RhdGVzMg8KBnN5bWJvbBoFTGV2ZWwqggEKEnN0YXRlVHVuaW5nSW52YWxpZBIFZXJyb3IaUkEgdHVuYWJsZSBpbml0aWFsIHZhbHVlIG5lZWRzIG1pbmltdW0gPCBtYXhpbXVtIGFuZCB0aGUgaW5pdGlhbCB2YWx1ZSB3aXRoaW4gdGhlbS4iEQoEbm9kZRIBMRoGc3RhdGVzKnMKFHN0YXRlU3ltYm9sRHVwbGljYXRlEgVlcnJvchowU3RhdGUgc3ltYm9sICJsZXZlbCIgaXMgZHVwbGljYXRlZCBpbiB0aGlzIG5vZGUuIhEKBG5vZGUSATEaBnN0YXRlczIPCgZzeW1ib2waBWxldmVsKnMKC2R1cGxpY2F0ZUlkEgVlcnJvchoqTm9kZSAiVGFuayBBIGFnYWluIiByZXVzZXMgYW4gZXhpc3RpbmcgaWQuIg0KBG5vZGUSATEaAmlkMgwKBHdoYXQaBG5vZGUyFAoEbmFtZRoMVGFuayBBIGFnYWluKnMKC2R1cGxpY2F0ZUlkEgVlcnJvchoqTm9kZSAiVGFuayBBIHRoaXJkIiByZXVzZXMgYW4gZXhpc3RpbmcgaWQuIg0KBG5vZGUSATEaAmlkMgwKBHdoYXQaBG5vZGUyFAoEbmFtZRoMVGFuayBBIHRoaXJkKnMKFHN0YXRlU3ltYm9sRHVwbGljYXRlEgVlcnJvchowU3RhdGUgc3ltYm9sICJsZXZlbCIgaXMgZHVwbGljYXRlZCBpbiB0aGlzIG5vZGUuIhEKBG5vZGUSATEaBnN0YXRlczIPCgZzeW1ib2waBWxldmVs",
+        "issues": [
+            "stateSymbolInvalid node 1",
+            "stateSymbolInvalid node 1",
+            "stateKindInvalid node 1",
+            "stateAbsoluteToleranceInvalid node 1",
+            "stateSymbolDuplicate node 1",
+            "stateTuningInvalid node 1",
+            "stateSymbolDuplicate node 1",
+            "duplicateId node 1",
+            "duplicateId node 1",
+            "stateSymbolDuplicate node 1"
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    },
+    "nodeWithoutStatesField": {
+        "code": 0,
+        "report": "CAESBTAuMi4wGAEiBAgDEAE=",
+        "issues": [],
+        "run": {
+            "code": 5,
+            "diagnostics": "ENGINE_FAILURE: No such node (states)\n"
+        }
+    },
+    "arrayReadsMissingSharedParameter": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgEEAYqzAEKFnNoYXJlZFBhcmFtZXRlck1pc3NpbmcSBWVycm9yGktQYXJhbWV0ZXIgIlB1bHNlIHN0cmVuZ3RoIiBsaW5rcyB0byBhIHNoYXJlZCBwYXJhbWV0ZXIgdGhhdCBkb2VzIG5vdCBleGlzdC4iGQoEZWRnZRIFMTAwMDAaCnBhcmFtZXRlcnMyFAoHdmFyaWFudBoJcGFyYW1ldGVyMi0KCXBhcmFtZXRlchoOUHVsc2Ugc3RyZW5ndGgiCXBhcmFtZXRlcioFMTAwMDEqzAEKFnNoYXJlZFBhcmFtZXRlck1pc3NpbmcSBWVycm9yGktQYXJhbWV0ZXIgIlB1bHNlIHN0cmVuZ3RoIiBsaW5rcyB0byBhIHNoYXJlZCBwYXJhbWV0ZXIgdGhhdCBkb2VzIG5vdCBleGlzdC4iGQoEZWRnZRIFMTAwMTAaCnBhcmFtZXRlcnMyFAoHdmFyaWFudBoJcGFyYW1ldGVyMi0KCXBhcmFtZXRlchoOUHVsc2Ugc3RyZW5ndGgiCXBhcmFtZXRlcioFMTAwMTEqzAEKFnNoYXJlZFBhcmFtZXRlck1pc3NpbmcSBWVycm9yGktQYXJhbWV0ZXIgIlB1bHNlIHN0cmVuZ3RoIiBsaW5rcyB0byBhIHNoYXJlZCBwYXJhbWV0ZXIgdGhhdCBkb2VzIG5vdCBleGlzdC4iGQoEZWRnZRIFMTAwMjAaCnBhcmFtZXRlcnMyFAoHdmFyaWFudBoJcGFyYW1ldGVyMi0KCXBhcmFtZXRlchoOUHVsc2Ugc3RyZW5ndGgiCXBhcmFtZXRlcioFMTAwMjEqzAEKFnNoYXJlZFBhcmFtZXRlck1pc3NpbmcSBWVycm9yGktQYXJhbWV0ZXIgIlB1bHNlIHN0cmVuZ3RoIiBsaW5rcyB0byBhIHNoYXJlZCBwYXJhbWV0ZXIgdGhhdCBkb2VzIG5vdCBleGlzdC4iGQoEZWRnZRIFMTAwMzAaCnBhcmFtZXRlcnMyFAoHdmFyaWFudBoJcGFyYW1ldGVyMi0KCXBhcmFtZXRlchoOUHVsc2Ugc3RyZW5ndGgiCXBhcmFtZXRlcioFMTAwMzEqzAEKFnNoYXJlZFBhcmFtZXRlck1pc3NpbmcSBWVycm9yGktQYXJhbWV0ZXIgIlB1bHNlIHN0cmVuZ3RoIiBsaW5rcyB0byBhIHNoYXJlZCBwYXJhbWV0ZXIgdGhhdCBkb2VzIG5vdCBleGlzdC4iGQoEZWRnZRIFMTAwNDAaCnBhcmFtZXRlcnMyFAoHdmFyaWFudBoJcGFyYW1ldGVyMi0KCXBhcmFtZXRlchoOUHVsc2Ugc3RyZW5ndGgiCXBhcmFtZXRlcioFMTAwNDEqzAEKFnNoYXJlZFBhcmFtZXRlck1pc3NpbmcSBWVycm9yGktQYXJhbWV0ZXIgIlB1bHNlIHN0cmVuZ3RoIiBsaW5rcyB0byBhIHNoYXJlZCBwYXJhbWV0ZXIgdGhhdCBkb2VzIG5vdCBleGlzdC4iGQoEZWRnZRIFMTAwNTAaCnBhcmFtZXRlcnMyFAoHdmFyaWFudBoJcGFyYW1ldGVyMi0KCXBhcmFtZXRlchoOUHVsc2Ugc3RyZW5ndGgiCXBhcmFtZXRlcioFMTAwNTE=",
+        "issues": [
+            "sharedParameterMissing edge 10000",
+            "sharedParameterMissing edge 10010",
+            "sharedParameterMissing edge 10020",
+            "sharedParameterMissing edge 10030",
+            "sharedParameterMissing edge 10040",
+            "sharedParameterMissing edge 10050"
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    },
+    "arrayOverDuplicateNode": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgFEAYqdwoLZHVwbGljYXRlSWQSBWVycm9yGitOb2RlICJGaXJlZmx5IGFnYWluIiByZXVzZXMgYW4gZXhpc3RpbmcgaWQuIg8KBG5vZGUSAzEwMBoCaWQyDAoEd2hhdBoEbm9kZTIVCgRuYW1lGg1GaXJlZmx5IGFnYWluKm0KFHN0YXRlU3ltYm9sRHVwbGljYXRlEgVlcnJvchosU3RhdGUgc3ltYm9sICJ4IiBpcyBkdXBsaWNhdGVkIGluIHRoaXMgbm9kZS4iEwoEbm9kZRIDMTAwGgZzdGF0ZXMyCwoGc3ltYm9sGgF4KmkKC2R1cGxpY2F0ZUlkEgVlcnJvchojT3duIGVxdWF0aW9uIHJldXNlcyBhbiBleGlzdGluZyBpZC4iDwoEbm9kZRIDMTAwGgJpZDITCgR3aGF0Ggtvd25FcXVhdGlvbjIICgRuYW1lGgAqhwEKC2R1cGxpY2F0ZUlkEgVlcnJvcho0U291cmNlLXRlcm0gcGFyYW1ldGVyICJEcml2ZSIgcmV1c2VzIGFuIGV4aXN0aW5nIGlkLiIPCgRub2RlEgMxMDAaAmlkMhsKBHdoYXQaE3NvdXJjZVRlcm1QYXJhbWV0ZXIyDQoEbmFtZRoFRHJpdmUqhQEKC2R1cGxpY2F0ZUlkEgVlcnJvchozU291cmNlLXRlcm0gcGFyYW1ldGVyICJMZWFrIiByZXVzZXMgYW4gZXhpc3RpbmcgaWQuIg8KBG5vZGUSAzEwMBoCaWQyGwoEd2hhdBoTc291cmNlVGVybVBhcmFtZXRlcjIMCgRuYW1lGgRMZWFrKlwKC2R1cGxpY2F0ZUlkEgVlcnJvchocUmVzZXQgcmV1c2VzIGFuIGV4aXN0aW5nIGlkLiIPCgRub2RlEgMxMDAaAmlkMg0KBHdoYXQaBXJlc2V0MggKBG5hbWUaAA==",
+        "issues": [
+            "duplicateId node 100",
+            "stateSymbolDuplicate node 100",
+            "duplicateId node 100",
+            "duplicateId node 100",
+            "duplicateId node 100",
+            "duplicateId node 100"
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    },
+    "arrayMemberIdIsANode": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgEEAYqhQEKC2R1cGxpY2F0ZUlkEgVlcnJvchoyUmVsYXRpb25zaGlwICJQdWxzZXMgMeKAkzIiIHJldXNlcyBhbiBleGlzdGluZyBpZC4iDwoEZWRnZRIDMTEwGgJpZDIUCgR3aGF0GgxyZWxhdGlvbnNoaXAyFAoEbmFtZRoMUHVsc2VzIDHigJMyKoMBCgtkdXBsaWNhdGVJZBIFZXJyb3IaMVBhcmFtZXRlciAiUHVsc2Ugc3RyZW5ndGgiIHJldXNlcyBhbiBleGlzdGluZyBpZC4iDwoEZWRnZRIDMTEwGgJpZDIRCgR3aGF0GglwYXJhbWV0ZXIyFgoEbmFtZRoOUHVsc2Ugc3RyZW5ndGgqXAoLZHVwbGljYXRlSWQSBWVycm9yGhxSZXNldCByZXVzZXMgYW4gZXhpc3RpbmcgaWQuIg8KBGVkZ2USAzExMBoCaWQyDQoEd2hhdBoFcmVzZXQyCAoEbmFtZRoAKoUBCgtkdXBsaWNhdGVJZBIFZXJyb3IaMlJlbGF0aW9uc2hpcCAiUHVsc2VzIDHigJMzIiByZXVzZXMgYW4gZXhpc3RpbmcgaWQuIg8KBGVkZ2USAzEyMBoCaWQyFAoEd2hhdBoMcmVsYXRpb25zaGlwMhQKBG5hbWUaDFB1bHNlcyAx4oCTMyqDAQoLZHVwbGljYXRlSWQSBWVycm9yGjFQYXJhbWV0ZXIgIlB1bHNlIHN0cmVuZ3RoIiByZXVzZXMgYW4gZXhpc3RpbmcgaWQuIg8KBGVkZ2USAzEyMBoCaWQyEQoEd2hhdBoJcGFyYW1ldGVyMhYKBG5hbWUaDlB1bHNlIHN0cmVuZ3RoKlwKC2R1cGxpY2F0ZUlkEgVlcnJvchocUmVzZXQgcmV1c2VzIGFuIGV4aXN0aW5nIGlkLiIPCgRlZGdlEgMxMjAaAmlkMg0KBHdoYXQaBXJlc2V0MggKBG5hbWUaACqFAQoLZHVwbGljYXRlSWQSBWVycm9yGjJSZWxhdGlvbnNoaXAgIlB1bHNlcyAx4oCTNCIgcmV1c2VzIGFuIGV4aXN0aW5nIGlkLiIPCgRlZGdlEgMxMzAaAmlkMhQKBHdoYXQaDHJlbGF0aW9uc2hpcDIUCgRuYW1lGgxQdWxzZXMgMeKAkzQqgwEKC2R1cGxpY2F0ZUlkEgVlcnJvchoxUGFyYW1ldGVyICJQdWxzZSBzdHJlbmd0aCIgcmV1c2VzIGFuIGV4aXN0aW5nIGlkLiIPCgRlZGdlEgMxMzAaAmlkMhEKBHdoYXQaCXBhcmFtZXRlcjIWCgRuYW1lGg5QdWxzZSBzdHJlbmd0aCpcCgtkdXBsaWNhdGVJZBIFZXJyb3IaHFJlc2V0IHJldXNlcyBhbiBleGlzdGluZyBpZC4iDwoEZWRnZRIDMTMwGgJpZDINCgR3aGF0GgVyZXNldDIICgRuYW1lGgA=",
+        "issues": [
+            "duplicateId edge 110",
+            "duplicateId edge 110",
+            "duplicateId edge 110",
+            "duplicateId edge 120",
+            "duplicateId edge 120",
+            "duplicateId edge 120",
+            "duplicateId edge 130",
+            "duplicateId edge 130",
+            "duplicateId edge 130"
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    },
+    "arrayOverStatelessNode": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgEEAIqUgoPbm9kZVN0YXRlc0VtcHR5Egd3YXJuaW5nGiFUaGlzIG5vZGUgaGFzIG5vIHN0YXRlIHZhcmlhYmxlcy4iEwoEbm9kZRIDMTIwGgZzdGF0ZXMqcAoSc291cmNlU3RhdGVNaXNzaW5nEgVlcnJvcho5QSBub2RlJ3Mgb3duIHBhcnQgbGFuZHMgb24gYSBzdGF0ZSB0aGF0IG5vIGxvbmdlciBleGlzdHMuIhgKBG5vZGUSAzEyMBoLc291cmNlVGVybXMqjQEKFHNvdXJjZUJpbmRpbmdNaXNzaW5nEgVlcnJvchpCQSBub2RlJ3Mgb3duIHBhcnQgcmVhZHMgYSBzdGF0ZSBvZiB0aGUgbm9kZSB0aGF0IG5vIGxvbmdlciBleGlzdHMuIhgKBG5vZGUSAzEyMBoLc291cmNlVGVybXMyEAoHdmFyaWFudBoFc3RhdGUqYwoTc291cmNlT3V0cHV0TWlzc2luZxIFZXJyb3IaK0Egbm9kZSdzIG93biBwYXJ0IG5lZWRzIGEgc3RhdGUgdG8gbGFuZCBvbi4iGAoEbm9kZRIDMTIwGgtzb3VyY2VUZXJtcypxChFyZXNldFN0YXRlSW52YWxpZBIFZXJyb3IaLEEgcmVzZXQgc2V0cyBhIHN0YXRlIHRoZSBub2RlIGRvZXMgbm90IGhhdmUuIhMKBG5vZGUSAzEyMBoGcmVzZXRzMhIKB3ZhcmlhbnQaB21pc3NpbmcqsQEKEm1vZGVsQ29tcGlsZUZhaWxlZBIFZXJyb3IaL1RoZSByZWxhdGlvbnNoaXAgYXJyYXkgIlB1bHNlcyIgY2Fubm90IGJlIHJlYWQuIgsKBW1vZGVsEgAaADIjCgd2YXJpYW50GhhyZWxhdGlvbnNoaXBBcnJheUludmFsaWQyDgoEbmFtZRoGUHVsc2VzMiEKBnJlYXNvbhoXbm9kZSAxMjAgaGFzIG5vIHN0YXRlIHg=",
+        "issues": [
+            "nodeStatesEmpty node 120",
+            "sourceStateMissing node 120",
+            "sourceBindingMissing node 120",
+            "sourceOutputMissing node 120",
+            "resetStateInvalid node 120",
+            "modelCompileFailed model "
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    },
+    "arrayOverDuplicateSymbol": {
+        "code": 2,
+        "report": "CAESBTAuMi4wGAAiBAgEEAYqbQoUc3RhdGVTeW1ib2xEdXBsaWNhdGUSBWVycm9yGixTdGF0ZSBzeW1ib2wgIngiIGlzIGR1cGxpY2F0ZWQgaW4gdGhpcyBub2RlLiITCgRub2RlEgMxMzAaBnN0YXRlczILCgZzeW1ib2waAXg=",
+        "issues": [
+            "stateSymbolDuplicate node 130"
+        ],
+        "run": {
+            "code": 2,
+            "diagnostics": "MODEL_INVALID: The model must pass validation before it can run.\n"
+        }
+    }
+}

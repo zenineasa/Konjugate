@@ -164,37 +164,60 @@ bool isSentinelRelationship(const ptree& edge) {
 }
 
 bool hasRelationshipArrays(const ptree& document) {
-    if (document.get_child_optional("relationshipArrays")) return true;
-    if (const auto edges = document.get_child_optional("edges")) {
-        for (const auto& entry : *edges) if (isSentinelRelationship(entry.second)) return true;
-    }
-    return false;
+    return hasRelationshipArrays(PtreeModelSource(document));
+}
+
+bool hasRelationshipArrays(const ModelSource& source) {
+    bool found = false;
+    source.forEachRelationshipArray([&](const ptree&) { found = true; });
+    if (found) return true;
+    source.forEachEdge([&](const ptree& entry) {
+        if (!found && isSentinelRelationship(entry)) found = true;
+    });
+    return found;
 }
 
 void forEachArrayMember(const ptree& document, const std::function<void(const ptree&)>& visit) {
-    forEachArrayMemberIndexed(document, [&](const ptree& member, std::size_t) { visit(member); });
+    forEachArrayMember(PtreeModelSource(document), visit);
+}
+
+void forEachArrayMember(const ModelSource& source, const std::function<void(const ptree&)>& visit) {
+    forEachArrayMemberIndexed(source, [&](const ptree& member, std::size_t) { visit(member); });
 }
 
 void forEachArrayMemberIndexed(const ptree& document, const std::function<void(const ptree&, std::size_t)>& visit) {
-    forEachArrayMemberLazily(document, [&](const ArrayMemberSlot& slot, const std::function<const ptree&()>& member) { visit(member(), slot.array); });
+    forEachArrayMemberIndexed(PtreeModelSource(document), visit);
+}
+
+void forEachArrayMemberIndexed(const ModelSource& source, const std::function<void(const ptree&, std::size_t)>& visit) {
+    forEachArrayMemberLazily(source, [&](const ArrayMemberSlot& slot, const std::function<const ptree&()>& member) { visit(member(), slot.array); });
 }
 
 void forEachArrayMemberLazily(const ptree& document, const std::function<void(const ArrayMemberSlot&, const std::function<const ptree&()>&)>& visit) {
-    const auto arrays = document.get_child_optional("relationshipArrays");
-    if (!arrays || arrays->empty()) return;
-    // Each node's states by symbol, for "source.x" and "target.x".
-    std::unordered_map<std::uint64_t, std::unordered_map<std::string, std::string>> states;
-    if (const auto nodes = document.get_child_optional("nodes")) {
-        for (const auto& nodeEntry : *nodes) {
-            auto& bySymbol = states[idOf(nodeEntry.second.get<std::string>("id", ""))];
-            if (const auto nodeStates = nodeEntry.second.get_child_optional("states")) {
+    forEachArrayMemberLazily(PtreeModelSource(document), visit);
+}
+
+const ModelSource::NodeStatesBySymbol& ModelSource::nodeStatesBySymbol() const {
+    std::call_once(statesOnce_, [&] {
+        states_ = std::make_unique<NodeStatesBySymbol>();
+        forEachNode([&](const ptree& node) {
+            auto& bySymbol = (*states_)[idOf(node.get<std::string>("id", ""))];
+            if (const auto nodeStates = node.get_child_optional("states")) {
                 for (const auto& state : *nodeStates) bySymbol.emplace(state.second.get<std::string>("symbol", ""), state.second.get<std::string>("id", ""));
             }
-        }
-    }
+        });
+    });
+    return *states_;
+}
+
+void forEachArrayMemberLazily(const ModelSource& source, const std::function<void(const ArrayMemberSlot&, const std::function<const ptree&()>&)>& visit) {
+    const ModelSource::NodeStatesBySymbol* nodeStates = nullptr;
     std::size_t arrayIndex = 0;
-    for (const auto& arrayEntry : *arrays) {
-        const auto array = readArray(arrayEntry.second, states);
+    source.forEachRelationshipArray([&](const ptree& arrayEntry) {
+        // Each node's states by symbol, for "source.x" and "target.x": read the first time an array is met, once for the source.
+        if (!nodeStates) nodeStates = &source.nodeStatesBySymbol();
+        const auto& states = *nodeStates;
+        const auto array = readArray(arrayEntry, states);
         const auto thisArray = arrayIndex++;
         const auto& definition = *array.definition;
         const auto named = static_cast<bool>(definition.get_child_optional("name"));
@@ -227,10 +250,10 @@ void forEachArrayMemberLazily(const ptree& document, const std::function<void(co
                 }
             }
         };
-        const auto emit = [&](std::size_t index, std::uint64_t source, std::uint64_t target, std::size_t sourcePlace, std::size_t targetPlace) {
+        const auto emit = [&](std::size_t index, std::uint64_t sourceNode, std::uint64_t targetNode, std::size_t sourcePlace, std::size_t targetPlace) {
             const auto id = array.memberId(index);
             if (array.detached.contains(id)) return;
-            const std::uint64_t ends[2] = {source, target};
+            const std::uint64_t ends[2] = {sourceNode, targetNode};
             std::optional<ptree> made;
             const std::function<const ptree&()> make = [&]() -> const ptree& {
                 if (made) return *made;
@@ -242,14 +265,14 @@ void forEachArrayMemberLazily(const ptree& document, const std::function<void(co
             if (named) name = definition.get<std::string>("name", "");
             else if (!array.names.empty() && !isNull(*array.names[index])) name = array.names[index]->data();
             else name = array.name + " " + std::to_string(sourcePlace) + "\xE2\x80\x93" + std::to_string(targetPlace);
-            visit(ArrayMemberSlot{thisArray, index, id, source, target, std::move(name), !array.parameterColumns.empty()}, make);
+            visit(ArrayMemberSlot{thisArray, index, id, sourceNode, targetNode, std::move(name), !array.parameterColumns.empty(), &arrayEntry}, make);
         };
         if (array.pattern == "pairs") {
             for (std::size_t index = 0; index < array.pairs.size(); ++index) {
-                const auto [source, target] = array.pairs[index];
-                if (source && target) emit(index, source, target, 0, 0);
+                const auto [sourceNode, targetNode] = array.pairs[index];
+                if (sourceNode && targetNode) emit(index, sourceNode, targetNode, 0, 0);
             }
-            continue;
+            return;
         }
         const auto ordered = array.pattern == "orderedPairs";
         std::size_t index = 0;
@@ -260,7 +283,7 @@ void forEachArrayMemberLazily(const ptree& document, const std::function<void(co
                 ++index;
             }
         }
-    }
+    });
 }
 
 bool definitionIsUniform(const ptree& definition) {
@@ -289,6 +312,19 @@ bool definitionIsUniform(const ptree& definition) {
     };
     walk(definition, "");
     return uniform;
+}
+
+std::size_t relationshipArrayMemberCount(const ptree& record) {
+    const auto pattern = record.get<std::string>("members.pattern", "");
+    if (pattern == "pairs") {
+        const auto pairs = record.get_child_optional("members.pairs");
+        return pairs ? pairs->size() : 0;
+    }
+    const auto nodes = record.get_child_optional("members.nodes.list");
+    const std::size_t n = nodes ? nodes->size() : 0;
+    if (pattern == "orderedPairs") return n * (n > 0 ? n - 1 : 0);
+    if (pattern == "unorderedPairs") return n * (n > 0 ? n - 1 : 0) / 2;
+    return 0;
 }
 
 void expandRelationshipArrays(ptree& document) {

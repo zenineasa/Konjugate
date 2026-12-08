@@ -97,42 +97,52 @@ struct ResolvedAttribution {
     std::string phrase;
 };
 
-// The document's states, relationships and source terms by id, gathered in one pass, for the stability pass's lookups below: it may
-// resolve a finding for every node, and searching the document for each one made validating a model of n flagged nodes take n² id
-// parses (35 s of a 10,000-node grid's 45 s run). Where an id appears twice, the first in document order is kept, as the search found.
-struct DocumentEntities {
-    std::unordered_map<EntityId, const boost::property_tree::ptree*> states, edges, sourceTerms;
-    const boost::property_tree::ptree* document = nullptr;
-    // A relationship array's members, made when one is asked for by id (docs/relationshipArrays.md): a finding names few.
-    mutable std::unordered_map<EntityId, boost::property_tree::ptree> members;
+struct NodeStateSummary {
+    std::string id;
+    std::string symbol;
+};
 
-    // The relationship with this id, the model's own or an array's member, or null.
-    const boost::property_tree::ptree* edge(EntityId id) const {
-        if (const auto found = edges.find(id); found != edges.end()) return found->second;
-        if (const auto made = members.find(id); made != members.end()) return &made->second;
-        const boost::property_tree::ptree* result = nullptr;
-        forEachArrayMember(*document, [&](const boost::property_tree::ptree& member) {
-            if (!result && idValue(member, "id") == id) result = &members.emplace(id, member).first->second;
-        });
-        return result;
-    }
+struct NodeSummary {
+    std::string name;
+    bool hasImplementation = false;
+    std::vector<NodeStateSummary> states;
+};
 
-    explicit DocumentEntities(const boost::property_tree::ptree& document) : document(&document) {
-        if (const auto edgeList = document.get_child_optional("edges")) {
-            for (const auto& edgeEntry : *edgeList) edges.emplace(idValue(edgeEntry.second, "id"), &edgeEntry.second);
-        }
-        if (const auto nodes = document.get_child_optional("nodes")) {
-            for (const auto& nodeEntry : *nodes) {
-                if (const auto stateList = nodeEntry.second.get_child_optional("states")) {
-                    for (const auto& stateEntry : *stateList) states.emplace(idValue(stateEntry.second, "id"), &stateEntry.second);
-                }
-                if (const auto terms = nodeEntry.second.get_child_optional("sourceTerms")) {
-                    for (const auto& termEntry : *terms) sourceTerms.emplace(idValue(termEntry.second, "id"), &termEntry.second);
+// Stability-attribution targets resolved on demand only for nodes that actually emit a stability warning with a dominant parameter.
+struct ResolvedStabilityEntities {
+    std::unordered_map<EntityId, boost::property_tree::ptree> edges;
+    std::unordered_map<EntityId, boost::property_tree::ptree> sourceTerms;
+};
+
+ResolvedStabilityEntities resolveStabilityEntities(
+    const ModelSource& source,
+    const std::unordered_set<EntityId>& neededEdgeIds,
+    const std::unordered_set<EntityId>& neededSourceTermIds) {
+    ResolvedStabilityEntities resolved;
+    if (!neededSourceTermIds.empty()) {
+        source.forEachNode([&](const boost::property_tree::ptree& node) {
+            if (const auto terms = node.get_child_optional("sourceTerms")) {
+                for (const auto& termEntry : *terms) {
+                    const auto termId = idValue(termEntry.second, "id");
+                    if (neededSourceTermIds.contains(termId)) resolved.sourceTerms.emplace(termId, termEntry.second);
                 }
             }
+        });
+    }
+    if (!neededEdgeIds.empty()) {
+        source.forEachEdge([&](const boost::property_tree::ptree& edge) {
+            const auto edgeId = idValue(edge, "id");
+            if (neededEdgeIds.contains(edgeId)) resolved.edges.emplace(edgeId, edge);
+        });
+        if (resolved.edges.size() < neededEdgeIds.size()) {
+            forEachArrayMember(source, [&](const boost::property_tree::ptree& member) {
+                const auto memberId = idValue(member, "id");
+                if (neededEdgeIds.contains(memberId)) resolved.edges.emplace(memberId, member);
+            });
         }
     }
-};
+    return resolved;
+}
 
 // The parameter with this id among an entity's parameters, or null.
 const boost::property_tree::ptree* findParameter(const boost::property_tree::ptree& entity, EntityId parameterId) {
@@ -144,20 +154,11 @@ const boost::property_tree::ptree* findParameter(const boost::property_tree::ptr
     return nullptr;
 }
 
-// Resolves a ParameterAttribution (an opaque sourceId/parameterId pair from the compiled plan --
-// see stabilityAnalysis.hpp) back to both a human-facing phrase for the issue's own message text,
-// and a structured AttributedParameter for precise click-to-focus navigation (see
-// IssueAttributedParameterReport in protocol/engineProtocol.proto) -- one document search
-// produces both, rather than searching twice. stabilityAnalysis.cpp never sees the document/ptree,
-// so this disambiguation (an edge's parameter vs. a source term's) and name lookup can only happen
-// here. Returns std::nullopt if the ids can't be resolved -- defensive only; should not happen for
-// a ParameterAttribution produced from this same document's own compiled plan, but a warning
-// message silently degrading is better than this pass throwing over it.
-std::optional<ResolvedAttribution> resolveAttributedParameter(const DocumentEntities& entities, const ParameterAttribution& attribution) {
-    if (const auto edge = entities.edge(attribution.sourceId)) {
-        const auto parameter = findParameter(*edge, attribution.parameterId);
+std::optional<ResolvedAttribution> resolveAttributedParameter(const ResolvedStabilityEntities& entities, const ParameterAttribution& attribution) {
+    if (const auto edge = entities.edges.find(attribution.sourceId); edge != entities.edges.end()) {
+        const auto parameter = findParameter(edge->second, attribution.parameterId);
         if (!parameter) return std::nullopt;
-        const auto edgeName = value(*edge, "name");
+        const auto edgeName = value(edge->second, "name");
         std::ostringstream description;
         description << "the relationship" << (edgeName.empty() ? "" : " \"" + edgeName + "\"") << "'s '" << value(*parameter, "name") << "' parameter";
         return ResolvedAttribution{
@@ -166,7 +167,7 @@ std::optional<ResolvedAttribution> resolveAttributedParameter(const DocumentEnti
         };
     }
     if (const auto term = entities.sourceTerms.find(attribution.sourceId); term != entities.sourceTerms.end()) {
-        const auto parameter = findParameter(*term->second, attribution.parameterId);
+        const auto parameter = findParameter(term->second, attribution.parameterId);
         if (!parameter) return std::nullopt;
         return ResolvedAttribution{
             {"sourceTerm", std::to_string(attribution.sourceId), std::to_string(attribution.parameterId)},
@@ -176,12 +177,9 @@ std::optional<ResolvedAttribution> resolveAttributedParameter(const DocumentEnti
     return std::nullopt;
 }
 
-// Same defensive-empty-string convention as resolveAttributedParameter above, and the same
-// reason: dominantStateId comes from the compiled plan, which never sees the document, so
-// resolving it to a human-facing symbol can only happen here.
-std::string stateSymbol(const DocumentEntities& entities, EntityId stateId) {
-    const auto state = entities.states.find(stateId);
-    return state == entities.states.end() ? std::string() : value(*state->second, "symbol");
+std::string stateSymbol(const std::unordered_map<EntityId, std::string>& stateSymbolsById, EntityId stateId) {
+    const auto found = stateSymbolsById.find(stateId);
+    return found == stateSymbolsById.end() ? std::string() : found->second;
 }
 
 // The stability pass under a whole-model method (assessWholeModelStability): one finding for the model, on its run settings, where
@@ -220,13 +218,14 @@ void checkProgramVersion(ValidationResult& result, const boost::property_tree::p
     }
 }
 
-void addWholeModelStability(ValidationResult& result, const boost::property_tree::ptree& document, const ExecutionPlan& plan,
+void addWholeModelStability(ValidationResult& result, const boost::property_tree::ptree& core, const ExecutionPlan& plan,
+                            const std::unordered_map<EntityId, std::string>& stateSymbolsById,
                             double globalTimeStep, const IntegrationSettings& integration) {
     const auto assessment = assessWholeModelStability(plan, plan.initialStates, globalTimeStep, integration.stepsPerGlobalStep, 400,
         integration.method);
     if (!assessment) return;
-    const auto configurationId = document.get<std::string>("activeRunConfigurationId", "");
-    const auto symbol = stateSymbol(DocumentEntities(document), assessment->dominantStateId);
+    const auto configurationId = core.get<std::string>("activeRunConfigurationId", "");
+    const auto symbol = stateSymbol(stateSymbolsById, assessment->dominantStateId);
     const auto judged = assessment->perNode
         ? " (Judged node by node, each node's neighbours held: the model has " + std::to_string(assessment->stateCount) +
           " integrated states, more than the whole-model check takes.)" : std::string();
@@ -344,12 +343,10 @@ void validateProviderOutput(ValidationResult& result,
 // bidirectional edge's reciprocal contribution targets that node's own source/target.stateId when
 // given, else its first state) -- needed so the setsValue "sole contributor" count below can see
 // a bidirectional edge's implicit second target, not just its declared primary one.
-std::string firstStateIdOf(const std::unordered_map<std::string, const boost::property_tree::ptree*>& nodesById, const std::string& nodeId) {
+std::string firstStateIdOf(const std::unordered_map<std::string, NodeSummary>& nodesById, const std::string& nodeId) {
     const auto found = nodesById.find(nodeId);
-    if (found == nodesById.end()) return {};
-    const auto states = found->second->get_child_optional("states");
-    if (!states || states->empty()) return {};
-    return value(states->begin()->second, "id");
+    if (found == nodesById.end() || found->second.states.empty()) return {};
+    return found->second.states.front().id;
 }
 
 bool numericToken(const std::string& token) {
@@ -583,7 +580,9 @@ void validateAlgebraicRelationship(ValidationResult& result, const boost::proper
 // pass, Tarjan's strongly connected sets over every update step and every program's links, read -> written.
 template <typename Label, typename List>
 void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
-                         const std::unordered_map<std::string, const boost::property_tree::ptree*>& nodesById, const Label& label, const List& list) {
+                         const std::unordered_map<std::string, NodeSummary>& nodesById,
+                         const std::unordered_set<std::string>& fmuNodeIds,
+                         const Label& label, const List& list) {
     struct Link { std::size_t from; std::size_t to; bool settles; std::size_t program; };
     constexpr auto none = std::numeric_limits<std::size_t>::max();
     std::vector<Link> links;
@@ -693,8 +692,8 @@ void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
             const auto& node = *programs[program];
             const auto nodeId = std::to_string(node.nodeId);
             const auto found = nodesById.find(nodeId);
-            const auto nodeName = found == nodesById.end() ? std::string("A node") : value(*found->second, "name");
-            const bool fmu = found != nodesById.end() && !value(*found->second, "implementation.fmuId").empty();
+            const auto nodeName = found == nodesById.end() ? std::string("A node") : found->second.name;
+            const bool fmu = fmuNodeIds.contains(nodeId);
             std::string why;
             std::string advice;
             const std::string variant = fmu ? "fmu" : node.nodeProvider->programVersion == 2 ? "program" : "olderProgram";
@@ -785,24 +784,32 @@ void validateResetExpressions(ValidationResult& result, const boost::property_tr
 }
 
 ValidationResult validateModel(const boost::property_tree::ptree& document) {
+    return validateModel(PtreeModelSource(document));
+}
+
+ValidationResult validateModel(const ModelSource& source) {
     ValidationResult result;
-    if (value(document, "format") != "konjugate" || document.get<int>("version", 0) != 1) {
+    const auto& core = source.core();
+    if (value(core, "format") != "konjugate" || core.get<int>("version", 0) != 1) {
         add(result, "unsupportedProject", "error", "The project format or schema version is not supported.");
         result.valid = false;
         return result;
     }
-    const auto nodesOptional = document.get_child_optional("nodes");
-    const auto edgesOptional = document.get_child_optional("edges");
-    if (!nodesOptional || !edgesOptional) {
+    if (!source.hasNodesField() || !source.hasEdgesField()) {
         add(result, "invalidDocument", "error", "The project must contain node and relationship arrays.");
         result.valid = false;
         return result;
     }
 
-    std::set<std::string> allIds;
+    std::unordered_set<EntityId> allIds;
+    // Every node id's states and symbols, pooled across nodes sharing an id (an error reported anyway), as today's engine reads them:
+    // where it indexed them with [], a missing node gets an empty entry, which the "has no state variables" check below then sees.
     std::unordered_map<std::string, std::set<std::string>> stateIds;
     std::unordered_map<std::string, std::set<std::string>> stateSymbols;
-    std::unordered_map<std::string, const boost::property_tree::ptree*> nodesById;
+    // The last node with each id, as today's engine kept a pointer to it: its name, program and states in order.
+    std::unordered_map<std::string, NodeSummary> nodesById;
+    std::unordered_set<std::string> fmuNodeIds;
+    std::unordered_map<EntityId, std::string> stateSymbolsById;
     // Populated while walking source terms and edges below, then checked once at the end: a
     // source term authored as "sets the value" (setsValue) must be the SOLE contribution to its
     // state -- no other source term, no edge -- since a directly-set value and an
@@ -817,11 +824,15 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     auto registerId = [&](const std::string& id, const std::string& kind, const std::string& entityId, const std::string& label,
                           const std::string& what, const std::string& name) {
         bool validId = isEntityId(id);
+        EntityId numericId = 0;
         if (validId) {
-            try { validId = std::stoull(id) <= 9007199254740991ULL; } catch (...) { validId = false; }
+            try {
+                numericId = std::stoull(id);
+                validId = numericId <= 9007199254740991ULL;
+            } catch (...) { validId = false; }
         }
         if (!validId) add(result, "invalidId", "error", label + " does not have a valid positive integer id.", kind, entityId, "id").arguments.text("what", what).text("name", name);
-        else if (!allIds.insert(id).second) add(result, "duplicateId", "error", label + " reuses an existing id.", kind, entityId, "id").arguments.text("what", what).text("name", name);
+        else if (!allIds.insert(numericId).second) add(result, "duplicateId", "error", label + " reuses an existing id.", kind, entityId, "id").arguments.text("what", what).text("name", name);
     };
 
     // Project-level shared parameters: one definition that any number of relationship or
@@ -829,7 +840,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     // drives all of them. Their ids share the project-wide id space.
     std::set<std::string> sharedParameterIds;
     std::set<std::string> sharedParameterSymbols;
-    if (const auto sharedParameters = document.get_child_optional("sharedParameters")) for (const auto& entry : *sharedParameters) {
+    if (const auto sharedParameters = core.get_child_optional("sharedParameters")) for (const auto& entry : *sharedParameters) {
         const auto& shared = entry.second;
         const auto sharedId = value(shared, "id");
         registerId(sharedId, "sharedParameter", sharedId, "Shared parameter \"" + value(shared, "name") + "\"", "sharedParameter", value(shared, "name"));
@@ -922,8 +933,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     // The active run configuration's method (docs/proposals/integrators.md): the stability pass judges a whole-model method by the
     // whole model's Jacobian and the method's stability function, not node by node with Euler's.
     IntegrationSettings activeIntegration;
-    if (const auto configurations = document.get_child_optional("runConfigurations")) {
-        const auto activeId = value(document, "activeRunConfigurationId");
+    if (const auto configurations = core.get_child_optional("runConfigurations")) {
+        const auto activeId = value(core, "activeRunConfigurationId");
         for (const auto& configurationEntry : *configurations) {
             const auto& configuration = configurationEntry.second;
             const auto configurationId = value(configuration, "id");
@@ -955,13 +966,15 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 add(result, "runConfigurationMethodInvalid", "error", error.what(), "runConfiguration", configurationId, "numerics");
             }
         }
-        if (!configurations->empty() && !runConfigurationIds.contains(value(document, "activeRunConfigurationId"))) {
+        if (!configurations->empty() && !runConfigurationIds.contains(value(core, "activeRunConfigurationId"))) {
             add(result, "activeRunConfigurationMissing", "error", "Choose an existing active run configuration.", "model", {}, "runConfigurations");
         }
     }
 
     // An empty model is where every model starts, not a problem with it: the project window shows what to do on its empty canvas.
-    result.nodeCount = nodesOptional->size();
+    result.nodeCount = 0;
+    bool hasVerletNode = false;
+    bool duplicateSymbols = false;
     std::set<std::string> disabledNodeIds;
     // A computational-node provider's bindings to other nodes' states, as (node, state) pairs: checked
     // once every node's states are known, since a node may read one listed after it.
@@ -989,12 +1002,17 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         const auto found = declaredKinds.find(stateId);
         return found == declaredKinds.end() ? std::string{} : found->second;
     };
-    for (const auto& entry : *nodesOptional) {
-        const auto& node = entry.second;
+    source.forEachNode([&](const boost::property_tree::ptree& node) {
+        ++result.nodeCount;
         const auto id = value(node, "id");
         const auto name = value(node, "name");
         registerId(id, "node", id, "Node \"" + (name.empty() ? std::string("Untitled") : name) + "\"", "node", name);
-        nodesById[id] = &node;
+        auto& nodeSummary = nodesById[id];
+        nodeSummary.name = name;
+        nodeSummary.hasImplementation = static_cast<bool>(node.get_child_optional("implementation"));
+        nodeSummary.states.clear();
+        if (!value(node, "implementation.fmuId").empty()) fmuNodeIds.insert(id);
+        else fmuNodeIds.erase(id);
         // A disabled node is inert from the engine's perspective (compileExecutionPlan skips it
         // entirely, same as if it had been deleted), so its own content isn't validated -- only
         // its ids, which must stay globally unique even while off so nothing collides whenever it
@@ -1017,6 +1035,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             } else if ((integration == "semiImplicit" || integration == "verlet") && node.get_child_optional("implementation")) {
                 add(result, "nodeIntegrationInvalid", "error", "A node with a computational-node provider is integrated explicitly.", "node", id, "numerics").arguments.variant("program");
             }
+            if (integration == "verlet") hasVerletNode = true;
             // How its Updates are worked out: once per step, or settled within the step, up to a number of sweeps.
             const auto updates = value(node, "updates");
             if (!updates.empty() && updates != "oncePerStep" && updates != "settle") {
@@ -1035,45 +1054,55 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             disabledNodeIds.insert(id);
         }
         const auto states = node.get_child_optional("states");
+        std::set<std::string> nodeStateSymbols;
         if (nodeEnabled && (!states || states->empty())) add(result, "nodeStatesEmpty", "warning", "This node has no state variables.", "node", id, "states");
-        if (states) for (const auto& stateEntry : *states) {
-            const auto& state = stateEntry.second;
-            const auto stateId = value(state, "id");
-            const auto symbol = value(state, "symbol");
-            registerId(stateId, "node", id, "State \"" + value(state, "name") + "\"", "state", value(state, "name"));
-            stateIds[id].insert(stateId);
-            if (!nodeEnabled) continue;
-            if (!isLowerCamelSymbol(symbol)) add(result, "stateSymbolInvalid", "error", "State symbol must be lower camel case.", "node", id, "states");
-            stateOwners[stateId] = id;
-            stateLabels[stateId] = value(node, "name") + " · " + value(state, "name");
-            if (const auto kind = state.get_optional<std::string>("kind")) {
-                if (*kind == "rate" || *kind == "update") declaredKinds[stateId] = *kind;
-                else add(result, "stateKindInvalid", "error", "State \"" + value(state, "name") + "\" has kind \"" + *kind +
-                    "\": a state is a rate (it changes over time by what reaches it) or an update (what reaches it is its next value).", "node", id, "states")
-                    .arguments.entity("state", "state", stateId, value(state, "name")).text("kind", *kind);
-            }
-            // A state's own absolute tolerance for the adaptive method (docs/proposals/integrators.md): a finite positive number.
-            if (const auto tolerance = state.get_optional<std::string>("numerics.absoluteTolerance")) {
-                char* end = nullptr;
-                const auto parsed = std::strtod(tolerance->c_str(), &end);
-                if (tolerance->empty() || end != tolerance->c_str() + tolerance->size() || !std::isfinite(parsed) || !(parsed > 0)) {
-                    add(result, "stateAbsoluteToleranceInvalid", "error", "State \"" + value(state, "name") + "\"'s absolute tolerance must be a "
-                        "finite number greater than 0.", "node", id, "numerics").arguments.entity("state", "state", stateId, value(state, "name"));
+        if (states) {
+            nodeSummary.states.reserve(states->size());
+            for (const auto& stateEntry : *states) {
+                const auto& state = stateEntry.second;
+                const auto stateId = value(state, "id");
+                const auto symbol = value(state, "symbol");
+                registerId(stateId, "node", id, "State \"" + value(state, "name") + "\"", "state", value(state, "name"));
+                nodeSummary.states.push_back({stateId, symbol});
+                stateIds[id].insert(stateId);
+                if (activeGlobalTimeStep && isEntityId(stateId)) {
+                    try { stateSymbolsById.emplace(std::stoull(stateId), symbol); } catch (...) {}
                 }
-            }
-            // A state's initial value can be a fitting target too, with the same bounds as a parameter.
-            if (state.get_child_optional("tuning")) {
-                const auto minimum = state.get_optional<double>("tuning.minimum");
-                const auto maximum = state.get_optional<double>("tuning.maximum");
-                const auto initialValue = state.get_optional<double>("initialValue");
-                if (!minimum || !maximum || !initialValue || !std::isfinite(*minimum) || !std::isfinite(*maximum) ||
-                    !(*minimum < *maximum) || *initialValue < *minimum || *initialValue > *maximum) {
-                    add(result, "stateTuningInvalid", "error", "A tunable initial value needs minimum < maximum and the initial value within them.", "node", id, "states");
+                // Within this node alone, disabled or not: whether array members may be validated by kind of ends (below).
+                if (!nodeStateSymbols.insert(symbol).second) duplicateSymbols = true;
+                if (!nodeEnabled) continue;
+                if (!isLowerCamelSymbol(symbol)) add(result, "stateSymbolInvalid", "error", "State symbol must be lower camel case.", "node", id, "states");
+                stateOwners[stateId] = id;
+                stateLabels[stateId] = value(node, "name") + " · " + value(state, "name");
+                if (const auto kind = state.get_optional<std::string>("kind")) {
+                    if (*kind == "rate" || *kind == "update") declaredKinds[stateId] = *kind;
+                    else add(result, "stateKindInvalid", "error", "State \"" + value(state, "name") + "\" has kind \"" + *kind +
+                        "\": a state is a rate (it changes over time by what reaches it) or an update (what reaches it is its next value).", "node", id, "states")
+                        .arguments.entity("state", "state", stateId, value(state, "name")).text("kind", *kind);
                 }
-            }
-            // Every state's symbol, a tunable one's too: a source term landing on it finds it.
-            if (!stateSymbols[id].insert(symbol).second) {
-                add(result, "stateSymbolDuplicate", "error", "State symbol \"" + symbol + "\" is duplicated in this node.", "node", id, "states").arguments.text("symbol", symbol);
+                // A state's own absolute tolerance for the adaptive method (docs/proposals/integrators.md): a finite positive number.
+                if (const auto tolerance = state.get_optional<std::string>("numerics.absoluteTolerance")) {
+                    char* end = nullptr;
+                    const auto parsed = std::strtod(tolerance->c_str(), &end);
+                    if (tolerance->empty() || end != tolerance->c_str() + tolerance->size() || !std::isfinite(parsed) || !(parsed > 0)) {
+                        add(result, "stateAbsoluteToleranceInvalid", "error", "State \"" + value(state, "name") + "\"'s absolute tolerance must be a "
+                            "finite number greater than 0.", "node", id, "numerics").arguments.entity("state", "state", stateId, value(state, "name"));
+                    }
+                }
+                // A state's initial value can be a fitting target too, with the same bounds as a parameter.
+                if (state.get_child_optional("tuning")) {
+                    const auto minimum = state.get_optional<double>("tuning.minimum");
+                    const auto maximum = state.get_optional<double>("tuning.maximum");
+                    const auto initialValue = state.get_optional<double>("initialValue");
+                    if (!minimum || !maximum || !initialValue || !std::isfinite(*minimum) || !std::isfinite(*maximum) ||
+                        !(*minimum < *maximum) || *initialValue < *minimum || *initialValue > *maximum) {
+                        add(result, "stateTuningInvalid", "error", "A tunable initial value needs minimum < maximum and the initial value within them.", "node", id, "states");
+                    }
+                }
+                // Every state's symbol, a tunable one's too: a source term landing on it finds it.
+                if (!stateSymbols[id].insert(symbol).second) {
+                    add(result, "stateSymbolDuplicate", "error", "State symbol \"" + symbol + "\" is duplicated in this node.", "node", id, "states").arguments.text("symbol", symbol);
+                }
             }
         }
         // Per-node: (outputStateId, [stateIds its bindings reference]) for this node's own
@@ -1434,7 +1463,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 }
             }
         }
-    }
+    });
 
     // Another node's state, read through the step's synchronization snapshot as an edge reads it: it
     // must exist, on a node that is enabled (a disabled node's states are never allocated).
@@ -1492,7 +1521,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 if (node == nodesById.end()) {
                     add(result, missingCode, "error", "Relationship " + role + " node no longer exists.", "edge", id, role);
                 } else if (!stateIds.contains(nodeId)) {
-                    const auto name = value(*node->second, "name");
+                    const auto& name = node->second.name;
                     add(result, statelessCode, "error", "Relationship " + role + " node " + (name.empty() ? std::string("") : "\"" + name + "\" ") +
                         "has no state variables for the relationship to act on. Add a state to it, or connect another node.", "edge", id, role)
                         .arguments.entity("node", "node", nodeId, name);
@@ -1570,11 +1599,9 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
             auto stateId = value(reset, "stateId");
             const auto endDocument = nodesById.find(endNode);
             if (stateId.empty() && endDocument != nodesById.end()) {
-                if (const auto nodeStates = endDocument->second->get_child_optional("states")) {
-                    for (const auto& stateEntry : *nodeStates) if (value(stateEntry.second, "symbol") == value(reset, "state")) stateId = value(stateEntry.second, "id");
-                }
+                for (const auto& stateSummary : endDocument->second.states) if (stateSummary.symbol == value(reset, "state")) stateId = stateSummary.id;
             }
-            if (endDocument != nodesById.end() && endDocument->second->get_child_optional("implementation")) {
+            if (endDocument != nodesById.end() && endDocument->second.hasImplementation) {
                 add(result, "resetStateInvalid", "error", "A relationship's reset cannot set a state of a node whose program or FMU owns its states.", "edge", id, "resets")
                     .arguments.variant("programEnd");
                 continue;
@@ -1741,11 +1768,11 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         }
     };
     std::size_t relationshipCount = 0;
-    for (const auto& entry : *edgesOptional) {
-        if (isSentinelRelationship(entry.second)) continue;
+    source.forEachEdge([&](const boost::property_tree::ptree& edge) {
+        if (isSentinelRelationship(edge)) return;
         ++relationshipCount;
-        validateRelationship(entry.second);
-    }
+        validateRelationship(edge);
+    });
     // Relationship arrays' members (docs/relationshipArrays.md, stage 1b). When every array only resets, as the plan then compiles them, a
     // member whose two ends are like an earlier member's (the same enabled, program and stateless flags and the same states by symbol and
     // kind) would be found valid or not exactly as that member was: it is validated whole once per such pair of ends, and every other
@@ -1766,11 +1793,14 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         std::vector<LightReset> resets;
     };
     std::vector<ArrayCheck> arrayChecks;
-    const auto arrays = document.get_child_optional("relationshipArrays");
-    const bool resetsOnly = arrays && !arrays->empty() && std::all_of(arrays->begin(), arrays->end(), [](const auto& record) {
-        const auto definition = record.second.get_child_optional("definition");
-        return definition && relationshipResetsOnly(*definition);
+    bool hasArrays = false;
+    bool allResetsOnly = true;
+    source.forEachRelationshipArray([&](const boost::property_tree::ptree& array) {
+        hasArrays = true;
+        const auto definition = array.get_child_optional("definition");
+        if (!definition || !relationshipResetsOnly(*definition)) allResetsOnly = false;
     });
+    const bool resetsOnly = hasArrays && allResetsOnly;
     // "member+k" as k, or 0 for anything else.
     const auto memberOffset = [](const std::string& text) -> std::uint64_t {
         if (text.rfind("member+", 0) != 0 || text.size() > 23 || text.find_first_not_of("0123456789", 7) != std::string::npos || text.size() == 7) return 0;
@@ -1778,9 +1808,8 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     };
     if (resetsOnly) {
         std::vector<std::pair<std::uint64_t, std::uint64_t>> spans;
-        for (const auto& record : *arrays) {
+        source.forEachRelationshipArray([&](const boost::property_tree::ptree& array) {
             ArrayCheck check;
-            const auto& array = record.second;
             // As readArray reads them: positive safe integers written as whole numbers, nothing else.
             const auto safeId = [&](const std::string& path) -> std::optional<std::uint64_t> {
                 const auto text = array.get<std::string>(path, "");
@@ -1854,16 +1883,9 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 spans.push_back(span);
             }
             arrayChecks.push_back(std::move(check));
-        }
+        });
         // A node with two states of one symbol: validating a reset by symbol takes the last, reading by symbol the first; such a model is
         // refused anyway, so every member is validated whole, as its relationship.
-        bool duplicateSymbols = false;
-        if (const auto nodes = document.get_child_optional("nodes")) for (const auto& node : *nodes) {
-            std::set<std::string> symbols;
-            if (const auto states = node.second.get_child_optional("states")) for (const auto& state : *states) {
-                if (!symbols.insert(value(state.second, "symbol")).second) duplicateSymbols = true;
-            }
-        }
         if (duplicateSymbols) for (auto& check : arrayChecks) check.light = false;
         // Several arrays: only checked one by one when every one may be and no two spans meet, so no member's id can be another array's.
         if (arrayChecks.size() > 1 && std::any_of(arrayChecks.begin(), arrayChecks.end(), [](const ArrayCheck& check) { return !check.light; })) {
@@ -1881,16 +1903,13 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         if (node == nodesById.end()) {
             key += "|gone";
         } else {
-            key += node->second->get_child_optional("implementation") ? "|program" : "|";
+            key += node->second.hasImplementation ? "|program" : "|";
             key += stateIds.contains(nodeId) ? "|states" : "|none";
-            if (const auto states = node->second->get_child_optional("states")) {
-                // Each state by symbol, its declared kind, and whether something makes it an Update (a term that sets its value, a
-                // relationship's several equations, a program's value): what validating a reset into it reads.
-                for (const auto& state : *states) {
-                    const auto stateId = value(state.second, "id");
-                    const bool update = termValueStateIds.contains(stateId) || relationshipStateIds.contains(stateId) || programValueStateIds.contains(stateId);
-                    key += "|" + value(state.second, "symbol") + ":" + std::string(declaredKind(stateId)) + (update ? ":update" : "");
-                }
+            // Each state by symbol, its declared kind, and whether something makes it an Update (a term that sets its value, a
+            // relationship's several equations, a program's value): what validating a reset into it reads.
+            for (const auto& state : node->second.states) {
+                const bool update = termValueStateIds.contains(state.id) || relationshipStateIds.contains(state.id) || programValueStateIds.contains(state.id);
+                key += "|" + state.symbol + ":" + std::string(declaredKind(state.id)) + (update ? ":update" : "");
             }
         }
         const auto number = endKindNumbers.emplace(std::move(key), static_cast<std::uint32_t>(endKindNumbers.size())).first->second;
@@ -1899,21 +1918,20 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     };
     std::unordered_map<std::uint64_t, std::unordered_map<std::string, std::uint64_t>> statesBySymbol;
     if (!arrayChecks.empty()) {
-        for (const auto& [nodeId, node] : nodesById) {
+        for (const auto& [nodeId, summary] : nodesById) {
             std::uint64_t nodeNumber = 0;
             try { nodeNumber = std::stoull(nodeId); } catch (...) { continue; }
             auto& bySymbol = statesBySymbol[nodeNumber];
-            if (const auto states = node->get_child_optional("states")) for (const auto& state : *states) {
-                try { bySymbol.emplace(value(state.second, "symbol"), std::stoull(value(state.second, "id"))); } catch (...) {}
+            for (const auto& state : summary.states) {
+                try { bySymbol.emplace(state.symbol, std::stoull(state.id)); } catch (...) {}
             }
         }
     }
     // The ids registered, as numbers, for the members only checked against them; a member validated whole adds its own.
-    std::unordered_set<std::uint64_t> registeredIds;
+    std::unordered_set<std::uint64_t> registeredIds = !arrayChecks.empty() ? allIds : std::unordered_set<std::uint64_t>{};
     const auto noteRegistered = [&](const std::string& id) {
         try { registeredIds.insert(std::stoull(id)); } catch (...) {}
     };
-    if (!arrayChecks.empty()) for (const auto& id : allIds) noteRegistered(id);
     std::set<std::pair<std::size_t, std::uint64_t>> validatedEnds;
     // Classes validated member by member: their first member reported something, so every member is, each in its own words; or a reset
     // of theirs sets a state that is an Update, which every member's reset is told.
@@ -1932,7 +1950,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     };
     std::unordered_set<std::uint64_t> arrayResetStates;
     try {
-        forEachArrayMemberLazily(document, [&](const ArrayMemberSlot& slot, const std::function<const boost::property_tree::ptree&()>& made) {
+        forEachArrayMemberLazily(source, [&](const ArrayMemberSlot& slot, const std::function<const boost::property_tree::ptree&()>& made) {
             ++relationshipCount;
             const bool light = slot.array < arrayChecks.size() && arrayChecks[slot.array].light;
             const auto ends = light ? (static_cast<std::uint64_t>(endKind(slot.source)) << 32) | endKind(slot.target) : 0;
@@ -2029,14 +2047,9 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     }
     // The plan compiled here, if any, serves the stability pass below too: compiling a large model takes seconds.
     std::shared_ptr<const ExecutionPlan> compiledPlan;
-    // Whether a Verlet node's rates split into its two parts is known once its terms and relationships are compiled.
-    bool hasVerletNode = false;
-    if (const auto nodes = document.get_child_optional("nodes")) for (const auto& nodeItem : *nodes) {
-        if (value(nodeItem.second, "enabled") != "false" && value(nodeItem.second, "numerics.integration") == "verlet") hasVerletNode = true;
-    }
     if ((!relationshipStateIds.empty() || hasVerletNode) && std::none_of(result.issues.begin(), result.issues.end(), [](const auto& item) { return item.severity == "error"; })) {
         try {
-            compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(document));
+            compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(source));
         } catch (const VerletStructureError& error) {
             add(result, "nodeIntegrationInvalid", "error", error.what(), "node", std::to_string(error.nodeId), "numerics").arguments = error.arguments();
         } catch (const CodedError& error) {
@@ -2068,25 +2081,40 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
     const auto validSoFar = std::none_of(result.issues.begin(), result.issues.end(), [](const auto& item) { return item.severity == "error"; });
     if (activeGlobalTimeStep && validSoFar) {
         try {
-            if (!compiledPlan) compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(document));
+            if (!compiledPlan) compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(source));
             const auto& plan = *compiledPlan;
             if (activeIntegration.method != IntegrationMethod::nodeByNode) {
-                addWholeModelStability(result, document, plan, *activeGlobalTimeStep, activeIntegration);
+                addWholeModelStability(result, core, plan, stateSymbolsById, *activeGlobalTimeStep, activeIntegration);
             }
-            std::optional<DocumentEntities> entities;
-            if (activeIntegration.method == IntegrationMethod::nodeByNode) for (const auto& node : plan.nodes) {
-                const auto assessment = assessNodeStability(node, plan.initialStates, *activeGlobalTimeStep, plan.algebraicStateIndexes);
-                if (!assessment) continue;
-                const auto nodeId = std::to_string(assessment->nodeId);
-                if (!entities) entities.emplace(document);
-                if (!assessment->stable) {
-                    const auto resolved = assessment->dominantParameter
-                        ? resolveAttributedParameter(*entities, *assessment->dominantParameter) : std::nullopt;
-                    std::ostringstream message;
-                    message << "This node's dynamics may be unstable at its current substep count (amplification factor "
-                            << assessment->maxAmplificationFactor << " > 1 per global step)";
-                    if (resolved) message << " -- driven mainly by " << resolved->phrase;
-                    const auto symbol = stateSymbol(*entities, assessment->dominantStateId);
+            if (activeIntegration.method == IntegrationMethod::nodeByNode) {
+                struct StabilityFinding {
+                    bool verlet = false;
+                    std::optional<NodeStabilityAssessment> assessment;
+                };
+                std::vector<StabilityFinding> findings;
+                std::unordered_set<EntityId> neededEdgeIds;
+                std::unordered_set<EntityId> neededSourceTermIds;
+                for (const auto& node : plan.nodes) {
+                    const auto assessment = assessNodeStability(node, plan.initialStates, *activeGlobalTimeStep, plan.algebraicStateIndexes);
+                    if (!assessment) continue;
+                    if (!assessment->stable && !assessment->undampedOscillation && assessment->dominantParameter) {
+                        neededEdgeIds.insert(assessment->dominantParameter->sourceId);
+                        neededSourceTermIds.insert(assessment->dominantParameter->sourceId);
+                    }
+                    findings.push_back({node.verlet, assessment});
+                }
+                const auto entities = resolveStabilityEntities(source, neededEdgeIds, neededSourceTermIds);
+                for (const auto& finding : findings) {
+                    const auto& assessment = finding.assessment;
+                    const auto nodeId = std::to_string(assessment->nodeId);
+                    if (!assessment->stable) {
+                        const auto resolved = assessment->dominantParameter
+                            ? resolveAttributedParameter(entities, *assessment->dominantParameter) : std::nullopt;
+                        std::ostringstream message;
+                        message << "This node's dynamics may be unstable at its current substep count (amplification factor "
+                                << assessment->maxAmplificationFactor << " > 1 per global step)";
+                        if (resolved) message << " -- driven mainly by " << resolved->phrase;
+                        const auto symbol = stateSymbol(stateSymbolsById, assessment->dominantStateId);
                     if (assessment->undampedOscillation) {
                         // An undamped oscillation, not a growing mode (docs/proposals/integrators.md, decision 1): a fix is one click
                         // away, on this warning and on the node's Numerics tab. Its own code, so the app can offer it.
@@ -2101,7 +2129,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                         continue;
                     }
                     if (assessment->unconditionallyUnstable) {
-                        message << " -- no substep count can stabilize this with " << (node.verlet ? "Verlet" : "Explicit Euler") << " ("
+                        message << " -- no substep count can stabilize this with " << (finding.verlet ? "Verlet" : "Explicit Euler") << " ("
                                 << (symbol.empty() ? "its dominant state" : "'" + symbol + "'") << " has a genuinely growing mode) "
                                 << "-- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether "
                                 << "this dynamics is intentionally unstable before adjusting numerics.";
@@ -2124,15 +2152,15 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                         const auto& parameter = *assessment->dominantParameter;
                         std::string parameterName;
                         if (resolved->location.kind == "edge") {
-                            const auto& edge = *entities->edges.at(parameter.sourceId);
+                            const auto& edge = entities.edges.at(parameter.sourceId);
                             parameterName = value(*findParameter(edge, parameter.parameterId), "name");
                             issue.arguments.entity("relationship", "edge", resolved->location.ownerId, value(edge, "name"));
                         } else {
-                            parameterName = value(*findParameter(*entities->sourceTerms.at(parameter.sourceId), parameter.parameterId), "name");
+                            parameterName = value(*findParameter(entities.sourceTerms.at(parameter.sourceId), parameter.parameterId), "name");
                         }
                         issue.arguments.entity("parameter", "parameter", resolved->location.parameterId, parameterName);
                     }
-                    if (assessment->unconditionallyUnstable) issue.arguments.text("method", node.verlet ? "verlet" : "explicitEuler");
+                    if (assessment->unconditionallyUnstable) issue.arguments.text("method", finding.verlet ? "verlet" : "explicitEuler");
                     else issue.arguments.number("requiredSubsteps", static_cast<double>(*assessment->requiredSubsteps));
                 } else if (assessment->stiffnessRatio && *assessment->stiffnessRatio > 1000) {
                     std::ostringstream message;
@@ -2140,6 +2168,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                             << ") -- one state's dynamics are much faster than another's on the same node, forcing a smaller "
                             << "step than the slower dynamics alone would need.";
                     add(result, "numericsStiffModel", "warning", message.str(), "node", nodeId, "numerics").arguments.variant("node").number("ratio", *assessment->stiffnessRatio);
+                }
                 }
             }
             // Verlet nodes coupled both ways (docs/proposals/extrapolatedCoupling.md, Verlet nodes): each node on its own keeps its
@@ -2150,7 +2179,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 if (!coupling || !coupling->grows) continue;
                 const auto nodeName = [&](EntityId id) {
                     const auto found = nodesById.find(std::to_string(id));
-                    const auto name = found == nodesById.end() ? std::string{} : value(*found->second, "name");
+                    const auto name = found == nodesById.end() ? std::string{} : found->second.name;
                     return NamedPart{"node", std::to_string(id), name.empty() ? std::string("Untitled") : name};
                 };
                 const auto verletId = coupling->verletNodeIds.front();
@@ -2178,7 +2207,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
         std::any_of(declaredKinds.begin(), declaredKinds.end(), [](const auto& entry) { return entry.second == "update"; });
     if (hasUpdates && std::none_of(result.issues.begin(), result.issues.end(), [](const auto& item) { return item.severity == "error"; })) {
         try {
-            if (!compiledPlan) compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(document));
+            if (!compiledPlan) compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(source));
             for (const auto& group : compiledPlan->settleGroups) {
                 if (!group.ring) continue;
                 std::vector<NamedPart> names;
@@ -2195,10 +2224,10 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                 listArguments(issue.arguments, "states", names);
                 issue.arguments.number("limit", static_cast<double>(group.limit));
             }
-            addNodeProgramRings(result, *compiledPlan, nodesById, label, list);
+            addNodeProgramRings(result, *compiledPlan, nodesById, fmuNodeIds, label, list);
             // A program that settles gives other numbers on an engine from before it could, which refuses the file only when the file
             // says it needs that (checkRequiredFeatures): one that does not say so is run there, with other numbers, unsaid.
-            const auto required = document.get_child_optional("requires");
+            const auto required = core.get_child_optional("requires");
             const bool said = required && std::any_of(required->begin(), required->end(),
                 [](const auto& entry) { return entry.second.template get_value<std::string>() == "settlingNodePrograms"; });
             if (!said) {
@@ -2209,7 +2238,7 @@ ValidationResult validateModel(const boost::property_tree::ptree& document) {
                     const auto nodeId = std::to_string(node.nodeId);
                     if (firstNode.empty()) firstNode = nodeId;
                     const auto found = nodesById.find(nodeId);
-                    names.push_back({"node", nodeId, found == nodesById.end() ? std::string("A node") : value(*found->second, "name")});
+                    names.push_back({"node", nodeId, found == nodesById.end() ? std::string("A node") : found->second.name});
                 }
                 if (!names.empty()) {
                     auto& issue = add(result, "requiresMissing", "warning", "The program of " + list(names) + " settles its values within the "

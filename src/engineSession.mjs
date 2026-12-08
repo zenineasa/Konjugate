@@ -68,7 +68,7 @@ export class EngineSession {
         options = await withCompilerReady(options, documentCompilesCpp(JSON.parse(resolvedContent)));
         const inputPath = join(directory, 'input.kjt');
         const configurationPath = join(directory, 'session.json');
-        await writeFile(inputPath, await encodeEngineInput(resolvedContent));
+        await writeFile(inputPath, await encodeEngineInput(resolvedContent, { formLimits: options?.formLimits }));
         await writeFile(configurationPath, JSON.stringify({
             ...configuration,
             providers: buildProvidersConfiguration(configuration, options, JSON.parse(resolvedContent))

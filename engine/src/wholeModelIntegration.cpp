@@ -145,6 +145,19 @@ std::size_t integrationMethodStages(IntegrationMethod method) noexcept {
 
 std::vector<double> absoluteTolerances(const boost::property_tree::ptree& document, const ExecutionPlan& plan, double runAbsoluteTolerance) {
     std::vector<double> tolerances(plan.initialStates.size(), runAbsoluteTolerance);
+    const auto applyTolerance = [&](EntityId stateId, const std::string& text) {
+        char* end = nullptr;
+        const auto value = std::strtod(text.c_str(), &end);
+        if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(value) || !(value > 0)) {
+            throw std::runtime_error("State " + std::to_string(stateId) + "'s absolute tolerance must be a finite number greater than 0.");
+        }
+        const auto index = plan.stateIndexes.find(stateId);
+        if (index != plan.stateIndexes.end()) tolerances[index->second] = value;
+    };
+    if (plan.hasCompiledAbsoluteTolerances) {
+        for (const auto& [stateId, text] : plan.stateAbsoluteToleranceTexts) applyTolerance(stateId, text);
+        return tolerances;
+    }
     const auto nodes = document.get_child_optional("nodes");
     if (!nodes) return tolerances;
     for (const auto& node : *nodes) {
@@ -153,14 +166,7 @@ std::vector<double> absoluteTolerances(const boost::property_tree::ptree& docume
         for (const auto& state : *states) {
             const auto text = state.second.get_optional<std::string>("numerics.absoluteTolerance");
             if (!text) continue;
-            const auto stateId = state.second.get<EntityId>("id", 0);
-            char* end = nullptr;
-            const auto value = std::strtod(text->c_str(), &end);
-            if (text->empty() || end != text->c_str() + text->size() || !std::isfinite(value) || !(value > 0)) {
-                throw std::runtime_error("State " + std::to_string(stateId) + "'s absolute tolerance must be a finite number greater than 0.");
-            }
-            const auto index = plan.stateIndexes.find(stateId);
-            if (index != plan.stateIndexes.end()) tolerances[index->second] = value;
+            applyTolerance(state.second.get<EntityId>("id", 0), *text);
         }
     }
     return tolerances;
@@ -398,14 +404,21 @@ bool decodeBdfSolverState(const std::string& record, std::size_t integratedCount
     return true;
 }
 
-void checkRequiredFeatures(const boost::property_tree::ptree& document) {
-    const auto required = document.get_child_optional("requires");
-    if (!required) return;
+const std::set<std::string>& knownRequirements() {
     // The features this engine knows that a model may require, so that a feature that changes a model's numbers can be required by
     // name and refused by every engine that does not know it: settlingNodePrograms, a node program's implementation.updates "settle"
     // (docs/proposals/updateTiming.md, change 1); resets, a state set at the instant a condition becomes true (docs/proposals/resetAtEvent.md);
-    // relationshipArrays, one relationship written once for many pairs of nodes (docs/relationshipArrays.md).
-    static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings", "relationshipArrays"};
+    // relationshipArrays, one relationship written once for many pairs of nodes (docs/relationshipArrays.md); chunkedModel, a model
+    // written in chunks (docs/kjtFormat.md), which only a chunked file's prelude lists. The one list: the chunked file's prelude is
+    // checked against it too (projectContainer.cpp).
+    static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings", "relationshipArrays", "chunkedModel"};
+    return known;
+}
+
+void checkRequiredFeatures(const boost::property_tree::ptree& document) {
+    const auto required = document.get_child_optional("requires");
+    if (!required) return;
+    const auto& known = knownRequirements();
     for (const auto& entry : *required) {
         const auto name = entry.second.get_value<std::string>();
         if (!known.contains(name)) {

@@ -8,7 +8,7 @@ import { normalizePublicNotice } from './ownership.mjs';
 import { isTooLongForText, maximumTextLength, megabytes } from './projectSize.mjs';
 import {
     attachLazyContent, decodeChunkedModelSection, documentCounts, encodeModelSection, isChunkedModelHeader,
-    packEncryptedChunkedModel, stringifyJsonChecked, unpackEncryptedChunkedModel
+    isPreChunkedModel, packEncryptedChunkedModel, stringifyJsonChecked, unpackEncryptedChunkedModel
 } from './projectFileForms.mjs';
 
 const gzipAsync = promisify(gzip);
@@ -124,19 +124,20 @@ async function gunzipBuffer(bytes) {
 // formLimits: test-only { indented, compact, chunkSize } overriding the V8 string limit to exercise forms 2 and 3 on small models.
 export async function encodeProjectFile(content, { password = null, scryptCost = 2 ** 17, result = null, resultBranches = null, publicNotice = null, attachments = null, compression = 'gzip', formLimits = null } = {}) {
     const stored = compression === 'none';
-    const encodedModel = stored
+    const encodedModel = stored && !formLimits && !isPreChunkedModel(content) && typeof content === 'string'
         ? {
             form: 1,
-            modelPayload: Buffer.from(
-                typeof content === 'string'
-                    ? content
-                    : stringifyJsonChecked(content, { createError: createProjectFileError, counts: documentCounts(content) }),
-                'utf8'
-            ),
+            modelPayload: Buffer.from(content, 'utf8'),
             modelMetadata: {},
-            counts: typeof content === 'string' ? null : documentCounts(content)
+            counts: null
         }
-        : await encodeModelSection(content, { formLimits, gzip: gzipBuffer, sha256Hex, createError: createProjectFileError });
+        : await encodeModelSection(content, {
+            formLimits,
+            compressed: !stored,
+            gzip: gzipBuffer,
+            sha256Hex,
+            createError: createProjectFileError
+        });
     let compressed = Buffer.isBuffer(encodedModel.modelPayload) ? encodedModel.modelPayload : Buffer.from(encodedModel.modelPayload);
     if (password && encodedModel.form === 3) {
         compressed = Buffer.from(packEncryptedChunkedModel(compressed, encodedModel.modelMetadata));
@@ -190,11 +191,11 @@ export async function encodeProjectFile(content, { password = null, scryptCost =
 }
 
 // The input the app hands its engine to validate, run, fit or hold a session with: a temporary file of its own, never a project a person
-// keeps, so its model is written as it is, without the gzip at level 9 every project file has, which was most of the time a large
-// model's validation took (docs/proposals/largerProjects.md, recommendation 2). The engine reads it; this module's reader, and every
-// released one, refuse it as an unsupported compression, so it can never pass for a project file.
-export function encodeEngineInput(content) {
-    return encodeProjectFile(content, { compression: 'none' });
+// keeps, so its model is written without gzip (docs/proposals/largerProjects.md, recommendations 2 and 10). Accepts a JSON string, a
+// document object, or a pre-chunked `{ core, chunks }` payload, chunking as uncompressed `modelChunks` when compact text exceeds `formLimits`
+// or the payload limit. The engine reads both single-document and chunked uncompressed inputs; project-file readers refuse them as unsupported compression.
+export function encodeEngineInput(content, options = {}) {
+    return encodeProjectFile(content, { compression: 'none', formLimits: options?.formLimits ?? null });
 }
 
 export async function decodeProjectBundle(buffer, { password = null } = {}) {

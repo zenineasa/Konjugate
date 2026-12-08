@@ -11,11 +11,14 @@
 #include <cstdint>
 #include <functional>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <limits>
 #include <vector>
 
 namespace konjugate {
+
+class ModelSource;
 
 // One CSV column mapped to a model state -- which measured signal corresponds to which
 // simulated state, for scoring simulated-vs-measured error. Entity ids are plain uint64_t here
@@ -46,6 +49,13 @@ struct TunableParameter {
     std::size_t nodeIndex = 0;
     std::size_t sourceTermIndex = 0;
     std::size_t parameterIndex = 0;
+    // A parameter of a relationship array's member (docs/relationshipArrays.md), found as the member is made, in the order expanding the
+    // arrays lists the members after the model's relationships: located by its array's place among the arrays, the member's place
+    // among the array's members (its place in a perMember column) and the parameter's symbol, and written into the column.
+    bool arrayMember = false;
+    std::size_t arrayIndex = 0;
+    std::size_t memberIndex = 0;
+    std::string symbol;
     std::uint64_t parameterId = 0;
     std::string name;
     double initialValue = 0.0;
@@ -54,6 +64,8 @@ struct TunableParameter {
 
 // Scans relationship, source-term and shared parameters, and states (their initial values), for every entry with a "tuning" child.
 std::vector<TunableParameter> findTunableParameters(const boost::property_tree::ptree& document);
+// The same read chunk by chunk (docs/proposals/largerProjects.md, recommendation 10), an array's members made one at a time.
+std::vector<TunableParameter> findTunableParameters(const ModelSource& source);
 
 // Case-insensitive exact match of each CSV column name against every state's own symbol or
 // name, across document.nodes[].states[] -- the same matching convention as the renderer's own
@@ -64,6 +76,7 @@ std::vector<TunableParameter> findTunableParameters(const boost::property_tree::
 // afterward.
 std::vector<FittingSignalMapping> autoMapColumnsToStates(const std::vector<std::string>& csvColumnNames,
     const boost::property_tree::ptree& document);
+std::vector<FittingSignalMapping> autoMapColumnsToStates(const std::vector<std::string>& csvColumnNames, const ModelSource& source);
 
 // A limit on a number the run produces, written like an objective: `expression` stays at most (or at least) `limit`. The search is not
 // forbidden from breaking it; breaking it adds a penalty to the score that grows with the square of how far past the limit it went,
@@ -100,6 +113,10 @@ struct ObjectiveProgram {
 
 struct FittingProblem {
     boost::property_tree::ptree baseDocument;
+    // A model read chunk by chunk (form 3, docs/proposals/largerProjects.md, recommendation 10), in place of baseDocument when set: each
+    // trial compiles its plan from the chunks with the trial's values written into the chunk that holds each one (a relationship array's
+    // members into the array's perMember column), so no trial holds the whole model's tree or expands an array.
+    std::shared_ptr<const ModelSource> baseSource;
     // Where every trial's programs find their toolchains, as a run configuration gives them (`providers`: the C++ compiler and SDK, the
     // Python interpreter and SDK, how programs run): put into each trial's run configuration. Empty, a program runs with the defaults
     // (python3 with no SDK on its path, the system's compiler), which a model with no program or FMU never needs.

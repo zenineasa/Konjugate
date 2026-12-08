@@ -501,22 +501,34 @@ int main(int argc, char** argv) {
             std::_Exit(0);
         }
         const auto passwordValue = std::getenv("KONJUGATE_PASSWORD");
-        const auto project = konjugate::readProject(argv[2], passwordValue ? passwordValue : "");
-        // Boost's own JSON parser run straight over the text, rather than through read_json's istream, which reads it a character at a
-        // time through a stream buffer: the same parse, tree and error positions, in a fraction of the time for a large model. It is
-        // the parser read_json itself calls (boost/property_tree/json_parser/detail/read.hpp), with Boost pinned by vcpkg's baseline.
+        auto opened = konjugate::openProject(argv[2], passwordValue ? passwordValue : "");
         boost::property_tree::ptree document;
-        {
-            using Callbacks = boost::property_tree::json_parser::detail::standard_callbacks<boost::property_tree::ptree>;
-            Callbacks callbacks;
-            boost::property_tree::json_parser::detail::encoding<char> encoding;
-            boost::property_tree::json_parser::detail::read_json_internal(project.json.cbegin(), project.json.cend(), encoding, callbacks, std::string{});
-            document.swap(callbacks.output());
+        konjugate::ValidationResult result;
+        std::unique_ptr<konjugate::ChunkedModelSource> chunkedSource;
+        if (!opened.chunked) {
+            // Boost's own JSON parser run straight over the text, rather than through read_json's istream, which reads it a character at a
+            // time through a stream buffer: the same parse, tree and error positions, in a fraction of the time for a large model. It is
+            // the parser read_json itself calls (boost/property_tree/json_parser/detail/read.hpp), with Boost pinned by vcpkg's baseline.
+            {
+                using Callbacks = boost::property_tree::json_parser::detail::standard_callbacks<boost::property_tree::ptree>;
+                Callbacks callbacks;
+                boost::property_tree::json_parser::detail::encoding<char> encoding;
+                boost::property_tree::json_parser::detail::read_json_internal(
+                    opened.json.cbegin(), opened.json.cend(), encoding, callbacks, std::string{});
+                document.swap(callbacks.output());
+            }
+            std::string{}.swap(opened.json);
+            // Relationship arrays (docs/relationshipArrays.md): validation and compiling read each array's members one at a time; a fit, which
+            // writes the values it tries into the model's relationships, works on them expanded, as the app would store them separately.
+            if (command == "fit") konjugate::expandRelationshipArrays(document);
+            result = konjugate::validateModel(document);
+        } else {
+            chunkedSource = std::make_unique<konjugate::ChunkedModelSource>(*opened.chunks);
+            result = konjugate::validateModel(*chunkedSource);
+            // Every chunk read, so a damaged one the model's passes never read (subsystemDefinitions, resultComponents) is refused as the
+            // app's reader refuses it; those validation read are not read again.
+            chunkedSource->verifyAllChunks();
         }
-        // Relationship arrays (docs/relationshipArrays.md): validation and compiling read each array's members one at a time; a fit, which
-        // writes the values it tries into the model's relationships, works on them expanded, as the app would store them separately.
-        if (command == "fit") konjugate::expandRelationshipArrays(document);
-        const auto result = konjugate::validateModel(document);
         if (command == "validate") {
             konjugate::writeValidationReport(report, result);
             std::_Exit(result.valid ? 0 : 2);
@@ -527,18 +539,23 @@ int main(int argc, char** argv) {
         }
         if (command == "fit") {
             konjugate::FittingProblem problem;
-            problem.baseDocument = document;
+            // A model read chunk by chunk is fitted chunk by chunk (FittingProblem::baseSource): no trial holds its whole tree or expands
+            // its arrays. The chunks' reader lives in `opened`, until the process exits.
+            if (chunkedSource) problem.baseSource = std::shared_ptr<const konjugate::ModelSource>(std::move(chunkedSource));
+            else problem.baseDocument = document;
             // An objective file replaces the squared error against the CSV with an expression (see fittingObjective.hpp); the CSV is then
             // optional and only supplies columns the expression names.
             const auto objectiveFile = optionPath(argc, argv, "--objective-file");
             const auto csvText = readTextFile(argv[3]);
             if (objectiveFile.empty() || csvText.find_first_not_of(" \t\r\n") != std::string::npos) problem.measured = konjugate::parseInferenceCsv(csvText);
-            problem.tunableParameters = konjugate::findTunableParameters(document);
+            problem.tunableParameters = problem.baseSource ? konjugate::findTunableParameters(*problem.baseSource)
+                                                           : konjugate::findTunableParameters(document);
             if (problem.tunableParameters.empty()) {
                 throw std::runtime_error("The model has no parameters marked tunable (parameters[].tuning).");
             }
             if (objectiveFile.empty()) {
-                problem.mapping = konjugate::autoMapColumnsToStates(problem.measured.columnNames, document);
+                problem.mapping = problem.baseSource ? konjugate::autoMapColumnsToStates(problem.measured.columnNames, *problem.baseSource)
+                                                     : konjugate::autoMapColumnsToStates(problem.measured.columnNames, document);
                 if (problem.mapping.empty()) {
                     throw std::runtime_error("None of the measured CSV's columns matched a state in the model.");
                 }
@@ -652,6 +669,7 @@ int main(int argc, char** argv) {
         }
         boost::property_tree::ptree configuration;
         boost::property_tree::read_json(configurationPath.string(), configuration);
+        auto executionPlan = result.plan;
         // A session always speaks protobuf both ways (docs/proposals/liveEngineSession.md): commands on stdin, samples and replies
         // on stdout, until stdin closes.
         if (command == "session") {
@@ -659,7 +677,12 @@ int main(int argc, char** argv) {
             throw std::runtime_error("The web edition has no engine session yet.");
 #else
             failureEvents = &std::cout;
-            konjugate::runSession(document, configuration, &std::cin, &std::cout, result.plan);
+            if (!executionPlan && chunkedSource) {
+                executionPlan = std::make_shared<const konjugate::ExecutionPlan>(konjugate::compileExecutionPlan(*chunkedSource));
+            }
+            chunkedSource.reset();
+            opened.chunks.reset();
+            konjugate::runSession(document, configuration, &std::cin, &std::cout, executionPlan);
             std::cout.flush();
             std::_Exit(0);
 #endif
@@ -672,12 +695,22 @@ int main(int argc, char** argv) {
         const auto protobufControls = controlStream == "protobuf";
 #ifdef __EMSCRIPTEN__
         if (protobufEvents) failureEvents = &emJsEventStream;
+        if (!executionPlan && chunkedSource) {
+            executionPlan = std::make_shared<const konjugate::ExecutionPlan>(konjugate::compileExecutionPlan(*chunkedSource));
+        }
+        chunkedSource.reset();
+        opened.chunks.reset();
         konjugate::runSimulation(document, configuration, outputPath, protobufControls ? &std::cin : nullptr,
-            protobufEvents ? &emJsEventStream : nullptr, result.plan);
+            protobufEvents ? &emJsEventStream : nullptr, executionPlan);
 #else
         if (protobufEvents) failureEvents = &std::cout;
+        if (!executionPlan && chunkedSource) {
+            executionPlan = std::make_shared<const konjugate::ExecutionPlan>(konjugate::compileExecutionPlan(*chunkedSource));
+        }
+        chunkedSource.reset();
+        opened.chunks.reset();
         konjugate::runSimulation(document, configuration, outputPath, protobufControls ? &std::cin : nullptr,
-            protobufEvents ? &std::cout : nullptr, result.plan);
+            protobufEvents ? &std::cout : nullptr, executionPlan);
 #endif
         std::_Exit(0);
     } catch (const konjugate::ContainerError& error) {

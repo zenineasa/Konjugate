@@ -269,11 +269,13 @@ test('a model that requires a feature this Konjugate does not know is not taken,
     assert.equal(unsupportedReason({ requires: [...knownRequirements], nodes: [], edges: [] }), null);
     const engine = await readFile(join(root, 'engine', 'src', 'wholeModelIntegration.cpp'), 'utf8');
     const known = engine.match(/static const std::set<std::string> known\{([^}]*)\}/)[1].match(/"([^"]+)"/g).map((name) => name.slice(1, -1));
-    assert.deepEqual([...knownRequirements].sort(), known.sort());
+    // The engine also knows chunked models (docs/proposals/largerProjects.md), which the server, editing whole documents, does not take: refused by name.
+    assert.deepEqual([...knownRequirements, 'chunkedModel'].sort(), known.sort());
+    assert.match(unsupportedReason({ requires: ['chunkedModel'], nodes: [], edges: [] }), /"chunkedModel"/);
     // A model with relationship arrays is taken (docs/relationshipArrays.md): the tools read its members through src/modelRelationships.mjs;
     // a program written once in an array's definition is a program as any other.
     assert.equal(unsupportedReason({ requires: ['relationshipArrays'], relationshipArrays: [{ id: 1, name: 'Pulses', definition: {} }], nodes: [], edges: [] }), null);
-    assert.match(unsupportedReason({ relationshipArrays: [{ id: 1, name: 'Pulses', definition: { implementation: { kind: 'python', source: 'x' } } }], nodes: [], edges: [] }), /Python program/);
+    assert.match(unsupportedReason({ requires: ['relationshipArrays'], relationshipArrays: [{ id: 1, name: 'Pulses', definition: { implementation: { kind: 'python', source: 'x' } } }], nodes: [], edges: [] }), /Python program/);
 });
 
 test('nodes added without a position are laid out by their relationships, beside the nodes already there', () => {

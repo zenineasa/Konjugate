@@ -231,6 +231,12 @@ struct ContributionTask {
     bool negateOutput = false;
     // The relationship array this contribution came from, or 0 for a node's own term or an ordinary relationship.
     EntityId relationshipArrayId = 0;
+    // When a one-ended relationship-array term is evaluated once per distinct node per stage, its slot in the stage's shared-term
+    // values (UINT32_MAX when evaluated per task).
+    std::uint32_t sharedTermSlot = std::numeric_limits<std::uint32_t>::max();
+    // A one-ended relationship-array term that another of its node's terms equals (the same expression of the same states, parameters
+    // and time, recommendation 20): its group among the node's, so a node's evaluation works it out once and reads it for the rest.
+    std::uint32_t nodeSharedGroup = std::numeric_limits<std::uint32_t>::max();
     // A program's SDK version (implementation.providerApiVersion): 1, or 2 for a program written against konjugate/sdk/v2 or
     // konjugate.v2, which is pure by its shape, keeps its memory with the engine and names its own errors. For a version 2 program:
     // what it belongs to, in words ("relationship Wall → Room", "node Heater's own part"), its optional seed, and the unit of the state
@@ -572,6 +578,24 @@ struct ResetArray {
     std::size_t parametersPerMember = 0;
     bool parametersShared = true;
 
+    // One-ended conditions and crossings evaluated once per distinct node (recommendation 20), with fan-out tables to the members
+    // sharing each node in plan order; two-ended conditions/crossings stay per member (`UINT32_MAX` in memberCondition/memberCrossing).
+    struct UniqueTask {
+        std::size_t reset = 0;
+        std::size_t sampleMember = 0;
+    };
+    std::vector<UniqueTask> uniqueConditions;
+    std::vector<std::uint32_t> memberCondition;
+    std::vector<UniqueTask> uniqueCrossings;
+    std::vector<std::uint32_t> memberCrossing;
+    std::vector<std::uint32_t> crossingTargetStart;
+    std::vector<std::uint32_t> crossingTargets;
+    std::vector<std::uint32_t> conditionTargetStart;
+    std::vector<std::uint32_t> conditionTargets;
+    std::vector<std::uint32_t> perMemberNonCrossings;
+    std::vector<std::uint32_t> perMemberCrossings;
+    bool hasNonCrossings = false;
+
     std::size_t members() const noexcept { return memberIds.size(); }
     const CompiledParameter* parametersOf(std::size_t member) const noexcept { return parameters.data() + (parametersShared ? 0 : member * parametersPerMember); }
     const std::uint32_t* slotsOf(std::size_t member, std::size_t reset) const noexcept { return slots.data() + member * slotsPerMember + slotOffsets[reset]; }
@@ -587,9 +611,10 @@ struct NodeResets {
     // The relationship arrays' resets (the plan's relationship resets only), after `resets`: array by array, member by member, each member's
     // in its definition's order, as the relationships the arrays stand for would list them.
     std::vector<ResetArray> arrays;
-    // With arrays: the plan's state ids and names by their place in its state vector, for a member's reset's state.
+    // With arrays: the plan's state ids, names and owning node index by their place in its state vector, for a member's reset's state.
     std::vector<EntityId> stateIdAt;
     std::vector<std::string> stateNameAt;
+    std::vector<std::uint32_t> stateNodeAt;
 
     // Where a reset is: array npos for resets[reset].
     struct Place {
@@ -772,6 +797,11 @@ struct ExecutionPlan {
     std::unordered_map<EntityId, EntityId> stateNodes;
     std::unordered_map<EntityId, std::size_t> stateIndexes;
     std::vector<EntityId> stateIds;
+    std::vector<std::uint32_t> stateNodeIndexes;
+    // Euler, node by node (recommendation 20): the one-ended relationship-array terms that read only other nodes' states, as their global
+    // step's start left them, and no time or scheduled parameter, so they hold through the step: each evaluated once a step, reading the
+    // whole vector, for every term of every node it stands for (their sharedTermSlot, in the plan's nodes).
+    std::vector<ContributionTask> stepSharedTerms;
     std::vector<NodeExecutionPlan> nodes;
     std::vector<std::size_t> taskSubmissionOrder;
     // The relationships' resets (docs/proposals/resetAtEvent.md, stage 3), in the order of the relationships and, in each, as it lists
@@ -859,7 +889,8 @@ void evaluateContributionTasksInto(
     const std::vector<double>* nodeProviderParameterValues,
     const std::vector<double>* latches,
     std::vector<EvaluatedContribution>& evaluated,
-    std::vector<std::vector<double>>& symbolsByTask);
+    std::vector<std::vector<double>>& symbolsByTask,
+    const std::vector<double>* sharedTermValues = nullptr);
 
 // A node's stage terms compiled for the whole-model stage loop, where the same small terms are evaluated for every node at every stage
 // and the bookkeeping around each (gathering its symbols into a vector, recording its value, sorting and reducing the records) cost
@@ -887,8 +918,10 @@ struct NodeStageKernel {
     std::vector<Sum> sums;
     // Each derivative's state (the node's own index), in the order reduceContributions lists them.
     std::vector<std::size_t> outputStates;
+    std::vector<std::uint32_t> sharedTermSlots;
     bool hasParameters = false;
     bool readsLatches = false;
+    bool readsSharedTerms = false;
 };
 // The kernel of a node's stage terms, or none when one of them is not an equation with a program, a binding or symbol is out of range
 // (the general path then reports it), or the node has a provider. `stateCount` is the number of states in the plan.
@@ -899,7 +932,18 @@ std::optional<NodeStageKernel> compileNodeStageKernel(const NodeExecutionPlan& s
 // reduceContributions, and the same error for a term whose value is not finite.
 std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExecutionPlan& stage, const StateValues& stageStates,
                                     const NodeParameterValues& parameters, double stageTime, const std::vector<double>* latches,
-                                    std::vector<std::pair<std::size_t, double>>& derivatives);
+                                    std::vector<std::pair<std::size_t, double>>& derivatives,
+                                    const std::vector<double>* sharedTermValues = nullptr);
+
+// Canonical key for one-ended array tasks (one task, or a switching function's left and right sides) reading states of at most one
+// distinct node; empty optional when states from two or more distinct nodes are read. `stateSlotForBinding` returns the plan state
+// index for a state binding at `(taskIndex, bindingIndex)`.
+std::optional<std::string> oneEndedTaskKey(
+    const std::vector<const ContributionTask*>& tasks,
+    const std::vector<std::vector<std::uint32_t>>& stateSlotsPerTask,
+    const std::vector<const CompiledParameter*>& parametersPerTask,
+    const std::vector<std::uint32_t>& stateNodeIndexes,
+    std::uint64_t extraTag = 0);
 
 // An expression as a program (ExpressionProgram), its symbols already bound: as the plan compiles every equation's.
 ExpressionProgram compileExpressionProgram(const CompiledExpression& expression);
@@ -976,7 +1020,12 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
                                     ProviderEvaluator* providerEvaluator = nullptr,
                                     const std::vector<ParameterSchedule>& activeSchedules = {},
                                     double synchronizationEndTime = std::numeric_limits<double>::quiet_NaN(),
-                                    bool timeNode = true);
+                                    bool timeNode = true,
+                                    const std::vector<double>* stepSharedValues = nullptr);
+// The plan's stepSharedTerms (or any such terms) evaluated from the whole vector `states`, into `values`: what each stands for reads.
+void evaluateSharedTerms(const std::vector<ContributionTask>& terms, const StateValues& states, const EntityValues& liveParameterValues,
+                         const std::vector<ParameterSchedule>& activeSchedules, double time, const std::vector<double>* latches,
+                         std::vector<double>& values);
 // Without `timeNode`, integrateNode leaves computeNanoseconds 0: a caller integrating the nodes one after another times them together
 // and shares the time (shareMeasuredTime), since reading the clock around every node cost a large part of a run of small nodes.
 

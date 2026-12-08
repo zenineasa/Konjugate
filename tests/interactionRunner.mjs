@@ -7723,6 +7723,67 @@ export async function runInteractionTests(driver) {
         assert.ok(tabled < 499500 / 100, `${tabled} members were made.`);
     });
 
+    await run('a thousand fireflies\' half a million pulses exported as C++, and a hundred as an FMU, from the held array, its members never made', async () => {
+        await putAwayLeftovers();
+        // The benchmark's array under Euler, node by node (an FMU writes resets only so), run briefly for the FMU's comparison. An FMU's
+        // compiling grows with the nodes, each its own step (about 12 minutes at a thousand here), so the FMU is of a hundred fireflies.
+        const fireflies = async (count) => {
+            const { document: file } = largeModel('allToAllArray', count);
+            file.runConfigurations = file.runConfigurations.map((configuration) => ({ ...configuration, method: undefined, tolerance: undefined, targetTime: 0.05 }));
+            await evaluate(window, `(async () => {
+                if (window.__debugTour?.active()) window.__debugTour.stop();
+                document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+                await window.__debugProject.load(${JSON.stringify(file)}, 'fireflies.kjt');
+            })()`);
+            await waitFor(window, `window.__debugProject.nodeCount() === ${count} && window.__arrayMembersDrawn() === ${count * (count - 1) / 2}`, `The ${count} fireflies did not open.`, 120000);
+            await settle(window, 'validation', `The ${count} fireflies' validation`);
+            await evaluate(window, `window.__debugArrays.resetMembersMade()`);
+        };
+        await fireflies(1000);
+        // Export › Code: the array written as loops its pattern makes, a table per node, never a line per member.
+        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');
+        await evaluate(window, `document.querySelector('#exportCodeFormat').value = 'source'; document.querySelector('#exportCodeFormat').dispatchEvent(new Event('change'))`);
+        await evaluate(window, `document.querySelector('#exportCodeLanguage').value = 'cpp'; document.querySelector('#exportCodeLanguage').dispatchEvent(new Event('change'))`);
+        await evaluate(window, `document.querySelector('#exportCodeParallelism').value = 'serial'`);
+        const { bytes: source } = await driver.captureExport(async () => {
+            await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the program is written.', 120000);
+        }, { extension: 'cpp', maxAttempts: 400 });
+        const program = source.toString('utf8');
+        assert.match(program, /Relationship array 99: 499500 members, generated from unorderedPairs\(1000 nodes\)/);
+        // It grows with the nodes (each node's own step and resets), not the members: under 6 KB a node.
+        assert.ok(program.length < 6000 * 1000, `The program is ${program.length} bytes.`);
+        const afterCode = await evaluate(window, `window.__debugArrays.membersMade()`);
+        const heapAfterCode = await evaluate(window, `performance.memory?.usedJSHeapSize ?? 0`);
+        // A hundred fireflies: a short run, then Export › FMU, compared with the run.
+        await fireflies(100);
+        await openRunDialog(window);
+        await evaluate(window, `(() => {
+            const online = document.querySelector('#runOnlineMode'); online.checked = false; online.dispatchEvent(new Event('change', { bubbles: true }));
+            document.querySelector('#startRun').click();
+        })()`);
+        await waitFor(window, `window.__debugResults.completedTo() !== null`, 'The run did not finish.', 300000);
+        await settle(window, 'validation', 'The finished run\'s window');
+        await evaluate(window, `window.__debugArrays.resetMembersMade()`);
+        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');
+        await evaluate(window, `document.querySelector('#exportCodeFormat').value = 'fmu'; document.querySelector('#exportCodeFormat').dispatchEvent(new Event('change'))`);
+        const { bytes: fmu } = await driver.captureExport(async () => {
+            await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', 900000);
+        }, { extension: 'fmu', maxAttempts: 4000 });
+        const entries = unzipSync(fmu);
+        assert.match(Buffer.from(entries['modelDescription.xml']).toString('utf8'), /fmiVersion="2\.0"/);
+        assert.ok(Object.keys(entries).some((name) => name.startsWith('binaries/') && name !== 'binaries/'), 'The FMU has no binary.');
+        await waitFor(window, `!document.querySelector('#exportFmuNotice').hidden`, 'The FMU\'s notice, with its comparison, did not show.', 120000);
+        const afterFmu = await evaluate(window, `window.__debugArrays.membersMade()`);
+        assert.equal(afterCode, 0, `Export › Code made ${afterCode} members.`);
+        assert.equal(afterFmu, 0, `Export › FMU made ${afterFmu} members.`);
+        assert.ok(heapAfterCode < 1.5e9, `The window holds ${heapAfterCode} bytes after exporting.`);
+        console.log(`    exported from the held array: a thousand fireflies' C++ ${program.length} bytes (heap ${Math.round(heapAfterCode / 1e6)} MB), a hundred's FMU ${fmu.length} bytes, members made ${afterCode} + ${afterFmu}`); // i18n-ignore: test output
+    });
+
     await run('a relationship array\'s own parameter is a row of the parameters table, changed for every member, one undoable step', async () => {
         await loadArrayedFireflies(10, { ownStrength: true });
         // An add-on is given a small array's members among the model's relationships, each with its array's id (docs/addonDevelopment.md).

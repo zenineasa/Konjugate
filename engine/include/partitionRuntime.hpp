@@ -64,6 +64,8 @@ struct StageRequest {
     double heldStepSize = 0;
     // The switching conditions' latches the stage terms read (event location); null when the model has none.
     const std::vector<double>* latches = nullptr;
+    // One-ended relationship-array stage terms evaluated once per distinct node; null when none.
+    const std::vector<double>* sharedTermValues = nullptr;
 };
 
 class PartitionTransport {

@@ -59,7 +59,11 @@ async function run(path, configuration) {
 }
 
 // Every sample's time and states as the bytes of their doubles, every checkpoint but its id, and the result's header but its timings.
-function digest(result) {
+// Every sample, checkpoint and the header but for its execution. An array whose one-ended conditions share a switching function node by
+// node (recommendation 20, the execution's evaluatedSwitchingFunctions) keeps the solver's switching state once per node, so without
+// `solverState` a checkpoint's solver state is left out: every other part of it, and of the run, is compared.
+const sharing = (result) => result.execution?.evaluatedSwitchingFunctions !== undefined;
+function digest(result, solverState = true) {
     const hash = createHash('sha256');
     for (const sample of result.samples) {
         hash.update(new Uint8Array(new Float64Array([sample.time]).buffer));
@@ -68,7 +72,9 @@ function digest(result) {
             hash.update(new Uint8Array(new Float64Array([state.value]).buffer));
         }
     }
-    hash.update(JSON.stringify((result.checkpoints ?? []).map(({ uuid: unusedId, ...checkpoint }) => checkpoint)));
+    hash.update(JSON.stringify((result.checkpoints ?? []).map(({ uuid: unusedId, solver, ...checkpoint }) => ({
+        ...checkpoint, solver: solverState ? solver : { kind: solver.kind, version: solver.version }
+    }))));
     const { samples: unusedSamples, checkpoints: unusedCheckpoints, execution: unusedExecution, ...header } = result;
     hash.update(JSON.stringify(header));
     return hash.digest('hex');
@@ -129,7 +135,7 @@ try {
             const fromArray = await run(arrayPath, settings);
             const fromExpanded = await run(expandedPath, settings);
             assert.ok(fromArray.samples.length > 10, `${model.name}: too few samples`);
-            assert.equal(digest(fromArray), digest(fromExpanded), `${model.name}, ${settings.name}: the instances' run is not their expanded relationships', bit for bit`);
+            assert.equal(digest(fromArray, !sharing(fromArray)), digest(fromExpanded, !sharing(fromArray)), `${model.name}, ${settings.name}: the instances' run is not their expanded relationships', bit for bit`);
         }
         console.log(`✓ ${model.name}: two instances, the same report and bits as their expanded relationships`);
         // The component file opened and run on its own (its sentinel at a node it has, at a state none has), and a node moved out of the
@@ -143,7 +149,8 @@ try {
             const flatPath = await engineFile(flat);
             assert.deepEqual((await validate(packedPath)).issues, (await validate(flatPath)).issues, `${model.name}, ${what}: validation differs`);
             const settings = { ...configuration, name: configuration.name.replace(/\W/g, '') };
-            assert.equal(digest(await run(packedPath, settings)), digest(await run(flatPath, settings)), `${model.name}, ${what}: the run is not the expanded relationships', bit for bit`);
+            const fromPacked = await run(packedPath, settings);
+            assert.equal(digest(fromPacked, !sharing(fromPacked)), digest(await run(flatPath, settings), !sharing(fromPacked)), `${model.name}, ${what}: the run is not the expanded relationships', bit for bit`);
             console.log(`✓ ${model.name}: ${what}, the same report and bits as its expanded relationships`);
         }
     }

@@ -7,6 +7,8 @@
 // The loop runs the very statements the expanded export runs, in the same order, so the numbers are the same to the bit. Lines of no array
 // (every line of a model without arrays) are written exactly as given.
 
+import { arrayMembers } from './relationshipArrays.mjs';
+
 let tableCount = 0;
 
 // Called at the start of each export, so the names of the tables are the same at every export of a model.
@@ -212,4 +214,428 @@ export function loopedLines(entries, language, { fewest = 3 } = {}) {
         at = next;
     }
     return lines;
+}
+
+const comparisonSymbolKey = (symbols, nodePlans, fallbackNodeIndex, stateRecord) => {
+    const map = new Map();
+    const nodes = new Set();
+    for (const [key, value] of symbols) {
+        if (value.time) {
+            map.set(key, `time:${value.time}`);
+            continue;
+        }
+        if (value.schedule !== undefined) {
+            map.set(key, `sched:${value.schedule}:${value.scheduleTime}`);
+            continue;
+        }
+        if (value.globalIndex !== undefined) {
+            map.set(key, `s:${value.globalIndex}`);
+            continue;
+        }
+        const local = /^state\[(\d+)\]$/.exec(value.text ?? '');
+        if (local && fallbackNodeIndex >= 0) {
+            const state = nodePlans[fallbackNodeIndex]?.node.states[Number(local[1])];
+            const globalIdx = state ? stateRecord.get(state.id)?.globalIndex : undefined;
+            if (globalIdx !== undefined) {
+                nodes.add(fallbackNodeIndex);
+                map.set(key, `s:${globalIdx}`);
+                continue;
+            }
+        }
+        map.set(key, `v:${value.text}`);
+    }
+    return { map, nodes };
+};
+
+function collectExprSymbols(node, out = new Set()) {
+    if (!Array.isArray(node)) {
+        const text = String(node);
+        if (text !== 'True' && text !== 'False' && !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) out.add(text);
+        return out;
+    }
+    for (let i = 1; i < node.length; ++i) collectExprSymbols(node[i], out);
+    return out;
+}
+
+function canonicalExpr(node, keyMap) {
+    if (!Array.isArray(node)) {
+        const text = String(node);
+        return keyMap.get(text) ?? text;
+    }
+    return [node[0], ...node.slice(1).map((arg) => canonicalExpr(arg, keyMap))];
+}
+
+// Canonical key for a switching comparison reading at most one node's state(s) (Rec 20); returns null when two-ended or unkeyable.
+export function oneEndedComparisonKey(comparison, left, right, symbols, model, fallbackNodeIndex = -1) {
+    const used = collectExprSymbols(left);
+    collectExprSymbols(right, used);
+    const keyMap = new Map();
+    const nodesUsed = new Set();
+    const usedSymbols = [];
+    for (const sym of used) {
+        const info = symbols.get(sym);
+        if (!info) return null;
+        if (info.time) {
+            keyMap.set(sym, `t:${info.time}`);
+            usedSymbols.push([sym, { ...info }]);
+            continue;
+        }
+        if (info.schedule !== undefined) {
+            keyMap.set(sym, `sch:${info.schedule}:${info.scheduleTime}`);
+            usedSymbols.push([sym, { ...info }]);
+            continue;
+        }
+        if (info.globalIndex !== undefined) {
+            const owner = model.stateOwnerNodeIndex?.[info.globalIndex];
+            if (owner === undefined) return null;
+            nodesUsed.add(owner);
+            keyMap.set(sym, `s:${info.globalIndex}`);
+            usedSymbols.push([sym, { ...info, text: `snapshot[${info.globalIndex}]` }]);
+            continue;
+        }
+        const local = /^state\[(\d+)\]$/.exec(info.text ?? '');
+        if (local && fallbackNodeIndex >= 0) {
+            const state = model.nodePlans[fallbackNodeIndex]?.node.states[Number(local[1])];
+            const globalIdx = state ? model.stateRecord.get(state.id)?.globalIndex : undefined;
+            if (globalIdx === undefined) return null;
+            nodesUsed.add(fallbackNodeIndex);
+            keyMap.set(sym, `s:${globalIdx}`);
+            usedSymbols.push([sym, { ...info, globalIndex: globalIdx, text: `snapshot[${globalIdx}]` }]);
+            continue;
+        }
+        if (typeof info.text === 'string') {
+            keyMap.set(sym, `v:${info.text}`);
+            usedSymbols.push([sym, { ...info }]);
+            continue;
+        }
+        return null;
+    }
+    if (nodesUsed.size > 1) return null;
+    const nodeIndex = nodesUsed.size === 1 ? [...nodesUsed][0] : fallbackNodeIndex;
+    return {
+        nodeIndex,
+        symbols: new Map(usedSymbols),
+        key: JSON.stringify([comparison, canonicalExpr(left, keyMap), canonicalExpr(right, keyMap)])
+    };
+}
+
+// Inspects which array ends (`source`, `target`) or per-member parameters a template sub-expression actually references.
+export function patternExpressionEnds(nodes, symbols) {
+    const used = new Set();
+    for (const n of nodes) collectExprSymbols(n, used);
+    const ends = new Set();
+    let perMember = false;
+    for (const sym of used) {
+        const info = symbols.get(sym);
+        if (!info) continue;
+        if (info.kind === 'nodeState') ends.add(info.end);
+        else if (info.kind === 'perMemberParam') perMember = true;
+    }
+    return { ends, perMember, oneEnded: ends.size <= 1 && !perMember };
+}
+
+export function canonicalPatternComparison(comparison, left, right, symbols, activeEnd) {
+    const keyMap = new Map();
+    const used = collectExprSymbols(left);
+    collectExprSymbols(right, used);
+    for (const sym of used) {
+        const info = symbols.get(sym);
+        if (!info) continue;
+        if (info.kind === 'nodeState') {
+            const roleTag = info.end === activeEnd ? 'node' : info.end;
+            keyMap.set(sym, `n:${roleTag}:${info.tableIndex}`);
+        } else if (info.time) {
+            keyMap.set(sym, `t:${info.time}`);
+        } else if (info.schedule !== undefined) {
+            keyMap.set(sym, `sch:${info.schedule}:${info.scheduleTime}`);
+        } else {
+            keyMap.set(sym, `v:${info.text}`);
+        }
+    }
+    return JSON.stringify([comparison, canonicalExpr(left, keyMap), canonicalExpr(right, keyMap)]);
+}
+
+// Resolves a template's symbol map for C++/Python code inside a pattern loop (`u`, `pair.src`, `pair.dst`, `pair.member`, or fixed `state`).
+// `memberVar` is the member's index in the array (its column values), `activeVar` its index among the members that run (a two-ended
+// comparison's switching function, one for each of them): the loop's index over the active pairs.
+export function patternSymbolTexts(symbols, language, { arrayIndex, vector = 'snapshot', endVars = { source: 'pair.src', target: 'pair.dst' }, memberVar = 'pair.member', activeVar = 'm', ownNode = null, time, doubleLiteral }) {
+    const texts = new Map();
+    const py = language === 'python';
+    const arrPrefix = py ? `arr_${arrayIndex}` : `arr${arrayIndex}`;
+    for (const [key, value] of symbols) {
+        if (value.time) {
+            texts.set(key, py ? ({ start: 'step_time', algebraic: 'algebraic_time', reset: 'reset_time' }[time ?? value.time])
+                : ({ start: 'stepTime', algebraic: 'algebraicTime', reset: 'resetTime' }[time ?? value.time]));
+            continue;
+        }
+        if (value.schedule !== undefined) {
+            const t = time ?? value.scheduleTime;
+            const tn = py ? ({ start: 'step_time', algebraic: 'algebraic_time', reset: 'reset_time' }[t])
+                : ({ start: 'stepTime', algebraic: 'algebraicTime', reset: 'resetTime' }[t]);
+            texts.set(key, py ? `schedule_value(${value.schedule}, ${tn})` : `scheduleValue(${value.schedule}, ${tn})`);
+            continue;
+        }
+        if (value.kind === 'nodeState') {
+            const localIdx = ownNode && value.end === ownNode.end ? value.localByNode?.[ownNode.nodePos] : undefined;
+            if (localIdx !== undefined) {
+                texts.set(key, `state[${localIdx}]`);
+            } else {
+                const idxExpr = endVars[value.end];
+                texts.set(key, `${vector}[${arrPrefix}_s_${value.tableIndex}[${idxExpr}]]`);
+            }
+            continue;
+        }
+        if (value.kind === 'perMemberParam') {
+            texts.set(key, `${arrPrefix}_p_${value.colIndex}[${memberVar}]`);
+            continue;
+        }
+        if (value.kind === 'latch') {
+            const idxExpr = value.end === 'pair' ? `${value.baseFn} + ${activeVar}` : `${arrPrefix}_fn_${value.groupIndex}[${endVars[value.end]}]`;
+            texts.set(key, `switching.latches[${idxExpr}]`);
+            continue;
+        }
+        if (value.globalIndex !== undefined) {
+            texts.set(key, `${vector}[${value.globalIndex}]`);
+            continue;
+        }
+        texts.set(key, value.text ?? doubleLiteral(value.parameter?.value ?? 0));
+    }
+    return texts;
+}
+
+// Emits O(N) setup declarations (node-state tables, optional perMember columns, and optional runtime pair vector) for pattern arrays.
+export function patternArraySetupLines(model, functions, language, indent, { needsPairsFn, doubleLiteral, pythonStringContents }) {
+    const arrays = model.patternArrays ?? [];
+    if (!arrays.length) return [];
+    const lines = [];
+    const py = language === 'python';
+    const emitIntTable = (name, vals) => {
+        const rows = [];
+        for (let i = 0; i < vals.length; i += 32) rows.push(vals.slice(i, i + 32).join(', '));
+        if (py) return [`${indent}${name} = (`, ...rows.map((r, idx) => `${indent}    ${r}${idx === rows.length - 1 && vals.length === 1 ? ',' : idx < rows.length - 1 ? ',' : ''}`), `${indent})`];
+        return [`${indent}static const std::size_t ${name}[${vals.length}] = {`, ...rows.map((r, idx) => `${indent}    ${r}${idx < rows.length - 1 ? ',' : ''}`), `${indent}};`];
+    };
+    const emitDoubleTable = (name, vals) => {
+        const textVals = vals.map(doubleLiteral);
+        const rows = [];
+        for (let i = 0; i < textVals.length; i += 32) rows.push(textVals.slice(i, i + 32).join(', '));
+        if (py) return [`${indent}${name} = (`, ...rows.map((r, idx) => `${indent}    ${r}${idx === rows.length - 1 && vals.length === 1 ? ',' : idx < rows.length - 1 ? ',' : ''}`), `${indent})`];
+        return [`${indent}static const double ${name}[${vals.length}] = {`, ...rows.map((r, idx) => `${indent}    ${r}${idx < rows.length - 1 ? ',' : ''}`), `${indent}};`];
+    };
+    arrays.forEach((arr, ai) => {
+        if (!arr.resets.length && !arr.hasEquation) return;
+        const p = py ? `arr_${ai}` : `arr${ai}`;
+        const cmt = py ? '#' : '//';
+        lines.push(`${indent}${cmt} Relationship array ${arr.id}: ${arr.activeCount} members, generated from ${arr.pattern}(${arr.nodes.length} nodes).`);
+        arr.stateTables.forEach((tbl, ti) => lines.push(...emitIntTable(`${p}_s_${ti}`, tbl.map((x) => (x < 0 ? 0 : x)))));
+        arr.perMemberColumns.forEach((col, ci) => lines.push(...emitDoubleTable(`${p}_p_${ci}`, col.values)));
+        if (arr.perMemberNames) {
+            const quoted = arr.perMemberNames.map((n) => (py ? `"${pythonStringContents(n)}"` : `"${n.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`));
+            const rows = [];
+            for (let i = 0; i < quoted.length; i += 8) rows.push(quoted.slice(i, i + 8).join(', '));
+            if (py) lines.push(`${indent}${p}_names = (`, ...rows.map((r, idx) => `${indent}    ${r}${idx === rows.length - 1 && quoted.length === 1 ? ',' : idx < rows.length - 1 ? ',' : ''}`), `${indent})`);
+            else lines.push(`${indent}static const char* const ${p}_names[${quoted.length}] = {`, ...rows.map((r, idx) => `${indent}    ${r}${idx < rows.length - 1 ? ',' : ''}`), `${indent}};`);
+        }
+        const fnGroups = (functions?.patternGroups ?? []).filter((g) => g.arrayIndex === ai && g.kind === 'sharedNode');
+        fnGroups.forEach((g) => {
+            lines.push(...emitIntTable(`${p}_fn_${g.groupIndex}`, g.nodeFnByNode));
+        });
+        const needPairs = needsPairsFn(arr, ai);
+        if (!needPairs) return;
+        const needMember = arr.perMemberColumns.length > 0 || Boolean(arr.perMemberNames) || arr.hasTwoEndedSwitching;
+        const hasDisabled = !arr.allEnabled;
+        const hasDetached = arr.detachedIndices.length > 0;
+        if (hasDisabled) {
+            const en = arr.nodes.map((n) => (n.enabled ? (py ? 'True' : '1') : (py ? 'False' : '0')));
+            if (py) lines.push(`${indent}${p}_enabled = (${en.join(', ')}${en.length === 1 ? ',' : ''})`);
+            else lines.push(`${indent}static const unsigned char ${p}_enabled[${en.length}] = { ${en.join(', ')} };`);
+        }
+        if (hasDetached) lines.push(...emitIntTable(`${p}_detached`, arr.detachedIndices));
+        const nLen = arr.nodes.length;
+        const jStart = arr.ordered ? '0' : (py ? '_i + 1' : 'i + 1');
+        if (arr.pairTable) {
+            // A list of pairs: its table of places, a pair with a hole (both places the node count) skipped with its index counted.
+            const places = arr.pairTable.flatMap((pair) => (pair ? pair : [nLen, nLen]));
+            lines.push(...emitIntTable(`${p}_pairTable`, places));
+            const count = arr.pairTable.length;
+            if (py) {
+                lines.push(`${indent}${p}_pairs = []`);
+                if (hasDetached) lines.push(`${indent}_det_pos = 0`);
+                lines.push(`${indent}for _m in range(${count}):`, `${indent}    _i = ${p}_pairTable[2 * _m]`, `${indent}    _j = ${p}_pairTable[2 * _m + 1]`);
+                if (hasDetached) {
+                    lines.push(`${indent}    if _det_pos < ${arr.detachedIndices.length} and ${p}_detached[_det_pos] == _m:`, `${indent}        _det_pos += 1`, `${indent}        continue`);
+                }
+                lines.push(`${indent}    if _i == ${nLen}:`, `${indent}        continue`);
+                if (hasDisabled) lines.push(`${indent}    if not ${p}_enabled[_i] or not ${p}_enabled[_j]:`, `${indent}        continue`);
+                lines.push(`${indent}    ${p}_pairs.append((_i, _j${needMember ? ', _m' : ''}))`);
+            } else {
+                lines.push(
+                    `${indent}struct ArrPair${ai} { std::size_t src; std::size_t dst;${needMember ? ' std::size_t member;' : ''} };`,
+                    `${indent}static const std::vector<ArrPair${ai}> ${p}_pairs = [] {`,
+                    `${indent}    std::vector<ArrPair${ai}> pairs;`,
+                    `${indent}    pairs.reserve(${arr.activeCount});`,
+                    ...(hasDetached ? [`${indent}    std::size_t detPos = 0;`] : []),
+                    `${indent}    for (std::size_t m = 0; m < ${count}; ++m) {`,
+                    `${indent}        const std::size_t i = ${p}_pairTable[2 * m], j = ${p}_pairTable[2 * m + 1];`,
+                    ...(hasDetached ? [`${indent}        if (detPos < ${arr.detachedIndices.length} && ${p}_detached[detPos] == m) { ++detPos; continue; }`] : []),
+                    `${indent}        if (i == ${nLen}) continue;`,
+                    ...(hasDisabled ? [`${indent}        if (!${p}_enabled[i] || !${p}_enabled[j]) continue;`] : []),
+                    `${indent}        pairs.push_back({ i, j${needMember ? ', m' : ''} });`,
+                    `${indent}    }`,
+                    `${indent}    return pairs;`,
+                    `${indent}}();`
+                );
+            }
+            return;
+        }
+        if (py) {
+            lines.push(`${indent}${p}_pairs = []`);
+            if (hasDetached || hasDisabled || needMember) lines.push(`${indent}_member_idx = 0`);
+            if (hasDetached) lines.push(`${indent}_det_pos = 0`);
+            lines.push(`${indent}for _i in range(${nLen}):`);
+            lines.push(`${indent}    for _j in range(${jStart}, ${nLen}):`);
+            if (arr.ordered) lines.push(`${indent}        if _i == _j:`, `${indent}            continue`);
+            if (hasDetached) {
+                lines.push(`${indent}        if _det_pos < ${arr.detachedIndices.length} and ${p}_detached[_det_pos] == _member_idx:`,
+                    `${indent}            _det_pos += 1`, `${indent}            _member_idx += 1`, `${indent}            continue`);
+            }
+            if (hasDisabled) {
+                lines.push(`${indent}        if not ${p}_enabled[_i] or not ${p}_enabled[_j]:`,
+                    ...(needMember || hasDetached ? [`${indent}            _member_idx += 1`] : []),
+                    `${indent}            continue`);
+            }
+            lines.push(`${indent}        ${p}_pairs.append((_i, _j${needMember ? ', _member_idx' : ''}))`);
+            if (hasDetached || hasDisabled || needMember) lines.push(`${indent}        _member_idx += 1`);
+        } else {
+            lines.push(
+                `${indent}struct ArrPair${ai} { std::size_t src; std::size_t dst;${needMember ? ' std::size_t member;' : ''} };`,
+                `${indent}static const std::vector<ArrPair${ai}> ${p}_pairs = [] {`,
+                `${indent}    std::vector<ArrPair${ai}> pairs;`,
+                `${indent}    pairs.reserve(${arr.activeCount});`,
+                ...(hasDetached || hasDisabled || needMember ? [`${indent}    std::size_t memberIndex = 0;`] : []),
+                ...(hasDetached ? [`${indent}    std::size_t detPos = 0;`] : []),
+                `${indent}    for (std::size_t i = 0; i < ${nLen}; ++i) {`,
+                `${indent}        for (std::size_t j = ${jStart}; j < ${nLen}; ++j) {`,
+                ...(arr.ordered ? [`${indent}            if (i == j) continue;`] : []),
+                ...(hasDetached ? [
+                    `${indent}            if (detPos < ${arr.detachedIndices.length} && ${p}_detached[detPos] == memberIndex) {`,
+                    `${indent}                ++detPos; ++memberIndex; continue;`,
+                    `${indent}            }`
+                ] : []),
+                ...(hasDisabled ? [
+                    `${indent}            if (!${p}_enabled[i] || !${p}_enabled[j]) {${needMember || hasDetached ? ' ++memberIndex;' : ''} continue; }`
+                ] : []),
+                `${indent}            pairs.push_back({ i, j${needMember ? ', memberIndex' : ''} });`,
+                ...(hasDetached || hasDisabled || needMember ? [`${indent}            ++memberIndex;`] : []),
+                `${indent}        }`,
+                `${indent}    }`,
+                `${indent}    return pairs;`,
+                `${indent}}();`
+            );
+        }
+    });
+    return lines;
+}
+
+// Emits loop(s) over partner nodes for one pattern-array equation contribution on `ownPlan`, using only shared O(N) state tables.
+export function emitPatternContribution(contribution, language, { emitExpr, operators, doubleLiteral }) {
+    const { arrayPlan, arrayIndex, nodePos, mathJson, symbols, outputLocalIndex, outputRole, ordered, directionality } = contribution.patternLoop;
+    const py = language === 'python';
+    const nLen = arrayPlan.nodes.length;
+    if (arrayPlan.nodeMembers) return emitListedPairsContribution(contribution, language, { emitExpr, operators, doubleLiteral });
+    const ranges = [];
+    if (!ordered) {
+        if (directionality === 'directed') {
+            if (outputRole === 'target' && nodePos > 0) ranges.push({ start: 0, end: nodePos, skipSelf: false, ownEnd: 'target', otherEnd: 'source', negate: false });
+            else if (outputRole === 'source' && nodePos + 1 < nLen) ranges.push({ start: nodePos + 1, end: nLen, skipSelf: false, ownEnd: 'source', otherEnd: 'target', negate: false });
+        } else {
+            if (nodePos > 0) ranges.push({ start: 0, end: nodePos, skipSelf: false, ownEnd: 'target', otherEnd: 'source', negate: outputRole === 'source' });
+            if (nodePos + 1 < nLen) ranges.push({ start: nodePos + 1, end: nLen, skipSelf: false, ownEnd: 'source', otherEnd: 'target', negate: outputRole === 'target' });
+        }
+    } else {
+        if (directionality === 'directed') {
+            ranges.push({ start: 0, end: nLen, skipSelf: true, ownEnd: outputRole, otherEnd: outputRole === 'target' ? 'source' : 'target', negate: false });
+        } else {
+            if (nodePos > 0) ranges.push({ start: 0, end: nodePos, skipSelf: false, ownEnd: 'target', otherEnd: 'source', negate: outputRole === 'source' });
+            ranges.push({ start: 0, end: nLen, skipSelf: true, ownEnd: 'source', otherEnd: 'target', negate: outputRole === 'target' });
+            if (nodePos + 1 < nLen) ranges.push({ start: nodePos + 1, end: nLen, skipSelf: false, ownEnd: 'target', otherEnd: 'source', negate: outputRole === 'source' });
+        }
+    }
+    const out = [];
+    const loopVar = py ? 'array_member' : 'arrayMember';
+    for (const r of ranges) {
+        const cond = (a, b, tVal, fVal) => (py ? `(${tVal} if ${a} < ${b} else ${fVal})` : `(${a} < ${b} ? ${tVal} : ${fVal})`);
+        const pairIndexExpr = ordered
+            ? (r.ownEnd === 'source'
+                ? `(${nodePos} * ${nLen - 1} + ${cond(loopVar, nodePos, loopVar, `${loopVar} - 1`)})`
+                : `(${loopVar} * ${nLen - 1} + ${cond(nodePos, loopVar, nodePos, `${nodePos} - 1`)})`)
+            : (r.ownEnd === 'target'
+                ? `(${loopVar} * ${nLen} - (${loopVar} * (${loopVar} + 1)) ${py ? '//' : '/'} 2 + (${nodePos} - ${loopVar} - 1))`
+                : `(${nodePos} * ${nLen} - (${nodePos} * (${nodePos} + 1)) ${py ? '//' : '/'} 2 + (${loopVar} - ${nodePos} - 1))`);
+        const endVars = { [r.ownEnd]: String(nodePos), [r.otherEnd]: loopVar };
+        const texts = patternSymbolTexts(symbols, language, {
+            arrayIndex, vector: 'snapshot', endVars, memberVar: pairIndexExpr, activeVar: pairIndexExpr,
+            ownNode: { end: r.ownEnd, nodePos }, time: 'start', doubleLiteral
+        });
+        const expr = emitExpr(mathJson, texts, operators);
+        const signed = r.negate ? `-(${expr})` : expr;
+        if (py) {
+            out.push(`        for ${loopVar} in range(${r.start}, ${r.end}):`);
+            if (r.skipSelf) out.push(`            if ${loopVar} == ${nodePos}:`, '                continue');
+            out.push(`            contribution_value = ${signed}`);
+            out.push('            if not math.isfinite(contribution_value): raise RuntimeError("A contribution produced a non-finite derivative.")');
+            out.push(`            derivative[${outputLocalIndex}] += contribution_value`);
+        } else {
+            out.push(`            for (std::size_t ${loopVar} = ${r.start}; ${loopVar} < ${r.end}; ++${loopVar}) {`);
+            if (r.skipSelf) out.push(`                if (${loopVar} == ${nodePos}) continue;`);
+            out.push(`                const double contributionValue = ${signed};`);
+            out.push('                if (!std::isfinite(contributionValue)) throw std::runtime_error("A contribution produced a non-finite derivative.");');
+            out.push(`                derivative[${outputLocalIndex}] += contributionValue;`);
+            out.push('            }');
+        }
+    }
+    return out;
+}
+
+// A node's term from an array of a list of pairs: the node's own members, in the pattern's order, from a table of [the other end's place,
+// the member's index, its index among the active members, 1 when the node is the target], each read as the expanded export reads its member.
+function emitListedPairsContribution(contribution, language, { emitExpr, operators, doubleLiteral }) {
+    const { arrayPlan, arrayIndex, nodePos, mathJson, symbols, outputLocalIndex, outputRole, directionality } = contribution.patternLoop;
+    const py = language === 'python';
+    const entries = arrayPlan.nodeMembers[nodePos].filter(([, , , isTarget]) => directionality !== 'directed' || (isTarget ? 'target' : 'source') === outputRole);
+    if (!entries.length) return [];
+    const name = py ? `arr_${arrayIndex}_node_${nodePos}` : `arr${arrayIndex}Node${nodePos}`;
+    const flat = entries.flat();
+    const rows = [];
+    for (let at = 0; at < flat.length; at += 32) rows.push(flat.slice(at, at + 32).join(', ')); // i18n-ignore: values in the generated code
+    const k = py ? 'array_member' : 'arrayMember';
+    const field = (index) => `${name}[4 * ${k} + ${index}]`;
+    const value = (ownEnd) => {
+        const otherEnd = ownEnd === 'target' ? 'source' : 'target';
+        const texts = patternSymbolTexts(symbols, language, {
+            arrayIndex, vector: 'snapshot', endVars: { [ownEnd]: String(nodePos), [otherEnd]: field(0) }, memberVar: field(1), activeVar: field(2),
+            ownNode: { end: ownEnd, nodePos }, time: 'start', doubleLiteral
+        });
+        const expr = emitExpr(mathJson, texts, operators);
+        return ownEnd === outputRole ? expr : `-(${expr})`;
+    };
+    const roles = new Set(entries.map((entry) => entry[3]));
+    const out = [];
+    if (py) {
+        out.push(`        ${name} = (`, ...rows.map((row) => `            ${row},`), '        )');
+        out.push(`        for ${k} in range(${entries.length}):`);
+        if (roles.size === 1) out.push(`            contribution_value = ${value([...roles][0] ? 'target' : 'source')}`);
+        else out.push(`            contribution_value = ${value('target')} if ${field(3)} else ${value('source')}`);
+        out.push('            if not math.isfinite(contribution_value): raise RuntimeError("A contribution produced a non-finite derivative.")');
+        out.push(`            derivative[${outputLocalIndex}] += contribution_value`);
+    } else {
+        out.push(`            static const std::size_t ${name}[${flat.length}] = {`, ...rows.map((row, at) => `                ${row}${at < rows.length - 1 ? ',' : ''}`), '            };');
+        out.push(`            for (std::size_t ${k} = 0; ${k} < ${entries.length}; ++${k}) {`);
+        if (roles.size === 1) out.push(`                const double contributionValue = ${value([...roles][0] ? 'target' : 'source')};`);
+        else out.push(`                const double contributionValue = ${field(3)} ? ${value('target')} : ${value('source')};`);
+        out.push('                if (!std::isfinite(contributionValue)) throw std::runtime_error("A contribution produced a non-finite derivative.");');
+        out.push(`                derivative[${outputLocalIndex}] += contributionValue;`);
+        out.push('            }');
+    }
+    return out;
 }

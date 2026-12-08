@@ -9,6 +9,7 @@
 #include "executionPlan.hpp"
 #include "wholeModelIntegration.hpp"
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -47,8 +48,8 @@ struct ResetCondition {
 };
 
 // A relationship array's switching functions and reset conditions (docs/relationshipArrays.md, stage 1b): one member's, as Latcher makes
-// them for its template, read for every member from its slots. Its members' functions follow every other function, member by member, and
-// its members' resets every other reset, as they would for the relationships the array stands for.
+// them for its template, read for every member from its slots. One-ended conditions and crossings (recommendation 20) keep one
+// switching function instance per distinct node evaluation rather than one per member, with fan-out tables to the members sharing it.
 struct ArrayEvents {
     std::size_t array = 0;
     std::size_t members = 0;
@@ -57,8 +58,25 @@ struct ArrayEvents {
     std::size_t firstRelationshipReset = 0;
     std::vector<SwitchingFunction> functions;
     std::vector<std::size_t> functionReset;
-    // latchSlots and crossingFunction among the member's own functions.
+    // latchSlots and crossingFunction among the member's own template functions.
     std::vector<ResetCondition> resets;
+    struct Instance {
+        std::size_t templateFunction = 0;
+        std::size_t sampleMember = 0;
+    };
+    std::vector<Instance> instances;
+    // For each (member * functions.size() + tf): local index into `instances` (global function index is `firstFunction + local`).
+    std::vector<std::uint32_t> memberFunction;
+    // Fan-out CSR from local instance index to `(member * resets.size() + reset)` in plan order.
+    std::vector<std::uint32_t> crossingTargetStart;
+    std::vector<std::uint32_t> crossingTargets;
+    std::vector<std::uint32_t> guardTargetStart;
+    std::vector<std::uint32_t> guardTargets;
+    bool hasNonCrossings = false;
+    // The members' functions each instance stands for, as `member * functions.size() + function`, ascending: the expanded model's
+    // functions, for the result's header, which lists every one that changed and counts them all.
+    std::vector<std::uint32_t> instanceFlatStart;
+    std::vector<std::uint32_t> instanceFlat;
 };
 
 struct EventPlan {
@@ -68,6 +86,25 @@ struct EventPlan {
     std::vector<ArrayEvents> arrays;
     // The plan's state ids by their place in its state vector, for an array member's function's state.
     std::vector<EntityId> stateIdAt;
+    // Whether a function stands for several of the expanded model's (a relationship array's one-ended condition, recommendation 20). The
+    // flat view numbers the functions as the expanded model would, the plain ones first, then each array's member by member: for the
+    // result's header, which counts them and names each one that changed, so a run reports what the expanded model's does.
+    bool shared = false;
+    struct PlainFlat {
+        std::uint32_t function = 0;
+        EntityId sourceId = 0;
+        EntityId stateId = 0;
+    };
+    // The plain functions as the expanded model numbers them, each with the function it is read from (empty when they are one to one);
+    // and for each plain function, the flat ones it stands for.
+    std::vector<PlainFlat> plainFlat;
+    std::vector<std::uint32_t> plainFlatStart;
+    std::vector<std::uint32_t> plainFlatOf;
+    std::size_t flatFunctionCount() const noexcept;
+    // The flat functions `function` stands for, ascending, appended to `out`.
+    void appendFlatFunctions(std::size_t function, std::vector<std::size_t>& out) const;
+    EntityId flatFunctionSourceId(std::size_t flat, const ExecutionPlan& plan) const;
+    EntityId flatFunctionStateId(std::size_t flat, const ExecutionPlan& plan) const;
 
     std::size_t functionCount() const noexcept;
     std::size_t resetCount() const noexcept;
@@ -89,6 +126,7 @@ struct EventPlan {
 
 // Whether a reset's condition holds, read from the switching conditions' latches.
 bool resetConditionHolds(const ResetCondition& condition, const std::vector<double>& latches);
+bool arrayResetHolds(const ArrayEvents& array, std::size_t member, std::size_t reset, const std::vector<double>& latches);
 
 // Every switching function of the plan, in order, an array member's written out as a function of its own (its template's with the member's
 // states and parameters in its bindings and its node, source and state): for what reads functions one by one, as sensitivities do.

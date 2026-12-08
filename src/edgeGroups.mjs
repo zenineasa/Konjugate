@@ -156,7 +156,8 @@ export function hydrateEdgeGroups(document, registerId) {
 // The flat graph code and FMU export are given: no group records, and every relationship array (src/relationshipArrays.mjs) expanded
 // into its members as ordinary relationships. A member keeps its groupId: it holds its group's parameters under the group's ids (see
 // hydrateEdgeGroups), and the engine's validation reads groupId to know them for one group's, not duplicates. With `keepArrayIds`, for
-// code and FMU export alone, a member keeps its array's id too, so the export writes an array's members as one loop (src/arrayLoops.mjs).
+// code and FMU export alone, the arrays are not expanded but kept as held (expandRelationshipArrays), and the export writes each from its
+// pattern without making its members.
 export function stripEdgeGroups(document, { keepArrayIds = false } = {}) {
     const flattened = structuredClone(expandRelationshipArrays(document, { keepArrayIds }));
     delete flattened.edgeGroups;

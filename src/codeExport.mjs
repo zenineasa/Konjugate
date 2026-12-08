@@ -34,7 +34,8 @@ import { bdfCpp, bdfPython, dormandPrince54Cpp, dormandPrince54Python, tsit5Cpp,
 import { programSourceVersion } from './providerTemplate.mjs';
 import { programSdkCpp, programSdkPython } from './programSdkSources.mjs';
 import { parseUnit } from './units.mjs';
-import { loopedLines, resetArrayLoopNames } from './arrayLoops.mjs';
+import { loopedLines, resetArrayLoopNames, oneEndedComparisonKey, patternExpressionEnds, canonicalPatternComparison, patternSymbolTexts, patternArraySetupLines, emitPatternContribution } from './arrayLoops.mjs';
+import { arrayMembers, canonicalJson, expandMember, memberCount, memberId } from './relationshipArrays.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 
 // The Rosenbrock methods, Rodas4 and Rodas5P: the same machinery (Jacobian, linear algebra, controller, events), their steps apart.
@@ -245,15 +246,34 @@ const orderings = { Less: 0, LessEqual: 1, Greater: 2, GreaterEqual: 3 };
 
 // Rewrites each Rate equation's mathJson in the whole-model nodes, adding a latch symbol for each comparison of a condition; returns the
 // switching functions, each with its node's plan, the comparison's two sides and the term's symbols.
+const switchingCount = (functions) => functions?.totalCount ?? functions?.length ?? 0;
+const hasWholeResets = (functions) => (functions?.resets?.length ?? 0) > 0 || (functions?.patternResets?.length ?? 0) > 0;
+const hasWholeCrossings = (functions) => wholeCrossings(functions).length > 0 || (functions?.patternCrossings?.length ?? 0) > 0;
+
 function latchConditions(model) {
     const functions = [];
+    const dedupOneEnded = new Map();
+    const dedupArrayFn = (comparison, left, right, symbols, fallbackNodeIndex, isReset = false, arrayId = null) => {
+        if (arrayId == null) return null;
+        const resolved = oneEndedComparisonKey(comparison, left, right, symbols, model, fallbackNodeIndex);
+        if (!resolved) return null;
+        const fullKey = `${isReset ? 'R' : 'T'}:${resolved.key}`;
+        if (dedupOneEnded.has(fullKey)) return dedupOneEnded.get(fullKey);
+        const fnIndex = functions.length;
+        functions.push({ nodeIndex: resolved.nodeIndex, plan: model.nodePlans[resolved.nodeIndex] ?? model.nodePlans[fallbackNodeIndex], comparison, left, right, symbols: resolved.symbols, ...(isReset ? { reset: true } : {}), arrayId });
+        dedupOneEnded.set(fullKey, fnIndex);
+        return fnIndex;
+    };
     model.nodePlans.forEach((plan, nodeIndex) => {
         for (const contribution of plan.contributions) {
-            if (contribution.implementation) continue;
+            if (contribution.implementation || contribution.patternLoop) continue;
+            const usedLatches = new Set();
             const latch = (comparison, left, right) => {
-                const key = `__latch${functions.length}`;
-                functions.push({ nodeIndex, plan, comparison, left, right, symbols: contribution.symbols });
-                return key;
+                const reused = dedupArrayFn(comparison, left, right, contribution.symbols, nodeIndex, false, contribution.arrayId);
+                const idx = reused !== null ? reused : functions.length;
+                if (reused === null) functions.push({ nodeIndex, plan, comparison, left, right, symbols: contribution.symbols });
+                usedLatches.add(idx);
+                return `__latch${idx}`;
             };
             const condition = (expression) => {
                 if (Array.isArray(expression) && expression[0] in orderings && expression.length >= 3) {
@@ -273,12 +293,11 @@ function latchConditions(model) {
                 }
                 return [expression[0], ...expression.slice(1).map(walk)];
             };
-            const before = functions.length;
             const rewritten = walk(contribution.mathJson);
-            if (functions.length === before) continue;
+            if (!usedLatches.size) continue;
             contribution.mathJson = rewritten;
             contribution.symbols = new Map(contribution.symbols);
-            for (let index = before; index < functions.length; ++index) {
+            for (const index of usedLatches) {
                 contribution.symbols.set(`__latch${index}`, { text: `switching.latches[${index}]`, comment: 'the condition, latched through the step' });
             }
         }
@@ -318,6 +337,12 @@ function latchConditions(model) {
         const plan = model.nodePlans[nodeIndex];
         const latches = new Map();
         const latch = (comparison, left, right) => {
+            const reused = dedupArrayFn(comparison, left, right, reset.symbols, nodeIndex, true, reset.arrayId);
+            if (reused !== null) {
+                const key = `__latch${reused}`;
+                latches.set(key, { text: `switching.latches[${reused}]`, python: `switching.latches[${reused}]` });
+                return key;
+            }
             const key = `__latch${functions.length}`;
             latches.set(key, { text: `switching.latches[${functions.length}]`, python: `switching.latches[${functions.length}]` });
             functions.push({ nodeIndex, plan, comparison, left, right, symbols: reset.symbols, reset: true });
@@ -335,10 +360,136 @@ function latchConditions(model) {
         };
         const first = functions.length;
         const latched = condition(reset.condition);
-        const crossingFunction = crossingFunctionOf(functions, nodeIndex, plan, reset);
+        let crossingFunction = null;
+        if (reset.crossing) {
+            const reused = dedupArrayFn(orderings.GreaterEqual, reset.crossing.left, reset.crossing.right, reset.symbols, nodeIndex, true, reset.arrayId);
+            crossingFunction = reused !== null ? reused : crossingFunctionOf(functions, nodeIndex, plan, reset);
+        }
         for (let index = first; index < functions.length; ++index) functions[index].arrayId = reset.arrayId ?? null;
         functions.resets.push({ nodeIndex, plan, reset, latched, latches, crossingFunction, globalIndex: reset.globalIndex, relationship: true });
     }
+    const patternArrays = model.patternArrays ?? [];
+    if (!patternArrays.length) return functions;
+
+    let totalCount = functions.length;
+    const patternGroups = [];
+    const patternResets = [];
+    const patternCrossings = [];
+    const nodeGroupCache = new Map();
+    const usedNodesKey = (used) => used.map((flag) => (flag ? '1' : '0')).join('');
+
+    const allocatePatternComparison = (arrayPlan, arrayIndex, symbols, comparison, left, right, isReset) => {
+        const { oneEnded, ends } = patternExpressionEnds([left, right], symbols);
+        if (oneEnded) {
+            const activeEnd = ends.size === 1 ? [...ends][0] : 'node';
+            const usedMask = arrayPlan.usedAnyMask;
+            const nodeFnByNode = new Array(arrayPlan.nodes.length).fill(0);
+            let activeCount = 0;
+            usedMask.forEach((used) => { if (used) activeCount += 1; });
+            const canonKey = `${arrayIndex}:${isReset ? 'R' : 'T'}:${usedNodesKey(usedMask)}:${canonicalPatternComparison(comparison, left, right, symbols, activeEnd)}`;
+            let group = nodeGroupCache.get(canonKey);
+            if (!group) {
+                const groupIndex = patternGroups.length;
+                const baseFn = totalCount;
+                let k = 0;
+                for (let u = 0; u < arrayPlan.nodes.length; ++u) {
+                    nodeFnByNode[u] = usedMask[u] ? baseFn + k++ : -1;
+                }
+                const rewriteEnd = (val) => (val.kind === 'nodeState' ? { ...val, end: 'node' } : val);
+                const groupSymbols = new Map(Array.from(symbols, ([key, val]) => [key, rewriteEnd(val)]));
+                group = { kind: 'sharedNode', arrayIndex, groupIndex, baseFn, count: activeCount, nodeFnByNode, usedMask, comparison, left, right, symbols: groupSymbols, isReset };
+                patternGroups.push(group);
+                nodeGroupCache.set(canonKey, group);
+                totalCount += activeCount;
+            }
+            return { kind: 'latch', groupIndex: group.groupIndex, end: activeEnd, comparison, shared: true };
+        }
+        arrayPlan.hasTwoEndedSwitching = true;
+        const groupIndex = patternGroups.length;
+        const baseFn = totalCount;
+        const count = arrayPlan.activeCount;
+        const group = { kind: 'perMember', arrayIndex, groupIndex, baseFn, count, comparison, left, right, symbols, isReset };
+        patternGroups.push(group);
+        totalCount += count;
+        return { kind: 'latch', groupIndex, baseFn, end: 'pair', comparison, shared: false };
+    };
+
+    patternArrays.forEach((arrayPlan, arrayIndex) => {
+        if (arrayPlan.hasEquation && arrayPlan.equationTemplate?.mathJson) {
+            const tpl = arrayPlan.equationTemplate;
+            const latchSpecs = new Map();
+            const walkCondition = (expr) => {
+                if (Array.isArray(expr) && expr[0] in orderings && expr.length >= 3) {
+                    const cmp = orderings[expr[0]];
+                    const reads = [];
+                    for (let p = 1; p + 1 < expr.length; ++p) {
+                        const spec = allocatePatternComparison(arrayPlan, arrayIndex, tpl.symbols, cmp, expr[p], expr[p + 1], false);
+                        const symKey = `__patLatch${latchSpecs.size}`;
+                        latchSpecs.set(symKey, spec);
+                        reads.push(symKey);
+                    }
+                    return reads.length === 1 ? reads[0] : ['And', ...reads];
+                }
+                if (Array.isArray(expr) && ['And', 'Or', 'Not'].includes(expr[0])) return [expr[0], ...expr.slice(1).map(walkCondition)];
+                return walkExpr(expr);
+            };
+            const walkExpr = (expr) => {
+                if (!Array.isArray(expr)) return expr;
+                if (expr[0] === 'Which') {
+                    const args = expr.slice(1);
+                    return ['Which', ...args.map((arg, idx) => (idx % 2 === 0 && idx + 1 < args.length ? walkCondition(arg) : walkExpr(arg)))];
+                }
+                return [expr[0], ...expr.slice(1).map(walkExpr)];
+            };
+            const rewritten = walkExpr(tpl.mathJson);
+            if (latchSpecs.size > 0) {
+                tpl.mathJson = rewritten;
+                for (const [k, v] of latchSpecs) tpl.symbols.set(k, v);
+                for (const plan of model.nodePlans) {
+                    for (const c of plan.contributions) {
+                        if (c.patternLoop?.arrayIndex === arrayIndex) {
+                            c.patternLoop.mathJson = rewritten;
+                            for (const [k, v] of latchSpecs) c.patternLoop.symbols.set(k, v);
+                        }
+                    }
+                }
+            }
+        }
+        let resetOffset = functions.resets.length + patternResets.reduce((sum, entry) => sum + entry.arrayPlan.activeCount * entry.slots.length, 0);
+        if (arrayPlan.resets.length) {
+            const slots = arrayPlan.resets.map((reset, slotIndex) => {
+                const latches = new Map();
+                const cond = (expr) => {
+                    if (Array.isArray(expr) && expr[0] in orderings && expr.length >= 3) {
+                        const cmp = orderings[expr[0]];
+                        const reads = [];
+                        for (let p = 1; p + 1 < expr.length; ++p) {
+                            const spec = allocatePatternComparison(arrayPlan, arrayIndex, reset.symbols, cmp, expr[p], expr[p + 1], true);
+                            const symKey = `__patResetLatch${slotIndex}_${latches.size}`;
+                            latches.set(symKey, spec);
+                            reads.push(symKey);
+                        }
+                        return reads.length === 1 ? reads[0] : ['And', ...reads];
+                    }
+                    if (Array.isArray(expr) && ['And', 'Or', 'Not'].includes(expr[0])) return [expr[0], ...expr.slice(1).map(cond)];
+                    return expr;
+                };
+                const latched = cond(reset.condition);
+                let crossingSpec = null;
+                if (reset.crossing) {
+                    crossingSpec = allocatePatternComparison(arrayPlan, arrayIndex, reset.symbols, orderings.GreaterEqual, reset.crossing.left, reset.crossing.right, true);
+                    patternCrossings.push({ arrayIndex, resetOffset, slotCount: arrayPlan.resets.length, slotIndex, crossingSpec, direction: reset.crossing.direction, crossingGroupIndex: crossingSpec.groupIndex });
+                }
+                return { slotIndex, reset, latched, latches, crossingSpec };
+            });
+            patternResets.push({ arrayIndex, arrayPlan, resetOffset, slots });
+        }
+    });
+    for (const g of patternGroups) if (g.kind === 'sharedNode') g.nodeFnByNode = g.nodeFnByNode.map((x) => (x < 0 ? totalCount : x));
+    functions.totalCount = totalCount;
+    functions.patternGroups = patternGroups;
+    functions.patternResets = patternResets;
+    functions.patternCrossings = patternCrossings;
     return functions;
 }
 
@@ -352,7 +503,7 @@ function crossingFunctionOf(functions, nodeIndex, plan, reset) {
 
 // Whether a model's resets hold a crossing: anywhere, and in a relationship's.
 const hasResetCrossings = (model) => model.nodePlans.some((plan) => (plan.resets ?? []).some((reset) => reset.crossing)) || hasRelationshipCrossings(model);
-const hasRelationshipCrossings = (model) => (model.relationshipResets ?? []).some((reset) => reset.crossing);
+const hasRelationshipCrossings = (model) => (model.relationshipResets ?? []).some((reset) => reset.crossing) || (model.patternArrays ?? []).some((array) => array.resets.some((reset) => reset.crossing));
 const planHasCrossings = (plan) => (plan.resets ?? []).some((reset) => reset.crossing);
 // The crossing flags, as the Resets constructor's last argument (written only where one is a crossing, so a model without reads as before).
 const cppCrossingArgument = (resets) => (resets.some((reset) => reset.crossing) ? `, std::vector<unsigned char>{ ${resets.map((reset) => (reset.crossing ? 1 : 0)).join(', ')} }` : '');
@@ -362,23 +513,70 @@ const pythonCrossingArgument = (resets) => (resets.some((reset) => reset.crossin
 // from its node's states in the whole vector just before the instant, and `resets`, which applies them (resets.hpp) with the latches read
 // again after each round; `resetting`, the events the method is given, applying them after an event it lands on; and applyWholeResets,
 // which a global step's instant calls too. A global step that has used up its events while resets fire stops, as the engine's Zeno guard.
+function emitPatternMemberCheckCpp(arrayPlan, arrayIndex, offsetExpr, slotVar, memberVar, stateNames, indent) {
+    const defName = 'name' in arrayPlan.rawDefinition ? `"${cppStringText(arrayPlan.rawDefinition.name)}"` : null;
+    const memberNameExpr = arrayPlan.perMemberNames
+        ? `arr${arrayIndex}_names[${memberVar}]`
+        : defName ?? `(std::string("${cppStringText(arrayPlan.name)} ") + std::to_string(pair.src + 1) + "\u2013" + std::to_string(pair.dst + 1))`;
+    return [
+        `${indent}if (resets.endless && resets.culprit >= ${offsetExpr} && resets.culprit < ${offsetExpr} + arr${arrayIndex}_pairs.size() * ${stateNames.length}) {`,
+        `${indent}    const std::size_t off = resets.culprit - ${offsetExpr};`,
+        `${indent}    const auto& ${memberVar === 'pair.member' ? 'pair' : 'pair'} = arr${arrayIndex}_pairs[off / ${stateNames.length}];`,
+        `${indent}    const std::size_t ${slotVar} = off % ${stateNames.length};`,
+        `${indent}    const std::string memberTitle = ${memberNameExpr};`,
+        ...stateNames.map((stateName, si) => `${indent}    if (${slotVar} == ${si}) throw std::runtime_error("Resets set each other without end at " + std::to_string(resetTime) + " s: " + memberTitle + "'s reset of ${cppStringText(stateName)} fired 100 times without time passing. A reset's new value must not make its own condition become true again.");`),
+        `${indent}}`,
+        `${indent}if (resets.notFinite && resets.culprit >= ${offsetExpr} && resets.culprit < ${offsetExpr} + arr${arrayIndex}_pairs.size() * ${stateNames.length}) {`,
+        `${indent}    const std::size_t off = resets.culprit - ${offsetExpr};`,
+        `${indent}    const auto& pair = arr${arrayIndex}_pairs[off / ${stateNames.length}];`,
+        `${indent}    const std::size_t ${slotVar} = off % ${stateNames.length};`,
+        `${indent}    const std::string memberTitle = ${memberNameExpr};`,
+        ...stateNames.map((stateName, si) => `${indent}    if (${slotVar} == ${si}) throw std::runtime_error(memberTitle + "'s reset of ${cppStringText(stateName)} gave a value that is not a finite number at " + std::to_string(resetTime) + " s, so the run stopped there.");`),
+        `${indent}}`
+    ];
+}
+
 function cppWholeResetLines(model, functions) {
     const resets = functions.resets ?? [];
-    if (!resets.length) return [];
+    const patResets = functions.patternResets ?? [];
+    if (!resets.length && !patResets.length) return [];
+    const totalResetsCount = resets.length + patResets.reduce((sum, entry) => sum + entry.arrayPlan.activeCount * entry.slots.length, 0);
+    const fnTotal = switchingCount(functions);
     const crossings = wholeCrossings(functions);
+    const patCrossings = functions.patternCrossings ?? [];
+    const anyCrossings = crossings.length > 0 || patCrossings.length > 0;
+    const sharedRegularCrossings = new Set(crossings.map((c) => c.function)).size < crossings.length;
+    const usePostFlipClear = sharedRegularCrossings || patCrossings.length > 0;
     const latchTexts = (entry) => new Map([...entry.latches].map(([key, value]) => [key, value.text]));
+    const patLatchMap = (entry) => new Map([...entry.latches].map(([key, spec]) => [key, spec]));
+    const resetArmingLine = functions.patternGroups?.length ? [
+        '    switching.resetArming.clear();',
+        `    switching.resetArming.insert(switching.resetArming.end(), { ${functions.map((fn) => (fn.reset ? 1 : 0)).join(', ')} });`,
+        ...functions.patternGroups.map((g) => `    switching.resetArming.insert(switching.resetArming.end(), ${g.count}, ${g.isReset ? 1 : 0});`)
+    ] : [`    switching.resetArming = { ${functions.map((fn) => (fn.reset ? 1 : 0)).join(', ')} };`];
     return [
         '    // Resets (docs/proposals/resetAtEvent.md): each reset\'s condition read from its comparisons\' latches, and its new value from its node\'s',
         '    // states just before the instant; applied at each event a step lands on, and at each global step\'s instant.',
-        `    switching.resetArming = { ${functions.map((fn) => (fn.reset ? 1 : 0)).join(', ')} };`,
-        `    switching.overshoots.assign(${functions.length}, 0.0);`,
+        ...resetArmingLine,
+        `    switching.overshoots.assign(${fnTotal}, 0.0);`,
         '    const auto resetHeldOf = [&](double, const std::vector<double>&, std::vector<unsigned char>& held) {',
-        `        held.resize(${resets.length});`,
+        `        held.resize(${totalResetsCount});`,
         ...loopedLines(resets.map((entry, index) => ({ key: entry.reset.arrayId, lines: [`        held[${index}] = ${emitExpression(compileExpressionNode(entry.latched), latchTexts(entry), cppOperators)} ? 1 : 0;`] })), 'cpp'),
+        ...patResets.flatMap(({ arrayIndex, arrayPlan, resetOffset, slots }) => [
+            `        for (std::size_t m = 0; m < arr${arrayIndex}_pairs.size(); ++m) {`,
+            `            const auto& pair = arr${arrayIndex}_pairs[m];`,
+            `            const std::size_t base = ${resetOffset} + m * ${slots.length};`,
+            ...slots.map((slot, si) => {
+                const syms = new Map([...slot.reset.symbols, ...patLatchMap(slot)]);
+                const texts = patternSymbolTexts(syms, 'cpp', { arrayIndex, vector: 'switching.latches', doubleLiteral });
+                return `            held[base + ${si}] = ${emitExpression(compileExpressionNode(slot.latched), texts, cppOperators)} ? 1 : 0;`;
+            }),
+            '        }'
+        ]),
         '    };',
         '    const auto resetValuesOf = [&](double resetTime, const std::vector<double>& values, const std::vector<unsigned char>& firing, std::vector<double>& next) {',
         '        static_cast<void>(resetTime);',
-        `        next.resize(${resets.length});`,
+        `        next.resize(${totalResetsCount});`,
         ...loopedLines(resets.map((entry, index) => {
             const value = emitExpression(compileExpressionNode(entry.reset.value), symbolTexts(entry.reset.symbols, 'cpp'), cppOperators);
             // A relationship's reads the whole vector just before the instant.
@@ -386,40 +584,103 @@ function cppWholeResetLines(model, functions) {
             const seed = entry.plan.node.states.map((state) => `values[${model.stateRecord.get(state.id).globalIndex}]`).join(', ');
             return { key: null, lines: [`        if (firing[${index}]) { [[maybe_unused]] const double state[${entry.plan.node.states.length}] = { ${seed} }; next[${index}] = ${value}; }`] };
         }), 'cpp'),
+        ...patResets.flatMap(({ arrayIndex, resetOffset, slots }) => [
+            `        for (std::size_t m = 0; m < arr${arrayIndex}_pairs.size(); ++m) {`,
+            `            const auto& pair = arr${arrayIndex}_pairs[m];`,
+            `            const std::size_t base = ${resetOffset} + m * ${slots.length};`,
+            ...slots.map((slot, si) => {
+                const texts = patternSymbolTexts(slot.reset.symbols, 'cpp', { arrayIndex, vector: 'values', time: 'reset', doubleLiteral });
+                const val = emitExpression(compileExpressionNode(slot.reset.value), texts, cppOperators);
+                return `            if (firing[base + ${si}]) next[base + ${si}] = ${val};`;
+            }),
+            '        }'
+        ]),
         '    };',
-        `    konjugate::integrators::Resets resets(resetHeldOf, resetValuesOf, std::vector<std::size_t>{ ${resets.map((entry) => entry.globalIndex).join(', ')} },`,
-        `        std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')} }${cppCrossingArgument(resets.map((entry) => entry.reset))});`,
+        ...(patResets.length ? [
+            '    static const std::vector<std::size_t> resetTargets = [&] {',
+            `        std::vector<std::size_t> out = { ${resets.map((entry) => entry.globalIndex).join(', ')} };`,
+            `        out.reserve(${totalResetsCount});`,
+            ...patResets.flatMap(({ arrayIndex, slots }) => [
+                `        for (const auto& pair : arr${arrayIndex}_pairs) {`,
+                ...slots.map((slot) => `            out.push_back(arr${arrayIndex}_s_${slot.reset.targetTableIndex}[${slot.reset.role === 'source' ? 'pair.src' : 'pair.dst'}]);`),
+                '        }'
+            ]),
+            '        return out;',
+            '    }();',
+            '    static const std::vector<unsigned char> resetCrosses = [&] {',
+            `        std::vector<unsigned char> out = { ${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')} };`,
+            ...patResets.map(({ arrayIndex, slots }) => `        for (std::size_t m = 0; m < arr${arrayIndex}_pairs.size(); ++m) out.insert(out.end(), { ${slots.map((slot) => (slot.reset.crosses ? 1 : 0)).join(', ')} });`),
+            '        return out;',
+            '    }();',
+            '    static const std::vector<unsigned char> resetAdds = [&] {',
+            `        std::vector<unsigned char> out = { ${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')} };`,
+            ...patResets.map(({ arrayIndex, slots }) => `        for (std::size_t m = 0; m < arr${arrayIndex}_pairs.size(); ++m) out.insert(out.end(), { ${slots.map((slot) => (slot.reset.adds ? 1 : 0)).join(', ')} });`),
+            '        return out;',
+            '    }();',
+            ...(anyCrossings ? [
+                '    static const std::vector<unsigned char> resetHasCrossing = [&] {',
+                `        std::vector<unsigned char> out = { ${resets.map((entry) => (entry.reset.crossing ? 1 : 0)).join(', ')} };`,
+                ...patResets.map(({ arrayIndex, slots }) => `        for (std::size_t m = 0; m < arr${arrayIndex}_pairs.size(); ++m) out.insert(out.end(), { ${slots.map((slot) => (slot.reset.crossing ? 1 : 0)).join(', ')} });`),
+                '        return out;',
+                '    }();'
+            ] : []),
+            `    konjugate::integrators::Resets resets(resetHeldOf, resetValuesOf, resetTargets, resetCrosses, resetAdds${anyCrossings ? ', resetHasCrossing' : ''});`
+        ] : [
+            `    konjugate::integrators::Resets resets(resetHeldOf, resetValuesOf, std::vector<std::size_t>{ ${resets.map((entry) => entry.globalIndex).join(', ')} },`,
+            `        std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')} }${cppCrossingArgument(resets.map((entry) => entry.reset))});`
+        ]),
         '    std::size_t resetsThisGlobalStep = 0;',
         ...cppWholeCrossingLines(functions, crossings),
-        `    const auto applyWholeResets = [&](double resetTime, std::vector<double>& values${crossings.length ? ', bool atEvent = false' : ''}) {`,
-        ...(crossings.length ? [
+        `    const auto applyWholeResets = [&](double resetTime, std::vector<double>& values${anyCrossings ? ', bool atEvent = false' : ''}) {`,
+        ...(anyCrossings ? [
             '        // The crossings that happened along the flow at this event: a crossing function flipped here, in its reset\'s direction, unless it',
             '        // had been put exactly on zero (by a jump, or at the start), from which its leaving is no crossing.',
             '        if (atEvent && switching.lastFired == resetTime) {',
-            ...loopedLines(crossings.map(({ index, function: fn, direction }) => ({ key: resets[index].reset.arrayId, lines: [
+            ...(usePostFlipClear ? [
+                `            std::vector<unsigned char> flippedNow(${fnTotal}, 0);`,
+                '            for (const std::size_t fn : switching.lastFlipped) flippedNow[fn] = 1;',
+                ...loopedLines(crossings.map(({ index, function: fn, direction }) => ({ key: resets[index].reset.arrayId, lines: [
+                    `            if (flippedNow[${fn}]) resets.crossed[${index}] = !crossingZero[${fn}] && ${direction === 2 ? 'true' : direction === 1 ? `switching.latches[${fn}] != 0.0` : `switching.latches[${fn}] == 0.0`} ? 1 : 0;`
+                ] })), 'cpp'),
+                ...patCrossings.flatMap(({ arrayIndex, resetOffset, slotCount, slotIndex, crossingSpec, direction }) => {
+                    const fnExpr = crossingSpec.shared
+                        ? `arr${arrayIndex}_fn_${crossingSpec.groupIndex}[${crossingSpec.end === 'source' ? 'pair.src' : 'pair.dst'}]`
+                        : `${crossingSpec.baseFn} + pair.member`;
+                    const dirCond = direction === 2 ? 'true' : direction === 1 ? 'switching.latches[fn] != 0.0' : 'switching.latches[fn] == 0.0';
+                    return [
+                        `            for (std::size_t m = 0; m < arr${arrayIndex}_pairs.size(); ++m) {`,
+                        `                const auto& pair = arr${arrayIndex}_pairs[m];`,
+                        `                const std::size_t fn = ${fnExpr};`,
+                        `                if (flippedNow[fn]) resets.crossed[${resetOffset} + m * ${slotCount} + ${slotIndex}] = !crossingZero[fn] && (${dirCond}) ? 1 : 0;`,
+                        '            }'
+                    ];
+                }),
+                '            for (const std::size_t fn : switching.lastFlipped) crossingZero[fn] = 0;'
+            ] : loopedLines(crossings.map(({ index, function: fn, direction }) => ({ key: resets[index].reset.arrayId, lines: [
                 `            if (std::find(switching.lastFlipped.begin(), switching.lastFlipped.end(), std::size_t{${fn}}) != switching.lastFlipped.end()) {`,
                 `                resets.crossed[${index}] = !crossingZero[${fn}] && ${direction === 2 ? 'true' : direction === 1 ? `switching.latches[${fn}] != 0.0` : `switching.latches[${fn}] == 0.0`} ? 1 : 0;`,
                 `                crossingZero[${fn}] = 0;`,
                 '            }'
-            ] })), 'cpp'),
+            ] })), 'cpp')),
             '        }'
         ] : []),
         '        const std::size_t before = resets.fired.size();',
         '        const bool changed = resets.apply(resetTime, values, [&](double when, std::vector<double>& reached) { switching.relatch(when, reached, true); });',
-        ...(crossings.length ? ['        if (changed || !atEvent) resyncCrossings(resetTime, values);'] : []),
+        ...(anyCrossings ? ['        if (changed || !atEvent) resyncCrossings(resetTime, values);'] : []),
         '        resetsThisGlobalStep += resets.fired.size() - before;',
         '        resets.fired.clear();',
         ...loopedLines(resets.map((entry, index) => ({ key: entry.reset.arrayId, lines: [
             `        if (resets.endless && resets.culprit == ${index}) throw std::runtime_error(${resetMessages(entry.reset).endless('resetTime', 'cpp')});`,
             `        if (resets.notFinite && resets.culprit == ${index}) throw std::runtime_error(${resetMessages(entry.reset).notFinite('resetTime', 'cpp')});`
         ] })), 'cpp'),
+        ...patResets.flatMap(({ arrayIndex, arrayPlan, resetOffset, slots }) => emitPatternMemberCheckCpp(arrayPlan, arrayIndex, resetOffset, 'slot', 'pair.member', slots.map((s) => s.reset.stateName), '        ')),
         '        if (switching.chattering && resetsThisGlobalStep) throw std::runtime_error("Resets fired without end within one global step, ending at " + std::to_string(resetTime) + " s: the model asks for infinitely many resets in a finite time. Give it a way to come to rest.");',
         '        return changed;',
         '    };',
         '    // At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.',
         '    const auto applyEventResets = [&](double resetTime, std::vector<double>& values) {',
         '        switching.landed(resetTime, values);',
-        `        return applyWholeResets(resetTime, values${crossings.length ? ', true' : ''});`,
+        `        return applyWholeResets(resetTime, values${anyCrossings ? ', true' : ''});`,
         '    };',
         '    ResettingEvents<decltype(switching), decltype(applyEventResets)> resetting{switching, applyEventResets};'
     ];
@@ -434,46 +695,91 @@ function wholeCrossings(functions) {
 // leaving it is not counted; and resyncCrossings, which after an instant's jumps reads each crossing function as it now is, without counting
 // it, unless it is still within rounding of the event that latched it (as the engine's resyncCrossings).
 function cppWholeCrossingLines(functions, crossings) {
-    if (!crossings.length) return [];
+    const patCrossings = functions.patternCrossings ?? [];
+    if (!crossings.length && !patCrossings.length) return [];
+    const fnTotal = switchingCount(functions);
+    const uniqueFns = [...new Set(crossings.map((entry) => entry.function))];
+    const uniqueGroupIndexes = [...new Set(patCrossings.map((entry) => entry.crossingGroupIndex))];
+    const groupLoopLines = uniqueGroupIndexes.flatMap((groupIdx) => {
+        const g = functions.patternGroups[groupIdx];
+        if (!g) return [];
+        return [
+            `        for (std::size_t function = ${g.baseFn}; function < ${g.baseFn + g.count}; ++function) {`,
+            '            if (!switching.armed[function] && std::abs(g[function]) <= 2.0 * switching.overshoots[function]) continue;',
+            '            if (g[function] == 0.0) { crossingZero[function] = 1; continue; }',
+            '            const double latch = g[function] >= 0.0 ? 1.0 : 0.0;',
+            '            if (switching.latches[function] != latch) {',
+            '                switching.latches[function] = latch;',
+            '                switching.armed[function] = std::abs(g[function]) > 2.0 * switching.overshoots[function] ? 1 : 0;',
+            '            }',
+            '        }'
+        ];
+    });
     return [
-        `    std::vector<unsigned char> crossingZero(${functions.length}, 0);`,
+        `    std::vector<unsigned char> crossingZero(${fnTotal}, 0);`,
         '    const auto resyncCrossings = [&](double resetTime, const std::vector<double>& values) {',
-        `        std::vector<double> g(${functions.length}, 0.0);`,
+        `        std::vector<double> g(${fnTotal}, 0.0);`,
         '        switching.evaluate(resetTime, values, g);',
-        `        for (const std::size_t function : { ${crossings.map((entry) => `std::size_t{${entry.function}}`).join(', ')} }) {`,
-        '            if (!switching.armed[function] && std::abs(g[function]) <= 2.0 * switching.overshoots[function]) continue;',
-        '            if (g[function] == 0.0) {',
-        '                crossingZero[function] = 1;',
-        '                continue;',
-        '            }',
-        '            const double latch = g[function] >= 0.0 ? 1.0 : 0.0;',
-        '            if (switching.latches[function] != latch) {',
-        '                switching.latches[function] = latch;',
-        '                switching.armed[function] = std::abs(g[function]) > 2.0 * switching.overshoots[function] ? 1 : 0;',
-        '            }',
-        '        }',
+        ...(uniqueFns.length ? [
+            `        for (const std::size_t function : { ${uniqueFns.map((fn) => `std::size_t{${fn}}`).join(', ')} }) {`,
+            '            if (!switching.armed[function] && std::abs(g[function]) <= 2.0 * switching.overshoots[function]) continue;',
+            '            if (g[function] == 0.0) {',
+            '                crossingZero[function] = 1;',
+            '                continue;',
+            '            }',
+            '            const double latch = g[function] >= 0.0 ? 1.0 : 0.0;',
+            '            if (switching.latches[function] != latch) {',
+            '                switching.latches[function] = latch;',
+            '                switching.armed[function] = std::abs(g[function]) > 2.0 * switching.overshoots[function] ? 1 : 0;',
+            '            }',
+            '        }'
+        ] : []),
+        ...groupLoopLines,
         '    };'
     ];
 }
 
 function pythonWholeCrossingLines(functions, crossings) {
-    if (!crossings.length) return [];
+    const patCrossings = functions.patternCrossings ?? [];
+    if (!crossings.length && !patCrossings.length) return [];
+    const fnTotal = switchingCount(functions);
+    const uniqueFns = [...new Set(crossings.map((entry) => entry.function))];
+    const uniqueGroupIndexes = [...new Set(patCrossings.map((entry) => entry.crossingGroupIndex))];
+    const groupLoopLines = uniqueGroupIndexes.flatMap((groupIdx) => {
+        const g = functions.patternGroups[groupIdx];
+        if (!g) return [];
+        return [
+            `        for function in range(${g.baseFn}, ${g.baseFn + g.count}):`,
+            '            if not switching.armed[function] and abs(g[function]) <= 2.0 * switching.overshoots[function]:',
+            '                continue',
+            '            if g[function] == 0.0:',
+            '                crossing_zero[function] = 1',
+            '                continue',
+            '            latch = 1.0 if g[function] >= 0.0 else 0.0',
+            '            if switching.latches[function] != latch:',
+            '                switching.latches[function] = latch',
+            '                switching.armed[function] = abs(g[function]) > 2.0 * switching.overshoots[function]'
+        ];
+    });
     return [
-        `    crossing_zero = [0] * ${functions.length}`,
+        `    crossing_zero = [0] * ${fnTotal}`,
         '',
         '    def resync_crossings(reset_time, values):',
-        `        g = [0.0] * ${functions.length}`,
+        `        g = [0.0] * ${fnTotal}`,
         '        switching.evaluate(reset_time, values, g)',
-        `        for function in [${crossings.map((entry) => entry.function).join(', ')}]:`,
-        '            if not switching.armed[function] and abs(g[function]) <= 2.0 * switching.overshoots[function]:',
-        '                continue',
-        '            if g[function] == 0.0:',
-        '                crossing_zero[function] = 1',
-        '                continue',
-        '            latch = 1.0 if g[function] >= 0.0 else 0.0',
-        '            if switching.latches[function] != latch:',
-        '                switching.latches[function] = latch',
-        '                switching.armed[function] = abs(g[function]) > 2.0 * switching.overshoots[function]',
+        ...(uniqueFns.length ? [
+            `        for function in [${uniqueFns.join(', ')}]:`,
+            '            if not switching.armed[function] and abs(g[function]) <= 2.0 * switching.overshoots[function]:',
+            '                continue',
+            '            if g[function] == 0.0:',
+            '                crossing_zero[function] = 1',
+            '                continue',
+            '            latch = 1.0 if g[function] >= 0.0 else 0.0',
+            '            if switching.latches[function] != latch:',
+            '                switching.latches[function] = latch',
+            '                switching.armed[function] = abs(g[function]) > 2.0 * switching.overshoots[function]'
+        ] : []),
+        ...groupLoopLines,
         ''
     ];
 }
@@ -556,6 +862,304 @@ function exportKinds(nodes, edges) {
     return { nodes: copies, onceNodeIds, settleUpdateIds };
 }
 
+
+function unpackedMatchesRecord(record, unpackedEdges) {
+    const def = record.definition ?? {};
+    if (def.enabled === false) return unpackedEdges.length === 0;
+    const detached = new Set(record.detached ?? []);
+    const defParams = def.parameters ?? [];
+    const defResets = def.resets ?? [];
+    const perMemberParams = record.perMember?.parameters ?? {};
+    const perMemberNames = record.perMember?.names ?? null;
+    const defEqCanon = def.equationModel?.mathJson != null ? canonicalJson(def.equationModel.mathJson) : '';
+    const resetCanon = defResets.map((reset) => ({
+        fires: reset.fires ?? null,
+        role: reset.role ?? null,
+        when: canonicalJson(reset.when?.mathJson ?? null),
+        value: canonicalJson(reset.value?.mathJson ?? null),
+        params: reset.parameters ?? []
+    }));
+    let cursor = 0;
+    for (const member of arrayMembers(record)) {
+        if (detached.has(member.id)) continue;
+        if (cursor >= unpackedEdges.length) return false;
+        const edge = unpackedEdges[cursor++];
+        if (edge.id !== member.id) return false;
+        if ((edge.enabled !== false) !== (def.enabled !== false)) return false;
+        if (edge.directionality !== def.directionality) return false;
+        if (perMemberNames && edge.name !== perMemberNames[member.index]) return false;
+        const edgeParams = edge.parameters ?? [];
+        if (edgeParams.length !== defParams.length) return false;
+        for (let i = 0; i < defParams.length; ++i) {
+            const dp = defParams[i];
+            const ep = edgeParams[i];
+            const expectedVal = dp.symbol in perMemberParams ? perMemberParams[dp.symbol][member.index] : dp.value;
+            if (ep.symbol !== dp.symbol || !Object.is(ep.value, expectedVal) || ep.scheduleKey !== dp.scheduleKey) return false;
+        }
+        const edgeEqCanon = edge.equationModel?.mathJson != null ? canonicalJson(edge.equationModel.mathJson) : '';
+        if (edgeEqCanon !== defEqCanon) return false;
+        const edgeResets = edge.resets ?? [];
+        if (edgeResets.length !== resetCanon.length) return false;
+        for (let i = 0; i < resetCanon.length; ++i) {
+            const dr = resetCanon[i];
+            const er = edgeResets[i];
+            if ((er.fires ?? null) !== dr.fires || (er.role ?? null) !== dr.role) return false;
+            if (canonicalJson(er.when?.mathJson ?? null) !== dr.when || canonicalJson(er.value?.mathJson ?? null) !== dr.value) return false;
+            const eParams = er.parameters ?? [];
+            if (eParams.length !== dr.params.length) return false;
+            for (let j = 0; j < dr.params.length; ++j) {
+                if (!Object.is(eParams[j].value, dr.params[j].value) || eParams[j].scheduleKey !== dr.params[j].scheduleKey) return false;
+            }
+        }
+    }
+    return cursor === unpackedEdges.length;
+}
+
+// The places of the nodes whose members add to node `nodePos`'s term (a directed array's only where the node is the output's end), in the
+// pattern's order: from the node's table of members, or worked out from its place.
+function patternPartners(arrayPlan, nodePos, template) {
+    const directed = template.directionality === 'directed';
+    if (arrayPlan.nodeMembers) {
+        return [...new Set(arrayPlan.nodeMembers[nodePos].filter(([, , , isTarget]) => !directed || (isTarget ? 'target' : 'source') === template.outputRole).map(([place]) => place))];
+    }
+    const count = arrayPlan.nodes.length;
+    const before = Array.from({ length: nodePos }, (_, place) => place);
+    const after = Array.from({ length: count - nodePos - 1 }, (_, place) => nodePos + 1 + place);
+    if (arrayPlan.ordered || !directed) return [...before, ...after];
+    return template.outputRole === 'target' ? before : after;
+}
+
+// Node `nodePos`'s members that add to its term, in the pattern's order, each [the other end's place, the member's index, its index among
+// the active members, 1 when the node is the member's target].
+function patternEntries(arrayPlan, nodePos, template) {
+    const directed = template.directionality === 'directed';
+    const adds = (isTarget) => !directed || (isTarget ? 'target' : 'source') === template.outputRole;
+    if (arrayPlan.nodeMembers) return arrayPlan.nodeMembers[nodePos].filter((entry) => adds(entry[3]));
+    const count = arrayPlan.nodes.length;
+    const index = arrayPlan.ordered ? (i, j) => i * (count - 1) + (j < i ? j : j - 1) : (i, j) => i * count - (i * (i + 1)) / 2 + (j - i - 1);
+    const entries = [];
+    for (let other = 0; other < count; ++other) {
+        if (other === nodePos) continue;
+        if (arrayPlan.ordered || other < nodePos) { if (adds(1)) entries.push([other, index(other, nodePos), index(other, nodePos), 1]); }
+        if (arrayPlan.ordered || other > nodePos) { if (adds(0)) entries.push([other, index(nodePos, other), index(nodePos, other), 0]); }
+    }
+    return entries.sort((left, right) => left[1] - right[1]);
+}
+
+function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
+    const { nodeById, nodePlanById, nodePlans, stateRecord, disabledNodeIds, saidKinds, updateStateIds, options, schedules } = ctx;
+    const def = record.definition ?? {};
+    const ordered = record.members.pattern === 'orderedPairs';
+    // A list of pairs (pattern "pairs"): its nodes in the order the pairs first name them, and each pair as the places of its two (null for a
+    // pair with a hole, a member skipped with its index counted), written as a table the exported code reads.
+    const listed = record.members.pattern === 'pairs';
+    const rawList = listed ? [...new Set(record.members.pairs.flat().filter((id) => id != null))] : record.members.nodes.list;
+    const placeOf = new Map(rawList.map((id, place) => [id, place]));
+    const pairTable = listed ? record.members.pairs.map(([source, target]) => (source == null || target == null ? null : [placeOf.get(source), placeOf.get(target)])) : null;
+    // Every member in the pattern's order, as its two places and its index (holes included, for the index to count them).
+    const forEachMember = (visit) => {
+        if (listed) {
+            pairTable.forEach((pair, index) => visit(pair ? pair[0] : -1, pair ? pair[1] : -1, index));
+            return;
+        }
+        let index = 0;
+        for (let i = 0; i < rawList.length; ++i) {
+            for (let j = ordered ? 0 : i + 1; j < rawList.length; ++j) {
+                if (i === j) continue;
+                visit(i, j, index++);
+            }
+        }
+    };
+    const rawNodes = rawList.map((id, placeZero) => {
+        const node = id != null ? nodeById.get(id) ?? null : null;
+        const plan = node ? nodePlanById.get(id) ?? null : null;
+        return {
+            place: placeZero + 1,
+            nodeId: id,
+            node,
+            plan,
+            nodeIndex: plan ? nodePlans.indexOf(plan) : -1,
+            enabled: Boolean(node && plan && !disabledNodeIds.has(id))
+        };
+    });
+    const allEnabled = rawNodes.every((entry) => entry.enabled);
+    const detachedSet = new Set(record.detached ?? []);
+    const detachedIndicesSet = new Set();
+    if (detachedSet.size > 0 && Array.isArray(record.memberIds?.list)) {
+        record.memberIds.list.forEach((id, index) => { if (detachedSet.has(id)) detachedIndicesSet.add(index); });
+    } else if (detachedSet.size > 0 && record.memberIds) {
+        const { first, step } = record.memberIds;
+        const total = memberCount(record.members);
+        for (const id of detachedSet) {
+            const idx = (id - first) / step;
+            if (Number.isInteger(idx) && idx >= 0 && idx < total) detachedIndicesSet.add(idx);
+        }
+    }
+    const detachedIndices = [...detachedIndicesSet].sort((a, b) => a - b);
+    let activeCount = 0;
+    const usedAnyMask = new Array(rawNodes.length).fill(false);
+    // Each node's members in the pattern's order, as [the other end's place, the member's index, its index among the active members, 1
+    // when the node is the member's target]: what a node's term reads under a list of pairs.
+    // Made only where a node's members cannot be worked out from its place: a list of pairs, a member detached, a node disabled, or values
+    // of each member's own.
+    const tables = listed || detachedIndicesSet.size > 0 || !allEnabled || Object.keys(record.perMember?.parameters ?? {}).length > 0;
+    const nodeMembers = tables ? rawNodes.map(() => []) : null;
+    forEachMember((i, j, index) => {
+        if (i < 0 || detachedIndicesSet.has(index) || !rawNodes[i].enabled || !rawNodes[j].enabled) return;
+        if (tables) {
+            nodeMembers[i].push([j, index, activeCount, 0]);
+            nodeMembers[j].push([i, index, activeCount, 1]);
+        }
+        ++activeCount;
+        usedAnyMask[i] = true;
+        usedAnyMask[j] = true;
+    });
+
+    const stateTables = [];
+    const stateTableKeys = new Map();
+    const registerStateTable = (stateRef) => {
+        const match = typeof stateRef === 'string' ? /^(source|target)\.(.+)$/.exec(stateRef) : null;
+        if (!match) return { fixed: true, globalIndex: stateRecord.get(stateRef)?.globalIndex };
+        const end = match[1];
+        const symbol = match[2];
+        const globals = [];
+        const locals = [];
+        for (const entry of rawNodes) {
+            if (!entry.enabled) {
+                globals.push(-1);
+                locals.push(undefined);
+                continue;
+            }
+            const state = entry.node.states.find((s) => s.symbol === symbol);
+            const rec = state ? stateRecord.get(state.id) : null;
+            if (!rec) throw new Error(`Relationship array "${record.name}" reads state "${symbol}" missing on node "${entry.node.name}".`);
+            globals.push(rec.globalIndex);
+            locals.push(entry.plan.localIndexByStateId.get(state.id));
+        }
+        const key = globals.join(',');
+        let tableIndex = stateTableKeys.get(key);
+        if (tableIndex === undefined) {
+            tableIndex = stateTables.length;
+            stateTables.push(globals);
+            stateTableKeys.set(key, tableIndex);
+        }
+        return { fixed: false, end, tableIndex, localByNode: locals };
+    };
+
+    const perMemberColumns = [];
+    const perMemberColBySymbol = new Map();
+    const perMemberParams = record.perMember?.parameters ?? {};
+    for (const [symbol, values] of Object.entries(perMemberParams)) {
+        const colIndex = perMemberColumns.length;
+        perMemberColumns.push({ symbol, values });
+        perMemberColBySymbol.set(symbol, colIndex);
+    }
+
+    const buildTemplateSymbols = (bindings, parameters, time, rawParameters = []) => {
+        const rawBySymbol = new Map((rawParameters ?? []).map((p) => [p.symbol, p]));
+        const paramById = new Map((parameters ?? []).map((p) => {
+            const idKey = typeof p.id === 'string' ? `${record.id}:${p.id}` : p.id;
+            const raw = rawBySymbol.get(p.symbol);
+            return [p.id, { ...p, id: idKey, ...(raw?.sharedParameterId != null ? { sharedParameterId: raw.sharedParameterId } : {}) }];
+        }));
+        const paramBySymbol = new Map((parameters ?? []).map((p) => [p.symbol, paramById.get(p.id)]));
+        const symbols = new Map();
+        for (const binding of bindings ?? []) {
+            if (binding.kind === 'time') {
+                symbols.set(binding.symbol, { time, comment: 'simulation time', unit: 's' });
+            } else if (binding.kind === 'parameter') {
+                const param = paramById.get(binding.parameterId) ?? paramBySymbol.get(binding.symbol);
+                if (!param) throw new Error(`Relationship array "${record.name}" has an unresolved parameter binding.`);
+                if (perMemberColBySymbol.has(param.symbol)) {
+                    symbols.set(binding.symbol, { kind: 'perMemberParam', colIndex: perMemberColBySymbol.get(param.symbol), parameter: param, unit: param.unit ?? '' });
+                } else {
+                    symbols.set(binding.symbol, { ...parameterSymbol(param, time, schedules), parameter: param, unit: param.unit ?? '' });
+                }
+            } else {
+                const resolved = registerStateTable(binding.stateId);
+                if (resolved.fixed) {
+                    const rec = stateRecord.get(binding.stateId);
+                    if (!rec) throw new Error(`Relationship array "${record.name}" reads a disabled or missing state.`);
+                    symbols.set(binding.symbol, { text: `snapshot[${rec.globalIndex}]`, globalIndex: rec.globalIndex, unit: rec.state.unit ?? '' });
+                } else {
+                    symbols.set(binding.symbol, { kind: 'nodeState', end: resolved.end, tableIndex: resolved.tableIndex, localByNode: resolved.localByNode });
+                }
+            }
+        }
+        return symbols;
+    };
+
+    const rawDef = rawRecord?.definition ?? {};
+    const resets = (def.resets ?? []).map((reset, slotIndex) => {
+        const rawReset = rawDef.resets?.[slotIndex];
+        const symbols = buildTemplateSymbols(reset.bindings ?? [], def.parameters ?? [], 'reset', rawDef.parameters ?? []);
+        const role = reset.role ?? (/^(source|target)\./.exec(reset.stateId ?? '')?.[1] ?? 'target');
+        const stateSymbol = reset.state ?? (/^(?:source|target)\.(.+)$/.exec(reset.stateId ?? '')?.[1] ?? null);
+        const firstActive = rawNodes.find((entry) => entry.enabled);
+        const targetState = stateSymbol && firstActive ? firstActive.node.states.find((s) => s.symbol === stateSymbol) : null;
+        if (!targetState) throw new Error(`A reset of relationship array "${record.name}" sets a state missing from its nodes.`);
+        const targetTable = registerStateTable(`${role}.${targetState.symbol}`);
+        const targetSym = (reset.bindings ?? []).find((b) => b.kind === 'state' && (b.stateId === reset.stateId || b.stateId === `${role}.${targetState.symbol}`))?.symbol;
+        const kick = resetKickTerm(reset.value.mathJson, targetSym);
+        const { crossing, guard } = splitResetCrossing(reset.when.mathJson);
+        if (options.wholeModel && options.fmu) throw new LocalizedError('codeExport.relationshipResets', { name: record.name });
+        return {
+            slotIndex, role, stateName: targetState.name ?? '', targetTableIndex: targetTable.tableIndex,
+            crosses: reset.fires === 'crosses', adds: kick !== null, condition: guard, crossing,
+            value: kick ?? reset.value.mathJson, symbols, rawReset
+        };
+    });
+
+    const hasEquation = !relationshipResetsOnly(def) && activeCount > 0;
+    let equationTemplate = null;
+    if (hasEquation) {
+        const outRef = def.equationModel?.output?.stateId;
+        const outMatch = typeof outRef === 'string' ? /^(source|target)\.(.+)$/.exec(outRef) : null;
+        const outputRole = def.equationModel?.output?.role ?? outMatch?.[1] ?? 'target';
+        const firstActive = rawNodes.find((entry) => entry.enabled);
+        const outputSymbol = outMatch?.[2] ?? def.equationModel?.output?.symbol ?? firstActive?.node.states[0]?.symbol;
+        const symbols = buildTemplateSymbols(def.equationModel.bindings ?? [], def.parameters ?? [], 'start', rawDef.parameters ?? []);
+        equationTemplate = {
+            directionality: def.directionality ?? 'directed',
+            outputRole,
+            outputSymbol,
+            mathJson: def.equationModel.mathJson,
+            symbols
+        };
+        if (saidKinds) {
+            for (const entry of rawNodes) {
+                if (!entry.enabled) continue;
+                const st = entry.node.states.find((s) => s.symbol === outputSymbol);
+                if (st && updateStateIds.has(Number(st.id))) {
+                    throw new LocalizedError('codeExport.farEndUpdate', { name: record.name, node: entry.node.name, then: toOncePerStep(entry.node.name) });
+                }
+            }
+        }
+    }
+
+    return {
+        id: record.id,
+        name: record.name,
+        rawDefinition: def,
+        pattern: record.members.pattern,
+        ordered,
+        pairTable,
+        nodeMembers,
+        nodes: rawNodes,
+        allEnabled,
+        detachedIndices,
+        activeCount,
+        usedAnyMask,
+        stateTables,
+        perMemberColumns,
+        perMemberNames: record.perMember?.names ?? null,
+        hasEquation,
+        equationTemplate,
+        resets,
+        hasTwoEndedSwitching: false
+    };
+}
+
 // `options.wholeModel`: the model is run by a whole-model method, under which a node's integration does not apply.
 export function buildModel(sourceDocument, options = {}) {
     // Standalone programs have no runtime notion of sharing: bake each link to its shared value.
@@ -601,6 +1205,10 @@ export function buildModel(sourceDocument, options = {}) {
         nodeProvider: null
     }));
     const nodePlanById = new Map(nodePlans.map((plan) => [plan.node.id, plan]));
+    const stateOwnerNodeIndex = [];
+    for (const [nodeIdx, plan] of nodePlans.entries()) {
+        for (const state of plan.node.states) stateOwnerNodeIndex[stateRecord.get(state.id).globalIndex] = nodeIdx;
+    }
     // Stored parameter schedules, one table per shared parameter however many parameters link to it.
     const schedules = { list: [], byKey: new Map() };
 
@@ -657,7 +1265,114 @@ export function buildModel(sourceDocument, options = {}) {
         // refuses them by name rather than leave them out, which would run the model without them.
         if (node.resets?.length && options.wholeModel && options.fmu) throw new LocalizedError('codeExport.resets', { node: node.name });
     }
+    const unpackedByArrayId = new Map();
     for (const edge of document.edges ?? []) {
+        if (edge.arrayId == null) continue;
+        if (!unpackedByArrayId.has(edge.arrayId)) unpackedByArrayId.set(edge.arrayId, []);
+        unpackedByArrayId.get(edge.arrayId).push(edge);
+    }
+    const rawArraysById = new Map((sourceDocument.relationshipArrays ?? []).map((arr) => [arr.id, arr]));
+    const handledArrayIds = new Set();
+    const patternArrays = [];
+    const allNodesById = new Map((document.nodes ?? []).map((node) => [node.id, node]));
+    // After the model's own relationships, each array in its turn, as the expanded model lists its members: a member written out on its own
+    // as a relationship, or an array's terms (added to their nodes when the relationships reach the array, so each node adds them in the
+    // expanded model's order).
+    const fallbackEdges = [];
+    for (const record of document.relationshipArrays ?? []) {
+        const def = record.definition ?? {};
+        const pattern = record.members?.pattern;
+        const unpackedEdges = unpackedByArrayId.get(record.id) ?? [];
+        const rawRecord = rawArraysById.get(record.id);
+        let skipPattern = (pattern !== 'unorderedPairs' && pattern !== 'orderedPairs' && pattern !== 'pairs')
+            || def.implementation || Array.isArray(def.equationModel?.outputs)
+            || (unpackedEdges.length > 0 && !unpackedMatchesRecord(record, unpackedEdges));
+        if (!skipPattern && options.fmu) {
+            const rawParams = [...(rawRecord?.definition?.parameters ?? []), ...(rawRecord?.definition?.resets ?? []).flatMap((r) => r.parameters ?? [])];
+            if (rawParams.some((p) => typeof p.id === 'string' && p.sharedParameterId == null && p.schedule == null)
+                || Object.keys(record.perMember?.parameters ?? {}).length > 0) skipPattern = true;
+        }
+        const eqOnly = !relationshipResetsOnly(def);
+        if (!skipPattern && eqOnly && (options.equationPatternLoop === false || saidKinds)) {
+            skipPattern = true;
+        }
+        if (skipPattern) {
+            if (!unpackedEdges.length) {
+                const detached = new Set(record.detached ?? []);
+                for (const member of arrayMembers(record)) {
+                    if (!detached.has(member.id)) fallbackEdges.push(expandMember(record, member, allNodesById, { withArrayId: true }));
+                }
+            }
+            continue;
+        }
+        handledArrayIds.add(record.id);
+        if (def.enabled === false) continue;
+        const arrayPlan = buildPatternArrayPlan(record, rawRecord, patternArrays.length, {
+            nodeById, nodePlanById, nodePlans, stateRecord, stateOwnerNodeId, disabledNodeIds, saidKinds, updateStateIds, options, schedules
+        });
+        const arrayIndex = patternArrays.length;
+        patternArrays.push(arrayPlan);
+        const arrayTerms = { arrayTerms: [] };
+        fallbackEdges.push(arrayTerms);
+        if (arrayPlan.hasEquation && arrayPlan.equationTemplate) {
+            const tpl = arrayPlan.equationTemplate;
+            arrayPlan.nodes.forEach((nodeEntry, nodePos) => {
+                if (!nodeEntry.enabled) return;
+                const plan = nodeEntry.plan;
+                const targetState = nodeEntry.node.states.find((s) => s.symbol === tpl.outputSymbol);
+                if (!targetState) return;
+                const outLocal = plan.localIndexByStateId.get(targetState.id);
+                // The states the node's members bind, as the expanded export's relationships into this node bind them: each contributing
+                // member's other end and the node itself (the Jacobian's pattern and the stages' reads follow them).
+                const others = patternPartners(arrayPlan, nodePos, tpl);
+                if (!others.length) return;
+                const boundIds = [];
+                for (const v of tpl.symbols.values()) {
+                    if (v.kind === 'nodeState') {
+                        for (const other of [nodePos, ...others]) {
+                            const gid = arrayPlan.stateTables[v.tableIndex][other];
+                            if (gid >= 0) {
+                                const st = arrayPlan.nodes[other].node.states.find((s) => stateRecord.get(s.id)?.globalIndex === gid);
+                                if (st) boundIds.push(st.id);
+                            }
+                        }
+                    } else if (v.globalIndex !== undefined) {
+                        for (const rec of stateRecord.values()) if (rec.globalIndex === v.globalIndex) boundIds.push(rec.state.id);
+                    }
+                }
+                arrayTerms.arrayTerms.push({ plan, contribution: {
+                    entityLabel: `relationship array "${arrayPlan.name}"`,
+                    entity: messagePart('codeExport.entity.relationship', { name: arrayPlan.name }),
+                    outputStateId: targetState.id,
+                    outputLocalIndex: outLocal,
+                    negate: false,
+                    symbols: new Map(tpl.symbols),
+                    mathJson: tpl.mathJson,
+                    implementation: null,
+                    boundStateIds: [...new Set(boundIds)],
+                    algebraic: false,
+                    stateBindings: [],
+                    outputUnit: targetState.unit ?? '',
+                    programOwner: null,
+                    plan,
+                    editorTarget: { targetType: 'edge', edgeId: record.id },
+                    arrayId: record.id,
+                    patternLoop: {
+                        arrayPlan, arrayIndex, nodePos, mathJson: tpl.mathJson, symbols: new Map(tpl.symbols),
+                        outputLocalIndex: outLocal, outputRole: tpl.outputRole, ordered: arrayPlan.ordered, directionality: tpl.directionality
+                    }
+                } });
+            });
+        }
+    }
+
+    const edgesToProcess = fallbackEdges.length ? [...(document.edges ?? []), ...fallbackEdges] : (document.edges ?? []);
+    for (const edge of edgesToProcess) {
+        if (edge.arrayTerms) {
+            for (const { plan, contribution } of edge.arrayTerms) plan.contributions.push(contribution);
+            continue;
+        }
+        if (edge.arrayId != null && handledArrayIds.has(edge.arrayId)) continue;
         if (edge.enabled === false) continue;
         // A relationship that only resets (a collision) adds no term; its resets are below.
         if (relationshipResetsOnly(edge)) continue;
@@ -716,8 +1431,9 @@ export function buildModel(sourceDocument, options = {}) {
     // The relationships' resets (docs/proposals/resetAtEvent.md, stage 3), in the order of the relationships, as the engine's: each reading
     // both ends' states from the whole vector (`snapshot`), the relationship's parameters and the time, all at its instant.
     const relationshipResets = [];
-    for (const edge of document.edges ?? []) {
-        if (edge.enabled === false || !edge.resets?.length) continue;
+    for (const edge of edgesToProcess) {
+        if (edge.arrayTerms || edge.enabled === false || !edge.resets?.length) continue;
+        if (edge.arrayId != null && handledArrayIds.has(edge.arrayId)) continue;
         if (disabledNodeIds.has(edge.source.nodeId) || disabledNodeIds.has(edge.target.nodeId)) continue;
         // An FMU writes resets under Euler, node by node, only: under a whole-model method it refuses them by name.
         if (options.wholeModel && options.fmu) throw new LocalizedError('codeExport.relationshipResets', { name: edge.name });
@@ -751,7 +1467,7 @@ export function buildModel(sourceDocument, options = {}) {
         }
     }
     const oncePerStep = oncePerStepPlan(nodePlans, stateRecord, settleUpdateIds, options);
-    return { nodePlans, globalStateCount: globalIndex, stateRecord, schedules: schedules.list, updateStateIds, oncePerStep, relationshipResets };
+    return { nodePlans, globalStateCount: globalIndex, stateRecord, stateOwnerNodeIndex, schedules: schedules.list, updateStateIds, oncePerStep, relationshipResets, patternArrays };
 }
 
 // The Updates worked out once per step, in the engine's order (each node in turn, its own terms then the relationships setting its
@@ -843,7 +1559,7 @@ function verletGroups(plan) {
 export const hasResets = (model) => model.nodePlans.some((plan) => plan.resets?.length) || hasRelationshipResets(model);
 // A relationship's resets (stage 3): under Euler they are applied to the whole vector at each global step's instant and end, together with the
 // nodes' (applyGlobalResets), as the engine's applyEulerGlobalResets.
-export const hasRelationshipResets = (model) => (model.relationshipResets?.length ?? 0) > 0;
+export const hasRelationshipResets = (model) => (model.relationshipResets?.length ?? 0) > 0 || (model.patternArrays ?? []).some((array) => array.resets.length > 0);
 
 // The words a run stopped with, as the engine says them.
 const resetMessages = (reset) => ({
@@ -862,7 +1578,9 @@ const pythonStringText = (text) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\
 // as they held at the last global step's end (resetHeld<n>).
 export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${nodeIndex}`, members = false, relationshipHeld = 'relationshipResetHeld',
     established = 'resetsEstablished', beforeState = 'resetBeforeState', relationshipSides = 'relationshipResetSides' } = {}) {
-    const lines = [];
+    const lines = (model.patternArrays ?? []).length ? patternArraySetupLines(model, null, 'cpp', '    ', {
+        needsPairsFn: (arr) => arr.resets.length > 0, doubleLiteral, pythonStringContents
+    }) : [];
     model.nodePlans.forEach((plan, nodeIndex) => {
         if (!plan.resets?.length) return;
         const count = plan.resets.length;
@@ -922,7 +1640,7 @@ export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${
             ...(members ? [] : [`    std::vector<unsigned char> ${held(nodeIndex)};`])
         );
     });
-    if ((lines.length || hasRelationshipResets(model)) && !members) {
+    if (hasResets(model) && !members) {
         if (hasRelationshipResets(model)) lines.push(`    std::vector<unsigned char> ${relationshipHeld};`);
         lines.push(`    bool ${established} = false;`);
     }
@@ -978,7 +1696,19 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
     model.nodePlans.forEach((plan, nodeIndex) => (plan.resets ?? []).forEach((reset, index) => places.push({ plan, nodeIndex, reset, index })));
     const relationshipOffset = places.length;
     model.relationshipResets.forEach((reset, index) => places.push({ reset, index, relationship: true }));
-    const count = places.length;
+    const patArrays = (model.patternArrays ?? []).map((arr, ai) => ({ arr, ai })).filter(({ arr }) => arr.resets.length > 0);
+    let patTotalResets = 0;
+    let patTotalSides = model.relationshipResets.length;
+    const patMeta = patArrays.map(({ arr, ai }) => {
+        const resetOffset = relationshipOffset + model.relationshipResets.length + patTotalResets;
+        const sideOffset = patTotalSides;
+        const slotCount = arr.resets.length;
+        const memberResetCount = arr.activeCount * slotCount;
+        patTotalResets += memberResetCount;
+        if (arr.resets.some((r) => r.crossing)) patTotalSides += memberResetCount;
+        return { arr, ai, resetOffset, sideOffset, slotCount };
+    });
+    const count = places.length + patTotalResets;
     const nodeRanges = [];
     let offset = 0;
     model.nodePlans.forEach((plan, nodeIndex) => {
@@ -988,6 +1718,7 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
     });
     const relationshipTexts = (reset) => symbolTexts(reset.symbols, 'cpp');
     const globalIndex = (place) => (place.relationship ? place.reset.globalIndex : model.stateRecord.get(place.plan.node.states[place.reset.stateLocalIndex].id).globalIndex);
+    const totalRelResetCount = model.relationshipResets.length + patTotalResets;
     return [
         '    // The relationships\' resets (docs/proposals/resetAtEvent.md, stage 3), applied with the nodes\' to the whole vector at each global step\'s',
         '    // instant and end: a node\'s substeps cannot set another node\'s states, so a collision is set at the end of the global step it happened in.',
@@ -996,8 +1727,18 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
             '    const auto relationshipSidesOf = [&](double resetTime, const std::vector<double>& at, std::vector<unsigned char>& sides) {',
             '        [[maybe_unused]] const std::vector<double>& snapshot = at;',
             '        static_cast<void>(resetTime);',
-            `        sides.assign(${model.relationshipResets.length}, 0);`,
+            `        sides.assign(${patTotalSides}, 0);`,
             ...loopedLines(model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [{ key: reset.arrayId, lines: [`        sides[${index}] = konjugate::integrators::crossingSide(${emitExpression(compileExpressionNode(reset.crossing.left), relationshipTexts(reset), cppOperators)} - ${emitExpression(compileExpressionNode(reset.crossing.right), relationshipTexts(reset), cppOperators)});`] }] : [])), 'cpp'),
+            ...patMeta.flatMap(({ arr, ai, sideOffset, slotCount }) => (arr.resets.some((r) => r.crossing) ? [
+                `        for (std::size_t m = 0; m < arr${ai}_pairs.size(); ++m) {`,
+                `            const auto& pair = arr${ai}_pairs[m];`,
+                ...arr.resets.flatMap((r, si) => {
+                    if (!r.crossing) return [];
+                    const texts = patternSymbolTexts(r.symbols, 'cpp', { arrayIndex: ai, vector: 'at', time: 'reset', doubleLiteral });
+                    return [`            sides[${sideOffset} + m * ${slotCount} + ${si}] = konjugate::integrators::crossingSide(${emitExpression(compileExpressionNode(r.crossing.left), texts, cppOperators)} - ${emitExpression(compileExpressionNode(r.crossing.right), texts, cppOperators)});`];
+                }),
+                '        }'
+            ] : [])),
             '    };'
         ] : []),
         // `flow`: at a global step's end, where a relationship's crossing across the step fires, its side then read from `beforeResets` (the
@@ -1016,6 +1757,15 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
             `            for (std::size_t index = 0; index < part.size(); ++index) out[${range.offset} + index] = part[index];`
         ]),
         ...loopedLines(model.relationshipResets.map((reset, index) => ({ key: reset.arrayId, lines: [`            out[${relationshipOffset + index}] = ${emitExpression(compileExpressionNode(reset.condition), relationshipTexts(reset), cppOperators)} ? 1 : 0;`] })), 'cpp'),
+        ...patMeta.flatMap(({ arr, ai, resetOffset, slotCount }) => [
+            `            for (std::size_t m = 0; m < arr${ai}_pairs.size(); ++m) {`,
+            `                const auto& pair = arr${ai}_pairs[m];`,
+            ...arr.resets.map((r, si) => {
+                const texts = patternSymbolTexts(r.symbols, 'cpp', { arrayIndex: ai, vector: 'at', time: 'reset', doubleLiteral });
+                return `                out[${resetOffset} + m * ${slotCount} + ${si}] = ${emitExpression(compileExpressionNode(r.condition), texts, cppOperators)} ? 1 : 0;`;
+            }),
+            '            }'
+        ]),
         '        };',
         '        const auto valuesOf = [&](double resetTime, const std::vector<double>& at, const std::vector<unsigned char>& firing, std::vector<double>& next) {',
         `            next.assign(${count}, 0.0);`,
@@ -1031,9 +1781,49 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
             '            }'
         ]),
         ...loopedLines(model.relationshipResets.map((reset, index) => ({ key: reset.arrayId, lines: [`            if (firing[${relationshipOffset + index}]) next[${relationshipOffset + index}] = ${emitExpression(compileExpressionNode(reset.value), relationshipTexts(reset), cppOperators)};`] })), 'cpp'),
+        ...patMeta.flatMap(({ arr, ai, resetOffset, slotCount }) => [
+            `            for (std::size_t m = 0; m < arr${ai}_pairs.size(); ++m) {`,
+            `                const auto& pair = arr${ai}_pairs[m];`,
+            ...arr.resets.map((r, si) => {
+                const texts = patternSymbolTexts(r.symbols, 'cpp', { arrayIndex: ai, vector: 'at', time: 'reset', doubleLiteral });
+                return `                if (firing[${resetOffset} + m * ${slotCount} + ${si}]) next[${resetOffset} + m * ${slotCount} + ${si}] = ${emitExpression(compileExpressionNode(r.value), texts, cppOperators)};`;
+            }),
+            '            }'
+        ]),
         '        };',
-        `        konjugate::integrators::Resets resets(heldOf, valuesOf, std::vector<std::size_t>{ ${places.map(globalIndex).join(', ')} },`,
-        `            std::vector<unsigned char>{ ${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')} }${cppCrossingArgument(places.map((place) => place.reset))});`,
+        ...(patMeta.length ? [
+            '        static const std::vector<std::size_t> resetTargets = [&] {',
+            `            std::vector<std::size_t> out = { ${places.map(globalIndex).join(', ')} };`,
+            `            out.reserve(${count});`,
+            ...patMeta.flatMap(({ arr, ai }) => [
+                `            for (const auto& pair : arr${ai}_pairs) {`,
+                ...arr.resets.map((r) => `                out.push_back(arr${ai}_s_${r.targetTableIndex}[${r.role === 'source' ? 'pair.src' : 'pair.dst'}]);`),
+                '            }'
+            ]),
+            '            return out;',
+            '        }();',
+            '        static const std::vector<unsigned char> resetCrosses = [&] {',
+            `            std::vector<unsigned char> out = { ${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')} };`,
+            ...patMeta.map(({ arr, ai }) => `            for (std::size_t m = 0; m < arr${ai}_pairs.size(); ++m) out.insert(out.end(), { ${arr.resets.map((r) => (r.crosses ? 1 : 0)).join(', ')} });`),
+            '            return out;',
+            '        }();',
+            '        static const std::vector<unsigned char> resetAdds = [&] {',
+            `            std::vector<unsigned char> out = { ${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')} };`,
+            ...patMeta.map(({ arr, ai }) => `            for (std::size_t m = 0; m < arr${ai}_pairs.size(); ++m) out.insert(out.end(), { ${arr.resets.map((r) => (r.adds ? 1 : 0)).join(', ')} });`),
+            '            return out;',
+            '        }();',
+            ...(crossings ? [
+                '        static const std::vector<unsigned char> resetHasCrossing = [&] {',
+                `            std::vector<unsigned char> out = { ${places.map((place) => (place.reset.crossing ? 1 : 0)).join(', ')} };`,
+                ...patMeta.map(({ arr, ai }) => `            for (std::size_t m = 0; m < arr${ai}_pairs.size(); ++m) out.insert(out.end(), { ${arr.resets.map((r) => (r.crossing ? 1 : 0)).join(', ')} });`),
+                '            return out;',
+                '        }();'
+            ] : []),
+            `        konjugate::integrators::Resets resets(heldOf, valuesOf, resetTargets, resetCrosses, resetAdds${crossings ? ', resetHasCrossing' : ''});`
+        ] : [
+            `        konjugate::integrators::Resets resets(heldOf, valuesOf, std::vector<std::size_t>{ ${places.map(globalIndex).join(', ')} },`,
+            `            std::vector<unsigned char>{ ${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')} }${cppCrossingArgument(places.map((place) => place.reset))});`
+        ]),
         '        const auto split = [&] {',
         ...nodeRanges.map((range) => `            ${held(range.nodeIndex)}.assign(resets.held.begin() + ${range.offset}, resets.held.begin() + ${range.offset + range.count});`),
         `            ${relationshipHeld}.assign(resets.held.begin() + ${relationshipOffset}, resets.held.end());`,
@@ -1046,12 +1836,17 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
         '            return;',
         '        }',
         ...(crossings ? [
-            `        if (flow && ${relationshipSides}.size() == sidesNow.size()) {`,
+            `        if (${relationshipSides}.size() == sidesNow.size() && flow) {`,
             ...loopedLines(model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [{ key: reset.arrayId, lines: [`            resets.crossed[${relationshipOffset + index}] = konjugate::integrators::crossingFires(${reset.crossing.direction}, ${relationshipSides}[${index}], sidesNow[${index}]) ? 1 : 0;`] }] : [])), 'cpp'),
+            ...patMeta.flatMap(({ arr, ai, resetOffset, sideOffset, slotCount }) => (arr.resets.some((r) => r.crossing) ? [
+                `            for (std::size_t m = 0; m < arr${ai}_pairs.size(); ++m) {`,
+                ...arr.resets.flatMap((r, si) => (r.crossing ? [`                resets.crossed[${resetOffset} + m * ${slotCount} + ${si}] = konjugate::integrators::crossingFires(${r.crossing.direction}, ${relationshipSides}[${sideOffset} + m * ${slotCount} + ${si}], sidesNow[${sideOffset} + m * ${slotCount} + ${si}]) ? 1 : 0;`] : [])),
+                '            }'
+            ] : [])),
             '        }'
         ] : []),
         ...nodeRanges.map((range) => `        for (std::size_t index = 0; index < ${range.count}; ++index) resets.held[${range.offset} + index] = index < ${held(range.nodeIndex)}.size() ? ${held(range.nodeIndex)}[index] : 0;`),
-        `        for (std::size_t index = 0; index < ${model.relationshipResets.length}; ++index) resets.held[${relationshipOffset} + index] = index < ${relationshipHeld}.size() ? ${relationshipHeld}[index] : 0;`,
+        `        for (std::size_t index = 0; index < ${totalRelResetCount}; ++index) resets.held[${relationshipOffset} + index] = index < ${relationshipHeld}.size() ? ${relationshipHeld}[index] : 0;`,
         '        resets.apply(globalResetTime, values, [](double, std::vector<double>&) {});',
         '        split();',
         // Each relationship crossing's side after this instant's jumps, read from the states as they are.
@@ -1060,6 +1855,11 @@ function cppGlobalResetLines(model, { held, relationshipHeld, established, relat
             `        if (resets.endless && resets.culprit == ${index}) { const double resetTime = globalResetTime; throw std::runtime_error(${resetMessages(place.reset).endless('resetTime', 'cpp')}); }`,
             `        if (resets.notFinite && resets.culprit == ${index}) { const double resetTime = globalResetTime; throw std::runtime_error(${resetMessages(place.reset).notFinite('resetTime', 'cpp')}); }`
         ] })), 'cpp'),
+        ...patMeta.flatMap(({ arr, ai, resetOffset }) => patMeta.length ? [
+            `        { const double resetTime = globalResetTime;`,
+            ...emitPatternMemberCheckCpp(arr, ai, resetOffset, 'slot', 'pair.member', arr.resets.map((r) => r.stateName), '        '),
+            '        }'
+        ] : []),
         '    };'
     ];
 }
@@ -1361,10 +2161,34 @@ function buildContribution(spec, stateRecord, schedules) {
 // A node's terms as code, each as `emit` writes it: a relationship array's members' equations, alike but for their states and values, as
 // one loop (src/arrayLoops.mjs); a program's, and every term of a model without arrays, as it is.
 function contributionCode(contributions, emit, language) {
-    return loopedLines(contributions.map((contribution) => ({
-        key: contribution.implementation ? null : contribution.arrayId ?? null,
-        lines: emit(contribution).split('\n')
-    })), language).join('\n');
+    if (!contributions.some((c) => c.patternLoop)) {
+        return loopedLines(contributions.map((contribution) => ({
+            key: contribution.implementation ? null : contribution.arrayId ?? null,
+            lines: emit(contribution).split('\n')
+        })), language).join('\n');
+    }
+    const operators = language === 'python' ? pythonOperators : cppOperators;
+    const emitExpr = (mathJson, texts, ops) => emitExpression(compileExpressionNode(mathJson), texts, ops);
+    const out = [];
+    let batch = [];
+    const flush = () => {
+        if (!batch.length) return;
+        out.push(...loopedLines(batch.map((contribution) => ({
+            key: contribution.implementation ? null : contribution.arrayId ?? null,
+            lines: emit(contribution).split('\n')
+        })), language));
+        batch = [];
+    };
+    for (const c of contributions) {
+        if (c.patternLoop) {
+            flush();
+            out.push(...emitPatternContribution(c, language, { emitExpr, operators, doubleLiteral }));
+        } else {
+            batch.push(c);
+        }
+    }
+    flush();
+    return out.join('\n');
 }
 
 function buildNodeProvider(plan, stateRecord, schedules, updateStateIds = new Set()) {
@@ -1522,7 +2346,7 @@ export function generateStandaloneProgram(document, kind, options = {}) {
     if (wholeModel && !locating && hasResets(model)) {
         const withResets = model.nodePlans.find((plan) => plan.resets?.length);
         throw withResets ? new LocalizedError('codeExport.resetsUnlocated', { node: withResets.node.name })
-            : new LocalizedError('codeExport.relationshipResetsUnlocated', { name: model.relationshipResets[0].nodeName });
+            : new LocalizedError('codeExport.relationshipResetsUnlocated', { name: model.relationshipResets[0]?.nodeName ?? model.patternArrays.find((a) => a.resets.length)?.name });
     }
     const switching = locating ? latchConditions(model) : [];
     const meta = {
@@ -2149,6 +2973,40 @@ function exactJacobianOf(model, stageReads, jacobianMethod) {
             if (contribution.implementation) continue;
             const row = position[model.stateRecord.get(plan.node.states[contribution.outputLocalIndex].id).globalIndex];
             if (!(row >= 0)) continue;
+            if (contribution.patternLoop) {
+                // An array's term (src/arrayLoops.mjs): each of the node's members' derivatives, in the pattern's order, each binding's in
+                // order, into the entry its state gives, as the expanded export adds its members' terms.
+                const loop = contribution.patternLoop;
+                const compiledLoop = compileExpressionNode(loop.mathJson);
+                const entries = patternEntries(loop.arrayPlan, loop.nodePos, loop);
+                const derivatives = [];
+                for (const [key, symbol] of loop.symbols) {
+                    if (symbol.parameter) {
+                        if (symbol.schedule !== undefined && differentiateNode(compiledLoop, key)) scheduled = true;
+                        continue;
+                    }
+                    const time = symbol.time !== undefined;
+                    if (!time && symbol.kind !== 'nodeState' && symbol.globalIndex === undefined) continue;
+                    const derivative = differentiateNode(compiledLoop, key);
+                    if (derivative) derivatives.push({ key, symbol, time, expression: derivative });
+                }
+                const stateDerivatives = derivatives.filter((entry) => !entry.time);
+                const columnOf = (symbol, entry, ownIsTarget) => {
+                    if (symbol.kind !== 'nodeState') return position[symbol.globalIndex];
+                    const own = symbol.end === (ownIsTarget ? 'target' : 'source');
+                    const global = loop.arrayPlan.stateTables[symbol.tableIndex][own ? loop.nodePos : entry[0]];
+                    return global >= 0 ? position[global] : -1;
+                };
+                const targets = entries.flatMap((entry) => stateDerivatives.map(({ symbol }) => {
+                    const column = columnOf(symbol, entry, entry[3] === 1);
+                    return column >= 0 && exactColumn[column] ? entryOf(row, column) : -1;
+                }));
+                const pattern = { contribution, loop, entries, row };
+                if (stateDerivatives.length && targets.some((target) => target >= 0)) terms.push({ pattern: { ...pattern, derivatives: stateDerivatives, targets } });
+                const timeDerivatives = derivatives.filter((entry) => entry.time);
+                if (timeDerivatives.length) timeTerms.push({ pattern: { ...pattern, derivatives: timeDerivatives, targets: entries.flatMap(() => timeDerivatives.map(() => row)) } });
+                continue;
+            }
             const compiled = compileExpressionNode(contribution.mathJson);
             for (const [key, symbol] of contribution.symbols) {
                 if (symbol.parameter) {
@@ -2168,22 +3026,70 @@ function exactJacobianOf(model, stageReads, jacobianMethod) {
     return { nodes, exactTime: !opaque && !scheduled, exactColumn };
 }
 
+// An array's term in the exact Jacobian (exactJacobianOf): a loop over the node's members, in the pattern's order, from a table of [the other
+// end's place, the member's index, its index among the active members, 1 when the node is the target], each binding's derivative a statement
+// of its own added into the entry the table of targets gives (none where its column is not exact), as the expanded export adds them.
+let patternJacobianCount = 0;
+function patternJacobianLines({ loop, entries, derivatives, targets }, language, into, indent) {
+    const py = language === 'python';
+    const id = patternJacobianCount++;
+    const entryName = py ? `jacobian_members_${id}` : `jacobianMembers${id}`;
+    const targetName = py ? `jacobian_targets_${id}` : `jacobianTargets${id}`;
+    const k = py ? 'array_member' : 'arrayMember';
+    const none = targets.length ? Math.max(...targets) + 1 : 0;
+    const table = (name, values) => {
+        const rows = [];
+        for (let at = 0; at < values.length; at += 32) rows.push(values.slice(at, at + 32).join(', ')); // i18n-ignore: values in the generated code
+        return py ? [`${indent}${name} = (`, ...rows.map((row) => `${indent}    ${row},`), `${indent})`]
+            : [`${indent}static const std::size_t ${name}[${values.length}] = {`, ...rows.map((row, at) => `${indent}    ${row}${at < rows.length - 1 ? ',' : ''}`), `${indent}};`];
+    };
+    const field = (index) => `${entryName}[4 * ${k} + ${index}]`;
+    const statements = (ownEnd, inner) => {
+        const otherEnd = ownEnd === 'target' ? 'source' : 'target';
+        const texts = patternSymbolTexts(loop.symbols, language, {
+            arrayIndex: loop.arrayIndex, vector: 'snapshot', endVars: { [ownEnd]: String(loop.nodePos), [otherEnd]: field(0) }, memberVar: field(1), activeVar: field(2),
+            ownNode: { end: ownEnd, nodePos: loop.nodePos }, time: 'start', doubleLiteral
+        });
+        const sign = ownEnd === loop.outputRole ? '' : '-';
+        return derivatives.flatMap(({ expression }, position) => {
+            const target = `${targetName}[${derivatives.length} * ${k} + ${position}]`;
+            const value = emitExpression(expression, texts, py ? pythonOperators : cppOperators);
+            return py ? [`${inner}if ${target} != ${none}:`, `${inner}    value = ${value}`, `${inner}    ${into}[${target}] += ${sign}value`]
+                : [`${inner}if (${target} != ${none}) {`, `${inner}    const double value = ${value};`, `${inner}    ${into}[${target}] += ${sign}value;`, `${inner}}`];
+        });
+    };
+    const roles = new Set(entries.map((entry) => entry[3]));
+    const lines = [...table(entryName, entries.flat()), ...table(targetName, targets.map((target) => (target < 0 ? none : target)))];
+    if (py) {
+        lines.push(`${indent}for ${k} in range(${entries.length}):`);
+        if (roles.size === 1) lines.push(...statements([...roles][0] ? 'target' : 'source', `${indent}    `));
+        else lines.push(`${indent}    if ${field(3)}:`, ...statements('target', `${indent}        `), `${indent}    else:`, ...statements('source', `${indent}        `));
+    } else {
+        lines.push(`${indent}for (std::size_t ${k} = 0; ${k} < ${entries.length}; ++${k}) {`);
+        if (roles.size === 1) lines.push(...statements([...roles][0] ? 'target' : 'source', `${indent}    `));
+        else lines.push(`${indent}    if (${field(3)}) {`, ...statements('target', `${indent}        `), `${indent}    } else {`, ...statements('source', `${indent}        `), `${indent}    }`);
+        lines.push(`${indent}}`);
+    }
+    return lines;
+}
+
 // The exact Jacobian in C++: a lambda per node adding its terms' derivatives, read from the node's states as its stage reads them, and
 // the system told to take its columns from them (stiffSystem.hpp's exact). Each derivative is a statement of its own, then added, as the
 // engine adds it, so no compiler fuses the two.
 function cppExactJacobianLines(model, exactJacobian) {
     if (!exactJacobian) return [];
+    patternJacobianCount = 0;
     const lambdas = [];
     const calls = [];
     exactJacobian.nodes.forEach(({ plan, terms, timeTerms }, nodeIndex) => {
         if (!terms.length && !timeTerms.length) return;
         const seed = plan.node.states.map((state) => `snapshot[${model.stateRecord.get(state.id).globalIndex}]`).join(', ');
-        const termLines = (list, into, indent) => list.flatMap((term) => [
+        const termLines = (list, into, indent) => list.flatMap((term) => (term.pattern ? patternJacobianLines(term.pattern, 'cpp', into, indent) : [
             `${indent}{`,
             `${indent}    const double value = ${emitExpression(term.expression, symbolTexts(term.contribution.symbols, 'cpp'), cppOperators)};`,
             `${indent}    ${into}[${term.target}] += ${term.negate ? '-value' : 'value'};`,
             `${indent}}`
-        ]);
+        ]));
         lambdas.push([
             `    // Node: ${plan.node.name}`,
             `    const auto jacobianNode${nodeIndex} = [&]() {`,
@@ -2222,17 +3128,26 @@ function cppExactJacobianLines(model, exactJacobian) {
 // The same in Python: one function adding every node's terms.
 function pythonExactJacobianLines(model, exactJacobian) {
     if (!exactJacobian) return [];
+    patternJacobianCount = 0;
     const body = [];
     exactJacobian.nodes.forEach(({ plan, terms, timeTerms }) => {
         if (!terms.length && !timeTerms.length) return;
         body.push(`        # Node: ${plan.node.name}`, `        state = [${plan.node.states.map((state) => `snapshot[${model.stateRecord.get(state.id).globalIndex}]`).join(', ')}]`);
         for (const term of terms) {
+            if (term.pattern) {
+                body.push(...patternJacobianLines(term.pattern, 'python', 'jacobian', '        '));
+                continue;
+            }
             body.push(`        value = ${emitExpression(term.expression, symbolTexts(term.contribution.symbols, 'python'), pythonOperators)}`,
                 `        jacobian[${term.target}] += ${term.negate ? '-value' : 'value'}`);
         }
         if (timeTerms.length) {
             body.push('        if d_t is not None:');
             for (const term of timeTerms) {
+                if (term.pattern) {
+                    body.push(...patternJacobianLines(term.pattern, 'python', 'd_t', '            '));
+                    continue;
+                }
                 body.push(`            value = ${emitExpression(term.expression, symbolTexts(term.contribution.symbols, 'python'), pythonOperators)}`,
                     `            d_t[${term.target}] += ${term.negate ? '-value' : 'value'}`);
             }
@@ -2288,7 +3203,8 @@ function cppStageDispatchLines(parallelism) {
 // The switching functions, node by node, each g = left - right from its term's symbols at (time, states), and the conditions' latches
 // with the events located (events.hpp's Switching), for the stage terms to read.
 function cppSwitchingLines(model, functions) {
-    if (!functions.length) return [];
+    const fnTotal = switchingCount(functions);
+    if (!fnTotal) return [];
     const byNode = new Map();
     functions.forEach((fn, index) => {
         if (!byNode.has(fn.nodeIndex)) byNode.set(fn.nodeIndex, []);
@@ -2307,15 +3223,54 @@ function cppSwitchingLines(model, functions) {
             '        }'
         ].join('\n');
     });
+    const patGroups = functions.patternGroups ?? [];
+    const patBlocks = patGroups.flatMap((g) => {
+        const arr = model.patternArrays[g.arrayIndex];
+        if (g.kind === 'sharedNode') {
+            const texts = patternSymbolTexts(g.symbols, 'cpp', {
+                arrayIndex: g.arrayIndex, vector: 'snapshot', endVars: { node: 'u' }, memberVar: '0',
+                time: g.isReset ? 'reset' : 'start', doubleLiteral
+            });
+            const diff = `${emitExpression(compileExpressionNode(g.left), texts, cppOperators)} - ${emitExpression(compileExpressionNode(g.right), texts, cppOperators)}`;
+            return [
+                `        for (std::size_t u = 0; u < ${arr.nodes.length}; ++u) {`,
+                ...(g.count < arr.nodes.length
+                    ? [`            const std::size_t fn = arr${g.arrayIndex}_fn_${g.groupIndex}[u]; if (fn < ${fnTotal}) values[fn] = ${diff};`]
+                    : [`            values[arr${g.arrayIndex}_fn_${g.groupIndex}[u]] = ${diff};`]),
+                '        }'
+            ];
+        }
+        const texts = patternSymbolTexts(g.symbols, 'cpp', {
+            arrayIndex: g.arrayIndex, vector: 'snapshot', time: g.isReset ? 'reset' : 'start', doubleLiteral
+        });
+        const diff = `${emitExpression(compileExpressionNode(g.left), texts, cppOperators)} - ${emitExpression(compileExpressionNode(g.right), texts, cppOperators)}`;
+        return [
+            `        for (std::size_t m = 0; m < arr${g.arrayIndex}_pairs.size(); ++m) {`,
+            `            const auto& pair = arr${g.arrayIndex}_pairs[m];`,
+            `            values[${g.baseFn} + m] = ${diff};`,
+            '        }'
+        ];
+    });
+    const comparisonsExpr = patGroups.length ? [
+        '    static const std::vector<unsigned char> switchingComparisons = [&] {',
+        `        std::vector<unsigned char> out = { ${functions.map((fn) => fn.comparison).join(', ')} };`,
+        ...patGroups.map((g) => `        out.insert(out.end(), ${g.count}, static_cast<unsigned char>(${g.comparison}));`),
+        '        return out;',
+        '    }();',
+        '    konjugate::integrators::Switching<std::function<void(double, const std::vector<double>&, std::vector<double>&)>> switching(evaluateSwitching, switchingComparisons);'
+    ] : [
+        `    konjugate::integrators::Switching<std::function<void(double, const std::vector<double>&, std::vector<double>&)>> switching(evaluateSwitching, { ${functions.map((fn) => fn.comparison).join(', ')} });`
+    ];
     return [
         '    // Event location (docs/proposals/integrators.md): each comparison of a condition in a Rate equation, g = a - b, watched; the',
         '    // terms read the condition latched through each step, and a step that crosses a switch is retaken to end on it.',
         '    const auto evaluateSwitching = [&](double time, const std::vector<double>& snapshot, std::vector<double>& values) {',
         '        [[maybe_unused]] const double stepTime = time;',
-        ...(functions.resets?.length ? ['        [[maybe_unused]] const double resetTime = time;'] : []),
+        ...(hasWholeResets(functions) ? ['        [[maybe_unused]] const double resetTime = time;'] : []),
         ...blocks,
+        ...patBlocks,
         '    };',
-        `    konjugate::integrators::Switching<std::function<void(double, const std::vector<double>&, std::vector<double>&)>> switching(evaluateSwitching, { ${functions.map((fn) => fn.comparison).join(', ')} });`
+        ...comparisonsExpr
     ];
 }
 
@@ -2355,7 +3310,7 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
     const bdf = method === 'bdf';
     const fixedSteps = bdf ? 0 : runConfiguration?.stepsPerGlobalStep ?? 0;
     const switching = bdf || !fixedSteps ? latchConditions(model) : [];
-    const located = switching.length > 0;
+    const located = switchingCount(switching) > 0;
     const tolerance = toleranceOf(runConfiguration);
     const absoluteTolerances = absoluteTolerancesOf(model, tolerance.absolute);
     const stageReads = stageReadsOf(model);
@@ -2406,6 +3361,9 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
         '        [[maybe_unused]] std::size_t stageIndex = 0;',
         '        double stepTime = 0;',
         programs && bdf ? '        bool& programMemoryTicked = programMemoryTicked_;' : null,
+        ...((model.patternArrays ?? []).length ? patternArraySetupLines(model, switching, 'cpp', '        ', {
+            needsPairsFn: (arr) => arr.resets.length > 0 || arr.hasTwoEndedSwitching, doubleLiteral, pythonStringContents
+        }) : []),
         ...cppSwitchingLines(model, switching).map((line) => `    ${line}`),
         ...(located ? [
             '        if (established_) {',
@@ -2509,7 +3467,7 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
     const fixedSteps = adaptive ? runConfiguration?.stepsPerGlobalStep ?? 0 : 0;
     // Event location, as the engine: under Runge–Kutta 4, and Adaptive with its error control on.
     const switching = method === 'rungeKutta4' || (adaptive && !fixedSteps) ? latchConditions(model) : [];
-    const located = switching.length > 0;
+    const located = switchingCount(switching) > 0;
     const tolerance = toleranceOf(runConfiguration);
     // Programs in the current format, as for Stiff (cppStiffFmuPieces).
     const programs = programEntries(model).length > 0;
@@ -2551,6 +3509,9 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
         '        [[maybe_unused]] std::size_t stageStep = 0;',
         '        [[maybe_unused]] std::size_t stageIndex = 0;',
         '        double stepTime = 0;',
+        ...((model.patternArrays ?? []).length ? patternArraySetupLines(model, switching, 'cpp', '        ', {
+            needsPairsFn: (arr) => arr.resets.length > 0 || arr.hasTwoEndedSwitching, doubleLiteral, pythonStringContents
+        }) : []),
         ...cppSwitchingLines(model, switching).map((line) => `    ${line}`),
         ...(located ? [
             '        if (established_) {',
@@ -2646,9 +3607,9 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
 }
 
 function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
-    const located = meta.switching?.length > 0;
+    const located = switchingCount(meta.switching) > 0;
     // With resets the method is given `resetting`, the switching conditions with the resets applied at the events located.
-    const withResets = (meta.switching?.resets?.length ?? 0) > 0;
+    const withResets = hasWholeResets(meta.switching);
     const switchingEvents = withResets ? 'resetting' : 'switching';
     const nodeIntegratorList = model.nodePlans.map((_plan, nodeIndex) => `stageNode${nodeIndex}`).join(', ');
     const adaptive = isExplicitPair(meta.method);
@@ -2681,6 +3642,9 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
         '    [[maybe_unused]] std::size_t stageStep = 0;',
         '    [[maybe_unused]] std::size_t stageIndex = 0;',
         '    double stepTime = 0;',
+        ...((model.patternArrays ?? []).length ? patternArraySetupLines(model, meta.switching, 'cpp', '    ', {
+            needsPairsFn: (arr) => arr.resets.length > 0 || arr.hasTwoEndedSwitching, doubleLiteral, pythonStringContents
+        }) : []),
         ...cppSwitchingLines(model, meta.switching ?? []),
         ...cppWholeResetLines(model, meta.switching ?? []),
         cppStageLambdas(model, providerInfo, adaptive || stiff ? 'konjugate::integrators::StageRejected' : 'std::runtime_error'),
@@ -2712,7 +3676,7 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
                 '    konjugate::integrators::BdfHistory history;',
                 '    konjugate::integrators::BdfStatistics statistics;',
                 // The conditions' latches the table was built under: one that flips at a global step's start starts it again, as in the engine.
-                ...(meta.switching?.length ? ['    std::vector<double> bdfLatches = switching.latches;'] : [])
+                ...(switchingCount(meta.switching) > 0 ? ['    std::vector<double> bdfLatches = switching.latches;'] : [])
             ] : [
                 `    const konjugate::integrators::Rodas4Tolerance tolerance{ ${doubleLiteral(meta.tolerance.relative)}, { ${meta.absoluteTolerances.map(doubleLiteral).join(', ')} } };`,
                 `    constexpr std::size_t fixedSteps = ${meta.fixedSteps};`,
@@ -2761,7 +3725,7 @@ function cppWholeModelLoopLines(model, providers, providerInfo, meta) {
             '            const bool firstReading = !switching.established;',
             '            switching.beginGlobalStep(currentTime, globalState);',
             '            resetsThisGlobalStep = 0;',
-            ...(wholeCrossings(meta.switching).length ? [
+            ...(hasWholeCrossings(meta.switching) ? [
                 '            if (firstReading) {',
                 '                resets.establish(currentTime, globalState);',
                 '                resyncCrossings(currentTime, globalState);',
@@ -2925,9 +3889,9 @@ function generateCpp(model, providers, meta, document) {
         // Rodas5P builds on Rodas4's header, pasted just above.
         meta.method === 'rodas5p' ? `${rodas5pCpp.replace(/^#pragma once\n/m, '').replace(/^#include "rodas4\.hpp"\n/m, '')}\n` : null,
         meta.method === 'bdf' ? `${bdfCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')}\n` : null,
-        meta.switching?.length ? `${eventsCpp.replace(/^#pragma once\n/m, '')}\n` : null,
+        switchingCount(meta.switching) > 0 ? `${eventsCpp.replace(/^#pragma once\n/m, '')}\n` : null,
         hasResets(model) ? `${resetsCpp.replace(/^#pragma once\n/m, '')}\n` : null,
-        meta.switching?.resets?.length ? resettingEventsCpp : null,
+        hasWholeResets(meta.switching) ? resettingEventsCpp : null,
         'int main(int argc, char** argv) {',
         isMpi ? '    MPI_Init(&argc, &argv);' : null,
         `    double targetTime = ${doubleLiteral(meta.defaultTargetTime)};`,
@@ -3164,8 +4128,37 @@ function emitPythonNodeProvider(nodeProvider, info) {
 // for why a contiguous-by-node-order partition is what makes the later single comm.allgather()
 // sufficient to reconcile the full state list).
 // The same in Python, inside run() before its loop.
+function emitPatternMemberCheckPython(arrayPlan, arrayIndex, offsetExpr, stateNames, indent) {
+    const defName = 'name' in arrayPlan.rawDefinition ? `"${pythonStringContents(arrayPlan.rawDefinition.name)}"` : null;
+    const memberNameExpr = arrayPlan.perMemberNames
+        ? `arr_${arrayIndex}_names[_pair[2]]`
+        : defName ?? `f"${pythonStringContents(arrayPlan.name)} {_pair[0] + 1}\\u2013{_pair[1] + 1}"`;
+    return [
+        `${indent}if resets.endless and ${offsetExpr} <= resets.culprit < ${offsetExpr} + len(arr_${arrayIndex}_pairs) * ${stateNames.length}:`,
+        `${indent}    _off = resets.culprit - ${offsetExpr}`,
+        `${indent}    _pair = arr_${arrayIndex}_pairs[_off // ${stateNames.length}]`,
+        `${indent}    _slot = _off % ${stateNames.length}`,
+        `${indent}    _member_title = ${memberNameExpr}`,
+        ...stateNames.flatMap((stateName, si) => [
+            `${indent}    if _slot == ${si}:`,
+            `${indent}        raise RuntimeError(f"Resets set each other without end at {reset_time} s: {_member_title}'s reset of ${pythonStringContents(stateName)} fired 100 times without time passing. A reset's new value must not make its own condition become true again.")`
+        ]),
+        `${indent}if resets.not_finite and ${offsetExpr} <= resets.culprit < ${offsetExpr} + len(arr_${arrayIndex}_pairs) * ${stateNames.length}:`,
+        `${indent}    _off = resets.culprit - ${offsetExpr}`,
+        `${indent}    _pair = arr_${arrayIndex}_pairs[_off // ${stateNames.length}]`,
+        `${indent}    _slot = _off % ${stateNames.length}`,
+        `${indent}    _member_title = ${memberNameExpr}`,
+        ...stateNames.flatMap((stateName, si) => [
+            `${indent}    if _slot == ${si}:`,
+            `${indent}        raise RuntimeError(f"{_member_title}'s reset of ${pythonStringContents(stateName)} gave a value that is not a finite number at {reset_time} s, so the run stopped there.")`
+        ])
+    ];
+}
+
 function pythonResetDeclarations(model) {
-    const lines = [];
+    const lines = (model.patternArrays ?? []).length ? patternArraySetupLines(model, null, 'python', '    ', {
+        needsPairsFn: (arr) => arr.resets.length > 0, doubleLiteral, pythonStringContents
+    }) : [];
     model.nodePlans.forEach((plan, nodeIndex) => {
         if (!plan.resets?.length) return;
         const count = plan.resets.length;
@@ -3213,7 +4206,7 @@ function pythonResetDeclarations(model) {
     });
     if (hasRelationshipResets(model)) lines.push('    relationship_reset_held = []');
     if (hasRelationshipCrossings(model)) lines.push('    relationship_reset_sides = []', `    reset_before_state = [0.0] * ${model.globalStateCount}`);
-    if (lines.length) lines.push('    resets_established = False');
+    if (hasResets(model)) lines.push('    resets_established = False');
     lines.push(...pythonGlobalResetLines(model));
     return lines;
 }
@@ -3225,6 +4218,20 @@ function pythonGlobalResetLines(model) {
     model.nodePlans.forEach((plan, nodeIndex) => (plan.resets ?? []).forEach((reset) => places.push({ plan, nodeIndex, reset })));
     const relationshipOffset = places.length;
     model.relationshipResets.forEach((reset) => places.push({ reset, relationship: true }));
+    const patArrays = (model.patternArrays ?? []).map((arr, ai) => ({ arr, ai })).filter(({ arr }) => arr.resets.length > 0);
+    let patTotalResets = 0;
+    let patTotalSides = model.relationshipResets.length;
+    const patMeta = patArrays.map(({ arr, ai }) => {
+        const resetOffset = relationshipOffset + model.relationshipResets.length + patTotalResets;
+        const sideOffset = patTotalSides;
+        const slotCount = arr.resets.length;
+        const memberResetCount = arr.activeCount * slotCount;
+        patTotalResets += memberResetCount;
+        if (arr.resets.some((r) => r.crossing)) patTotalSides += memberResetCount;
+        return { arr, ai, resetOffset, sideOffset, slotCount };
+    });
+    const totalCount = places.length + patTotalResets;
+    const totalRelResetCount = model.relationshipResets.length + patTotalResets;
     const nodeRanges = [];
     let offset = 0;
     model.nodePlans.forEach((plan, nodeIndex) => {
@@ -3238,6 +4245,19 @@ function pythonGlobalResetLines(model) {
     return [
         "    # The relationships' resets (docs/proposals/resetAtEvent.md, stage 3), applied with the nodes' to the whole vector at each global step's",
         "    # instant and end: a node's substeps cannot set another node's states, so a collision is set at the end of the global step it happened in.",
+        ...(patMeta.length ? [
+            `    global_reset_targets = [${places.map(globalIndex).join(', ')}]`,
+            `    global_reset_crosses = [${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')}]`,
+            `    global_reset_adds = [${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')}]`,
+            ...(crossings ? [`    global_reset_has_crossing = [${places.map((place) => (place.reset.crossing ? 1 : 0)).join(', ')}]`] : []),
+            ...patMeta.flatMap(({ arr, ai }) => [
+                `    for _pair in arr_${ai}_pairs:`,
+                ...arr.resets.map((r) => `        global_reset_targets.append(arr_${ai}_s_${r.targetTableIndex}[${r.role === 'source' ? '_pair[0]' : '_pair[1]'}])`),
+                `        global_reset_crosses.extend([${arr.resets.map((r) => (r.crosses ? 1 : 0)).join(', ')}])`,
+                `        global_reset_adds.extend([${arr.resets.map((r) => (r.adds ? 1 : 0)).join(', ')}])`,
+                ...(crossings ? [`        global_reset_has_crossing.extend([${arr.resets.map((r) => (r.crossing ? 1 : 0)).join(', ')}])`] : [])
+            ])
+        ] : []),
         '    def global_reset_held_of(reset_time, at):',
         '        snapshot = at',
         '        out = []',
@@ -3245,12 +4265,19 @@ function pythonGlobalResetLines(model) {
         // A model with a relationship array (src/arrayLoops.mjs) adds each held condition on its own line, its members' as a loop.
         ...(model.relationshipResets.some((reset) => reset.arrayId != null)
             ? loopedLines(model.relationshipResets.map((reset) => ({ key: reset.arrayId, lines: [`        out.append(1 if ${emitExpression(compileExpressionNode(reset.condition), texts(reset), pythonOperators)} else 0)`] })), 'python')
-            : [`        out += [${model.relationshipResets.map((reset) => `1 if ${emitExpression(compileExpressionNode(reset.condition), texts(reset), pythonOperators)} else 0`).join(', ')}]`]),
+            : (model.relationshipResets.length ? [`        out += [${model.relationshipResets.map((reset) => `1 if ${emitExpression(compileExpressionNode(reset.condition), texts(reset), pythonOperators)} else 0`).join(', ')}]`] : [])),
+        ...patMeta.flatMap(({ arr, ai }) => [
+            `        for _pair in arr_${ai}_pairs:`,
+            ...arr.resets.map((r) => {
+                const symTexts = patternSymbolTexts(r.symbols, 'python', { arrayIndex: ai, vector: 'at', endVars: { source: '_pair[0]', target: '_pair[1]' }, memberVar: '_pair[2]', time: 'reset', doubleLiteral });
+                return `            out.append(1 if ${emitExpression(compileExpressionNode(r.condition), symTexts, pythonOperators)} else 0)`;
+            })
+        ]),
         '        return out',
         '',
         '    def global_reset_values_of(reset_time, at, firing):',
         '        snapshot = at',
-        `        next_values = [0.0] * ${places.length}`,
+        `        next_values = [0.0] * ${totalCount}`,
         ...nodeRanges.flatMap((range) => [
             `        only = firing[${range.offset}:${range.offset + range.count}]`,
             '        if any(only):',
@@ -3263,20 +4290,40 @@ function pythonGlobalResetLines(model) {
             `        if firing[${relationshipOffset + index}]:`,
             `            next_values[${relationshipOffset + index}] = ${emitExpression(compileExpressionNode(reset.value), texts(reset), pythonOperators)}`
         ] })), 'python'),
+        ...patMeta.flatMap(({ arr, ai, resetOffset, slotCount }) => [
+            `        for _m, _pair in enumerate(arr_${ai}_pairs):`,
+            ...arr.resets.flatMap((r, si) => {
+                const symTexts = patternSymbolTexts(r.symbols, 'python', { arrayIndex: ai, vector: 'at', endVars: { source: '_pair[0]', target: '_pair[1]' }, memberVar: '_pair[2]', time: 'reset', doubleLiteral });
+                return [
+                    `            if firing[${resetOffset} + _m * ${slotCount} + ${si}]:`,
+                    `                next_values[${resetOffset} + _m * ${slotCount} + ${si}] = ${emitExpression(compileExpressionNode(r.value), symTexts, pythonOperators)}`
+                ];
+            })
+        ]),
         '        return next_values',
         '',
         ...(crossings ? [
             '    def relationship_sides_of(reset_time, at):',
             '        snapshot = at',
-            `        sides = [0] * ${model.relationshipResets.length}`,
+            `        sides = [0] * ${patTotalSides}`,
             ...loopedLines(model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [{ key: reset.arrayId, lines: [`        sides[${index}] = crossing_side(${emitExpression(compileExpressionNode(reset.crossing.left), texts(reset), pythonOperators)} - ${emitExpression(compileExpressionNode(reset.crossing.right), texts(reset), pythonOperators)})`] }] : [])), 'python'),
+            ...patMeta.flatMap(({ arr, ai, sideOffset, slotCount }) => (arr.resets.some((r) => r.crossing) ? [
+                `        for _m, _pair in enumerate(arr_${ai}_pairs):`,
+                ...arr.resets.flatMap((r, si) => {
+                    if (!r.crossing) return [];
+                    const symTexts = patternSymbolTexts(r.symbols, 'python', { arrayIndex: ai, vector: 'at', endVars: { source: '_pair[0]', target: '_pair[1]' }, memberVar: '_pair[2]', time: 'reset', doubleLiteral });
+                    return [`            sides[${sideOffset} + _m * ${slotCount} + ${si}] = crossing_side(${emitExpression(compileExpressionNode(r.crossing.left), symTexts, pythonOperators)} - ${emitExpression(compileExpressionNode(r.crossing.right), symTexts, pythonOperators)})`];
+                })
+            ] : [])),
             '        return sides',
             ''
         ] : []),
         `    def apply_global_resets(reset_time, values${crossings ? ', flow=False, before_resets=None' : ''}):`,
         '        nonlocal resets_established',
         ...(crossings ? ['        sides_now = relationship_sides_of(reset_time, before_resets if before_resets is not None else values)'] : []),
-        `        resets = Resets(global_reset_held_of, global_reset_values_of, [${places.map(globalIndex).join(', ')}], [${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')}], [${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')}]${pythonCrossingArgument(places.map((place) => place.reset))})`,
+        ...(patMeta.length
+            ? [`        resets = Resets(global_reset_held_of, global_reset_values_of, global_reset_targets, global_reset_crosses, global_reset_adds${crossings ? ', global_reset_has_crossing' : ''})`]
+            : [`        resets = Resets(global_reset_held_of, global_reset_values_of, [${places.map(globalIndex).join(', ')}], [${places.map((place) => (place.reset.crosses ? 1 : 0)).join(', ')}], [${places.map((place) => (place.reset.adds ? 1 : 0)).join(', ')}]${pythonCrossingArgument(places.map((place) => place.reset))})`]),
         '',
         '        def split():',
         ...nodeRanges.map((range) => `            reset_held_${range.nodeIndex}[:] = resets.held[${range.offset}:${range.offset + range.count}]`),
@@ -3290,13 +4337,17 @@ function pythonGlobalResetLines(model) {
         '            return',
         ...(crossings ? [
             '        if flow and len(relationship_reset_sides) == len(sides_now):',
-            ...loopedLines(model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [{ key: reset.arrayId, lines: [`            resets.crossed[${relationshipOffset + index}] = 1 if crossing_fires(${reset.crossing.direction}, relationship_reset_sides[${index}], sides_now[${index}]) else 0`] }] : [])), 'python')
+            ...loopedLines(model.relationshipResets.flatMap((reset, index) => (reset.crossing ? [{ key: reset.arrayId, lines: [`            resets.crossed[${relationshipOffset + index}] = 1 if crossing_fires(${reset.crossing.direction}, relationship_reset_sides[${index}], sides_now[${index}]) else 0`] }] : [])), 'python'),
+            ...patMeta.flatMap(({ arr, ai, resetOffset, sideOffset, slotCount }) => (arr.resets.some((r) => r.crossing) ? [
+                `            for _m in range(len(arr_${ai}_pairs)):`,
+                ...arr.resets.flatMap((r, si) => (r.crossing ? [`                resets.crossed[${resetOffset} + _m * ${slotCount} + ${si}] = 1 if crossing_fires(${r.crossing.direction}, relationship_reset_sides[${sideOffset} + _m * ${slotCount} + ${si}], sides_now[${sideOffset} + _m * ${slotCount} + ${si}]) else 0`] : []))
+            ] : []))
         ] : []),
         ...nodeRanges.flatMap((range) => [
             `        for index in range(${range.count}):`,
             `            resets.held[${range.offset} + index] = reset_held_${range.nodeIndex}[index] if index < len(reset_held_${range.nodeIndex}) else 0`
         ]),
-        `        for index in range(${model.relationshipResets.length}):`,
+        `        for index in range(${totalRelResetCount}):`,
         `            resets.held[${relationshipOffset} + index] = relationship_reset_held[index] if index < len(relationship_reset_held) else 0`,
         '        resets.apply(reset_time, values, lambda _time, _values: None)',
         '        split()',
@@ -3307,6 +4358,7 @@ function pythonGlobalResetLines(model) {
             `        if resets.not_finite and resets.culprit == ${index}:`,
             `            raise RuntimeError(${resetMessages(place.reset).notFinite('reset_time', 'python')})`
         ] })), 'python'),
+        ...patMeta.flatMap(({ arr, ai, resetOffset }) => emitPatternMemberCheckPython(arr, ai, resetOffset, arr.resets.map((r) => r.stateName), '        ')),
         ''
     ];
 }
@@ -3467,13 +4519,14 @@ function emitPythonStageProviderContribution(contribution, info) {
 
 // As cppSwitchingLines, in Python.
 function pythonSwitchingLines(model, functions) {
-    if (!functions.length) return [];
+    const fnTotal = switchingCount(functions);
+    if (!fnTotal) return [];
     const lines = [
         '    # Event location (docs/proposals/integrators.md): each comparison of a condition in a Rate equation, g = a - b, watched; the',
         '    # terms read the condition latched through each step, and a step that crosses a switch is retaken to end on it.',
         '    def evaluate_switching(time, snapshot, values):',
         '        step_time = time',
-        ...(functions.resets?.length ? ['        reset_time = time'] : [])
+        ...(hasWholeResets(functions) ? ['        reset_time = time'] : [])
     ];
     let node = -1;
     // A relationship array's member's function reads the whole vector alone, never `state`: it is written without its node's heading, so its
@@ -3490,33 +4543,84 @@ function pythonSwitchingLines(model, functions) {
         entry.lines.push(`        values[${index}] = ${emitExpression(compileExpressionNode(fn.left), texts, pythonOperators)} - ${emitExpression(compileExpressionNode(fn.right), texts, pythonOperators)}`);
         return entry;
     }), 'python'));
+    const patGroups = functions.patternGroups ?? [];
+    for (const g of patGroups) {
+        const arr = model.patternArrays[g.arrayIndex];
+        if (g.kind === 'sharedNode') {
+            const symTexts = patternSymbolTexts(g.symbols, 'python', {
+                arrayIndex: g.arrayIndex, vector: 'snapshot', endVars: { node: '_u' }, memberVar: '0',
+                time: g.isReset ? 'reset' : 'start', doubleLiteral
+            });
+            const diff = `${emitExpression(compileExpressionNode(g.left), symTexts, pythonOperators)} - ${emitExpression(compileExpressionNode(g.right), symTexts, pythonOperators)}`;
+            lines.push(`        for _u in range(${arr.nodes.length}):`);
+            if (g.count < arr.nodes.length) {
+                lines.push(`            _fn = arr_${g.arrayIndex}_fn_${g.groupIndex}[_u]`);
+                lines.push(`            if _fn < ${fnTotal}:`, `                values[_fn] = ${diff}`);
+            } else {
+                lines.push(`            values[arr_${g.arrayIndex}_fn_${g.groupIndex}[_u]] = ${diff}`);
+            }
+        } else {
+            const symTexts = patternSymbolTexts(g.symbols, 'python', {
+                arrayIndex: g.arrayIndex, vector: 'snapshot', endVars: { source: '_pair[0]', target: '_pair[1]' }, memberVar: '_pair[2]',
+                time: g.isReset ? 'reset' : 'start', doubleLiteral
+            });
+            const diff = `${emitExpression(compileExpressionNode(g.left), symTexts, pythonOperators)} - ${emitExpression(compileExpressionNode(g.right), symTexts, pythonOperators)}`;
+            lines.push(`        for _m, _pair in enumerate(arr_${g.arrayIndex}_pairs):`);
+            lines.push(`            values[${g.baseFn} + _m] = ${diff}`);
+        }
+    }
     lines.push('');
-    lines.push(`    switching = Switching(evaluate_switching, [${functions.map((fn) => fn.comparison).join(', ')}])`);
+    if (patGroups.length) {
+        lines.push(`    switching_comparisons = [${functions.map((fn) => fn.comparison).join(', ')}]`);
+        for (const g of patGroups) lines.push(`    switching_comparisons.extend([${g.comparison}] * ${g.count})`);
+        lines.push('    switching = Switching(evaluate_switching, switching_comparisons)');
+    } else {
+        lines.push(`    switching = Switching(evaluate_switching, [${functions.map((fn) => fn.comparison).join(', ')}])`);
+    }
     return [...lines, ...pythonWholeResetLines(model, functions)];
 }
 
 // The same as cppWholeResetLines, in Python.
 function pythonWholeResetLines(model, functions) {
     const resets = functions.resets ?? [];
-    if (!resets.length) return [];
+    const patResets = functions.patternResets ?? [];
+    if (!resets.length && !patResets.length) return [];
+    const totalResetsCount = resets.length + patResets.reduce((sum, entry) => sum + entry.arrayPlan.activeCount * entry.slots.length, 0);
+    const fnTotal = switchingCount(functions);
     const crossings = wholeCrossings(functions);
+    const patCrossings = functions.patternCrossings ?? [];
+    const anyCrossings = crossings.length > 0 || patCrossings.length > 0;
+    const sharedRegularCrossings = new Set(crossings.map((c) => c.function)).size < crossings.length;
+    const usePostFlipClear = sharedRegularCrossings || patCrossings.length > 0;
     const latchTexts = (entry) => new Map([...entry.latches].map(([key, value]) => [key, value.python]));
+    const patLatchMap = (entry) => new Map([...entry.latches].map(([key, spec]) => [key, spec]));
     return [
         "    # Resets (docs/proposals/resetAtEvent.md): each reset's condition read from its comparisons' latches, and its new value from its node's",
         "    # states just before the instant; applied at each event a step lands on, and at each global step's instant.",
-        `    switching.reset_arming = [${functions.map((fn) => (fn.reset ? 1 : 0)).join(', ')}]`,
-        `    switching.overshoots = [0.0] * ${functions.length}`,
+        ...(functions.patternGroups?.length ? [
+            `    switching.reset_arming = [${functions.map((fn) => (fn.reset ? 1 : 0)).join(', ')}]`,
+            ...functions.patternGroups.map((g) => `    switching.reset_arming.extend([${g.isReset ? 1 : 0}] * ${g.count})`)
+        ] : [`    switching.reset_arming = [${functions.map((fn) => (fn.reset ? 1 : 0)).join(', ')}]`]),
+        `    switching.overshoots = [0.0] * ${fnTotal}`,
         '',
         '    def reset_held_of(_time, _values):',
         // A model with a relationship array (src/arrayLoops.mjs) adds each held condition on its own line, its members' as a loop.
-        ...(resets.some((entry) => entry.reset.arrayId != null) ? [
+        ...(resets.some((entry) => entry.reset.arrayId != null) || patResets.length ? [
             '        held = []',
             ...loopedLines(resets.map((entry) => ({ key: entry.reset.arrayId ?? null, lines: [`        held.append(1 if ${emitExpression(compileExpressionNode(entry.latched), latchTexts(entry), pythonOperators)} else 0)`] })), 'python'),
+            ...patResets.flatMap(({ arrayIndex, slots }) => [
+                `        for _m, _pair in enumerate(arr_${arrayIndex}_pairs):`,
+                ...slots.map((slot) => {
+                    const syms = new Map([...slot.reset.symbols, ...patLatchMap(slot)]);
+                    const symTexts = patternSymbolTexts(syms, 'python', { arrayIndex, vector: 'switching.latches', endVars: { source: '_pair[0]', target: '_pair[1]' }, memberVar: '_pair[2]', activeVar: '_m', doubleLiteral });
+                    return `            held.append(1 if ${emitExpression(compileExpressionNode(slot.latched), symTexts, pythonOperators)} else 0)`;
+                })
+            ]),
             '        return held'
         ] : [`        return [${resets.map((entry) => `1 if ${emitExpression(compileExpressionNode(entry.latched), latchTexts(entry), pythonOperators)} else 0`).join(', ')}]`]),
         '',
         '    def reset_values_of(reset_time, values, firing):',
-        `        next_values = [0.0] * ${resets.length}`,
+        `        next_values = [0.0] * ${totalResetsCount}`,
         ...loopedLines(resets.map((entry, index) => ({ key: entry.reset.arrayId ?? null, lines: [
             `        if firing[${index}]:`,
             // A relationship's reads the whole vector just before the instant.
@@ -3524,26 +4628,74 @@ function pythonWholeResetLines(model, functions) {
                 : `            state = [${entry.plan.node.states.map((state) => `values[${model.stateRecord.get(state.id).globalIndex}]`).join(', ')}]`,
             `            next_values[${index}] = ${emitExpression(compileExpressionNode(entry.reset.value), symbolTexts(entry.reset.symbols, 'python'), pythonOperators)}`
         ] })), 'python'),
+        ...patResets.flatMap(({ arrayIndex, resetOffset, slots }) => [
+            `        for _m, _pair in enumerate(arr_${arrayIndex}_pairs):`,
+            `            _base = ${resetOffset} + _m * ${slots.length}`,
+            ...slots.flatMap((slot, si) => {
+                const symTexts = patternSymbolTexts(slot.reset.symbols, 'python', { arrayIndex, vector: 'values', endVars: { source: '_pair[0]', target: '_pair[1]' }, memberVar: '_pair[2]', time: 'reset', doubleLiteral });
+                return [
+                    `            if firing[_base + ${si}]:`,
+                    `                next_values[_base + ${si}] = ${emitExpression(compileExpressionNode(slot.reset.value), symTexts, pythonOperators)}`
+                ];
+            })
+        ]),
         '        return next_values',
         '',
-        `    resets = Resets(reset_held_of, reset_values_of, [${resets.map((entry) => entry.globalIndex).join(', ')}], [${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')}], [${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')}]${pythonCrossingArgument(resets.map((entry) => entry.reset))})`,
+        ...(patResets.length ? [
+            `    whole_reset_targets = [${resets.map((entry) => entry.globalIndex).join(', ')}]`,
+            `    whole_reset_crosses = [${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')}]`,
+            `    whole_reset_adds = [${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')}]`,
+            ...(anyCrossings ? [`    whole_reset_has_crossing = [${resets.map((entry) => (entry.reset.crossing ? 1 : 0)).join(', ')}]`] : []),
+            ...patResets.flatMap(({ arrayIndex, slots }) => [
+                `    for _pair in arr_${arrayIndex}_pairs:`,
+                ...slots.map((slot) => `        whole_reset_targets.append(arr_${arrayIndex}_s_${slot.reset.targetTableIndex}[${slot.reset.role === 'source' ? '_pair[0]' : '_pair[1]'}])`),
+                `        whole_reset_crosses.extend([${slots.map((slot) => (slot.reset.crosses ? 1 : 0)).join(', ')}])`,
+                `        whole_reset_adds.extend([${slots.map((slot) => (slot.reset.adds ? 1 : 0)).join(', ')}])`,
+                ...(anyCrossings ? [`        whole_reset_has_crossing.extend([${slots.map((slot) => (slot.reset.crossing ? 1 : 0)).join(', ')}])`] : [])
+            ]),
+            `    resets = Resets(reset_held_of, reset_values_of, whole_reset_targets, whole_reset_crosses, whole_reset_adds${anyCrossings ? ', whole_reset_has_crossing' : ''})`
+        ] : [
+            `    resets = Resets(reset_held_of, reset_values_of, [${resets.map((entry) => entry.globalIndex).join(', ')}], [${resets.map((entry) => (entry.reset.crosses ? 1 : 0)).join(', ')}], [${resets.map((entry) => (entry.reset.adds ? 1 : 0)).join(', ')}]${pythonCrossingArgument(resets.map((entry) => entry.reset))})`
+        ]),
         '    resets_this_global_step = [0]',
         '',
         ...pythonWholeCrossingLines(functions, crossings),
-        `    def apply_whole_resets(reset_time, values${crossings.length ? ', at_event=False' : ''}):`,
-        ...(crossings.length ? [
+        `    def apply_whole_resets(reset_time, values${anyCrossings ? ', at_event=False' : ''}):`,
+        ...(anyCrossings ? [
             "        # The crossings that happened along the flow at this event: a crossing function flipped here, in its reset's direction, unless it",
             '        # had been put exactly on zero (by a jump, or at the start), from which its leaving is no crossing.',
             '        if at_event and switching.last_fired == reset_time:',
-            ...loopedLines(crossings.map(({ index, function: fn, direction }) => ({ key: resets[index].reset.arrayId ?? null, lines: [
+            ...(usePostFlipClear ? [
+                `            flipped_now = [False] * ${fnTotal}`,
+                '            for _fn in switching.last_flipped:',
+                '                flipped_now[_fn] = True',
+                ...loopedLines(crossings.map(({ index, function: fn, direction }) => ({ key: resets[index].reset.arrayId ?? null, lines: [
+                    `            if flipped_now[${fn}]:`,
+                    `                resets.crossed[${index}] = 1 if not crossing_zero[${fn}] and ${direction === 2 ? 'True' : direction === 1 ? `switching.latches[${fn}] != 0.0` : `switching.latches[${fn}] == 0.0`} else 0`
+                ] })), 'python'),
+                ...patCrossings.flatMap(({ arrayIndex, resetOffset, slotCount, slotIndex, crossingSpec, direction }) => {
+                    const fnExpr = crossingSpec.shared
+                        ? `arr_${arrayIndex}_fn_${crossingSpec.groupIndex}[${crossingSpec.end === 'source' ? '_pair[0]' : '_pair[1]'}]`
+                        : `${crossingSpec.baseFn} + _m`;
+                    const dirCond = direction === 2 ? 'True' : direction === 1 ? 'switching.latches[_fn] != 0.0' : 'switching.latches[_fn] == 0.0';
+                    return [
+                        `            for _m, _pair in enumerate(arr_${arrayIndex}_pairs):`,
+                        `                _fn = ${fnExpr}`,
+                        '                if flipped_now[_fn]:',
+                        `                    resets.crossed[${resetOffset} + _m * ${slotCount} + ${slotIndex}] = 1 if not crossing_zero[_fn] and (${dirCond}) else 0`
+                    ];
+                }),
+                '            for _fn in switching.last_flipped:',
+                '                crossing_zero[_fn] = 0'
+            ] : loopedLines(crossings.map(({ index, function: fn, direction }) => ({ key: resets[index].reset.arrayId ?? null, lines: [
                 `            if ${fn} in switching.last_flipped:`,
                 `                resets.crossed[${index}] = 1 if not crossing_zero[${fn}] and ${direction === 2 ? 'True' : direction === 1 ? `switching.latches[${fn}] != 0.0` : `switching.latches[${fn}] == 0.0`} else 0`,
                 `                crossing_zero[${fn}] = 0`
-            ] })), 'python')
+            ] })), 'python'))
         ] : []),
         '        before = len(resets.fired)',
         '        changed = resets.apply(reset_time, values, lambda when, reached: switching.relatch(when, reached, True))',
-        ...(crossings.length ? ['        if changed or not at_event:', '            resync_crossings(reset_time, values)'] : []),
+        ...(anyCrossings ? ['        if changed or not at_event:', '            resync_crossings(reset_time, values)'] : []),
         '        resets_this_global_step[0] += len(resets.fired) - before',
         '        resets.fired.clear()',
         ...loopedLines(resets.map((entry, index) => ({ key: entry.reset.arrayId ?? null, lines: [
@@ -3552,6 +4704,7 @@ function pythonWholeResetLines(model, functions) {
             `        if resets.not_finite and resets.culprit == ${index}:`,
             `            raise RuntimeError(${resetMessages(entry.reset).notFinite('reset_time', 'python')})`
         ] })), 'python'),
+        ...patResets.flatMap(({ arrayIndex, arrayPlan, resetOffset, slots }) => emitPatternMemberCheckPython(arrayPlan, arrayIndex, resetOffset, slots.map((s) => s.reset.stateName), '        ')),
         '        if switching.chattering and resets_this_global_step[0]:',
         '            raise RuntimeError(f"Resets fired without end within one global step, ending at {reset_time} s: the model asks for infinitely many resets in a finite time. Give it a way to come to rest.")',
         '        return changed',
@@ -3559,7 +4712,7 @@ function pythonWholeResetLines(model, functions) {
         '    # At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.',
         '    def apply_event_resets(reset_time, values):',
         '        switching.landed(reset_time, values)',
-        `        return apply_whole_resets(reset_time, values${crossings.length ? ', True' : ''})`,
+        `        return apply_whole_resets(reset_time, values${anyCrossings ? ', True' : ''})`,
         '',
         '    resetting = ResettingEvents(switching, apply_event_resets)'
     ];
@@ -3600,7 +4753,7 @@ const resettingEventsPython = `class ResettingEvents:
 
 
 function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) {
-    const located = meta.switching?.length > 0;
+    const located = switchingCount(meta.switching) > 0;
     const rejection = meta.method === 'rungeKutta4' ? 'RuntimeError' : 'StageRejected';
     const programs = programEntries(model).length > 0;
     const stageBlocks = model.nodePlans.map((plan, nodeIndex) => {
@@ -3633,7 +4786,7 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
     const bdf = meta.method === 'bdf';
     const stiff = isRosenbrock(meta.method) || bdf;
     // With resets the method is given `resetting`, the switching conditions with the resets applied at the events located.
-    const withResets = (meta.switching?.resets?.length ?? 0) > 0;
+    const withResets = hasWholeResets(meta.switching);
     const switchingEvents = withResets ? 'resetting' : 'switching';
     const events = programs ? (withResets ? 'program_resetting' : 'program_events') : located ? switchingEvents : null;
     const eventsArgument = events ? `, ${events}` : '';
@@ -3649,6 +4802,9 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
         `    steps_per_global_step = ${adaptive || stiff ? 1 : meta.stepsPerGlobalStep}`,
         `    integrated = [${integratedFlags(model).map((flag) => (flag ? 'True' : 'False')).join(', ')}]`,
         providers.length ? `    held_value = [0.0] * ${providers.length}` : '',
+        ...((model.patternArrays ?? []).length ? patternArraySetupLines(model, meta.switching, 'python', '    ', {
+            needsPairsFn: (arr) => arr.resets.length > 0 || arr.hasTwoEndedSwitching, doubleLiteral, pythonStringContents
+        }) : []),
         ...pythonSwitchingLines(model, meta.switching ?? []),
         '',
         '    def evaluate_stage(internal_step, stage, step_time, snapshot, rates):',
@@ -3672,7 +4828,7 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
                 '    system = make_stiff_system(integrated, stage_reads, error_groups)',
                 ...pythonExactJacobianLines(model, meta.exactJacobian),
                 '    history = BdfHistory()',
-                ...(meta.switching?.length ? ['    bdf_latches = list(switching.latches)'] : [])
+                ...(switchingCount(meta.switching) > 0 ? ['    bdf_latches = list(switching.latches)'] : [])
             ] : [
                 "    # The Jacobian's structure from the model's graph: the states each state's derivative reads at a stage.",
                 `    stage_reads = [${meta.stageReads.map((reads) => `[${reads.join(', ')}]`).join(', ')}]`,
@@ -3714,7 +4870,7 @@ function pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) 
             '        resets_this_global_step[0] = 0',
             '        if first_reading:',
             '            resets.establish(current_time, global_state)',
-            ...(wholeCrossings(meta.switching).length ? ['            resync_crossings(current_time, global_state)'] : []),
+            ...(hasWholeCrossings(meta.switching) ? ['            resync_crossings(current_time, global_state)'] : []),
             '        else:',
             '            apply_whole_resets(current_time, global_state)'
         ] : []),
@@ -3846,10 +5002,10 @@ function generatePython(model, providers, meta, document) {
         isRosenbrock(meta.method) || meta.method === 'bdf' ? `${stiffSystemPython}\n` : '',
         isRosenbrock(meta.method) ? `${rodas4Python}\n` : '',
         meta.method === 'rodas5p' ? `${rodas5pPython}\n` : '',
-        meta.switching?.length ? `${eventsPython}\n` : '',
+        switchingCount(meta.switching) > 0 ? `${eventsPython}\n` : '',
         meta.method === 'bdf' ? `${bdfPython}\n` : '',
         ...(hasResets(model) ? [`${resetsPython}\n`] : []),
-        ...(meta.switching?.resets?.length ? [`${resettingEventsPython}\n`] : []),
+        ...(hasWholeResets(meta.switching) ? [`${resettingEventsPython}\n`] : []),
         'def run(target_time, output_path):',
         `    global_time_step = ${doubleLiteral(meta.globalTimeStep)}`,
         `    output_interval = ${doubleLiteral(meta.outputInterval)}`,

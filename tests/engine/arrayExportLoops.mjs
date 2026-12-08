@@ -24,8 +24,8 @@ import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
 import { describeFmu, generateFmuPackage } from '../../src/fmiExport.mjs';
 import { encodeProjectFile } from '../../src/projectFile.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
-import { packRelationshipArrays } from '../../src/relationshipArrays.mjs';
-import { allToAllFireflies, conductionGroup, perMemberFireflies } from '../fixtures/relationshipArrayModels.mjs';
+import { expandedMemberCount, packRelationshipArrays, storeAsRelationshipArray } from '../../src/relationshipArrays.mjs';
+import { allToAllFireflies, conductionGroup, detachedFireflies, diffusionArray, disabledFireflies, perMemberFireflies, sparseFireflies } from '../fixtures/relationshipArrayModels.mjs';
 import { fmpyPlatforms } from './fixtures/fmuFidelityFixture.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -146,10 +146,10 @@ try {
         console.log('  (skipping the FMU part: fmpy not importable -- pip install fmpy)');
     } else {
         const eulerFireflies = euler(fireflies);
-        const configuration = eulerFireflies.runConfigurations.find((item) => item.id === eulerFireflies.activeRunConfigurationId) ?? eulerFireflies.runConfigurations[0];
-        const simulate = async (fmiVersion, looped) => {
+        const simulate = async (fmiVersion, looped, document = eulerFireflies) => {
+            const { outputInterval } = document.runConfigurations.find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations[0];
             const fmu = join(directory, `fireflies${count++}.fmu`);
-            await writeFile(fmu, await generateFmuPackage(stripEdgeGroups(eulerFireflies, { keepArrayIds: looped }), {
+            await writeFile(fmu, await generateFmuPackage(stripEdgeGroups(document, { keepArrayIds: looped }), {
                 modelName: 'arrayFireflies', fmiVersion, engineOptions: { applicationPath: root, resourcesPath: '', packaged: false }
             }));
             const driver = join(directory, `drive${count++}.py`);
@@ -157,7 +157,7 @@ try {
 import json
 ${fmpyPlatforms}
 from fmpy import simulate_fmu
-result = simulate_fmu(${JSON.stringify(fmu)}, start_time=0.0, stop_time=${targetTime}, output_interval=${configuration.outputInterval})
+result = simulate_fmu(${JSON.stringify(fmu)}, start_time=0.0, stop_time=${targetTime}, output_interval=${outputInterval})
 print(json.dumps([[float(value) for value in row] for row in result]))
 `, 'utf8');
             const ran = await execute(python, [driver]);
@@ -178,9 +178,126 @@ print(json.dumps([[float(value) for value in row] for row in result]))
             return row && sample.states.every((state, index) => row[index + 1] === state.value);
         });
         lines.push(`FMI 2.0 and 3.0 FMUs looped = expanded and 3.0 = 2.0, to the bit, ${bitForBit ? 'and the engine\'s numbers to the bit' : `within ${tolerance} of the engine`} (${fmuCompared} values)`);
+        // An array of a list of pairs, its pairs a table in the FMU: as every member written out, and the engine's numbers, to the bit.
+        const sparse = euler(sparseFireflies().arrayed);
+        sparse.runConfigurations = sparse.runConfigurations.map((item) => ({ ...item, targetTime }));
+        const sparseLooped = await simulate('2.0', true, sparse);
+        assert.deepEqual(sparseLooped, await simulate('2.0', false, sparse), 'A list of pairs: the FMU written from the pattern differs from the expanded one.');
+        const engineSparse = await engineRun(sparse, 'sparseEuler');
+        assertNearEngine(sparseLooped, engineSparse, 'A list of pairs (FMU)');
+        assert.ok(engineSparse.samples.every((sample) => {
+            const row = sparseLooped.find((candidate) => Math.abs(candidate[0] - sample.time) < 1e-9);
+            return row && sample.states.every((state, index) => row[index + 1] === state.value);
+        }), 'A list of pairs: the FMU is not the engine\'s numbers to the bit.');
+        lines.push('an FMU of a list of pairs = expanded and the engine\'s numbers, to the bit');
     }
 
-    // 4. Size: the looped export of 100 fireflies against the expanded one.
+    // 4. Equation array with one-ended & two-ended Which conditions: Rec 20 deduplicates one-ended conditions per node (5 + 20 = 25
+    // switching functions vs 40) across whole-model methods and matches expanded CSV byte-for-byte across all integrators.
+    {
+        const flat = structuredClone(conductionGroup().flat);
+        flat.edgeGroups = [];
+        flat.runConfigurations[0].targetTime = targetTime;
+        flat.edges.forEach((edge) => {
+            delete edge.groupId;
+            const sBind = edge.equationModel.bindings.find((binding) => binding.nodeId === edge.source.nodeId);
+            const tBind = edge.equationModel.bindings.find((binding) => binding.nodeId === edge.target.nodeId);
+            edge.equation = `Which(${sBind.symbol} > 55, 0.1 * ${sBind.symbol}, 0) + Which(${sBind.symbol} > ${tBind.symbol}, 0.05, 0) + 0.02 * ${sBind.symbol}`;
+            edge.equationModel.latex = edge.equation;
+            edge.equationModel.mathJson = ['Add',
+                ['Which', ['Greater', sBind.symbol, '55'], ['Multiply', '0.1', sBind.symbol], 'True', '0'],
+                ['Which', ['Greater', sBind.symbol, tBind.symbol], '0.05', 'True', '0'],
+                ['Multiply', '0.02', sBind.symbol]
+            ];
+        });
+        const { arrayed: eqArrayed } = { arrayed: packRelationshipArrays((await import('../../src/relationshipArrays.mjs')).storeAsRelationshipArray(flat, flat.edges.map((e) => e.id), { id: 90000 }).document) };
+        for (const method of ['dormandPrince54', 'rungeKutta4', 'rodas4', 'bdf', 'nodeByNode']) {
+            const aDoc = structuredClone(eqArrayed);
+            const fDoc = structuredClone(flat);
+            for (const d of [aDoc, fDoc]) d.runConfigurations[0] = { ...d.runConfigurations[0], method: method === 'nodeByNode' ? undefined : method, tolerance: method === 'nodeByNode' ? undefined : { relative: 1e-10, absolute: 1e-12 } };
+            for (const kind of ['cpp', 'python']) {
+                const looped = exported(aDoc, kind, 'serial', true);
+                const expanded = exported(fDoc, kind, 'serial', false);
+                assert.equal(await run(looped, kind, 'serial'), await run(expanded, kind, 'serial'), `equation+Which (${method}, ${kind}): looped and expanded differ.`);
+            }
+        }
+        lines.push('equation array with one-ended & two-ended Which conditions: Rec 20 C++ & Python = expanded byte for byte across all integrators');
+    }
+
+    // 5. Written from the packed array (stage 6 of docs/proposals/largerProjects.md): a list of pairs, detached members, a disabled node, an
+    // array beside the model's own relationships into the same nodes, an array's equations reading the source alone or the target alone, and
+    // the exact Jacobian of Rodas4 and BDF: the same CSV as every member written out, byte for byte, and no member made.
+    {
+        const withMethod = (document, method) => {
+            const copy = structuredClone(document);
+            const index = Math.max(0, copy.runConfigurations.findIndex((item) => item.id === copy.activeRunConfigurationId));
+            copy.runConfigurations[index] = { ...copy.runConfigurations[index], method, tolerance: method === undefined ? undefined : { relative: 1e-9, absolute: 1e-11 }, targetTime };
+            return copy;
+        };
+        const equations = (reads) => {
+            const flat = structuredClone(conductionGroup().flat);
+            flat.edgeGroups = [];
+            flat.edges.forEach((edge) => {
+                delete edge.groupId;
+                const s = edge.equationModel.bindings.find((binding) => binding.nodeId === edge.source.nodeId).symbol;
+                const t = edge.equationModel.bindings.find((binding) => binding.nodeId === edge.target.nodeId).symbol;
+                const end = reads === 'source' ? s : t;
+                const sign = reads === 'source' ? '' : '-';
+                edge.equation = `Which(${end} > 55, ${sign}0.1 * ${end}, 0) ${reads === 'source' ? '+' : '-'} 0.02 * ${end}`;
+                edge.equationModel.latex = edge.equation;
+                edge.equationModel.mathJson = ['Add', ['Which', ['Greater', end, '55'], ['Multiply', `${sign}0.1`, end], 'True', '0'], ['Multiply', reads === 'source' ? '0.02' : '-0.02', end]];
+            });
+            return storeAsRelationshipArray(flat, flat.edges.map((edge) => edge.id), { id: 90000 }).document;
+        };
+        // Every other relationship of three bodies diffusing stored as the array (its others detached), the rest, and a leak, the model's own.
+        const mixed = (() => {
+            const flat = structuredClone(diffusionArray().flat);
+            const stored = flat.edges.filter((edge, index) => index % 2 === 0 || index === 1).map((edge) => edge.id);
+            const leak = structuredClone(flat.edges[0]);
+            leak.id = 5000;
+            leak.parameters = leak.parameters.map((parameter) => ({ ...parameter, id: 5001, value: 0.05 }));
+            leak.equationModel = { ...leak.equationModel, bindings: leak.equationModel.bindings.map((binding) => (binding.kind === 'parameter' ? { ...binding, parameterId: 5001 } : binding)) };
+            flat.edges.unshift(leak);
+            return storeAsRelationshipArray(flat, stored, { id: 90000 }).document;
+        })();
+        const cases = [
+            ['a list of pairs', sparseFireflies().arrayed, [undefined, 'dormandPrince54']],
+            ['detached members', detachedFireflies().arrayed, [undefined, 'dormandPrince54']],
+            ['a disabled node', disabledFireflies().arrayed, [undefined, 'dormandPrince54']],
+            ['an array beside the model\'s own relationships, its others detached', mixed, [undefined, 'dormandPrince54', 'rodas4', 'bdf']],
+            ['equations reading the source alone', equations('source'), [undefined, 'rungeKutta4', 'rodas4', 'bdf']],
+            ['equations reading the target alone', equations('target'), [undefined, 'dormandPrince54', 'rodas4', 'bdf']]
+        ];
+        for (const [name, document, methods] of cases) {
+            for (const method of methods) {
+                const model = withMethod(document, method);
+                for (const [kind, parallelism] of [['cpp', 'serial'], ['python', 'serial']]) {
+                    const before = expandedMemberCount();
+                    const packed = exported(model, kind, parallelism, true);
+                    assert.equal(expandedMemberCount() - before, 0, `${name} (${method ?? 'Euler'}, ${kind}): the export made members.`);
+                    assert.equal(await run(packed, kind, parallelism), await run(exported(model, kind, parallelism, false), kind, parallelism), `${name} (${method ?? 'Euler'}, ${kind}): written from the pattern, the numbers differ.`);
+                }
+            }
+        }
+        // An FMU's interface: the same variables, names and value references, whatever the array, packed or expanded.
+        let interfaces = 0;
+        for (const [, document] of [...cases, ['the Firefly array', fireflies], ['per member', perMemberFireflies().arrayed], ['diffusion', diffusionArray().arrayed]]) {
+            for (const method of [undefined, 'dormandPrince54']) {
+                const model = withMethod(document, method);
+                for (const fmiVersion of ['2.0', '3.0']) {
+                    const xml = (looped) => {
+                        try { return describeFmu(stripEdgeGroups(model, { keepArrayIds: looped }), 'model', { fmiVersion }).xml.replace(/(guid|instantiationToken)="[^"]*"/g, ''); } catch (error) { return `refused: ${error.message}`; }
+                    };
+                    assert.equal(xml(true), xml(false), `An FMU's interface differs from the expanded model's (${method ?? 'Euler'}, FMI ${fmiVersion}).`);
+                    interfaces += 1;
+                }
+            }
+        }
+        lines.push(`${interfaces} FMU interfaces (modelDescription.xml) the expanded model's, variable for variable`);
+        lines.push(`written from the packed array, no member made: ${cases.map(([name, , methods]) => `${name} (${methods.map((method) => method ?? 'Euler').join(', ')})`).join('; ')}: C++ and Python = every member written out, byte for byte`);
+    }
+
+    // 6. Size: the looped export of 100 fireflies against the expanded one.
     const hundred = allToAllFireflies(100, targetTime).arrayed;
     const sizes = ['cpp', 'python'].map((kind) => [kind, exported(hundred, kind, 'serial', false).length, exported(hundred, kind, 'serial', true).length]);
     for (const [kind, expanded, looped] of sizes) assert.ok(looped * 5 < expanded, `100 fireflies (${kind}): the looped export (${looped} bytes) is not much smaller than the expanded one (${expanded}).`);

@@ -7,6 +7,8 @@
 #include <cstring>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace konjugate {
 
@@ -45,6 +47,14 @@ struct Latcher {
     ContributionTask& task;
     std::size_t node;
     std::vector<SwitchingFunction>& functions;
+    const ExecutionPlan* planForDedupe = nullptr;
+    std::unordered_map<std::string, std::size_t>* dedupeMap = nullptr;
+    // With a relationship array's terms among the plan's: each function the expanded model would have, with the one it is read from.
+    std::vector<EventPlan::PlainFlat>* flat = nullptr;
+
+    void note(std::size_t slot) const {
+        if (flat) flat->push_back({static_cast<std::uint32_t>(slot), task.sourceId, task.outputStateId});
+    }
 
     ContributionTask side(const CompiledExpression& expression) const {
         ContributionTask copy = task;
@@ -52,6 +62,9 @@ struct Latcher {
         copy.program = compileExpressionProgram(copy.expression);
         copy.latchSlots.clear();
         copy.negateOutput = false;
+        // A side is a function of its own, evaluated beside other functions' sides: never another term's value (recommendation 20).
+        copy.nodeSharedGroup = std::numeric_limits<std::uint32_t>::max();
+        copy.sharedTermSlot = std::numeric_limits<std::uint32_t>::max();
         copy.implementation = ContributionImplementation::equation;
         return copy;
     }
@@ -70,6 +83,7 @@ struct Latcher {
         function.right = side(zero);
         function.reset = true;
         functions.push_back(std::move(function));
+        note(functions.size() - 1);
         return functions.size() - 1;
     }
 
@@ -81,12 +95,44 @@ struct Latcher {
         function.comparison = comparison;
         function.left = side(left);
         function.right = side(right);
+        std::size_t slot = functions.size();
+        if (dedupeMap && planForDedupe && !planForDedupe->stateNodeIndexes.empty()) {
+            const auto& stateIndexes = planForDedupe->nodes.at(node).stateIndexes;
+            std::vector<std::uint32_t> slots(task.bindings.size(), 0);
+            for (std::size_t b = 0; b < task.bindings.size(); ++b) {
+                const auto& binding = task.bindings[b];
+                if (binding.source == BindingSource::localState) slots[b] = static_cast<std::uint32_t>(stateIndexes.at(binding.valueIndex));
+                else if (binding.source == BindingSource::synchronizationSnapshot) slots[b] = static_cast<std::uint32_t>(binding.valueIndex);
+            }
+            if (auto key = oneEndedTaskKey({&function.left, &function.right}, {slots, slots},
+                                           {function.left.parameters.data(), function.right.parameters.data()},
+                                           planForDedupe->stateNodeIndexes, static_cast<std::uint64_t>(comparison) << 1)) {
+                auto [it, inserted] = dedupeMap->emplace(std::move(*key), slot);
+                if (!inserted) {
+                    slot = it->second;
+                } else {
+                    for (auto* sideTask : {&function.left, &function.right}) {
+                        for (auto& binding : sideTask->bindings) {
+                            if (binding.source == BindingSource::localState) {
+                                binding.source = BindingSource::synchronizationSnapshot;
+                                binding.valueIndex = stateIndexes.at(binding.valueIndex);
+                            }
+                        }
+                    }
+                    functions.push_back(std::move(function));
+                }
+            } else {
+                functions.push_back(std::move(function));
+            }
+        } else {
+            functions.push_back(std::move(function));
+        }
         CompiledExpression read;
         read.operation = ExpressionOperation::symbol;
         read.symbol = "latch";
         read.symbolIndex = task.bindings.size() + task.latchSlots.size();
-        task.latchSlots.push_back(functions.size());
-        functions.push_back(std::move(function));
+        task.latchSlots.push_back(slot);
+        note(slot);
         return read;
     }
 
@@ -147,12 +193,22 @@ double readDouble(const std::string& record, std::size_t offset) {
 
 EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
     EventPlan events;
+    std::unordered_map<std::string, std::size_t> equationArraySwitchMap;
+    // A relationship array's terms with conditions may share functions: then every plain function is noted as the expanded model numbers it.
+    bool arrayTerms = false;
+    for (std::size_t node = 0; node < whole.nodes.size() && node < plan.nodes.size() && !arrayTerms; ++node) {
+        if (whole.nodes[node].stepped) continue;
+        for (const auto& task : whole.nodes[node].stageNode.contributions) {
+            if (task.relationshipArrayId && task.implementation == ContributionImplementation::equation && hasSwitchingCondition(task.expression)) arrayTerms = true;
+        }
+    }
+    auto* flat = arrayTerms ? &events.plainFlat : nullptr;
     for (std::size_t node = 0; node < whole.nodes.size() && node < plan.nodes.size(); ++node) {
         auto& wholeNode = whole.nodes[node];
         if (wholeNode.stepped) continue;
         for (auto& task : wholeNode.stageNode.contributions) {
             if (task.implementation != ContributionImplementation::equation || !hasSwitchingCondition(task.expression)) continue;
-            Latcher latcher{task, node, events.functions};
+            Latcher latcher{task, node, events.functions, task.relationshipArrayId ? &plan : nullptr, task.relationshipArrayId ? &equationArraySwitchMap : nullptr, flat};
             latcher.walk(task.expression);
             if (!task.latchSlots.empty()) task.program = compileExpressionProgram(task.expression);
         }
@@ -165,7 +221,7 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             auto task = compiled.resets->conditions[reset];
             task.latchSlots.clear();
             const auto first = events.functions.size();
-            Latcher latcher{task, node, events.functions};
+            Latcher latcher{task, node, events.functions, nullptr, nullptr, flat};
             latcher.condition(task.expression);
             for (auto index = first; index < events.functions.size(); ++index) events.functions[index].reset = true;
             ResetCondition condition;
@@ -188,7 +244,7 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             auto task = relationship.conditions[reset];
             task.latchSlots.clear();
             const auto first = events.functions.size();
-            Latcher latcher{task, relationship.resets[reset].node, events.functions};
+            Latcher latcher{task, relationship.resets[reset].node, events.functions, nullptr, nullptr, flat};
             latcher.condition(task.expression);
             for (auto index = first; index < events.functions.size(); ++index) events.functions[index].reset = true;
             ResetCondition condition;
@@ -234,7 +290,94 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
                 made.resets.push_back(std::move(condition));
                 made.functionReset.resize(made.functions.size(), reset);
             }
-            functionsSoFar += made.members * made.functions.size();
+            // Deduplicate one-ended switching functions per node (recommendation 20) and build fan-out CSR tables in plan order.
+            const auto templateFnCount = made.functions.size();
+            const auto templateResetCount = made.resets.size();
+            made.memberFunction.assign(made.members * templateFnCount, 0);
+            std::unordered_map<std::string, std::uint32_t> instanceMap;
+            std::vector<std::vector<std::uint32_t>> bindingSlotByReset(templateResetCount);
+            for (std::size_t r = 0; r < templateResetCount; ++r) {
+                const auto& condTask = array.conditions[r];
+                bindingSlotByReset[r].assign(condTask.bindings.size(), 0);
+                std::uint32_t pos = 0;
+                for (std::size_t b = 0; b < condTask.bindings.size(); ++b) {
+                    const auto s = condTask.bindings[b].source;
+                    if (s != BindingSource::parameter && s != BindingSource::simulationTime) bindingSlotByReset[r][b] = pos++;
+                }
+            }
+            std::vector<std::uint32_t> stateSlots;
+            for (std::size_t member = 0; member < made.members; ++member) {
+                const auto* params = array.parametersOf(member);
+                for (std::size_t tf = 0; tf < templateFnCount; ++tf) {
+                    const auto reset = made.functionReset[tf];
+                    const auto& fn = made.functions[tf];
+                    const auto* read = array.slotsOf(member, reset) + 2;
+                    const auto& mapPos = bindingSlotByReset[reset];
+                    stateSlots.assign(fn.left.bindings.size(), 0);
+                    for (std::size_t b = 0; b < fn.left.bindings.size(); ++b) {
+                        const auto s = fn.left.bindings[b].source;
+                        if (s != BindingSource::parameter && s != BindingSource::simulationTime) stateSlots[b] = read[mapPos[b]];
+                    }
+                    const auto tag = (static_cast<std::uint64_t>(fn.comparison) << 1) | (fn.reset ? 1ULL : 0ULL);
+                    std::uint32_t local = 0;
+                    if (auto key = oneEndedTaskKey({&fn.left, &fn.right}, {stateSlots, stateSlots}, {params, params}, plan.stateNodeIndexes, tag)) {
+                        auto [it, inserted] = instanceMap.emplace(std::move(*key), static_cast<std::uint32_t>(made.instances.size()));
+                        if (inserted) made.instances.push_back({tf, member});
+                        local = it->second;
+                    } else {
+                        local = static_cast<std::uint32_t>(made.instances.size());
+                        made.instances.push_back({tf, member});
+                    }
+                    made.memberFunction[member * templateFnCount + tf] = local;
+                }
+            }
+            // Each instance's member functions, ascending, for the flat view.
+            made.instanceFlatStart.assign(made.instances.size() + 1, 0);
+            for (const auto local : made.memberFunction) ++made.instanceFlatStart[local + 1];
+            for (std::size_t index = 0; index < made.instances.size(); ++index) made.instanceFlatStart[index + 1] += made.instanceFlatStart[index];
+            made.instanceFlat.resize(made.memberFunction.size());
+            {
+                std::vector<std::uint32_t> next(made.instanceFlatStart.begin(), made.instanceFlatStart.end() - 1);
+                for (std::size_t flat = 0; flat < made.memberFunction.size(); ++flat) made.instanceFlat[next[made.memberFunction[flat]]++] = static_cast<std::uint32_t>(flat);
+            }
+            if (made.instances.size() != made.memberFunction.size()) events.shared = true;
+            std::vector<std::vector<std::uint32_t>> crossTargets(made.instances.size());
+            std::vector<std::vector<std::uint32_t>> guardTargets(made.instances.size());
+            std::vector<std::uint32_t> seenSlots;
+            for (std::size_t member = 0; member < made.members; ++member) {
+                const auto memberFnBase = member * templateFnCount;
+                for (std::size_t reset = 0; reset < templateResetCount; ++reset) {
+                    const auto flat = static_cast<std::uint32_t>(member * templateResetCount + reset);
+                    const auto& cond = made.resets[reset];
+                    if (cond.crossing) {
+                        const auto inst = made.memberFunction[memberFnBase + cond.crossingFunction];
+                        crossTargets[inst].push_back(flat);
+                    } else {
+                        made.hasNonCrossings = true;
+                        seenSlots.clear();
+                        for (const auto slot : cond.latchSlots) {
+                            const auto inst = made.memberFunction[memberFnBase + slot];
+                            if (std::find(seenSlots.begin(), seenSlots.end(), inst) == seenSlots.end()) {
+                                seenSlots.push_back(inst);
+                                guardTargets[inst].push_back(flat);
+                            }
+                        }
+                    }
+                }
+            }
+            made.crossingTargetStart.reserve(crossTargets.size() + 1);
+            made.crossingTargetStart.push_back(0);
+            for (const auto& list : crossTargets) {
+                made.crossingTargets.insert(made.crossingTargets.end(), list.begin(), list.end());
+                made.crossingTargetStart.push_back(static_cast<std::uint32_t>(made.crossingTargets.size()));
+            }
+            made.guardTargetStart.reserve(guardTargets.size() + 1);
+            made.guardTargetStart.push_back(0);
+            for (const auto& list : guardTargets) {
+                made.guardTargets.insert(made.guardTargets.end(), list.begin(), list.end());
+                made.guardTargetStart.push_back(static_cast<std::uint32_t>(made.guardTargets.size()));
+            }
+            functionsSoFar += made.instances.size();
             resetsSoFar += made.members * made.resets.size();
             relationshipSoFar += made.members * made.resets.size();
             events.arrays.push_back(std::move(made));
@@ -244,12 +387,38 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             for (const auto& [id, index] : plan.stateIndexes) if (index < events.stateIdAt.size()) events.stateIdAt[index] = id;
         }
     }
+    if (events.plainFlat.size() == events.functions.size()) {
+        // None recorded (no array term has a condition), or one to one: the plain functions are the expanded model's.
+        events.plainFlat.clear();
+        events.plainFlat.shrink_to_fit();
+    } else if (flat) {
+        events.shared = true;
+        events.plainFlatStart.assign(events.functions.size() + 1, 0);
+        for (const auto& entry : events.plainFlat) ++events.plainFlatStart[entry.function + 1];
+        for (std::size_t index = 0; index < events.functions.size(); ++index) events.plainFlatStart[index + 1] += events.plainFlatStart[index];
+        events.plainFlatOf.resize(events.plainFlat.size());
+        std::vector<std::uint32_t> next(events.plainFlatStart.begin(), events.plainFlatStart.end() - 1);
+        for (std::size_t flat = 0; flat < events.plainFlat.size(); ++flat) events.plainFlatOf[next[events.plainFlat[flat].function]++] = static_cast<std::uint32_t>(flat);
+    }
     return events;
 }
 
 bool resetConditionHolds(const ResetCondition& condition, const std::vector<double>& latches) {
-    std::vector<double> symbols(condition.bindingCount, 0.0);
+    thread_local std::vector<double> symbols;
+    symbols.assign(condition.bindingCount, 0.0);
     for (const auto slot : condition.latchSlots) symbols.push_back(latches.at(slot));
+    return condition.latched.evaluate(symbols) != 0.0;
+}
+
+bool arrayResetHolds(const ArrayEvents& array, std::size_t member, std::size_t reset, const std::vector<double>& latches) {
+    const auto& condition = array.resets[reset];
+    const auto memberBase = member * array.functions.size();
+    thread_local std::vector<double> symbols;
+    symbols.assign(condition.bindingCount, 0.0);
+    for (const auto slot : condition.latchSlots) {
+        const auto local = array.memberFunction[memberBase + slot];
+        symbols.push_back(latches.at(array.firstFunction + local));
+    }
     return condition.latched.evaluate(symbols) != 0.0;
 }
 
@@ -265,10 +434,10 @@ struct EventPlace {
 EventPlace functionPlace(const EventPlan& events, std::size_t index) {
     if (index < events.functions.size()) return {nullptr, 0, index};
     for (const auto& array : events.arrays) {
-        const auto count = array.members * array.functions.size();
+        const auto count = array.instances.size();
         if (index >= array.firstFunction && index < array.firstFunction + count) {
             const auto within = index - array.firstFunction;
-            return {&array, within / array.functions.size(), within % array.functions.size()};
+            return {&array, array.instances[within].sampleMember, within};
         }
     }
     throw std::out_of_range("No switching function has this place.");
@@ -297,32 +466,87 @@ std::vector<SwitchingFunction> everySwitchingFunction(const ExecutionPlan& plan,
     all.reserve(events.functionCount());
     for (const auto& made : events.arrays) {
         const auto& array = resetArrayOf(plan, made);
-        for (std::size_t member = 0; member < made.members; ++member) {
+        for (const auto& instance : made.instances) {
+            const auto member = instance.sampleMember;
+            const auto function = instance.templateFunction;
+            const auto reset = made.functionReset[function];
             const auto* parameters = array.parametersOf(member);
-            for (std::size_t function = 0; function < made.functions.size(); ++function) {
-                const auto reset = made.functionReset[function];
-                const auto* slots = array.slotsOf(member, reset);
-                auto written = made.functions[function];
-                for (auto* side : {&written.left, &written.right}) {
-                    for (std::size_t state = 0; state < array.statePositions[reset].size(); ++state) side->bindings[array.statePositions[reset][state]].valueIndex = slots[2 + state];
-                    side->parameters.assign(parameters, parameters + array.parametersPerMember);
-                    side->sourceId = side->sourceId - array.firstMemberId + array.memberIds[member];
-                    side->outputStateId = events.stateIdAt.at(slots[0]);
-                    side->outputStateIndex = slots[0];
-                }
-                written.node = slots[1];
-                written.sourceId = written.sourceId - array.firstMemberId + array.memberIds[member];
-                written.stateId = events.stateIdAt.at(slots[0]);
-                all.push_back(std::move(written));
+            const auto* slots = array.slotsOf(member, reset);
+            auto written = made.functions[function];
+            for (auto* side : {&written.left, &written.right}) {
+                for (std::size_t state = 0; state < array.statePositions[reset].size(); ++state) side->bindings[array.statePositions[reset][state]].valueIndex = slots[2 + state];
+                side->parameters.assign(parameters, parameters + array.parametersPerMember);
+                side->sourceId = side->sourceId - array.firstMemberId + array.memberIds[member];
+                side->outputStateId = events.stateIdAt.at(slots[0]);
+                side->outputStateIndex = slots[0];
             }
+            written.node = slots[1];
+            written.sourceId = written.sourceId - array.firstMemberId + array.memberIds[member];
+            written.stateId = events.stateIdAt.at(slots[0]);
+            all.push_back(std::move(written));
         }
     }
     return all;
 }
 
+std::size_t EventPlan::flatFunctionCount() const noexcept {
+    std::size_t count = plainFlat.empty() ? functions.size() : plainFlat.size();
+    for (const auto& array : arrays) count += array.members * array.functions.size();
+    return count;
+}
+
+void EventPlan::appendFlatFunctions(std::size_t function, std::vector<std::size_t>& out) const {
+    if (function < functions.size()) {
+        if (plainFlat.empty()) {
+            out.push_back(function);
+            return;
+        }
+        for (auto at = plainFlatStart[function]; at < plainFlatStart[function + 1]; ++at) out.push_back(plainFlatOf[at]);
+        return;
+    }
+    std::size_t base = plainFlat.empty() ? functions.size() : plainFlat.size();
+    for (const auto& array : arrays) {
+        if (function >= array.firstFunction && function < array.firstFunction + array.instances.size()) {
+            const auto local = function - array.firstFunction;
+            for (auto at = array.instanceFlatStart[local]; at < array.instanceFlatStart[local + 1]; ++at) out.push_back(base + array.instanceFlat[at]);
+            return;
+        }
+        base += array.members * array.functions.size();
+    }
+    throw std::out_of_range("No switching function has this place.");
+}
+
+namespace {
+// Where a flat function is: a plain one (array null, `index` its flat place), or an array member's (`member`, and `index` its template's).
+EventPlace flatPlace(const EventPlan& events, std::size_t flat) {
+    const auto plain = events.plainFlat.empty() ? events.functions.size() : events.plainFlat.size();
+    if (flat < plain) return {nullptr, 0, flat};
+    auto within = flat - plain;
+    for (const auto& array : events.arrays) {
+        const auto count = array.members * array.functions.size();
+        if (within < count) return {&array, within / array.functions.size(), within % array.functions.size()};
+        within -= count;
+    }
+    throw std::out_of_range("No switching function has this place.");
+}
+}
+
+EntityId EventPlan::flatFunctionSourceId(std::size_t flat, const ExecutionPlan& plan) const {
+    const auto at = flatPlace(*this, flat);
+    if (!at.array) return plainFlat.empty() ? functions[at.index].sourceId : plainFlat[at.index].sourceId;
+    const auto& array = resetArrayOf(plan, *at.array);
+    return at.array->functions[at.index].sourceId - array.firstMemberId + array.memberIds[at.member];
+}
+
+EntityId EventPlan::flatFunctionStateId(std::size_t flat, const ExecutionPlan& plan) const {
+    const auto at = flatPlace(*this, flat);
+    if (!at.array) return plainFlat.empty() ? functions[at.index].stateId : plainFlat[at.index].stateId;
+    return stateIdAt.at(resetArrayOf(plan, *at.array).slotsOf(at.member, at.array->functionReset[at.index])[0]);
+}
+
 std::size_t EventPlan::functionCount() const noexcept {
     std::size_t count = functions.size();
-    for (const auto& array : arrays) count += array.members * array.functions.size();
+    for (const auto& array : arrays) count += array.instances.size();
     return count;
 }
 
@@ -334,25 +558,27 @@ std::size_t EventPlan::resetCount() const noexcept {
 
 unsigned char EventPlan::functionComparison(std::size_t index) const {
     const auto at = functionPlace(*this, index);
-    return at.array ? at.array->functions[at.index].comparison : functions[at.index].comparison;
+    return at.array ? at.array->functions[at.array->instances[at.index].templateFunction].comparison : functions[at.index].comparison;
 }
 
 bool EventPlan::functionIsReset(std::size_t index) const {
     const auto at = functionPlace(*this, index);
-    return at.array ? at.array->functions[at.index].reset : functions[at.index].reset;
+    return at.array ? at.array->functions[at.array->instances[at.index].templateFunction].reset : functions[at.index].reset;
 }
 
 EntityId EventPlan::functionSourceId(std::size_t index, const ExecutionPlan& plan) const {
     const auto at = functionPlace(*this, index);
     if (!at.array) return functions[at.index].sourceId;
     const auto& array = resetArrayOf(plan, *at.array);
-    return at.array->functions[at.index].sourceId - array.firstMemberId + array.memberIds[at.member];
+    const auto tf = at.array->instances[at.index].templateFunction;
+    return at.array->functions[tf].sourceId - array.firstMemberId + array.memberIds[at.member];
 }
 
 EntityId EventPlan::functionStateId(std::size_t index, const ExecutionPlan& plan) const {
     const auto at = functionPlace(*this, index);
     if (!at.array) return functions[at.index].stateId;
-    return stateIdAt.at(resetArrayOf(plan, *at.array).slotsOf(at.member, at.array->functionReset[at.index])[0]);
+    const auto tf = at.array->instances[at.index].templateFunction;
+    return stateIdAt.at(resetArrayOf(plan, *at.array).slotsOf(at.member, at.array->functionReset[tf])[0]);
 }
 
 bool EventPlan::resetIsRelationship(std::size_t index) const {
@@ -383,18 +609,14 @@ int EventPlan::resetCrossing(std::size_t index) const {
 std::size_t EventPlan::resetCrossingFunction(std::size_t index) const {
     const auto at = resetPlaceOf(*this, index);
     if (!at.array) return resets[at.index].crossingFunction;
-    return at.array->firstFunction + at.member * at.array->functions.size() + at.array->resets[at.index].crossingFunction;
+    const auto tf = at.array->resets[at.index].crossingFunction;
+    return at.array->firstFunction + at.array->memberFunction[at.member * at.array->functions.size() + tf];
 }
 
 bool EventPlan::resetHolds(std::size_t index, const std::vector<double>& latches) const {
     const auto at = resetPlaceOf(*this, index);
     if (!at.array) return resetConditionHolds(resets[at.index], latches);
-    const auto& condition = at.array->resets[at.index];
-    const auto base = at.array->firstFunction + at.member * at.array->functions.size();
-    thread_local std::vector<double> symbols;
-    symbols.assign(condition.bindingCount, 0.0);
-    for (const auto slot : condition.latchSlots) symbols.push_back(latches.at(base + slot));
-    return condition.latched.evaluate(symbols) != 0.0;
+    return arrayResetHolds(*at.array, at.member, at.index, latches);
 }
 
 std::vector<std::pair<EntityId, EntityId>> unlocatedConditions(const ExecutionPlan& plan) {
@@ -440,29 +662,31 @@ void evaluateSwitchingFunctions(const ExecutionPlan& plan, const EventPlan& even
         }
         first = last;
     }
-    // The relationship arrays' (stage 1b): each member's from its slots, both sides read as a stage reads a term, and refused when not
-    // finite as finalizeContribution refuses a term.
+    // The relationship arrays' (recommendation 20): each deduplicated switching function instance evaluated once from its sample member's slots.
     std::vector<double> parameters;
     for (const auto& events_ : events.arrays) {
         const auto& array = plan.relationshipResets->arrays.at(events_.array);
-        const auto perMember = events_.functions.size();
-        for (std::size_t member = 0; member < events_.members; ++member) {
-            resolveArrayMemberParameters(array, member, liveParameterValues, activeSchedules, time, parameters);
-            for (std::size_t function = 0; function < perMember; ++function) {
-                const auto reset = events_.functionReset[function];
-                const auto side = [&](const ContributionTask& task) {
-                    const auto value = evaluateArrayResetTask(array, member, reset, task, states, parameters, time);
-                    if (!std::isfinite(value)) {
-                        throw CodedError("contributionNonFinite", "A contribution task produced a non-finite derivative.",
-                            MessageArguments().entity("source", "part", std::to_string(events.functionSourceId(events_.firstFunction + member * perMember + function, plan)), "")
-                                .entity("state", "state", std::to_string(events.functionStateId(events_.firstFunction + member * perMember + function, plan)), ""));
-                    }
-                    return value;
-                };
-                const auto& made = events_.functions[function];
-                const auto left = side(made.left);
-                values[events_.firstFunction + member * perMember + function] = left - side(made.right);
-            }
+        if (array.parametersShared && !events_.instances.empty()) {
+            resolveArrayMemberParameters(array, 0, liveParameterValues, activeSchedules, time, parameters);
+        }
+        for (std::size_t inst = 0; inst < events_.instances.size(); ++inst) {
+            const auto& instance = events_.instances[inst];
+            const auto member = instance.sampleMember;
+            const auto function = instance.templateFunction;
+            const auto reset = events_.functionReset[function];
+            if (!array.parametersShared) resolveArrayMemberParameters(array, member, liveParameterValues, activeSchedules, time, parameters);
+            const auto side = [&](const ContributionTask& task) {
+                const auto value = evaluateArrayResetTask(array, member, reset, task, states, parameters, time);
+                if (!std::isfinite(value)) {
+                    throw CodedError("contributionNonFinite", "A contribution task produced a non-finite derivative.",
+                        MessageArguments().entity("source", "part", std::to_string(events.functionSourceId(events_.firstFunction + inst, plan)), "")
+                            .entity("state", "state", std::to_string(events.functionStateId(events_.firstFunction + inst, plan)), ""));
+                }
+                return value;
+            };
+            const auto& made = events_.functions[function];
+            const auto left = side(made.left);
+            values[events_.firstFunction + inst] = left - side(made.right);
         }
     }
 }

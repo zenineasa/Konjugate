@@ -854,6 +854,8 @@ std::optional<NodeStageKernel> compileNodeStageKernel(const NodeExecutionPlan& s
             kernel.inputs.push_back({NodeStageKernel::Source::latch, static_cast<std::uint32_t>(slot)});
             kernel.readsLatches = true;
         }
+        kernel.sharedTermSlots.push_back(task.sharedTermSlot);
+        if (task.sharedTermSlot != most) kernel.readsSharedTerms = true;
     }
     // reduceContributions' order: by sequence, stably; each state's first term sets its sum.
     std::vector<std::uint32_t> order(stage.contributions.size());
@@ -874,7 +876,8 @@ std::optional<NodeStageKernel> compileNodeStageKernel(const NodeExecutionPlan& s
 
 std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExecutionPlan& stage, const StateValues& stageStates,
                                     const NodeParameterValues& parameters, double stageTime, const std::vector<double>* latches,
-                                    std::vector<std::pair<std::size_t, double>>& derivatives) {
+                                    std::vector<std::pair<std::size_t, double>>& derivatives,
+                                    const std::vector<double>* sharedTermValues) {
     if (kernel.readsLatches && !latches) throw std::runtime_error("A latched condition was evaluated without its latches.");
     const auto termCount = stage.contributions.size();
     // Each term's value in task order (so a failing term is the one the general path would meet first), then summed in the
@@ -884,6 +887,11 @@ std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExe
     const auto* states = stageStates.data();
     for (std::size_t term = 0; term < termCount; ++term) {
         const auto& task = stage.contributions[term];
+        const auto sharedSlot = kernel.sharedTermSlots[term];
+        if (sharedTermValues && sharedSlot < sharedTermValues->size()) {
+            values[term] = finalizeContribution(task, (*sharedTermValues)[sharedSlot]);
+            continue;
+        }
         const auto* inputs = kernel.inputs.data() + kernel.firstInput[term];
         const auto read = [&](std::size_t index) -> double {
             const auto& input = inputs[index];
@@ -1795,9 +1803,61 @@ void evaluateAllResetTasks(const NodeResets& resets, ResetTaskKind kind, const S
     for (std::size_t index = 0; index < part.size() && index < plain.size(); ++index) if (!only || (*only)[index]) out[index] = part[index];
     std::size_t offset = plain.size();
     std::vector<double> parameters;
+    std::vector<double> uniqueValues;
     for (const auto& array : resets.arrays) {
         const auto& tasks = kind == ResetTaskKind::condition ? array.conditions : kind == ResetTaskKind::value ? array.values : array.crossings;
         const auto count = tasks.size();
+        if (kind == ResetTaskKind::condition && !only && !array.uniqueConditions.empty()) {
+            uniqueValues.resize(array.uniqueConditions.size());
+            if (array.parametersShared) resolveArrayMemberParameters(array, 0, liveParameterValues, activeSchedules, time, parameters);
+            for (std::size_t u = 0; u < array.uniqueConditions.size(); ++u) {
+                const auto& entry = array.uniqueConditions[u];
+                if (!array.parametersShared) resolveArrayMemberParameters(array, entry.sampleMember, liveParameterValues, activeSchedules, time, parameters);
+                uniqueValues[u] = evaluateArrayResetTask(array, entry.sampleMember, entry.reset, array.conditions[entry.reset], localStates, parameters, time);
+            }
+            for (std::size_t member = 0; member < array.members(); ++member, offset += count) {
+                bool resolved = false;
+                for (std::size_t reset = 0; reset < count; ++reset) {
+                    const auto u = array.memberCondition[member * count + reset];
+                    if (u != std::numeric_limits<std::uint32_t>::max()) {
+                        out[offset + reset] = uniqueValues[u];
+                        continue;
+                    }
+                    if (!resolved) {
+                        resolveArrayMemberParameters(array, member, liveParameterValues, activeSchedules, time, parameters);
+                        resolved = true;
+                    }
+                    out[offset + reset] = evaluateArrayResetTask(array, member, reset, tasks[reset], localStates, parameters, time);
+                }
+            }
+            continue;
+        }
+        if (kind == ResetTaskKind::crossing && !array.uniqueCrossings.empty()) {
+            uniqueValues.resize(array.uniqueCrossings.size());
+            if (array.parametersShared) resolveArrayMemberParameters(array, 0, liveParameterValues, activeSchedules, time, parameters);
+            for (std::size_t u = 0; u < array.uniqueCrossings.size(); ++u) {
+                const auto& entry = array.uniqueCrossings[u];
+                if (!array.parametersShared) resolveArrayMemberParameters(array, entry.sampleMember, liveParameterValues, activeSchedules, time, parameters);
+                uniqueValues[u] = evaluateArrayResetTask(array, entry.sampleMember, entry.reset, array.crossings[entry.reset], localStates, parameters, time);
+            }
+            for (std::size_t member = 0; member < array.members(); ++member, offset += count) {
+                bool resolved = false;
+                for (std::size_t reset = 0; reset < count; ++reset) {
+                    if (only && !(*only)[offset + reset]) continue;
+                    const auto u = array.memberCrossing[member * count + reset];
+                    if (u != std::numeric_limits<std::uint32_t>::max()) {
+                        out[offset + reset] = uniqueValues[u];
+                        continue;
+                    }
+                    if (!resolved) {
+                        resolveArrayMemberParameters(array, member, liveParameterValues, activeSchedules, time, parameters);
+                        resolved = true;
+                    }
+                    out[offset + reset] = evaluateArrayResetTask(array, member, reset, tasks[reset], localStates, parameters, time);
+                }
+            }
+            continue;
+        }
         for (std::size_t member = 0; member < array.members(); ++member, offset += count) {
             bool resolved = false;
             for (std::size_t reset = 0; reset < count; ++reset) {
@@ -1810,6 +1870,285 @@ void evaluateAllResetTasks(const NodeResets& resets, ResetTaskKind kind, const S
             }
         }
     }
+}
+
+namespace {
+
+template <typename Append>
+void appendCanonicalExpression(const CompiledExpression& expression, const ContributionTask& task, const std::vector<std::uint32_t>& stateSlots,
+                               const CompiledParameter* parameters, Append& append) {
+    append(static_cast<std::uint8_t>(expression.operation));
+    if (expression.operation == ExpressionOperation::literal) {
+        std::uint64_t bits = 0;
+        std::memcpy(&bits, &expression.literal, sizeof bits);
+        append(bits);
+        return;
+    }
+    if (expression.operation == ExpressionOperation::symbol) {
+        if (expression.symbolIndex < task.bindings.size()) {
+            const auto& binding = task.bindings[expression.symbolIndex];
+            if (binding.source == BindingSource::simulationTime) {
+                append('T');
+            } else if (binding.source == BindingSource::parameter) {
+                append('P');
+                const auto& parameter = parameters[binding.parameterIndex];
+                std::uint64_t bits = 0;
+                std::memcpy(&bits, &parameter.value, sizeof bits);
+                append(bits);
+                append(static_cast<std::uint8_t>(parameter.live ? 1 : 0));
+                append(reinterpret_cast<std::uintptr_t>(parameter.schedule.get()));
+                append(parameter.controlId ? parameter.controlId : parameter.id);
+            } else {
+                append('S');
+                append(stateSlots[expression.symbolIndex]);
+            }
+        } else {
+            append('L');
+            append(task.latchSlots.at(expression.symbolIndex - task.bindings.size()));
+        }
+        return;
+    }
+    append(static_cast<std::uint32_t>(expression.arguments.size()));
+    for (const auto& argument : expression.arguments) appendCanonicalExpression(argument, task, stateSlots, parameters, append);
+}
+
+void markExpressionUsedSymbols(const CompiledExpression& expression, std::vector<unsigned char>& used) {
+    if (expression.operation == ExpressionOperation::symbol && expression.symbolIndex < used.size()) used[expression.symbolIndex] = 1;
+    for (const auto& argument : expression.arguments) markExpressionUsedSymbols(argument, used);
+}
+
+void buildResetArrayPerNodeTables(ResetArray& array, const std::vector<std::uint32_t>& stateNodeIndexes) {
+    const auto memberCount = array.members();
+    const auto resetCount = array.resets.size();
+    const auto total = memberCount * resetCount;
+    constexpr auto none = std::numeric_limits<std::uint32_t>::max();
+    array.uniqueConditions.clear();
+    array.memberCondition.assign(total, none);
+    array.uniqueCrossings.clear();
+    array.memberCrossing.assign(total, none);
+    array.crossingTargetStart.clear();
+    array.crossingTargets.clear();
+    array.conditionTargetStart.clear();
+    array.conditionTargets.clear();
+    array.perMemberNonCrossings.clear();
+    array.perMemberCrossings.clear();
+    array.hasNonCrossings = false;
+    if (!total) return;
+
+    std::unordered_map<std::string, std::uint32_t> condMap;
+    std::unordered_map<std::string, std::uint32_t> crossMap;
+    std::vector<std::vector<std::uint32_t>> condTargets;
+    std::vector<std::vector<std::uint32_t>> crossTargets;
+    std::vector<std::vector<std::uint32_t>> bindingSlotByReset(resetCount);
+    for (std::size_t reset = 0; reset < resetCount; ++reset) {
+        const auto& task = array.conditions[reset];
+        bindingSlotByReset[reset].assign(task.bindings.size(), none);
+        std::uint32_t pos = 0;
+        for (std::size_t b = 0; b < task.bindings.size(); ++b) {
+            if (readsState(task.bindings[b])) bindingSlotByReset[reset][b] = pos++;
+        }
+    }
+    std::vector<std::uint32_t> stateSlots;
+    for (std::size_t member = 0; member < memberCount; ++member) {
+        const auto* params = array.parametersOf(member);
+        for (std::size_t reset = 0; reset < resetCount; ++reset) {
+            const auto flat = static_cast<std::uint32_t>(member * resetCount + reset);
+            const auto* read = array.slotsOf(member, reset) + 2;
+            const auto& mapPos = bindingSlotByReset[reset];
+            stateSlots.assign(mapPos.size(), 0);
+            for (std::size_t b = 0; b < mapPos.size(); ++b) if (mapPos[b] != none) stateSlots[b] = read[mapPos[b]];
+            if (auto key = oneEndedTaskKey({&array.conditions[reset]}, {stateSlots}, {params}, stateNodeIndexes)) {
+                auto [it, inserted] = condMap.emplace(std::move(*key), static_cast<std::uint32_t>(array.uniqueConditions.size()));
+                if (inserted) {
+                    array.uniqueConditions.push_back({reset, member});
+                    condTargets.emplace_back();
+                }
+                array.memberCondition[flat] = it->second;
+                condTargets[it->second].push_back(flat);
+            }
+            if (array.resets[reset].crossing) {
+                if (auto key = oneEndedTaskKey({&array.crossings[reset]}, {stateSlots}, {params}, stateNodeIndexes)) {
+                    auto [it, inserted] = crossMap.emplace(std::move(*key), static_cast<std::uint32_t>(array.uniqueCrossings.size()));
+                    if (inserted) {
+                        array.uniqueCrossings.push_back({reset, member});
+                        crossTargets.emplace_back();
+                    }
+                    array.memberCrossing[flat] = it->second;
+                    crossTargets[it->second].push_back(flat);
+                } else {
+                    array.perMemberCrossings.push_back(flat);
+                }
+            } else {
+                array.hasNonCrossings = true;
+                if (array.memberCondition[flat] == none) array.perMemberNonCrossings.push_back(flat);
+            }
+        }
+    }
+    array.crossingTargetStart.reserve(crossTargets.size() + 1);
+    array.crossingTargetStart.push_back(0);
+    for (const auto& list : crossTargets) {
+        array.crossingTargets.insert(array.crossingTargets.end(), list.begin(), list.end());
+        array.crossingTargetStart.push_back(static_cast<std::uint32_t>(array.crossingTargets.size()));
+    }
+    array.conditionTargetStart.reserve(condTargets.size() + 1);
+    array.conditionTargetStart.push_back(0);
+    for (const auto& list : condTargets) {
+        array.conditionTargets.insert(array.conditionTargets.end(), list.begin(), list.end());
+        array.conditionTargetStart.push_back(static_cast<std::uint32_t>(array.conditionTargets.size()));
+    }
+}
+
+// Recommendation 20 under Euler, node by node: a relationship array's equation terms that equal another of their node's share its value at
+// each evaluation (nodeSharedGroup); those that read only other nodes' states (the step's snapshot) and no time, latch or parameter a
+// control or schedule moves are evaluated once a step for every node (stepSharedTerms, sharedTermSlot; the run uses them only while no
+// schedule is active). Only groups of two or more.
+void assignArrayTermSharing(ExecutionPlan& plan) {
+    constexpr auto none = std::numeric_limits<std::uint32_t>::max();
+    struct Place {
+        std::size_t node = 0;
+        std::size_t task = 0;
+    };
+    std::unordered_map<std::string, std::vector<Place>> acrossNodes;
+    std::vector<std::string> acrossOrder;
+    for (std::size_t nodeIndex = 0; nodeIndex < plan.nodes.size(); ++nodeIndex) {
+        auto& node = plan.nodes[nodeIndex];
+        std::unordered_map<std::string, std::vector<std::size_t>> withinNode;
+        std::vector<std::string> withinOrder;
+        for (std::size_t taskIndex = 0; taskIndex < node.contributions.size(); ++taskIndex) {
+            auto& task = node.contributions[taskIndex];
+            task.nodeSharedGroup = none;
+            task.sharedTermSlot = none;
+            if (!task.relationshipArrayId || task.implementation != ContributionImplementation::equation) continue;
+            std::vector<std::uint32_t> slots(task.bindings.size(), 0);
+            std::vector<unsigned char> used(task.bindings.size(), 0);
+            markExpressionUsedSymbols(task.expression, used);
+            bool local = false;
+            bool varies = !task.latchSlots.empty();
+            for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
+                const auto& bound = task.bindings[binding];
+                if (bound.source == BindingSource::localState) slots[binding] = static_cast<std::uint32_t>(node.stateIndexes.at(bound.valueIndex));
+                else if (bound.source == BindingSource::synchronizationSnapshot) slots[binding] = static_cast<std::uint32_t>(bound.valueIndex);
+                if (!used[binding]) continue;
+                if (bound.source == BindingSource::localState) local = true;
+                else if (bound.source == BindingSource::simulationTime) varies = true;
+                else if (bound.source == BindingSource::parameter) {
+                    const auto& parameter = task.parameters.at(bound.parameterIndex);
+                    if (parameter.live || parameter.schedule) varies = true;
+                }
+            }
+            auto key = oneEndedTaskKey({&task}, {slots}, {task.parameters.data()}, plan.stateNodeIndexes);
+            if (!key) continue;
+            if (!local && !varies) {
+                auto [found, inserted] = acrossNodes.try_emplace(*key);
+                if (inserted) acrossOrder.push_back(*key);
+                found->second.push_back({nodeIndex, taskIndex});
+            } else {
+                auto [found, inserted] = withinNode.try_emplace(std::move(*key));
+                if (inserted) withinOrder.push_back(found->first);
+                found->second.push_back(taskIndex);
+            }
+        }
+        std::uint32_t group = 0;
+        for (const auto& key : withinOrder) {
+            const auto& tasks = withinNode.at(key);
+            if (tasks.size() < 2) continue;
+            for (const auto taskIndex : tasks) node.contributions[taskIndex].nodeSharedGroup = group;
+            ++group;
+        }
+    }
+    plan.stepSharedTerms.clear();
+    for (const auto& key : acrossOrder) {
+        const auto& places = acrossNodes.at(key);
+        if (places.size() < 2) continue;
+        const auto slot = static_cast<std::uint32_t>(plan.stepSharedTerms.size());
+        auto canonical = plan.nodes[places.front().node].contributions[places.front().task];
+        // Read from the whole vector: a binding to its node's own state (one the expression does not use) by its place there.
+        for (auto& bound : canonical.bindings) {
+            if (bound.source != BindingSource::localState) continue;
+            bound.source = BindingSource::synchronizationSnapshot;
+            bound.valueIndex = plan.nodes[places.front().node].stateIndexes.at(bound.valueIndex);
+        }
+        canonical.sharedTermSlot = none;
+        canonical.nodeSharedGroup = none;
+        plan.stepSharedTerms.push_back(std::move(canonical));
+        for (const auto& place : places) plan.nodes[place.node].contributions[place.task].sharedTermSlot = slot;
+    }
+}
+
+}  // namespace
+
+std::optional<std::string> oneEndedTaskKey(
+    const std::vector<const ContributionTask*>& tasks,
+    const std::vector<std::vector<std::uint32_t>>& stateSlotsPerTask,
+    const std::vector<const CompiledParameter*>& parametersPerTask,
+    const std::vector<std::uint32_t>& stateNodeIndexes,
+    std::uint64_t extraTag) {
+    constexpr auto none = std::numeric_limits<std::uint32_t>::max();
+    std::uint32_t distinctNode = none;
+    for (std::size_t t = 0; t < tasks.size(); ++t) {
+        const auto& task = *tasks[t];
+        std::vector<unsigned char> used(task.bindings.size(), 0);
+        markExpressionUsedSymbols(task.expression, used);
+        for (std::size_t b = 0; b < task.bindings.size(); ++b) {
+            if (!used[b] || !readsState(task.bindings[b])) continue;
+            const auto state = stateSlotsPerTask[t][b];
+            const auto owner = state < stateNodeIndexes.size() ? stateNodeIndexes[state] : none;
+            if (owner == none) return std::nullopt;
+            if (distinctNode == none) distinctNode = owner;
+            else if (owner != distinctNode) return std::nullopt;
+        }
+    }
+    std::string key;
+    const auto append = [&](auto value) {
+        const char* bytes = reinterpret_cast<const char*>(&value);
+        key.append(bytes, sizeof value);
+    };
+    append(extraTag);
+    append(static_cast<std::uint32_t>(tasks.size()));
+    for (std::size_t t = 0; t < tasks.size(); ++t) {
+        const auto& task = *tasks[t];
+        const auto& slots = stateSlotsPerTask[t];
+        const auto* params = parametersPerTask[t];
+        if (!task.program.instructions.empty()) {
+            append(static_cast<std::uint8_t>(1));
+            append(static_cast<std::uint32_t>(task.program.instructions.size()));
+            for (const auto& inst : task.program.instructions) {
+                append(static_cast<std::uint8_t>(inst.code));
+                if (inst.code == InstructionCode::symbol) {
+                    if (inst.index < task.bindings.size()) {
+                        const auto& binding = task.bindings[inst.index];
+                        if (binding.source == BindingSource::simulationTime) {
+                            append('T');
+                        } else if (binding.source == BindingSource::parameter) {
+                            append('P');
+                            const auto& parameter = params[binding.parameterIndex];
+                            std::uint64_t bits = 0;
+                            std::memcpy(&bits, &parameter.value, sizeof bits);
+                            append(bits);
+                            append(static_cast<std::uint8_t>(parameter.live ? 1 : 0));
+                            append(reinterpret_cast<std::uintptr_t>(parameter.schedule.get()));
+                            append(parameter.controlId ? parameter.controlId : parameter.id);
+                        } else {
+                            append('S');
+                            append(slots[inst.index]);
+                        }
+                    } else {
+                        append('L');
+                        append(task.latchSlots.at(inst.index - task.bindings.size()));
+                    }
+                } else {
+                    append(inst.index);
+                    std::uint64_t bits = 0;
+                    std::memcpy(&bits, &inst.value, sizeof bits);
+                    append(bits);
+                }
+            }
+        } else {
+            append(static_cast<std::uint8_t>(0));
+            appendCanonicalExpression(task.expression, task, slots, params, append);
+        }
+    }
+    return key;
 }
 
 ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) {
@@ -2494,11 +2833,18 @@ ExecutionPlan compileExecutionPlan(const ModelSource& source) {
         });
         currentRelationshipArrayId = 0;
     }
+    plan.stateNodeIndexes.assign(plan.initialStates.size(), std::numeric_limits<std::uint32_t>::max());
+    for (std::size_t nodeIdx = 0; nodeIdx < plan.nodes.size(); ++nodeIdx) {
+        for (const auto stateIdx : plan.nodes[nodeIdx].stateIndexes) {
+            if (stateIdx < plan.stateNodeIndexes.size()) plan.stateNodeIndexes[stateIdx] = static_cast<std::uint32_t>(nodeIdx);
+        }
+    }
     // As the relationships the arrays stand for would leave it: none when no reset is left (every member disabled, say).
     if (relationshipResets && relationshipResets->resets.empty() && relationshipResets->arrays.empty()) relationshipResets.reset();
     if (relationshipResets && !relationshipResets->arrays.empty()) {
         relationshipResets->stateIdAt.assign(plan.initialStates.size(), 0);
         relationshipResets->stateNameAt.assign(plan.initialStates.size(), std::string());
+        relationshipResets->stateNodeAt = plan.stateNodeIndexes;
         for (const auto& [nodeId, summary] : nodeSummaries) {
             static_cast<void>(nodeId);
             for (const auto& state : summary.states) {
@@ -2508,7 +2854,9 @@ ExecutionPlan compileExecutionPlan(const ModelSource& source) {
                 relationshipResets->stateNameAt[found->second] = state.name;
             }
         }
+        for (auto& array : relationshipResets->arrays) buildResetArrayPerNodeTables(array, plan.stateNodeIndexes);
     }
+    if (!plan.relationshipArrays.empty()) assignArrayTermSharing(plan);
     for (auto& node : plan.nodes) if (node.verlet) assignVerletParts(node, verletNames);
     orderAlgebraicOutputs(plan);
     buildUpdatePhase(plan);
@@ -2625,7 +2973,8 @@ void evaluateContributionTasksInto(
     const std::vector<double>* nodeProviderParameterValues,
     const std::vector<double>* latches,
     std::vector<EvaluatedContribution>& evaluated,
-    std::vector<std::vector<double>>& symbolsByTask) {
+    std::vector<std::vector<double>>& symbolsByTask,
+    const std::vector<double>* sharedTermValues) {
     evaluated.clear();
     evaluated.reserve(node.contributions.size());
 
@@ -2639,9 +2988,30 @@ void evaluateContributionTasksInto(
     std::vector<std::pair<const std::string*, std::vector<std::size_t>>> providerGroups;
     // Resized, never shrunk: each task's buffer keeps its capacity from one call to the next.
     if (symbolsByTask.size() < node.contributions.size()) symbolsByTask.resize(node.contributions.size());
+    // The values of the node's groups of equal terms worked out in this evaluation (stamped with it).
+    thread_local std::vector<double> groupValues;
+    thread_local std::vector<std::uint64_t> groupStamps;
+    thread_local std::uint64_t evaluations = 0;
+    const auto evaluation = ++evaluations;
 
     for (std::size_t taskIndex = 0; taskIndex < node.contributions.size(); ++taskIndex) {
         const auto& task = node.contributions[taskIndex];
+        if (sharedTermValues && task.sharedTermSlot < sharedTermValues->size()) {
+            evaluated.push_back({task.sequence, task.outputStateIndex, finalizeContribution(task, (*sharedTermValues)[task.sharedTermSlot])});
+            continue;
+        }
+        // A term equal to one of the node's already worked out in this evaluation: its value, read (recommendation 20).
+        const bool grouped = task.nodeSharedGroup != std::numeric_limits<std::uint32_t>::max() && task.implementation == ContributionImplementation::equation;
+        if (grouped) {
+            if (groupValues.size() <= task.nodeSharedGroup) {
+                groupValues.resize(task.nodeSharedGroup + 1, 0.0);
+                groupStamps.resize(task.nodeSharedGroup + 1, 0);
+            }
+            if (groupStamps[task.nodeSharedGroup] == evaluation) {
+                evaluated.push_back({task.sequence, task.outputStateIndex, finalizeContribution(task, groupValues[task.nodeSharedGroup])});
+                continue;
+            }
+        }
         auto& symbols = symbolsByTask[taskIndex];
         symbols.resize(task.bindings.size());
         for (std::size_t index = 0; index < task.bindings.size(); ++index) {
@@ -2659,7 +3029,12 @@ void evaluateContributionTasksInto(
         }
 
         if (task.implementation == ContributionImplementation::equation) {
-            const auto contribution = finalizeContribution(task, evaluateTask(task, symbols));
+            const auto value = evaluateTask(task, symbols);
+            if (grouped) {
+                groupValues[task.nodeSharedGroup] = value;
+                groupStamps[task.nodeSharedGroup] = evaluation;
+            }
+            const auto contribution = finalizeContribution(task, value);
             evaluated.push_back({task.sequence, task.outputStateIndex, contribution});
         } else {
             const auto& key = providerProcessKey(task);
@@ -3355,7 +3730,8 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
                                     ProviderEvaluator* providerEvaluator,
                                     const std::vector<ParameterSchedule>& activeSchedules,
                                     double synchronizationEndTime,
-                                    bool timeNode) {
+                                    bool timeNode,
+                                    const std::vector<double>* stepSharedValues) {
     // The node's Update states are not worked out here: through the step they hold their values from its start, and the
     // update phase (applyUpdates) sets them after it, from the Rate states this leaves (docs/proposals/ratesAndUpdates.md).
     static_cast<void>(synchronizationEndTime);
@@ -3442,7 +3818,7 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
                 if (stateTasks.contributions.empty()) continue;
                 resolveParameterValuesInto(stateTasks.contributions, liveParameterValues, activeSchedules, substepTime, stateParameters);
                 evaluateContributionTasksInto(stateTasks, localStates, synchronizationSnapshot, stateParameters, substepTime, nodeTimeStep, providerEvaluator,
-                    nullptr, nullptr, nullptr, evaluated, symbolsByTask);
+                    nullptr, nullptr, nullptr, evaluated, symbolsByTask, stepSharedValues);
                 reduceContributionsInto(evaluated, derivatives);
                 for (const auto& derivative : derivatives) localStates.at(derivative.first) += nodeTimeStep * derivative.second;
             }
@@ -3454,7 +3830,7 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
         evaluateContributionTasksInto(
             node, localStates, synchronizationSnapshot, parameterValues,
             substepTime, nodeTimeStep, providerEvaluator, &algebraicNodeProviderWrites, &providerParameterValues, nullptr,
-            evaluated, symbolsByTask);
+            evaluated, symbolsByTask, stepSharedValues);
         // Same plain-replacement treatment as applyAlgebraicTasks, applied here rather than inside
         // evaluateContributionTasks itself -- see that function's declaration comment. Order versus
         // the Euler integration below never matters: a setsValue nodeProvider output's state index
@@ -3813,6 +4189,30 @@ std::vector<double> evaluateRecordedParts(const ExecutionPlan& plan, const State
 
 ExpressionProgram compileExpressionProgram(const CompiledExpression& expression) {
     return expressionProgram(expression);
+}
+
+void evaluateSharedTerms(const std::vector<ContributionTask>& terms, const StateValues& states, const EntityValues& liveParameterValues,
+                         const std::vector<ParameterSchedule>& activeSchedules, double time, const std::vector<double>* latches,
+                         std::vector<double>& values) {
+    values.resize(terms.size());
+    if (terms.empty()) return;
+    thread_local std::vector<double> symbols;
+    const auto parameters = resolveParameterValues(terms, liveParameterValues, activeSchedules, time);
+    for (std::size_t index = 0; index < terms.size(); ++index) {
+        const auto& task = terms[index];
+        symbols.resize(task.bindings.size());
+        for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
+            const auto& bound = task.bindings[binding];
+            if (bound.source == BindingSource::parameter) symbols[binding] = parameters[index][bound.parameterIndex];
+            else if (bound.source == BindingSource::simulationTime) symbols[binding] = time;
+            else symbols[binding] = states.at(bound.valueIndex);
+        }
+        if (!task.latchSlots.empty()) {
+            if (!latches) throw std::runtime_error("A latched condition was evaluated without its latches.");
+            for (const auto slot : task.latchSlots) symbols.push_back(latches->at(slot));
+        }
+        values[index] = evaluateTask(task, symbols);
+    }
 }
 
 double evaluateExpressionProgram(const CompiledExpression& expression, const ExpressionProgram& program, const std::vector<double>& symbols) {

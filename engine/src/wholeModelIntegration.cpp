@@ -9,6 +9,7 @@
 #include <limits>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace konjugate {
 
@@ -471,6 +472,51 @@ WholeModelPlan buildWholeModelPlan(const ExecutionPlan& plan, const ProviderEval
 }
 
 void compileStageKernels(const ExecutionPlan& plan, WholeModelPlan& whole) {
+    whole.sharedArrayTerms.clear();
+    if (!plan.relationshipArrays.empty()) {
+        struct Candidate {
+            std::size_t nodeIndex = 0;
+            std::size_t taskIndex = 0;
+        };
+        std::unordered_map<std::string, std::vector<Candidate>> groups;
+        for (std::size_t nodeIndex = 0; nodeIndex < whole.nodes.size(); ++nodeIndex) {
+            auto& wholeNode = whole.nodes[nodeIndex];
+            if (wholeNode.stepped) continue;
+            auto& contributions = wholeNode.stageNode.contributions;
+            for (std::size_t taskIndex = 0; taskIndex < contributions.size(); ++taskIndex) {
+                auto& task = contributions[taskIndex];
+                task.sharedTermSlot = std::numeric_limits<std::uint32_t>::max();
+                if (task.relationshipArrayId == 0 || task.implementation != ContributionImplementation::equation) continue;
+                std::vector<std::uint32_t> slots(task.bindings.size(), 0);
+                for (std::size_t b = 0; b < task.bindings.size(); ++b) {
+                    const auto& binding = task.bindings[b];
+                    if (binding.source == BindingSource::localState) slots[b] = static_cast<std::uint32_t>(wholeNode.stageNode.stateIndexes.at(binding.valueIndex));
+                    else if (binding.source == BindingSource::synchronizationSnapshot) slots[b] = static_cast<std::uint32_t>(binding.valueIndex);
+                }
+                if (auto key = oneEndedTaskKey({&task}, {slots}, {task.parameters.data()}, plan.stateNodeIndexes)) {
+                    groups[std::move(*key)].push_back({nodeIndex, taskIndex});
+                }
+            }
+        }
+        for (auto& [key, list] : groups) {
+            if (list.size() < 2) continue;
+            const auto slot = static_cast<std::uint32_t>(whole.sharedArrayTerms.size());
+            const auto first = list.front();
+            ContributionTask canonical = whole.nodes[first.nodeIndex].stageNode.contributions[first.taskIndex];
+            const auto& firstNode = whole.nodes[first.nodeIndex].stageNode;
+            for (auto& binding : canonical.bindings) {
+                if (binding.source == BindingSource::localState) {
+                    binding.source = BindingSource::synchronizationSnapshot;
+                    binding.valueIndex = firstNode.stateIndexes.at(binding.valueIndex);
+                }
+            }
+            canonical.negateOutput = false;
+            whole.sharedArrayTerms.push_back(std::move(canonical));
+            for (const auto& candidate : list) {
+                whole.nodes[candidate.nodeIndex].stageNode.contributions[candidate.taskIndex].sharedTermSlot = slot;
+            }
+        }
+    }
     for (auto& node : whole.nodes) {
         node.kernel.reset();
         if (node.stepped || !node.heldNode.contributions.empty()) continue;
@@ -571,10 +617,10 @@ NodeStageResult evaluateNodeStage(const NodeExecutionPlan& node, const WholeMode
                                   const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules,
                                   double stageTime, double stepSize, bool evaluateHeld, double heldStepSize,
                                   std::vector<EvaluatedContribution>& held, ProviderEvaluator* providerEvaluator,
-                                  const std::vector<double>* latches) {
+                                  const std::vector<double>* latches, const std::vector<double>* sharedTermValues) {
     NodeStageResult result;
     evaluateNodeStageInto(node, stageNode, stageStates, liveParameterValues, activeSchedules, stageTime, stepSize, evaluateHeld, heldStepSize,
-        held, providerEvaluator, latches, result);
+        held, providerEvaluator, latches, result, true, sharedTermValues);
     return result;
 }
 
@@ -602,11 +648,18 @@ struct StageScratch {
 };
 }
 
+void evaluateSharedArrayTerms(const WholeModelPlan& whole, const StateValues& stageStates,
+                              const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules,
+                              double stageTime, const std::vector<double>* latches, std::vector<double>& values) {
+    evaluateSharedTerms(whole.sharedArrayTerms, stageStates, liveParameterValues, activeSchedules, stageTime, latches, values);
+}
+
 void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& stageNode, const StateValues& stageStates,
                            const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules,
                            double stageTime, double stepSize, bool evaluateHeld, double heldStepSize,
                            std::vector<EvaluatedContribution>& held, ProviderEvaluator* providerEvaluator,
-                           const std::vector<double>* latches, NodeStageResult& result, bool timeNode) {
+                           const std::vector<double>* latches, NodeStageResult& result, bool timeNode,
+                           const std::vector<double>* sharedTermValues) {
     const auto startedAt = timeNode ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     thread_local StageScratch scratch;
     if (evaluateHeld) held.clear();
@@ -617,7 +670,7 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
             resolveParameterValuesInto(stage.contributions, liveParameterValues, activeSchedules, stageTime, scratch.parameters);
         }
         result.evaluatedContributions = evaluateNodeStageKernel(*stageNode.kernel, stage, stageStates, scratch.parameters, stageTime, latches,
-            result.derivatives);
+            result.derivatives, sharedTermValues);
         result.computeNanoseconds = timeNode ? static_cast<std::uint64_t>(std::max<std::int64_t>(0,
             std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - startedAt).count())) : 0;
         return;
@@ -630,7 +683,7 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
         if (!stageNode.heldNode.contributions.empty()) {
             resolveParameterValuesInto(stageNode.heldNode.contributions, liveParameterValues, activeSchedules, stageTime, scratch.parameters);
             evaluateContributionTasksInto(stageNode.heldNode, localStates, stageStates, scratch.parameters, stageTime, heldStepSize, providerEvaluator,
-                nullptr, nullptr, nullptr, held, scratch.symbolsByTask);
+                nullptr, nullptr, nullptr, held, scratch.symbolsByTask, sharedTermValues);
         }
     }
     const auto& stage = stageNode.stageNode;
@@ -643,7 +696,7 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
     }
     auto& evaluated = scratch.evaluated;
     evaluateContributionTasksInto(stage, localStates, stageStates, scratch.parameters, stageTime, stepSize, providerEvaluator, nullptr,
-        providerParameters, latches, evaluated, scratch.symbolsByTask);
+        providerParameters, latches, evaluated, scratch.symbolsByTask, sharedTermValues);
     // A provider's outputs come after every contribution of the node, as node by node orders them, held contributions included.
     const auto shift = node.contributions.size() - stage.contributions.size();
     for (auto& contribution : evaluated) if (contribution.sequence >= stage.contributions.size()) contribution.sequence += shift;

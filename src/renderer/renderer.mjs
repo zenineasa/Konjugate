@@ -10810,7 +10810,7 @@ function showExportError(error, fallback) {
 
 async function exportGeneratedProgram(kind, parallelism) {
     try {
-        // A relationship array's members keep its id, so the export writes them as one loop (src/arrayLoops.mjs).
+        // Relationship arrays kept packed: the export writes each from its pattern, never making its members (src/codeExport.mjs).
         const document_ = stripEdgeGroups(executionProjectDocument(serializeProjectDocument()), { keepArrayIds: true });
         document_.exportDefaultTargetTime = runUntil();
         if (hasUserDetails(projectOwnership)) document_.ownership = projectOwnership;

@@ -393,11 +393,22 @@ export function unpackRelationshipArrays(document) {
 
 // The document with every array expanded into ordinary relationships and nothing left of arrays: what a model is to everything that does
 // not know them, and the "expanded" model an array's run is compared with. `requires` loses relationshipArrays. Takes a document packed
-// (as a file holds it) or unpacked (as the app holds it). With `keepArrayIds`, for code and FMU export alone, each member keeps its
-// array's id, so the export writes an array's members as one loop (src/arrayLoops.mjs).
+// (as a file holds it) or unpacked (as the app holds it). With `keepArrayIds`, for code and FMU export alone, nothing is expanded: the arrays
+// stay as they are held, entries and any members the app holds as relationships (with their array's id), without the sentinel or the
+// requirement, and the export writes each array from its pattern (src/codeExport.mjs, src/arrayLoops.mjs) without making its members.
 export function expandRelationshipArrays(document, { keepArrayIds = false } = {}) {
     if (!Array.isArray(document?.relationshipArrays) && !(document?.edges ?? []).some((edge) => edge.arrayId != null || isSentinel(edge))
         && !(document?.requires ?? []).includes(relationshipArraysRequirement)) return document;
+    if (keepArrayIds) {
+        const edges = (document.edges ?? []).filter((edge) => !isSentinel(edge));
+        const kept = { ...document, edges };
+        if (Array.isArray(document.requires)) {
+            const requires = document.requires.filter((entry) => entry !== relationshipArraysRequirement);
+            if (requires.length) kept.requires = requires;
+            else delete kept.requires;
+        }
+        return kept;
+    }
     const unpacked = isPackedDocument(document) ? unpackRelationshipArrays(document) : document;
     const { relationshipArrays: unusedArrays, ...rest } = unpacked;
     const expanded = { ...rest, edges: (rest.edges ?? []).filter((edge) => !isSentinel(edge)).map(keepArrayIds ? (edge) => edge : withoutArrayId) };

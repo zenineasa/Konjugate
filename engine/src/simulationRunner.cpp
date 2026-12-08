@@ -102,6 +102,57 @@ struct ProgramStepEvents {
     bool reset(double time, std::vector<double>& states) { return integrators::resetAtEvent(inner, time, states); }
 };
 
+// The switching conditions a whole-model step is given when a relationship array's members share functions (recommendation 20): forwarded
+// as they are, with where each event's flips start in `fired` marked in `segments`, and where those its location found by probing a reset's
+// condition near the step's start begin (Switching::locate lists them after the rest), so the result can list the expanded model's
+// functions in the order it would. Only such a model is given it: every other steps exactly as it did.
+template <typename Inner>
+struct FlatOrderEvents {
+    Inner& inner;
+    std::vector<std::size_t>& segments;
+    const std::vector<double>& latches = inner.latches;
+    std::vector<std::size_t>& flipping = inner.flipping;
+    // Each reset condition's function waiting, at the last location's start, to move away from zero; the states at its step's end.
+    std::vector<unsigned char> probing;
+    std::vector<double> endPoint;
+    std::vector<double> endValues;
+    double endTime = 0;
+    bool active() const { return inner.active(); }
+    void beginStep(double time, const std::vector<double>& states) { inner.beginStep(time, states); }
+    template <typename At>
+    bool locate(double from, double to, At&& at, double& when) {
+        endPoint.clear();
+        probing.assign(inner.armed.size(), 0);
+        bool any = false;
+        for (std::size_t index = 0; index < inner.resetArming.size(); ++index) {
+            if (inner.resetArming[index] && !inner.armed[index]) probing[index] = 1, any = true;
+        }
+        if (!any) return inner.locate(from, to, std::forward<At>(at), when);
+        bool first = true;
+        return inner.locate(from, to, [&](double time, std::vector<double>& out) {
+            at(time, out);
+            if (first) {
+                first = false;
+                endTime = time;
+                endPoint = out;
+            }
+        }, when);
+    }
+    void fire(double time) {
+        segments.push_back(inner.fired.size());
+        // The flips its probing found come after the rest: each one that agrees with its latch at the step's end.
+        std::size_t lead = inner.flipping.size();
+        if (!endPoint.empty() && std::any_of(inner.flipping.begin(), inner.flipping.end(), [&](std::size_t index) { return index < probing.size() && probing[index]; })) {
+            inner.evaluate(endTime, endPoint, endValues);
+            lead = 0;
+            while (lead < inner.flipping.size() && inner.disagrees(inner.flipping[lead], endValues[inner.flipping[lead]])) ++lead;
+        }
+        endPoint.clear();
+        if (lead < inner.flipping.size()) segments.push_back(inner.fired.size() + lead);
+        inner.fire(time);
+    }
+};
+
 // The events a whole-model step is given when the model has resets (docs/proposals/resetAtEvent.md): the switching conditions', which
 // include every comparison of every reset's condition, and after a step that landed on an event is accepted, the resets that fire there,
 // applied to the states (`onReset`, whether one changed them).
@@ -285,6 +336,8 @@ struct RunControl {
     std::vector<std::pair<double, protocol::EngineCommand>> interventions;
     // Commands held until the run reaches their apply_at time, in the order they are to be carried out (by time, then arrival).
     std::vector<protocol::EngineCommand> held;
+    // Euler, node by node: the plan's stepSharedTerms' values at this global step's start, or null (recommendation 20).
+    const std::vector<double>* stepSharedValues = nullptr;
 };
 struct ControlInbox {
     std::mutex mutex;
@@ -941,7 +994,7 @@ public:
         std::vector<NodeIntegrationResult> nodeResults(plan_.nodes.size());
         for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
             nodeResults[index] = integrateNode(plan_.nodes[index], snapshot, control.parameterValues, time, step, providers, control.activeSchedules,
-                endTime, false);
+                endTime, false, control.stepSharedValues);
         }
         const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - startedAt).count();
         nodeWeights_.resize(plan_.nodes.size());
@@ -968,7 +1021,7 @@ public:
             if (wholeNode.stepped) continue;
             evaluateNodeStageInto(plan_.nodes[index], wholeNode, stageStates, control.parameterValues, control.activeSchedules,
                 request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, request.held->at(index), providers, request.latches,
-                stageResults_[index], false);
+                stageResults_[index], false, request.sharedTermValues);
             evaluatedNodes_[index] = true;
         }
         shareStageTime(stageResults_, evaluatedNodes_, static_cast<std::uint64_t>(std::max<std::int64_t>(0,
@@ -996,8 +1049,9 @@ public:
         futures.resize(plan_.nodes.size());
         for (const auto index : plan_.taskSubmissionOrder) {
             const auto* nodePlan = &plan_.nodes[index];
-            futures[index] = taskExecutor_.submit([nodePlan, &snapshot, &parameterValues, &activeSchedules, time, step, endTime, evaluatorPtr = providers] {
-                return integrateNode(*nodePlan, snapshot, parameterValues, time, step, evaluatorPtr, activeSchedules, endTime);
+            futures[index] = taskExecutor_.submit([nodePlan, &snapshot, &parameterValues, &activeSchedules, time, step, endTime, evaluatorPtr = providers,
+                                                   shared = control.stepSharedValues] {
+                return integrateNode(*nodePlan, snapshot, parameterValues, time, step, evaluatorPtr, activeSchedules, endTime, true, shared);
             });
         }
         for (std::size_t index = 0; index < futures.size(); ++index) nodeResults[index] = futures[index].get();
@@ -1017,7 +1071,8 @@ public:
             auto* result = &stageResults_[index];
             futures[index] = taskExecutor_.submit([nodePlan, wholeNode, held, result, &stageStates, &control, &request, providers] {
                 evaluateNodeStageInto(*nodePlan, *wholeNode, stageStates, control.parameterValues, control.activeSchedules,
-                    request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, *held, providers, request.latches, *result);
+                    request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, *held, providers, request.latches, *result, true,
+                    request.sharedTermValues);
             });
         }
         for (auto& future : futures) if (future.valid()) future.get();
@@ -1425,6 +1480,12 @@ private:
     std::optional<integrators::Switching<SwitchingEvaluate>> switching;
     std::size_t eventInstants = 0;
     std::vector<std::pair<double, std::size_t>> eventList;
+    // With functions shared by array members (recommendation 20): where each batch of the switching conditions' changes starts in their
+    // `fired` (an event's flips, a reading's changes), for eventList to list the expanded model's functions in its order.
+    std::vector<std::size_t> firedSegments;
+    void markFired() {
+        if (eventPlan.shared) firedSegments.push_back(switching->fired.size());
+    }
     bool chatteringReported = false;
     std::vector<std::pair<EntityId, EntityId>> unlocated;
     // Resets (docs/proposals/resetAtEvent.md), for a model with any. Every reset of the plan, node by node in plan order, as (node, its place
@@ -1456,8 +1517,32 @@ private:
     using ResetHeldFunction = std::function<void(double, const Values&, std::vector<unsigned char>&)>;
     using ResetValuesFunction = std::function<void(double, const Values&, const std::vector<unsigned char>&, std::vector<double>&)>;
     std::optional<integrators::Resets<ResetHeldFunction, ResetValuesFunction>> wholeResets;
+    // Fan-out reset state for models with relationship arrays (recommendation 20).
+    bool wholeArrayResets = false;
+    std::vector<unsigned char> plainWholeHeld;
+    std::vector<double> prevWholeLatches;
+    std::vector<unsigned char> arrayNonCrossingHeld;
+    bool anyArrayHasNonCrossings = false;
+    struct ArrayNonCrossingMap {
+        std::size_t base = 0;
+        std::size_t perMember = 0;
+        std::vector<std::size_t> resetSlot;
+    };
+    std::vector<ArrayNonCrossingMap> arrayNonCrossingMaps;
+    std::vector<std::size_t> uniqueCrossingFunctions;
+    std::vector<std::vector<unsigned char>> eulerUniqueConds;
+    std::vector<std::vector<unsigned char>> eulerUniqueSides;
+    bool eulerUniqueCondEstablished = false;
     std::vector<std::vector<unsigned char>> eulerResetHeld;
     bool eulerResetsEstablished = false;
+    bool hasAnyWholeResets() const noexcept { return wholeResets.has_value() || wholeArrayResets; }
+    void establishWholeResets();
+    bool applyWholeArrayResets(double time, Values& values, bool atEvent);
+    void applyEulerArrayGlobalResets(double time, Values& values, bool flow, const Values* beforeResets);
+    bool applyFiringResets(double time, std::size_t round, Values& values, const std::vector<std::size_t>& firingList,
+                           const std::vector<double>& firingValues);
+    void evaluateFiringResetValues(double time, const Values& values, const std::vector<std::size_t>& firingList,
+                                   std::vector<double>& firingValues) const;
     // The resets applied: how many, and the first thousand, each with its place in resetPlaces, round and values before and after.
     struct ResetEvent {
         double time = 0;
@@ -1470,6 +1555,23 @@ private:
     std::vector<ResetEvent> resetEventList;
     // The Zeno guard: each reset's firings in this global step, the first of their times, and its last four.
     std::vector<std::uint32_t> resetFiringsThisStep;
+    std::vector<std::uint32_t> firedResetPlacesThisStep;
+    std::size_t mostFiredResetThisStep() const noexcept {
+        std::size_t best = 0;
+        std::uint32_t bestCount = 0;
+        for (const auto place : firedResetPlacesThisStep) {
+            const auto count = resetFiringsThisStep[place];
+            if (count > bestCount || (count == bestCount && place < best)) {
+                bestCount = count;
+                best = place;
+            }
+        }
+        return best;
+    }
+    void clearResetFiringsThisStep() noexcept {
+        for (const auto place : firedResetPlacesThisStep) resetFiringsThisStep[place] = 0;
+        firedResetPlacesThisStep.clear();
+    }
     // The first and last four times of each reset that fired in this global step, only for those (a relationship array may have a million
     // resets): the Zeno guard reads them for the step's busiest reset alone.
     struct ResetTimes {
@@ -1538,7 +1640,7 @@ private:
     // With resets under a whole-model method, the record continues with what re-arms their conditions (docs/proposals/resetAtEvent.md,
     // Checkpoints and restart): each switching function's overshoot at its last event, and the instant and point a change was put at a
     // step's start from, little-endian doubles. Written only for a model with resets, so every other record keeps its layout.
-    std::size_t resetArmingSize() const { return wholeResets ? 8 * (eventPlan.functionCount() + 2) : 0; }
+    std::size_t resetArmingSize() const { return hasAnyWholeResets() ? 8 * (eventPlan.functionCount() + 2) : 0; }
     std::string resetArmingRecord() const {
         std::string tail;
         const auto append = [&](double value) {
@@ -1565,7 +1667,7 @@ private:
     }
     std::string solverState() const {
         auto record = methodSolverState();
-        if (wholeResets && !record.empty()) record += resetArmingRecord();
+        if (hasAnyWholeResets() && !record.empty()) record += resetArmingRecord();
         return record;
     }
     std::string methodSolverState() const {
@@ -1597,11 +1699,11 @@ private:
         // A model with resets: the conditions' re-arming after the method's own record.
         std::string record = whole;
         std::string arming;
-        if (wholeResets && record.size() > resetArmingSize()) {
+        if (hasAnyWholeResets() && record.size() > resetArmingSize()) {
             arming = record.substr(record.size() - resetArmingSize());
             record.resize(record.size() - resetArmingSize());
         }
-        if (wholeResets) {
+        if (hasAnyWholeResets()) {
             std::fill(switching->overshoots.begin(), switching->overshoots.end(), 0.0);
             switching->floorStart = switching->floorTime = std::numeric_limits<double>::quiet_NaN();
         }
@@ -1617,8 +1719,8 @@ private:
                     switching ? &switching->latches : nullptr, switching ? &switching->armed : nullptr) && switching) {
                 switching->established = true;
                 // Each reset's condition holds as its latches say, as it did when the checkpoint was taken.
-                if (wholeResets) {
-                    wholeResets->establish(currentTime, states);
+                if (hasAnyWholeResets()) {
+                    establishWholeResets();
                     if (!arming.empty()) readResetArming(arming);
                 }
             }
@@ -1632,8 +1734,8 @@ private:
             double previousStep = 0;
             if (decodeEventSolverState(record, proposed, previousError, previousStep, switching->latches, switching->armed)) {
                 switching->established = true;
-                if (wholeResets) {
-                    wholeResets->establish(currentTime, states);
+                if (hasAnyWholeResets()) {
+                    establishWholeResets();
                     if (!arming.empty()) readResetArming(arming);
                 }
                 if (proposed > 0 && isStiff(integration)) {
@@ -1652,6 +1754,7 @@ private:
         // Euler, node by node, with resets: each condition's state at the checkpoint's global step, or read afresh at the next step's start.
         if (integration.method == IntegrationMethod::nodeByNode && !resetPlaces.empty()) {
             eulerResetsEstablished = false;
+            eulerUniqueCondEstablished = false;
             if (record.size() == 1 + resetPlaces.size() && record[0] == 1) {
                 for (std::size_t index = 0; index < resetPlaces.size(); ++index) {
                     const auto& place = resetPlaces[index];
@@ -1895,8 +1998,13 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     if (!resetPlaces.empty()) {
         resetFiringsThisStep.assign(resetPlaces.size(), 0);
         resetTimesThisStep.clear();
+        const bool hasArrays = executionPlan.relationshipResets && !executionPlan.relationshipResets->arrays.empty();
         if (integration.method == IntegrationMethod::nodeByNode) {
             eulerResetHeld.resize(executionPlan.nodes.size());
+            if (hasArrays) {
+                eulerUniqueConds.resize(executionPlan.relationshipResets->arrays.size());
+                eulerUniqueSides.resize(executionPlan.relationshipResets->arrays.size());
+            }
         } else {
             if (!switching || eventPlan.resetCount() != resetPlaces.size()) {
                 throw CodedError("resetsUnlocated", "Resets need the instants their conditions become true: run this model with Euler, Runge–Kutta 4, "
@@ -1905,66 +2013,98 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
             switching->resetArming.assign(eventPlan.functionCount(), 0);
             switching->overshoots.assign(eventPlan.functionCount(), 0.0);
             for (std::size_t index = 0; index < eventPlan.functionCount(); ++index) if (eventPlan.functionIsReset(index)) switching->resetArming[index] = 1;
-            std::vector<std::size_t> resetStates;
-            std::vector<unsigned char> resetCrosses;
-            std::vector<unsigned char> resetAdds;
-            std::vector<unsigned char> resetCrossing;
-            for (std::size_t index = 0; index < eventPlan.resetCount(); ++index) {
-                resetStates.push_back(eventPlan.resetStateIndex(index, executionPlan));
-                const auto& compiled = eventPlan.resetIsRelationship(index) ? executionPlan.relationshipResets->kindAt(eventPlan.resetPlace(index))
-                    : executionPlan.nodes[eventPlan.resetNode(index, executionPlan)].resets->resets[eventPlan.resetPlace(index)];
-                resetCrosses.push_back(compiled.crosses ? 1 : 0);
-                resetAdds.push_back(compiled.adds ? 1 : 0);
-                resetCrossing.push_back(eventPlan.resetCrossing(index) ? 1 : 0);
-                wholeCrossings = wholeCrossings || eventPlan.resetCrossing(index) != 0;
-            }
             crossingZero.assign(eventPlan.functionCount(), 0);
-            wholeResets.emplace(
-                ResetHeldFunction([this](double, const Values&, std::vector<unsigned char>& out) {
-                    out.resize(eventPlan.resetCount());
-                    for (std::size_t index = 0; index < eventPlan.resetCount(); ++index) out[index] = eventPlan.resetHolds(index, switching->latches) ? 1 : 0;
-                }),
-                ResetValuesFunction([this](double time, const Values& values, const std::vector<unsigned char>& firing, std::vector<double>& out) {
-                    // Node by node, in plan order, each node's from its own states just before the instant: the same on every backend.
-                    const auto resetCount = eventPlan.resetCount();
-                    out.resize(resetCount);
-                    std::size_t first = 0;
-                    while (first < resetCount) {
-                        // The relationships' resets, after every node's, from the whole vector just before the instant (stage 3); the
-                        // relationship arrays' among them (docs/relationshipArrays.md).
-                        if (eventPlan.resetIsRelationship(first)) {
-                            const auto& relationship = *executionPlan.relationshipResets;
-                            std::vector<unsigned char> only(relationship.size(), 0);
-                            bool any = false;
-                            for (auto index = first; index < resetCount; ++index) {
-                                only[eventPlan.resetPlace(index)] = firing[index];
-                                any = any || firing[index];
-                            }
-                            if (any) {
-                                std::vector<double> relationshipValues;
-                                evaluateAllResetTasks(relationship, ResetTaskKind::value, values, runControl.parameterValues, runControl.activeSchedules, time, &only, relationshipValues);
-                                for (auto index = first; index < resetCount; ++index) out[index] = relationshipValues[eventPlan.resetPlace(index)];
-                            }
-                            break;
-                        }
-                        const auto node = eventPlan.resets[first].node;
-                        std::size_t last = first;
-                        bool any = false;
-                        for (; last < eventPlan.resets.size() && !eventPlan.resets[last].relationship && eventPlan.resets[last].node == node; ++last) if (firing[last]) any = true;
-                        if (any) {
-                            const auto& compiled = executionPlan.nodes[node];
-                            Values local(compiled.stateIndexes.size());
-                            for (std::size_t index = 0; index < local.size(); ++index) local[index] = values[compiled.stateIndexes[index]];
-                            std::vector<unsigned char> only(compiled.resets->resets.size(), 0);
-                            for (auto index = first; index < last; ++index) only[eventPlan.resets[index].reset] = firing[index];
-                            std::vector<double> nodeValues;
-                            evaluateResetTasks(compiled.resets->values, local, runControl.parameterValues, runControl.activeSchedules, time, &only, nodeValues);
-                            for (auto index = first; index < last; ++index) out[index] = nodeValues[eventPlan.resets[index].reset];
-                        }
-                        first = last;
+            if (hasArrays) {
+                wholeArrayResets = true;
+                std::unordered_set<std::size_t> crossingFnSet;
+                for (const auto& cond : eventPlan.resets) {
+                    if (cond.crossing) {
+                        wholeCrossings = true;
+                        if (crossingFnSet.insert(cond.crossingFunction).second) uniqueCrossingFunctions.push_back(cond.crossingFunction);
                     }
-                }),
-                std::move(resetStates), std::move(resetCrosses), std::move(resetAdds), std::move(resetCrossing));
+                }
+                std::size_t nonCrossBase = 0;
+                arrayNonCrossingMaps.resize(eventPlan.arrays.size());
+                for (std::size_t aIdx = 0; aIdx < eventPlan.arrays.size(); ++aIdx) {
+                    const auto& array = eventPlan.arrays[aIdx];
+                    auto& map = arrayNonCrossingMaps[aIdx];
+                    map.base = nonCrossBase;
+                    map.resetSlot.assign(array.resets.size(), std::numeric_limits<std::size_t>::max());
+                    for (std::size_t r = 0; r < array.resets.size(); ++r) {
+                        if (array.resets[r].crossing) wholeCrossings = true;
+                        else map.resetSlot[r] = map.perMember++;
+                    }
+                    nonCrossBase += array.members * map.perMember;
+                    if (array.hasNonCrossings) anyArrayHasNonCrossings = true;
+                    for (std::size_t inst = 0; inst < array.instances.size(); ++inst) {
+                        if (array.crossingTargetStart[inst] < array.crossingTargetStart[inst + 1]) {
+                            const auto fn = array.firstFunction + inst;
+                            if (crossingFnSet.insert(fn).second) uniqueCrossingFunctions.push_back(fn);
+                        }
+                    }
+                }
+                std::sort(uniqueCrossingFunctions.begin(), uniqueCrossingFunctions.end());
+            } else {
+                std::vector<std::size_t> resetStates;
+                std::vector<unsigned char> resetCrosses;
+                std::vector<unsigned char> resetAdds;
+                std::vector<unsigned char> resetCrossing;
+                for (std::size_t index = 0; index < eventPlan.resetCount(); ++index) {
+                    resetStates.push_back(eventPlan.resetStateIndex(index, executionPlan));
+                    const auto& compiled = eventPlan.resetIsRelationship(index) ? executionPlan.relationshipResets->kindAt(eventPlan.resetPlace(index))
+                        : executionPlan.nodes[eventPlan.resetNode(index, executionPlan)].resets->resets[eventPlan.resetPlace(index)];
+                    resetCrosses.push_back(compiled.crosses ? 1 : 0);
+                    resetAdds.push_back(compiled.adds ? 1 : 0);
+                    resetCrossing.push_back(eventPlan.resetCrossing(index) ? 1 : 0);
+                    wholeCrossings = wholeCrossings || eventPlan.resetCrossing(index) != 0;
+                }
+                wholeResets.emplace(
+                    ResetHeldFunction([this](double, const Values&, std::vector<unsigned char>& out) {
+                        out.resize(eventPlan.resetCount());
+                        for (std::size_t index = 0; index < eventPlan.resetCount(); ++index) out[index] = eventPlan.resetHolds(index, switching->latches) ? 1 : 0;
+                    }),
+                    ResetValuesFunction([this](double time, const Values& values, const std::vector<unsigned char>& firing, std::vector<double>& out) {
+                        // Node by node, in plan order, each node's from its own states just before the instant: the same on every backend.
+                        const auto resetCount = eventPlan.resetCount();
+                        out.resize(resetCount);
+                        std::size_t first = 0;
+                        while (first < resetCount) {
+                            // The relationships' resets, after every node's, from the whole vector just before the instant (stage 3); the
+                            // relationship arrays' among them (docs/relationshipArrays.md).
+                            if (eventPlan.resetIsRelationship(first)) {
+                                const auto& relationship = *executionPlan.relationshipResets;
+                                std::vector<unsigned char> only(relationship.size(), 0);
+                                bool any = false;
+                                for (auto index = first; index < resetCount; ++index) {
+                                    only[eventPlan.resetPlace(index)] = firing[index];
+                                    any = any || firing[index];
+                                }
+                                if (any) {
+                                    std::vector<double> relationshipValues;
+                                    evaluateAllResetTasks(relationship, ResetTaskKind::value, values, runControl.parameterValues, runControl.activeSchedules, time, &only, relationshipValues);
+                                    for (auto index = first; index < resetCount; ++index) out[index] = relationshipValues[eventPlan.resetPlace(index)];
+                                }
+                                break;
+                            }
+                            const auto node = eventPlan.resets[first].node;
+                            std::size_t last = first;
+                            bool any = false;
+                            for (; last < eventPlan.resets.size() && !eventPlan.resets[last].relationship && eventPlan.resets[last].node == node; ++last) if (firing[last]) any = true;
+                            if (any) {
+                                const auto& compiled = executionPlan.nodes[node];
+                                Values local(compiled.stateIndexes.size());
+                                for (std::size_t index = 0; index < local.size(); ++index) local[index] = values[compiled.stateIndexes[index]];
+                                std::vector<unsigned char> only(compiled.resets->resets.size(), 0);
+                                for (auto index = first; index < last; ++index) only[eventPlan.resets[index].reset] = firing[index];
+                                std::vector<double> nodeValues;
+                                evaluateResetTasks(compiled.resets->values, local, runControl.parameterValues, runControl.activeSchedules, time, &only, nodeValues);
+                                for (auto index = first; index < last; ++index) out[index] = nodeValues[eventPlan.resets[index].reset];
+                            }
+                            first = last;
+                        }
+                    }),
+                    std::move(resetStates), std::move(resetCrosses), std::move(resetAdds), std::move(resetCrossing));
+            }
         }
     }
     const auto requestedPartitions = configuration.get<std::size_t>("execution.partitionCount", executionSettings.workerThreads);
@@ -2725,10 +2865,10 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
         // Event location: how many switching conditions were watched, how many instants located, and the first thousand events, each
         // the term whose condition changed and whether the condition holds after it. Only for a model with switching conditions.
         if (switching) {
-            json << ",\"switchingConditions\":" << eventPlan.functionCount() << ",\"events\":" << eventInstants;
+            json << ",\"switchingConditions\":" << eventPlan.flatFunctionCount() << ",\"events\":" << eventInstants;
             // With resets: how many fired, and each in the list, in time order among the conditions' changes (a change before the resets it
             // fires at the same instant), as its reset, its state, its round and the state's value before and after.
-            if (wholeResets) json << ",\"resets\":" << resetsFired;
+            if (hasAnyWholeResets()) json << ",\"resets\":" << resetsFired;
             json << ",\"eventList\":[";
             std::size_t written = 0;
             std::size_t next = 0;
@@ -2736,8 +2876,8 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
                 const auto& [time, condition] = eventList[index];
                 while (next < resetEventList.size() && resetEventList[next].time < time && written < 1000) writeResetEvent(json, resetEventList[next++], written++);
                 if (written >= 1000) break;
-                json << (written++ ? "," : "") << "{\"time\":" << time << ",\"sourceId\":" << eventPlan.functionSourceId(condition, executionPlan)
-                     << ",\"stateId\":" << eventPlan.functionStateId(condition, executionPlan) << '}';
+                json << (written++ ? "," : "") << "{\"time\":" << time << ",\"sourceId\":" << eventPlan.flatFunctionSourceId(condition, executionPlan)
+                     << ",\"stateId\":" << eventPlan.flatFunctionStateId(condition, executionPlan) << '}';
             }
             while (next < resetEventList.size() && written < 1000) writeResetEvent(json, resetEventList[next++], written++);
             json << ']';
@@ -2799,7 +2939,24 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
     json
          << ",\"execution\":{\"planVersion\":1,\"requestedBackend\":\"" << executionBackendName(executionSettings.requestedBackend)
          << "\",\"backend\":\"" << executionBackendName(executionSettings.backend)
-         << "\",\"workerThreads\":" << activeWorkerThreads << ",\"planningNanoseconds\":" << planningNanoseconds
+         << "\",\"workerThreads\":" << activeWorkerThreads << ",\"planningNanoseconds\":" << planningNanoseconds;
+    // A relationship array's one-ended conditions and terms evaluated once per node (recommendation 20): the switching functions and
+    // shared terms actually evaluated, against the expanded model's switchingConditions above. Only for such a model.
+    if (switching && eventPlan.shared) json << ",\"evaluatedSwitchingFunctions\":" << eventPlan.functionCount();
+    const auto sharedTerms = integration.method == IntegrationMethod::nodeByNode ? executionPlan.stepSharedTerms.size() : wholeModel.sharedArrayTerms.size();
+    if (sharedTerms) json << ",\"sharedArrayTerms\":" << sharedTerms;
+    // And the terms that read another of their node's equal to them in its evaluation instead of working themselves out.
+    std::size_t readFromNode = 0;
+    for (const auto& node : executionPlan.nodes) {
+        std::vector<unsigned char> seen;
+        for (const auto& task : node.contributions) {
+            if (task.nodeSharedGroup == std::numeric_limits<std::uint32_t>::max()) continue;
+            if (seen.size() <= task.nodeSharedGroup) seen.resize(task.nodeSharedGroup + 1, 0);
+            if (seen[task.nodeSharedGroup]++) ++readFromNode;
+        }
+    }
+    if (readFromNode) json << ",\"nodeSharedTerms\":" << readFromNode;
+    json
          << ",\"estimatedOperationsPerSynchronization\":" << executionSettings.estimatedOperationsPerSynchronization
          << ",\"automaticParallelThreshold\":" << executionSettings.automaticParallelThreshold
          << ",\"selectionReason\":\"" << backendSelectionReasonName(backendDecision.reason) << "\",\"communicationCutFraction\":"
@@ -3160,7 +3317,10 @@ void Simulation::recordResetEvent(std::size_t place, double time, std::size_t ro
     ++resetsThisGlobalStep;
     if (resetEventList.size() < 1000) resetEventList.push_back({time, place, round, before, after});
     auto& times = resetTimesThisStep[static_cast<std::uint32_t>(place)];
-    if (!resetFiringsThisStep[place]++) times.first = time;
+    if (!resetFiringsThisStep[place]++) {
+        times.first = time;
+        firedResetPlacesThisStep.push_back(static_cast<std::uint32_t>(place));
+    }
     times.last = {times.last[1], times.last[2], times.last[3], time};
 }
 
@@ -3227,25 +3387,295 @@ void Simulation::resyncCrossings(double time, const Values& values) {
     if (!wholeCrossings) return;
     std::vector<double> g;
     evaluateSwitchingFunctions(executionPlan, eventPlan, values, runControl.parameterValues, runControl.activeSchedules, time, g);
-    for (std::size_t index = 0; index < eventPlan.resetCount(); ++index) {
-        if (!eventPlan.resetCrossing(index)) continue;
-        const auto function = eventPlan.resetCrossingFunction(index);
+    const auto updateCrossing = [&](std::size_t function) {
         // One still within rounding of the event that latched it is where that event put it, on the side it crossed to even when its value is a
         // hair short of zero (which, read as it is, would be located as the same crossing again, at once).
-        if (!switching->armed[function] && std::abs(g[function]) <= 2.0 * switching->overshoots[function]) continue;
+        if (!switching->armed[function] && std::abs(g[function]) <= 2.0 * switching->overshoots[function]) return;
         if (g[function] == 0.0) {
             crossingZero[function] = 1;
-            continue;
+            return;
         }
         const double latch = g[function] >= 0.0 ? 1.0 : 0.0;
         if (switching->latches[function] != latch) {
             switching->latches[function] = latch;
             switching->armed[function] = std::abs(g[function]) > 2.0 * switching->overshoots[function] ? 1 : 0;
         }
+    };
+    if (wholeArrayResets) {
+        for (const auto function : uniqueCrossingFunctions) updateCrossing(function);
+        return;
+    }
+    for (std::size_t index = 0; index < eventPlan.resetCount(); ++index) {
+        if (!eventPlan.resetCrossing(index)) continue;
+        updateCrossing(eventPlan.resetCrossingFunction(index));
     }
 }
 
+void Simulation::establishWholeResets() {
+    if (!wholeArrayResets) {
+        wholeResets->establish(currentTime, states);
+        return;
+    }
+    plainWholeHeld.resize(eventPlan.resets.size());
+    for (std::size_t i = 0; i < eventPlan.resets.size(); ++i) plainWholeHeld[i] = eventPlan.resetHolds(i, switching->latches) ? 1 : 0;
+    if (anyArrayHasNonCrossings) {
+        std::size_t totalNonCross = 0;
+        if (!arrayNonCrossingMaps.empty()) {
+            const auto last = eventPlan.arrays.size() - 1;
+            totalNonCross = arrayNonCrossingMaps[last].base + eventPlan.arrays[last].members * arrayNonCrossingMaps[last].perMember;
+        }
+        arrayNonCrossingHeld.resize(totalNonCross);
+        for (std::size_t aIdx = 0; aIdx < eventPlan.arrays.size(); ++aIdx) {
+            const auto& made = eventPlan.arrays[aIdx];
+            if (!made.hasNonCrossings) continue;
+            const auto& map = arrayNonCrossingMaps[aIdx];
+            for (std::size_t member = 0; member < made.members; ++member) {
+                for (std::size_t r = 0; r < made.resets.size(); ++r) {
+                    const auto slot = map.resetSlot[r];
+                    if (slot == std::numeric_limits<std::size_t>::max()) continue;
+                    arrayNonCrossingHeld[map.base + member * map.perMember + slot] = arrayResetHolds(made, member, r, switching->latches) ? 1 : 0;
+                }
+            }
+        }
+    }
+    prevWholeLatches = switching->latches;
+}
+
+void Simulation::evaluateFiringResetValues(double time, const Values& values, const std::vector<std::size_t>& firingList,
+                                           std::vector<double>& firingValues) const {
+    firingValues.resize(firingList.size());
+    std::size_t pos = 0;
+    while (pos < firingList.size()) {
+        const auto firstPlace = firingList[pos];
+        const auto& firstAt = resetPlaces[firstPlace];
+        if (!firstAt.relationship) {
+            const auto node = firstAt.node;
+            const auto& compiled = executionPlan.nodes[node];
+            std::size_t end = pos;
+            while (end < firingList.size() && !resetPlaces[firingList[end]].relationship && resetPlaces[firingList[end]].node == node) ++end;
+            Values local(compiled.stateIndexes.size());
+            for (std::size_t i = 0; i < local.size(); ++i) local[i] = values[compiled.stateIndexes[i]];
+            std::vector<unsigned char> only(compiled.resets->resets.size(), 0);
+            for (std::size_t k = pos; k < end; ++k) only[resetPlaces[firingList[k]].reset] = 1;
+            std::vector<double> nodeValues;
+            evaluateResetTasks(compiled.resets->values, local, runControl.parameterValues, runControl.activeSchedules, time, &only, nodeValues);
+            for (std::size_t k = pos; k < end; ++k) firingValues[k] = nodeValues[resetPlaces[firingList[k]].reset];
+            pos = end;
+            continue;
+        }
+        const auto& relationship = *executionPlan.relationshipResets;
+        if (firstAt.reset < relationship.resets.size()) {
+            std::size_t end = pos;
+            while (end < firingList.size() && resetPlaces[firingList[end]].relationship && resetPlaces[firingList[end]].reset < relationship.resets.size()) ++end;
+            std::vector<unsigned char> only(relationship.resets.size(), 0);
+            for (std::size_t k = pos; k < end; ++k) only[resetPlaces[firingList[k]].reset] = 1;
+            std::vector<double> relValues;
+            evaluateResetTasks(relationship.values, values, runControl.parameterValues, runControl.activeSchedules, time, &only, relValues);
+            for (std::size_t k = pos; k < end; ++k) firingValues[k] = relValues[resetPlaces[firingList[k]].reset];
+            pos = end;
+            continue;
+        }
+        // Array member reset values: evaluated only for the firing members, resolving shared parameters once per array.
+        std::vector<double> parameters;
+        std::size_t lastArray = std::numeric_limits<std::size_t>::max();
+        bool sharedResolved = false;
+        for (; pos < firingList.size(); ++pos) {
+            const auto relReset = resetPlaces[firingList[pos]].reset;
+            const auto place = relationship.place(relReset);
+            const auto& array = relationship.arrays[place.array];
+            if (place.array != lastArray) {
+                lastArray = place.array;
+                sharedResolved = false;
+            }
+            if (array.parametersShared) {
+                if (!sharedResolved) {
+                    resolveArrayMemberParameters(array, 0, runControl.parameterValues, runControl.activeSchedules, time, parameters);
+                    sharedResolved = true;
+                }
+            } else {
+                resolveArrayMemberParameters(array, place.member, runControl.parameterValues, runControl.activeSchedules, time, parameters);
+            }
+            firingValues[pos] = evaluateArrayResetTask(array, place.member, place.reset, array.values[place.reset], values, parameters, time);
+        }
+    }
+}
+
+bool Simulation::applyFiringResets(double time, std::size_t round, Values& values, const std::vector<std::size_t>& firingList,
+                                   const std::vector<double>& firingValues) {
+    if (firingList.empty()) return false;
+    struct StateAcc {
+        std::size_t state = 0;
+        std::size_t firstTakenPlace = 0;
+        bool hasSetting = false;
+        std::size_t settingPlace = 0;
+        double settingValue = 0.0;
+        double finalValue = 0.0;
+        std::size_t kickCount = 0;
+        std::vector<double> kicks;
+    };
+    thread_local std::vector<StateAcc> touched;
+    thread_local std::vector<std::uint32_t> stateSlot;
+    thread_local std::vector<std::uint32_t> stateStamp;
+    thread_local std::uint32_t currentStamp = 0;
+    thread_local std::vector<unsigned char> taken;
+    thread_local std::vector<std::uint32_t> firingStateAcc;
+    if (stateSlot.size() < values.size()) {
+        stateSlot.assign(values.size(), 0);
+        stateStamp.assign(values.size(), 0);
+    }
+    if (!++currentStamp) {
+        std::fill(stateStamp.begin(), stateStamp.end(), 0);
+        currentStamp = 1;
+    }
+    touched.clear();
+    taken.assign(firingList.size(), 0);
+    firingStateAcc.resize(firingList.size());
+    const auto* rel = executionPlan.relationshipResets.get();
+    for (std::size_t k = 0; k < firingList.size(); ++k) {
+        const auto place = firingList[k];
+        const double val = firingValues[k];
+        if (!std::isfinite(val)) throwResetValueNotFinite(resetAt(place), time);
+        const auto& at = resetPlaces[place];
+        const auto& compiled = at.relationship ? rel->kindAt(at.reset) : executionPlan.nodes[at.node].resets->resets[at.reset];
+        const std::size_t state = at.relationship ? rel->localStateAt(at.reset) : executionPlan.nodes[at.node].stateIndexes.at(compiled.localState);
+        std::uint32_t slot = 0;
+        if (stateStamp[state] != currentStamp) {
+            stateStamp[state] = currentStamp;
+            slot = static_cast<std::uint32_t>(touched.size());
+            stateSlot[state] = slot;
+            touched.push_back({state, place, false, 0, 0.0, 0.0, 0, {}});
+        } else {
+            slot = stateSlot[state];
+        }
+        auto& acc = touched[slot];
+        firingStateAcc[k] = slot;
+        if (compiled.adds) {
+            taken[k] = 1;
+            acc.kicks.push_back(val);
+            ++acc.kickCount;
+        } else if (acc.hasSetting) {
+            reportResetConflict(time, acc.settingPlace, place);
+        } else {
+            acc.hasSetting = true;
+            acc.settingPlace = place;
+            acc.settingValue = val;
+            taken[k] = 1;
+        }
+    }
+    for (auto& acc : touched) {
+        double result = acc.hasSetting ? acc.settingValue : values[acc.state];
+        for (const double kick : acc.kicks) result += kick;
+        if (acc.kickCount > 1) noteKicks(acc.firstTakenPlace, time, acc.kickCount, 1);
+        acc.finalValue = result;
+    }
+    for (std::size_t k = 0; k < firingList.size(); ++k) {
+        if (!taken[k]) continue;
+        const auto& acc = touched[firingStateAcc[k]];
+        recordResetEvent(firingList[k], time, round, values[acc.state], acc.finalValue);
+    }
+    for (const auto& acc : touched) values[acc.state] = acc.finalValue;
+    return true;
+}
+
+bool Simulation::applyWholeArrayResets(double time, Values& values, bool atEvent) {
+    bool changed = false;
+    const bool here = atEvent && switching->lastFired == time;
+    thread_local std::vector<std::size_t> firingList;
+    thread_local std::vector<double> firingValues;
+    thread_local std::vector<std::uint32_t> seenStamp;
+    thread_local std::uint32_t stamp = 0;
+    const auto& rel = *executionPlan.relationshipResets;
+    const std::size_t plainCount = eventPlan.resets.size();
+    for (std::size_t round = 0;; ++round) {
+        firingList.clear();
+        for (std::size_t i = 0; i < plainCount; ++i) {
+            const auto& cond = eventPlan.resets[i];
+            const auto& at = resetPlaces[i];
+            const auto& compiled = at.relationship ? rel.resets[at.reset] : executionPlan.nodes[at.node].resets->resets[at.reset];
+            if (cond.crossing) {
+                if (round != 0 || !here) continue;
+                const auto fn = cond.crossingFunction;
+                if (std::find(switching->lastFlipped.begin(), switching->lastFlipped.end(), fn) == switching->lastFlipped.end()) continue;
+                const bool rose = switching->latches[fn] != 0.0;
+                const bool crossed = !crossingZero[fn] && (cond.crossing == 2 || (cond.crossing == 1) == rose);
+                if (crossed && eventPlan.resetHolds(i, switching->latches)) firingList.push_back(i);
+            } else {
+                const unsigned char now = eventPlan.resetHolds(i, switching->latches) ? 1 : 0;
+                const bool edge = compiled.crosses ? (now != plainWholeHeld[i]) : (now && !plainWholeHeld[i]);
+                plainWholeHeld[i] = now;
+                if (edge) firingList.push_back(i);
+            }
+        }
+        if (round == 0 && here && wholeCrossings) {
+            for (const auto fn : switching->lastFlipped) {
+                if (fn < eventPlan.functions.size()) continue;
+                for (const auto& made : eventPlan.arrays) {
+                    if (fn < made.firstFunction || fn >= made.firstFunction + made.instances.size()) continue;
+                    const auto local = fn - made.firstFunction;
+                    if (!crossingZero[fn]) {
+                        const bool rose = switching->latches[fn] != 0.0;
+                        const auto tCount = made.resets.size();
+                        for (auto pos = made.crossingTargetStart[local]; pos < made.crossingTargetStart[local + 1]; ++pos) {
+                            const auto flat = made.crossingTargets[pos];
+                            const auto member = flat / tCount;
+                            const auto r = flat % tCount;
+                            const int dir = made.resets[r].crossing;
+                            if ((dir == 2 || (dir == 1) == rose) && arrayResetHolds(made, member, r, switching->latches)) {
+                                firingList.push_back(made.firstReset + flat);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+            for (const auto fn : switching->lastFlipped) crossingZero[fn] = 0;
+        }
+        if (anyArrayHasNonCrossings) {
+            for (std::size_t aIdx = 0; aIdx < eventPlan.arrays.size(); ++aIdx) {
+                const auto& made = eventPlan.arrays[aIdx];
+                if (!made.hasNonCrossings) continue;
+                const auto& array = rel.arrays[made.array];
+                const auto& map = arrayNonCrossingMaps[aIdx];
+                const auto tCount = made.resets.size();
+                if (seenStamp.size() < made.members * tCount) seenStamp.resize(made.members * tCount, 0);
+                if (!++stamp) {
+                    std::fill(seenStamp.begin(), seenStamp.end(), 0);
+                    stamp = 1;
+                }
+                for (std::size_t local = 0; local < made.instances.size(); ++local) {
+                    const auto fn = made.firstFunction + local;
+                    if (switching->latches[fn] == prevWholeLatches[fn]) continue;
+                    for (auto pos = made.guardTargetStart[local]; pos < made.guardTargetStart[local + 1]; ++pos) {
+                        const auto flat = made.guardTargets[pos];
+                        if (seenStamp[flat] == stamp) continue;
+                        seenStamp[flat] = stamp;
+                        const auto member = flat / tCount;
+                        const auto r = flat % tCount;
+                        const unsigned char now = arrayResetHolds(made, member, r, switching->latches) ? 1 : 0;
+                        const auto hIdx = map.base + member * map.perMember + map.resetSlot[r];
+                        const bool edge = array.resets[r].crosses ? (now != arrayNonCrossingHeld[hIdx]) : (now && !arrayNonCrossingHeld[hIdx]);
+                        arrayNonCrossingHeld[hIdx] = now;
+                        if (edge) firingList.push_back(made.firstReset + flat);
+                    }
+                }
+            }
+        }
+        prevWholeLatches = switching->latches;
+        if (firingList.empty()) break;
+        std::sort(firingList.begin(), firingList.end());
+        if (round >= 100) throwResetsCascade(resetAt(firingList.front()), time, 100);
+        evaluateFiringResetValues(time, values, firingList, firingValues);
+        if (applyFiringResets(time, round, values, firingList, firingValues)) changed = true;
+        markFired();
+        switching->relatch(time, values, true);
+    }
+    if (changed || !atEvent) resyncCrossings(time, values);
+    if (switching->chattering && resetsThisGlobalStep) throwZeno(mostFiredResetThisStep(), time);
+    return changed;
+}
+
 bool Simulation::applyWholeResets(double time, Values& values, bool atEvent) {
+    if (wholeArrayResets) return applyWholeArrayResets(time, values, atEvent);
     auto& resets = *wholeResets;
     // The crossings that happened along the flow at this event: a crossing function flipped here, in its reset's direction, unless it had been
     // put exactly on zero (by a jump, or at the start), from which its leaving is no crossing.
@@ -3262,7 +3692,10 @@ bool Simulation::applyWholeResets(double time, Values& values, bool atEvent) {
             crossingZero[function] = 0;
         }
     }
-    const bool changed = resets.apply(time, values, [this](double when, Values& reached) { switching->relatch(when, reached, true); });
+    const bool changed = resets.apply(time, values, [this](double when, Values& reached) {
+        markFired();
+        switching->relatch(when, reached, true);
+    });
     if (resets.conflict) {
         reportResetConflict(resets.conflictTime, resets.conflictTaken, resets.conflictDropped);
         resets.conflict = false;
@@ -3277,11 +3710,7 @@ bool Simulation::applyWholeResets(double time, Values& values, bool atEvent) {
     if (resets.notFinite) throwResetValueNotFinite(culprit(), time);
     // The Zeno guard (docs/proposals/resetAtEvent.md, Zeno behaviour): a global step that has used up its events while resets fire in it
     // stops the run, rather than carrying on unlocated and skipping them.
-    if (switching->chattering && resetsThisGlobalStep) {
-        const auto most = static_cast<std::size_t>(std::distance(resetFiringsThisStep.begin(),
-            std::max_element(resetFiringsThisStep.begin(), resetFiringsThisStep.end())));
-        throwZeno(most, time);
-    }
+    if (switching->chattering && resetsThisGlobalStep) throwZeno(mostFiredResetThisStep(), time);
     return changed;
 }
 
@@ -3305,8 +3734,293 @@ void Simulation::applyEulerBoundaryResets(double time, Values& values) {
     eulerResetsEstablished = true;
 }
 
+void Simulation::applyEulerArrayGlobalResets(double time, Values& values, bool flow, const Values* beforeResets) {
+    const auto& relationship = *executionPlan.relationshipResets;
+    const auto plainRelCount = relationship.resets.size();
+    std::size_t plainNodeResetCount = 0;
+    for (const auto& compiled : executionPlan.nodes) if (compiled.resets) plainNodeResetCount += compiled.resets->resets.size();
+    const std::size_t firstArrayPlace = plainNodeResetCount + plainRelCount;
+
+    const auto evalUniqueConds = [&](double when, const Values& at, std::vector<std::vector<unsigned char>>& out) {
+        out.resize(relationship.arrays.size());
+        std::vector<double> params;
+        for (std::size_t aIdx = 0; aIdx < relationship.arrays.size(); ++aIdx) {
+            const auto& array = relationship.arrays[aIdx];
+            out[aIdx].resize(array.uniqueConditions.size());
+            if (array.parametersShared && !array.uniqueConditions.empty()) {
+                resolveArrayMemberParameters(array, 0, runControl.parameterValues, runControl.activeSchedules, when, params);
+            }
+            for (std::size_t u = 0; u < array.uniqueConditions.size(); ++u) {
+                const auto& entry = array.uniqueConditions[u];
+                if (!array.parametersShared) resolveArrayMemberParameters(array, entry.sampleMember, runControl.parameterValues, runControl.activeSchedules, when, params);
+                out[aIdx][u] = evaluateArrayResetTask(array, entry.sampleMember, entry.reset, array.conditions[entry.reset], at, params, when) != 0.0 ? 1 : 0;
+            }
+        }
+    };
+    const auto evalUniqueSides = [&](double when, const Values& at, std::vector<std::vector<unsigned char>>& out) {
+        out.resize(relationship.arrays.size());
+        if (!relationship.hasCrossings) return;
+        std::vector<double> params;
+        for (std::size_t aIdx = 0; aIdx < relationship.arrays.size(); ++aIdx) {
+            const auto& array = relationship.arrays[aIdx];
+            out[aIdx].resize(array.uniqueCrossings.size());
+            if (array.parametersShared && !array.uniqueCrossings.empty()) {
+                resolveArrayMemberParameters(array, 0, runControl.parameterValues, runControl.activeSchedules, when, params);
+            }
+            for (std::size_t u = 0; u < array.uniqueCrossings.size(); ++u) {
+                const auto& entry = array.uniqueCrossings[u];
+                if (!array.parametersShared) resolveArrayMemberParameters(array, entry.sampleMember, runControl.parameterValues, runControl.activeSchedules, when, params);
+                out[aIdx][u] = crossingSide(evaluateArrayResetTask(array, entry.sampleMember, entry.reset, array.crossings[entry.reset], at, params, when));
+            }
+        }
+    };
+    const auto evalPlainSides = [&](double when, const Values& at, std::vector<unsigned char>& sides) {
+        sides.assign(plainRelCount, 2);
+        if (!relationship.hasCrossings || !plainRelCount) return;
+        std::vector<unsigned char> only(plainRelCount, 0);
+        bool any = false;
+        for (std::size_t i = 0; i < plainRelCount; ++i) if (relationship.resets[i].crossing) { only[i] = 1; any = true; }
+        if (!any) return;
+        std::vector<double> vals;
+        evaluateResetTasks(relationship.crossings, at, runControl.parameterValues, runControl.activeSchedules, when, &only, vals);
+        for (std::size_t i = 0; i < plainRelCount; ++i) if (only[i]) sides[i] = crossingSide(vals[i]);
+    };
+    const auto localOf = [&](const NodeExecutionPlan& compiled, const Values& at) {
+        Values local(compiled.stateIndexes.size());
+        for (std::size_t index = 0; index < local.size(); ++index) local[index] = at[compiled.stateIndexes[index]];
+        return local;
+    };
+
+    std::vector<std::vector<unsigned char>> nowUniqueConds;
+    evalUniqueConds(time, values, nowUniqueConds);
+
+    if (!eulerResetsEstablished) {
+        eulerRelationshipHeld.resize(relationship.size(), 0);
+        for (std::size_t node = 0; node < executionPlan.nodes.size(); ++node) {
+            const auto& compiled = executionPlan.nodes[node];
+            if (!compiled.resets) continue;
+            readNodeResetConditions(*compiled.resets, localOf(compiled, values), runControl.parameterValues, runControl.activeSchedules, time, eulerResetHeld[node]);
+        }
+        if (plainRelCount) {
+            std::vector<unsigned char> plainHeld;
+            std::vector<double> vals;
+            evaluateResetTasks(relationship.conditions, values, runControl.parameterValues, runControl.activeSchedules, time, nullptr, vals);
+            for (std::size_t i = 0; i < plainRelCount; ++i) eulerRelationshipHeld[i] = vals[i] != 0.0 ? 1 : 0;
+        }
+        std::size_t relOffset = plainRelCount;
+        std::vector<double> params;
+        for (std::size_t aIdx = 0; aIdx < relationship.arrays.size(); ++aIdx) {
+            const auto& array = relationship.arrays[aIdx];
+            const auto count = array.resets.size();
+            for (std::size_t member = 0; member < array.members(); ++member, relOffset += count) {
+                bool resolved = false;
+                for (std::size_t r = 0; r < count; ++r) {
+                    const auto u = array.memberCondition[member * count + r];
+                    if (u != std::numeric_limits<std::uint32_t>::max()) {
+                        eulerRelationshipHeld[relOffset + r] = nowUniqueConds[aIdx][u];
+                    } else {
+                        if (!resolved) { resolveArrayMemberParameters(array, member, runControl.parameterValues, runControl.activeSchedules, time, params); resolved = true; }
+                        eulerRelationshipHeld[relOffset + r] = evaluateArrayResetTask(array, member, r, array.conditions[r], values, params, time) != 0.0 ? 1 : 0;
+                    }
+                }
+            }
+        }
+        eulerUniqueConds = std::move(nowUniqueConds);
+        eulerUniqueCondEstablished = true;
+        eulerResetsEstablished = true;
+        if (relationship.hasCrossings) {
+            evalPlainSides(time, values, eulerRelationshipSides);
+            evalUniqueSides(time, values, eulerUniqueSides);
+            // Also track any two-ended plain/array perMemberCrossings in eulerRelationshipSides after plainRelCount if needed.
+            std::size_t extraCrossings = 0;
+            for (const auto& array : relationship.arrays) extraCrossings += array.perMemberCrossings.size();
+            if (extraCrossings) {
+                eulerRelationshipSides.resize(plainRelCount + extraCrossings, 2);
+                std::size_t slot = plainRelCount;
+                for (const auto& array : relationship.arrays) {
+                    for (const auto flat : array.perMemberCrossings) {
+                        const auto member = flat / array.resets.size();
+                        const auto r = flat % array.resets.size();
+                        resolveArrayMemberParameters(array, member, runControl.parameterValues, runControl.activeSchedules, time, params);
+                        eulerRelationshipSides[slot++] = crossingSide(evaluateArrayResetTask(array, member, r, array.crossings[r], values, params, time));
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    std::vector<std::vector<unsigned char>> nowUniqueSides;
+    std::vector<unsigned char> nowPlainSides;
+    std::vector<unsigned char> nowExtraSides;
+    if (flow && relationship.hasCrossings) {
+        const Values& sideAt = beforeResets ? *beforeResets : values;
+        evalPlainSides(time, sideAt, nowPlainSides);
+        evalUniqueSides(time, sideAt, nowUniqueSides);
+        std::vector<double> params;
+        for (const auto& array : relationship.arrays) {
+            for (const auto flat : array.perMemberCrossings) {
+                const auto member = flat / array.resets.size();
+                const auto r = flat % array.resets.size();
+                resolveArrayMemberParameters(array, member, runControl.parameterValues, runControl.activeSchedules, time, params);
+                nowExtraSides.push_back(crossingSide(evaluateArrayResetTask(array, member, r, array.crossings[r], sideAt, params, time)));
+            }
+        }
+    }
+
+    thread_local std::vector<std::size_t> firingList;
+    thread_local std::vector<double> firingValues;
+    std::vector<double> params;
+    for (std::size_t round = 0;; ++round) {
+        firingList.clear();
+        // 1. Plain node resets
+        std::size_t nodeOffset = 0;
+        for (std::size_t node = 0; node < executionPlan.nodes.size(); ++node) {
+            const auto& compiled = executionPlan.nodes[node];
+            if (!compiled.resets) continue;
+            std::vector<unsigned char> part;
+            readNodeResetConditions(*compiled.resets, localOf(compiled, values), runControl.parameterValues, runControl.activeSchedules, time, part);
+            auto& held = eulerResetHeld[node];
+            held.resize(part.size(), 0);
+            for (std::size_t r = 0; r < part.size(); ++r) {
+                const auto& reset = compiled.resets->resets[r];
+                const bool edge = reset.crossing ? false : reset.crosses ? (part[r] != held[r]) : (part[r] && !held[r]);
+                held[r] = part[r];
+                if (edge) firingList.push_back(nodeOffset + r);
+            }
+            nodeOffset += part.size();
+        }
+        // 2. Plain relationship resets
+        if (plainRelCount) {
+            std::vector<double> vals;
+            evaluateResetTasks(relationship.conditions, values, runControl.parameterValues, runControl.activeSchedules, time, nullptr, vals);
+            eulerRelationshipHeld.resize(relationship.size(), 0);
+            for (std::size_t i = 0; i < plainRelCount; ++i) {
+                const unsigned char now = vals[i] != 0.0 ? 1 : 0;
+                const auto& reset = relationship.resets[i];
+                bool edge = false;
+                if (reset.crossing) {
+                    edge = round == 0 && flow && i < nowPlainSides.size() && i < eulerRelationshipSides.size()
+                        && crossingFires(reset.crossing, eulerRelationshipSides[i], nowPlainSides[i]) && now;
+                } else {
+                    edge = reset.crosses ? (now != eulerRelationshipHeld[i]) : (now && !eulerRelationshipHeld[i]);
+                }
+                eulerRelationshipHeld[i] = now;
+                if (edge) firingList.push_back(plainNodeResetCount + i);
+            }
+        }
+        // 3. Array resets
+        std::size_t arrayRelOffset = firstArrayPlace;
+        std::size_t extraSlot = plainRelCount;
+        for (std::size_t aIdx = 0; aIdx < relationship.arrays.size(); ++aIdx) {
+            const auto& array = relationship.arrays[aIdx];
+            const auto count = array.resets.size();
+            const auto total = array.members() * count;
+            const auto evalCondMember = [&](std::size_t flat) -> unsigned char {
+                const auto u = array.memberCondition[flat];
+                if (u != std::numeric_limits<std::uint32_t>::max()) return nowUniqueConds[aIdx][u];
+                const auto member = flat / count;
+                const auto r = flat % count;
+                resolveArrayMemberParameters(array, member, runControl.parameterValues, runControl.activeSchedules, time, params);
+                return evaluateArrayResetTask(array, member, r, array.conditions[r], values, params, time) != 0.0 ? 1 : 0;
+            };
+            // Crossings in round 0
+            if (round == 0 && flow && relationship.hasCrossings) {
+                for (std::size_t u = 0; u < array.uniqueCrossings.size(); ++u) {
+                    const auto prevSide = eulerUniqueSides[aIdx][u];
+                    const auto nowSide = nowUniqueSides[aIdx][u];
+                    if (prevSide == nowSide) continue;
+                    if (!crossingFires(1, prevSide, nowSide) && !crossingFires(-1, prevSide, nowSide) && !crossingFires(2, prevSide, nowSide)) continue;
+                    for (auto pos = array.crossingTargetStart[u]; pos < array.crossingTargetStart[u + 1]; ++pos) {
+                        const auto flat = array.crossingTargets[pos];
+                        const auto r = flat % count;
+                        if (crossingFires(array.resets[r].crossing, prevSide, nowSide) && evalCondMember(flat)) {
+                            firingList.push_back(arrayRelOffset + flat);
+                        }
+                    }
+                }
+                for (const auto flat : array.perMemberCrossings) {
+                    const auto r = flat % count;
+                    const auto prevSide = eulerRelationshipSides[extraSlot];
+                    const auto nowSide = nowExtraSides[extraSlot - plainRelCount];
+                    ++extraSlot;
+                    if (crossingFires(array.resets[r].crossing, prevSide, nowSide) && evalCondMember(flat)) {
+                        firingList.push_back(arrayRelOffset + flat);
+                    }
+                }
+            }
+            // Condition changes (keep eulerRelationshipHeld up to date and fire non-crossings)
+            if (!eulerUniqueCondEstablished) {
+                for (std::size_t u = 0; u < array.uniqueConditions.size(); ++u) {
+                    const unsigned char now = nowUniqueConds[aIdx][u];
+                    for (auto pos = array.conditionTargetStart[u]; pos < array.conditionTargetStart[u + 1]; ++pos) {
+                        const auto flat = array.conditionTargets[pos];
+                        const auto r = flat % count;
+                        const auto heldIdx = (arrayRelOffset - plainNodeResetCount) + flat;
+                        const bool edge = !array.resets[r].crossing && (array.resets[r].crosses ? (now != eulerRelationshipHeld[heldIdx]) : (now && !eulerRelationshipHeld[heldIdx]));
+                        eulerRelationshipHeld[heldIdx] = now;
+                        if (edge) firingList.push_back(arrayRelOffset + flat);
+                    }
+                }
+            } else {
+                for (std::size_t u = 0; u < array.uniqueConditions.size(); ++u) {
+                    const unsigned char now = nowUniqueConds[aIdx][u];
+                    if (now == eulerUniqueConds[aIdx][u]) continue;
+                    for (auto pos = array.conditionTargetStart[u]; pos < array.conditionTargetStart[u + 1]; ++pos) {
+                        const auto flat = array.conditionTargets[pos];
+                        const auto r = flat % count;
+                        const auto heldIdx = (arrayRelOffset - plainNodeResetCount) + flat;
+                        const bool edge = !array.resets[r].crossing && (array.resets[r].crosses ? (now != eulerRelationshipHeld[heldIdx]) : (now && !eulerRelationshipHeld[heldIdx]));
+                        eulerRelationshipHeld[heldIdx] = now;
+                        if (edge) firingList.push_back(arrayRelOffset + flat);
+                    }
+                }
+            }
+            for (const auto flat : array.perMemberNonCrossings) {
+                const auto r = flat % count;
+                const auto heldIdx = (arrayRelOffset - plainNodeResetCount) + flat;
+                const unsigned char now = evalCondMember(flat);
+                const bool edge = array.resets[r].crosses ? (now != eulerRelationshipHeld[heldIdx]) : (now && !eulerRelationshipHeld[heldIdx]);
+                eulerRelationshipHeld[heldIdx] = now;
+                if (edge) firingList.push_back(arrayRelOffset + flat);
+            }
+            arrayRelOffset += total;
+        }
+        eulerUniqueConds = nowUniqueConds;
+        eulerUniqueCondEstablished = true;
+        if (firingList.empty()) break;
+        std::sort(firingList.begin(), firingList.end());
+        if (round >= 100) throwResetsCascade(resetAt(firingList.front()), time, 100);
+        evaluateFiringResetValues(time, values, firingList, firingValues);
+        applyFiringResets(time, round, values, firingList, firingValues);
+        evalUniqueConds(time, values, nowUniqueConds);
+    }
+    if (relationship.hasCrossings) {
+        evalPlainSides(time, values, eulerRelationshipSides);
+        evalUniqueSides(time, values, eulerUniqueSides);
+        std::size_t extraCrossings = 0;
+        for (const auto& array : relationship.arrays) extraCrossings += array.perMemberCrossings.size();
+        if (extraCrossings) {
+            eulerRelationshipSides.resize(plainRelCount + extraCrossings, 2);
+            std::size_t slot = plainRelCount;
+            for (const auto& array : relationship.arrays) {
+                for (const auto flat : array.perMemberCrossings) {
+                    const auto member = flat / array.resets.size();
+                    const auto r = flat % array.resets.size();
+                    resolveArrayMemberParameters(array, member, runControl.parameterValues, runControl.activeSchedules, time, params);
+                    eulerRelationshipSides[slot++] = crossingSide(evaluateArrayResetTask(array, member, r, array.crossings[r], values, params, time));
+                }
+            }
+        }
+    }
+}
+
 void Simulation::applyEulerGlobalResets(double time, Values& values, bool flow, const Values* beforeResets) {
     const auto& relationship = *executionPlan.relationshipResets;
+    if (!relationship.arrays.empty()) {
+        applyEulerArrayGlobalResets(time, values, flow, beforeResets);
+        return;
+    }
     // A relationship's crossings across the global step, along the flow (at its end): each one's side at its start, after that instant's
     // jumps, against its side now, before this instant's resets, a node's own at its last substep's end among them.
     std::vector<unsigned char> sidesNow;
@@ -3417,7 +4131,7 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
     const auto synchronizationStartedAt = std::chrono::steady_clock::now();
     // Resets whose conditions an Update, a control or a schedule changed at this instant fire here, before the nodes step.
     if (!resetPlaces.empty()) {
-        std::fill(resetFiringsThisStep.begin(), resetFiringsThisStep.end(), 0);
+        clearResetFiringsThisStep();
         resetTimesThisStep.clear();
         resetsThisGlobalStep = 0;
         if (executionPlan.relationshipResets) applyEulerGlobalResets(currentTime, states);
@@ -3425,7 +4139,16 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
     }
     const auto snapshot = states;
     auto synchronizedStates = snapshot;
+    // A relationship array's one-ended terms that hold through the step, each worked out once for every node reading it (recommendation 20):
+    // while no schedule is active, which could move a parameter they read within the step.
+    std::vector<double> stepShared;
+    runControl.stepSharedValues = nullptr;
+    if (!executionPlan.stepSharedTerms.empty() && runControl.activeSchedules.empty()) {
+        evaluateSharedTerms(executionPlan.stepSharedTerms, snapshot, runControl.parameterValues, runControl.activeSchedules, currentTime, nullptr, stepShared);
+        runControl.stepSharedValues = &stepShared;
+    }
     const auto nodeResults = stepExecutor->integrate(snapshot, runControl, currentTime, synchronizationStep, elapsed, step, providerRuntime.get());
+    runControl.stepSharedValues = nullptr;
     // The resets the nodes applied at their substeps' ends, node by node in plan order.
     if (!resetPlaces.empty()) {
         std::size_t offset = 0;
@@ -3516,9 +4239,16 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         : isStiff(integration) || integration.method == IntegrationMethod::rodas4 ? "Stiff, Rodas4"
         : integration.method == IntegrationMethod::tsit5 ? "Adaptive, Tsit5" : "Adaptive, Dormand–Prince 5(4)", 0,
         integrationMethodStages(integration.method)};
+    std::vector<double> sharedTermValues;
     const auto evaluateAt = [&](bool atStart, double time, const Values& stageStates, Values& derivatives) {
         request.stageTime = time;
         request.evaluateHeld = atStart;
+        if (!wholeModel.sharedArrayTerms.empty()) {
+            evaluateSharedArrayTerms(wholeModel, stageStates, runControl.parameterValues, runControl.activeSchedules, time, request.latches, sharedTermValues);
+            request.sharedTermValues = &sharedTermValues;
+        } else {
+            request.sharedTermValues = nullptr;
+        }
         const auto& results = stepExecutor->evaluateStage(stageStates, runControl, request, providerRuntime.get());
         for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
             const auto& wholeNode = wholeModel.nodes[index];
@@ -3537,15 +4267,16 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     if (switching) {
         request.latches = &switching->latches;
         const bool first = !switching->established;
+        markFired();
         switching->beginGlobalStep(currentTime, reached);
         // Resets: read without firing at a run's start (or once its states were replaced); otherwise those whose conditions an Update, a
         // control or a schedule changed at this instant fire here.
-        if (wholeResets) {
-            std::fill(resetFiringsThisStep.begin(), resetFiringsThisStep.end(), 0);
+        if (hasAnyWholeResets()) {
+            clearResetFiringsThisStep();
             resetTimesThisStep.clear();
             resetsThisGlobalStep = 0;
             if (first) {
-                wholeResets->establish(currentTime, reached);
+                establishWholeResets();
                 resyncCrossings(currentTime, reached);
             } else {
                 applyWholeResets(currentTime, reached);
@@ -3560,8 +4291,17 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     // The switching conditions as the method is given them: with the resets applied at the events located when the model has any, and as
     // they are otherwise, so a model without resets steps exactly as it did.
     const auto withSwitching = [&](auto&& body) {
-        if (wholeResets) {
-            ResettingEvents<std::remove_reference_t<decltype(*switching)>, decltype(resetHook)> resetting{*switching, resetHook};
+        using Inner = std::remove_reference_t<decltype(*switching)>;
+        if (eventPlan.shared) {
+            FlatOrderEvents<Inner> flat{*switching, firedSegments};
+            if (hasAnyWholeResets()) {
+                ResettingEvents<FlatOrderEvents<Inner>, decltype(resetHook)> resetting{flat, resetHook};
+                body(resetting);
+            } else {
+                body(flat);
+            }
+        } else if (hasAnyWholeResets()) {
+            ResettingEvents<Inner, decltype(resetHook)> resetting{*switching, resetHook};
             body(resetting);
         } else {
             body(*switching);
@@ -3840,13 +4580,32 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         for (const auto& [time, condition] : switching->fired) {
             if (!(time == last)) ++eventInstants;
             last = time;
-            if (eventList.size() < 1000) eventList.emplace_back(time, condition);
+            if (!eventPlan.shared && eventList.size() < 1000) eventList.emplace_back(time, condition);
         }
+        // Functions shared by array members: each batch's changes as the expanded model's functions, in its order (ascending in a batch).
+        if (eventPlan.shared && eventList.size() < 1000) {
+            const auto& fired = switching->fired;
+            std::vector<std::size_t> bounds(firedSegments.begin(), firedSegments.end());
+            bounds.push_back(0);
+            bounds.push_back(fired.size());
+            std::sort(bounds.begin(), bounds.end());
+            bounds.erase(std::unique(bounds.begin(), bounds.end()), bounds.end());
+            std::vector<std::size_t> flat;
+            for (std::size_t bound = 0; bound + 1 < bounds.size() && eventList.size() < 1000; ++bound) {
+                for (auto at = bounds[bound]; at < bounds[bound + 1] && eventList.size() < 1000;) {
+                    auto stop = at;
+                    flat.clear();
+                    while (stop < bounds[bound + 1] && fired[stop].first == fired[at].first) eventPlan.appendFlatFunctions(fired[stop++].second, flat);
+                    std::sort(flat.begin(), flat.end());
+                    for (std::size_t index = 0; index < flat.size() && eventList.size() < 1000; ++index) eventList.emplace_back(fired[at].first, flat[index]);
+                    at = stop;
+                }
+            }
+        }
+        firedSegments.clear();
         switching->fired.clear();
-        if (wholeResets && switching->chattering && resetsThisGlobalStep) {
-            const auto most = static_cast<std::size_t>(std::distance(resetFiringsThisStep.begin(),
-                std::max_element(resetFiringsThisStep.begin(), resetFiringsThisStep.end())));
-            throwZeno(most, elapsed);
+        if (hasAnyWholeResets() && switching->chattering && resetsThisGlobalStep) {
+            throwZeno(mostFiredResetThisStep(), elapsed);
         }
         if (switching->chattering && !chatteringReported) {
             chatteringReported = true;

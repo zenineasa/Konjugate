@@ -49,6 +49,10 @@ export function resolveSharedParameters(document) {
         else { delete parameter.schedule; delete parameter.scheduleKey; }
     };
     for (const edge of resolved.edges ?? []) (edge.parameters ?? []).forEach(bake);
+    for (const array of resolved.relationshipArrays ?? []) {
+        (array.definition?.parameters ?? []).forEach(bake);
+        for (const reset of array.definition?.resets ?? []) (reset.parameters ?? []).forEach(bake);
+    }
     for (const node of resolved.nodes ?? []) for (const term of node.sourceTerms ?? []) (term.parameters ?? []).forEach(bake);
     // A computational-node provider binds shared parameters directly (a node has none of its own): each such binding
     // gets the shared parameter itself, baked as a linked parameter is.

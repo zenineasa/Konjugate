@@ -16,13 +16,14 @@
 // attached), instead of being baked to a constant.
 
 import { resetArrayLoopNames } from './arrayLoops.mjs';
+import { arrayMembers } from './relationshipArrays.mjs';
 import { integrationMethod, methodOf } from './integrationMethods.mjs';
 import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
     cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
-    cppResetEndLines, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines
+    cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines
 } from './codeExport.mjs';
 import { resetsCpp } from './integratorSources.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
@@ -32,6 +33,8 @@ import { programSourceVersion } from './providerTemplate.mjs';
 // The symbols of every term, and of a node's own program (in the current format or the older one), that a parameter can reach.
 const resetHeldMember = (nodeIndex) => `resetHeld${nodeIndex}_`;
 const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider ? [plan.nodeProvider] : []), ...(plan.resets ?? [])];
+const patternOwners = (model) => (model.patternArrays ?? []).flatMap((array) => [...(array.equationTemplate ? [array.equationTemplate] : []), ...array.resets]);
+const allSymbolOwners = (model) => [...model.nodePlans.flatMap(symbolOwners), ...(model.relationshipResets ?? []), ...patternOwners(model)];
 
 // Assigns a stable FMI valueReference to every state (as an "output") and every parameter --
 // live (mode: "live") as causality="input"/variability="continuous", constant otherwise as
@@ -56,6 +59,19 @@ function uniqueVariableNames(document, stateVariables, parameterVariables, param
     for (const owner of [...(document.edges ?? []), ...(document.nodes ?? [])]) {
         const terms = [owner, ...(owner.sourceTerms ?? [])];
         for (const term of terms) for (const parameter of term.parameters ?? []) ownerNames.set(parameter.id, owner.name);
+    }
+    for (const array of document.relationshipArrays ?? []) {
+        const def = array.definition ?? {};
+        const parameters = [...(def.parameters ?? []), ...(def.resets ?? []).flatMap((reset) => reset.parameters ?? [])];
+        for (const parameter of parameters) ownerNames.set(typeof parameter.id === 'string' ? `${array.id}:${parameter.id}` : parameter.id, array.name);
+        // A parameter each member has of its own ("member+k"), written out for each member: named after its member, as the relationship it
+        // stands for names it (expandMember's name), read from the entry without making the member.
+        const offsets = parameters.map((parameter) => /^member\+([1-9][0-9]*)$/.exec(parameter.id ?? '')).filter(Boolean).map((match) => Number(match[1]));
+        if (!offsets.length) continue;
+        for (const member of arrayMembers(array)) {
+            const name = 'name' in def ? def.name : array.perMember?.names ? array.perMember.names[member.index] : `${array.name} ${member.sourcePlace}–${member.targetPlace}`;
+            for (const offset of offsets) ownerNames.set(member.id + offset, name);
+        }
     }
     const count = (variables) => variables.reduce((counts, variable) => counts.set(variable.name, (counts.get(variable.name) ?? 0) + 1), new Map());
     const symbols = count(parameterVariables);
@@ -115,9 +131,7 @@ function assignValueReferences(model, document, linkedSharedParameter) {
             nextValueReference += 1;
         }
     };
-    for (const plan of model.nodePlans) for (const contribution of symbolOwners(plan)) visitSymbols(contribution.symbols);
-    // A relationship's resets read its parameters too, and may be the only part that does (a collision, docs/proposals/resetAtEvent.md).
-    for (const reset of model.relationshipResets ?? []) visitSymbols(reset.symbols);
+    for (const owner of allSymbolOwners(model)) visitSymbols(owner.symbols);
     uniqueVariableNames(document, stateVariables, parameterVariables, ownerParameterIds);
 
     return { stateVariables, parameterVariables, parameterValueReferences };
@@ -174,6 +188,12 @@ function assignInterfaceValueReferences(model, document, fmuInterface, linkedSha
 function linkedSharedParameters(document) {
     const linked = new Map();
     for (const edge of document.edges ?? []) for (const parameter of edge.parameters ?? []) if (parameter.sharedParameterId != null) linked.set(parameter.id, parameter.sharedParameterId);
+    for (const array of document.relationshipArrays ?? []) {
+        const def = array.definition ?? {};
+        const key = (id) => (typeof id === 'string' ? `${array.id}:${id}` : id);
+        for (const parameter of def.parameters ?? []) if (parameter.sharedParameterId != null) linked.set(key(parameter.id), parameter.sharedParameterId);
+        for (const reset of def.resets ?? []) for (const parameter of reset.parameters ?? []) if (parameter.sharedParameterId != null) linked.set(key(parameter.id), parameter.sharedParameterId);
+    }
     for (const node of document.nodes ?? []) {
         for (const term of node.sourceTerms ?? []) for (const parameter of term.parameters ?? []) if (parameter.sharedParameterId != null) linked.set(parameter.id, parameter.sharedParameterId);
         for (const binding of node.implementation?.bindings ?? []) if (binding.kind === 'parameter' && binding.sharedParameterId != null) linked.set(binding.sharedParameterId, binding.sharedParameterId);
@@ -183,13 +203,11 @@ function linkedSharedParameters(document) {
 
 // The exposed parameters' symbols read the members a host sets; every other parameter keeps the literal it was baked to.
 function rewriteInterfaceParameterSymbols(model, exposedText) {
-    for (const plan of model.nodePlans) {
-        for (const contribution of symbolOwners(plan)) {
-            for (const value of contribution.symbols.values()) {
-                if (!value.parameter || value.schedule !== undefined) continue;
-                const text = exposedText.get(value.parameter.id);
-                if (text) value.text = text;
-            }
+    for (const contribution of allSymbolOwners(model)) {
+        for (const value of contribution.symbols.values()) {
+            if (!value.parameter || value.schedule !== undefined) continue;
+            const text = exposedText.get(value.parameter.id);
+            if (text) value.text = text;
         }
     }
 }
@@ -200,13 +218,11 @@ function rewriteInterfaceParameterSymbols(model, exposedText) {
 // diverges from the plain export's.
 function rewriteParameterSymbols(model, parameterValueReferences) {
     // A relationship's resets read its parameters too (docs/proposals/resetAtEvent.md, stage 3).
-    for (const plan of [...model.nodePlans, { relationshipResets: model.relationshipResets ?? [] }]) {
-        for (const contribution of plan.relationshipResets ?? symbolOwners(plan)) {
-            for (const value of contribution.symbols.values()) {
-                const parameter = value.parameter;
-                if (!parameter || value.schedule !== undefined) continue;
-                value.text = `parameterValue_${parameterValueReferences.get(parameter.id)}`;
-            }
+    for (const contribution of allSymbolOwners(model)) {
+        for (const value of contribution.symbols.values()) {
+            const parameter = value.parameter;
+            if (!parameter || value.schedule !== undefined) continue;
+            value.text = `parameterValue_${parameterValueReferences.get(parameter.id)}`;
         }
     }
 }
@@ -479,7 +495,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
             resetMemory.restore.push(`        ${member}.resize(static_cast<std::size_t>(snapshot[cursor++]));`, `        for (auto& value : ${member}) value = static_cast<unsigned char>(snapshot[cursor++]);`);
         });
         // The relationships' resets' (stage 3), after the nodes'.
-        if (model.relationshipResets?.length) {
+        if (hasRelationshipResets(model)) {
             resetMemory.capture.push('        snapshot.push_back(static_cast<double>(relationshipResetHeld_.size()));', '        for (const auto value : relationshipResetHeld_) snapshot.push_back(static_cast<double>(value));');
             resetMemory.restore.push('        relationshipResetHeld_.resize(static_cast<std::size_t>(snapshot[cursor++]));', '        for (auto& value : relationshipResetHeld_) value = static_cast<unsigned char>(snapshot[cursor++]);');
         }
@@ -606,7 +622,7 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         ...(hasResets(model) ? [
             '    // Whether each reset\'s condition held at the last step\'s end, and whether the conditions have been read once.',
             ...model.nodePlans.flatMap((plan, nodeIndex) => (plan.resets?.length ? [`    std::vector<unsigned char> ${resetHeldMember(nodeIndex)};`] : [])),
-            ...(model.relationshipResets?.length ? ['    std::vector<unsigned char> relationshipResetHeld_;'] : []),
+            ...(hasRelationshipResets(model) ? ['    std::vector<unsigned char> relationshipResetHeld_;'] : []),
             '    bool resetsEstablished_ = false;'
         ] : []),
         `    std::vector<double> state_ = { ${stateVariables.map((variable) => doubleLiteral(variable.start)).join(', ')} };`,

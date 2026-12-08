@@ -24,6 +24,7 @@ okf_version: "0.2"
 * [Subsystems](subsystems.md) - Subsystems and components: boundary terminals, the lifecycle, reusable instances with ports and exposed parameters, component files, My library and linked components
 * [Relationship Groups](edgeGroups.md) - Shared relationship definitions expanding into a mesh of relationships across member nodes
 * [Relationship Arrays](relationshipArrays.md) - One relationship written once for many pairs of nodes, saved as one entry, and refused by name by released versions
+* [The Standing Checks](standingChecks.md) - Four checks every change is built against: arrays equal to their expanded models, byte-identical round trips, released versions refusing by name, differential fuzzing
 * [Relationship Direction](edgeDirectionality.md) - Directed relationship pairs and conservative physical exchange semantics
 
 # Developer & Contributor Guides

@@ -33,6 +33,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'relationshi
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'arrayPrograms.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'componentArrays.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'arrayParts.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'differentialFuzz.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'groupParameters.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'exactJacobian.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'outputSampling.mjs'), executable]);

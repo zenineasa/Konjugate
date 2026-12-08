@@ -77,6 +77,8 @@
         "test:fmuSourceImport": "npm run build:engine && node tests/engine/fmuSourceImport.mjs",
         "test:kindsExportFidelity": "npm run build:engine && node tests/engine/kindsExportFidelity.mjs",
         "test:arrayExportLoops": "npm run build:engine && node tests/engine/arrayExportLoops.mjs",
+    "test:standing": "node scripts/runStandingChecks.mjs",
+    "test:differentialFuzz": "npm run build:engine && node tests/engine/differentialFuzz.mjs",
         "test:fmiExamples": "npm run build:engine && node tests/engine/fmiExamples.mjs",
         "test:fmiPortsExport": "npm run build:engine && node tests/engine/fmiPortsExportFidelity.mjs",
         "test:rootPortSignals": "npm run build:engine && node tests/engine/rootPortSignals.mjs",

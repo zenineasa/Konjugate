@@ -1,5 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
+import { arrayMemberById, canonicalJson, changeArrayDefinition, largestArrayId, detachArrayMembers, expandMember, setArrayMemberParameter } from './relationshipArrays.mjs';
+import { modelRelationships } from './modelRelationships.mjs';
 import { reconcileEquationBindings, timeBinding, validateEquationLatex } from './equationModel.mjs';
 import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
@@ -10,7 +12,7 @@ const symbolPattern = /^[a-z][A-Za-z0-9]*$/;
 const referencePattern = /^[a-z][A-Za-z0-9]*$/;
 const operationKinds = new Set([
     'addNode', 'addState', 'addSourceTerm', 'addEdge', 'addParameter', 'addSharedParameter', 'setEdgeEquation',
-    'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'removeEntity', 'setProgram'
+    'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'updateArrayParameter', 'removeEntity', 'setProgram'
 ]);
 
 // Its message is the English, which is what the model is sent back to fix; the person reads it in their language
@@ -105,7 +107,8 @@ const parameterSummary = (parameter, sharedById = new Map()) => {
 export function summarizeDocumentForAssistant(document) {
     const sharedById = new Map((document.sharedParameters ?? []).map((parameter) => [parameter.id, parameter]));
     const shared = (document.sharedParameters ?? []).map((parameter) => parameterSummary(parameter));
-    const kinds = stateKinds(document.nodes, document.edges);
+    // An array's members reach states too: one for each node it touches answers for them all.
+    const kinds = stateKinds(document.nodes, [...document.edges, ...modelRelationships(document).representatives()]);
     const explicit = saysKinds(document.nodes);
     const isUpdate = (state) => kinds.get(Number(state.id))?.kind === 'update';
     return {
@@ -131,6 +134,19 @@ export function summarizeDocumentForAssistant(document) {
                 ...(terms.length ? { sourceTerms: terms } : {})
             };
         }),
+        // A relationship array (docs/relationshipArrays.md): one relationship written once for many pairs of nodes, said as such.
+        ...((document.relationshipArrays ?? []).length ? { relationshipArrays: document.relationshipArrays.map((record) => ({
+            id: record.id, name: record.name, pattern: record.members.pattern,
+            // How a member is named: member k, in the pattern's order over `nodes` ((1st, 2nd), (1st, 3rd), … for unorderedPairs; every
+            // ordered pair, row by row, for orderedPairs), has id first + step·k, and an id of its own written "member+j" is its id + j.
+            memberIds: record.memberIds,
+            nodes: record.members.pattern === 'pairs' ? undefined : record.members.nodes.list.filter((id) => id != null),
+            pairs: record.members.pattern === 'pairs' ? record.members.pairs.filter(([a, b]) => a != null && b != null).length : undefined,
+            ...(record.definition.equationModel?.latex ? { equation: equationText(record.definition.equationModel.latex) } : {}),
+            ...((record.definition.resets ?? []).length ? { resets: record.definition.resets.map((reset) => ({ when: reset.when?.latex, value: reset.value?.latex, sets: reset.stateId })) } : {}),
+            ...((record.definition.parameters ?? []).length ? { parameters: record.definition.parameters.map((parameter) => parameterSummary(parameter, sharedById)) } : {}),
+            ...((record.detached ?? []).length ? { detached: record.detached } : {})
+        })) } : {}),
         edges: document.edges.map((edge) => {
             const outputStateId = edge.equationModel?.output?.stateId ?? null;
             const program = edge.implementation?.kind ?? edge.equationModel?.implementation?.kind ?? null;
@@ -292,6 +308,58 @@ export function validateAssistantClarification(clarification) {
 // 5), so a setProgram operation may give that one program's C++ source. It changes nothing in the model: it is answered in `drafts`
 // ([{ programRef, language, source }]), for the code editor's draft, where Test compares it with the Python program; it comes alone.
 // Without it, a setProgram is refused.
+// A reference to nothing in the document.
+function missingReference(document, reference, operationIndex) {
+    return new AssistantProposalError('assistant.proposal.noReference', { reference: reference ?? '' }, operationIndex);
+}
+
+// The members of relationship arrays the operations name (by a reference to the member, or to one of its parameters), made ready in
+// `document`: each detached (an ordinary relationship of the document, as its array gives it), but a member whose parameter only takes a
+// new value, which stays its array's. Returns those parameters, by id: { arrayId, memberId, symbol, memberName }.
+function arrayMemberReferences(document, operations) {
+    const records = document.relationshipArrays ?? [];
+    const columns = new Map();
+    if (!records.length) return columns;
+    const view = modelRelationships(document);
+    const detach = new Map();
+    const take = (record, member) => detach.set(record.id, [...(detach.get(record.id) ?? []), member.id]);
+    const memberParameter = (id) => {
+        for (const record of view.arrays) {
+            for (const parameter of record.definition.parameters ?? []) {
+                const offset = /^member\+([1-9][0-9]*)$/.exec(String(parameter.id ?? ''))?.[1];
+                const member = offset ? arrayMemberById(record, id - Number(offset)) : null;
+                if (member && view.byId(member.id)) return { record, member, parameter };
+            }
+        }
+        return null;
+    };
+    const ownIds = new Set(document.edges.map((edge) => edge.id));
+    for (const operation of operations) {
+        for (const key of ['edgeRef', 'entityRef', 'parameterRef']) {
+            const id = typeof operation[key] === 'number' ? operation[key] : Number.isSafeInteger(Number(operation[key])) ? Number(operation[key]) : null;
+            if (id === null || ownIds.has(id)) continue;
+            const found = view.byId(id);
+            if (found) { take(found.record, found.member); continue; }
+            const owned = memberParameter(id);
+            if (!owned) continue;
+            const valueOnly = operation.kind === 'updateParameter' && key === 'parameterRef' && operation.value !== undefined
+                && operation.name === undefined && operation.unit === undefined && operation.mode === undefined && owned.parameter.sharedParameterId === undefined;
+            if (valueOnly) {
+                const nodesById = new Map(document.nodes.map((node) => [node.id, node]));
+                columns.set(id, { arrayId: owned.record.id, memberId: owned.member.id, symbol: owned.parameter.symbol, memberName: expandMember(owned.record, owned.member, nodesById).name });
+            } else take(owned.record, owned.member);
+        }
+    }
+    // A member the proposal also changes otherwise is detached: its parameter's new value is then that relationship's, not a column's.
+    for (const [id, column] of [...columns]) if ((detach.get(column.arrayId) ?? []).includes(column.memberId)) columns.delete(id);
+    if (detach.size) {
+        const detached = detachArrayMembers(document, detach);
+        document.edges = detached.edges;
+        document.relationshipArrays = detached.relationshipArrays;
+    }
+    return columns;
+}
+
 export function applyAssistantProposal(projectDocument, proposal, options = {}) {
     validateAssistantProposal(proposal);
     const programOperations = proposal.operations.filter((operation) => operation.kind === 'setProgram');
@@ -304,8 +372,13 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     }
 
     const document = structuredClone(projectDocument);
+    // A member of a relationship array named by an operation (docs/relationshipArrays.md) is changed as the relationship it is: a new
+    // value for one member's parameter is its place in the parameter's column; any other change to a member, or its removal, detaches it
+    // first, an ordinary relationship the operation then changes.
+    const memberParameters = arrayMemberReferences(document, proposal.operations);
     const entities = projectEntities(document);
-    let nextEntityId = Math.max(0, ...entities.keys()) + 1;
+    // After every id the document uses, a relationship array's members' included (their numbering's, written in no `id` field).
+    let nextEntityId = Math.max(0, ...entities.keys(), ...(document.relationshipArrays ?? []).map(largestArrayId)) + 1;
     const idFactory = options.idFactory ?? (() => nextEntityId++);
     const temporaryReferences = new Map();
     const changes = [];
@@ -329,7 +402,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     const resolve = (reference, expectedKind, operationIndex) => {
         const key = temporaryReferences.get(reference) ?? reference;
         const entity = entities.get(key);
-        if (!entity) throw new AssistantProposalError('assistant.proposal.noReference', { reference: reference ?? '' }, operationIndex);
+        if (!entity) throw missingReference(document, reference, operationIndex);
         if (entity.kind !== expectedKind) {
             throw new AssistantProposalError('assistant.proposal.wrongKind', { reference, kind: entity.kind, expected: expectedKind }, operationIndex);
         }
@@ -381,7 +454,8 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     const asksKinds = proposal.operations.some((operation) => ((operation.kind === 'addState' || operation.kind === 'updateState') && operation.stateKind !== undefined)
         || (operation.kind === 'updateNode' && (operation.updates !== undefined || operation.updatesLimit !== undefined)));
     if (asksKinds && !saysKinds(document.nodes)) {
-        sayKinds(document.nodes, document.edges);
+        // A relationship array's members reach states too: one for each node in each role says them (docs/relationshipArrays.md).
+        sayKinds(document.nodes, [...document.edges, ...modelRelationships(document).representatives()]);
         changes.push({ kind: 'sayKinds', action: 'update', label: t('assistant.change.sayKinds') });
     }
 
@@ -615,7 +689,53 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             changes.push({ kind: operation.kind, action: 'update', entityId: edge.id, focusEntityId: edge.id, label: `Update relationship “${before.name}”`, fields });
             break;
         }
+        case 'updateArrayParameter': {
+            // Every member's (docs/relationshipArrays.md): the array's definition changed. Its parameter linked to a shared one takes the
+            // shared value; one whose members differ takes the new value for each (its column dropped).
+            const record = (document.relationshipArrays ?? []).find((entry) => entry.id === Number(temporaryReferences.get(operation.arrayRef) ?? operation.arrayRef));
+            if (!record) throw missingReference(document, operation.arrayRef, operationIndex);
+            const parameter = (record.definition.parameters ?? []).find((entry) => entry.symbol === operation.symbol);
+            if (!parameter) throw new AssistantProposalError('assistant.proposal.noReference', { reference: `${operation.arrayRef} ${operation.symbol}` }, operationIndex);
+            if (parameter.sharedParameterId !== undefined && (operation.value !== undefined || operation.mode !== undefined)) {
+                throw new AssistantProposalError('assistant.proposal.parameterIsShared', { reference: String(parameter.sharedParameterId) }, operationIndex);
+            }
+            const before = structuredClone(parameter);
+            const changed = changeArrayDefinition(document, record.id, (definition, next) => {
+                const target = definition.parameters.find((entry) => entry.symbol === operation.symbol);
+                if (operation.name !== undefined) target.name = requireText(operation.name, 'name', operationIndex);
+                if (operation.value !== undefined) {
+                    target.value = requireNumber(operation.value, 'value', operationIndex);
+                    if (next.perMember?.parameters?.[operation.symbol]) {
+                        delete next.perMember.parameters[operation.symbol];
+                        if (!Object.keys(next.perMember.parameters).length) delete next.perMember.parameters;
+                        if (!Object.keys(next.perMember).length) delete next.perMember;
+                    }
+                }
+                if (operation.unit !== undefined) target.unit = String(operation.unit).trim();
+                // A live control: one live value for every member (docs/relationshipArrays.md, Live controls), not fitted.
+                if (operation.mode !== undefined) {
+                    if (!['constant', 'live'].includes(operation.mode)) throw new AssistantProposalError('assistant.proposal.notMode', { field: 'mode' }, operationIndex);
+                    target.mode = operation.mode;
+                    if (operation.mode === 'live') delete target.tuning;
+                }
+            });
+            const after = changed.relationshipArrays.find((entry) => entry.id === record.id).definition.parameters.find((entry) => entry.symbol === operation.symbol);
+            const fields = changedFields(before, after);
+            if (!fields.length && canonicalJson(record) === canonicalJson(changed.relationshipArrays.find((entry) => entry.id === record.id))) {
+                throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateArrayParameter' }, operationIndex);
+            }
+            document.relationshipArrays = changed.relationshipArrays;
+            changes.push({ kind: operation.kind, action: 'update', entityId: record.id, focusEntityId: record.id, label: t('assistant.change.updateParameter', { symbol: operation.symbol, owner: record.name }), fields: fields.length ? fields : ['value'] });
+            break;
+        }
         case 'updateParameter': {
+            const column = memberParameters.get(Number(operation.parameterRef));
+            if (column) {
+                const value = requireNumber(operation.value, 'value', operationIndex);
+                document.relationshipArrays = setArrayMemberParameter(document, column.arrayId, column.memberId, column.symbol, value).relationshipArrays;
+                changes.push({ kind: operation.kind, action: 'update', entityId: Number(operation.parameterRef), focusEntityId: column.memberId, label: t('assistant.change.updateParameter', { symbol: column.symbol, owner: column.memberName }), fields: ['value'] });
+                break;
+            }
             const entity = resolve(operation.parameterRef, 'parameter', operationIndex);
             const parameter = entity.value;
             // A linked parameter's value and mode are its shared parameter's; changing its own would change nothing that runs.
@@ -639,7 +759,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         case 'removeEntity': {
             const key = temporaryReferences.get(operation.entityRef) ?? operation.entityRef;
             const entity = entities.get(key);
-            if (!entity) throw new AssistantProposalError('assistant.proposal.noReference', { reference: operation.entityRef ?? '' }, operationIndex);
+            if (!entity) throw missingReference(document, operation.entityRef, operationIndex);
             let label;
             let focusEntityId = null;
             if (entity.kind === 'node') {
@@ -652,6 +772,11 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 removedEdges.flatMap((edge) => edge.parameters).forEach((parameter) => entities.delete(parameter.id));
                 for (const item of [...entity.value.states, ...entity.value.sourceTerms]) entities.delete(item.id);
                 document.nodes = document.nodes.filter((node) => node.id !== key);
+                // A relationship array keeps its other members: the node is a hole in its list (docs/relationshipArrays.md).
+                for (const record of document.relationshipArrays ?? []) {
+                    if (record.members.pattern === 'pairs') record.members.pairs = record.members.pairs.map((pair) => pair.map((id) => (id === key ? null : id)));
+                    else record.members.nodes.list = record.members.nodes.list.map((id) => (id === key ? null : id));
+                }
             } else if (entity.kind === 'edge') {
                 focusEntityId = key;
                 label = `Remove relationship “${entity.value.name}”`;
@@ -675,7 +800,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 // A shared parameter: each parameter linked to it keeps its value, as its own.
                 label = t('assistant.change.removeSharedParameter', { symbol: entity.value.symbol });
                 document.sharedParameters = (document.sharedParameters ?? []).filter((parameter) => parameter.id !== key);
-                const linked = [...document.edges.flatMap((edge) => edge.parameters ?? []), ...document.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))];
+                const linked = [...document.edges.flatMap((edge) => edge.parameters ?? []), ...(document.relationshipArrays ?? []).flatMap((record) => record.definition.parameters ?? []), ...document.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))];
                 for (const parameter of linked.filter((candidate) => candidate.sharedParameterId === key)) {
                     delete parameter.sharedParameterId;
                     parameter.value = entity.value.value;

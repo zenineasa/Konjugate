@@ -12,6 +12,8 @@ import { instanceParameters, instancePorts, subsystemMembers, idAllocator } from
 import { fmiNodeFromPorts, fmuInputRows } from './nodeProgram.mjs';
 import { fmuInputBinding } from './boxPorts.mjs';
 import { joinList, t } from './i18n.mjs';
+import { detachMembersTouching } from './modelRelationships.mjs';
+import { withoutArrayNodes } from './relationshipArrays.mjs';
 
 const clone = (value) => structuredClone(value);
 const endpointOf = (edge, role) => (edge[role] !== null && typeof edge[role] === 'object'
@@ -43,7 +45,8 @@ function copiesState(edge) {
 // `{ name, rows, problems, notes, ok }`. Each row is `{ kind: "in" | "out" | "parameter", name, ok, text }`, said in the card's
 // words; `problems` are why the replacement is refused (nothing is replaced while there is one), `notes` what a person should know
 // that loses nothing. `plan` (internal) carries the moves for replaceInstanceWithFmu.
-export function fmuReplacementPlan(document, subsystemId, fmuPorts) {
+export function fmuReplacementPlan(document_, subsystemId, fmuPorts) {
+    const document = withMembersAtInstance(document_, subsystemId);
     const record = (document.subsystems ?? []).find((subsystem) => subsystem.id === subsystemId && !subsystem.deleted);
     const rows = [];
     const problems = [];
@@ -207,6 +210,14 @@ export function fmuReplacementPlan(document, subsystemId, fmuPorts) {
     return result({ record, members, inputBindings, parameterBindings, outputMoves, removedEdgeIds, insideNodeIds, insideEdgeIds });
 }
 
+// The document with every member of a relationship array at the instance's nodes detached, a relationship of its own
+// (docs/relationshipArrays.md): those inside go with the instance, and those crossing its boundary are moved at its ports, or named
+// as what would be lost, as any relationship there is.
+function withMembersAtInstance(document, subsystemId) {
+    if (!(document.relationshipArrays ?? []).length || !(document.subsystems ?? []).some((subsystem) => subsystem.id === subsystemId)) return document;
+    return detachMembersTouching(document, subsystemMembers(document, subsystemId).nodes.map((node) => node.id));
+}
+
 function sharedName(document, id) {
     const shared = (document.sharedParameters ?? []).find((candidate) => candidate.id === id);
     return shared ? `${shared.name ?? shared.symbol} (${shared.symbol})` : t('fmuReplacement.sharedGone');
@@ -245,7 +256,8 @@ function moveReferences(value, from, to) {
 // The instance replaced by the FMU node, as one new document: `{ document, nodeId }`. `fmuPorts` and `guid`/`version` name the FMU
 // (installed in the library); `newId` gives fresh ids (by default after the document's own). Throws, with the reasons, when the plan
 // has problems. The node takes the instance's name and place, so the model reads as before.
-export function replaceInstanceWithFmu(document, subsystemId, { fmuPorts, guid, version, newId = null }) {
+export function replaceInstanceWithFmu(document_, subsystemId, { fmuPorts, guid, version, newId = null }) {
+    const document = withMembersAtInstance(document_, subsystemId);
     const outcome = fmuReplacementPlan(document, subsystemId, fmuPorts);
     if (!outcome.ok) throw new Error(outcome.problems.join(' '));
     const { record, members, inputBindings, parameterBindings, outputMoves, removedEdgeIds, insideNodeIds, insideEdgeIds } = outcome.plan;
@@ -279,7 +291,8 @@ export function replaceInstanceWithFmu(document, subsystemId, { fmuPorts, guid, 
         const stateId = built.implementation.outputs.find((output) => output.key === key)?.stateId;
         moveReferences([next.edges, outsideNodes], { nodeId: port.nodeId, stateId: port.stateId }, { nodeId, stateId });
     }
-    return { document: next, nodeId };
+    // Its nodes leave the model's arrays (holes, as deleting them leaves).
+    return { document: withoutArrayNodes(next, insideNodeIds), nodeId };
 }
 
 export const instanceOutputPorts = (document, subsystemId) => instancePorts(document, subsystemId).filter((item) => item.declared && item.direction !== 'in');

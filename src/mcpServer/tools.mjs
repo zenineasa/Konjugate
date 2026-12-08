@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { applyAssistantProposal, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { equationRules, ratesAndUpdatesRules } from '../assistantRules.mjs';
 import { applyRootPortSignals } from '../components.mjs';
-import { stripEdgeGroups } from '../edgeGroups.mjs';
+import { engineDocument } from '../edgeGroups.mjs';
 import { issueMessage, findingMessage } from '../engineMessages.mjs';
 import { fitWithEngine, resultForProject, startEngineRun, validateWithEngine } from '../engineAdapter.mjs';
 import { exampleIdFromFileName, listExampleFiles } from '../exampleCatalog.mjs';
@@ -28,6 +28,8 @@ import { describeModelDiff, diffIsEmpty, diffModels } from '../modelDiff.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../projectFile.mjs';
 import { resetCrossingsRequirement, resetsRequirement } from '../resets.mjs';
 import { executionProjectDocument } from '../subsystems.mjs';
+import { arrayParameterIds, arrayTuningVariables, fileFormOfHeld, withArrayLiveLinked, heldRelationshipArrays, relationshipArraysRequirement, withArrayTuningLinked } from '../relationshipArrays.mjs';
+import { modelRelationships } from '../modelRelationships.mjs';
 import { ToolInputError } from './protocol.mjs';
 import { appNotOpen } from './appLink.mjs';
 
@@ -45,9 +47,11 @@ const offeredMethods = integrationMethods.filter((method) => method.offered !== 
 // Adaptive, as the Run dialog calls it.
 const defaultMethod = 'dormandPrince54';
 
-// The document as the engine reads it, prepared as the app prepares a run: a component's ports, subsystems opened up, relationship
-// groups taken out.
-export const executionDocument = (document) => stripEdgeGroups(executionProjectDocument(applyRootPortSignals(document)));
+// The document as the engine reads it, prepared as the app prepares a run (documentForEngine): a component's ports, subsystems opened
+// up, relationship groups taken out, and every relationship array packed as a file holds it, which the engine expands itself, so no
+// member is made here however many an array has (docs/relationshipArrays.md).
+// An array's live parameter linked first to the shared parameter the engine changes for every member.
+export const executionDocument = (document) => engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(document))));
 
 const emptyModel = () => ({
     format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], nodes: [], edges: []
@@ -57,7 +61,7 @@ const emptyModel = () => ({
 // hands, and a live twin's connection is the desktop's.
 // The features a model may require by name that this Konjugate's engine knows (engine/src/wholeModelIntegration.cpp, checkRequiredFeatures):
 // a model requiring another was written by a newer Konjugate, and its numbers would not be what it means.
-export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement]);
+export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement, relationshipArraysRequirement]);
 
 // `native: false` leaves native code to the caller: a project open in the app runs its programs and FMUs there, once the person agrees
 // (stage 3).
@@ -75,7 +79,7 @@ export function unsupportedReason(document, { native = true } = {}) {
         if (value.implementation && typeof value.implementation === 'object') program = value.implementation.kind ?? 'program';
         Object.values(value).forEach(walk);
     };
-    if (native) walk([document.nodes, document.edges, document.subsystemDefinitions]);
+    if (native) walk([document.nodes, document.edges, document.subsystemDefinitions, (document.relationshipArrays ?? []).map((record) => record.definition)]);
     if (program) return `it holds a ${program === 'cpp' ? 'C++' : program === 'python' ? 'Python' : program} program, which runs as code`;
     if (needs.includes('liveTwin')) return 'it is a live twin, whose connection only the app makes';
     return null;
@@ -88,7 +92,8 @@ export function layOutNewNodes(document, newIds) {
     const placed = new Set(newIds.map(String));
     if (!placed.size) return;
     const incoming = new Map([...placed].map((id) => [id, []]));
-    for (const edge of document.edges ?? []) {
+    // A relationship array's members between new nodes count as relationships would (docs/relationshipArrays.md): made only for those.
+    for (const edge of [...(document.edges ?? []), ...modelRelationships(document).between(placed)]) {
         const source = String(edge.source?.nodeId);
         const target = String(edge.target?.nodeId);
         if (placed.has(target) && placed.has(source) && source !== target) incoming.get(target).push(source);
@@ -143,9 +148,12 @@ function entityIndex(document) {
 // The engine's problems, each with the entity it is about, as the assistant panel lists them.
 function problemLines(issues, document) {
     const { names } = entityIndex(document);
+    // A member of a relationship array, named as the app names it, by its array's numbering (docs/relationshipArrays.md).
+    const relationships = modelRelationships(document);
+    const nameOf = (id) => names.get(id) ?? (() => { const member = /^\d+$/.test(id) ? relationships.memberEdge(Number(id)) : null; return member ? `relationship “${member.name}”` : undefined; })();
     const lines = new Set();
     for (const issue of issues.filter((item) => item.severity === 'error')) {
-        const name = names.get(String(issue.location?.entityId ?? ''));
+        const name = nameOf(String(issue.location?.entityId ?? ''));
         lines.add(name ? `${name}: ${issueMessage(issue)}` : issueMessage(issue));
     }
     return [...lines];
@@ -224,6 +232,16 @@ export function tuningTargets(document) {
         for (const state of node.states ?? []) targets.push({ id: state.id, label: `${node.name} › ${state.name} (initial value)`, symbol: state.symbol, unit: state.unit ?? '', holder: state, key: 'initialValue', live: false });
     }
     for (const edge of document.edges ?? []) for (const item of edge.parameters ?? []) parameter(edge.name, item);
+    // A relationship array's own parameter: one value for every member (docs/relationshipArrays.md, Tuning; Live controls), named "array:symbol",
+    // or, a live control, by the id the engine changes it by (withArrayLiveLinked).
+    const arrayIds = arrayParameterIds(document);
+    for (const record of modelRelationships(document).arrays) {
+        for (const item of record.definition.parameters ?? []) {
+            if (item.sharedParameterId !== undefined || record.perMember?.parameters?.[item.symbol] !== undefined) continue;
+            const live = item.mode === 'live';
+            targets.push({ id: live ? arrayIds.get(`${record.id}:${item.symbol}`) : `${record.id}:${item.symbol}`, label: `${record.name} › ${item.name ?? item.symbol} (every member)`, symbol: item.symbol, unit: item.unit ?? '', holder: item, key: 'value', live, arrayId: record.id });
+        }
+    }
     return targets;
 }
 
@@ -367,7 +385,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     const counts = (document) => {
         const states = document.nodes.reduce((total, node) => total + (node.states?.length ?? 0), 0);
         const count = (number, noun) => `${number} ${noun}${number === 1 ? '' : 's'}`;
-        return `${count(document.nodes.length, 'node')}, ${count(document.edges.length, 'relationship')}, ${count(states, 'state')}`;
+        return `${count(document.nodes.length, 'node')}, ${count(modelRelationships(document).count(), 'relationship')}, ${count(states, 'state')}`;
     };
 
     async function exampleFiles() {
@@ -435,7 +453,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             const fileName = (await exampleFiles()).find((name) => exampleIdFromFileName(name) === example.replace(/\.kjt$/, ''));
             if (!fileName) throw new ToolInputError(`There is no bundled example "${example}". Call new_model with list_examples true to see them.`);
             const bundle = await decodeProjectBundle(await readFile(join(examplesDirectory, fileName)));
-            const document = bundle.document ?? JSON.parse(bundle.content);
+            // Held as the app holds it (docs/relationshipArrays.md): its arrays packed, without the sentinel a file carries.
+            const document = heldRelationshipArrays(bundle.document ?? JSON.parse(bundle.content));
             const refused = unsupportedReason(document);
             if (refused) throw new ToolInputError(`The example "${example}" is not available to agents, because ${refused}. Open it in the Konjugate app instead: ${exampleAppLinkUrl(fileName)}`);
             const created = addModel(document, { example: exampleIdFromFileName(fileName) });
@@ -465,7 +484,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
                 if (error.code === 'DECRYPTION_FAILED') throw new ToolInputError(`"${name}" is protected by a password. An agent never handles a project's password: the person opens it in the app.`);
                 throw new ToolInputError(`"${name}" is not a Konjugate project this version can read: ${error.message}`);
             }
-            const document = bundle.document ?? JSON.parse(bundle.content);
+            // Held as the app holds it (docs/relationshipArrays.md): its arrays packed, without the sentinel a file carries.
+            const document = heldRelationshipArrays(bundle.document ?? JSON.parse(bundle.content));
             if (document.format !== 'konjugate' || document.version !== 1) throw new ToolInputError(`"${name}" is not a Konjugate project this version can read.`);
             const refused = unsupportedReason(document);
             if (refused) throw new ToolInputError(`"${name}" cannot be opened here, because ${refused}. The person can open it in the app.`);
@@ -727,7 +747,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             signal.addEventListener('abort', onAbort, { once: true });
             let fit;
             try {
-                fit = await fitWithEngine(JSON.stringify(executionDocument(document)), measured, { backend: 'automatic', maxIterations: maxSimulations, maxSeconds }, {
+                // An array's parameter linked to a shared parameter of its own for the fit: one variable for every member.
+                fit = await fitWithEngine(JSON.stringify(executionDocument(withArrayTuningLinked(document))), measured, { backend: 'automatic', maxIterations: maxSimulations, maxSeconds }, {
                     ...engineOptions,
                     onStart: ({ requestStop: stop }) => {
                         requestStop = stop;
@@ -746,6 +767,11 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             if (!fit.available) throw new Error('Konjugate\'s engine was not found, so the model could not be fitted.');
             const { report } = fit;
             const byId = new Map(tuned.map((target) => [String(target.id), target]));
+            // The fit names an array's parameter by the shared parameter it was linked to.
+            for (const variable of arrayTuningVariables(document)) {
+                const target = tuned.find((item) => item.arrayId === variable.arrayId && item.symbol === variable.symbol);
+                if (target) byId.set(String(variable.parameterId), target);
+            }
             const values = report.finalParameters.map((item) => {
                 const target = byId.get(String(numberOf(item.parameterId)));
                 return { id: numberOf(item.parameterId), name: target?.label ?? null, unit: target?.unit ?? '', before: target ? round(target.holder[target.key]) : null, after: round(numberOf(item.value)) };
@@ -753,17 +779,17 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             if (apply && entry.app) {
                 // In the app the values are proposed, as any change to the person's project is.
                 const operations = values.filter((value) => value.after !== null).map((value) => {
-                    const target = tuned.find((item) => String(item.id) === String(value.id));
+                    const target = byId.get(String(value.id));
+                    if (target?.arrayId !== undefined) return { kind: 'updateArrayParameter', arrayRef: target.arrayId, symbol: target.symbol, value: value.after };
                     return target?.key === 'initialValue' ? { kind: 'updateState', stateRef: value.id, initialValue: value.after } : { kind: 'updateParameter', parameterRef: value.id, value: value.after };
                 });
                 const outcome = await proposeToApp(id, { operations, summary: `Values fitted to the measured data in ${numberOf(report.evaluations)} simulations` }, { signal, progress });
                 fit.appliedInApp = Boolean(outcome?.applied);
             } else if (apply) {
                 // The values found go into the model, with the tuning marks the fit was given, as the app's Apply keeps them.
-                const kept = tuningTargets(document);
                 for (const value of values) {
-                    const target = kept.find((item) => String(item.id) === String(value.id));
-                    if (target) target.holder[target.key] = value.after;
+                    const target = byId.get(String(value.id));
+                    if (target && value.after !== null) target.holder[target.key] = value.after;
                 }
                 entry.document = document;
                 entry.lastRun = null;
@@ -791,7 +817,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         // The run's settings are kept with it, so the app runs the model as it was run here.
         if (lastRun) setAgentRunConfiguration(document, lastRun.configuration);
         const result = lastRun ? await resultForProject(lastRun.resultPath, engineOptions) : null;
-        const bytes = await encodeProjectFile(JSON.stringify(document), result ? { result } : {});
+        // Its arrays written as a file holds them, with the sentinel (fileFormOfHeld).
+        const bytes = await encodeProjectFile(JSON.stringify(fileFormOfHeld(document)), result ? { result } : {});
         const written = await workspace.write(name.endsWith('.kjt') ? name : `${name}.kjt`, bytes, { overwrite, extensions: new Set(['.kjt']) });
         Object.assign(entry, { file: written.name, document, seenDocument: structuredClone(document) });
         return { ...written, withRun: Boolean(result) };

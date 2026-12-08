@@ -265,7 +265,7 @@ export function installCppProviderBridge(Module) {
     };
 }
 
-function collectCppProviderSources(content) {
+export function collectCppProviderSources(content) {
     let document;
     try {
         document = JSON.parse(content);
@@ -275,7 +275,9 @@ function collectCppProviderSources(content) {
     const implementations = [
         ...(document.nodes ?? []).map((node) => node.implementation),
         ...(document.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).map((term) => term.implementation)),
-        ...(document.edges ?? []).map((edge) => edge.implementation)
+        ...(document.edges ?? []).map((edge) => edge.implementation),
+        // A relationship array's program, written once for every member (docs/relationshipArrays.md).
+        ...(document.relationshipArrays ?? []).map((record) => record.definition?.implementation)
     ];
     return [...new Set(implementations
         .filter((implementation) => implementation?.kind === 'cpp' && typeof implementation.source === 'string')

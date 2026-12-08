@@ -269,10 +269,11 @@ test('a model that requires a feature this Konjugate does not know is not taken,
     assert.equal(unsupportedReason({ requires: [...knownRequirements], nodes: [], edges: [] }), null);
     const engine = await readFile(join(root, 'engine', 'src', 'wholeModelIntegration.cpp'), 'utf8');
     const known = engine.match(/static const std::set<std::string> known\{([^}]*)\}/)[1].match(/"([^"]+)"/g).map((name) => name.slice(1, -1));
-    // The engine also knows relationship arrays (docs/relationshipArrays.md), which the server, editing a model's relationships one by
-    // one, does not take yet: a file with an array is refused by name.
-    assert.deepEqual([...knownRequirements, 'relationshipArrays'].sort(), known.sort());
-    assert.match(unsupportedReason({ requires: ['relationshipArrays'], nodes: [], edges: [] }), /"relationshipArrays"/);
+    assert.deepEqual([...knownRequirements].sort(), known.sort());
+    // A model with relationship arrays is taken (docs/relationshipArrays.md): the tools read its members through src/modelRelationships.mjs;
+    // a program written once in an array's definition is a program as any other.
+    assert.equal(unsupportedReason({ requires: ['relationshipArrays'], relationshipArrays: [{ id: 1, name: 'Pulses', definition: {} }], nodes: [], edges: [] }), null);
+    assert.match(unsupportedReason({ relationshipArrays: [{ id: 1, name: 'Pulses', definition: { implementation: { kind: 'python', source: 'x' } } }], nodes: [], edges: [] }), /Python program/);
 });
 
 test('nodes added without a position are laid out by their relationships, beside the nodes already there', () => {
@@ -348,4 +349,122 @@ test('in a snap the agent\'s folder is in the person\'s home, not the snap\'s fo
     const { defaultWorkspace } = await import('../src/mcpServer/workspace.mjs');
     assert.equal(defaultWorkspace({ SNAP_REAL_HOME: '/home/a', HOME: '/home/a/snap/konjugate/12' }), join('/home/a', 'Konjugate agent'));
     assert.equal(defaultWorkspace({}), join(homedir(), 'Konjugate agent'));
+});
+
+test('an agent opens a model with a relationship array, reads it, changes every member and one, and saves it as the app saves it', { skip: !existsSync(enginePath) && 'the engine is not built' }, async (t) => {
+    const { allToAllFireflies } = await import('./fixtures/relationshipArrayModels.mjs');
+    const { packRelationshipArrays, relationshipArraysRequirement } = await import('../src/relationshipArrays.mjs');
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    const server = await serverOver(folder, []);
+    t.after(async () => {
+        await server.close();
+        await rm(folder, { recursive: true, force: true });
+    });
+    // Six fireflies all to all, their pulses' strength the array's own: fifteen members in one array, as a file holds it.
+    const { arrayed } = allToAllFireflies(6, 1);
+    for (const parameter of [arrayed.relationshipArrays[0].definition, ...arrayed.edges].flatMap((relationship) => relationship.parameters ?? [])) {
+        delete parameter.sharedParameterId;
+        parameter.value = 0.1;
+    }
+    const file = packRelationshipArrays(arrayed);
+    await writeFile(join(folder, 'swarm.kjt'), await encodeProjectFile(JSON.stringify(file)));
+    const opened = await server.call('open_model', { file: 'swarm.kjt' });
+    assert.equal(opened.isError, undefined, opened.content[0].text);
+    assert.match(opened.content[0].text, /6 nodes, 15 relationships/);
+    const { model } = opened.structuredContent;
+    // Described as one relationship written once, with how its members are numbered; no sentinel among its relationships.
+    const described = JSON.parse((await server.call('describe_model', { model })).content[0].text);
+    assert.equal(described.relationshipArrays.length, 1);
+    assert.deepEqual(described.relationshipArrays[0].memberIds, file.relationshipArrays[0].memberIds);
+    assert.equal(described.edges.length, 0);
+    const [record] = file.relationshipArrays;
+    const changed = await server.call('change_model', { model, operations: [{ kind: 'updateArrayParameter', arrayRef: record.id, symbol: 'epsilon', value: 0.12 }] });
+    assert.equal(changed.isError, undefined, changed.content[0].text);
+    // One member's own strength: its place in the column.
+    const second = record.memberIds.first + record.memberIds.step;
+    const one = await server.call('change_model', { model, operations: [{ kind: 'updateParameter', parameterRef: second + 1, value: 0.2 }] });
+    assert.equal(one.isError, undefined, one.content[0].text);
+    assert.match(one.content[0].text, /15 relationships/);
+    assert.equal((await server.call('save_model', { model })).isError, undefined);
+    const saved = JSON.parse((await decodeProjectBundle(await readFile(join(folder, 'swarm.kjt')))).content);
+    assert.ok(saved.requires.includes(relationshipArraysRequirement));
+    assert.equal(saved.edges[0].sentinel, relationshipArraysRequirement, 'The file has no sentinel for released versions to refuse.');
+    assert.deepEqual(saved.relationshipArrays[0].perMember.parameters.epsilon, [0.12, 0.2, ...Array(13).fill(0.12)]);
+    const ran = await server.call('run_model', { model, duration: 1, step: 0.01 });
+    assert.equal(ran.isError, undefined, ran.content[0].text);
+});
+
+test('an agent fits a relationship array\'s own parameter, one value for every member, and the fitted value is kept', { skip: !existsSync(enginePath) && 'the engine is not built' }, async (t) => {
+    const { diffusionArray } = await import('./fixtures/relationshipArrayModels.mjs');
+    const { packRelationshipArrays } = await import('../src/relationshipArrays.mjs');
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    const server = await serverOver(folder, []);
+    t.after(async () => {
+        await server.close();
+        await rm(folder, { recursive: true, force: true });
+    });
+    // Measured: the first body's temperature with a conductance of 0.2 for every pair.
+    const { arrayed, record } = diffusionArray(0.2);
+    await writeFile(join(folder, 'bodies.kjt'), await encodeProjectFile(JSON.stringify(packRelationshipArrays(arrayed))));
+    const { model } = (await server.call('open_model', { file: 'bodies.kjt' })).structuredContent;
+    const ran = await server.call('run_model', { model, duration: 10, step: 0.01, output_interval: 0.5 });
+    assert.equal(ran.isError, undefined, ran.content[0].text);
+    const read = await server.call('read_results', { run: ran.structuredContent.run, states: ['Body 1 › Temperature'] });
+    const [series] = read.structuredContent.series;
+    await writeFile(join(folder, 'measured.csv'), ['time,temperature', ...series.values.map(({ time, value }) => `${time},${value}`)].join('\n'));
+    // Started from 0.3, the fit finds every member's 0.2.
+    await server.call('change_model', { model, operations: [{ kind: 'updateArrayParameter', arrayRef: record.id, symbol: 'k', value: 0.3 }] });
+    const fitted = await server.call('fit_model', { model, data: 'measured.csv', tune: [{ target: `${record.id}:k`, minimum: 0.05, maximum: 1 }] });
+    assert.equal(fitted.isError, undefined, fitted.content[0].text);
+    const [value] = fitted.structuredContent.values;
+    assert.equal(value.name, 'Diffusion › Conductance (every member)');
+    assert.equal(value.before, 0.3);
+    assert.ok(Math.abs(value.after - 0.2) < 1e-3, `the conductance the data was made with: ${value.after}`);
+    const described = JSON.parse((await server.call('describe_model', { model })).content[0].text);
+    assert.ok(Math.abs(described.relationshipArrays[0].parameters[0].value - 0.2) < 1e-3, 'The fitted value was not kept in the array.');
+});
+
+// The engine is given a model's relationship arrays packed, as the app gives them (docs/relationshipArrays.md): opening, validating,
+// running and fitting a model whose pulses are one array makes none of its members here, so the server never holds them. The 1,000
+// fireflies' 499,500 pulses are opened and validated; a run and a fit, whose time is the engine's, are of 100 fireflies' 4,950.
+test('an agent validates, runs and fits a model with a large relationship array without the server making its members', { skip: !existsSync(enginePath) && 'the engine is not built', timeout: 600000 }, async (t) => {
+    const { largeModel } = await import('../benchmarks/largeModels/models.mjs');
+    const { membersMade, resetMembersMade } = await import('../src/modelRelationships.mjs');
+    const { executionDocument } = await import('../src/mcpServer/tools.mjs');
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    const server = await serverOver(folder, []);
+    t.after(async () => {
+        await server.close();
+        await rm(folder, { recursive: true, force: true });
+    });
+    // As a file holds it: the pulses written once, made directly (never as separate relationships first). A short run with fixed steps.
+    const swarm = async (size) => {
+        const { document } = largeModel('allToAllArray', size);
+        Object.assign(document.runConfigurations[0], { targetTime: 0.1, method: 'rungeKutta4', globalTimeStep: 0.01, outputInterval: 0.05 });
+        await writeFile(join(folder, `swarm${size}.kjt`), await encodeProjectFile(JSON.stringify(document)));
+        const opened = await server.call('open_model', { file: `swarm${size}.kjt` });
+        assert.equal(opened.isError, undefined, opened.content[0].text);
+        assert.match(opened.content[0].text, new RegExp(`${size} nodes, ${size * (size - 1) / 2} relationships`));
+        // A tank beside them, its drain rate to fit: every change is validated by the engine, every simulation of the fit runs the swarm.
+        const { model } = opened.structuredContent;
+        const changed = await server.call('change_model', { model, operations: tank() });
+        assert.equal(changed.isError, undefined, changed.content[0].text);
+        return { model, document };
+    };
+    resetMembersMade();
+    const { document } = await swarm(1000);
+    // What the engine is given: the array as the file holds it, one sentinel among the relationships.
+    assert.equal(executionDocument(document).edges.length, 1);
+    // A handful at most: one member for each role a node has in it, which saying the kinds of states reads.
+    assert.ok(membersMade() <= 10, `Opening and validating the 499,500 pulses made ${membersMade()} members.`);
+
+    const { model } = await swarm(100);
+    const ran = await server.call('run_model', { model, duration: 0.1, step: 0.01, output_interval: 0.05, method: 'rungeKutta4' });
+    assert.equal(ran.isError, undefined, ran.content[0].text);
+    const rows = ['time,volume'];
+    for (let row = 0; row <= 10; row += 1) rows.push(`${row / 100},${250 * (1 - Math.exp(-0.02 * row / 100))}`);
+    await writeFile(join(folder, 'measured.csv'), rows.join('\n'));
+    const fitted = await server.call('fit_model', { model, data: 'measured.csv', tune: [{ target: 'Tank › Drain rate', minimum: 0.001, maximum: 0.1 }], max_simulations: 2, apply: false });
+    assert.equal(fitted.isError, undefined, fitted.content[0].text);
+    assert.ok(membersMade() <= 20, `Running and fitting made ${membersMade()} members.`);
 });

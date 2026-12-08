@@ -8,6 +8,7 @@
 //   node benchmarks/largeModels/step.mjs open|save <directory>
 //   node benchmarks/largeModels/step.mjs validate|run <directory> <konjugateEngine>
 //   node benchmarks/largeModels/step.mjs decode <directory> last|all|stream|columns
+//   node benchmarks/largeModels/step.mjs app-open <directory> <nodes> array|none
 
 import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -16,7 +17,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { decodeResultColumns, decodeResultFile, forEachResultBatch } from '../../src/engineProtocol.mjs';
 import { decodeProjectBundle, encodeEngineInput, encodeProjectFile } from '../../src/projectFile.mjs';
 import { largeModel } from './models.mjs';
-import { isPackedDocument, packRelationshipArrays, unpackRelationshipArrays } from '../../src/relationshipArrays.mjs';
+import { arrayMembers, fileFormOfHeld, heldRelationshipArrays } from '../../src/relationshipArrays.mjs';
 
 const [step, ...rest] = process.argv.slice(2);
 const timed = async (task) => {
@@ -76,7 +77,7 @@ if (step === 'make') {
 } else if (step === 'open') {
     // As the app opens one: the file decoded in the main process, its JSON checked there and parsed again by the window.
     const [directory] = rest;
-    // A model with relationship arrays is unpacked as the window does, each member an ordinary relationship (until stage 2).
+    // A model with relationship arrays is held packed, as the window holds it (docs/relationshipArrays.md, How the app holds it).
     const done = await timed(async () => {
         const bundle = await opened(directory);
         let document;
@@ -86,18 +87,25 @@ if (step === 'make') {
             JSON.parse(bundle.content);
             document = JSON.parse(bundle.content);
         }
-        return (isPackedDocument(document) ? unpackRelationshipArrays(document) : document).edges.length;
+        // The model's relationships: its own, and its arrays' members, counted without making them.
+        const held = heldRelationshipArrays(document);
+        let members = 0;
+        for (const record of held.relationshipArrays ?? []) {
+            const detached = new Set(record.detached ?? []);
+            for (const member of arrayMembers(record)) if (!detached.has(member.id)) members += 1;
+        }
+        return held.edges.length + members;
     });
     report = { relationships: done.value, milliseconds: done.milliseconds };
 } else if (step === 'save') {
     // As the app saves one: form 1, 2 or 3 depending on size, read back and compared.
-    // A model with relationship arrays is held unpacked, as the window holds it, and packed as Save packs it.
+    // A model with relationship arrays is held packed, as the window holds it, and written with its sentinel as Save writes it.
     const [directory] = rest;
     const initial = await opened(directory);
     const read = initial.document ?? JSON.parse(initial.content);
-    const document = isPackedDocument(read) ? unpackRelationshipArrays(read) : read;
+    const document = heldRelationshipArrays(read);
     const done = await timed(async () => {
-        const packed = packRelationshipArrays(document);
+        const packed = fileFormOfHeld(document);
         const file = await encodeProjectFile(packed);
         const reopened = await decodeProjectBundle(file);
         const actual = reopened.document ?? JSON.parse(reopened.content);
@@ -105,6 +113,23 @@ if (step === 'make') {
         return file.length;
     });
     report = { fileBytes: done.value, milliseconds: done.milliseconds };
+} else if (step === 'app-open') {
+    // The model opened in the app itself, off the screen (docs/drivingTheApp.md): from the file handed to the app as the system hands it
+    // one, to its nodes and its arrays drawn; the window's renderer's peak memory (benchmarks/largeModels/appOpen.mjs measures both).
+    const [directory, nodes, arrays = 'array'] = rest;
+    const root = join(import.meta.dirname, '..', '..');
+    const output = await new Promise((resolve, reject) => {
+        const child = spawn(process.env.KONJUGATE_NODE ?? 'node', [join(root, 'scripts', 'exploreApp.mjs'), join(import.meta.dirname, 'appOpen.mjs'), '--out', join(directory, 'appOpen'), '--minutes', '10'], {
+            cwd: root, env: { ...process.env, KONJUGATE_LARGE_MODEL: join(directory, 'model.kjt'), KONJUGATE_LARGE_MODEL_NODES: String(nodes), ...(arrays === 'none' ? { KONJUGATE_LARGE_MODEL_MEMBERS: '0' } : {}) }, stdio: ['ignore', 'pipe', 'pipe']
+        });
+        let text = '';
+        child.stdout.on('data', (chunk) => { text += chunk; });
+        child.stderr.on('data', (chunk) => { text += chunk; });
+        child.on('error', reject);
+        child.on('close', (code) => resolve({ code, text }));
+    });
+    const measured = output.text.split('\n').map((line) => /\{"appOpen".*\}/.exec(line)?.[0]).filter(Boolean).at(-1);
+    report = measured ? JSON.parse(measured).appOpen : { code: output.code || 1, diagnostics: output.text.split('\n').slice(-5).join(' ').slice(0, 300) };
 } else if (step === 'validate' || step === 'run') {
     // As the app hands a model to its engine (src/engineAdapter.mjs): compact JSON, as it is (encodeEngineInput).
     const [directory, executable] = rest;

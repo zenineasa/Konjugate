@@ -139,7 +139,7 @@ import { exposeBakedParameters, fmuExportInterface, fmuInterfaceSummary } from '
 import { boxDropProblem, fmuBoxPorts, fmuPortsRetryMs, shouldAskFmuPorts, fmuInputBinding, inputArrowhead, inputTerminalLineEnd, inputTerminalOrder, inputTerminalText, instanceBoxPorts, placementBeside, settingRefusal, settingRelationship } from '../boxPorts.mjs';
 import { componentInterfaceLine, layoutRootPortTerminals, linkedChangeWarning, placedTerminalPositions, portCountText, portNodeDocument, rootPortSignalSentence, rootPortSignalText, rootPortStatus, rootPortTerminalText, takesFromOutside } from '../rootPortTerminals.mjs';
 import {
-    executionProjectDocument, hydrateSubsystems, normalizeSubsystemName, subsystemBoundaryCrossings, subsystemContents, subsystemDeletion,
+    executionProjectDocument, hydrateSubsystems, normalizeSubsystemName, subsystemBoundaryCrossings, subsystemContains, subsystemContents, subsystemDeletion,
     subsystemLocations, subsystemMoveTargets
 } from '../subsystems.mjs';
 import {
@@ -151,8 +151,10 @@ import {
     unresolvedGroupSymbols
 } from '../edgeGroups.mjs';
 import {
-    isPackedDocument, packRelationshipArrays, relationshipsAlike, storeAsRelationshipArray, storeAsSeparateRelationships, unpackRelationshipArrays
+    arrayMemberAt, arrayMemberById, arrayLiveVariables, arrayTuningVariables, changeArrayDefinition, withArrayLiveLinked, checkRelationshipArray, withArrayFittedValues, withArrayTuningLinked, withArrayTwinLinked, detachArrayMember, fileFormOfHeld, setArrayMemberParameter, unpackRecords, heldRelationshipArrays, largestArrayId, relationshipsAlike, separateHeldArray, storeGroupAsRelationshipArray, storeHeldAsArray
 } from '../relationshipArrays.mjs';
+import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
+import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { applyAssistantProposal as buildAssistantProposal, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
@@ -189,6 +191,7 @@ installNumberFields(window);
 // before anything looks for their parts by id.
 // What is read a step late, kept until the model changes (cachedLateReads).
 let lateReadsCache = null;
+let arrayLiveCache = null; // arrayLiveVariables of the document as saved, until it changes (documentController), with what it was worked out for.
 const relationshipPluginHint = t('cards.program.pluginHint');
 const termProgramSection = new ProgramSourceSection({
     container: document.querySelector('#termProviderSection'),
@@ -453,9 +456,15 @@ function hydrateProjectDocument(document) {
     // A feature this version does not know is refused by name before anything is read (docs/proposals/largerProjects.md, recommendation 4).
     const unknownRequirement = unknownProjectRequirement(document);
     if (unknownRequirement !== null) throw new LocalizedError('projectFile.document.unknownRequirement', { feature: unknownRequirement });
-    // Relationship arrays (src/relationshipArrays.mjs) as a file holds them are unpacked: each member an ordinary relationship carrying
-    // arrayId, the sentinel taken out. A document the app made (an undo step, the assistant's) is unpacked already.
-    if (isPackedDocument(document)) document = unpackRelationshipArrays(document);
+    // Relationship arrays (src/relationshipArrays.mjs) are held packed, as the file holds them less the sentinel: the model's relationships
+    // are its own and the detached members, so a model of half a million members costs what its nodes cost (docs/relationshipArrays.md).
+    document = heldRelationshipArrays(document);
+    // An array storing a relationship group (at most 40 nodes, 1,560 members) is held as the group's relationships, each carrying arrayId,
+    // so the group's editor changes them as it changes any group's, and the array is written from them; every other array is held packed,
+    // however large (docs/relationshipArrays.md, How the app holds it).
+    const groupIds = new Set((document.edgeGroups ?? []).map((group) => group.id));
+    const liveArrays = new Set((document.relationshipArrays ?? []).filter((record) => groupIds.has(record.definition?.groupId)).map((record) => record.id));
+    document = unpackRecords(document, liveArrays);
     const ids = new Set();
     const nodeIds = new Set();
     const stateIdsByNode = new Map();
@@ -523,10 +532,20 @@ function hydrateProjectDocument(document) {
     // parameter ids (see edgeGroups.mjs) is recognized and skipped rather than rejected as a
     // duplicate.
     const edgeGroups = hydrateEdgeGroups(document, registerId);
+    const arrayNodes = new Map(document.nodes.map((node) => [node.id, node]));
     const relationshipArrays = (document.relationshipArrays ?? []).map((record) => {
         registerId(record.id, 'Every relationship array must have a unique positive integer id.');
+        checkRelationshipArray(record, arrayNodes);
+        // Its members' ids are taken: an id made later is past them all.
+        nextModelEntityId = Math.max(nextModelEntityId, largestArrayId(record) + 1);
         return structuredClone(record);
     });
+    // A relationship of the model's own is never a member an array still has.
+    for (const edge of document.edges) {
+        for (const record of relationshipArrays) {
+            if (!liveArrays.has(record.id) && arrayMemberById(record, edge.id)) throw new LocalizedError('projectFile.document.relationshipArrayInvalid', { name: record.name ?? record.id });
+        }
+    }
     const arrayIds = new Set(relationshipArrays.map((record) => record.id));
     document.edges.forEach((edge) => {
         registerId(edge.id, 'Every relationship must have a unique positive integer id.');
@@ -567,7 +586,9 @@ function hydrateProjectDocument(document) {
     const linkedParameters = [
         ...document.edges.flatMap((edge) => edge.parameters ?? []),
         ...document.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? [])),
-        ...document.nodes.flatMap((node) => nodeProviderParameterBindings(node).map((binding) => ({ ...binding, name: binding.key })))
+        ...document.nodes.flatMap((node) => nodeProviderParameterBindings(node).map((binding) => ({ ...binding, name: binding.key }))),
+        // A relationship array's definition links its members (docs/relationshipArrays.md).
+        ...relationshipArrays.flatMap((record) => record.definition.parameters ?? [])
     ].filter((parameter) => parameter.sharedParameterId !== undefined);
     for (const parameter of linkedParameters) {
         if (!sharedParameters.some((shared) => shared.id === parameter.sharedParameterId)) {
@@ -1007,7 +1028,7 @@ function redo() {
 }
 
 documentController.subscribe(updateHistoryControls);
-documentController.subscribe(() => { lateReadsCache = null; });
+documentController.subscribe(() => { lateReadsCache = null; arrayLiveCache = null; });
 
 // What is read a step late (lateReads), kept until the model changes: every change to it goes through updateValidationStatus
 // or the history, which drop it, and the counts of nodes, relationships and subsystems guard the rest. A node's card is drawn
@@ -1015,7 +1036,8 @@ documentController.subscribe(() => { lateReadsCache = null; });
 // with the module's first state, as updateValidationStatus clears it.)
 function cachedLateReads(equations) {
     const subsystems = liveSubsystems();
-    const key = `${equations.nodes.length}:${equations.edges.length}:${subsystems.length}`;
+    // The members of an array a node's card reads are the selected node's (stateEquationContext): the node is part of what it read.
+    const key = `${selectedNode?.userData.id ?? ''}:${equations.nodes.length}:${equations.edges.length}:${subsystems.length}`;
     if (lateReadsCache?.key !== key) lateReadsCache = { key, late: lateReads({ nodes: equations.nodes, edges: equations.edges, subsystems }) };
     return lateReadsCache.late;
 }
@@ -1325,7 +1347,9 @@ window.__debugProject = {
     serialize: () => serializeProjectDocument(),
     // What Save writes, its relationship arrays packed (projectFileContent), with the project's ownership details.
     fileContent: () => projectFileContent(serializeProjectDocument(), projectOwnership),
-    load: (document, fileName = 'test.kjt') => loadProjectDocument(structuredClone(document), { fileName })
+    load: (document, fileName = 'test.kjt') => loadProjectDocument(structuredClone(document), { fileName }),
+    nodeCount: () => model.nodes.filter((node) => !node.deleted).length,
+    lastLoad: () => lastProjectLoad
 };
 
 // For the interaction tests: the run whose results are open, and where a relationship's parts are among those it recorded.
@@ -1622,8 +1646,9 @@ function displayObjectForNode(nodeId) {
 
 // A subsystem's boundary is worked out from the current edges and membership every time it is shown (subsystemBoundaryCrossings,
 // docs/subsystems.md), so the proxy's count and the terminals inside always agree with the model.
+// An array's members crossing it are crossings too, each with its terminal, as its expanded relationships would be.
 function liveBoundaryCrossings(subsystemId) {
-    return subsystemBoundaryCrossings({ subsystemId, subsystems: model.subsystems, nodes: model.nodes, edges: model.relationships });
+    return subsystemBoundaryCrossings({ subsystemId, subsystems: model.subsystems, nodes: model.nodes, edges: [...model.relationships, ...arrayMembersCrossing(subsystemId)] });
 }
 
 function boundaryPortCountText(count) {
@@ -1678,7 +1703,8 @@ let rootPortTerminalSignature = '';
 
 // The project as rootPorts reads it, from the canvas's own definitions (cheap enough to run as the canvas is redrawn).
 function canvasRootPortDocument() {
-    return { nodes: model.nodes.filter((node) => !node.deleted), edges: model.relationships.filter((edge) => !edge.deleted), component: projectComponentBlock };
+    // An array's members as one for each node in each role: what says a port's kind and whether something reaches it.
+    return { nodes: model.nodes.filter((node) => !node.deleted), edges: [...model.relationships.filter((edge) => !edge.deleted), ...arrayRepresentatives()], component: projectComponentBlock };
 }
 
 function currentRootPorts() {
@@ -1801,7 +1827,7 @@ function showRootPort(portKey) {
 }
 
 function describeBoundaryCrossing(crossing) {
-    const edge = model.relationships.find((relationship) => relationship.id === crossing.edgeId);
+    const edge = relationshipById(crossing.edgeId);
     const outside = model.nodes.find((node) => node.id === crossing.externalNodeId);
     // The outside node is the edge's target when the inside node is its source.
     const outsideStateId = crossing.role === 'source' ? edge.targetStateId : edge.sourceStateId;
@@ -1924,7 +1950,11 @@ function createSubsystemTerminal(description, { position, side }) {
 function selectSubsystemTerminal(edgeId) {
     const terminal = subsystemTerminals.get(edgeId);
     const definition = model.relationships.find((relationship) => relationship.id === edgeId && !relationship.deleted);
-    if (!definition) return;
+    // An array's member: its array's card, the member picked.
+    if (!definition) {
+        openRelationshipOrMember(edgeId);
+        return;
+    }
     selectRelationship(definition);
     transformControls.detach();
     openRelationshipEditor(definition);
@@ -2342,12 +2372,424 @@ function changeNodeAppearance(node, appearance, describe = null) {
     sayCardEdit(describe);
 }
 
+// ---- Relationship arrays on the canvas (docs/relationshipArrays.md, The canvas and the editor) -----------------------------------
+// An array is one drawing: its members as straight segments in one geometry (one draw call), faint; the members touching the selected node
+// brighter, the member picked brightest (src/relationshipArrayView.mjs gives the members and picks them). No object or label per member,
+// so half a million members cost the canvas a few typed arrays. A detached member is an ordinary relationship, drawn as one.
+const arrayDrawings = new Map();
+let pickedArrayMember = null;
+// Made again once a frame however often the model or the selection changed in it (a model opening moves every node): see the frame loop.
+let arrayDrawingsStale = false;
+let arrayHighlightsStale = false;
+function ensureArrayDrawings() {
+    if (arrayDrawingsStale) {
+        arrayDrawingsStale = false;
+        arrayHighlightsStale = false;
+        refreshArrayDrawings();
+    } else if (arrayHighlightsStale) {
+        arrayHighlightsStale = false;
+        updateArrayHighlights();
+    }
+}
+const arrayColor = (record) => new THREE.Color(record.color ?? '#d9b43c');
+const arrayHazeLimit = 10000;
+// The rows drawn for an array's haze: null for all of them, else every k-th, evenly through the array.
+function arrayHazeRows(size) {
+    if (size <= arrayHazeLimit) return null;
+    const step = size / arrayHazeLimit;
+    return Uint32Array.from({ length: arrayHazeLimit }, (_, at) => Math.floor(at * step));
+}
+
+// The held arrays as the document writes them: a node no longer in the model a hole in its array's list, an array with no member left
+// not written.
+function heldArraysOf(visibleNodeIds) {
+    return (model.relationshipArrays ?? []).flatMap((record) => {
+        const members = record.members;
+        const kept = (id) => (id != null && visibleNodeIds.has(id) ? id : null);
+        const holes = members.pattern === 'pairs'
+            ? members.pairs.some((pair) => pair.some((id) => id != null && !visibleNodeIds.has(id)))
+            : members.nodes.list.some((id) => id != null && !visibleNodeIds.has(id));
+        const written = holes ? structuredClone(record) : record;
+        if (holes) {
+            if (members.pattern === 'pairs') written.members.pairs = members.pairs.map((pair) => pair.map(kept));
+            else written.members.nodes.list = members.nodes.list.map(kept);
+        }
+        const left = members.pattern === 'pairs'
+            ? written.members.pairs.some(([source, target]) => source != null && target != null)
+            : written.members.nodes.list.filter((id) => id != null).length >= 2;
+        // Cloned only when it was changed here: the model's entries are never changed in place (each change makes a new one), so one
+        // shared with a document is safe, and a column of half a million values is not copied at every save.
+        return left ? [written] : [];
+    });
+}
+
+function disposeArrayDrawing(drawing) {
+    for (const object of [drawing.line, drawing.highlight, drawing.picked]) {
+        scene.remove(object);
+        object.geometry.dispose();
+        object.material.dispose();
+    }
+}
+
+// The drawings made again for arrays that changed (an undo step, a member detached, a column written): their member tables and geometry.
+function refreshArrayDrawings() {
+    // Every array held packed is drawn as one; one storing a relationship group is drawn and edited as the group's relationships.
+    const relationships = heldRelationships();
+    const records = relationships.arrays;
+    const nodesKey = `${model.nodes.length}:${model.nodes.filter((node) => node.deleted).map((node) => node.id).join(',')}`;
+    let rebuilt = false;
+    // A member named under the pointer is no longer the one there once its array changed (another model, an undo step).
+    if (records.some((record) => arrayDrawings.get(record.id)?.record !== record) || [...arrayDrawings.keys()].some((id) => !records.some((record) => record.id === id))) {
+        $('#arrayMemberHover').hidden = true;
+    }
+    const wanted = new Set(records.map((record) => record.id));
+    arrayDrawings.forEach((drawing, id) => {
+        if (!wanted.has(id)) { disposeArrayDrawing(drawing); arrayDrawings.delete(id); }
+    });
+    for (const record of records) {
+        const existing = arrayDrawings.get(record.id);
+        if (existing && existing.record === record && existing.nodesKey === nodesKey) continue;
+        if (existing) disposeArrayDrawing(existing);
+        rebuilt = true;
+        // A node deleted (marked so, for undo) is in no member: its members are not drawn, picked or found. The member table is the one
+        // every reader of the model's relationships reads (src/modelRelationships.mjs).
+        const { table, nodeIds } = relationships.table(record);
+        const color = arrayColor(record);
+        const layer = (opacity, size) => {
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(1, size) * 6), 3));
+            const object = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+            object.frustumCulled = false;
+            object.userData.kind = 'relationshipArray';
+            object.userData.arrayId = record.id;
+            scene.add(object);
+            return object;
+        };
+        // Faint however many: a member's line fainter the more members overlap, so a thousand nodes' half a million pairs stay a haze; past
+        // arrayHazeLimit members the haze is every k-th member's line, which looks the same and keeps the drawing light. Picking, and the
+        // members of the selected node and the member picked, always use every member.
+        const haze = arrayHazeRows(table.size);
+        const line = layer(Math.max(0.012, Math.min(0.16, 0.16 * 1000 / Math.max(1, haze ? haze.length : table.size))), haze ? haze.length : table.size);
+        const highlight = layer(0.85, 0);
+        highlight.material.color = color.clone().lerp(new THREE.Color('#ffffff'), 0.7);
+        const picked = layer(1, 1);
+        picked.material.color = new THREE.Color('#ffffff');
+        picked.renderOrder = 3;
+        highlight.renderOrder = 2;
+        arrayDrawings.set(record.id, { record, table, nodeIds, nodesKey, line, highlight, picked, rows: [], haze });
+    }
+    updateArrayPositions();
+    updateArrayHighlights();
+    if (rebuilt) {
+        // A member found before is looked for again in the array as it is now.
+        arrayFindRows = [];
+        if (activeArrayId !== null && !$('#relationshipArrayEditor').classList.contains('hidden')) renderArrayEditor();
+    }
+}
+
+// ---- The model's relationships, its arrays' members among them (docs/relationshipArrays.md, Reading a model's relationships) -------
+// Every reader of the model's relationships asks src/modelRelationships.mjs: its own relationships are model.relationships, and an array's
+// members are made only as a reader needs them, as the model's relationships (with arrayId): every member touching the node being edited,
+// one member for each node an array touches for a reader of the whole model, all of them one at a time for one that walks them. The view is
+// made again when the arrays or the nodes change; what it made is kept until then.
+let heldRelationshipsView = null;
+function heldRelationships() {
+    const nodesKey = `${model.nodes.length}:${model.nodes.filter((node) => node.deleted).map((node) => node.id).join(',')}`;
+    const records = model.relationshipArrays ?? [];
+    // An array storing a relationship group is held as the group's relationships while the model has the group, deleted or not (a group
+    // deleted takes its array with it, and undoing brings both back): never read from its entry.
+    const groupIds = new Set(model.edgeGroups.map((group) => group.id));
+    const liveIds = new Set(records.filter((record) => record.definition?.groupId != null && groupIds.has(record.definition.groupId)).map((record) => record.id));
+    const live = [...liveIds].join(',');
+    const cached = heldRelationshipsView;
+    if (cached && cached.records === records && cached.nodesKey === nodesKey && cached.live === live) return cached.view;
+    const view = modelRelationships({ nodes: model.nodes, edges: model.relationships, relationshipArrays: records }, {
+        make: (edge, record) => ({ ...relationshipFromDocument(edge), arrayId: record.id }), live: liveIds
+    });
+    heldRelationshipsView = { records, nodesKey, live, view };
+    return view;
+}
+
+// Every member of a packed array touching node `nodeId`, as a relationship of the model would be (with arrayId).
+function arrayMembersTouching(nodeId) {
+    return heldRelationships().touching(nodeId);
+}
+
+// One member of each packed array for each node it touches: what the model's own readers need of its arrays.
+function arrayRepresentatives() {
+    return heldRelationships().representatives();
+}
+
+// The document with the members of its packed arrays between the nodes `nodeIds` as ordinary relationships of their own: what a copy or
+// a template of those nodes keeps (an array goes with a model, not with a selection of its nodes).
+function withArrayMembersBetween(document_, nodeIds) {
+    const added = modelRelationships(document_).between(nodeIds);
+    return added.length ? { ...document_, edges: [...document_.edges, ...added] } : document_;
+}
+
+// A record as the next document has it, but with the places of nodes the model only marked deleted (soft deletion, for undo) kept.
+function keepSoftDeletedPlaces(next, current) {
+    if (!current) return next;
+    const softDeleted = new Set(model.nodes.filter((node) => node.deleted).map((node) => node.id));
+    if (!softDeleted.size) return next;
+    const flat = (members) => (members.pattern === 'pairs' ? members.pairs.flat() : members.nodes.list);
+    const a = flat(next.members);
+    const b = flat(current.members);
+    if (a.length !== b.length || next.members.pattern !== current.members.pattern) return next;
+    let holes = false;
+    for (let at = 0; at < a.length; ++at) {
+        if (a[at] === b[at]) continue;
+        if (a[at] === null && softDeleted.has(b[at])) { holes = true; continue; }
+        return next;
+    }
+    return holes ? { ...next, members: structuredClone(current.members) } : next;
+}
+
+// A member of a packed array named by its nodes ("Firefly 17 ↔ Firefly 42"), by its id, or undefined.
+function arrayMemberNameById(id) {
+    const found = heldRelationships().byId(id);
+    return found ? arrayMemberName(found.record, found.member) : undefined;
+}
+
+// A document as the engine is given it, however a run, a fit or a comparison reaches it: an array's live parameter linked to a shared
+// parameter of its own (first, so its id is the one the live controls use), its in ports' test signals applied, its components flattened,
+// its groups' records taken off and its relationship arrays packed as a file holds them (engineDocument).
+function documentForEngine(document_) {
+    return engineDocument(executionProjectDocument(applyRootPortSignals(withArrayLiveLinked(document_))));
+}
+
+// How many relationships the model has: its own and every member of its packed arrays.
+function relationshipCount() {
+    return heldRelationships().count();
+}
+
+// A relationship by its id: the model's own, or an array's member made, or null.
+function relationshipById(id) {
+    return model.relationships.find((relationship) => relationship.id === Number(id) && !relationship.deleted) ?? heldRelationships().memberEdge(id);
+}
+
+// What a reader of some nodes needs of the model's relationships: its own, every member touching those nodes, and one member for each
+// node an array touches for the kinds of states (docs/relationshipArrays.md).
+function relationshipsAround(nodeIds) {
+    const touching = nodeIds.flatMap((nodeId) => arrayMembersTouching(nodeId));
+    const ids = new Set(touching.map((edge) => edge.id));
+    return [...model.relationships.filter((edge) => !edge.deleted), ...arrayRepresentatives().filter((edge) => !ids.has(edge.id)), ...[...new Map(touching.map((edge) => [edge.id, edge])).values()]];
+}
+
+// The members of the packed arrays crossing a subsystem's boundary (one node inside it, one outside), each as its id, ends and direction
+// (no member made), kept while it and the arrays stay as they are.
+const arrayCrossingCache = new Map();
+function arrayMembersCrossing(subsystemId) {
+    const relationships = heldRelationships();
+    if (!relationships.arrays.length) return [];
+    const live = model.subsystems.filter((subsystem) => !subsystem.deleted);
+    const inside = model.nodes.filter((node) => !node.deleted && subsystemContains({ subsystems: live, subsystemId, nodeSubsystemId: node.subsystemId ?? null })).map((node) => node.id);
+    const key = inside.join(',');
+    const cached = arrayCrossingCache.get(subsystemId);
+    if (cached && cached.view === relationships && cached.key === key) return cached.members;
+    const members = inside.length ? relationships.crossingEnds(inside) : [];
+    arrayCrossingCache.set(subsystemId, { view: relationships, key, members });
+    return members;
+}
+
+// How many members of the packed arrays each node has, by node id, kept while the arrays stay as they are.
+let arrayDegreeCache = null;
+function arrayDegrees() {
+    const relationships = heldRelationships();
+    if (arrayDegreeCache?.view === relationships) return arrayDegreeCache.degrees;
+    const degrees = new Map();
+    for (const record of relationships.arrays) {
+        const { table, nodeIds } = relationships.table(record);
+        const counts = new Uint32Array(nodeIds.length);
+        for (let row = 0; row < table.size; ++row) { counts[table.source[row]] += 1; counts[table.target[row]] += 1; }
+        nodeIds.forEach((id, at) => { if (counts[at]) degrees.set(id, (degrees.get(id) ?? 0) + counts[at]); });
+    }
+    arrayDegreeCache = { view: relationships, degrees };
+    return degrees;
+}
+
+// A relationship's editor, or for a member of a packed array its array's card with it picked.
+function openRelationshipOrMember(relationshipId, options = {}) {
+    const relationship = model.relationships.find((candidate) => candidate.id === relationshipId && !candidate.deleted);
+    if (relationship) {
+        selectRelationship(relationship);
+        openRelationshipEditor(relationship, undefined, undefined, options);
+        return true;
+    }
+    const found = heldRelationships().byId(relationshipId);
+    if (!found) return false;
+    ensureArrayDrawings();
+    const drawing = arrayDrawings.get(found.record.id);
+    const row = drawing ? arrayRowOf(drawing, found.member.index) : -1;
+    if (row < 0) return false;
+    openArrayEditor(found.record.id, { row });
+    return true;
+}
+
+// Each node's place in the scene, and whether it is drawn, by its place in the drawing's node order.
+function arrayNodePlaces(drawing) {
+    const places = new Float32Array(drawing.nodeIds.length * 3);
+    const shown = new Uint8Array(drawing.nodeIds.length);
+    drawing.nodeIds.forEach((id, at) => {
+        const object = nodeObjects.get(id);
+        if (!object?.visible) return;
+        places[3 * at] = object.position.x;
+        places[3 * at + 1] = object.position.y;
+        places[3 * at + 2] = object.position.z;
+        shown[at] = 1;
+    });
+    return { places, shown };
+}
+
+// Writes rows of a drawing's members into a layer's positions: a member with an end not drawn is a point (nothing shows).
+function writeArraySegments(object, table, rows, places, shown) {
+    const attribute = object.geometry.getAttribute('position');
+    const array = attribute.array;
+    const count = rows ? rows.length : table.size;
+    for (let at = 0; at < count; ++at) {
+        const row = rows ? rows[at] : at;
+        const a = table.source[row];
+        const b = shown[table.source[row]] && shown[table.target[row]] ? table.target[row] : a;
+        array[6 * at] = places[3 * a]; array[6 * at + 1] = places[3 * a + 1]; array[6 * at + 2] = places[3 * a + 2];
+        array[6 * at + 3] = places[3 * b]; array[6 * at + 4] = places[3 * b + 1]; array[6 * at + 5] = places[3 * b + 2];
+    }
+    object.geometry.setDrawRange(0, count * 2);
+    attribute.needsUpdate = true;
+}
+
+function updateArrayPositions() {
+    arrayDrawings.forEach((drawing) => {
+        const { places, shown } = arrayNodePlaces(drawing);
+        drawing.places = places;
+        drawing.shown = shown;
+        writeArraySegments(drawing.line, drawing.table, drawing.haze, places, shown);
+    });
+    updateArrayHighlights();
+}
+
+// The members touching the selected node brighter, and the member picked brightest.
+function updateArrayHighlights() {
+    const selectedPlace = (drawing) => (selectedNodeIds.size === 1 ? drawing.nodeIds.indexOf([...selectedNodeIds][0]) : -1);
+    arrayDrawings.forEach((drawing) => {
+        if (!drawing.places) return;
+        const place = selectedPlace(drawing);
+        const rows = place >= 0 ? rowsTouching(drawing.table, place) : [];
+        if (drawing.highlight.geometry.getAttribute('position').array.length < rows.length * 6) {
+            drawing.highlight.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rows.length * 6), 3));
+        }
+        drawing.rows = rows;
+        // The haze steps back while a node's members are highlighted, so even a thousand fireflies' fan of 999 stands out of it.
+        drawing.hazeOpacity ??= drawing.line.material.opacity;
+        drawing.line.material.opacity = rows.length ? drawing.hazeOpacity * 0.35 : drawing.hazeOpacity;
+        drawing.highlight.material.opacity = Math.max(0.35, Math.min(0.9, 0.9 * 40 / Math.max(1, rows.length)));
+        writeArraySegments(drawing.highlight, drawing.table, rows, drawing.places, drawing.shown);
+        const pickedRow = pickedArrayMember?.arrayId === drawing.record.id ? arrayRowOf(drawing, pickedArrayMember.index) : -1;
+        const picked = pickedRow >= 0 ? [pickedRow] : [];
+        writeArraySegments(drawing.picked, drawing.table, picked, drawing.places, drawing.shown);
+    });
+}
+
+// The array member under the pointer, { arrayId, row }, or null: each node's place on the screen, then the nearest member's segment.
+function arrayMemberUnderPointer({ clientX, clientY }, threshold = 6) {
+    ensureArrayDrawings();
+    if (!arrayDrawings.size) return null;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const point = new THREE.Vector3();
+    let found = null;
+    let nearest = Infinity;
+    const near = camera.near * 1.001;
+    const toScreen = (vector) => [(vector.x + 1) / 2 * rect.width, (1 - vector.y) / 2 * rect.height];
+    arrayDrawings.forEach((drawing) => {
+        if (!drawing.places) return;
+        const count = drawing.nodeIds.length;
+        const screen = new Float32Array(count * 2);
+        const depth = new Float32Array(count);
+        // 1 for a node in front of the eye, 2 for one behind it (its members' part in front is picked), 0 for one not drawn.
+        const shown = new Uint8Array(count);
+        const view = new Float32Array(count * 3);
+        for (let at = 0; at < count; ++at) {
+            if (!drawing.shown[at]) continue;
+            point.set(drawing.places[3 * at], drawing.places[3 * at + 1], drawing.places[3 * at + 2]).applyMatrix4(camera.matrixWorldInverse);
+            view.set([point.x, point.y, point.z], 3 * at);
+            if (point.z > -near) { shown[at] = 2; continue; }
+            point.applyMatrix4(camera.projectionMatrix);
+            if (point.z > 1) continue;
+            [screen[2 * at], screen[2 * at + 1]] = toScreen(point);
+            depth[at] = point.z;
+            shown[at] = 1;
+        }
+        // A member with one end behind the eye: from its end in front to where it meets the near plane.
+        const clipped = (row) => {
+            const a = drawing.table.source[row];
+            const b = drawing.table.target[row];
+            if (shown[a] === 2 && shown[b] === 2) return null;
+            const [front, back] = shown[a] === 1 ? [a, b] : [b, a];
+            const zFront = view[3 * front + 2];
+            const zBack = view[3 * back + 2];
+            const t = (-near - zFront) / (zBack - zFront);
+            const cut = new THREE.Vector3(...[0, 1, 2].map((axis) => view[3 * front + axis] + t * (view[3 * back + axis] - view[3 * front + axis]))).applyMatrix4(camera.projectionMatrix);
+            const [cx, cy] = toScreen(cut);
+            const frontPoint = [screen[2 * front], screen[2 * front + 1]];
+            return shown[a] === 1 ? [...frontPoint, cx, cy] : [cx, cy, ...frontPoint];
+        };
+        const row = pickMember(drawing.table, screen, shown, x, y, threshold, { depth, clipped });
+        if (row < 0) return;
+        // The nearest member over every array, not the first array's.
+        const a = drawing.table.source[row];
+        const b = drawing.table.target[row];
+        const [ax, ay, bx, by] = shown[a] === 2 || shown[b] === 2 ? clipped(row) : [screen[2 * a], screen[2 * a + 1], screen[2 * b], screen[2 * b + 1]];
+        const dx = bx - ax;
+        const dy = by - ay;
+        const along = dx * dx + dy * dy > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) : 0;
+        const distance = Math.hypot(ax + along * dx - x, ay + along * dy - y);
+        if (distance < nearest) { nearest = distance; found = { arrayId: drawing.record.id, row }; }
+    });
+    return found;
+}
+
+// The row of a drawing's table holding member `index` (its place in the pattern), or -1: the table is in the pattern's order.
+function arrayRowOf(drawing, index) {
+    const rows = drawing.table.index;
+    let low = 0;
+    let high = drawing.table.size - 1;
+    while (low <= high) {
+        const middle = (low + high) >> 1;
+        if (rows[middle] === index) return middle;
+        if (rows[middle] < index) low = middle + 1;
+        else high = middle - 1;
+    }
+    return -1;
+}
+
+// The member picked, as arrayMembers gives it, or null (no longer one: detached, or its node deleted).
+function pickedMemberOf(record) {
+    if (!record || pickedArrayMember?.arrayId !== record.id) return null;
+    const drawing = arrayDrawings.get(record.id);
+    return drawing && arrayRowOf(drawing, pickedArrayMember.index) >= 0 ? arrayMemberAt(record, pickedArrayMember.index) : null;
+}
+
+// Member `row` of an array's drawing as arrayMembers gives it (its index, id, ends), or null.
+function arrayMemberOfRow(arrayId, row) {
+    const drawing = arrayDrawings.get(arrayId);
+    if (!drawing || row < 0 || row >= drawing.table.size) return null;
+    return arrayMemberAt(drawing.record, drawing.table.index[row]);
+}
+
+// A member's name by its nodes ("Firefly 17 ↔ Firefly 42").
+function arrayMemberName(record, member) {
+    const name = (id) => model.nodes.find((node) => node.id === id)?.title ?? model.nodes.find((node) => node.id === id)?.name ?? String(id);
+    return memberName(record, member, name);
+}
+
 model.relationships.forEach(createRelationship);
 
 const relationshipBundleObjects = new Map();
 
 function updateRelationships() {
     syncSubsystemBoundaries();
+    arrayDrawingsStale = true;
     relationshipObjects.forEach((relationship) => {
         const points = relationshipPoints(relationship.definition);
         const curve = new THREE.CatmullRomCurve3([
@@ -2529,7 +2971,7 @@ function knownFmuPorts(definition) {
 function canvasInstancePorts(subsystemId) {
     const crossings = liveBoundaryCrossings(subsystemId);
     const reached = new Set(crossings.map((crossing) => {
-        const edge = model.relationships.find((item) => item.id === crossing.edgeId);
+        const edge = relationshipById(crossing.edgeId);
         return crossing.role === 'source' ? edge?.sourceStateId : edge?.targetStateId;
     }));
     return [...declaredPortsOf(subsystemId).values()].map((entry) => ({
@@ -2901,7 +3343,7 @@ function connectFmuInput(box, input, source) {
 function setStateFrom(source, target) {
     if (source.nodeId === target.nodeId && source.stateId === target.stateId) return;
     const nodes = model.nodes.filter((node) => !node.deleted);
-    const edges = model.relationships.filter((edge) => !edge.deleted);
+    const edges = relationshipsAround([target.nodeId]);
     const refusal = settingRefusal(target, nodes, edges);
     if (refusal) {
         $('#statusText').textContent = refusal;
@@ -3123,6 +3565,7 @@ function rootNodeFromIntersection(intersection) {
 }
 
 function updateSelectionOutline() {
+    arrayHighlightsStale = true;
     $$('.node-label-container').forEach((label) => {
         label.classList.toggle('selected', selectedNodeIds.has(Number(label.dataset.node)));
     });
@@ -3242,6 +3685,8 @@ function selectRelationship(relationship) {
 }
 
 function clearSelection() {
+    pickedArrayMember = null;
+    arrayHighlightsStale = true;
     selectedSubsystemId = null;
     selectedNode = null;
     selectedNodeIds.clear();
@@ -3469,7 +3914,11 @@ function moveNodeState(node, stateId, offset, focusField = null) {
 // kind, and whether the model says its kinds.
 function stateEquationContext() {
     const nodes = [...nodeObjects.values()].map((object) => object.userData.definition).filter((definition) => !definition.deleted);
-    const edges = model.relationships.filter((edge) => !edge.deleted);
+    // An array's members too: one for each node it touches, and every member touching the node being edited (docs/relationshipArrays.md).
+    const own = model.relationships.filter((edge) => !edge.deleted);
+    const members = selectedNode ? arrayMembersTouching(selectedNode.userData.id) : [];
+    const memberIds = new Set(members.map((edge) => edge.id));
+    const edges = [...own, ...arrayRepresentatives().filter((edge) => !memberIds.has(edge.id)), ...members];
     const reaching = termsReachingStates(nodes, edges, { includeDisabled: true });
     return { nodes, edges, reaching, kinds: stateKinds(nodes, edges), explicit: saysKinds(nodes) };
 }
@@ -3961,7 +4410,8 @@ function renderStateLine(node, state, index, equations, names) {
 // ---- Resets (docs/proposals/resetAtEvent.md) ------------------------------------------------------------------------------
 // Whether a state has a reset: its node's own, or a relationship's (stage 3).
 function stateHasResets(definition, stateId) {
-    return stateResets(definition, stateId).length > 0 || relationshipResetsOnState(model.relationships, stateId).length > 0;
+    return stateResets(definition, stateId).length > 0 || relationshipResetsOnState(model.relationships, stateId).length > 0
+        || relationshipResetsOnState(arrayMembersTouching(definition.id), stateId).length > 0;
 }
 
 // Under a state's equation: its resets, one line each, "↯ when h < 0 : v⁺ = −e·v" with its line in words beneath, and "+ Add a reset" on
@@ -3976,6 +4426,7 @@ function resetLines(node, state, equations) {
     resets.forEach((reset, position) => container.appendChild(resetLine(node, state, reset, position, resets.length, kind)));
     // A relationship's resets of this state (stage 3): a read-only chip each, after the node's own, which opens the relationship.
     const nodes = equations.nodes ?? [];
+    // An array says its members' resets as one chip (below); every other relationship's, a chip each.
     const fromRelationships = relationshipResetsOnState(model.relationships, state.id);
     for (const { edge, reset } of fromRelationships) {
         const chip = document.createElement('button');
@@ -3989,7 +4440,28 @@ function resetLines(node, state, equations) {
         chip.addEventListener('click', () => openRelationshipEditor(edge, undefined, undefined, { tab: 'equations' }));
         container.appendChild(chip);
     }
-    if (resets.length + fromRelationships.length > 1) {
+    // A packed array's members' resets of this state: one chip for each of the array's resets, with how many members, which opens the
+    // array's card on the first of them (a firefly of a thousand has 999).
+    // One chip an array, however many of its members set the state (from either end), saying how many.
+    const fromArrays = new Map();
+    for (const { edge, reset } of relationshipResetsOnState(arrayMembersTouching(definition.id), state.id)) {
+        if (!fromArrays.has(edge.arrayId)) fromArrays.set(edge.arrayId, { edge, reset, members: new Set() });
+        fromArrays.get(edge.arrayId).members.add(edge.id);
+    }
+    for (const { edge, reset, members } of fromArrays.values()) {
+        const count = members.size;
+        const record = (model.relationshipArrays ?? []).find((entry) => entry.id === edge.arrayId);
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'relationshipResetChip';
+        chip.dataset.arrayId = String(edge.arrayId);
+        const words = relationshipResetWords(edge, nodes, reset) ?? t('canvas.label.resetIncomplete');
+        chip.innerHTML = `<span class="resetMark">↯</span> ${escapeHtml(record?.name ?? '')} <small>${escapeHtml(t('cards.relationshipArray.members', { count }))} · ${escapeHtml(words)}</small>`;
+        chip.title = t('cards.reset.relationshipChipTitle', { relationship: record?.name ?? '' });
+        chip.addEventListener('click', () => openRelationshipOrMember(edge.id));
+        container.appendChild(chip);
+    }
+    if (resets.length + fromRelationships.length + fromArrays.size > 1) {
         const note = document.createElement('p');
         note.className = 'resetFirstTaken';
         note.textContent = t('cards.reset.firstTaken');
@@ -4286,7 +4758,7 @@ function sayKindsAsTheModel(incomingNodes, incomingEdges = []) {
     // Most content says them as the model does already: nothing to work out, and no snapshot of every node taken.
     const existing = [...nodeObjects.values()].map((object) => object.userData.definition).filter((definition) => !definition.deleted);
     if (saysKinds(existing) === saysKinds(incomingNodes)) return null;
-    const edges = [...model.relationships.filter((edge) => !edge.deleted), ...incomingEdges];
+    const edges = [...model.relationships.filter((edge) => !edge.deleted), ...arrayRepresentatives(), ...incomingEdges];
     const change = nodeModelsChange((nodes) => sayKindsAlike(nodes, incomingNodes, edges));
     change?.redo();
     return change;
@@ -4436,6 +4908,7 @@ function renderNodeEditorModel(node) {
     $('#editNodeShortName').placeholder = shortNames(stateEquationContext().nodes).get(definition.id) ?? '';
     $('#editNodeType').value = definition.type;
     renderNodeEditorSubsystem(definition);
+    renderNodeEditorArrays(definition);
     $('#editNodeDescription').value = definition.description ?? '';
     $('#editNodeSubsteps').value = definition.substepsPerGlobalStep;
     $('#editNodeIntegration').value = definition.integration ?? 'explicit';
@@ -4888,6 +5361,7 @@ async function useFmuForNode(node, guid, version) {
     const definition = node.userData.definition;
     const untouched = (definition.states ?? []).length === 1 && !(definition.sourceTerms ?? []).length
         && !model.relationships.some((edge) => !edge.deleted && (edge.source === definition.id || edge.target === definition.id))
+        && !arrayMembersTouching(definition.id).length
         && definition.states[0].symbol === 'x' && !definition.states[0].unit && Number(definition.states[0].initialValue ?? 0) === 0;
     changeNodeModel(node, (snapshot) => {
         const built = fmiNodeFromPorts(snapshot, {
@@ -5774,6 +6248,11 @@ function renderEdgeEditor(definition) {
     $('#editEdgeName').value = definition.title;
     $('#editEdgeDescription').value = definition.description ?? '';
     $('#toggleEdgeEnabled').textContent = definition.enabled === false ? t('cards.edge.enable') : t('cards.edge.toggleEdgeEnabled');
+    // A member detached from a relationship array (changed alone): a way back to its array's card.
+    const detachedFrom = (model.relationshipArrays ?? []).find((record) => (record.detached ?? []).includes(definition.id)) ?? null;
+    $('#edgeEditorArrayLink').hidden = !detachedFrom;
+    $('#edgeEditorArrayLink').textContent = detachedFrom ? `${t('cards.relationshipArray.kicker')} · ${detachedFrom.name} ›` : '';
+    $('#edgeEditorArrayLink').dataset.arrayId = detachedFrom ? String(detachedFrom.id) : '';
     const source = $('#editEdgeSource');
     const target = $('#editEdgeTarget');
     // Every node, not only those in view: an edge ending at a terminal has its other end outside, and a list without it
@@ -6753,8 +7232,9 @@ function openEdgeContextMenu(clientX, clientY) {
     $('#edgeContextDirectionIcon').textContent = bothWays ? '→' : '⇄';
     $('#edgeContextDelete').hidden = grouped;
     $('#edgeContextOpenGroup').hidden = !grouped;
-    // Relationship arrays (docs/relationshipArrays.md): this one and every one like it stored as one array, or an array's members stored
-    // as separate relationships again. The canvas shows an array's members as relationships until stage 2 of the larger-projects plan.
+    // Relationship arrays (docs/relationshipArrays.md): this one and every one like it stored as one array. An array's members are drawn
+    // and picked as the array, whose card stores it back as separate relationships.
+    // A relationship group stored as an array is held unpacked: its member offers storing the array back.
     const inArray = selectedRelationship?.arrayId != null;
     $('#edgeContextStoreAsArray').hidden = !selectedRelationship || inArray || Boolean(activeResult);
     $('#edgeContextStoreAsSeparate').hidden = !inArray || Boolean(activeResult);
@@ -6764,23 +7244,24 @@ function openEdgeContextMenu(clientX, clientY) {
 // Every relationship like `relationshipId` stored as one relationship array, as one undoable step.
 function storeRelationshipsAsArray(relationshipId) {
     hideCards();
+    let stored = 0;
     applyDocumentChange((document_) => {
         const alike = relationshipsAlike(document_, relationshipId);
-        return storeAsRelationshipArray(document_, alike, { id: allocateModelEntityId() }).document;
-    }, (after) => {
-        const array = after.relationshipArrays.at(-1);
-        return t('canvas.edgeMenu.storedAsArray', { count: after.edges.filter((edge) => edge.arrayId === array.id).length, name: array.name });
-    });
+        const { document: after, record } = storeHeldAsArray(document_, alike, { id: allocateModelEntityId() });
+        stored = alike.length - (record.detached ?? []).filter((id) => alike.includes(id)).length;
+        return after;
+    }, (after) => t('canvas.edgeMenu.storedAsArray', { count: stored, name: after.relationshipArrays.at(-1).name }));
 }
 
-// The array `relationshipId` is a member of stored as separate relationships again, as one undoable step.
-function storeArrayAsSeparateRelationships(relationshipId) {
+// Array `arrayId` stored as separate relationships again, as one undoable step.
+function storeArrayAsSeparateRelationships(arrayId) {
     hideCards();
-    const arrayId = model.relationships.find((relationship) => relationship.id === relationshipId)?.arrayId;
     const array = (model.relationshipArrays ?? []).find((entry) => entry.id === arrayId);
     if (!array) return;
-    const count = model.relationships.filter((relationship) => !relationship.deleted && relationship.arrayId === arrayId).length;
-    applyDocumentChange((document_) => storeAsSeparateRelationships(document_, arrayId), t('canvas.edgeMenu.storedAsSeparate', { count, name: array.name }));
+    ensureArrayDrawings();
+    // Packed: its drawing's members; held unpacked (a relationship group's): its members among the relationships.
+    const count = arrayDrawings.get(arrayId)?.table.size ?? model.relationships.filter((relationship) => relationship.arrayId === arrayId && !relationship.deleted).length;
+    applyDocumentChange((document_) => separateHeldArray(document_, arrayId), t('canvas.edgeMenu.storedAsSeparate', { count, name: array.name }));
 }
 
 function openWaypointContextMenu(clientX, clientY) {
@@ -7759,7 +8240,8 @@ function updateModelStatus() {
     reportLinkedComponentFiles();
     const status = $$('.modelStatus span');
     const visibleNodes = model.nodes.filter((node) => !node.deleted).length;
-    const visibleRelationships = model.relationships.filter((relationship) => !relationship.deleted).length;
+    // Every relationship the model has, an array's members included (docs/relationshipArrays.md).
+    const visibleRelationships = relationshipCount();
     status[0].textContent = t('canvas.modelStatus.nodes', { count: visibleNodes });
     status[0].dataset.count = visibleNodes;
     status[1].textContent = t('canvas.modelStatus.relationships', { count: visibleRelationships });
@@ -7782,6 +8264,8 @@ function navigateToValidationIssue(item) {
     // it instead, focusing the row's value input specifically rather than its first (Name) field.
     if (item.attributedParameter?.kind === 'edge') {
         const relationship = model.relationships.find((candidate) => candidate.id === Number(item.attributedParameter.ownerId));
+        // A member of an array drawn as one: its array's card, the member picked.
+        if (!relationship && openRelationshipOrMember(Number(item.attributedParameter.ownerId))) return;
         if (relationship) {
             openRelationshipEditor(relationship);
             requestAnimationFrame(() => revealEditorControl(`#edgeEditorParameters [data-parameter-id="${item.attributedParameter.parameterId}"] input[data-field="value"]`));
@@ -7823,7 +8307,10 @@ function navigateToValidationIssue(item) {
         if (field) requestAnimationFrame(() => $(field)?.focus());
     } else if (item.location.kind === 'edge') {
         const relationship = model.relationships.find((candidate) => candidate.id === Number(item.location.entityId));
-        if (!relationship) return;
+        if (!relationship) {
+            openRelationshipOrMember(Number(item.location.entityId));
+            return;
+        }
         openRelationshipEditor(relationship);
         const field = { source: '#editEdgeSource', target: '#editEdgeTarget', equation: '#editEdgeMathField', output: '#editEquationOutput', parameters: '#edgeEditorParameters input' }[item.location.field];
         if (field) requestAnimationFrame(() => revealEditorControl(field));
@@ -7855,7 +8342,7 @@ function scheduleEngineValidation(projectDocument = null) {
     renderValidationPending();
     engineValidationTimer = setTimeout(async () => {
         try {
-            const result = await window.engine.validate(JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(projectDocument ?? serializeProjectDocument())))), { supersede: 'model' });
+            const result = await window.engine.validate(JSON.stringify(documentForEngine(projectDocument ?? serializeProjectDocument())), { supersede: 'model' });
             // A cancelled validation was superseded by a newer one, which will render its own result.
             if (result.cancelled || revision !== validationRevision) return;
             if (!result.available) {
@@ -8339,6 +8826,8 @@ function linkedComponentShownIn(card) {
 
 function applyInspectorReadOnly() {
     showPartValues();
+    // An array's card offers what results mode allows (plotting) and not what it does not (changing).
+    if (activeArrayId !== null && !$('#relationshipArrayEditor').classList.contains('hidden')) renderArrayEditor();
     const resultsLocked = Boolean(activeResult);
     $$('[data-result-readonly]').forEach((notice) => { notice.hidden = !resultsLocked; });
     // Inside a linked component, a card reads as results mode does, saying why and offering the way to change it.
@@ -8713,12 +9202,12 @@ function renderExecutionSummary() {
         methodLines.push(t('results.execution.stepped', { count: integration.steppedNodeIds.length, names: shownNames(integration.steppedNodeIds.map(nodeName)) }));
     }
     if (integration?.heldTerms?.length) {
-        const termName = ({ sourceId }) => model.relationships.find((edge) => edge.id === sourceId)?.name
+        const termName = ({ sourceId }) => model.relationships.find((edge) => edge.id === sourceId)?.name ?? arrayMemberNameById(sourceId)
             ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? t('results.execution.term', { id: sourceId });
         methodLines.push(t('results.execution.held', { count: integration.heldTerms.length, names: shownNames(integration.heldTerms.map(termName)) }));
     }
     // Event location (docs/proposals/integrators.md): the switches located and stepped to, or, under Euler, the conditions it did not locate.
-    const conditionName = ({ sourceId }) => model.relationships.find((edge) => edge.id === sourceId)?.name
+    const conditionName = ({ sourceId }) => model.relationships.find((edge) => edge.id === sourceId)?.name ?? arrayMemberNameById(sourceId)
         ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? t('results.execution.term', { id: sourceId });
     if (integration?.switchingConditions) {
         methodLines.push(t('results.execution.switches', { events: integration.events ?? 0, conditions: integration.switchingConditions }));
@@ -8801,7 +9290,9 @@ function resolvedStabilityFindings() {
     let postRun = [];
     if (activeResult.lifecycle === 'completed') {
         if (cachedFingerprintFindings.result !== activeResult) {
-            const document_ = stripEdgeGroups(executionProjectDocument(applyRootPortSignals(serializeProjectDocument())));
+            // It reads the nodes alone: an array's members are not made (docs/relationshipArrays.md).
+            const { relationshipArrays: unusedArrays, ...withoutArrays } = serializeProjectDocument();
+            const document_ = stripEdgeGroups(executionProjectDocument(applyRootPortSignals(withoutArrays)));
             cachedFingerprintFindings = {
                 result: activeResult,
                 findings: detectInstabilityFingerprint(activeResult, document_).map((finding) => ({
@@ -8978,7 +9469,7 @@ async function applyConvergenceFix(nodeId, substeps) {
     // shown (see e.g. commitCausalInference's own `if (activeResult) return` guard) -- closing the
     // result first is this action's own equivalent of that same rule, not a special case.
     await discardResultPlayback();
-    const baseDocument = serializeProjectDocument();
+    const baseDocument = serializeModelParts();
     let prepared;
     try {
         prepared = buildAssistantProposal(baseDocument, recommendedSubstepFixProposal(nodeId, substeps));
@@ -9208,12 +9699,32 @@ function parameterOwnersInModel() {
     own.filter(({ parameter }) => parameter.sharedParameterId !== undefined).forEach(({ parameter }) => {
         users.set(parameter.sharedParameterId, (users.get(parameter.sharedParameterId) ?? 0) + 1);
     });
+    // A packed array's members use the shared parameters its definition links (docs/relationshipArrays.md).
+    const relationships = heldRelationships();
+    for (const record of relationships.arrays) {
+        for (const parameter of record.definition.parameters ?? []) {
+            if (parameter.sharedParameterId !== undefined) users.set(parameter.sharedParameterId, (users.get(parameter.sharedParameterId) ?? 0) + relationships.table(record).table.size);
+        }
+    }
+    // A packed array's own live parameter: one live value for every member, under the id the engine is given it by (withArrayLiveLinked).
+    const arrays = new Map(relationships.arrays.map((record) => [record.id, record]));
+    // Worked out from the document as it is saved once per change of it (its ids are numbered after every id the document uses), not
+    // on every call: the live panel asks often during a run, whose live values are kept apart from the model (liveParameterValues).
+    const idsKey = `${model.nodes.length}:${model.relationships.length}:${model.sharedParameters.length}:${model.edgeGroups.length}`;
+    if (relationships.arrays.length && (arrayLiveCache?.records !== relationships.arrays || arrayLiveCache.key !== idsKey)) {
+        arrayLiveCache = { records: relationships.arrays, key: idsKey, variables: arrayLiveVariables(serializeProjectDocument()) };
+    }
+    const live = (relationships.arrays.length ? arrayLiveCache.variables : []).map((variable) => ({
+        parameter: { id: variable.parameterId, name: variable.name, symbol: variable.symbol, mode: 'live', value: variable.value, unit: variable.unit, ...(variable.control ? { control: variable.control } : {}) },
+        ownerLabel: `${variable.arrayName} · ${t('cards.relationshipArray.members', { count: relationships.table(arrays.get(variable.arrayId)).table.size })}`
+    }));
     return [
         ...own.filter(({ parameter }) => parameter.sharedParameterId === undefined),
         ...model.sharedParameters.filter((shared) => users.has(shared.id)).map((shared) => ({
             parameter: shared,
             ownerLabel: t('results.parameters.sharedUses', { count: users.get(shared.id) })
-        }))
+        })),
+        ...live
     ];
 }
 
@@ -9257,6 +9768,19 @@ function collectParameterRows() {
             ownerLabel: t('results.parameters.provider', { node: node.title })
         }));
     });
+    // A packed array: for each parameter of its definition, a row of its own (one value for every member, changed for them all), or a
+    // read-only user, named with its members, under the shared parameter it links (docs/relationshipArrays.md).
+    const relationships = heldRelationships();
+    for (const record of relationships.arrays) {
+        const ownerLabel = `${record.name} · ${t('cards.relationshipArray.members', { count: relationships.table(record).table.size })}`;
+        for (const parameter of record.definition.parameters ?? []) {
+            if (parameter.sharedParameterId !== undefined) place({ kind: 'array', parameter, record, ownerLabel });
+            else {
+                const varies = record.perMember?.parameters?.[parameter.symbol] !== undefined;
+                place({ kind: 'arrayParameter', parameter: { ...parameter, id: `${record.id}:${parameter.symbol}` }, record, symbol: parameter.symbol, varies, ownerLabel });
+            }
+        }
+    }
     const shared = model.sharedParameters.filter((definition) => usersByShared.has(definition.id)).map((definition) => ({
         kind: 'shared', parameter: definition, users: usersByShared.get(definition.id)
     }));
@@ -9294,7 +9818,12 @@ function editParameterRow(entry, patch) {
         }
     };
     if (entry.kind === 'shared') changeSharedParameter(current.id, assign);
-    else if (entry.kind === 'edge') {
+    else if (entry.kind === 'arrayParameter') {
+        // Every member's: the array's definition changed, one undoable step.
+        applyDocumentChange((document_) => changeArrayDefinition(document_, entry.record.id, (definition) => {
+            assign(definition.parameters.find((candidate) => candidate.symbol === entry.symbol));
+        }), cardEdit.changed(entry.record.name, entry.symbol));
+    } else if (entry.kind === 'edge') {
         changeEdgeModel(entry.relationship, (snapshot) => assign(snapshot.parameters.find((candidate) => candidate.id === current.id)));
     } else {
         changeSourceTermModel(nodeObjects.get(entry.node.id), entry.term.id, (snapshotTerm) => {
@@ -9426,6 +9955,10 @@ function refreshOpenParameterEditors() {
 
 function jumpToParameterOwner(entry) {
     const parameterId = entry.parameter.id;
+    if (entry.kind === 'array' || entry.kind === 'arrayParameter') {
+        openArrayEditor(entry.record.id);
+        return;
+    }
     if (entry.kind === 'edge') {
         openRelationshipEditor(entry.relationship);
         requestAnimationFrame(() => revealEditorControl(`#edgeEditorParameters [data-parameter-id="${parameterId}"] input[data-field="value"]`));
@@ -9514,6 +10047,12 @@ function parameterRowCells(entry, { locked, indent = false }) {
         value.dataset.field = 'value';
         value.setAttribute('aria-label', t('results.parameters.valueOf', { parameter: parameter.name }));
         value.disabled = locked;
+        // An array's parameter whose members differ: changed member by member in the array's card.
+        if (entry.varies) {
+            value.value = '';
+            value.placeholder = t('cards.relationshipArray.varies', { count: heldRelationships().table(entry.record).table.size });
+            value.disabled = true;
+        }
         value.addEventListener('change', () => {
             const error = editParameterRow(entry, { value: value.value.trim() === '' ? NaN : Number(value.value) });
             showError(value, error);
@@ -9661,7 +10200,7 @@ function refreshParametersPanel() {
     for (const entry of visible) {
         body.appendChild(parameterRowCells(entry, { locked }));
         if (entry.kind === 'shared' && expandedSharedParameters.has(entry.parameter.id)) {
-            entry.users.forEach((user) => body.appendChild(parameterRowCells(user, { locked, indent: true })));
+            entry.users.forEach((user) => body.appendChild(parameterRowCells(user, { locked: locked || user.kind === 'array', indent: true })));
         }
     }
     if (focused && focused !== document.body && panel.contains(focused) && focused.dataset?.toggleShared) {
@@ -10611,8 +11150,42 @@ function markFmuInterfaceNoticeSeen() {
 
 // What a host gets from the FMU of a model with ports, and what the export leaves out of the interface (baked), with the one click
 // that offers the constant ones to a host after all.
+// What the FMU of this model holds, for the dialog's summary, worked out without making a relationship array's members
+// (docs/relationshipArrays.md): the model without its arrays gives the states and the step (no array has a state of its own), and each array
+// adds its parameters as the export writes them, one variable for each member's own parameter it uses, and a shared parameter once.
+function exportFmiSummary(fmuInterface = null) {
+    const document_ = serializeProjectDocument();
+    const { relationshipArrays: records = [], ...withoutArrays } = document_;
+    if (withoutArrays.requires) withoutArrays.requires = withoutArrays.requires.filter((entry) => entry !== 'relationshipArrays');
+    const generated = generateFmiModel(stripEdgeGroups(executionProjectDocument(withoutArrays)), fmuInterface ? { fmuInterface } : {});
+    const parameterVariables = generated.parameterVariables;
+    let parameters = parameterVariables.filter((variable) => variable.causality === 'parameter').length;
+    let inputs = parameterVariables.filter((variable) => variable.causality === 'input').length;
+    const add = (live, count) => { if (live) inputs += count; else parameters += count; };
+    if (!fmuInterface && records.length) {
+        const relationships = modelRelationships(document_);
+        const sharedById = new Map((document_.sharedParameters ?? []).map((shared) => [shared.id, shared]));
+        const counted = new Set((document_.sharedParameters ?? []).filter((shared) => parameterVariables.some((variable) => variable.name === shared.symbol)).map((shared) => shared.id));
+        for (const record of relationships.arrays) {
+            const members = relationships.table(record).table.size;
+            const text = JSON.stringify(record.definition);
+            for (const parameter of record.definition.parameters ?? []) {
+                // Only a parameter its equation, reset or program reads is a variable, as the export visits them.
+                if (parameter.schedule !== undefined || text.split(JSON.stringify(parameter.id)).length - 1 < 2) continue;
+                const shared = parameter.sharedParameterId != null ? sharedById.get(parameter.sharedParameterId) : null;
+                if (shared) {
+                    if (counted.has(shared.id) || shared.schedule !== undefined) continue;
+                    counted.add(shared.id);
+                    add(shared.mode === 'live', 1);
+                } else add(parameter.mode === 'live', members);
+            }
+        }
+    }
+    return { stateVariables: generated.stateVariables, globalTimeStep: generated.globalTimeStep, parameters, inputs };
+}
+
 function exportFmuInterfaceLines(fmuInterface) {
-    const { stateVariables, globalTimeStep } = generateFmiModel(stripEdgeGroups(executionProjectDocument(serializeProjectDocument())), { fmuInterface });
+    const { stateVariables, globalTimeStep } = exportFmiSummary(fmuInterface);
     const lines = [fmuInterfaceSummary(fmuInterface, { stateCount: stateVariables.length, globalTimeStep })];
     if (fmuInterface.bothWays.length) lines.push(t('dialogs.exportCode.bothWays', { ports: formatList(fmuInterface.bothWays), count: fmuInterface.bothWays.length }));
     if (projectOpenedAsComponent && !fmuInterfaceNoticeSeen()) {
@@ -10645,13 +11218,11 @@ function exportFmuSummaryLines() {
         const fmuInterface = projectFmuInterface();
         if (fmuInterface?.problems.length) return fmuInterface.problems.map((problem) => t('dialogs.exportCode.notExported', { problem }));
         if (fmuInterface) return [...exportFmuInterfaceLines(fmuInterface), runsOnLine()];
-        const { stateVariables, parameterVariables, globalTimeStep } = generateFmiModel(stripEdgeGroups(executionProjectDocument(serializeProjectDocument())));
-        const parameters = parameterVariables.filter((variable) => variable.causality === 'parameter');
-        const inputs = parameterVariables.filter((variable) => variable.causality === 'input');
+        const { stateVariables, globalTimeStep, parameters, inputs } = exportFmiSummary();
         const examples = joinList([...stateVariables.slice(0, 2).map((variable) => variable.name), ...(stateVariables.length > 2 ? ['…'] : [])]);
         return [
             t('dialogs.exportCode.outputs', { count: stateVariables.length, examples }),
-            t('dialogs.exportCode.parameters', { parameters: parameters.length, inputs: inputs.length }),
+            t('dialogs.exportCode.parameters', { parameters, inputs }),
             t('dialogs.exportCode.steps', { step: globalTimeStep }),
             runsOnLine()
         ];
@@ -10987,17 +11558,31 @@ function createAddonContext(contextNames) {
                     states: node.states.map(({ id, label, symbol, unit }) => ({ id, label, symbol, unit }))
                 };
             }),
-            edges: model.relationships.filter((edge) => edge.enabled && !edge.deleted).map((edge) => ({
-                id: edge.id,
-                title: edge.title,
-                sourceNodeId: edge.source,
-                targetNodeId: edge.target
-            })),
+            ...addonRelationships(),
             selectedNodeId: selectedNode?.userData.id ?? null,
             time: currentDisplayedSample()?.time ?? 0
         };
     }
     return contexts;
+}
+
+// The relationships an add-on is given (docs/addonDevelopment.md, resultSession): its own, and a relationship array's members among them,
+// each with its array's id, while the arrays hold at most addonMembersListed members in all, as the model's relationships are; and every
+// array's record, small whatever its size, saying how many members it has, between which nodes, and whether they are listed.
+const addonMembersListed = 10000;
+function addonRelationships() {
+    const relationships = heldRelationships();
+    const listed = relationships.arrays.reduce((sum, record) => sum + relationships.table(record).table.size, 0) <= addonMembersListed;
+    const plain = (edge) => ({ id: edge.id, title: edge.title, sourceNodeId: edge.source, targetNodeId: edge.target, ...(edge.arrayId != null ? { arrayId: edge.arrayId } : {}) });
+    const enabled = (edge) => edge.enabled && !edge.deleted;
+    return {
+        edges: [...model.relationships.filter(enabled), ...(listed ? [...relationships.members()].filter(enabled) : [])].map(plain),
+        relationshipArrays: relationships.arrays.map((record) => ({
+            id: record.id, title: record.name, members: relationships.table(record).table.size, pattern: record.members.pattern,
+            ...(record.members.pattern === 'pairs' ? { pairs: record.members.pairs } : { nodeIds: record.members.nodes.list }),
+            enabled: record.definition.enabled !== false, membersListed: listed
+        }))
+    };
 }
 
 function addonConditionMatches(condition) {
@@ -11090,7 +11675,7 @@ async function startSimulation() {
         // moment it is asked for, so nothing seen with the one before counts as seen with it while the engine is starting.
         if (tour.active) tutorialRunModel = { jobId: null, document: runDocument, finished: false };
         // The project run on its own: its in ports' test signals applied (stage 6); an instance or an export never applies them.
-        const execution = await window.engine.start(JSON.stringify(engineDocument(executionProjectDocument(applyRootPortSignals(runDocument)))), {
+        const execution = await window.engine.start(JSON.stringify(documentForEngine(runDocument)), {
             ...configuration,
             targetTime: runLaunchSettings.targetTime,
             pacing: runLaunchSettings.pacing,
@@ -11311,15 +11896,15 @@ function fillRunConfigurationFields({ continuing }) {
     $('#runGlobalTimeStep').value = source.globalTimeStep;
     $('#runOutputInterval').value = source.outputInterval;
     const extending = Boolean(continuing && pendingRestart && !pendingFork);
-    const hasRelationshipArrays = Boolean((model.relationshipArrays ?? []).length && model.relationships.some((relationship) => !relationship.deleted && relationship.arrayId != null));
+    const hasRelationshipArrays = Boolean((model.relationshipArrays ?? []).length);
     $('#runRecordArrayPartsField').hidden = !hasRelationshipArrays;
     $('#runRecordArrayParts').disabled = extending;
     let recordArrayPartsChecked = Boolean(source.recordArrayParts);
     if (extending && activeResult) {
         if (activeResult.omittedArrayParts?.length) recordArrayPartsChecked = false;
         else if (hasRelationshipArrays && activeResult.parts?.length) {
-            const arrayEdgeIds = new Set(model.relationships.filter((relationship) => !relationship.deleted && relationship.arrayId != null).map((relationship) => relationship.id));
-            if (activeResult.parts.filter((part) => arrayEdgeIds.has(part.sourceId)).length > 10000) recordArrayPartsChecked = true;
+            const arrays = model.relationshipArrays ?? [];
+            if (activeResult.parts.filter((part) => arrays.some((record) => arrayMemberById(record, part.sourceId))).length > 10000) recordArrayPartsChecked = true;
         }
     }
     $('#runRecordArrayParts').checked = recordArrayPartsChecked;
@@ -11474,7 +12059,9 @@ function updateRunMethodFields() {
     // here, with Runge–Kutta 4, which locates them exactly, one click away.
     const resetCount = method.id === 'nodeByNode' ? model.nodes.filter((node) => !node.deleted).reduce((total, node) => total + (node.resets?.length ?? 0), 0) : 0;
     // A relationship's resets, at the end of each global step, up to one late (stage 3).
-    const relationshipResetCount = method.id === 'nodeByNode' ? model.relationships.filter((edge) => !edge.deleted).reduce((total, edge) => total + (edge.resets?.length ?? 0), 0) : 0;
+    // An array's members' too: its resets for every member (docs/relationshipArrays.md).
+    const relationshipResetCount = method.id === 'nodeByNode' ? model.relationships.filter((edge) => !edge.deleted).reduce((total, edge) => total + (edge.resets?.length ?? 0), 0)
+        + heldRelationships().arrays.reduce((total, record) => total + (record.definition.enabled === false ? 0 : (record.definition.resets?.length ?? 0) * heldRelationships().table(record).table.size), 0) : 0;
     if (resetCount) lines.push(t('run.participation.resetsAtSubsteps', { count: resetCount }));
     if (relationshipResetCount) lines.push(t('run.participation.relationshipResetsAtGlobalSteps', { count: relationshipResetCount }));
     if (resetCount || relationshipResetCount) {
@@ -12996,6 +13583,12 @@ function serializedSharedParameters(visibleNodeIds) {
     const linkedIds = new Set([
         ...model.relationships.filter((relationship) => !relationship.deleted)
             .flatMap((relationship) => relationship.parameters ?? []),
+        // A relationship array's members are held packed: its definition links them (docs/relationshipArrays.md), and a relationship
+        // group's whose members it holds.
+        ...(model.relationshipArrays ?? []).flatMap((record) => [
+            ...(record.definition.parameters ?? []),
+            ...(model.edgeGroups.find((group) => group.id === record.definition.groupId && !group.deleted)?.definition?.parameters ?? [])
+        ]),
         ...model.nodes.filter((node) => visibleNodeIds.has(node.id))
             .flatMap((node) => [...(node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []), ...nodeProviderParameterBindings(node)])
     ].map((parameter) => parameter.sharedParameterId).filter((id) => id !== undefined));
@@ -13034,7 +13627,44 @@ function serializedComponentBlock(visibleNodeIds) {
     return kept.component ? { component: kept.component } : {};
 }
 
+// The document as the app holds it (docs/relationshipArrays.md, How the app holds it): an array held unpacked (one storing a relationship
+// group) packed again from its members, as saving packs it; an array held packed as it is.
 function serializeProjectDocument() {
+    let document_ = serializeModelParts();
+    const packed = new Set(heldRelationships().arrays.map((record) => record.id));
+    const held = (document_.relationshipArrays ?? []).filter((record) => !packed.has(record.id));
+    if (!held.length) return document_;
+    // A group's array follows its group (docs/relationshipArrays.md, How the app holds it): when the group's nodes are no longer the array's
+    // (a node added to it, or taken out), it is stored again from the group's relationships, under its id; a group deleted, or left with no
+    // relationship, takes its array with it.
+    const nodeIds = new Set(document_.nodes.map((node) => node.id));
+    for (const record of held) {
+        const group = (document_.edgeGroups ?? []).find((entry) => entry.id === record.definition?.groupId);
+        if (!group) continue;
+        const groupNodes = new Set(group.memberNodeIds.filter((id) => nodeIds.has(id)));
+        // Its nodes: the list of a pattern of pairs of them, or every node of a list of pairs.
+        const listed = record.members.pattern === 'pairs'
+            ? [...new Set(record.members.pairs.flat())].filter((id) => id != null && nodeIds.has(id))
+            : record.members.nodes.list.filter((id) => id != null && nodeIds.has(id));
+        if (listed.length === groupNodes.size && listed.every((id) => groupNodes.has(id))) continue;
+        document_ = {
+            ...document_,
+            edges: document_.edges.map((edge) => {
+                if (edge.arrayId !== record.id) return edge;
+                const { arrayId: unusedArrayId, ...ordinary } = edge;
+                return ordinary;
+            }),
+            relationshipArrays: document_.relationshipArrays.filter((entry) => entry.id !== record.id)
+        };
+        // Relationships that can no longer be one array (changed one by one meanwhile) stay the group's ordinary relationships.
+        if (document_.edges.filter((edge) => edge.groupId === group.id).length >= 2) {
+            try { document_ = storeGroupAsRelationshipArray(document_, group.id, { id: record.id }).document; } catch { /* left as relationships */ }
+        }
+    }
+    return heldRelationshipArrays(document_, { normalize: (edge) => relationshipToDocument(relationshipFromDocument(edge), modelCodecContext), packed });
+}
+
+function serializeModelParts() {
     const visibleNodes = model.nodes.filter((node) => !node.deleted);
     const visibleNodeIds = new Set(visibleNodes.map((node) => node.id));
     return {
@@ -13043,7 +13673,7 @@ function serializeProjectDocument() {
         metadata: { units: model.metadata.units },
         // What the model needs of the Konjugate that opens it (docs/projectSchema.md), with an FMU's start values (src/nodeProgram.mjs).
         // With rootPortSignals while one of its in ports carries a test signal (docs/proposals/rootPorts.md, stage 6).
-        ...((requires) => (requires.length ? { requires } : {}))(rootPortRequires(documentRequires(model.requires, visibleNodes, fmuPortsFor, model.relationships.filter((edge) => !edge.deleted && visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target))), serializedComponentBlock(visibleNodeIds).component)),
+        ...((requires) => (requires.length ? { requires } : {}))(rootPortRequires(documentRequires(model.requires, visibleNodes, fmuPortsFor, [...model.relationships.filter((edge) => !edge.deleted && visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)), ...arrayRepresentatives()]), serializedComponentBlock(visibleNodeIds).component)),
         runConfigurations: structuredClone(model.runConfigurations),
         activeRunConfigurationId: model.activeRunConfigurationId,
         ...serializedSharedParameters(visibleNodeIds),
@@ -13054,10 +13684,9 @@ function serializeProjectDocument() {
                 visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)
             ))
             .map((edge) => relationshipToDocument(edge, modelCodecContext)),
-        // Relationship arrays (src/relationshipArrays.mjs), held unpacked: packed again only when the file is written (projectFileContent).
-        // An array none of whose members is left is not written (an unpacked document always has a member of each array).
-        ...((arrays) => (arrays.length ? { relationshipArrays: structuredClone(arrays) } : {}))((model.relationshipArrays ?? []).filter((array) => model.relationships.some((relationship) => (
-            relationship.arrayId === array.id && !relationship.deleted && visibleNodeIds.has(relationship.source) && visibleNodeIds.has(relationship.target))))),
+        // Relationship arrays (src/relationshipArrays.mjs), held packed: a node no longer in the model a hole in its array's list, so no other
+        // member's id moves; an array with no member left is not written. The sentinel is added when the file is written (projectFileContent).
+        ...((arrays) => (arrays.length ? { relationshipArrays: arrays } : {}))(heldArraysOf(visibleNodeIds)),
         ...serializedSubsystemDefinitions(),
         ...serializedComponentBlock(visibleNodeIds),
         subsystems: model.subsystems.filter((subsystem) => !subsystem.deleted).map((subsystem) => subsystemToDocument(subsystem, {
@@ -13091,6 +13720,9 @@ function serializeProjectDocument() {
 
 function clearRenderedModel() {
     clearSelection();
+    // The array whose card was open belongs to the model going (another's ids may be the same).
+    activeArrayId = null;
+    $('#relationshipArrayEditor').classList.add('hidden');
     relationshipBundleObjects.forEach((overlay) => {
         scene.remove(overlay.anchor);
         overlay.element.remove();
@@ -13159,7 +13791,21 @@ function restoreBranchesFromSave(embeddedBranches) {
     return rootBranch.result;
 }
 
-async function loadProjectDocument(document, {
+// What the window's own work opening a model took (the large-model harness's app-open step reads it): the model taken in, and its
+// relationship arrays' drawings made, apart from drawing the frames (benchmarks/largeModels/appOpen.mjs).
+let lastProjectLoad = null;
+async function loadProjectDocument(...args) {
+    const started = performance.now();
+    try {
+        return await loadProjectDocumentNow(...args);
+    } finally {
+        const held = performance.now() - started;
+        ensureArrayDrawings();
+        lastProjectLoad = { milliseconds: Math.round(held), withDrawingsMilliseconds: Math.round(performance.now() - started) };
+    }
+}
+
+async function loadProjectDocumentNow(document, {
     path = null,
     fileName = UNTITLED_FILENAME,
     saved = true,
@@ -14366,7 +15012,7 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
     const revision = ++assistantPreviewRevision;
     showAssistantPanel();
     try {
-        const baseDocument = serializeProjectDocument();
+        const baseDocument = serializeModelParts();
         repairable = true;
         const prepared = buildAssistantProposal(baseDocument, proposal, assistantWriteInCpp
             ? { writeInCpp: { programRef: assistantWriteInCpp.programRef, focusEntityId: assistantWriteInCpp.focusEntityId, title: assistantWriteInCpp.title } } : {});
@@ -14383,7 +15029,7 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
             updateAssistantCollapsedStatus(t('assistant.status.ready'));
             return { valid: true, changes: structuredClone(prepared.changes) };
         }
-        const validation = await window.engine.validate(JSON.stringify(prepared.document));
+        const validation = await window.engine.validate(JSON.stringify(documentForEngine(prepared.document)));
         if (validation.cancelled || revision !== assistantPreviewRevision) return { valid: false, superseded: true };
         if (!validation.available) throw new LocalizedError('assistant.validatorUnavailable');
         if (!validation.report.valid) {
@@ -14471,7 +15117,8 @@ function commitAssistantProposal() {
         commitAssistantDraft();
         return true;
     }
-    const currentDocument = serializeProjectDocument();
+    // The assistant works on the model as stage 1 held it (a small array's members relationships): compared and kept so.
+    const currentDocument = serializeModelParts();
     if (JSON.stringify(currentDocument) !== pendingAssistantProposal.baseDocument) {
         $('#assistantError').textContent = t('assistant.modelChanged');
         $('#assistantError').hidden = false;
@@ -14921,7 +15568,7 @@ async function commitCausalInference() {
         });
     });
 
-    const baseDocument = serializeProjectDocument();
+    const baseDocument = serializeModelParts();
     let prepared;
     try {
         prepared = buildAssistantProposal(baseDocument, { proposalVersion: 1, operations });
@@ -14930,7 +15577,7 @@ async function commitCausalInference() {
         status.textContent = localizedMessage(error);
         return;
     }
-    const validation = await window.engine.validate(JSON.stringify(prepared.document));
+    const validation = await window.engine.validate(JSON.stringify(documentForEngine(prepared.document)));
     if (validation.cancelled) return;
     if (!validation.available || !validation.report.valid) {
         status.className = 'equationDiagnostics';
@@ -15125,6 +15772,13 @@ function loadParameterTuningBackendIds() {
 function findTunableParametersInModel() {
     const document = serializeProjectDocument();
     const found = [];
+    // An array's own parameter is one variable for every member (docs/relationshipArrays.md, Tuning).
+    for (const variable of arrayTuningVariables(document)) {
+        found.push({
+            arrayId: variable.arrayId, ownerName: variable.arrayName, parameterId: variable.parameterId,
+            name: variable.name, symbol: variable.symbol, value: variable.value, tuning: variable.tuning
+        });
+    }
     // A shared parameter is one fitting variable however many parameters link to it.
     for (const shared of document.sharedParameters ?? []) {
         if (shared.tuning) {
@@ -15394,7 +16048,7 @@ function objectiveNameLabels(vocabulary) {
 function startParameterTuningObjective() {
     setParameterTuningGoalUi('objective');
     parameterTuningState = { goal: 'objective', csvContent: '', mapping: [], measuredColumns: [], tunableParameters: findTunableParametersInModel(), report: null };
-    parameterTuningState.vocabulary = objectiveVocabulary(serializeProjectDocument());
+    parameterTuningState.vocabulary = objectiveVocabulary(withArrayTuningLinked(serializeProjectDocument()));
     refreshParameterTuningObjectiveButtons();
     const configuration = model.runConfigurations.find((item) => item.id === model.activeRunConfigurationId);
     $('#parameterTuningRunTime').value = String(runUntil(configuration));
@@ -15562,7 +16216,10 @@ function nodesForTwin({ stateIds = [], parameterIds = [] } = {}) {
     const uses = (parameters, parameterId) => (parameters ?? []).some((parameter) => parameter.id === parameterId || parameter.sharedParameterId === parameterId);
     for (const parameterId of parameterIds) {
         for (const node of live(model.nodes)) if (node.sourceTerms?.some((term) => uses(term.parameters, parameterId))) nodeIds.add(node.id);
-        for (const edge of live(model.relationships)) if (uses(edge.parameters, parameterId)) for (const end of [edge.source?.nodeId, edge.target?.nodeId]) if (end !== undefined) nodeIds.add(end);
+        for (const edge of live(model.relationships)) if (uses(edge.parameters, parameterId)) for (const end of [endNode(edge.source), endNode(edge.target)]) if (end != null) nodeIds.add(end);
+        // A packed array whose definition uses it: every node of the array.
+        const relationships = heldRelationships();
+        for (const record of relationships.arrays) if (uses(record.definition.parameters, parameterId)) relationships.nodesOf(record).forEach((id) => nodeIds.add(id));
     }
     return [...nodeIds];
 }
@@ -15671,7 +16328,7 @@ const twinRequestHandlers = {
     // Asked by the main process only, as the twin starts or a change is applied: the model, as text, for the engine's side; it becomes
     // the version the twin runs, which a change is said against.
     twinModel: () => {
-        const document = serializeProjectDocument();
+        const document = twinDocument();
         twinRuns = twinModel(document);
         return { text: JSON.stringify(document), revision: twinRevision };
     },
@@ -15687,7 +16344,7 @@ const twinRequestHandlers = {
     // Tried with the version the twin runs: the model as it is here, unless it has changed since (then the scenario says so).
     keepScenario: (draft) => {
         const document = serializeProjectDocument();
-        const tried = !twinRuns || sameTwinModel(twinRuns, document) ? document : twinRuns;
+        const tried = !twinRuns || sameTwinModel(twinRuns, withArrayTwinLinked(document)) ? document : twinRuns;
         const scenario = draftScenario({ id: crypto.randomUUID(), ...draft, document: tried });
         if (!scenario) return { kept: false };
         const { scenarios, dropped } = withScenario(projectScenarios, scenario);
@@ -15730,11 +16387,14 @@ let twinModelTimer = null;
 let twinModelSends = 0;
 let twinRevision = 0;
 let twinRuns = null; // The version the twin runs (twinModel), as it was taken from here, with values kept from the twin since.
+// The model as the twin is given it: a relationship array's own live and tunable parameters each one shared parameter, so the twin's
+// window offers them, its estimator tracks them and a refit finds them as one value for every member (docs/relationshipArrays.md, Tuning).
+const twinDocument = () => withArrayTwinLinked(serializeProjectDocument());
 function sendTwinModel() {
     twinModelMissed = !twinWindowOpen;
     if (!twinWindowOpen) return;
     twinModelSends += 1;
-    const document = serializeProjectDocument();
+    const document = twinDocument();
     const change = twinRuns && !sameTwinModel(twinRuns, document) ? describeChange(twinRuns, document) : null;
     window.engine.liveTwin.modelChanged(JSON.stringify({ revision: twinRevision, outline: twinOutline(document), change }));
 }
@@ -15839,7 +16499,7 @@ function syncParameterTuningTunables() {
     if (!parameterTuningState) return;
     parameterTuningState.tunableParameters = findTunableParametersInModel();
     if (parameterTuningState.vocabulary) {
-        parameterTuningState.vocabulary = objectiveVocabulary(serializeProjectDocument(), parameterTuningState.measuredColumns ?? []);
+        parameterTuningState.vocabulary = objectiveVocabulary(withArrayTuningLinked(serializeProjectDocument()), parameterTuningState.measuredColumns ?? []);
         refreshParameterTuningObjectiveButtons();
         }
 }
@@ -15965,7 +16625,7 @@ function loadParameterTuningMeasuredColumns(content) {
         const timeStep = parsed.rows[1].time - parsed.rows[0].time;
         parameterTuningState.csvContent = content;
         parameterTuningState.measuredColumns = parsed.columnNames;
-        parameterTuningState.vocabulary = objectiveVocabulary(serializeProjectDocument(), parsed.columnNames);
+        parameterTuningState.vocabulary = objectiveVocabulary(withArrayTuningLinked(serializeProjectDocument()), parsed.columnNames);
         refreshParameterTuningObjectiveButtons();
             $('#parameterTuningTimeStep').value = String(timeStep);
         $('#parameterTuningRunTime').value = String(timeStep * (parsed.rows.length - 1));
@@ -16204,7 +16864,7 @@ async function runParameterTuningReplay() {
     rememberReplaySetup();
     status.textContent = t('tuning.replay.replaying', { span: formatDuration(plan.configuration.targetTime) });
     try {
-        const run = await window.engine.run(JSON.stringify(plan.document), plan.configuration);
+        const run = await window.engine.run(JSON.stringify(documentForEngine(plan.document)), plan.configuration);
         if (parameterTuningReplay !== replay) return; // the card was reset while it ran
         if (!run.available) throw new Error(t('engineUnavailable.simulation'));
         replay.lastRun = { plan, series: resultSeriesForStateIds(run.result, plan.outputs.map((output) => output.stateId)) };
@@ -16479,7 +17139,7 @@ async function calibrateOnStretch() {
     }
     let plan;
     try {
-        plan = fitPlanFromLog(serializeProjectDocument(), replay.log, replay.mapping, { from: hours('#replayCalibrateFrom'), to: hours('#replayCalibrateTo'), timeStep: Number($('#replayCalibrateStep').value) });
+        plan = fitPlanFromLog(withArrayTuningLinked(serializeProjectDocument()), replay.log, replay.mapping, { from: hours('#replayCalibrateFrom'), to: hours('#replayCalibrateTo'), timeStep: Number($('#replayCalibrateStep').value) });
     } catch (error) {
         status.textContent = localizedMessage(error);
         return;
@@ -16489,7 +17149,7 @@ async function calibrateOnStretch() {
     $('#replayCalibrateRows').replaceChildren();
     status.textContent = t('tuning.calibrate.running', { span: formatDuration(plan.steps * Number($('#replayCalibrateStep').value)), outputs: plan.outputs.join(listSeparator()) });
     try {
-        const result = await window.engine.fit(JSON.stringify(plan.document), plan.csv, { backend: $('#parameterTuningBackend').value || 'nlopt-bobyqa', maxIterations: 400 });
+        const result = await window.engine.fit(JSON.stringify(documentForEngine(plan.document)), plan.csv, { backend: $('#parameterTuningBackend').value || 'nlopt-bobyqa', maxIterations: 400 });
         if (!result.available) throw new Error(t('engineUnavailable.fitting'));
         replayCalibration = { report: result.report, tunable };
         const label = (parameterId) => { const parameter = tunable.find((entry) => entry.parameterId === parameterId); return parameter ? `${parameter.edgeName ?? parameter.ownerName} · ${parameter.name}` : t('tuning.parameterN', { id: parameterId }); };
@@ -16702,7 +17362,8 @@ function documentWithFittedValues() {
     (document_.sharedParameters ?? []).forEach((parameter) => {
         if (fittedById.has(parameter.id)) parameter.value = fittedById.get(parameter.id);
     });
-    return document_;
+    // An array's fitted parameter: every member's value.
+    return withArrayFittedValues(document_, fittedById);
 }
 
 // Runs one more simulation with the just-fitted parameter values applied, on the same time grid
@@ -16733,7 +17394,7 @@ async function renderParameterTuningComparison() {
 
         const document_ = documentWithFittedValues();
 
-        const runResult = await window.engine.run(JSON.stringify(document_), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
+        const runResult = await window.engine.run(JSON.stringify(documentForEngine(document_)), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
         if (!runResult.available) throw new Error(t('engineUnavailable.simulation'));
 
         const simulatedByState = resultSeriesForStateIds(runResult.result, parameterTuningState.mapping.map((entry) => entry.stateId));
@@ -16961,7 +17622,8 @@ $('#runParameterTuning').addEventListener('click', async () => {
     progress.textContent = '';
     setParameterTuningRunning(true);
     try {
-        const content = JSON.stringify(serializeProjectDocument());
+        // An array's parameter to fit linked to a shared parameter of its own, one variable for every member.
+        const content = JSON.stringify(documentForEngine(withArrayTuningLinked(serializeProjectDocument())));
         const config = { backend: $('#parameterTuningBackend').value, maxIterations: simulations, ...(seconds ? { maxSeconds: seconds } : {}), ...(objective ? { objective } : {}) };
         const result = await window.engine.fit(content, parameterTuningState.csvContent, config);
         if (run.discarded) return;
@@ -17040,8 +17702,8 @@ async function renderParameterTuningObjectiveOutcome(run, objective) {
         if (!stateIds.length) return;
         status.textContent = `${summary} ${t('tuning.outcome.plotting')}`;
         const configuration = { globalTimeStep: objective.timeStep, outputInterval: objective.timeStep, targetTime: objective.targetTime };
-        const before = await window.engine.run(JSON.stringify(serializeProjectDocument()), configuration);
-        const after = await window.engine.run(JSON.stringify(documentWithFittedValues()), configuration);
+        const before = await window.engine.run(JSON.stringify(documentForEngine(serializeProjectDocument())), configuration);
+        const after = await window.engine.run(JSON.stringify(documentForEngine(documentWithFittedValues())), configuration);
         if (!before.available || !after.available) throw new Error(t('engineUnavailable.simulation'));
         const beforeSeries = resultSeriesForStateIds(before.result, stateIds);
         const afterSeries = resultSeriesForStateIds(after.result, stateIds);
@@ -17068,21 +17730,33 @@ async function renderParameterTuningObjectiveOutcome(run, objective) {
 // Applies fitted values to the model as one undoable step, after the engine has validated the result: what a tuning's review and a
 // calibration against a log both end with. Resolves to { applied, message }.
 async function applyFittedValues(values) {
-    const baseDocument = serializeProjectDocument();
+    const baseDocument = serializeModelParts();
     const current = findTunableParametersInModel();
-    const operations = values.filter((entry) => entry.value !== null && Number.isFinite(entry.value))
-        .filter((entry) => current.some((parameter) => parameter.parameterId === entry.parameterId && parameter.value !== entry.value))
+    const changed = values.filter((entry) => entry.value !== null && Number.isFinite(entry.value))
+        .filter((entry) => current.some((parameter) => parameter.parameterId === entry.parameterId && parameter.value !== entry.value));
+    // An array's fitted parameter is written into its definition, every member's value, in the same step.
+    const forArrays = new Map(changed.filter((entry) => current.find((parameter) => parameter.parameterId === entry.parameterId).arrayId !== undefined)
+        .map((entry) => [entry.parameterId, entry.value]));
+    const operations = changed.filter((entry) => !forArrays.has(entry.parameterId))
         .map((entry) => (current.find((parameter) => parameter.parameterId === entry.parameterId).kind === 'state'
             ? { kind: 'updateState', stateRef: entry.parameterId, initialValue: entry.value }
             : { kind: 'updateParameter', parameterRef: entry.parameterId, value: entry.value }));
-    if (!operations.length) return { applied: false, unchanged: true, message: t('tuning.review.alreadyMatch') };
+    if (!operations.length && !forArrays.size) return { applied: false, unchanged: true, message: t('tuning.review.alreadyMatch') };
     let prepared;
     try {
-        prepared = buildAssistantProposal(baseDocument, { proposalVersion: 1, operations });
+        prepared = operations.length ? buildAssistantProposal(baseDocument, { proposalVersion: 1, operations }) : { document: structuredClone(baseDocument) };
+        // The ids the fit gave an array's parameters are the held document's (arrayTuningVariables numbers them after its ids).
+        if (forArrays.size) {
+            const held = serializeProjectDocument();
+            const variables = arrayTuningVariables(held).filter((variable) => forArrays.has(variable.parameterId));
+            prepared = { ...prepared, document: variables.reduce((document_, variable) => changeArrayDefinition(document_, variable.arrayId, (definition) => {
+                definition.parameters.find((parameter) => parameter.symbol === variable.symbol).value = forArrays.get(variable.parameterId);
+            }), prepared.document) };
+        }
     } catch (error) {
         return { applied: false, message: localizedMessage(error) };
     }
-    const validation = await window.engine.validate(JSON.stringify(prepared.document));
+    const validation = await window.engine.validate(JSON.stringify(documentForEngine(prepared.document)));
     if (validation.cancelled) return { applied: false, message: '' };
     if (!validation.available || !validation.report.valid) {
         return {
@@ -17142,7 +17816,8 @@ $('#commitParameterTuning').addEventListener('click', () => { commitParameterTun
 // (docs/aiProviderArchitecture.md, "Large models"): what the request names, what is selected on the canvas, what the referred
 // proposal touched, and what is next to those. How much fits depends on where the model runs: a local one has a small window.
 function assistantModelSummary({ request = '', reference = null, configuration = activeConfigurationRecord() } = {}) {
-    const summary = summarizeDocumentForAssistant(serializeProjectDocument());
+    // As stage 1 held it: a small array's members relationships, a large array's entry (docs/relationshipArrays.md).
+    const summary = summarizeDocumentForAssistant(serializeModelParts());
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider);
     const budget = provider?.locality === 'local' ? assistantContextBudget.local : assistantContextBudget.online;
     const referenceIds = (reference?.operations ?? []).flatMap((operation) => Object.entries(operation ?? {})
@@ -19674,10 +20349,17 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
         };
         return;
     }
+    // A relationship array's member under the pointer: picked on release, once it is known not to be a drag (docs/relationshipArrays.md).
+    const memberHit = arrayMemberUnderPointer(event);
+    if (memberHit) {
+        arrayPointerDown = { ...memberHit, x: event.clientX, y: event.clientY };
+        return;
+    }
 
     clearSelection();
     hideCards();
 });
+let arrayPointerDown = null;
 
 renderer.domElement.addEventListener('pointermove', (event) => {
     if (!relationshipPointerDown || relationshipPointerDown.holdTriggered) return;
@@ -19701,6 +20383,12 @@ renderer.domElement.addEventListener('pointerup', (event) => {
         const { id, x, y } = subsystemPointerDown;
         subsystemPointerDown = null;
         if (event.button === 0 && Math.hypot(event.clientX - x, event.clientY - y) <= 4 && selectedSubsystemId === id) openSubsystemEditor(id, event.clientX, event.clientY);
+        return;
+    }
+    if (arrayPointerDown) {
+        const { arrayId, row, x, y } = arrayPointerDown;
+        arrayPointerDown = null;
+        if (event.button === 0 && Math.hypot(event.clientX - x, event.clientY - y) <= 4) openArrayEditor(arrayId, { row });
         return;
     }
     if (relationshipPointerDown) {
@@ -20492,7 +21180,7 @@ async function objectiveTrial() {
     if (problem) return { error: problem };
     const unbound = parameterTuningProgram.bindings.find((binding) => !binding.key || (binding.kind === 'measured' ? !binding.column : binding.id === null || binding.id === undefined));
     if (unbound) return { error: t('tuning.objectiveTest.unbound', { key: unbound.key }) };
-    const run = await window.engine.run(JSON.stringify(serializeProjectDocument()), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
+    const run = await window.engine.run(JSON.stringify(documentForEngine(serializeProjectDocument())), { globalTimeStep: timeStep, outputInterval: timeStep, targetTime });
     if (!run?.available) return { error: t('tuning.objectiveTest.engineUnavailable') };
     const times = (run.result?.samples ?? []).map((sample) => Number(sample.time));
     const stateSeries = resultSeriesForStateIds(run.result, parameterTuningProgram.bindings.filter((binding) => binding.kind === 'state').map((binding) => binding.id));
@@ -22962,7 +23650,7 @@ function requestSaveContentChoice() {
 function projectFileContent(projectDocument, ownership) {
     // Relationship arrays packed as the file holds them, a member compared with its array as saving writes a relationship; a model without
     // arrays is written as it is.
-    projectDocument = packRelationshipArrays(projectDocument, { normalize: (edge) => relationshipToDocument(relationshipFromDocument(edge), modelCodecContext) });
+    projectDocument = fileFormOfHeld(heldRelationshipArrays(projectDocument));
     return `${JSON.stringify({ ...projectDocument, ...(ownership ? { ownership } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) }, null, 4)}\n`;
 }
 
@@ -23058,7 +23746,7 @@ async function saveProject(saveAs = false, password = currentProjectPassword, { 
 // A model whose text is longer than one string can hold (docs/proposals/largerProjects.md, recommendation 1): said with what it holds.
 function tooLargeToSave() {
     const nodes = model.nodes.filter((node) => !node.deleted).length;
-    const relationships = model.relationships.filter((edge) => !edge.deleted).length;
+    const relationships = relationshipCount();
     return new LocalizedError('projectFile.tooLargeToSave', { nodes, relationships, limit: megabytes(maximumTextLength) });
 }
 
@@ -24728,7 +25416,8 @@ function refreshLabelDeclutter() {
     const width = labelRenderer.domElement.clientWidth * interfaceZoom;
     const height = labelRenderer.domElement.clientHeight * interfaceZoom;
     if (!width || !height) return;
-    const degree = new Map();
+    // An array's members count too: a firefly of a thousand all to all has 999 (docs/relationshipArrays.md).
+    const degree = new Map(arrayDegrees());
     model.relationships.forEach((relationship) => {
         for (const end of [relationship.source, relationship.target]) degree.set(end, (degree.get(end) ?? 0) + 1);
     });
@@ -25171,7 +25860,7 @@ function copySelectedGraph() {
         return true;
     }
     if (activeResult || !selectedNodeIds.size) return false;
-    const fragment = createGraphFragment(serializeProjectDocument(), selectedNodeIds);
+    const fragment = createGraphFragment(withArrayMembersBetween(serializeProjectDocument(), selectedNodeIds), selectedNodeIds);
     if (!fragment) return false;
     window.modelClipboard.write(fragment);
     updateSelectionActionControls();
@@ -25459,6 +26148,8 @@ function renderEdgeGroupEditor(group) {
     $('#groupName').value = group.name;
     $('#groupColor').value = `#${group.color.toString(16).padStart(6, '0')}`;
     const edges = memberEdgesForGroup(group.id);
+    // Its members stored as one relationship array, offered here as on a member's own menu, while they are not one already.
+    $('#groupStoreAsArray').hidden = !edges.length || edges.some((edge) => edge.arrayId != null) || Boolean(activeResult);
     $('#toggleEdgeGroupEnabled').textContent = edges.length && edges.every((edge) => edge.enabled === false) ? t('cards.edgeGroup.enableAll') : t('cards.edgeGroup.toggleEdgeGroupEnabled');
 
     const membersList = $('#groupMembersList');
@@ -25649,6 +26340,319 @@ function openEdgeGroupEditor(groupId, { tab = null } = {}) {
     editorCard('edgeGroupEditor').open({ tab, render: () => renderEdgeGroupEditor(group) });
 }
 
+// ---- A relationship array's card (docs/relationshipArrays.md, The canvas and the editor) ---------------------------------------
+// What is written once for every member, the pattern in words, finding a member by its nodes or its number, the member picked (named by
+// its nodes) with its own values edited in place, plotted, or detached, and storing the array back as separate relationships.
+let activeArrayId = null;
+let arrayFindRows = [];
+let arrayFindAt = 0;
+let arrayToastTimer = null;
+const arrayMemberPlot = new ResultPlot($('#arrayMemberPlot'), {
+    onSeek: (time) => {
+        if (!activeResult) return;
+        stopResultPlayback();
+        void projectResultAtTime(time);
+    }
+});
+
+const activeArrayRecord = () => (model.relationshipArrays ?? []).find((record) => record.id === activeArrayId) ?? null;
+const arrayNodeCount = (record) => (record.members.pattern === 'pairs'
+    ? new Set(record.members.pairs.flat().filter((id) => id != null)).size
+    : record.members.nodes.list.filter((id) => id != null).length);
+
+// A member's place in the array's order, as a person counts them: from 1.
+const arrayMemberNumberText = (record, member) => t('cards.relationshipArray.memberNumber', { number: member.index + 1, array: record.name });
+
+function openArrayEditor(arrayId, { row = null } = {}) {
+    ensureArrayDrawings();
+    const record = (model.relationshipArrays ?? []).find((entry) => entry.id === arrayId);
+    if (!record) return;
+    if (activeArrayId !== arrayId) {
+        $('#arrayFindInput').value = '';
+        arrayFindRows = [];
+        $('#arrayFindCount').textContent = '';
+    }
+    activeArrayId = arrayId;
+    selectedRelationship = null;
+    $('#arrayMemberHover').hidden = true;
+    if (row !== null) pickedArrayMember = { arrayId, index: arrayDrawings.get(arrayId)?.table.index[row] };
+    else if (pickedArrayMember?.arrayId !== arrayId) pickedArrayMember = null;
+    updateArrayHighlights();
+    editorCard('relationshipArrayEditor').open({ render: renderArrayEditor });
+}
+
+function renderArrayEditor() {
+    ensureArrayDrawings();
+    const record = activeArrayRecord();
+    if (!record) { editorCard('relationshipArrayEditor').close(); return; }
+    const drawing = arrayDrawings.get(record.id);
+    $('#arrayEditorName').textContent = record.name;
+    $('#arrayEditorCount').textContent = t('cards.relationshipArray.members', { count: drawing?.table.size ?? 0 });
+    // What every member is: its equation and its resets, as written once.
+    const definition = record.definition;
+    const lines = [];
+    if (definition.equationModel?.latex) lines.push(definition.equationModel.latex);
+    const program = definition.implementation?.kind;
+    for (const reset of definition.resets ?? []) {
+        // The state it sets by its symbol: as written, or read from its "source.x" / "target.x".
+        const symbol = reset.state ?? /^(?:source|target)\.(.+)$/.exec(reset.stateId ?? '')?.[1] ?? 'x';
+        if (reset.when?.latex && reset.value?.latex) lines.push(`${reset.when.latex} \\Rightarrow ${symbol}^{+} = ${reset.value.latex}`); // i18n-ignore: LaTeX, no words
+    }
+    $('#arrayDefinition').replaceChildren(...lines.map((latex) => Object.assign(document.createElement('div'), { innerHTML: latexMarkup(latex) })),
+        // A program written once: said by its language, as the relationship editor names it.
+        ...(program ? [Object.assign(document.createElement('div'), { textContent: program === 'cpp' ? t('cards.edgeGroup.cProgram') : program === 'python' ? t('cards.edgeGroup.pythonProgram') : t('cards.edgeGroup.installedPluginProvider') })] : []));
+    const nodes = arrayNodeCount(record);
+    $('#arrayBetween').textContent = record.members.pattern === 'unorderedPairs' ? t('cards.relationshipArray.betweenUnordered', { count: nodes })
+        : record.members.pattern === 'orderedPairs' ? t('cards.relationshipArray.betweenOrdered', { count: nodes })
+            : t('cards.relationshipArray.betweenPairs', { count: record.members.pairs.length });
+    // Parameters: one value for every member, or a column, "varies".
+    const columns = record.perMember?.parameters ?? {};
+    $('#arrayParameters').replaceChildren(...(definition.parameters ?? []).map((parameter) => {
+        const row = document.createElement('div');
+        const label = `${parameter.name || parameter.symbol} (${parameter.symbol})`;
+        if (columns[parameter.symbol]) {
+            const count = columns[parameter.symbol].filter((value) => value !== null).length;
+            row.append(`${label} `, Object.assign(document.createElement('span'), { className: 'arrayVaries', textContent: t('cards.relationshipArray.varies', { count }) }));
+        } else {
+            row.textContent = `${label} = ${formatExactNumber(parameter.value)}${parameter.unit ? ` ${parameter.unit}` : ''}`;
+        }
+        return row;
+    }));
+    const detached = (record.detached ?? []).filter((id) => model.relationships.some((relationship) => relationship.id === id && !relationship.deleted));
+    $('#arrayDetachedLink').hidden = !detached.length;
+    $('#arrayDetachedLink').textContent = t('cards.relationshipArray.detached', { count: detached.length });
+    $('#arrayStoreBack').disabled = Boolean(activeResult);
+    renderArrayMemberCard();
+}
+
+function renderArrayMemberCard() {
+    const record = activeArrayRecord();
+    const card = $('#arrayMemberCard');
+    const member = pickedMemberOf(record);
+    card.hidden = !member;
+    $('#arrayMemberPlot').hidden = true;
+    $('#arrayMemberPlotNote').hidden = true;
+    if (!member) return;
+    $('#arrayMemberName').textContent = arrayMemberName(record, member);
+    $('#arrayMemberNumber').textContent = arrayMemberNumberText(record, member);
+    const columns = record.perMember?.parameters ?? {};
+    $('#arrayMemberValues').replaceChildren(...(record.definition.parameters ?? []).map((parameter) => {
+        const label = document.createElement('label');
+        // A parameter linked to a shared one takes the shared value: shown, and changed where the shared parameter is, not here.
+        const shared = parameter.sharedParameterId === undefined ? null : model.sharedParameters.find((candidate) => candidate.id === parameter.sharedParameterId);
+        const input = Object.assign(document.createElement('input'), { type: 'number', step: 'any', value: String(shared ? shared.value : columns[parameter.symbol]?.[member.index] ?? parameter.value ?? '') });
+        input.dataset.arrayParameter = parameter.symbol;
+        input.disabled = Boolean(activeResult) || Boolean(shared);
+        if (shared) input.title = shared.name ?? shared.symbol;
+        input.addEventListener('change', () => setArrayMemberValue(record.id, member.id, parameter.symbol, input.value));
+        label.append(`${parameter.name || parameter.symbol} (${parameter.symbol})${parameter.unit ? ` · ${parameter.unit}` : ''}`, input);
+        return label;
+    }));
+    $('#arrayDetachMember').disabled = Boolean(activeResult);
+    $('#arrayPlotMember').disabled = !activeResult;
+    $('#arrayPlotMember').title = activeResult ? '' : t('cards.relationshipArray.plotNeedsRun');
+}
+
+// A member's own value, written in its array's column: one undoable step, the file byte for byte as before when undone.
+function setArrayMemberValue(arrayId, memberId, symbol, text) {
+    const value = Number(text);
+    if (text === '' || !Number.isFinite(value)) { renderArrayMemberCard(); return; }
+    const record = (model.relationshipArrays ?? []).find((entry) => entry.id === arrayId);
+    const member = arrayMemberById(record, memberId);
+    if (!member) return;
+    const name = arrayMemberName(record, member);
+    applyDocumentChange((document_) => setArrayMemberParameter(document_, arrayId, memberId, symbol, value),
+        t('cards.relationshipArray.valueSet', { parameter: symbol, member: name, value: formatExactNumber(value) }));
+}
+
+// The word for a member in the person's language, as "member 8,231 of Pulses" says it: the word before the number (a particle before it,
+// as Japanese's の or Chinese's 的, left off), so Find takes "Mitglied 8231" as it takes "member 8231".
+function memberWord() {
+    const said = t('cards.relationshipArray.memberNumber', { number: 7, array: '\u0001' });
+    const before = said.slice(0, said.indexOf('7')).replace('\u0001', ' ').trim().split(/\s+/).at(-1) ?? '';
+    return before.replace(/^[のの的의]/u, '');
+}
+
+// "Find a member": the members a query names, the first picked, Enter the next.
+function findArrayMembers(text, { step = false } = {}) {
+    const record = activeArrayRecord();
+    const drawing = record && arrayDrawings.get(record.id);
+    if (!drawing) return;
+    if (!step) {
+        const names = drawing.nodeIds.map((id) => { const node = model.nodes.find((candidate) => candidate.id === id); return node?.title ?? node?.name ?? ''; });
+        arrayFindRows = findMembers(drawing.table, parseMemberQuery(text, { words: [memberWord()] }), names, { twoWay: bothWays(record) });
+        arrayFindAt = 0;
+    } else if (arrayFindRows.length) {
+        arrayFindAt = (arrayFindAt + 1) % arrayFindRows.length;
+    }
+    $('#arrayFindCount').textContent = text.trim() ? t('cards.relationshipArray.found', { count: arrayFindRows.length }) : '';
+    if (!arrayFindRows.length) return;
+    pickedArrayMember = { arrayId: record.id, index: drawing.table.index[arrayFindRows[arrayFindAt]] };
+    $('#arrayMemberHover').hidden = true;
+    updateArrayHighlights();
+    renderArrayMemberCard();
+}
+
+// The member's part (what it adds to each end, when the run recorded it) and its two ends' states over the run, as a relationship's
+// plot draws them: thinned to the plot's width, read from the run's file when its window holds only some samples.
+async function plotArrayMember() {
+    const record = activeArrayRecord();
+    const member = pickedMemberOf(record);
+    if (!member || !activeResult) return;
+    const nodeOf = (id) => model.nodes.find((node) => node.id === id);
+    const endState = (role, nodeId) => {
+        const node = nodeOf(nodeId);
+        const symbol = /^(?:source|target)\.(.+)$/.exec(record.definition[role]?.stateId ?? '')?.[1];
+        return node?.states.find((state) => state.symbol === symbol) ?? node?.states[0] ?? null;
+    };
+    const ends = [[member.source, endState('source', member.source)], [member.target, endState('target', member.target)]].filter(([, state]) => state);
+    const maxPoints = plotPointsFor('#arrayMemberPlot');
+    const omitted = (activeResult.omittedArrayParts ?? []).some((entry) => Number(entry.id) === record.id);
+    // A part's unit as the relationship editor's plot says it: per second for a Rate, the state's own for an Update.
+    const kinds = stateKinds(model.nodes.filter((node) => !node.deleted), relationshipsAround([member.source, member.target]));
+    const parts = omitted ? [] : relationshipPartSeries(activeResult, member.id, (part) => {
+        const owner = model.nodes.find((node) => node.states.some((state) => Number(state.id) === Number(part.stateId)));
+        const state = owner?.states.find((candidate) => Number(candidate.id) === Number(part.stateId));
+        const where = `${owner?.title ?? ''} · ${state?.symbol ?? ''}${part.negated ? ' ⇠' : ''}`;
+        const kind = kinds.get(Number(part.stateId))?.kind ?? 'rate';
+        return { stateId: part.stateId, name: where, symbol: where, unit: state?.unit ? (kind === 'update' ? state.unit : `${state.unit}/s`) : '' };
+    });
+    const states = ends.map(([nodeId, state]) => ({ nodeId, stateId: state.id, name: `${nodeOf(nodeId)?.title} · ${state.label || state.symbol}`, symbol: `${nodeOf(nodeId)?.title} · ${state.symbol}`, unit: state.unit ?? '', samples: [] }));
+    if (activeEngineJobId && activeResult.sampleCount > activeResult.samples.length) {
+        const range = { startTime: 0, endTime: activeResult.availableResultTime, maxPoints };
+        const [stored, storedParts] = await Promise.all([
+            window.engine.readResultSeries(activeEngineJobId, states.map((item) => item.stateId), range),
+            parts.length ? window.engine.readResultPartSeries(activeEngineJobId, parts.map(({ partIndex }) => partIndex), range) : []
+        ]);
+        stored.forEach(({ samples }, index) => { states[index].samples = samples; });
+        storedParts.forEach(({ samples }, index) => { parts[index].samples = samples.filter(({ value }) => Number.isFinite(value)); });
+    } else {
+        const byState = resultSeriesForStateIds(activeResult, states.map((item) => item.stateId));
+        states.forEach((item) => { item.samples = thinnedSeries(byState.get(item.stateId) ?? [], Math.max(2, maxPoints)); });
+        parts.forEach((item) => { item.samples = thinnedSeries(item.samples, Math.max(2, maxPoints)); });
+    }
+    $('#arrayMemberPlotNote').hidden = !omitted;
+    $('#arrayMemberPlotNote').textContent = omitted ? t('cards.edge.results.arrayOmitted') : '';
+    $('#arrayMemberPlot').hidden = false;
+    await arrayMemberPlot.render([...states, ...parts].filter((item) => item.samples.length), currentDisplayedSample()?.time ?? 0);
+}
+
+// Detaching a member, asked first: an ordinary relationship of its own, one undoable step (Undo also in the notice that says so).
+function detachPickedArrayMember() {
+    const record = activeArrayRecord();
+    const member = pickedMemberOf(record);
+    if (!member || activeResult) return;
+    const name = arrayMemberName(record, member);
+    if (!window.confirm(t('cards.relationshipArray.detachConfirm', { member: name, array: record.name }))) return;
+    const said = t('cards.relationshipArray.detachedNotice', { member: name, array: record.name });
+    pickedArrayMember = null;
+    if (!applyDocumentChange((document_) => detachArrayMember(document_, record.id, member.id), said)) return;
+    showArrayToast(said);
+    renderArrayEditor();
+}
+
+function showArrayToast(text) {
+    $('#arrayToastText').textContent = text;
+    $('#arrayToast').hidden = false;
+    clearInterfaceTimer(arrayToastTimer);
+    arrayToastTimer = setInterfaceTimer(() => { $('#arrayToast').hidden = true; }, 8000);
+}
+
+$('#arrayToastUndo').addEventListener('click', () => {
+    $('#arrayToast').hidden = true;
+    undo();
+    if (activeArrayId !== null && !$('#relationshipArrayEditor').classList.contains('hidden')) renderArrayEditor();
+});
+$('#arrayFindInput').addEventListener('input', (event) => findArrayMembers(event.target.value));
+$('#arrayFindInput').addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    findArrayMembers(event.target.value, { step: true });
+});
+$('#arrayPlotMember').addEventListener('click', () => { void plotArrayMember(); });
+$('#arrayDetachMember').addEventListener('click', detachPickedArrayMember);
+$('#arrayStoreBack').addEventListener('click', () => { if (activeArrayId !== null && !activeResult) storeArrayAsSeparateRelationships(activeArrayId); });
+$('#arrayDetachedLink').addEventListener('click', () => {
+    const record = activeArrayRecord();
+    const first = model.relationships.find((relationship) => !relationship.deleted && (record?.detached ?? []).includes(relationship.id));
+    if (!first) return;
+    selectRelationship(first);
+    openRelationshipEditor(first);
+});
+
+// The member under the pointer, named in a small card beside it while no node or relationship of its own is under it.
+let arrayHoverFrame = null;
+renderer.domElement.addEventListener('pointermove', (event) => {
+    if (!arrayDrawings.size || event.buttons !== 0) return;
+    const { clientX, clientY } = event;
+    if (arrayHoverFrame) return;
+    arrayHoverFrame = requestAnimationFrame(() => {
+        arrayHoverFrame = null;
+        setPointerFromEvent({ clientX, clientY });
+        // A node, or a relationship of the model's own (a detached member's line among them), under the pointer is what a click takes,
+        // as the click handler takes them first: no member is named over one.
+        const overNode = rootNodeFromIntersection(firstIntersection(nodePickTargets));
+        const overRelationship = !overNode && Boolean(firstIntersection(relationshipPickTargets));
+        const hit = overNode || overRelationship ? null : arrayMemberUnderPointer({ clientX, clientY });
+        const card = $('#arrayMemberHover');
+        if (!hit) { card.hidden = true; return; }
+        const record = arrayDrawings.get(hit.arrayId).record;
+        const member = arrayMemberOfRow(hit.arrayId, hit.row);
+        $('strong', card).textContent = arrayMemberName(record, member);
+        $('span', card).textContent = arrayMemberNumberText(record, member);
+        card.style.left = `${clientX + 14}px`;
+        card.style.top = `${clientY + 12}px`;
+        card.hidden = false;
+    });
+});
+renderer.domElement.addEventListener('pointerleave', () => { $('#arrayMemberHover').hidden = true; });
+
+// Test hooks: where member `index` (its place in the pattern) of the array named `name` is on the screen, its segment's middle, and
+// what is picked.
+// `along`: how far from its first node to its second (its middle by default).
+window.__arrayMemberScreenPoint = (name, index, along = 0.5) => {
+    ensureArrayDrawings();
+    const drawing = [...arrayDrawings.values()].find((entry) => entry.record.name === name);
+    if (!drawing) return null;
+    const row = drawing.table.index.indexOf(index);
+    if (row < 0) return null;
+    const a = nodeObjects.get(drawing.nodeIds[drawing.table.source[row]]);
+    const b = nodeObjects.get(drawing.nodeIds[drawing.table.target[row]]);
+    return screenPointFor(a.position.clone().lerp(b.position, along));
+};
+// Test hooks: how many array members have been made (the proof that no reader makes a large array's every member at once), the model's
+// relationship count, and the actions a test drives as their buttons and gestures do.
+window.__debugArrays = {
+    membersMade: () => membersMade(),
+    resetMembersMade: () => resetMembersMade(),
+    // What an add-on is given of the model's relationships (resultSession's edges and relationshipArrays).
+    addonRelationships: () => addonRelationships(),
+    count: () => relationshipCount(),
+    openGroup: (id) => openEdgeGroupEditor(id),
+    createSubsystem: (name) => createSubsystemFromSelection(name),
+    dissolve: (id) => dissolveSubsystemAction(id),
+    remove: (id) => deleteSubsystemAction(id, { confirmed: true }),
+    move: (nodeIds, target) => moveNodesToSubsystem(nodeIds, target),
+    // A member named as a run's summary names it, and opened as a validation issue about it opens it.
+    memberName: (id) => arrayMemberNameById(id) ?? null,
+    openMember: (id) => openRelationshipOrMember(id),
+    // Definitions brought in step now, as they are a moment after an edit.
+    sync: () => { syncComponents(); return true; },
+    // Place another instance, as its card's button does.
+    placeAnother: (id) => applyDocumentChange((document_) => placeAnotherInstance(document_, id).document, t('cards.subsystem.undo.placedAnother', { subsystem: '' }))
+};
+// How many members the arrays' drawings hold: the canvas has drawn an opened model's arrays.
+window.__arrayMembersDrawn = () => ensureArrayDrawings() ?? [...arrayDrawings.values()].reduce((sum, drawing) => sum + drawing.table.size, 0);
+window.__arrayPicked = () => {
+    if (!pickedArrayMember) return null;
+    const drawing = arrayDrawings.get(pickedArrayMember.arrayId);
+    return {
+        array: drawing?.record.name ?? null, index: pickedArrayMember.index, highlighted: drawing?.rows.length ?? 0,
+        // How the selected node's members stand out of the haze: their opacity, and the haze's, stepped back from its own.
+        highlightOpacity: drawing?.highlight.material.opacity ?? null, hazeOpacity: drawing?.line.material.opacity ?? null, hazeOwnOpacity: drawing?.hazeOpacity ?? drawing?.line.material.opacity ?? null
+    };
+};
+
 // N member nodes expand to N(N-1) edges -- confirm before it grows large, and refuse outright
 // past a point with no engine- or validator-side guard against the blowup (docs/edgeGroups.md).
 function confirmEdgeGroupSize(nodeCount) {
@@ -25795,30 +26799,15 @@ function createSubsystemFromSelection(name) {
     const id = allocateModelEntityId();
     const center = nodeIds.reduce((sum, nodeId) => sum.add(nodeObjects.get(nodeId).position), new THREE.Vector3())
         .multiplyScalar(1 / nodeIds.length);
-    const subsystem = {
-        id,
-        name: name.trim() || `Subsystem ${model.subsystems.filter((item) => !item.deleted).length + 1}`,
-        parentSubsystemId: activeSubsystemId,
-        position: center.toArray(),
-        terminalPositions: [],
-        deleted: false
-    };
-    const previousMembership = new Map(nodeIds.map((nodeId) => [nodeId,
-        model.nodes.find((node) => node.id === nodeId).subsystemId]));
-    model.subsystems.push(subsystem);
-    createSubsystemObject(subsystem);
-    const apply = (created) => {
-        subsystem.deleted = !created;
-        nodeIds.forEach((nodeId) => {
-            const node = model.nodes.find((item) => item.id === nodeId);
-            node.subsystemId = created ? id : previousMembership.get(nodeId);
-        });
-        refreshSubsystemView();
-    };
-    apply(true);
-    recordHistory({ undo: () => apply(false), redo: () => apply(true) });
-    $('#statusText').textContent = t('cards.subsystem.created', { subsystem: subsystem.name, nodes: countText(nodeIds.length, 'node'), ports: boundaryPortCountText(liveBoundaryCrossings(id).length) });
-    return true;
+    const subsystemName = name.trim() || `Subsystem ${model.subsystems.filter((item) => !item.deleted).length + 1}`;
+    const chosen = new Set(nodeIds);
+    // One change to the project as a document, so its undo gives back the document it was made from, whatever its component's definition
+    // added to it since (the keys a definition gives its nodes).
+    return applyDocumentChange((document_) => {
+        document_.subsystems = [...(document_.subsystems ?? []), { id, name: subsystemName, parentSubsystemId: activeSubsystemId, position: center.toArray(), terminalPositions: [] }];
+        document_.nodes.forEach((node) => { if (chosen.has(node.id)) node.subsystemId = id; });
+        return document_;
+    }, () => t('cards.subsystem.created', { subsystem: subsystemName, nodes: countText(nodeIds.length, 'node'), ports: boundaryPortCountText(liveBoundaryCrossings(id).length) }));
 }
 
 // ---- Subsystem lifecycle (docs/subsystems.md#lifecycle) ---------------------------------------------------------------
@@ -25909,11 +26898,14 @@ function deleteSubsystemAction(id, { confirmed = false } = {}) {
     if (activeResult || !subsystem) return false;
     const plan = subsystemDeletion({ subsystems: model.subsystems, nodes: model.nodes, edges: model.relationships, subsystemId: id });
     const nested = plan.subsystemIds.length - 1;
+    // An array's members inside it and connecting it go with its nodes (each node a hole in its arrays), counted as relationships.
+    const inside = plan.insideEdgeIds.length + heldRelationships().countBetween(plan.nodeIds);
+    const connecting = plan.boundaryEdgeIds.length + heldRelationships().countCrossing(plan.nodeIds);
     const parts = [
         countText(plan.nodeIds.length, 'node'),
         nested ? countText(nested, 'nested subsystem') : null,
-        plan.insideEdgeIds.length ? t('cards.subsystem.relationshipsInside', { count: plan.insideEdgeIds.length }) : null,
-        plan.boundaryEdgeIds.length ? t('cards.subsystem.relationshipsConnecting', { count: plan.boundaryEdgeIds.length }) : null
+        inside ? t('cards.subsystem.relationshipsInside', { count: inside }) : null,
+        connecting ? t('cards.subsystem.relationshipsConnecting', { count: connecting }) : null
     ].filter(Boolean);
     if (!confirmed && !window.confirm(t('cards.subsystem.confirmDelete', { subsystem: subsystem.name, parts: joinList(parts) }))) return false;
     const subsystems = plan.subsystemIds.map(subsystemById).filter(Boolean);
@@ -26093,11 +27085,17 @@ function reconcileModel(current, next) {
                 if (extra) state.extraFields = extra; else delete state.extraFields;
             });
             existing.sourceTerms = definition.sourceTerms;
+            // Its resets' keys too (docs/proposals/resetAtEvent.md): without them every sync numbered its resets anew in its definition, which
+            // then never settled, and undoing a change to its component did not give its file back.
+            if (definition.resets) existing.resets = definition.resets; else delete existing.resets;
             return;
         }
         const object = nodeObjects.get(definition.id);
         if (!object || !sameJson(before.appearance, nextNodes.get(definition.id).appearance)) { replaceNode(existing, definition); return; }
         applyNodeModel(object, { ...snapshotDefinition(definition, nodeSnapshotExcludedKeys), bindings: [] });
+        // Its other fields are the next document's, a component's key among them: one it no longer has is gone (undoing a new subsystem
+        // left its nodes the keys their definition had given them).
+        if (definition.extraFields) existing.extraFields = definition.extraFields; else delete existing.extraFields;
         existing.subsystemId = definition.subsystemId;
         existing.enabled = definition.enabled;
         object.position.fromArray(definition.position);
@@ -26122,11 +27120,13 @@ function reconcileModel(current, next) {
         if (before && sameJson(before, nextEdges.get(definition.id)) && !existing.deleted) return;
         existing.deleted = false;
         existing.groupId = definition.groupId;
-        // A member of a relationship array, or no longer one (docs/relationshipArrays.md).
+        // A member of an array held unpacked, or no longer one (docs/relationshipArrays.md).
         if (definition.arrayId != null) existing.arrayId = definition.arrayId;
         else delete existing.arrayId;
         existing.enabled = definition.enabled;
         applyEdgeModel(existing, snapshotDefinition(definition, relationshipSnapshotExcludedKeys));
+        // Its other fields are the next document's, a component's key among them (as a node's, above).
+        if (definition.extraFields) existing.extraFields = definition.extraFields; else delete existing.extraFields;
     });
     currentEdges.forEach((unused, id) => {
         const existing = model.relationships.find((edge) => edge.id === id);
@@ -26154,8 +27154,10 @@ function reconcileModel(current, next) {
     });
     const nextGroupIds = new Set(nextModel.edgeGroups.map((group) => group.id));
     model.edgeGroups.forEach((group) => { if (!group.deleted && !nextGroupIds.has(group.id)) group.deleted = true; });
-    // Relationship arrays are the next document's: their members are relationships, reconciled above.
-    model.relationshipArrays = nextModel.relationshipArrays;
+    // Relationship arrays are the next document's (an unpacked one's members are relationships, reconciled above), but a node the model
+    // only marked deleted keeps its places in them: the document writes it as a hole, and an undo brings the node back to its members.
+    const currentArrays = new Map((model.relationshipArrays ?? []).map((record) => [record.id, record]));
+    model.relationshipArrays = (nextModel.relationshipArrays ?? []).map((record) => keepSoftDeletedPlaces(record, currentArrays.get(record.id)));
     // Shared parameters and definitions no longer written are kept, for the undo steps that may bring back what used them.
     const nextShared = new Set(nextModel.sharedParameters.map((shared) => shared.id));
     model.sharedParameters = [...nextModel.sharedParameters, ...model.sharedParameters.filter((shared) => !nextShared.has(shared.id))];
@@ -26172,6 +27174,8 @@ function reconcileModel(current, next) {
     updateValidationStatus();
     const cardId = currentSubsystemCardId();
     if (cardId !== null) renderSubsystemEditor(cardId);
+    // A relationship array's card shows the array as the step left it (a member's value, a member detached or back).
+    if (activeArrayId !== null && !$('#relationshipArrayEditor').classList.contains('hidden')) renderArrayEditor();
 }
 
 // A node that leaves an instance (moved out, its instance dissolved, or pasted) is no longer made from its definition:
@@ -26206,7 +27210,7 @@ function applyDocumentChange(transform, message) {
     if (!after) return false;
     // Nodes the change brings in -- a component placed or pasted -- say their states' kinds as the model does.
     const known = new Set(before.nodes.map((node) => node.id));
-    sayKindsAlike(after.nodes.filter((node) => known.has(node.id)), after.nodes.filter((node) => !known.has(node.id)), after.edges);
+    sayKindsAlike(after.nodes.filter((node) => known.has(node.id)), after.nodes.filter((node) => !known.has(node.id)), [...after.edges, ...modelRelationships(after).representatives()]);
     if (sameJson(before, after)) return false;
     reconcileModel(before, after);
     recordHistory({
@@ -27429,6 +28433,31 @@ function renderNodeContextMoveTargets() {
     }
 }
 
+// The relationship arrays a node is in, under its states (docs/relationshipArrays.md): a plainly named way from a node to each, whatever
+// the array holds; a link opens the array's card on the node's first member. Its members' ids are read from the array's table, none made.
+function renderNodeEditorArrays(definition) {
+    const container = $('#nodeEditorArrays');
+    const relationships = heldRelationships();
+    const touching = relationships.arrays.length ? relationships.idsTouching([definition.id]) : new Map();
+    container.replaceChildren();
+    container.hidden = touching.size === 0;
+    if (!touching.size) return;
+    const label = document.createElement('span');
+    label.textContent = t('cards.node.inArrays');
+    container.append(label);
+    for (const [arrayId, ids] of touching) {
+        const record = relationships.arrays.find((entry) => entry.id === arrayId);
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'nodeArrayLink';
+        link.dataset.arrayId = String(arrayId);
+        link.textContent = t('cards.node.arrayLink', { array: record?.name ?? '', members: t('cards.relationshipArray.members', { count: ids.length }) });
+        link.title = t('cards.node.arrayLinkTitle', { array: record?.name ?? '' });
+        link.addEventListener('click', () => openRelationshipOrMember(ids[0]));
+        container.append(link);
+    }
+}
+
 // The node editor's Subsystem field: every place the node can be, by path, nested ones included.
 function renderNodeEditorSubsystem(definition) {
     const select = $('#editNodeSubsystem');
@@ -27642,7 +28671,7 @@ $('#portsMakeState').addEventListener('change', (event) => {
     const stateId = Number(event.target.value);
     if (!event.target.value) return;
     // Something already reaches it: it is worked out here and offered outside. Nothing reaches it: it takes a value from outside.
-    const reached = (termsReachingStates(model.nodes.filter((node) => !node.deleted), model.relationships.filter((edge) => !edge.deleted)).get(stateId) ?? []).length > 0;
+    const reached = (termsReachingStates(model.nodes.filter((node) => !node.deleted), [...model.relationships.filter((edge) => !edge.deleted), ...arrayRepresentatives()]).get(stateId) ?? []).length > 0;
     declareProjectPort(stateId, { direction: reached ? 'out' : 'in' }, t('ports.undo.made', { direction: reached ? 'out' : 'in' }));
 });
 
@@ -27983,7 +29012,7 @@ async function submitTemplateDialog() {
         tutorialLibraryComponents.add(saved.name);
     } else if (mode.kind === 'create') {
         const takenIds = (await window.componentLibrary.list()).map((template) => template.id);
-        const template = buildUserTemplate({ document: serializeProjectDocument(), selectedNodeIds: [...selectedNodeIds], name, description, section, takenIds });
+        const template = buildUserTemplate({ document: withArrayMembersBetween(serializeProjectDocument(), selectedNodeIds), selectedNodeIds: [...selectedNodeIds], name, description, section, takenIds });
         const saved = await window.componentLibrary.saveUser(template);
         $('#statusText').textContent = t('dialogs.template.saved', { name: saved.name });
     } else if (mode.kind === 'edit') {
@@ -28038,7 +29067,13 @@ $('#nodeContextDetachFromGroup').addEventListener('click', () => {
     if (group && selectedNode) detachNodeFromGroup(group, selectedNode.userData.id);
 });
 $('#edgeContextStoreAsArray').addEventListener('click', () => { if (selectedRelationship) storeRelationshipsAsArray(selectedRelationship.id); });
-$('#edgeContextStoreAsSeparate').addEventListener('click', () => { if (selectedRelationship) storeArrayAsSeparateRelationships(selectedRelationship.id); });
+$('#groupStoreAsArray').addEventListener('click', () => {
+    const group = currentEdgeGroup();
+    const first = group ? memberEdgesForGroup(group.id)[0] : null;
+    if (first) storeRelationshipsAsArray(first.id);
+});
+$('#edgeEditorArrayLink').addEventListener('click', () => { const id = Number($('#edgeEditorArrayLink').dataset.arrayId); if (id) openArrayEditor(id); });
+$('#edgeContextStoreAsSeparate').addEventListener('click', () => { if (selectedRelationship?.arrayId != null) storeArrayAsSeparateRelationships(selectedRelationship.arrayId); });
 $('#edgeContextOpenGroup').addEventListener('click', () => {
     const groupId = selectedRelationship?.groupId;
     hideCards();
@@ -28463,6 +29498,7 @@ function render(time) {
         if (labelModes.nodes === 'hidden' || labelModes.edges === 'hidden') refreshLabelObjectVisibility();
         labelsRefreshed = true;
     }
+    ensureArrayDrawings();
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
     // The reads into an FMU end at its terminals, laid out just now: drawn again when one has moved, for whatever reason.

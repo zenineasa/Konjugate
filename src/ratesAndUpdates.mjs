@@ -2,6 +2,7 @@
 
 import { t } from './i18n.mjs';
 import { relationshipResetsOnly } from './resets.mjs';
+import { modelRelationships } from './modelRelationships.mjs';
 
 // Rates and Updates (docs/proposals/ratesAndUpdates.md), as the canvas and code export see them: what each state is, every
 // term that reaches it, and moving a file between the two ways of saying it -- by its states' `kind` (explicit), or, in a
@@ -297,7 +298,12 @@ export function updateRings(document) {
     const explicit = saysKinds(nodes);
     const edges = (document.edges ?? []).filter((edge) => enabled(edge)
         && nodesById.has(endpoint(edge, 'source').nodeId) && nodesById.has(endpoint(edge, 'target').nodeId));
-    const kinds = stateKinds(nodes, edges);
+    // A relationship array's members (docs/relationshipArrays.md): one member for each node it touches says the kinds of states, and the
+    // members are walked, a batch at a time, only for an array one of those sets a settling Update with.
+    const relationships = modelRelationships({ ...document, nodes }, { make: (edge, record) => ({ ...edge, arrayId: record.id }) });
+    const enabledArrays = relationships.arrays.filter((record) => record.definition.enabled !== false);
+    const representatives = relationships.representatives().filter((edge) => enabledArrays.some((record) => record.id === edge.arrayId));
+    const kinds = stateKinds(nodes, [...edges, ...representatives]);
     const ownerOf = new Map(nodes.flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node])));
     const settling = new Set(nodes.filter((node) => nodeUpdates(node, explicit, document.subsystems ?? []).updates === 'settle').map((node) => node.id));
     // A node program that settles sets its Updates as steps that settle, whatever its node says; one that does not settles none.
@@ -331,6 +337,24 @@ export function updateRings(document) {
             if (!settles(written)) continue;
             reads.forEach((read) => steps.push([read, written, edge.id]));
         }
+    }
+    const memberSteps = (members) => {
+        const terms = relationshipTermsByEdge(nodes, members);
+        for (const edge of members) {
+            const reads = edge.implementation ? (edge.implementation.bindings ?? []).filter((binding) => binding.kind === 'state').map((binding) => Number(binding.stateId))
+                : stateReads(edge.equationModel?.bindings);
+            for (const written of new Set((terms.get(edge.id) ?? []).map(([stateId]) => stateId))) if (settles(written)) reads.forEach((read) => steps.push([read, written, edge.id]));
+        }
+    };
+    for (const record of enabledArrays) {
+        const standing = representatives.filter((edge) => edge.arrayId === record.id);
+        if (![...relationshipTermsByEdge(nodes, standing).values()].flat().some(([stateId]) => settles(stateId))) continue;
+        let batch = [];
+        for (const member of relationships.members({ record })) {
+            batch.push(member);
+            if (batch.length >= 4096) { memberSteps(batch); batch = []; }
+        }
+        if (batch.length) memberSteps(batch);
     }
     // Strongly connected sets of settling Updates (Tarjan's algorithm), a set of one only when a step reads its own state.
     const after = new Map();
@@ -489,7 +513,11 @@ export function lateReads(document) {
     const nodes = (document.nodes ?? []).filter(enabled);
     const nodesById = new Map(nodes.map((node) => [node.id, node]));
     const explicit = saysKinds(nodes);
-    const edges = (document.edges ?? []).filter((edge) => enabled(edge)
+    // A relationship array's members (docs/relationshipArrays.md), each read as the relationship it is: what is read late is said for each
+    // relationship. (The app's node card gives its own relationships, one member for each node in each role and the node's own members,
+    // and no array.)
+    const standing = (document.relationshipArrays ?? []).length ? [...modelRelationships({ ...document, nodes }).members()] : [];
+    const edges = [...(document.edges ?? []), ...standing].filter((edge) => enabled(edge)
         && nodesById.has(endpoint(edge, 'source').nodeId) && nodesById.has(endpoint(edge, 'target').nodeId));
     const kinds = stateKinds(nodes, edges);
     const ownerOf = new Map(nodes.flatMap((node) => (node.states ?? []).map((state) => [Number(state.id), node])));

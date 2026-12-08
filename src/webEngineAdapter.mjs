@@ -52,7 +52,7 @@ import { startEngineModule } from './webEngineLoad.mjs';
 // excluded here on purpose. Pyodide (~15MB) is real, avoidable cost for the (likely common) case
 // of a model with no Python providers at all -- webPythonProviderBridge.mjs is only imported, and
 // Pyodide only loaded, when a python-kind implementation actually appears in the document.
-function hasPythonProviderImplementation(content) {
+export function hasPythonProviderImplementation(content) {
     let document;
     try {
         document = JSON.parse(content);
@@ -62,7 +62,9 @@ function hasPythonProviderImplementation(content) {
     const implementations = [
         ...(document.nodes ?? []).map((node) => node.implementation),
         ...(document.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).map((term) => term.implementation)),
-        ...(document.edges ?? []).map((edge) => edge.implementation)
+        ...(document.edges ?? []).map((edge) => edge.implementation),
+        // A relationship array's program, written once for every member (docs/relationshipArrays.md).
+        ...(document.relationshipArrays ?? []).map((record) => record.definition?.implementation)
     ];
     return implementations.some((implementation) => implementation?.kind === 'python');
 }
@@ -77,7 +79,7 @@ export async function ensurePythonProvidersReady(Module, content) {
 // than imported from webCppProviderBridge.mjs for the same reason that function is local rather
 // than exported from webPythonProviderBridge.mjs: this check needs to run before deciding whether
 // to import that module at all.
-function hasCppProviderImplementation(content) {
+export function hasCppProviderImplementation(content) {
     let document;
     try {
         document = JSON.parse(content);
@@ -87,7 +89,9 @@ function hasCppProviderImplementation(content) {
     const implementations = [
         ...(document.nodes ?? []).map((node) => node.implementation),
         ...(document.nodes ?? []).flatMap((node) => (node.sourceTerms ?? []).map((term) => term.implementation)),
-        ...(document.edges ?? []).map((edge) => edge.implementation)
+        ...(document.edges ?? []).map((edge) => edge.implementation),
+        // A relationship array's program, written once for every member (docs/relationshipArrays.md).
+        ...(document.relationshipArrays ?? []).map((record) => record.definition?.implementation)
     ];
     return implementations.some((implementation) => implementation?.kind === 'cpp');
 }

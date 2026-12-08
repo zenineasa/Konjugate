@@ -51,7 +51,8 @@ function diffList(before = [], after = [], kind) {
 export function diffModels(before, after) {
     return {
         nodes: diffList(before?.nodes ?? [], after?.nodes ?? [], 'node'),
-        edges: diffList(before?.edges ?? [], after?.edges ?? [], 'relationship')
+        // A relationship array is one relationship written once for many pairs of nodes (docs/relationshipArrays.md): said as one, by its name.
+        edges: diffList([...(before?.edges ?? []), ...(before?.relationshipArrays ?? [])], [...(after?.edges ?? []), ...(after?.relationshipArrays ?? [])], 'relationship')
     };
 }
 

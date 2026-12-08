@@ -76,3 +76,18 @@ test('the harness measures every step in a process of its own, and skips what is
         assert.match(row.skipped ?? '', row.step.startsWith('decode') ? /no result to read/ : /over the budget/, JSON.stringify(row));
     }
 });
+
+test('the app-open step of a relationship array is budgeted by its members, and skipped with its estimate when over', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateLargeArray-'));
+    const output = join(directory, 'results.json');
+    try {
+        await promisify(execFile)(process.execPath, [join(root, 'benchmarks', 'largeModels', 'harness.mjs'), '--minimum-free', '0', '--output', output,
+            '--family', 'allToAllArray', '--sizes', '1000', '--steps', 'make,app-open', '--budget-mb', '201'], { maxBuffer: 4 * 1024 * 1024 });
+        const rows = JSON.parse(await readFile(output, 'utf8')).rows;
+        const appOpen = rows.find((row) => row.step === 'app-open');
+        // 200 MB and 100 bytes for each of its 499,500 members: an estimate, not NaN, over a budget of 201 MB.
+        assert.match(appOpen.skipped ?? '', /^estimated 248 MB, over the budget$/, JSON.stringify(appOpen));
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});

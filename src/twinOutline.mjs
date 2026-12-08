@@ -10,6 +10,7 @@ import { t } from './i18n.mjs';
 import { controllerOutputs, statesSetByInputs } from './inputForecast.mjs';
 import { mappingCandidates } from './signalMatching.mjs';
 import { modelTimeStep } from './twinSetup.mjs';
+import { modelRelationships } from './modelRelationships.mjs';
 
 const shown = (value) => (Number.isFinite(value) ? Number(value.toPrecision(5)).toString() : '—');
 const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
@@ -53,7 +54,9 @@ export function twinModel(model) {
     return {
         nodes: (model.nodes ?? []).map((node) => strip(node, ['position', 'rotation', 'scale', 'appearance', 'description'])),
         edges: (model.edges ?? []).map((edge) => strip(edge, ['appearance', 'description'])),
-        sharedParameters: model.sharedParameters ?? []
+        sharedParameters: model.sharedParameters ?? [],
+        // Its relationship arrays, as the twin runs them (docs/relationshipArrays.md); a model without one is as before.
+        ...((model.relationshipArrays ?? []).length ? { relationshipArrays: model.relationshipArrays } : {})
     };
 }
 
@@ -75,7 +78,11 @@ export function describeChange(before, after) {
     const edgeText = (model) => new Map((model.edges ?? []).map((edge) => [edge.id, JSON.stringify(twinModel({ edges: [{ ...edge, parameters: (edge.parameters ?? []).map((parameter) => ({ ...parameter, value: 0 })) }] }).edges)]));
     const oldEdges = edgeText(before);
     const newEdges = edgeText(after);
-    const edgesChanged = [...newEdges].filter(([id, text]) => oldEdges.get(id) !== text).length + [...oldEdges.keys()].filter((id) => !newEdges.has(id)).length;
+    // A relationship array changed changes every member of it, as its expanded relationships would be said (docs/relationshipArrays.md).
+    const oldArrays = new Map((before.relationshipArrays ?? []).map((record) => [record.id, JSON.stringify(record)]));
+    const afterArrays = modelRelationships(after);
+    const arraysChanged = afterArrays.arrays.filter((record) => oldArrays.get(record.id) !== JSON.stringify(record)).reduce((total, record) => total + afterArrays.table(record).table.size, 0);
+    const edgesChanged = [...newEdges].filter(([id, text]) => oldEdges.get(id) !== text).length + [...oldEdges.keys()].filter((id) => !newEdges.has(id)).length + arraysChanged;
     if (edgesChanged) said.push(t('twinOutline.change.relationshipsChanged', { count: edgesChanged }));
     return said.length ? said.join('; ') : t('twinOutline.change.something');
 }
@@ -126,6 +133,9 @@ export function twinOutline(document) {
     };
     for (const node of document.nodes ?? []) for (const term of node.sourceTerms ?? []) read(term.parameters, [node.id]);
     for (const edge of document.edges ?? []) read(edge.parameters, [edge.source?.nodeId, edge.target?.nodeId]);
+    // A relationship array's definition is read at every node of the array (docs/relationshipArrays.md).
+    const relationships = modelRelationships(document);
+    for (const record of relationships.arrays) read(record.definition.parameters, relationships.nodesOf(record));
     return { candidates: mappingCandidates(document), states, setBy, readers, shared, controllers: [...controllerOutputs(document)], tunable: tunableParameters(document), timeStep: modelTimeStep(document) };
 }
 

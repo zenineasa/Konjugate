@@ -32,6 +32,8 @@ export function exampleNeeds(projectDocument, declared = []) {
     };
     walk(projectDocument?.nodes);
     walk(projectDocument?.edges);
+    // A relationship array's program, written once for every member (docs/relationshipArrays.md).
+    walk(projectDocument?.relationshipArrays);
     walk(projectDocument?.subsystemDefinitions);
     if (projectDocument?.twin?.source?.kind) needs.add('liveTwin');
     return exampleNeedCodes.filter((code) => needs.has(code));

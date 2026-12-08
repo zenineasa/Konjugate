@@ -8,6 +8,7 @@
 
 import { rootPorts } from './components.mjs';
 import { joinList, t } from './i18n.mjs';
+import { modelRelationships } from './modelRelationships.mjs';
 
 const everyParameter = (document) => [
     ...(document.edges ?? []).flatMap((edge) => (edge.parameters ?? []).map((parameter) => ({ parameter, owner: edge.name }))),
@@ -51,6 +52,20 @@ export function fmuExportInterface(document) {
         if (counted.has(id) || source.schedule) continue;
         counted.add(id);
         baked[source.mode === 'live' ? 'live' : 'constant'] += 1;
+    }
+    // A relationship array's own parameter is baked in every member, as its expanded relationships' are; one linked to a shared parameter
+    // is that one (docs/relationshipArrays.md).
+    const relationships = modelRelationships(document);
+    for (const record of relationships.arrays) {
+        const members = relationships.table(record).table.size;
+        for (const parameter of record.definition.parameters ?? []) {
+            const shared = parameter.sharedParameterId != null ? sharedById.get(parameter.sharedParameterId) : null;
+            if (shared) {
+                if (exposedIds.has(shared.id) || counted.has(`shared:${shared.id}`) || shared.schedule) continue;
+                counted.add(`shared:${shared.id}`);
+                baked[shared.mode === 'live' ? 'live' : 'constant'] += 1;
+            } else if (!parameter.schedule) baked[parameter.mode === 'live' ? 'live' : 'constant'] += members;
+        }
     }
     return { inputs, outputs, parameters, bothWays, problems, baked };
 }

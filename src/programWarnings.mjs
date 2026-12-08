@@ -2,6 +2,7 @@
 
 import { t } from './i18n.mjs';
 import { nameList } from './integrationMethods.mjs';
+import { modelRelationships } from './modelRelationships.mjs';
 
 // The older program format's hazards that change no number (docs/proposals/programSdkV2.md, decision 8). Only a running program
 // knows what its describe() declares, so validation, which never compiles or starts one, cannot see them: the engine finds them
@@ -16,6 +17,13 @@ const languageName = (language) => (language === 'cpp' ? 'C++' : 'Python');
 function programOwner(projectDocument, entityId) {
     const edge = (projectDocument.edges ?? []).find((candidate) => candidate.id === entityId);
     if (edge) return { kind: 'edge', entityId: edge.id, implementation: edge.implementation, where: t('engine.programWarning.onRelationship', { name: edge.name || `${entityId}` }) };
+    // A relationship array's member: its program is the array's, written once (docs/relationshipArrays.md, Programs).
+    const relationships = (projectDocument.relationshipArrays ?? []).length ? modelRelationships(projectDocument) : null;
+    const member = relationships?.byId(entityId);
+    if (member) {
+        const name = relationships.memberEdge(entityId)?.name;
+        return { kind: 'edge', entityId, implementation: member.record.definition.implementation, where: t('engine.programWarning.onRelationship', { name: name || `${entityId}` }) };
+    }
     for (const node of projectDocument.nodes ?? []) {
         if (node.id === entityId) return { kind: 'node', entityId: node.id, implementation: node.implementation, name: node.name, where: t('engine.programWarning.onNode', { name: node.name }) };
         const term = (node.sourceTerms ?? []).find((candidate) => candidate.id === entityId);

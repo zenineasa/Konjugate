@@ -32,6 +32,7 @@
                             { "$ref": "#/$defs/updateState" },
                             { "$ref": "#/$defs/updateEdge" },
                             { "$ref": "#/$defs/updateParameter" },
+                            { "$ref": "#/$defs/updateArrayParameter" },
                             { "$ref": "#/$defs/removeEntity" },
                             { "$ref": "#/$defs/setProgram" }
                         ]
@@ -166,6 +167,16 @@
                 "kind": { "const": "updateParameter" }, "parameterRef": { "$ref": "#/$defs/entityRef" },
                 "name": { "type": "string", "minLength": 1 }, "value": { "type": "number" },
                 "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] }
+            }
+        },
+        "updateArrayParameter": {
+            "description": "A parameter of a relationship array's own definition: one value for every member (see the summary's relationshipArrays). One member's own value is an updateParameter of that member's parameter.",
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "arrayRef", "symbol"], "minProperties": 4,
+            "properties": {
+                "kind": { "const": "updateArrayParameter" }, "arrayRef": { "$ref": "#/$defs/entityRef" }, "symbol": { "$ref": "#/$defs/symbol" },
+                "name": { "type": "string", "minLength": 1 }, "value": { "type": "number" }, "unit": { "type": "string" },
+                "mode": { "enum": ["constant", "live"] }
             }
         },
         "setProgram": {

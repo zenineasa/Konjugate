@@ -1255,6 +1255,7 @@
                 <div id="nodeEditorStates"></div>
                 <button id="editAddState" class="addLinkButton" type="button" data-i18n="cards.node.editAddState">＋ State</button>
                 <div id="nodeEditorStrayTerms" hidden></div>
+                <p id="nodeEditorArrays" class="nodeEditorArrays" hidden></p>
             </section>
             <section id="nodeProgramSection">
                 <label class="editorField"><span data-i18n="cards.node.program">Program</span><select id="editNodeProgramKind">
@@ -1423,6 +1424,7 @@
             <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button" data-i18n="cards.edge.equations">Equations</button><button data-editor-tab="parameters" type="button" data-i18n="cards.edge.parameters">Parameters <span class="tabCount" id="edgeParameterCount"></span></button><button data-editor-tab="details" type="button" data-i18n="cards.edge.details">Details</button><button data-editor-tab="results" type="button" data-i18n="cards.edge.results">Results</button><button data-editor-tab="appearance" type="button" data-i18n="cards.edge.appearance">Appearance</button></nav>
             <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.edge.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.edge.closeResultsToMake">Close results to make changes.</span></div>
             <div class="linkedReadOnlyNotice" data-linked-readonly hidden><div><strong data-i18n="cards.edge.linkedComponentReadOnly">Linked component · read only here</strong><span data-linked-readonly-text></span></div><button type="button" data-linked-edit data-i18n="cards.edge.editComponent">Edit component</button></div>
+            <button id="edgeEditorArrayLink" class="linkButton cardArrayLink" type="button" hidden></button>
             <div data-editor-panel="equations">
             <section>
                 <div id="edgeLanding" class="termLanding">
@@ -1518,6 +1520,34 @@
             </footer>
         </div>
 
+        <!-- A relationship array (docs/relationshipArrays.md, The canvas and the editor): what is written once, finding a member, the member picked with its own values, and storing it back. -->
+        <div id="relationshipArrayEditor" data-entity-editor="relationshipArray" class="contextCard editorCard relationshipArrayEditor hidden">
+            <header><div><span class="contextKicker" data-i18n="cards.relationshipArray.kicker">Relationship array</span><strong id="arrayEditorName"></strong><span id="arrayEditorCount" class="arrayEditorCount"></span></div><button data-close-card type="button">×</button></header>
+            <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.edgeGroup.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.edgeGroup.closeResultsToMake">Close results to make changes.</span></div>
+            <section class="arrayWrittenOnce">
+                <h3 data-i18n="cards.relationshipArray.writtenOnce">Written once for every member</h3>
+                <div id="arrayDefinition" class="arrayDefinition"></div>
+                <dl class="arrayFacts"><dt data-i18n="cards.relationshipArray.between">Between</dt><dd id="arrayBetween"></dd></dl>
+                <div id="arrayParameters" class="arrayParameters"></div>
+                <button id="arrayDetachedLink" type="button" class="arrayLink" hidden></button>
+            </section>
+            <section class="arrayFind">
+                <label class="editorField"><span data-i18n="cards.relationshipArray.find">Find a member</span><input id="arrayFindInput" type="search" autocomplete="off" placeholder="Node names, as 17 ↔ 42, or a member number" data-i18n-attr="placeholder:cards.relationshipArray.findPlaceholder"></label>
+                <p id="arrayFindCount" class="builderHint" role="status"></p>
+            </section>
+            <section id="arrayMemberCard" class="arrayMemberCard" hidden>
+                <strong id="arrayMemberName"></strong>
+                <span id="arrayMemberNumber" class="arrayMemberNumber"></span>
+                <h3 data-i18n="cards.relationshipArray.ownValues">Its own values</h3>
+                <div id="arrayMemberValues" class="builderRows"></div>
+                <div class="arrayMemberActions"><button id="arrayPlotMember" type="button" data-i18n="cards.relationshipArray.plot">Plot this member</button><button id="arrayDetachMember" type="button" data-i18n="cards.relationshipArray.detach">Detach…</button></div>
+                <p id="arrayMemberPlotNote" class="builderHint" hidden></p>
+                <div id="arrayMemberPlot" class="nodeResultPlot" role="img" hidden aria-label="This member's part and its two ends over the run" data-i18n-attr="aria-label:cards.relationshipArray.plotLabel"></div>
+            </section>
+            <section><button id="arrayStoreBack" type="button" class="arrayStoreBack" data-i18n="cards.relationshipArray.storeBack">Store back as separate relationships</button></section>
+        </div>
+        <div id="arrayMemberHover" class="arrayMemberHover" hidden><strong></strong><span></span></div>
+        <div id="arrayToast" class="arrayToast" role="status" hidden><span id="arrayToastText"></span><button id="arrayToastUndo" type="button" data-i18n="toolstrip.undoButtonLabel">Undo</button></div>
         <div id="edgeGroupEditor" data-entity-editor="relationshipGroup" class="contextCard editorCard edgeGroupEditor hidden">
             <header><div><span class="contextKicker" data-i18n="cards.edgeGroup.relationshipGroup">Relationship group</span><strong id="editGroupHeading" data-i18n="cards.edgeGroup.editGroupHeading">Relationship group</strong></div><button data-close-card type="button">×</button></header>
             <nav class="cardTabs"><button class="active" data-editor-tab="equations" type="button" data-i18n="cards.edgeGroup.equations">Equations</button><button data-editor-tab="parameters" type="button" data-i18n="cards.edgeGroup.parameters">Parameters</button><button data-editor-tab="details" type="button" data-i18n="cards.edgeGroup.details">Details</button><button data-editor-tab="appearance" type="button" data-i18n="cards.edgeGroup.appearance">Appearance</button></nav>
@@ -1565,6 +1595,7 @@
             <footer>
                 <button data-delete-edge-group type="button" data-i18n="cards.edgeGroup.deleteGroup">Delete group</button>
                 <button id="toggleEdgeGroupEnabled" type="button" data-i18n="cards.edgeGroup.toggleEdgeGroupEnabled">Disable all</button>
+                <button id="groupStoreAsArray" type="button" data-i18n="canvas.edgeMenu.storeAsArray" hidden>Store as one array</button>
             </footer>
         </div>
 

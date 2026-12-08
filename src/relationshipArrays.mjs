@@ -21,13 +21,17 @@
 // the file needs, whose source node does not exist, so that every released Konjugate refuses the file at open, naming it (The sentinel, in
 // the proposal). This version reads the sentinel by its `sentinel` field, never shows it and writes it again at every save.
 //
-// The app works on the model with every array unpacked (unpackRelationshipArrays): each member an ordinary relationship carrying `arrayId`,
-// after the model's own relationships, and the entries kept beside them; saving packs them again (packRelationshipArrays), writing an
-// unchanged array exactly as it was read. A member changed alone is detached when it is saved. A model without arrays is never touched.
+// The app holds a model's arrays packed (heldRelationshipArrays, docs/relationshipArrays.md, How the app holds it): its relationships are
+// its own and the detached members, its arrays the entries, so that a model of a thousand nodes and half a million members costs the app
+// what its nodes cost. A member is made when it is shown, plotted or changed (expandMember); changing one's own value writes a column
+// (setArrayMemberParameter), detaching one makes it an ordinary relationship (detachArrayMember), and saving writes the entries as they
+// are with the sentinel (fileFormOfHeld). Unpacking (unpackRelationshipArrays) and packing (packRelationshipArrays) are what code export,
+// the engine handoff of an unpacked document and the stage-1 store operations use. A model without arrays is never touched.
 // No DOM, no i18n strings of its own beyond the errors' keys: the renderer, the engine handoff, the tests and the scripts share it.
 
 import { LocalizedError } from './i18n.mjs';
 import { sentinelEdge } from './projectRequirements.mjs';
+import { collectEntityIds } from './graphClipboard.mjs';
 
 export const relationshipArraysRequirement = 'relationshipArrays';
 // The sentinel's name: English in every language, since it is data; the version is the first release that reads arrays.
@@ -88,7 +92,7 @@ export function* arrayMembers(record) {
 }
 
 // The largest id an array uses: its last member's id plus the largest "member+k" of its definition.
-function largestArrayId(record) {
+export function largestArrayId(record) {
     let offset = 0;
     walk(record.definition, (value, key) => {
         const match = typeof value === 'string' && memberToken.exec(value);
@@ -145,8 +149,15 @@ function stateOf(node, symbol) {
     return node?.states?.find((state) => state.symbol === symbol) ?? null;
 }
 
+// How many members have been made (expandMember), by any reader, since the count was last reset: the proof that nothing makes every
+// member of a large array at once (src/modelRelationships.mjs).
+let membersExpanded = 0;
+export const expandedMemberCount = () => membersExpanded;
+export const resetExpandedMemberCount = () => { membersExpanded = 0; };
+
 // Member `member` (from arrayMembers) as an ordinary relationship of the document, with `arrayId` when `withArrayId`.
 export function expandMember(record, member, nodesById, { withArrayId = false } = {}) {
+    membersExpanded += 1;
     const ends = { source: nodesById.get(member.source), target: nodesById.get(member.target) };
     const resolve = (value, key) => {
         if (typeof value !== 'string') return value;
@@ -401,7 +412,8 @@ export function expandRelationshipArrays(document, { keepArrayIds = false } = {}
 // The document as the engine reads it (docs/relationshipArrays.md, How the engine runs it): its arrays packed, as a file holds them, which
 // the engine expands itself; a document packed already, or without arrays, as it is.
 export function relationshipArraysForEngine(document) {
-    if (isPackedDocument(document)) return document;
+    // The app's own held document (no sentinel) is given as a file holds it.
+    if (isPackedDocument(document)) return (document.edges ?? []).some(isSentinel) ? document : fileFormOfHeld(document);
     const edges = document?.edges ?? [];
     if (!edges.some((edge) => edge.arrayId != null)) return document;
     return packRelationshipArrays(document);
@@ -412,7 +424,9 @@ export function relationshipArraysForEngine(document) {
 // `normalize(edge)` is what saving makes of a relationship (the model codec's round trip), so that a member is compared with the array
 // as it would be saved. An array whose members are all as it gives them is written exactly as it was read. A document without arrays,
 // and without the requirement, is returned as it is.
-export function packRelationshipArrays(document, { normalize = (edge) => edge } = {}) {
+// `packed`: the ids of arrays already packed, kept as they are (the app holds an array not tied to a relationship group packed, and one that
+// is unpacked: docs/relationshipArrays.md, How the app holds it).
+export function packRelationshipArrays(document, { normalize = (edge) => edge, packed = null } = {}) {
     const records = Array.isArray(document.relationshipArrays) ? document.relationshipArrays : [];
     const hasMembers = (document.edges ?? []).some((edge) => edge.arrayId != null);
     const required = (document.requires ?? []).includes(relationshipArraysRequirement);
@@ -431,11 +445,15 @@ export function packRelationshipArrays(document, { normalize = (edge) => edge } 
     const written = [];
     const keptMembers = new Set();
     for (const record of records) {
+        if (packed?.has(record.id)) {
+            written.push(record);
+            continue;
+        }
         const present = membersOf.get(record.id) ?? new Map();
-        const packed = packOne(record, present, nodesById, normalize);
-        if (!packed) continue;
-        written.push(packed.record);
-        packed.memberIds.forEach((id) => keptMembers.add(id));
+        const one = packOne(record, present, nodesById, normalize);
+        if (!one) continue;
+        written.push(one.record);
+        one.memberIds.forEach((id) => keptMembers.add(id));
     }
     const edges = (document.edges ?? []).filter((edge) => !isSentinel(edge) && !keptMembers.has(edge.id))
         .map((edge) => {
@@ -610,4 +628,329 @@ function withArrays(document, edges, records) {
         if (key === 'edges' && records.length) result.relationshipArrays = records;
     }
     return result;
+}
+
+// ---- The packed model the app holds (docs/relationshipArrays.md, How the app holds it) ---------------------------------------------
+
+// The document as the app holds it: its arrays packed, the sentinel taken out. A file's document (packed, with its sentinel) loses the
+// sentinel; an unpacked one (members carrying arrayId) is packed. A document without arrays is returned as it is.
+export function heldRelationshipArrays(document, { normalize, packed } = {}) {
+    const edges = document?.edges ?? [];
+    let held = document;
+    // Packed from its members: an array some relationship is a member of, and one the caller does not say is packed (a group's array whose
+    // relationships are all gone is then not written).
+    if (edges.some((edge) => edge.arrayId != null && !isSentinel(edge)) || (packed && (document?.relationshipArrays ?? []).some((record) => !packed.has(record.id)))) {
+        // An array none of whose members is among the relationships is packed already (a large one, beside a small one unpacked).
+        const present = new Set(edges.map((edge) => edge.arrayId).filter((id) => id != null));
+        const keep = packed ?? new Set((document.relationshipArrays ?? []).filter((record) => !present.has(record.id)).map((record) => record.id));
+        held = packRelationshipArrays(document, { normalize, packed: keep });
+    }
+    if (!(held.edges ?? []).some(isSentinel)) return held;
+    return { ...held, edges: held.edges.filter((edge) => !isSentinel(edge)) };
+}
+
+// The held document as a file holds it: the entries after `edges`, relationshipArrays last in `requires` and the sentinel first, an
+// unchanged array written exactly as it was read (withRelationshipArrays). Without an array, the document without the requirement.
+export function fileFormOfHeld(document) {
+    const records = Array.isArray(document.relationshipArrays) ? document.relationshipArrays : [];
+    if (records.length) return withRelationshipArrays(document, records);
+    const result = {};
+    for (const [key, value] of Object.entries(document)) {
+        if (key === 'relationshipArrays') continue;
+        if (key === 'requires') {
+            const requires = value.filter((entry) => entry !== relationshipArraysRequirement);
+            if (requires.length) result.requires = requires;
+            continue;
+        }
+        result[key] = value;
+    }
+    return result;
+}
+
+// The held document with `records` in place of its arrays, every other key where it was.
+function withHeldRecords(document, records, edges = document.edges) {
+    const result = {};
+    for (const [key, value] of Object.entries(document)) {
+        if (key === 'relationshipArrays') continue;
+        result[key] = key === 'edges' ? edges : value;
+        if (key === 'edges' && records.length) result.relationshipArrays = records;
+    }
+    return result;
+}
+
+const recordIn = (document, arrayId) => (document.relationshipArrays ?? []).find((record) => record.id === arrayId) ?? null;
+
+// Member `memberId` of array `arrayId`, as arrayMembers gives it, or null when it is none (a hole, detached, or no such id).
+export function arrayMemberById(record, memberId) {
+    if (!record || (record.detached ?? []).includes(memberId)) return null;
+    const ids = record.memberIds;
+    let index;
+    if (Array.isArray(ids.list)) index = ids.list.indexOf(memberId);
+    else index = (memberId - ids.first) % ids.step === 0 ? (memberId - ids.first) / ids.step : -1;
+    if (!(index >= 0 && index < memberCount(record.members))) return null;
+    return arrayMemberAt(record, index);
+}
+
+// Member k of an array (its place in the pattern's order), or null for a hole.
+export function arrayMemberAt(record, index) {
+    const { members } = record;
+    if (members.pattern === 'pairs') {
+        const [source, target] = members.pairs[index] ?? [];
+        return source == null || target == null ? null : { index, id: memberId(record, index), source, target, sourcePlace: null, targetPlace: null };
+    }
+    const n = members.nodes.list.length;
+    let i;
+    let j;
+    if (members.pattern === 'orderedPairs') {
+        i = Math.floor(index / (n - 1));
+        j = index % (n - 1);
+        if (j >= i) j += 1;
+    } else {
+        // Row i holds the pairs (i, i+1) … (i, n-1): n-1-i of them.
+        i = 0;
+        let start = 0;
+        while (i < n && start + (n - 1 - i) <= index) { start += n - 1 - i; i += 1; }
+        j = i + 1 + (index - start);
+    }
+    const list = members.nodes.list;
+    if (i >= n || j >= n || list[i] == null || list[j] == null) return null;
+    return { index, id: memberId(record, index), source: list[i], target: list[j], sourcePlace: i + 1, targetPlace: j + 1 };
+}
+
+// The held document with member `memberId` of array `arrayId` detached: an ordinary relationship as the array gives it, after the others,
+// its id listed in `detached` and its values taken out of the array's columns (null, as a member that is not the array's).
+export function detachArrayMember(document, arrayId, memberId) {
+    const record = recordIn(document, arrayId);
+    const member = arrayMemberById(record, memberId);
+    if (!member) return null;
+    const nodesById = nodesOf(document);
+    const edge = expandMember(record, member, nodesById);
+    const next = structuredClone(record);
+    next.detached = [...(next.detached ?? []), memberId];
+    if (next.perMember?.names) next.perMember.names[member.index] = null;
+    for (const values of Object.values(next.perMember?.parameters ?? {})) values[member.index] = null;
+    const records = document.relationshipArrays.map((entry) => (entry.id === arrayId ? next : entry));
+    return withHeldRecords(document, records, [...(document.edges ?? []), edge]);
+}
+
+// The held document with the members `memberIds` (Map array id → member ids) detached at once, as detachArrayMember detaches one: each an
+// ordinary relationship as its array gives it, after the others, in its array's order.
+export function detachArrayMembers(document, memberIds) {
+    if (![...memberIds.values()].some((ids) => ids.length)) return document;
+    const nodesById = nodesOf(document);
+    const edges = [...(document.edges ?? [])];
+    const records = (document.relationshipArrays ?? []).map((record) => {
+        const wanted = new Set(memberIds.get(record.id) ?? []);
+        if (!wanted.size) return record;
+        const next = structuredClone(record);
+        const detached = new Set(next.detached ?? []);
+        for (const member of arrayMembers(record)) {
+            if (!wanted.has(member.id) || detached.has(member.id)) continue;
+            edges.push(expandMember(record, member, nodesById));
+            next.detached = [...(next.detached ?? []), member.id];
+            if (next.perMember?.names) next.perMember.names[member.index] = null;
+            for (const values of Object.values(next.perMember?.parameters ?? {})) values[member.index] = null;
+        }
+        return next;
+    });
+    return withHeldRecords(document, records, edges);
+}
+
+// The held document with the nodes `nodeIds` no longer in its arrays: each a hole (null) in its array's list, so no other member's id moves,
+// and an array with no member left not written, as saving writes an array whose nodes were deleted.
+export function withoutArrayNodes(document, nodeIds) {
+    const gone = new Set([...nodeIds].map(Number));
+    if (!(document.relationshipArrays ?? []).length || !gone.size) return document;
+    const records = document.relationshipArrays.flatMap((record) => {
+        const { members } = record;
+        const hit = members.pattern === 'pairs' ? members.pairs.some((pair) => pair.some((id) => gone.has(id))) : members.nodes.list.some((id) => gone.has(id));
+        if (!hit) return [record];
+        const next = structuredClone(record);
+        const kept = (id) => (id != null && !gone.has(id) ? id : null);
+        if (members.pattern === 'pairs') next.members.pairs = members.pairs.map((pair) => pair.map(kept));
+        else next.members.nodes.list = members.nodes.list.map(kept);
+        const left = members.pattern === 'pairs' ? next.members.pairs.some(([source, target]) => source != null && target != null)
+            : next.members.nodes.list.filter((id) => id != null).length >= 2;
+        return left ? [next] : [];
+    });
+    return withHeldRecords(document, records);
+}
+
+// The held document with member `memberId`'s parameter `symbol` set to `value`: its place in the parameter's column, which is made when
+// the members had one value (every member then given that value, a member that is not the array's null, and the definition's value
+// taken out, as packing writes a column).
+export function setArrayMemberParameter(document, arrayId, memberId, symbol, value) {
+    const record = recordIn(document, arrayId);
+    const member = arrayMemberById(record, memberId);
+    const parameter = (record?.definition.parameters ?? []).find((entry) => entry.symbol === symbol);
+    if (!member || !parameter) return null;
+    const next = structuredClone(record);
+    next.perMember ??= {};
+    next.perMember.parameters ??= {};
+    let column = next.perMember.parameters[symbol];
+    if (!column) {
+        const shared = parameter.value;
+        column = Array(memberCount(next.members)).fill(null);
+        const detached = new Set(next.detached ?? []);
+        for (const each of arrayMembers(next)) if (!detached.has(each.id)) column[each.index] = shared;
+        next.perMember.parameters[symbol] = column;
+        const defined = next.definition.parameters.find((entry) => entry.symbol === symbol);
+        delete defined.value;
+    }
+    column[member.index] = value;
+    const records = document.relationshipArrays.map((entry) => (entry.id === arrayId ? next : entry));
+    return withHeldRecords(document, records);
+}
+
+// The held document with array `arrayId`'s definition changed by `change(definition)` (a parameter's value, unit or tuning; its equation):
+// what a change to the relationship every member is does to them all at once. Null when there is no such array.
+export function changeArrayDefinition(document, arrayId, change) {
+    const record = recordIn(document, arrayId);
+    if (!record) return null;
+    const next = structuredClone(record);
+    change(next.definition, next);
+    const records = document.relationshipArrays.map((entry) => (entry.id === arrayId ? next : entry));
+    return withHeldRecords(document, records);
+}
+
+// The held document with array `arrayId` stored as separate relationships: each member an ordinary relationship, after the others, in the
+// array's order, as storeAsSeparateRelationships gives them from the unpacked model.
+export function separateHeldArray(document, arrayId) {
+    const record = recordIn(document, arrayId);
+    if (!record) return null;
+    const nodesById = nodesOf(document);
+    const detached = new Set(record.detached ?? []);
+    const members = [];
+    for (const member of arrayMembers(record)) if (!detached.has(member.id)) members.push(expandMember(record, member, nodesById));
+    const records = document.relationshipArrays.filter((entry) => entry.id !== arrayId);
+    return withHeldRecords(document, records, [...(document.edges ?? []), ...members]);
+}
+
+// The held document with the relationships `edgeIds` stored as one array (storeAsRelationshipArray): its members taken out of `edges`,
+// the entry after the others. { document, record }.
+export function storeHeldAsArray(document, edgeIds, options) {
+    const { record } = storeAsRelationshipArray(document, edgeIds, options);
+    const memberIds = new Set();
+    const detached = new Set(record.detached ?? []);
+    for (const member of arrayMembers(record)) if (!detached.has(member.id)) memberIds.add(member.id);
+    const edges = (document.edges ?? []).filter((edge) => !memberIds.has(edge.id));
+    return { document: withHeldRecords(document, [...(document.relationshipArrays ?? []), record], edges), record };
+}
+
+// The held document with the arrays `ids` unpacked: their members ordinary relationships carrying arrayId, after the others, as
+// unpackRelationshipArrays gives them; every other array stays packed. The app holds an array storing a relationship group so, its group's
+// editor changing its every member (docs/relationshipArrays.md, How the app holds it).
+export function unpackRecords(document, ids) {
+    const wanted = (document.relationshipArrays ?? []).filter((record) => ids.has(record.id));
+    if (!wanted.length) return document;
+    const nodesById = nodesOf(document);
+    const edges = [...(document.edges ?? [])];
+    const taken = new Set(edges.map((edge) => edge.id));
+    for (const record of wanted) {
+        const detached = new Set(record.detached ?? []);
+        for (const member of arrayMembers(record)) {
+            if (detached.has(member.id) || taken.has(member.id)) continue;
+            taken.add(member.id);
+            edges.push(expandMember(record, member, nodesById, { withArrayId: true }));
+        }
+    }
+    return { ...document, edges };
+}
+
+// ---- An array's own parameter as one variable for every member: live, or fitted (docs/relationshipArrays.md, Tuning; Live controls) ------
+// A parameter of an array's own (not linked to a shared one, not a column whose members differ) that is a live control, or marked to be
+// fitted, is one value for every member: the document the engine is given links it to a shared parameter of its own, which the engine
+// changes (a live value) or fits as one variable however many members read it; a fitted value is written back to the array's definition.
+// Its id is numbered after every id the document uses, so the model as the app holds it gives the controls and the engine the same ids.
+// Link before anything else numbers new parts after the document's ids (a port's test signal).
+
+const ownArrayParameters = (record) => (record.definition.parameters ?? [])
+    .filter((parameter) => parameter.sharedParameterId === undefined && record.perMember?.parameters?.[parameter.symbol] === undefined);
+
+// The id each of an array's own parameters is given as one variable, by "arrayId:symbol".
+export function arrayParameterIds(document) {
+    const records = document?.relationshipArrays ?? [];
+    const ids = new Map();
+    if (!records.some((record) => ownArrayParameters(record).length)) return ids;
+    let next = Math.max(0, ...collectEntityIds({ ...document, relationshipArrays: undefined }), ...records.map(largestArrayId)) + 1;
+    for (const record of records) for (const parameter of ownArrayParameters(record)) ids.set(`${record.id}:${parameter.symbol}`, next++);
+    return ids;
+}
+
+// The arrays' own parameters that are one variable, each { parameterId, arrayId, arrayName, symbol, name, unit, value, mode, control, tuning }:
+// the live ones (`live`) and those marked to be fitted (`tuning`).
+function arrayParameterVariables(document, { live = false, tuning = false, constants = false } = {}) {
+    const ids = arrayParameterIds(document);
+    const found = [];
+    for (const record of document?.relationshipArrays ?? []) {
+        for (const parameter of ownArrayParameters(record)) {
+            const isLive = parameter.mode === 'live';
+            if (!((live && isLive) || (tuning && !isLive && parameter.tuning) || (constants && !isLive))) continue;
+            found.push({
+                parameterId: ids.get(`${record.id}:${parameter.symbol}`), arrayId: record.id, arrayName: record.name, symbol: parameter.symbol,
+                name: parameter.name ?? parameter.symbol, unit: parameter.unit ?? '', value: parameter.value, mode: isLive ? 'live' : 'constant',
+                ...(isLive && parameter.control ? { control: parameter.control } : {}), ...(!isLive && parameter.tuning ? { tuning: parameter.tuning } : {})
+            });
+        }
+    }
+    return found;
+}
+
+// The arrays' parameters to fit, and those that are live controls.
+export const arrayTuningVariables = (document) => arrayParameterVariables(document, { tuning: true });
+export const arrayLiveVariables = (document) => arrayParameterVariables(document, { live: true });
+
+// The document as the engine is given it: each array parameter that is a live control (and, with `tuning`, each to be fitted; with
+// `constants`, every other own one too) linked to its shared parameter, which carries its value, unit, mode and range or bounds. A document
+// with no such parameter is returned as it is.
+export function withArrayParametersLinked(document, { tuning = false, constants = false } = {}) {
+    const variables = arrayParameterVariables(document, { live: true, tuning, constants });
+    if (!variables.length) return document;
+    const taken = new Set([...(document.sharedParameters ?? []).map((shared) => shared.symbol)]);
+    const shared = variables.map((variable) => {
+        let symbol = `${variable.symbol}Array`;
+        for (let suffix = 2; taken.has(symbol); suffix += 1) symbol = `${variable.symbol}Array${suffix}`;
+        taken.add(symbol);
+        return {
+            id: variable.parameterId, name: `${variable.arrayName} · ${variable.name}`, symbol, value: variable.value, unit: variable.unit, mode: variable.mode,
+            ...(variable.control ? { control: structuredClone(variable.control) } : {}), ...(variable.tuning ? { tuning: structuredClone(variable.tuning) } : {})
+        };
+    });
+    const linked = new Map(variables.map((variable) => [`${variable.arrayId}:${variable.symbol}`, variable.parameterId]));
+    const records = document.relationshipArrays.map((record) => {
+        if (!variables.some((variable) => variable.arrayId === record.id)) return record;
+        const next = structuredClone(record);
+        for (const parameter of next.definition.parameters ?? []) {
+            const id = linked.get(`${record.id}:${parameter.symbol}`);
+            if (id === undefined) continue;
+            parameter.sharedParameterId = id;
+            parameter.mode = 'constant';
+            delete parameter.tuning;
+            delete parameter.control;
+        }
+        return next;
+    });
+    return { ...withHeldRecords(document, records), sharedParameters: [...(document.sharedParameters ?? []), ...shared] };
+}
+
+// For tuning, every own parameter of an array is one variable: those to fit, and the rest, so an objective can name each by one name
+// (an expanded model's relationships would each have their own name for the same value).
+export const withArrayTuningLinked = (document) => withArrayParametersLinked(document, { tuning: true, constants: true });
+// For a live twin, the live and tunable ones: those an engineer may set, the estimator track and a refit find, as shared parameters.
+export const withArrayTwinLinked = (document) => withArrayParametersLinked(document, { tuning: true });
+export const withArrayLiveLinked = (document) => withArrayParametersLinked(document);
+
+// The held document with the fitted values (`fitted`, Map parameterId → value, the ids arrayTuningVariables gave) written into the arrays'
+// definitions, every member's value at once.
+export function withArrayFittedValues(document, fitted) {
+    const variables = arrayTuningVariables(document).filter((variable) => fitted.has(variable.parameterId) && Number.isFinite(fitted.get(variable.parameterId)));
+    if (!variables.length) return document;
+    const records = document.relationshipArrays.map((record) => {
+        const mine = variables.filter((variable) => variable.arrayId === record.id);
+        if (!mine.length) return record;
+        const next = structuredClone(record);
+        for (const variable of mine) next.definition.parameters.find((parameter) => parameter.symbol === variable.symbol).value = fitted.get(variable.parameterId);
+        return next;
+    });
+    return withHeldRecords(document, records);
 }

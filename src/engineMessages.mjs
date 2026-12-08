@@ -9,6 +9,7 @@
 // with a newer engine, or the other way round, never shows less than the engine said.
 
 import { currentLanguage, english, formatList, formatNumber, joinList, ownMessage, sourceLanguage, t } from './i18n.mjs';
+import { modelRelationships } from './modelRelationships.mjs';
 
 // Names the engine puts together in English, as the parts they are made of: a relationship, a node's own part or its program
 // in a list of what sets a state ("relationship \"Drive\"", "Arm's own part \"\\mathrm{v}\"", "Tank's program"), where a program
@@ -80,9 +81,11 @@ function nameInDocument(argument, document) {
     const id = String(argument.entityId ?? '');
     const nodes = document?.nodes ?? [];
     const edges = document?.edges ?? [];
+    // A relationship array's member, named as the array names it (docs/relationshipArrays.md): made only when asked for.
+    const member = () => ((document?.relationshipArrays ?? []).length && /^\d+$/.test(id) ? modelRelationships(document).memberEdge(Number(id)) : null);
     switch (argument.entityKind) {
         case 'node': return nodes.find(sameId(id))?.name || undefined;
-        case 'edge': return edges.find(sameId(id))?.name || undefined;
+        case 'edge': return edges.find(sameId(id))?.name || member()?.name || undefined;
         case 'state': {
             for (const node of nodes) {
                 const state = (node.states ?? []).find(sameId(id));
@@ -91,7 +94,7 @@ function nameInDocument(argument, document) {
             return undefined;
         }
         case 'part': {
-            const edge = edges.find(sameId(id));
+            const edge = edges.find(sameId(id)) ?? member();
             if (edge) return say('engine.part.relationship', { name: edge.name ?? '' });
             const node = nodes.find((candidate) => (candidate.sourceTerms ?? []).some(sameId(id)));
             return node ? say('engine.part.ownPart', { node: node.name ?? '' }) : undefined;

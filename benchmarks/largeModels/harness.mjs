@@ -12,8 +12,9 @@
 //                         (sizes are relationships); repeat for several (the default: all three)
 //   --sizes <a,b,…>       the sizes, for every family given (defaults: allToAll 100,200,300; distinct 5000,20000,45000)
 //   --periods <n>         allToAll's run, in the fireflies' periods (default 1)
-//   --steps <a,b,…>       make, open, save, validate, run, decode-last, decode-all, decode-stream, decode-columns (default all; make
-//                         always runs)
+//   --steps <a,b,…>       make, open, save, validate, run, decode-last, decode-all, decode-stream, decode-columns (default all of these;
+//                         make always runs), and app-open, asked for alone: the model opened in the app off the screen, its time and
+//                         the window's peak memory (benchmarks/largeModels/appOpen.mjs; one driven run at a time, never while locked)
 //   --engine <path>       the engine (default out/engine/konjugateEngine)
 //   --budget-mb <n>       a step whose estimated peak is over this is skipped and said so (default 2500)
 //   --minimum-free <n>    on macOS, stop before a step when the system's free memory is below this percentage, since another job is
@@ -32,16 +33,18 @@ import { families } from './models.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const stepScript = fileURLToPath(new URL('./step.mjs', import.meta.url));
-const allSteps = ['make', 'open', 'save', 'validate', 'run', 'decode-last', 'decode-all', 'decode-stream', 'decode-columns'];
+const allSteps = ['make', 'open', 'save', 'validate', 'run', 'decode-last', 'decode-all', 'decode-stream', 'decode-columns', 'app-open'];
 const defaultSizes = { allToAll: [100, 200, 300], allToAllArray: [100, 200, 300, 1000], distinct: [5000, 20000, 45000] };
 
 // Each step's peak, estimated from its relationships, measured for the proposal (docs/proposals/largerProjects.md, Memory per
 // relationship): 5.0 KB of indented JSON, 3.4 KB of objects, 26 KB of the engine's property tree and some 11 KB more to run it.
 const megabyte = 2 ** 20;
-const perRelationship = { make: 20e3, open: 18e3, save: 20e3, validate: 30e3, run: 42e3, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3 };
-// A relationship array's member, measured at 500 and 1,000 fireflies (docs/relationshipArrays.md, What it costs): nothing in the file,
-// every member an object once the window unpacks it (stage 1), some 150 bytes to validate and 800 to run, its resets compiled once.
-const perArrayMember = { make: 0, open: 18e3, save: 24e3, validate: 150, run: 800, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3 };
+// app-open is the window's renderer (its peak, not this process's): a whole window of relationships for a model without arrays.
+const perRelationship = { make: 20e3, open: 18e3, save: 20e3, validate: 30e3, run: 42e3, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3, 'app-open': 20e3 };
+// A relationship array's member, measured at 500 and 1,000 fireflies (docs/relationshipArrays.md, What it costs): nothing in the file, nothing
+// to open or save (the window holds a large array packed, stage 2), some 150 bytes to validate and 800 to run, its resets compiled once, and
+// in the window a few typed numbers for its drawing and picking.
+const perArrayMember = { make: 0, open: 0, save: 0, validate: 150, run: 800, 'decode-last': 2e3, 'decode-all': 4e3, 'decode-stream': 2e3, 'decode-columns': 1e3, 'app-open': 100 };
 const estimatedBytes = (step, relationships, arrayed = false) => 200 * megabyte + (arrayed ? perArrayMember : perRelationship)[step] * relationships;
 
 const { values: options } = parseArgs({
@@ -58,7 +61,7 @@ const { values: options } = parseArgs({
 });
 const chosenFamilies = options.family ?? families;
 for (const family of chosenFamilies) if (!families.includes(family)) throw new Error(`Unknown family ${family}; expected ${families.join(', ')}.`);
-const steps = options.steps ? options.steps.split(',') : allSteps;
+const steps = options.steps ? options.steps.split(',') : allSteps.filter((step) => step !== 'app-open');
 for (const step of steps) if (!allSteps.includes(step)) throw new Error(`Unknown step ${step}; expected ${allSteps.join(', ')}.`);
 const budget = Number(options['budget-mb']) * megabyte;
 
@@ -106,6 +109,7 @@ outer: for (const family of chosenFamilies) {
                     const args = step === 'make' ? ['make', family, String(size), options.periods, directory]
                         : step === 'validate' || step === 'run' ? [step, directory, options.engine]
                         : step.startsWith('decode') ? ['decode', directory, step.slice('decode-'.length)]
+                        : step === 'app-open' ? [step, directory, String(size), arrayed ? 'array' : 'none']
                         : [step, directory];
                     const measured = await runStep(args);
                     if (step === 'make') relationships = measured.relationships;
@@ -115,7 +119,7 @@ outer: for (const family of chosenFamilies) {
                 const note = row.skipped ?? (row.code ? `exit ${row.code} ${row.diagnostics ?? ''}` : row.step === 'make' ? `${mb(row.textBytes)} MB text, ${mb(row.fileBytes)} MB file`
                     : row.resultBytes ? `${mb(row.resultBytes)} MB result` : row.heapBytes !== undefined ? `${mb(row.heapBytes)} MB held, ${row.checkpoints} checkpoints` : '');
                 console.log([family.padEnd(9), String(size).padStart(5), String(relationships ?? '').padStart(14), `  ${step.padEnd(13)}`, String(row.milliseconds ?? '').padStart(7),
-                    mb(row.residentBytes).padStart(12), mb(row.engineResidentBytes).padStart(10), ` ${note}`].join(' '));
+                    mb(row.rendererPeakBytes ?? row.residentBytes).padStart(12), mb(row.engineResidentBytes).padStart(10), ` ${note}`].join(' '));
             }
         } finally {
             await rm(directory, { recursive: true, force: true });

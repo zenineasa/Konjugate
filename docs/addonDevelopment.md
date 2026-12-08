@@ -215,6 +215,8 @@ The context contains metadata, not the full model or result sample storage. It r
 
 It also carries the model's `nodes` and `edges` as they appear: each node's `id`, `title`, `shape`, `color`, `rotation`, `scale`, its imported `mesh` (`{ position, normal, index }`) when it has one, and its `parts` when its appearance has them (see [Project schema](projectSchema.md)): the meshes of bodies the node reports the pose of, such as a robot's links, each named by the `prefix` of its pose states.
 
+A relationship array (see [Relationship arrays](relationshipArrays.md)) is one relationship written once for many pairs of nodes. While the model's arrays hold at most 10,000 members in all, each member is among `edges` as any relationship is, with its array's `arrayId`. `relationshipArrays` lists every array whatever its size: `{ id, title, members, pattern, nodeIds | pairs, enabled, membersListed }`, its members the pairs of `nodeIds` its `pattern` takes (`orderedPairs`: every ordered pair; `unorderedPairs`: every pair once) or its `pairs`, and `membersListed` false when they are not among `edges` (a larger model, whose members are not handed over one by one).
+
 ### `listSignals()`
 
 Returns a promise for the signal catalogue. It requires `results.read`.

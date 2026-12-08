@@ -6,6 +6,7 @@
 // only the engine that does the run differs.
 
 import { LocalizedError, t } from './i18n.mjs';
+import { modelRelationships } from './modelRelationships.mjs';
 
 export const maximumSuppliedSamples = 5000;
 // A run length the window chooses is limited by engine steps, not by time: models count time in whatever
@@ -225,7 +226,7 @@ export function runManifest({ modelSha256, appVersion, addon, importerId, import
         ...(importerOptions && Object.keys(importerOptions).length ? { importerOptions } : {}),
         ...(overrides && Object.keys(overrides).length ? { overrides } : {}),
         inputs: inputs.map(({ role, name, sha256: hash, bytes, url, retrievedAt }) => ({ role, name, sha256: hash, bytes, ...(url ? { url, retrievedAt } : {}) })),
-        model: { sha256: modelSha256, nodes: document.nodes.length, edges: document.edges.length },
+        model: { sha256: modelSha256, nodes: document.nodes.length, edges: modelRelationships(document).count() },
         runConfiguration: config,
         scenario: scenario ? {
             scenarioId: scenario.scenarioId, name: scenario.name, description: scenario.description, forkAt: scenario.forkAt,

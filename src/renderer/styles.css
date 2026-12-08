@@ -1030,12 +1030,13 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .diagnosticsEntry-error .diagnosticsEntryMessage { color: #e0929a; }
 .diagnosticsEntry-warning .diagnosticsEntryMessage { color: #d9b06b; }
 .editorCard { width: 390px; }
-.edgeEditor, .edgeGroupEditor, .causalInference, .parameterTuning { width: 440px; }
+.edgeEditor, .edgeGroupEditor, .relationshipArrayEditor, .causalInference, .parameterTuning { width: 440px; }
 /* Every editor card (a node's, a source term's, a relationship's, a relationship group's) is one width. */
 [data-entity-editor] { width: 440px; }
 .contextCard.nodeEditor,
 .contextCard.edgeEditor,
 .contextCard.edgeGroupEditor,
+.contextCard.relationshipArrayEditor,
 .contextCard.causalInference,
 .contextCard.parameterTuning {
     position: fixed; z-index: 34; top: calc(var(--title-height) + var(--tools-height) + 10px); right: 10px;
@@ -1045,11 +1046,13 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .contextCard.nodeEditor > header,
 .contextCard.edgeEditor > header,
 .contextCard.edgeGroupEditor > header,
+.contextCard.relationshipArrayEditor > header,
 .contextCard.causalInference > header,
 .contextCard.parameterTuning > header { position: sticky; z-index: 2; top: 0; background: rgb(14 25 34 / 98%); }
 .contextCard.nodeEditor > footer,
 .contextCard.edgeEditor > footer,
 .contextCard.edgeGroupEditor > footer,
+.contextCard.relationshipArrayEditor > footer,
 .contextCard.causalInference > footer,
 .contextCard.parameterTuning > footer { position: sticky; z-index: 2; bottom: 0; background: rgb(14 25 34 / 98%); border-top: 1px solid #263742; }
 .contextCard.nodeEditor > footer[hidden] { display: none; }
@@ -2241,7 +2244,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
     /* The list above the detail, as the Examples window's: the two columns of the desktop's rule are more than a phone is wide. */
     .extensionsDialog .examplesExplorerBody { grid-template-columns: minmax(0, 1fr); }
     .webProgramEditorPanel { min-width: 0; }
-    .contextCard:is(.nodeEditor, .edgeEditor, .edgeGroupEditor, .causalInference, .parameterTuning) { width: calc(100% - 20px); bottom: calc(var(--math-keyboard-inset, 0px) + 10px + var(--sheet-floor, 0px)); }
+    .contextCard:is(.nodeEditor, .edgeEditor, .edgeGroupEditor, .relationshipArrayEditor, .causalInference, .parameterTuning) { width: calc(100% - 20px); bottom: calc(var(--math-keyboard-inset, 0px) + 10px + var(--sheet-floor, 0px)); }
     /* A card placed by script (a position from where the person last put it, or from the button that opened it) has no use for that here:
        on a phone it is docked, so the inline left and top are overridden. */
     .assistantPanel { left: 10px !important; top: calc(var(--title-height) + var(--tools-height) + 10px) !important; width: calc(100% - 20px); height: calc(100% - var(--title-height) - var(--tools-height) - 24px); }
@@ -2382,7 +2385,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
     [data-web-edition] .webEditionBanner { right: calc(var(--dock-width) + 8px); }
     .tourFloating { right: calc(var(--dock-width) + 12px) !important; }
     /* The cards that cover the canvas leave the rail in sight. */
-    .contextCard:is(.nodeEditor, .edgeEditor, .edgeGroupEditor, .causalInference, .parameterTuning) { right: calc(var(--dock-width) + 8px); width: calc(100% - var(--dock-width) - 16px); }
+    .contextCard:is(.nodeEditor, .edgeEditor, .edgeGroupEditor, .relationshipArrayEditor, .causalInference, .parameterTuning) { right: calc(var(--dock-width) + 8px); width: calc(100% - var(--dock-width) - 16px); }
     .assistantPanel { left: 8px !important; width: calc(100% - var(--dock-width) - 16px); }
     .contextCard.diagnosticsPanel { right: var(--dock-width) !important; }
     :is(.executionSummaryCard, .stabilityFindingsCard) { right: 8px; left: 8px; }
@@ -2412,7 +2415,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
         inset: auto 8px 8px auto !important; width: min(340px, 60%) !important; max-height: calc(100% - var(--tools-height) - 16px); border: 1px solid #3a4d58; border-radius: 12px;
     }
     :is(#nodeContextMenu, #edgeContextMenu, #waypointContextMenu, #addPalette)::before { display: none; }
-    .contextCard:is(.nodeEditor, .edgeEditor, .edgeGroupEditor, .causalInference, .parameterTuning) { width: min(440px, calc(100% - 20px)); }
+    .contextCard:is(.nodeEditor, .edgeEditor, .edgeGroupEditor, .relationshipArrayEditor, .causalInference, .parameterTuning) { width: min(440px, calc(100% - 20px)); }
     .assistantPanel { left: auto !important; right: 10px; top: calc(var(--tools-height) + 10px) !important; width: min(420px, calc(100% - 20px)); height: calc(100% - var(--tools-height) - 20px); }
     .contextCard.diagnosticsPanel { inset: var(--tools-height) 0 var(--sheet-floor, 0px) auto !important; width: min(50%, 400px) !important; }
     :is(.executionSummaryCard, .stabilityFindingsCard) { left: auto; right: 10px; width: min(320px, calc(100% - 20px)); max-height: calc(100% - 120px); }
@@ -2420,7 +2423,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
     .tourFloating { left: auto !important; width: min(420px, calc(100% - 24px)); }
     .resultTransport, .resultTransport.liveMode { right: 8px; bottom: 6px; left: 8px; padding: 8px 12px 10px; }
     /* A card open over the results gets the height: the bar keeps only its scrubber, and the card its notice. */
-    body:has(.contextCard:is(.nodeEditor, .edgeEditor, .edgeGroupEditor):not(.hidden)) .resultTransport .transportControlBar { display: none; }
+    body:has(.contextCard:is(.nodeEditor, .edgeEditor, .edgeGroupEditor, .relationshipArrayEditor):not(.hidden)) .resultTransport .transportControlBar { display: none; }
     .contextCard .resultReadOnlyNotice { display: none; }
 }
 
@@ -2939,6 +2942,10 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .relationshipResetChip { display: block; margin: 3px 0; padding: 2px 7px; color: #b8c7ce; text-align: left; background: rgb(224 193 90 / 6%); border: 1px solid #3b5f69; border-radius: 10px; font-size: 8.5px; cursor: pointer; }
 .relationshipResetChip:hover { border-color: #3c6670; background: rgb(224 193 90 / 12%); }
 .relationshipResetChip small { color: #9fb2ba; font-size: 8px; }
+/* The relationship arrays a node is in, under its states: a label, then a link to each array's card. */
+.nodeEditorArrays { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 6px 0 0; color: #9fb2ba; font-size: 9px; }
+.nodeArrayLink { padding: 0; color: #e0c15a; background: none; border: 0; font-size: 9px; cursor: pointer; }
+.nodeArrayLink:hover { text-decoration: underline; }
 
 /* A relationship's Equations tab, drawn from its side: each state it lands on as a row of that state's equation. */
 #edgeLanding .equationLine { flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -3149,3 +3156,29 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 /* Settings › General › About › Third-party licences: each carried toolchain's notices, one row per text (src/toolchainPins.mjs). */
 .thirdPartyLicenceGroup { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .thirdPartyLicence { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+/* A relationship array's card (docs/relationshipArrays.md, The canvas and the editor), the member under the pointer, and a detach's notice. */
+.relationshipArrayEditor section { padding: 10px 14px; border-top: 1px solid #1f343b; }
+.relationshipArrayEditor h3 { margin: 0 0 6px; color: #8fa6af; font-size: 10px; font-weight: 600; text-transform: none; }
+.arrayEditorCount { display: block; margin-top: 2px; color: #7f97a0; font-size: 10px; }
+.arrayWrittenOnce { background: rgb(217 180 60 / 5%); }
+.arrayDefinition { display: grid; gap: 4px; color: #d5e1e6; font-size: 11px; overflow-x: auto; }
+.arrayFacts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 8px 0 4px; font-size: 10px; }
+.arrayFacts dt { color: #7f97a0; }
+.arrayFacts dd { margin: 0; color: #c9d7dc; }
+.arrayParameters { display: grid; gap: 3px; font-size: 10px; color: #c9d7dc; }
+.arrayParameters .arrayVaries { color: #d9b43c; }
+.arrayLink { margin-top: 6px; padding: 0; color: #62e1d5; background: none; border: 0; font-size: 10px; cursor: pointer; }
+.arrayMemberCard { background: rgb(255 255 255 / 3%); }
+.arrayMemberCard > strong { display: block; color: #f0f5f7; font-size: 12px; }
+.arrayMemberNumber { display: block; margin: 2px 0 8px; color: #7f97a0; font-size: 10px; }
+.arrayMemberCard .builderRows label { display: grid; grid-template-columns: 1fr 110px; align-items: center; gap: 8px; font-size: 10px; color: #c9d7dc; }
+.arrayMemberActions { display: flex; gap: 8px; margin: 10px 0 6px; }
+.arrayMemberActions button, .arrayStoreBack { padding: 5px 10px; color: #c9d7dc; background: #13262c; border: 1px solid #31525a; border-radius: 5px; font-size: 10px; }
+.arrayMemberActions button:disabled, .arrayStoreBack:disabled { opacity: .45; cursor: default; }
+.arrayMemberHover { position: fixed; z-index: 40; display: grid; gap: 2px; padding: 6px 9px; color: #e6eef1; background: rgb(10 22 26 / 92%); border: 1px solid #d9b43c; border-radius: 6px; font-size: 10px; pointer-events: none; }
+.arrayMemberHover[hidden] { display: none; }
+.arrayMemberHover span { color: #8fa6af; }
+.arrayToast { position: fixed; left: 50%; bottom: 46px; z-index: 50; display: flex; align-items: center; gap: 12px; padding: 8px 12px; color: #e6eef1; background: #102227; border: 1px solid #31525a; border-radius: 7px; font-size: 11px; transform: translateX(-50%); }
+.arrayToast[hidden] { display: none; }
+.arrayToast button { color: #62e1d5; background: none; border: 1px solid #31525a; border-radius: 5px; padding: 3px 9px; font-size: 10px; }

@@ -9,6 +9,7 @@
 
 import { catalogMessage } from './engineMessages.mjs';
 import { formatList, joinList, t } from './i18n.mjs';
+import { modelRelationships } from './modelRelationships.mjs';
 
 const fmuRefusal = /^The FMU '(.+?)' (refused|failed fatally in) (\S+)(?: \(([^)]*)\))?(?: at t = (\S+?))?: (.*)$/s;
 
@@ -163,7 +164,9 @@ export function describeRunFailure(message, document = {}, fmuPorts = {}, runFai
 
     // From an engine before codes: its sentence, with a relationship named by its name rather than its number.
     const relationship = /^The relationship (\d+) /.exec(text);
-    const edge = relationship ? edges.find((candidate) => String(candidate.id) === relationship[1]) : null;
+    // A relationship array's member too, named as the array names it.
+    const edge = relationship ? edges.find((candidate) => String(candidate.id) === relationship[1])
+        ?? ((document?.relationshipArrays ?? []).length ? modelRelationships(document).memberEdge(Number(relationship[1])) : null) : null;
     const sentence = edge ? text.replace(/^The relationship \d+ /, `The relationship '${edge.name ?? edge.id}' `) : text;
     const lines = [];
     if (/non-finite/.test(text)) lines.push(t('runFailure.nonFinite'));

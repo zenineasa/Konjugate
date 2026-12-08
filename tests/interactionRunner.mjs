@@ -19,6 +19,9 @@ import { unzipSync, zipSync } from 'fflate';
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { decodeProjectFile, encodeProjectFile } from '../src/projectFile.mjs';
+import { arrayParameterIds, heldRelationshipArrays, packRelationshipArrays, storeAsRelationshipArray } from '../src/relationshipArrays.mjs';
+import { allToAllFireflies, conductionGroup, diffusionArray } from './fixtures/relationshipArrayModels.mjs';
+import { largeModel } from '../benchmarks/largeModels/models.mjs';
 import { projectFilesIn, savedFingerprint } from './fixtures/roundTripSaves.mjs';
 import { labelInSentence } from '../src/twinWindow/common.mjs';
 // A pad as the app names it: its id without the kind in brackets ("Left joystick (simulated)" is "Left joystick").
@@ -7377,9 +7380,54 @@ export async function runInteractionTests(driver) {
         assert.equal(await relationshipCount(), before);
     });
 
-    // Relationship arrays (docs/relationshipArrays.md, stage 1 of docs/proposals/largerProjects.md): the canvas still shows the members as
-    // relationships; the file holds one array.
-    await run('a relationship and every one like it are stored as one array and back as separate relationships, each one undoable step, the file byte for byte', async () => {
+    // Relationship arrays (docs/relationshipArrays.md, stages 1 and 2 of docs/proposals/largerProjects.md): an array is drawn as one thing,
+    // its members picked, found, changed alone, plotted and detached in its card; the file holds one array.
+    // `ownStrength`: the pulses' strength the array's own, not the shared parameter the example links.
+    // `tuning`: that own strength marked to be fitted, within these bounds.
+    const loadArrayedFireflies = async (count = 10, { ownStrength = false, tuning = null } = {}) => {
+        await putAwayLeftovers();
+        const { arrayed } = allToAllFireflies(count, 2);
+        if (ownStrength) {
+            for (const parameter of [arrayed.relationshipArrays[0].definition, ...arrayed.edges].flatMap((relationship) => relationship.parameters ?? [])) {
+                delete parameter.sharedParameterId;
+                parameter.value = 0.1;
+                if (tuning) parameter.tuning = { ...tuning };
+            }
+        }
+        const file = packRelationshipArrays(arrayed);
+        await evaluate(window, `(async () => {
+            if (window.__debugTour?.active()) window.__debugTour.stop();
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(file)}, 'fireflies.kjt');
+        })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === ${count} && window.__arrayMembersDrawn() === ${count * (count - 1) / 2}`, 'The array of pulses did not open.');
+        await settle(window, 'validation', 'The array\'s validation');
+        return file;
+    };
+    const fileContent = () => evaluate(window, `window.__debugProject.fileContent()`);
+    const arrayCardOpen = `!document.querySelector('#relationshipArrayEditor').classList.contains('hidden')`;
+    // Member `index` (its place in the pattern) picked as a person picks it: pointed at, then clicked. Where members cross (the example's
+    // ring), `anyMember` takes whichever is nearest the pointer there.
+    const pickArrayMember = async (index, { anyMember = false, array = 'Pulses' } = {}) => {
+        // Another card (a node's, opened by selecting it) is put away, the selection kept, so it does not cover the member; pointed at
+        // again (a pixel apart, so the pointer moves) until it is named, as the canvas may still settle after the card went.
+        await evaluate(window, `document.querySelectorAll('.contextCard:not(#relationshipArrayEditor)').forEach((card) => card.classList.add('hidden'))`);
+        let point = null;
+        const named = await retryGesture(window, async () => {
+            // A third of the way along it, not its middle: in a ring every diameter's middle is the same point, where the member nearer
+            // the eye is the one picked.
+            point = await canvasPoint(window, `window.__arrayMemberScreenPoint(${JSON.stringify(array)}, ${index}, 0.3)`);
+            await window.mouseMove({ x: point.x + 1, y: point.y });
+            await window.mouseMove(point);
+        }, `!document.querySelector('#arrayMemberHover').hidden`);
+        assert.ok(named, 'Pointing at a member did not name it.');
+        const name = await evaluate(window, `document.querySelector('#arrayMemberHover strong').textContent`);
+        await window.click(point);
+        await waitFor(window, `${arrayCardOpen} && ${anyMember ? 'window.__arrayPicked() !== null' : `window.__arrayPicked()?.index === ${index}`}`, 'Clicking a member did not pick it in its array\'s card.');
+        return name;
+    };
+
+    await run('a relationship and every one like it are stored as one array, drawn as one, and back as separate relationships, each one undoable step, the file byte for byte', async () => {
         await putAwayLeftovers();
         const content = await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'papers', 'fireflySynchrony.kjt')));
         await evaluate(window, `(async () => {
@@ -7388,56 +7436,604 @@ export async function runInteractionTests(driver) {
             await window.__debugProject.load(${content}, 'fireflySynchrony.kjt');
         })()`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 10`, 'The Firefly Synchrony example did not load.');
-        const fileContent = () => evaluate(window, `window.__debugProject.fileContent()`);
         const asOpened = await fileContent();
         const pulses = (await savedProject()).edges;
         assert.equal(pulses.length, 45);
         const rowOf = (id) => `document.querySelector('.relationshipRow[data-relationship="${id}"]').closest('.bundleLabel')`;
-        const openMenu = async (id) => {
-            await rightClickElement(window, rowOf(id));
-            await waitFor(window, `!document.querySelector('#edgeContextMenu').classList.contains('hidden')`, 'Right-clicking a pulse did not open its menu.');
-        };
-        // Right-clicked, a pulse offers to store it and every one like it as one array; nothing offers the way back yet.
-        await openMenu(pulses[7].id);
+        await rightClickElement(window, rowOf(pulses[7].id));
+        await waitFor(window, `!document.querySelector('#edgeContextMenu').classList.contains('hidden')`, 'Right-clicking a pulse did not open its menu.');
         assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsArray').hidden`), false, 'A pulse does not offer Store as one array.');
-        assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsSeparate').hidden`), true);
         assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsArray strong').textContent`), tr('canvas.edgeMenu.storeAsArray'));
         await evaluate(window, `document.querySelector('#edgeContextStoreAsArray').click()`);
-        await waitFor(window, `window.__debugProject.serialize().edges.every((edge) => edge.arrayId != null)`, 'The pulses were not stored as one array.');
+        await waitFor(window, `window.__arrayMembersDrawn() === 45`, 'The pulses were not stored and drawn as one array.');
         assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.edgeMenu.storedAsArray', { count: 45, name: 'Pulses' }));
-        // Every pulse is still drawn, and the file holds one array, the sentinel first.
-        assert.equal(await evaluate(window, `document.querySelectorAll('.relationshipRow[data-relationship]').length`), 45);
+        // Drawn as one array: no relationship of its own left, the model held packed.
+        assert.equal(await evaluate(window, `document.querySelectorAll('.relationshipRow[data-relationship]').length`), 0);
+        assert.equal((await savedProject()).edges.length, 0);
         const arrayed = await fileContent();
         const file = JSON.parse(arrayed);
         assert.ok(file.requires.includes('relationshipArrays'));
         assert.equal(file.edges.length, 1);
         assert.equal(file.edges[0].sentinel, 'relationshipArrays');
-        assert.equal(file.relationshipArrays.length, 1);
         assert.equal(file.relationshipArrays[0].members.pattern, 'unorderedPairs');
         assert.ok(arrayed.length * 3 < asOpened.length, 'The array does not make the file smaller.');
-        // Opened again, the same model, and the same file byte for byte.
+        // Opened again, the same file byte for byte.
         await evaluate(window, `window.__debugProject.load(${arrayed}, 'fireflySynchrony.kjt')`);
-        await waitFor(window, `document.querySelectorAll('.relationshipRow[data-relationship]').length === 45`, 'The array did not open as its 45 pulses.');
-        const firstDifference = (a, b) => {
-            const [x, y] = [a.split('\n'), b.split('\n')];
-            const at = x.findIndex((line, index) => line !== y[index]);
-            return at < 0 ? '' : `line ${at + 1}: ${JSON.stringify(x.slice(Math.max(0, at - 3), at + 3))} against ${JSON.stringify(y.slice(Math.max(0, at - 3), at + 3))}`;
-        };
-        const reopened = await fileContent();
-        assert.equal(reopened, arrayed, `Opened and saved again, the file with the array is not the same bytes: ${firstDifference(reopened, arrayed)}`);
-        // A member offers the way back: every pulse its own relationship again, the file the example's.
-        await openMenu(pulses[20].id);
-        assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsArray').hidden`), true);
-        assert.equal(await evaluate(window, `document.querySelector('#edgeContextStoreAsSeparate').hidden`), false, 'A member does not offer Store as separate relationships.');
-        await evaluate(window, `document.querySelector('#edgeContextStoreAsSeparate').click()`);
-        await waitFor(window, `window.__debugProject.serialize().edges.every((edge) => edge.arrayId == null)`, 'The array was not stored as separate relationships.');
+        await waitFor(window, `window.__arrayMembersDrawn() === 45`, 'The array did not open as its 45 pulses.');
+        assert.equal(await fileContent(), arrayed, 'Opened and saved again, the file with the array is not the same bytes.');
+        // Its card stores it back: every pulse its own relationship again, the file the example's.
+        await pickArrayMember(20, { anyMember: true });
+        await clickElement(window, `document.querySelector('#arrayStoreBack')`);
+        await waitFor(window, `document.querySelectorAll('.relationshipRow[data-relationship]').length === 45 && window.__arrayMembersDrawn() === 0`, 'The array was not stored as separate relationships.');
         assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.edgeMenu.storedAsSeparate', { count: 45, name: 'Pulses' }));
         assert.equal(await fileContent(), asOpened, 'Stored back as separate relationships, the file is not the example\'s, byte for byte.');
-        // Each was one undoable step.
         await undoRedo('undo');
         assert.equal(await fileContent(), arrayed, 'Undo did not bring the array back.');
         await undoRedo('redo');
         assert.equal(await fileContent(), asOpened);
+    });
+
+    await run('a relationship array\'s member is pointed at and picked on the canvas, named by its nodes, the selected node\'s members highlighted', async () => {
+        await loadArrayedFireflies();
+        // The members touching a selected node are highlighted: nine of them for one of ten fireflies.
+        await window.click(await canvasPoint(window, `window.__nodeScreenPoint('Firefly 3')`));
+        const named = await pickArrayMember(12);
+        const picked = await evaluate(window, `window.__arrayPicked()`);
+        assert.equal(picked.highlighted, 9, 'The selected node\'s members are not the ones highlighted.');
+        // The hover card and the member card name it by its two nodes, both ways for a pulse coupling, with its number second.
+        assert.match(named, /^Firefly \d+ ↔ Firefly \d+$/);
+        assert.equal(await evaluate(window, `document.querySelector('#arrayMemberName').textContent`), named);
+        assert.equal(await evaluate(window, `document.querySelector('#arrayMemberNumber').textContent`), tr('cards.relationshipArray.memberNumber', { number: 13, array: 'Pulses' }));
+        assert.equal(await evaluate(window, `document.querySelector('#arrayEditorCount').textContent`), tr('cards.relationshipArray.members', { count: 45 }));
+        assert.equal(await evaluate(window, `document.querySelector('#arrayBetween').textContent`), tr('cards.relationshipArray.betweenUnordered', { count: 10 }));
+        // Its card in the inspector column at the right, as every editor card.
+        assert.ok(await evaluate(window, `document.querySelector('#relationshipArrayEditor').getBoundingClientRect().left > window.innerWidth / 2`), 'The array\'s card is not docked at the right.');
+        // The selected node's members stand out of the haze, which steps back while they are shown.
+        assert.ok(picked.highlightOpacity >= 0.35, `The selected node's members are drawn at ${picked.highlightOpacity}.`);
+        assert.ok(picked.hazeOpacity < picked.hazeOwnOpacity, 'The haze did not step back behind the selected node\'s members.');
+        // A click on the empty canvas lets the member go.
+        // Outside the fireflies' ring, beyond the first of them from its middle: no node and no member there.
+        const ring = await evaluate(window, `Array.from({ length: 10 }, (unused, at) => window.__nodeScreenPoint('Firefly ' + (at + 1)))`);
+        const middle = { x: ring.reduce((sum, point) => sum + point.x, 0) / ring.length, y: ring.reduce((sum, point) => sum + point.y, 0) / ring.length };
+        await window.click({ x: middle.x + 1.4 * (ring[0].x - middle.x), y: middle.y + 1.4 * (ring[0].y - middle.y) });
+        await waitFor(window, `window.__arrayPicked() === null`, 'A click on the empty canvas did not let the member go.');
+    });
+
+    await run('a relationship array\'s member is found by its nodes\' names or its number', async () => {
+        await loadArrayedFireflies();
+        await pickArrayMember(0);
+        const find = async (text) => {
+            await typeInto(`document.querySelector('#arrayFindInput')`, text, 'input');
+            return evaluate(window, `document.querySelector('#arrayFindCount').textContent`);
+        };
+        assert.equal(await find('Firefly 6 ↔ Firefly 2'), tr('cards.relationshipArray.found', { count: 1 }));
+        assert.equal(await evaluate(window, `document.querySelector('#arrayMemberHover').hidden`), true, 'The card naming the member under the pointer stayed up over the one found.');
+        assert.equal(await evaluate(window, `document.querySelector('#arrayMemberName').textContent`), 'Firefly 2 ↔ Firefly 6');
+        assert.equal(await find('#13'), tr('cards.relationshipArray.found', { count: 1 }));
+        assert.equal((await evaluate(window, `window.__arrayPicked()`)).index, 12);
+        assert.equal(await find('Firefly 3'), tr('cards.relationshipArray.found', { count: 9 }));
+        // Enter steps to the next one found.
+        const first = (await evaluate(window, `window.__arrayPicked()`)).index;
+        await evaluate(window, `document.querySelector('#arrayFindInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+        assert.notEqual((await evaluate(window, `window.__arrayPicked()`)).index, first);
+        assert.equal(await find('Firefly 404'), tr('cards.relationshipArray.found', { count: 0 }));
+    });
+
+    await run('a relationship array\'s member\'s own value is changed in its card: a column, one undoable step, the file byte for byte when undone', async () => {
+        // Linked to a shared parameter, the strength is the shared one's, shown and changed there, not in the member's card.
+        const linked = await loadArrayedFireflies();
+        await pickArrayMember(4);
+        const shared = linked.sharedParameters.find((parameter) => parameter.id === linked.relationshipArrays[0].definition.parameters[0].sharedParameterId);
+        assert.equal(await evaluate(window, `document.querySelector('[data-array-parameter="epsilon"]').disabled`), true, 'A member\'s linked value can be changed in its card.');
+        assert.equal(await evaluate(window, `document.querySelector('[data-array-parameter="epsilon"]').value`), String(shared.value));
+        // The array's own strength: a member's value is a column.
+        const opened = await loadArrayedFireflies(10, { ownStrength: true });
+        const before = await fileContent();
+        await pickArrayMember(4);
+        await typeInto(`document.querySelector('[data-array-parameter="epsilon"]')`, '0.25');
+        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].perMember?.parameters?.epsilon?.[4] === 0.25`, 'The member\'s own value was not written in its array\'s column.');
+        const record = (await savedProject()).relationshipArrays[0];
+        assert.equal(record.perMember.parameters.epsilon.filter((value) => value === 0.25).length, 1, 'Only that member has the value.');
+        assert.equal(record.definition.parameters.find((parameter) => parameter.symbol === 'epsilon').value, undefined, 'A column\'s parameter keeps no value of its own.');
+        assert.equal(await evaluate(window, `document.querySelector('[data-array-parameter="epsilon"]').value`), '0.25');
+        assert.match(await evaluate(window, `document.querySelector('#arrayParameters').textContent`), new RegExp(escapeForPattern(tr('cards.relationshipArray.varies', { count: 45 }))));
+        await undoRedo('undo');
+        assert.equal(await fileContent(), before, 'Undoing the member\'s value did not give the file back byte for byte.');
+        assert.ok(JSON.stringify(JSON.parse(before).relationshipArrays) === JSON.stringify(opened.relationshipArrays), 'The file opened is the array as made.');
+        await undoRedo('redo');
+        assert.equal((await savedProject()).relationshipArrays[0].perMember.parameters.epsilon[4], 0.25);
+    });
+
+    await run('a relationship array\'s member is plotted: its two ends\' states over the run, and its part when recorded', async () => {
+        // Equations stored as one array, each member adding a term the run records as its part: the conduction group's, without its group (a
+        // group's array is drawn and edited as its group).
+        await putAwayLeftovers();
+        const plain = structuredClone(conductionGroup().arrayed);
+        plain.edgeGroups = [];
+        for (const edge of plain.edges) delete edge.groupId;
+        for (const record of plain.relationshipArrays ?? []) delete record.definition.groupId;
+        // On a circle, not a line, so that its members do not lie over each other.
+        plain.nodes.forEach((node, at) => { node.position = [12 * Math.cos(2 * Math.PI * at / plain.nodes.length), 12 * Math.sin(2 * Math.PI * at / plain.nodes.length), 0]; });
+        const file = packRelationshipArrays(plain);
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(file)}, 'conduction.kjt');
+        })()`);
+        const members = (await evaluate(window, `window.__arrayMembersDrawn()`));
+        assert.ok(members > 2, 'The array of equations did not open.');
+        await settle(window, 'validation', 'The array\'s validation');
+        await pickArrayMember(2, { array: 'Conduction' });
+        assert.equal(await evaluate(window, `document.querySelector('#arrayPlotMember').disabled`), true, 'A member is offered to plot with no run.');
+        await openRunDialog(window);
+        await evaluate(window, `window.__debugArrays.resetMembersMade()`);
+        await evaluate(window, `(() => {
+            document.querySelector('#runTargetTime').value = '2';
+            const online = document.querySelector('#runOnlineMode'); online.checked = false; online.dispatchEvent(new Event('change', { bubbles: true }));
+            document.querySelector('#startRun').click();
+        })()`);
+        await waitFor(window, `window.__debugResults.completedTo() !== null`, 'The run did not finish.', 60000);
+        await settle(window, 'validation', 'The finished run\'s window');
+        // Run and finished (its stability findings worked out from its nodes), with none of the array's 20 members made.
+        assert.ok(await evaluate(window, `window.__debugArrays.membersMade()`) < 20, 'Finishing the run made every member of the array.');
+        // With the results open, the member is found in its card (picked on the canvas as before the run).
+        if (!await evaluate(window, arrayCardOpen)) await pickArrayMember(2, { array: 'Conduction' });
+        await typeInto(`document.querySelector('#arrayFindInput')`, '#3', 'input');
+        await waitFor(window, `window.__arrayPicked()?.index === 2 && !document.querySelector('#arrayPlotMember').disabled`, 'The member was not found to plot.');
+        await clickElement(window, `document.querySelector('#arrayPlotMember')`);
+        await waitFor(window, `!document.querySelector('#arrayMemberPlot').hidden && (document.querySelector('#arrayMemberPlot').data?.length ?? 0) >= 3`, 'The member was not plotted with its part.', 15000);
+        const traces = await evaluate(window, `document.querySelector('#arrayMemberPlot').data.map((trace) => ({ name: trace.name, points: trace.x.length }))`);
+        // Its two ends' states and its part (what it adds), each over the run; the run recorded the part, so nothing says it did not.
+        assert.ok(traces.length >= 3 && traces.every((trace) => trace.points > 2), `The plot does not show the member's ends and part over the run: ${JSON.stringify(traces)}.`);
+        assert.equal(await evaluate(window, `document.querySelector('#arrayMemberPlotNote').hidden`), true);
+    });
+
+    await run('a relationship array\'s member is detached, asked first, said with Undo, and undoing it gives the file back byte for byte', async () => {
+        await loadArrayedFireflies();
+        const before = await fileContent();
+        const named = await pickArrayMember(9);
+        await evaluate(window, `(() => { window.__asked = ''; window.confirm = (message) => { window.__asked = message; return true; }; })()`);
+        await clickElement(window, `document.querySelector('#arrayDetachMember')`);
+        await waitFor(window, `document.querySelectorAll('.relationshipRow[data-relationship]').length === 1`, 'The detached member was not drawn as an ordinary relationship.');
+        assert.equal(await evaluate(window, `window.__asked`), tr('cards.relationshipArray.detachConfirm', { member: named, array: 'Pulses' }));
+        assert.equal(await evaluate(window, `window.__arrayMembersDrawn()`), 44);
+        const saved = await savedProject();
+        assert.equal(saved.relationshipArrays[0].detached.length, 1);
+        assert.equal(saved.edges.length, 1);
+        assert.equal(await evaluate(window, `document.querySelector('#arrayToastText').textContent`), tr('cards.relationshipArray.detachedNotice', { member: named, array: 'Pulses' }));
+        assert.match(await evaluate(window, `document.querySelector('#arrayDetachedLink').textContent`), new RegExp(escapeForPattern(tr('cards.relationshipArray.detached', { count: 1 }))));
+        // Pointed at, the detached member's own line is the relationship it is now: no member of the array is named over it.
+        const [first, second] = named.split(/ [↔→] /);
+        const ends = await evaluate(window, `[window.__nodeScreenPoint(${JSON.stringify(first)}), window.__nodeScreenPoint(${JSON.stringify(second)})]`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await window.mouseMove({ x: (ends[0].x + ends[1].x) / 2 + 1, y: (ends[0].y + ends[1].y) / 2 });
+        await window.mouseMove({ x: (ends[0].x + ends[1].x) / 2, y: (ends[0].y + ends[1].y) / 2 });
+        await evaluate(window, `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
+        assert.equal(await evaluate(window, `document.querySelector('#arrayMemberHover').hidden`), true, 'A member was named over the detached member\'s own line.');
+        await pickArrayMember(0);
+        // The detached member's own card leads back to its array's.
+        await clickElement(window, `document.querySelector('#arrayDetachedLink')`);
+        await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && !document.querySelector('#edgeEditorArrayLink').hidden`, 'The detached member\'s card does not lead back to its array.');
+        await clickElement(window, `document.querySelector('#edgeEditorArrayLink')`);
+        await waitFor(window, arrayCardOpen, 'The way back did not open the array\'s card.');
+        await clickElement(window, `document.querySelector('#arrayToastUndo')`);
+        await waitFor(window, `window.__arrayMembersDrawn() === 45 && document.querySelectorAll('.relationshipRow[data-relationship]').length === 0`, 'Undo in the notice did not put the member back.');
+        assert.equal(await fileContent(), before, 'Undoing the detach did not give the file back byte for byte.');
+        await undoRedo('redo');
+        assert.equal((await savedProject()).edges.length, 1, 'Redo did not detach it again.');
+    });
+
+    await run('a relationship array is counted as its members, its resets shown in a node\'s card, kept when its nodes are copied, and a deleted node\'s places kept through undo', async () => {
+        const opened = await loadArrayedFireflies();
+        const before = await fileContent();
+        const idOf = (name) => opened.nodes.find((node) => node.name === name).id;
+        // Counted as its 45 relationships, not as the one it is saved as.
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '45');
+        // A firefly's card shows its pulses' kick as one chip for the array, with how many members, which opens the array's card.
+        await window.click(await canvasPoint(window, `window.__nodeScreenPoint('Firefly 3')`));
+        await waitFor(window, `document.querySelector('.relationshipResetChip[data-array-id]') !== null`, 'The firefly\'s card does not show its array\'s resets.');
+        assert.match(await evaluate(window, `document.querySelector('.relationshipResetChip[data-array-id]').textContent`), new RegExp(`Pulses ${escapeForPattern(tr('cards.relationshipArray.members', { count: 9 }))}`));
+        await clickElement(window, `document.querySelector('.relationshipResetChip[data-array-id]')`);
+        await waitFor(window, `${arrayCardOpen} && window.__arrayPicked() !== null`, 'The chip did not open the array\'s card on a member.');
+        // Three fireflies copied and pasted: the three pulses between them come along, as relationships of their own.
+        await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
+        await clickElement(window, `document.querySelector('#copySelection')`);
+        await clickElement(window, `document.querySelector('#pasteSelection')`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 13`, 'The fireflies were not pasted.');
+        const pasted = await savedProject();
+        assert.equal(pasted.edges.length, 3, 'The pulses between the copied fireflies were not pasted with them.');
+        assert.equal(pasted.relationshipArrays[0].members.nodes.list.length, 10, 'Pasting changed the array.');
+        await undoRedo('undo');
+        assert.equal(await fileContent(), before, 'Undoing the paste did not give the file back byte for byte.');
+        // A firefly deleted, then another edit: undoing both puts the first back in its places in the array, the file byte for byte.
+        for (const name of ['Firefly 3', 'Firefly 5']) {
+            await evaluate(window, `window.__debugTransform.selectExactly([${idOf(name)}])`);
+            await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
+        }
+        await waitFor(window, `window.__debugProject.nodeCount() === 8 && window.__arrayMembersDrawn() === 28`, 'Deleting two fireflies did not take their pulses.');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '28');
+        await undoRedo('undo');
+        await undoRedo('undo');
+        await waitFor(window, `window.__arrayMembersDrawn() === 45`, 'Undo did not bring the pulses back.');
+        assert.equal(await fileContent(), before, 'Undoing the deletions did not give the file back byte for byte.');
+    });
+
+    await run('a relationship group stored as one array is drawn and edited as its group: disabling it is saved in the array, undo gives the file back', async () => {
+        await putAwayLeftovers();
+        const file = packRelationshipArrays(conductionGroup().arrayed);
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(file)}, 'conduction.kjt');
+        })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 5 && document.querySelectorAll('.relationshipRow[data-relationship]').length === 20`, 'The group\'s array did not open as its group\'s relationships.');
+        assert.equal(await evaluate(window, `window.__arrayMembersDrawn()`), 0, 'A group\'s array is drawn as an array, not as its group.');
+        const before = await fileContent();
+        await evaluate(window, `window.__debugArrays.openGroup(600)`);
+        await waitFor(window, `!document.querySelector('#edgeGroupEditor').classList.contains('hidden')`, 'The group\'s card did not open.');
+        await clickElement(window, `document.querySelector('#toggleEdgeGroupEnabled')`);
+        await waitFor(window, `window.__debugProject.fileContent() !== ${JSON.stringify(before)}`, 'Disabling the group did not change the file.');
+        const saved = JSON.parse(await fileContent());
+        assert.equal(saved.relationshipArrays.length, 1, 'The group is no longer saved as one array.');
+        assert.deepEqual(saved.edges.map((edge) => edge.sentinel), ['relationshipArrays']);
+        assert.match(JSON.stringify(saved.relationshipArrays[0]), /"enabled":false/, 'The array does not say its members are disabled.');
+        await undoRedo('undo');
+        assert.equal(await fileContent(), before, 'Undoing the group\'s change did not give the file back byte for byte.');
+    });
+
+    await run('a thousand fireflies\' half a million pulses are opened, a firefly\'s card and the parameters table shown, with only the members they show made', async () => {
+        await putAwayLeftovers();
+        // The benchmark's array, written packed and never expanded (benchmarks/largeModels/models.mjs).
+        const { document: file } = largeModel('allToAllArray', 1000);
+        await evaluate(window, `window.__debugArrays.resetMembersMade()`);
+        await evaluate(window, `(async () => {
+            if (window.__debugTour?.active()) window.__debugTour.stop();
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(file)}, 'thousand.kjt');
+        })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 1000 && window.__arrayMembersDrawn() === 499500`, 'The thousand fireflies did not open.', 120000);
+        await settle(window, 'validation', 'The thousand fireflies\' validation');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '499500');
+        const opened = await evaluate(window, `window.__debugArrays.membersMade()`);
+        // A firefly's card: its 999 pulses' resets as one chip.
+        await window.click(await canvasPoint(window, `window.__nodeScreenPoint('Firefly 17')`));
+        await waitFor(window, `document.querySelector('.relationshipResetChip[data-array-id]') !== null`, 'The firefly\'s card does not show its pulses.');
+        assert.match(await evaluate(window, `document.querySelector('.relationshipResetChip[data-array-id]').textContent`), new RegExp(escapeForPattern(tr('cards.relationshipArray.members', { count: 999 }))));
+        // Its card names the array it is in, plainly, and the link opens the array's card on its first member.
+        const link = `document.querySelector('#nodeEditorArrays .nodeArrayLink')`;
+        await waitFor(window, `!document.querySelector('#nodeEditorArrays').hidden && ${link} !== null`, 'The firefly\'s card does not name the array it is in.');
+        assert.equal(await evaluate(window, `${link}.textContent`), tr('cards.node.arrayLink', { array: 'Pulses', members: tr('cards.relationshipArray.members', { count: 999 }) }));
+        await evaluate(window, `${link}.click()`);
+        await waitFor(window, `${arrayCardOpen} && window.__arrayPicked() !== null`, 'The link did not open the array\'s card on a member.');
+        // An add-on is given the array as its record, its half a million members not listed one by one.
+        const forAddons = await evaluate(window, `(() => { const given = window.__debugArrays.addonRelationships(); return { edges: given.edges.length, arrays: given.relationshipArrays }; })()`);
+        assert.equal(forAddons.edges, 0);
+        assert.deepEqual(forAddons.arrays.map(({ title, members, pattern, membersListed }) => ({ title, members, pattern, membersListed })), [{ title: 'Pulses', members: 499500, pattern: 'unorderedPairs', membersListed: false }]);
+        assert.equal(forAddons.arrays[0].nodeIds.length, 1000);
+        const selected = await evaluate(window, `window.__debugArrays.membersMade()`);
+        // The parameters table: the pulses' shared strength, used by every member.
+        await evaluate(window, `if (document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
+        await waitFor(window, `!document.querySelector('#parametersPanel').hidden && document.querySelector('#parametersBody tr.sharedRow') !== null`, 'The parameters table did not open.');
+        const tabled = await evaluate(window, `window.__debugArrays.membersMade()`);
+        await evaluate(window, `document.querySelector('#parametersButton').click()`);
+        // A few thousand at most: one for each firefly in each role for the model's kinds, the selected firefly's 999; never the half million.
+        assert.ok(opened <= 2000, `Opening made ${opened} members.`);
+        assert.ok(selected - opened <= 2000, `Selecting a firefly made ${selected - opened} members.`);
+        assert.ok(tabled - selected <= 1000, `The parameters table made ${tabled - selected} members.`);
+        assert.ok(tabled < 499500 / 100, `${tabled} members were made.`);
+    });
+
+    await run('a relationship array\'s own parameter is a row of the parameters table, changed for every member, one undoable step', async () => {
+        await loadArrayedFireflies(10, { ownStrength: true });
+        // An add-on is given a small array's members among the model's relationships, each with its array's id (docs/addonDevelopment.md).
+        const forAddons = await evaluate(window, `window.__debugArrays.addonRelationships()`);
+        assert.equal(forAddons.edges.length, 45);
+        assert.ok(forAddons.edges.every((edge) => edge.arrayId === forAddons.relationshipArrays[0].id && typeof edge.title === 'string' && edge.title.length > 0 && edge.sourceNodeId !== edge.targetNodeId), JSON.stringify(forAddons.edges[0]));
+        assert.equal(forAddons.relationshipArrays[0].membersListed, true);
+        const before = await fileContent();
+        await evaluate(window, `if (document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
+        const row = `[...document.querySelectorAll('#parametersBody tr')].find((row) => row.querySelector('.symbolCell')?.textContent === 'epsilon')`;
+        await waitFor(window, `Boolean(${row})`, 'The array\'s strength is not in the parameters table.');
+        assert.match(await evaluate(window, `${row}.textContent`), new RegExp(escapeForPattern(`Pulses · ${tr('cards.relationshipArray.members', { count: 45 })}`)));
+        // Offered as one live control for every member, as any parameter is.
+        assert.equal(await evaluate(window, `${row}.querySelector('[data-field="mode"]').disabled`), false, 'An array\'s parameter is not offered as a live control.');
+        await typeInto(`${row}.querySelector('input[data-field="value"]')`, '0.3');
+        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.parameters[0].value === 0.3`, 'The table did not change the array\'s strength.');
+        assert.equal((await savedProject()).relationshipArrays[0].perMember, undefined, 'Every member\'s strength did not change as one.');
+        await undoRedo('undo');
+        assert.equal(await fileContent(), before, 'Undoing the table\'s change did not give the file back byte for byte.');
+        await evaluate(window, `document.querySelector('#parametersButton').click()`);
+    });
+
+    await run('fireflies coupled by a relationship array made a subsystem, another instance placed with its pulses, and the subsystem deleted with them, each undone byte for byte', async () => {
+        const opened = await loadArrayedFireflies();
+        const before = await fileContent();
+        const idOf = (name) => opened.nodes.find((node) => node.name === name).id;
+        const count = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`);
+        await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
+        assert.equal(await evaluate(window, `window.__debugArrays.createSubsystem('Trio')`), true);
+        const made = await savedProject();
+        const trio = made.subsystems.find((subsystem) => subsystem.name === 'Trio');
+        // Its nodes keep every pulse: the array is as it was, and its members crossing the subsystem are its terminals.
+        assert.equal(await count(), '45');
+        assert.deepEqual(made.relationshipArrays, JSON.parse(before).relationshipArrays);
+        assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), new RegExp(escapeForPattern(tr('canvas.subsystem.boundaryPorts', { count: 21 }))));
+        await evaluate(window, `window.__debugArrays.sync()`);
+        const withTrio = await fileContent();
+        // Another instance shares its definition, which holds its three pulses as relationships: those of the first instance are detached, and
+        // the second has its own three.
+        assert.equal(await evaluate(window, `window.__debugArrays.placeAnother(${trio.id})`), true);
+        await waitFor(window, `window.__debugProject.nodeCount() === 13`, 'Another instance was not placed.');
+        assert.equal(await count(), '48');
+        const placed = await savedProject();
+        assert.equal(placed.relationshipArrays[0].detached.length, 3);
+        assert.equal(placed.edges.length, 6);
+        await undoRedo('undo');
+        // Said where the file first differs, if it does.
+        const sameFile = (now, then, what) => {
+            if (now === then) return;
+            let at = 0;
+            while (now[at] === then[at]) at += 1;
+            assert.fail(`${what} It differs at ${at}: …${now.slice(Math.max(0, at - 300), at + 200)}… where it was …${then.slice(Math.max(0, at - 300), at + 200)}…`);
+        };
+        sameFile(await fileContent(), withTrio, 'Undoing the other instance did not give the file back byte for byte.');
+        // Deleted with its fireflies: said with its pulses inside and connecting it, which go with them.
+        const beforeDeleting = await fileContent();
+        await evaluate(window, `window.__debugArrays.remove(${trio.id})`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 7`, 'The subsystem was not deleted.');
+        const said = await evaluate(window, `document.querySelector('#statusText').textContent`);
+        assert.match(said, new RegExp(escapeForPattern(tr('cards.subsystem.relationshipsInside', { count: 3 }))));
+        assert.match(said, new RegExp(escapeForPattern(tr('cards.subsystem.relationshipsConnecting', { count: 21 }))));
+        assert.equal(await count(), '21');
+        await undoRedo('undo');
+        sameFile(await fileContent(), beforeDeleting, 'Undoing the deletion did not give the file back byte for byte.');
+        await undoRedo('undo');
+        sameFile(await fileContent(), before, 'Undoing the subsystem did not give the file back byte for byte.');
+    });
+
+    await run('a relationship array\'s own parameter made live in the parameters table is one live control for every member during a run and in a fork', async () => {
+        await putAwayLeftovers();
+        // Three bodies diffusing along every ordered pair, the conductance k the array's own.
+        const file = packRelationshipArrays(diffusionArray(0.2).arrayed);
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(file)}, 'bodies.kjt');
+        })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 3 && window.__arrayMembersDrawn() === 6`, 'The bodies did not open.');
+        await evaluate(window, `if (document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
+        const row = `[...document.querySelectorAll('#parametersBody tr')].find((row) => row.querySelector('.symbolCell')?.textContent === 'k')`;
+        await waitFor(window, `Boolean(${row})`, 'The conductance is not in the parameters table.');
+        await evaluate(window, `(() => { const mode = ${row}.querySelector('[data-field="mode"]'); mode.value = 'live'; mode.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.parameters[0].mode === 'live'`, 'The conductance was not made live.');
+        await evaluate(window, `document.querySelector('#parametersButton').click()`);
+        const runOnline = async () => {
+            await openRunDialog(window);
+            await evaluate(window, `(() => { document.querySelector('#runTargetTime').value = '2'; const online = document.querySelector('#runOnlineMode'); online.checked = true; online.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#runPacingMode').value = 'realTime'; document.querySelector('#startRunPaused').click(); })()`);
+            await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'paused'`, 'The run was not paused.', 15000);
+        };
+        const result = () => evaluate(window, `(() => { const result = window.__debugSteering.result(); return { samples: result.samples, last: result.samples.at(-1), interventions: result.interventions }; })()`);
+        const finish = async ({ fork = null } = {}) => {
+            await evaluate(window, `document.querySelector('#simulationPauseResume').click()`);
+            await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The run did not complete.', 30000);
+            const done = await result();
+            if (fork) await fork(done);
+            await evaluate(window, `document.querySelector('#closeResults').click()`);
+            await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing results did not ask.');
+            await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
+            await waitFor(window, `!document.querySelector('#closeResultsDialog').open && !document.querySelector('#addButton').disabled`, 'Editing did not come back after the results closed.');
+            return done;
+        };
+        // Its live control, named with the array and its members, set to 0.5 while the run is held before its first step.
+        await runOnline();
+        const liveRow = `[...document.querySelectorAll('#liveParameterRows > *')].find((row) => row.textContent.includes(${JSON.stringify(`Diffusion · ${tr('cards.relationshipArray.members', { count: 6 })}`)}))`;
+        await waitFor(window, `!document.querySelector('#liveParameterPanel').hidden && Boolean(${liveRow})`, 'The array\'s conductance is not among the live controls.');
+        await evaluate(window, `(() => { const input = ${liveRow}.querySelector('input[type="number"]:not([data-wave]):not([data-schedule-duration])'); input.value = '0.5'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        // Forked at 1 s with the conductance 0.9 for every member: the fork holds the change until 1 s, as for any live parameter.
+        let forked = null;
+        const live = await finish({
+            fork: async (parent) => {
+                await evaluate(window, `(() => { const timeline = document.querySelector('#resultTimeline'); timeline.value = '1'; timeline.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+                await evaluate(window, `document.querySelector('#branchesButton').click()`);
+                await waitFor(window, `!document.querySelector('#branchesPanel').hidden && ${trPatternIn('results.branches.forkAt', { time: `1${ANY}` })}.test(document.querySelector('#forkHereLabel').textContent)`, 'The branches panel did not offer a fork at 1 s.');
+                await evaluate(window, `document.querySelector('#forkHereButton').click()`);
+                const forkRow = `[...document.querySelectorAll('#forkParameterRows > *')].find((row) => row.textContent.includes(${JSON.stringify(`Diffusion · ${tr('cards.relationshipArray.members', { count: 6 })}`)}))`;
+                await waitFor(window, `!document.querySelector('#forkParameterPanel').hidden && Boolean(${forkRow})`, 'The fork does not offer the array\'s conductance.');
+                await evaluate(window, `(() => { const input = ${forkRow}.querySelector('input[type="number"]:not([data-wave]):not([data-schedule-duration])'); input.value = '0.9'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+                await evaluate(window, `document.querySelector('#confirmForkParameters').click()`);
+                await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The fork\'s Run dialog did not open.');
+                await evaluate(window, `(() => { document.querySelector('#runTargetTime').value = '2'; document.querySelector('#startRun').click(); })()`);
+                await waitFor(window, `document.querySelector('#branchesButtonCount').textContent === '2' && document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The fork did not run.', 30000);
+                forked = await result();
+                const id = parent.interventions.find((change) => change.kind === 'value').parameterId;
+                assert.ok(forked.interventions.some((change) => change.kind === 'value' && change.parameterId === id && change.value === 0.9), 'The fork did not change the array\'s conductance.');
+                // It starts where the run it came from was at 1 s, every member then taking the new conductance (what each adds is its new part).
+                const at = (samples, time) => samples.find((sample) => Math.abs(sample.time - time) < 1e-9);
+                assert.deepEqual(at(forked.samples, 1).states, at(parent.samples, 1).states, 'At 1 s the fork is not where the run it came from was.');
+                assert.ok(at(forked.samples, 1).parts.every((part, index) => Math.abs(part / at(parent.samples, 1).parts[index] - 0.9 / 0.5) < 1e-9), 'Not every member took the fork\'s conductance.');
+                assert.notDeepEqual(forked.last, parent.last, 'After 1 s the fork\'s conductance made no difference.');
+            }
+        });
+        assert.ok(forked, 'The fork was not run.');
+        assert.equal(live.interventions.filter((change) => change.kind === 'value').length, 1, 'The live change was not recorded.');
+        assert.equal(live.interventions.find((change) => change.kind === 'value').value, 0.5);
+        // The same run with every member's conductance 0.5 from the start: the live value reached every member.
+        await evaluate(window, `if (document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
+        await waitFor(window, `Boolean(${row})`, 'The conductance is not in the parameters table.');
+        await typeInto(`${row}.querySelector('input[data-field="value"]')`, '0.5');
+        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.parameters[0].value === 0.5`, 'The conductance was not set.');
+        await evaluate(window, `document.querySelector('#parametersButton').click()`);
+        await runOnline();
+        const constant = await finish();
+        assert.deepEqual(live.last, constant.last, 'The live value did not change every member as their value from the start does.');
+    }, { skip: !driver.capabilities.startPausedRuns && 'needs an engine built with the startPaused run setting' });
+
+    await run('undoing another instance of a component, and a new subsystem, gives the file back byte for byte (its definition and its nodes\' keys as they were)', async () => {
+        await putAwayLeftovers();
+        // Ten fireflies as separate relationships, each node with a reset of its own (whose key once never reached the canvas).
+        const flat = allToAllFireflies(10, 2).flat;
+        await evaluate(window, `(async () => { document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden')); await window.__debugProject.load(${JSON.stringify(flat)}, 'fireflies.kjt'); })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 10`, 'The fireflies did not open.');
+        const before = await fileContent();
+        const idOf = (name) => flat.nodes.find((node) => node.name === name).id;
+        await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
+        assert.equal(await evaluate(window, `window.__debugArrays.createSubsystem('Trio')`), true);
+        const trio = (await savedProject()).subsystems.find((subsystem) => subsystem.name === 'Trio');
+        // Made a component's instance (a moment after, as every subsystem is): its nodes take their definition's keys, and it stays so.
+        await evaluate(window, `window.__debugArrays.sync()`);
+        const withTrio = await fileContent();
+        assert.match(withTrio, /"definitionKey"/);
+        await evaluate(window, `window.__debugArrays.sync()`);
+        assert.equal(await fileContent(), withTrio, 'Its definition did not settle: brought in step again, it changed.');
+        assert.equal(await evaluate(window, `window.__debugArrays.placeAnother(${trio.id})`), true);
+        await undoRedo('undo');
+        assert.equal(await fileContent(), withTrio, 'Undoing the other instance did not give the file back byte for byte.');
+        await undoRedo('undo');
+        assert.equal(await fileContent(), before, 'Undoing the subsystem did not give the file back byte for byte (its nodes kept their keys).');
+    });
+
+    await run('an array whose nodes have no resets of their own keeps the resets the model requires, says them once in its card, and names and opens its members as a run\'s summary and an issue do', async () => {
+        await putAwayLeftovers();
+        // Ten fireflies whose own flashes are taken away: the pulses' resets, in the array, are the model's only ones.
+        const { flat } = allToAllFireflies(10, 2);
+        flat.nodes.forEach((node) => { delete node.resets; });
+        const file = packRelationshipArrays(storeAsRelationshipArray(flat, flat.edges.map((edge) => edge.id), { id: 90000 }).document);
+        assert.ok(['resets', 'resetCrossings'].every((name) => file.requires.includes(name)));
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(file)}, 'pulses.kjt');
+        })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 10 && window.__arrayMembersDrawn() === 45`, 'The pulses did not open.');
+        assert.deepEqual(JSON.parse(await fileContent()).requires, file.requires, 'Saved, the model does not require what its array\'s resets need.');
+        // Its card says its resets as written once, each on the state its "target.x" names.
+        await pickArrayMember(0);
+        const definition = await evaluate(window, `document.querySelector('#arrayDefinition').textContent`);
+        assert.ok(definition.length > 0 && !/undefined/.test(definition), `The array's card does not say its resets: ${definition}`);
+        // A member as a run's summary names it (a term it held, a condition it did not locate) and as an issue about it opens it: by its
+        // nodes, its array's card on it.
+        const member = file.relationshipArrays[0].memberIds.first + 4 * file.relationshipArrays[0].memberIds.step;
+        assert.match(await evaluate(window, `window.__debugArrays.memberName(${member})`), /^Firefly \d+ ↔ Firefly \d+$/);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        assert.equal(await evaluate(window, `window.__debugArrays.openMember(${member})`), true);
+        await waitFor(window, `${arrayCardOpen} && window.__arrayPicked()?.index === 4`, 'An issue about a member did not open its array\'s card on it.');
+    });
+
+    await run('a relationship group\'s card stores its members as one array, and a file whose array links a shared parameter it does not have is refused at open', async () => {
+        await putAwayLeftovers();
+        const { flat } = conductionGroup();
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(flat)}, 'conduction.kjt');
+        })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 5 && document.querySelectorAll('.relationshipRow[data-relationship]').length === 20`, 'The group did not open.');
+        await evaluate(window, `window.__debugArrays.openGroup(600)`);
+        await waitFor(window, `!document.querySelector('#edgeGroupEditor').classList.contains('hidden') && !document.querySelector('#groupStoreAsArray').hidden`, 'The group\'s card does not offer Store as one array.');
+        assert.equal(await evaluate(window, `document.querySelector('#groupStoreAsArray').textContent`), tr('canvas.edgeMenu.storeAsArray'));
+        await clickElement(window, `document.querySelector('#groupStoreAsArray')`);
+        await waitFor(window, `(window.__debugProject.serialize().relationshipArrays ?? []).length === 1`, 'The group\'s members were not stored as one array.');
+        assert.equal((await savedProject()).edges.length, 0);
+        // Held as the group's relationships, its card no longer offers it.
+        await evaluate(window, `window.__debugArrays.openGroup(600)`);
+        await waitFor(window, `document.querySelector('#groupStoreAsArray').hidden`, 'The group\'s card still offers Store as one array.');
+        await undoRedo('undo');
+        assert.equal((await savedProject()).edges.length, 20);
+        // A file whose array's definition links a shared parameter it does not have is refused, as a relationship linking one is.
+        const broken = packRelationshipArrays(allToAllFireflies(4, 1).arrayed);
+        broken.sharedParameters = broken.sharedParameters.filter((shared) => shared.id !== broken.relationshipArrays[0].definition.parameters[0].sharedParameterId);
+        const refused = await evaluate(window, `(async () => { try { await window.__debugProject.load(${JSON.stringify(broken)}, 'broken.kjt'); return null; } catch (error) { return error.key ?? error.message; } })()`);
+        assert.ok(refused !== null || await evaluate(window, `window.__debugProject.nodeCount()`) !== 4, 'A file whose array links a missing shared parameter was opened.');
+    });
+
+    // A group stored as one array is held as its group's relationships: a node added to the group is added to its array (not left beside
+    // it as relationships of its own), and the group deleted takes its array with it (not left to come back as an array of its own).
+    await run('a relationship group stored as one array takes a node added to the group into its array, and deleted takes its array with it, each undone byte for byte', async () => {
+        await putAwayLeftovers();
+        const { flat } = conductionGroup();
+        // The fifth body outside the group, its relationships with the others made when it is added.
+        const outside = flat.nodes[4].id;
+        const four = structuredClone(flat);
+        four.edgeGroups[0].memberNodeIds = four.edgeGroups[0].memberNodeIds.filter((id) => id !== outside);
+        four.edges = four.edges.filter((edge) => edge.source.nodeId !== outside && edge.target.nodeId !== outside);
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(four)}, 'conduction.kjt');
+        })()`);
+        const count = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 5 && document.querySelectorAll('.modelStatus span')[1].dataset.count === '12'`, 'The group did not open.');
+        await evaluate(window, `window.__debugArrays.openGroup(600)`);
+        await waitFor(window, `!document.querySelector('#edgeGroupEditor').classList.contains('hidden') && !document.querySelector('#groupStoreAsArray').hidden`, 'The group\'s card does not offer Store as one array.');
+        await clickElement(window, `document.querySelector('#groupStoreAsArray')`);
+        await waitFor(window, `(window.__debugProject.serialize().relationshipArrays ?? []).length === 1`, 'The group\'s members were not stored as one array.');
+        const stored = await fileContent();
+
+        // Added: the body's eight relationships are the array's, its list the group's five bodies.
+        await evaluate(window, `window.__debugTransform.selectExactly([${outside}])`);
+        await evaluate(window, `window.__debugArrays.openGroup(600)`);
+        await waitFor(window, `!document.querySelector('#groupAddMember').disabled`, 'Add member was not offered for the one selected body.');
+        await evaluate(window, `document.querySelector('#groupAddMember').click()`);
+        await waitFor(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count === '20'`, 'Add member did not add the body\'s relationships.');
+        const added = await savedProject();
+        assert.equal(added.edges.length, 0, 'The added body\'s relationships were left beside the group\'s array.');
+        assert.equal(added.relationshipArrays.length, 1);
+        const { members } = added.relationshipArrays[0];
+        const arrayNodes = members.pattern === 'pairs' ? [...new Set(members.pairs.flat())] : members.nodes.list;
+        assert.deepEqual(arrayNodes.sort(), [...flat.edgeGroups[0].memberNodeIds].sort(), 'The array\'s bodies are not the group\'s.');
+        assert.equal(members.pattern === 'pairs' ? members.pairs.length : 20, 20, 'The array does not hold every pair of the group\'s bodies.');
+        await waitFor(window, `document.querySelector('#groupStoreAsArray').hidden`, 'The group\'s card offers Store as one array for the group already stored as one.');
+        await undoRedo('undo');
+        assert.equal(await fileContent(), stored, 'Undoing the added body did not give the file back byte for byte.');
+
+        // Deleted: no relationship, no array drawn or saved; undone, the group and its array back.
+        await evaluate(window, `window.__debugArrays.openGroup(600)`);
+        await waitFor(window, `!document.querySelector('#edgeGroupEditor').classList.contains('hidden')`, 'The group\'s card did not open.');
+        await evaluate(window, `document.querySelector('[data-delete-edge-group]').click()`);
+        await waitFor(window, `document.querySelector('#edgeGroupEditor').classList.contains('hidden')`, 'Deleting the group did not close its card.');
+        await waitFor(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count === '0'`, `Deleting the group left ${await count()} relationships.`);
+        assert.equal(await evaluate(window, `window.__arrayMembersDrawn()`), 0, 'The deleted group\'s array is drawn.');
+        const deleted = await savedProject();
+        assert.equal(deleted.edges.length, 0);
+        assert.equal((deleted.relationshipArrays ?? []).length, 0, 'The deleted group\'s array is saved.');
+        assert.ok(!JSON.parse(await fileContent()).requires?.includes('relationshipArrays'), 'The file still requires relationship arrays.');
+        await undoRedo('undo');
+        assert.equal(await fileContent(), stored, 'Undoing the deletion did not give the file back byte for byte.');
+    });
+
+    // The FMU export's summary says an array's parameters without making its members (docs/relationshipArrays.md): the same as for its
+    // members stored as separate relationships.
+    await run('the FMU export\'s summary of a model with a relationship array is that of its separate relationships, its members not made', async () => {
+        const opened = await loadArrayedFireflies(10, { ownStrength: true });
+        const openFmuExport = async () => {
+            await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+            await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+            await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'fmu'; format.dispatchEvent(new Event('change')); })()`);
+            await waitFor(window, `document.querySelectorAll('#exportFmuSummary li').length > 0`, 'The export dialog did not say what the FMU holds.');
+            const lines = await evaluate(window, `[...document.querySelectorAll('#exportFmuSummary li')].map((item) => item.textContent)`);
+            await evaluate(window, `document.querySelector('#exportCodeDialog').close()`);
+            return lines;
+        };
+        await evaluate(window, `window.__debugArrays.resetMembersMade()`);
+        const packed = await openFmuExport();
+        const made = await evaluate(window, `window.__debugArrays.membersMade()`);
+        assert.ok(made <= 2 * opened.nodes.length, `Saying the FMU's summary made ${made} members.`);
+        // Stored back as separate relationships: the same summary.
+        await pickArrayMember(0);
+        await clickElement(window, `document.querySelector('#arrayStoreBack')`);
+        await waitFor(window, `window.__arrayMembersDrawn() === 0`, 'The array was not stored as separate relationships.');
+        assert.deepEqual(await openFmuExport(), packed, 'The summary of the array is not that of its separate relationships.');
+        await undoRedo('undo');
+    }, { skip: !driver.capabilities.fmuExport && 'FMU export is not available in the web edition' });
+
+    // Kept in the model from a fit or a twin (Keep in the model): an array's own tuned parameter, by the id the fit was given it by, written
+    // into its definition, every member's value, one undoable step.
+    await run('a value kept in the model for a relationship array\'s own tuned parameter is every member\'s, one undoable step', async () => {
+        const opened = await loadArrayedFireflies(10, { ownStrength: true, tuning: { minimum: 0.05, maximum: 0.2 } });
+        const before = await fileContent();
+        const id = [...arrayParameterIds(heldRelationshipArrays(structuredClone(opened))).values()][0];
+        const outcome = await evaluate(window, `window.__debugParameterTuning.keepValues([{ parameterId: ${id}, value: 0.15 }])`);
+        assert.equal(outcome.applied, true, `The value was not kept: ${outcome.message}`);
+        const kept = await savedProject();
+        assert.equal(kept.relationshipArrays[0].definition.parameters[0].value, 0.15, 'The array\'s strength is not the kept value.');
+        assert.equal(kept.relationshipArrays[0].perMember, undefined, 'Every member\'s strength did not change as one.');
+        assert.equal(kept.edges.length, 0);
+        await undoRedo('undo');
+        assert.equal(await fileContent(), before, 'Undoing the kept value did not give the file back byte for byte.');
     });
 
     await run('causal inference proposes a lagged edge and materializes it as one undoable step', async () => {

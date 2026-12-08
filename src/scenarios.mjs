@@ -11,7 +11,8 @@ const maximumScenarios = 50;
 
 // A short, stable fingerprint of a model, to tell whether a scenario was tried with the model as it is now.
 export function modelFingerprint(document) {
-    const text = JSON.stringify({ nodes: document.nodes, edges: document.edges, sharedParameters: document.sharedParameters ?? [] });
+    // A model's relationship arrays are part of it (docs/relationshipArrays.md); a model without one keeps the fingerprint it had.
+    const text = JSON.stringify({ nodes: document.nodes, edges: document.edges, sharedParameters: document.sharedParameters ?? [], ...((document.relationshipArrays ?? []).length ? { relationshipArrays: document.relationshipArrays } : {}) });
     let hash = 0x811c9dc5;
     for (let index = 0; index < text.length; index += 1) {
         hash ^= text.charCodeAt(index);

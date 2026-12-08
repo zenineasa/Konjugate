@@ -107,6 +107,86 @@ export function conductionGroup() {
     return { name: 'a relationship group of equations', flat, arrayed: document, record };
 }
 
+// Heat flowing between three bodies along every ordered pair, k·(T_source − T_target), its conductance k a parameter of each relationship's own:
+// stored as one array, k the array's own parameter (one value for every member), for fitting it (tests/mcpServer.test.mjs). Not among
+// arrayModels: its members' parameters are their own, not a group's.
+export function diffusionArray(conductance = 0.2) {
+    const nodes = [40, 25, 10].map((start, index) => {
+        const id = 300 + 10 * index;
+        return {
+            id, name: `Body ${index + 1}`, type: 'Body', enabled: true, numerics: { substepsPerGlobalStep: 1 }, position: [10 * Math.cos(index * 2.1), 10 * Math.sin(index * 2.1), 0],
+            states: [{ id: id + 1, name: 'Temperature', symbol: 'temperature', initialValue: start, unit: 'K' }], sourceTerms: [],
+            appearance: { type: 'primitive', shape: 'sphere', color: '#d06040' }
+        };
+    });
+    const group = {
+        id: 1, name: 'Diffusion', color: '#2fb8a4', memberNodeIds: nodes.map((node) => node.id),
+        definition: { parameters: [{ id: 1, name: 'Conductance', symbol: 'k', value: conductance, unit: '1/s', mode: 'constant' }], output: { symbol: 'temperature' }, equation: '' }
+    };
+    const bindings = reconcileEquationBindings([], nodes[0], nodes[1], group.definition.parameters);
+    const symbol = (name) => latexForBinding(bindings.find((binding) => binding.symbol === name));
+    group.definition.equation = `${symbol('k')}\\cdot(${symbol('sourceTemperature')}-${symbol('targetTemperature')})`;
+    let nextId = 2000;
+    const nodesById = new Map(nodes.map((node) => [node.id, node]));
+    const edges = expandEdgeGroup({ group, nodesById, allocateId: () => (nextId += 10) }).map((edge) => {
+        // Each relationship's own conductance, its id the relationship's plus one.
+        const parameters = edge.parameters.map((parameter) => ({ ...parameter, id: edge.id + 1 }));
+        const equationModel = { ...edge.equationModel, bindings: edge.equationModel.bindings.map((binding) => (binding.kind === 'parameter' ? { ...binding, parameterId: edge.id + 1 } : binding)) };
+        return {
+            id: edge.id, name: 'Diffusion', source: { nodeId: edge.source, stateId: edge.sourceStateId ?? '' }, target: { nodeId: edge.target, stateId: edge.targetStateId ?? '' },
+            directionality: 'directed', enabled: true, equation: edge.equation, equationModel, parameters, appearance: { color: '#2fb8a4', offset: 0, waypoints: [] }
+        };
+    });
+    const flat = {
+        format: 'konjugate', version: 1, metadata: { units: 'SI' },
+        runConfigurations: [{ id: 5, name: 'Short', globalTimeStep: 0.01, outputInterval: 0.1, targetTime: 10, method: 'dormandPrince54', tolerance: { relative: 1e-9, absolute: 1e-12 } }],
+        activeRunConfigurationId: 5, nodes, edges, subsystems: [], edgeGroups: []
+    };
+    return arrayed('three bodies diffusing, k the array\'s own', flat, allOf(flat), { id: 90000, name: 'Diffusion' });
+}
+
+// Four bodies conducting heat along every ordered pair, each pair's relationship a version 2 program (`kind`, `source`: a conduction program,
+// examples/providers/conduction.cpp or .py) with a conductance and a capacity of its own, stored as one array whose definition is the program
+// (tests/engine/arrayPrograms.mjs, and the code editor's scenario). Not among arrayModels: running it needs the program toolchains.
+export function programArray(kind, source) {
+    const nodes = [330, 310, 295, 280].map((initialValue, index) => ({
+        id: 100 + 10 * index, name: `Body ${index + 1}`, position: [12 * Math.cos(index * Math.PI / 2), 12 * Math.sin(index * Math.PI / 2), 0],
+        states: [{ id: 101 + 10 * index, name: 'Temperature', symbol: 'temperature', initialValue, unit: 'K' }], sourceTerms: []
+    }));
+    const edges = [];
+    let id = 2000;
+    for (const from of nodes) {
+        for (const to of nodes) {
+            if (from === to) continue;
+            id += 10;
+            edges.push({
+                id, name: 'Conduction', source: { nodeId: from.id, stateId: from.states[0].id }, target: { nodeId: to.id, stateId: to.states[0].id },
+                directionality: 'directed', equation: '',
+                parameters: [
+                    { id: id + 1, name: 'Conductance', symbol: 'conductance', value: 4, unit: 'W/K', mode: 'constant' },
+                    { id: id + 2, name: 'Capacity', symbol: 'capacity', value: 2, unit: 'J/K', mode: 'constant' }
+                ],
+                implementation: {
+                    kind, providerApiVersion: 2, source,
+                    bindings: [
+                        { key: 'hot', kind: 'state', nodeId: from.id, stateId: from.states[0].id },
+                        { key: 'cold', kind: 'state', nodeId: to.id, stateId: to.states[0].id },
+                        { key: 'conductance', kind: 'parameter', parameterId: id + 1 },
+                        { key: 'capacity', kind: 'parameter', parameterId: id + 2 }
+                    ],
+                    output: { role: 'target', key: 'warming', stateId: to.states[0].id }
+                }
+            });
+        }
+    }
+    const flat = {
+        format: 'konjugate', version: 1, metadata: { units: 'SI' },
+        runConfigurations: [{ id: 5, name: 'Short', globalTimeStep: 0.01, outputInterval: 0.1, targetTime: 3 }], activeRunConfigurationId: 5,
+        nodes, edges, subsystems: [], edgeGroups: []
+    };
+    return arrayed(`four bodies, a ${kind} program on every pair`, flat, allOf(flat), { id: 90000, name: 'Conduction' });
+}
+
 // Every pulse disabled: the fireflies' own resets only, with nothing of the array's to compile or apply.
 export function disabledFireflies() {
     const flat = fireflySynchronyProject({ count: 6, runs: [shortRun(2)] });

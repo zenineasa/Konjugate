@@ -34,6 +34,8 @@ export function nativePartsOf(document) {
         for (const term of Array.isArray(node.sourceTerms) ? node.sourceTerms : []) add(term.implementation, { kind: 'sourceTerm', name, state: String(term.state ?? '') });
     }
     for (const edge of Array.isArray(document?.edges) ? document.edges : []) add(edge.implementation, { kind: 'edge', name: String(edge.name ?? '') });
+    // A relationship array's program, written once for every member (docs/relationshipArrays.md), is one part, at the array.
+    for (const record of Array.isArray(document?.relationshipArrays) ? document.relationshipArrays : []) add(record.definition?.implementation, { kind: 'edge', name: String(record.name ?? '') });
     return [...parts.values()];
 }
 

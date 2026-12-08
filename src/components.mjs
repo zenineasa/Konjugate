@@ -24,7 +24,8 @@ import { distinctPartName } from './boxPorts.mjs';
 import { settlingNodeProgramsRequirement } from './nodeProgram.mjs';
 import { requiresWithResets } from './resets.mjs';
 import { LocalizedError, t } from './i18n.mjs';
-import { relationshipArraysForEngine, relationshipArraysRequirement } from './relationshipArrays.mjs';
+import { expandRelationshipArrays, largestArrayId, relationshipArraysForEngine, relationshipArraysRequirement, withoutArrayNodes } from './relationshipArrays.mjs';
+import { detachMembersBetween, detachMembersTouching, modelRelationships } from './modelRelationships.mjs';
 
 const endpointNodeId = (endpoint) => Number(endpoint !== null && typeof endpoint === 'object' ? endpoint.nodeId : endpoint);
 const clone = (value) => structuredClone(value);
@@ -48,6 +49,22 @@ function subtreeIds(document, subsystemId) {
         });
     }
     return new Set(ids);
+}
+
+// The document with the members of relationship arrays between a subsystem's nodes detached, each a relationship of its own
+// (docs/relationshipArrays.md): a component's definition holds the relationships inside it one by one, while an array belongs to the
+// model, so what copies a subsystem, or makes another instance share its definition, starts from its members as relationships.
+function withMembersInsideDetached(document, subsystemId) {
+    if (!(document.relationshipArrays ?? []).length) return document;
+    const subsystems = subtreeIds(document, subsystemId);
+    return detachMembersBetween(document, (document.nodes ?? []).filter((node) => subsystems.has(node.subsystemId ?? null)).map((node) => node.id));
+}
+
+// The document with every member of a relationship array touching an instance's nodes detached, a relationship of its own.
+function withMembersAtInstanceDetached(document, subsystemId) {
+    if (!(document.relationshipArrays ?? []).length) return document;
+    const subsystems = subtreeIds(document, subsystemId);
+    return detachMembersTouching(document, (document.nodes ?? []).filter((node) => subsystems.has(node.subsystemId ?? null)).map((node) => node.id));
 }
 
 // Every sharedParameterId named anywhere in `value`.
@@ -76,7 +93,8 @@ export function subsystemMembers(document, subsystemId) {
     const outsideNodes = (document.nodes ?? []).filter((node) => !nodeIds.has(node.id));
     const outsideEdges = (document.edges ?? []).filter((edge) => !inside(edge));
     const outsideGroups = (document.edgeGroups ?? []).filter((group) => !edgeGroups.includes(group));
-    const outsideRefs = sharedParameterReferences([outsideNodes, outsideEdges, outsideGroups]);
+    // A relationship array belongs to the model, not to a subsystem (docs/relationshipArrays.md): what it reads is read outside.
+    const outsideRefs = sharedParameterReferences([outsideNodes, outsideEdges, outsideGroups, (document.relationshipArrays ?? []).map((record) => record.definition)]);
     // A parameter of the parent that an instance's exposed parameter is bound to stays the parent's, used here or not.
     const bound = new Set((document.subsystems ?? []).flatMap((subsystem) => (subsystem.parameterValues ?? []).map((value) => value.sharedParameterId)).filter((id) => id != null));
     const sharedParameters = (document.sharedParameters ?? []).filter((shared) => (
@@ -114,8 +132,9 @@ function maxId(value) {
 
 // The next free id in a project document, counting everything that has one (definitions' documents included, which only
 // makes the number larger).
+// A relationship array's members' ids are its numbering's (docs/relationshipArrays.md), written in no `id` field: counted too.
 export function nextFreeId(document) {
-    return maxId(document) + 1;
+    return Math.max(maxId(document), ...(document?.relationshipArrays ?? []).map(largestArrayId)) + 1;
 }
 
 export function idAllocator(document) {
@@ -225,7 +244,9 @@ export function extractComponent(document, subsystemId, { base = null, name = nu
 // same definition entity and giving new ones the next free ids in document order. Relationships outside that ended at
 // an entity no longer there are removed, and listed. Returns a new project document.
 export function expandInstance(document, subsystemId, { allocateId = idAllocator(document) } = {}) {
-    const next = clone(document);
+    // A relationship array's members at the instance's nodes are relationships of their own first (docs/relationshipArrays.md): those inside
+    // are replaced by the definition's as any relationship there is, and those crossing it kept, moved or removed at its ports.
+    const next = clone(withMembersAtInstanceDetached(document, subsystemId));
     const record = next.subsystems.find((subsystem) => subsystem.id === subsystemId);
     const definition = (next.subsystemDefinitions ?? []).find((item) => item.id === record?.definitionId);
     if (!record || !definition) throw new LocalizedError('components.noDefinition');
@@ -292,8 +313,10 @@ export function expandInstance(document, subsystemId, { allocateId = idAllocator
     // says none made to say them as the engine reads it now, so neither side's numbers change: a component whose file says
     // no kinds, in a model that says them, says them here, while its definition stays as its file has it.
     const instanceNodeIds = new Set(remapped.nodes.map((node) => node.id));
-    sayKindsAlike(next.nodes.filter((node) => !instanceNodeIds.has(node.id)), remapped.nodes, next.edges);
-    return { document: next, removedEdgeIds };
+    sayKindsAlike(next.nodes.filter((node) => !instanceNodeIds.has(node.id)), remapped.nodes, [...next.edges, ...modelRelationships(next).representatives()]);
+    // A node the definition no longer has is a hole in the arrays it was in.
+    const gone = members.nodes.map((node) => node.id).filter((id) => !nodeIds.has(id));
+    return { document: gone.length ? withoutArrayNodes(next, gone) : next, removedEdgeIds };
 }
 
 // Gives the entities of an instance the keys they have in its definition, after the definition was written from them.
@@ -428,7 +451,8 @@ export function placeComponent(document, componentDocument, { parentSubsystemId 
     const allocate = idAllocator(next);
     const definitionId = allocate();
     const subsystemId = allocate();
-    const sealed = clone(componentDocument);
+    // A project placed as a component brings its arrays' members as relationships of their own, as a component holds them.
+    const sealed = clone(expandRelationshipArrays(componentDocument));
     // Placed beside an instance of the same name (the same component placed twice), it is numbered: "Heater supply 2".
     const siblingNames = (next.subsystems ?? []).filter((subsystem) => !subsystem.deleted && (subsystem.parentSubsystemId ?? null) === (parentSubsystemId ?? null)).map((subsystem) => subsystem.name);
     next.subsystemDefinitions = [...(next.subsystemDefinitions ?? []), { id: definitionId, document: sealed, ...(link ? { link: clone(link) } : {}) }];
@@ -451,7 +475,7 @@ function usableParameterValues(document, componentDocument, parameterValues) {
 // What copying a subsystem puts on the clipboard: its component document, the instance's own parameter values, and, for a
 // linked instance, its link (whose cached document is copied exactly, as the file had it).
 export function componentCopyOf(document, subsystemId) {
-    const working = clone(document);
+    const working = withMembersInsideDetached(clone(document), subsystemId);
     syncDefinitions(working);
     const record = working.subsystems.find((subsystem) => subsystem.id === subsystemId);
     const definition = (working.subsystemDefinitions ?? []).find((item) => item.id === record?.definitionId);
@@ -495,7 +519,8 @@ export function anotherInstanceName(name, takenNames) {
 // Another instance of the same local definition, beside the first: numbered (anotherInstanceName), at `position` when the caller has
 // found a place clear of what is drawn, else `offset` from the first.
 export function placeAnotherInstance(document, subsystemId, { offset = [3.5, 0, 0], position = null } = {}) {
-    const next = clone(document);
+    // The instances share a definition, which holds their relationships one by one: an array's members inside are detached first.
+    const next = withMembersInsideDetached(clone(document), subsystemId);
     syncDefinitions(next);
     const record = next.subsystems.find((subsystem) => subsystem.id === subsystemId);
     if (record?.definitionId == null) throw new LocalizedError('components.placeAgainInstance');
@@ -557,6 +582,8 @@ export function instancePorts(document, subsystemId) {
         const end = sourceInside ? edge.source : edge.target;
         if (end?.stateId != null && end.stateId !== '') connectedStates.add(end.stateId);
     });
+    // A relationship array's members crossing its boundary connect their states inside as any relationship does.
+    for (const crossing of modelRelationships(document).crossingStates(insideNodeIds)) if (crossing.stateId != null) connectedStates.add(crossing.stateId);
     const describe = (stateId, extra) => {
         const owner = stateOwner.get(stateId);
         if (!owner) return null;
@@ -719,7 +746,9 @@ export function pruneRootPorts(document, { keepBlock = false } = {}) {
 const projectComponentKeys = ['format', 'version', 'metadata', 'requires', 'runConfigurations', 'activeRunConfigurationId', 'sharedParameters', 'nodes', 'edges', 'edgeGroups', 'subsystemDefinitions', 'subsystems', 'component'];
 export function projectComponentDocument(document, { name = null } = {}) {
     if (!document?.component?.ports?.length) throw new LocalizedError('components.needsPorts');
-    const result = Object.fromEntries(projectComponentKeys.filter((key) => document[key] !== undefined).map((key) => [key, clone(document[key])]));
+    // Its arrays' members as relationships of their own, as a component holds them (docs/relationshipArrays.md).
+    const flat = expandRelationshipArrays(document);
+    const result = Object.fromEntries(projectComponentKeys.filter((key) => flat[key] !== undefined).map((key) => [key, clone(flat[key])]));
     if (name?.trim()) result.component.name = name.trim();
     const points = (result.nodes ?? []).filter((node) => node.subsystemId == null).map((node) => node.position ?? [0, 0, 0])
         .concat((result.subsystems ?? []).filter((subsystem) => (subsystem.parentSubsystemId ?? null) === null).map((subsystem) => subsystem.position ?? [0, 0, 0]));
@@ -926,7 +955,7 @@ export function setInstanceParameter(document, subsystemId, parameterKey, settin
 // The component document of a subsystem, ready to be written to a file or the library: every port it has now declared
 // (a file has no outside to derive ports from), its layout centred on its own middle, and its name.
 export function componentDocumentOf(document, subsystemId) {
-    const working = clone(document);
+    const working = withMembersInsideDetached(clone(document), subsystemId);
     if ((working.subsystems ?? []).find((subsystem) => subsystem.id === subsystemId)?.definitionId == null) migrateLegacySubsystems(working);
     syncDefinitions(working);
     let next = working;
@@ -1071,6 +1100,8 @@ export function linkConflicts(document, definitionId, nextDocument) {
             const end = sourceInside ? edge.source : edge.target;
             return stateIds.has(end?.stateId);
         }).map((edge) => edge.id);
+        // A relationship array's members at such a port too (docs/relationshipArrays.md).
+        for (const crossing of modelRelationships(document).crossingStates(insideNodes)) if (stateIds.has(crossing.stateId)) edgeIds.push(crossing.id);
         const boundKeys = (subsystem.parameterValues ?? []).filter((value) => parameterKeys.has(value.parameterKey)).map((value) => value.parameterKey);
         return { subsystemId: subsystem.id, name: subsystem.name, edgeIds, parameterKeys: boundKeys };
     }).filter((item) => item.edgeIds.length || item.parameterKeys.length);
@@ -1081,7 +1112,10 @@ export function linkConflicts(document, definitionId, nextDocument) {
 // `removeConflicts`, relationships and bindings to what is no longer offered are removed first ("Update and remove").
 // Returns `{ document, removedEdgeIds }`.
 export function refreshDefinition(document, definitionId, nextDocument, { link = null, removeConflicts = false, allocateId = null } = {}) {
+    // A relationship array's members at its instances are relationships of their own first, so they are removed or moved at a port as any
+    // relationship there is (docs/relationshipArrays.md).
     let next = clone(document);
+    for (const subsystem of (next.subsystems ?? []).filter((entry) => entry.definitionId === definitionId)) next = withMembersAtInstanceDetached(next, subsystem.id);
     const definition = next.subsystemDefinitions.find((item) => item.id === definitionId);
     if (!definition) throw new LocalizedError('components.noComponent');
     const removed = [];

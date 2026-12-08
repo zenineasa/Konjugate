@@ -65,6 +65,16 @@ export function memberId(record, index) {
     return Array.isArray(ids.list) ? ids.list[index] : ids.first + ids.step * index;
 }
 
+// Member `member`'s name (one of arrayMembers'), as the engine names it (engine/src/relationshipArrays.cpp): the definition's name when
+// it has one, else its own in the names column when it is there, else the array's name with the places of its two nodes in the list,
+// "Pulses 3–17", or for a list of pairs, which has no node list, its number among the members, "Pulses 3".
+export function arrayMemberName(record, member) {
+    if (record.definition && 'name' in record.definition) return record.definition.name;
+    const own = record.perMember?.names?.[member.index];
+    if (own != null) return own;
+    return record.members.pattern === 'pairs' ? `${record.name} ${member.index + 1}` : `${record.name} ${member.sourcePlace}–${member.targetPlace}`;
+}
+
 // Every member in the pattern's order: { index, id, source, target, sourcePlace, targetPlace }, the places (1-based) in the node list for
 // the two pair patterns. A member touching a node that is null in the list is skipped, its index counted.
 export function* arrayMembers(record) {
@@ -182,9 +192,7 @@ export function expandMember(record, member, nodesById, { withArrayId = false } 
     };
     const body = copy(record.definition, '');
     const columns = record.perMember ?? {};
-    const name = 'name' in body ? body.name
-        : columns.names ? columns.names[member.index]
-            : `${record.name} ${member.sourcePlace}–${member.targetPlace}`;
+    const name = arrayMemberName(record, member);
     if (columns.parameters && Array.isArray(body.parameters)) {
         body.parameters = body.parameters.map((parameter) => (parameter.symbol in columns.parameters
             ? { ...parameter, value: columns.parameters[parameter.symbol][member.index] } : parameter));

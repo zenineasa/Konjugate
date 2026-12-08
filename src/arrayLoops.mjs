@@ -7,8 +7,6 @@
 // The loop runs the very statements the expanded export runs, in the same order, so the numbers are the same to the bit. Lines of no array
 // (every line of a model without arrays) are written exactly as given.
 
-import { arrayMembers } from './relationshipArrays.mjs';
-
 let tableCount = 0;
 
 // Called at the start of each export, so the names of the tables are the same at every export of a model.
@@ -216,37 +214,6 @@ export function loopedLines(entries, language, { fewest = 3 } = {}) {
     return lines;
 }
 
-const comparisonSymbolKey = (symbols, nodePlans, fallbackNodeIndex, stateRecord) => {
-    const map = new Map();
-    const nodes = new Set();
-    for (const [key, value] of symbols) {
-        if (value.time) {
-            map.set(key, `time:${value.time}`);
-            continue;
-        }
-        if (value.schedule !== undefined) {
-            map.set(key, `sched:${value.schedule}:${value.scheduleTime}`);
-            continue;
-        }
-        if (value.globalIndex !== undefined) {
-            map.set(key, `s:${value.globalIndex}`);
-            continue;
-        }
-        const local = /^state\[(\d+)\]$/.exec(value.text ?? '');
-        if (local && fallbackNodeIndex >= 0) {
-            const state = nodePlans[fallbackNodeIndex]?.node.states[Number(local[1])];
-            const globalIdx = state ? stateRecord.get(state.id)?.globalIndex : undefined;
-            if (globalIdx !== undefined) {
-                nodes.add(fallbackNodeIndex);
-                map.set(key, `s:${globalIdx}`);
-                continue;
-            }
-        }
-        map.set(key, `v:${value.text}`);
-    }
-    return { map, nodes };
-};
-
 function collectExprSymbols(node, out = new Set()) {
     if (!Array.isArray(node)) {
         const text = String(node);
@@ -442,7 +409,9 @@ export function patternArraySetupLines(model, functions, language, indent, { nee
         });
         const needPairs = needsPairsFn(arr, ai);
         if (!needPairs) return;
-        const needMember = arr.perMemberColumns.length > 0 || Boolean(arr.perMemberNames) || arr.hasTwoEndedSwitching;
+        // A list of pairs whose members go by their number (arrayMemberName) keeps each pair's member index for naming it in a message.
+        const namedByNumber = arr.pattern === 'pairs' && !('name' in arr.rawDefinition) && !arr.perMemberNames;
+        const needMember = arr.perMemberColumns.length > 0 || Boolean(arr.perMemberNames) || arr.hasTwoEndedSwitching || namedByNumber;
         const hasDisabled = !arr.allEnabled;
         const hasDetached = arr.detachedIndices.length > 0;
         if (hasDisabled) {

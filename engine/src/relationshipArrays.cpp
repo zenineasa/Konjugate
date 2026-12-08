@@ -222,6 +222,13 @@ void forEachArrayMemberLazily(const ModelSource& source, const std::function<voi
         const auto& definition = *array.definition;
         const auto named = static_cast<bool>(definition.get_child_optional("name"));
         const auto groupId = definition.get_child_optional("groupId");
+        // A member without a name of its own: the array's name with the places (1-based) of its two nodes in the list, "Pulses 3–17", or,
+        // for a list of pairs (no node list, both places 0), its number among the members, "Pulses 3" (arrayMemberName,
+        // src/relationshipArrays.mjs).
+        const auto defaultName = [&](std::size_t index, std::size_t sourcePlace, std::size_t targetPlace) {
+            if (!sourcePlace) return array.name + " " + std::to_string(index + 1);
+            return array.name + " " + std::to_string(sourcePlace) + "\xE2\x80\x93" + std::to_string(targetPlace);
+        };
         // A member's relationship: the definition with the member's id, name, ends and states, and its own values where it has them.
         const auto buildMember = [&](ptree& member, std::size_t index, std::uint64_t id, const std::uint64_t ends[2], std::size_t sourcePlace,
                                      std::size_t targetPlace) {
@@ -232,7 +239,7 @@ void forEachArrayMemberLazily(const ModelSource& source, const std::function<voi
             } else if (!array.names.empty() && !isNull(*array.names[index])) {
                 member.put_child("name", *array.names[index]);
             } else {
-                member.put("name", array.name + " " + std::to_string(sourcePlace) + "\xE2\x80\x93" + std::to_string(targetPlace));
+                member.put("name", defaultName(index, sourcePlace, targetPlace));
             }
             for (const auto& [key, child] : definition) {
                 if (key == "name" || key == "groupId") continue;
@@ -264,7 +271,7 @@ void forEachArrayMemberLazily(const ModelSource& source, const std::function<voi
             std::string name;
             if (named) name = definition.get<std::string>("name", "");
             else if (!array.names.empty() && !isNull(*array.names[index])) name = array.names[index]->data();
-            else name = array.name + " " + std::to_string(sourcePlace) + "\xE2\x80\x93" + std::to_string(targetPlace);
+            else name = defaultName(index, sourcePlace, targetPlace);
             visit(ArrayMemberSlot{thisArray, index, id, sourceNode, targetNode, std::move(name), !array.parameterColumns.empty(), &arrayEntry}, make);
         };
         if (array.pattern == "pairs") {

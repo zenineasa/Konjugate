@@ -1897,6 +1897,10 @@ void appendCanonicalExpression(const CompiledExpression& expression, const Contr
                 append(bits);
                 append(static_cast<std::uint8_t>(parameter.live ? 1 : 0));
                 append(reinterpret_cast<std::uintptr_t>(parameter.schedule.get()));
+                // The id the parameter's value is moved by stays in the key, even for a constant one: an input stream (a live session's
+                // appendInputSamples) drives a parameter by this id whether or not it is live, and may begin after the plan is compiled,
+                // so two members' constants of one value are one only while they are one parameter. An array's own parameter made live or
+                // fitted is linked to one shared parameter (withArrayLiveLinked, withArrayTuningLinked), and is then shared.
                 append(parameter.controlId ? parameter.controlId : parameter.id);
             } else {
                 append('S');

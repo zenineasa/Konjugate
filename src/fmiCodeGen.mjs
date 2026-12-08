@@ -16,7 +16,7 @@
 // attached), instead of being baked to a constant.
 
 import { resetArrayLoopNames } from './arrayLoops.mjs';
-import { arrayMembers } from './relationshipArrays.mjs';
+import { arrayMemberName, arrayMembers } from './relationshipArrays.mjs';
 import { integrationMethod, methodOf } from './integrationMethods.mjs';
 import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
@@ -69,7 +69,7 @@ function uniqueVariableNames(document, stateVariables, parameterVariables, param
         const offsets = parameters.map((parameter) => /^member\+([1-9][0-9]*)$/.exec(parameter.id ?? '')).filter(Boolean).map((match) => Number(match[1]));
         if (!offsets.length) continue;
         for (const member of arrayMembers(array)) {
-            const name = 'name' in def ? def.name : array.perMember?.names ? array.perMember.names[member.index] : `${array.name} ${member.sourcePlace}–${member.targetPlace}`;
+            const name = arrayMemberName(array, member);
             for (const offset of offsets) ownerNames.set(member.id + offset, name);
         }
     }
@@ -589,7 +589,8 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         '        started_ = true;',
         // Resets (docs/proposals/resetAtEvent.md), as the plain C++ export applies them: those whose conditions changed since the last step's
         // end fire at this step's instant, before its snapshot; each node's at its substeps' ends; and whether each held, at the step's end.
-        ...cppResetDeclarations(model, { held: resetHeldMember, members: true, relationshipHeld: 'relationshipResetHeld_', established: 'resetsEstablished_' }).map((line) => `    ${line}`),
+        // Only under Euler, node by node, as the plain C++ export: a whole-model FMU refuses resets, and its step blocks declare the arrays' tables.
+        ...(wholeModel ? [] : cppResetDeclarations(model, { held: resetHeldMember, members: true, relationshipHeld: 'relationshipResetHeld_', established: 'resetsEstablished_' }).map((line) => `    ${line}`)),
         ...cppResetBoundaryLines(model, { vector: 'state_', time: 'currentTime', held: resetHeldMember, established: 'resetsEstablished_' }),
         wholeModel && !programs.length ? '' : '        const std::vector<double> snapshot = state_;',
         stepBlocks,

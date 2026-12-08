@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument } from '../src/modelCodec.mjs';
 import {
-    arrayMembers, checkRelationshipArray, expandRelationshipArrays, isPackedDocument, packRelationshipArrays, relationshipArraysRequirement,
+    arrayMemberName, arrayMembers, checkRelationshipArray, expandRelationshipArrays, isPackedDocument, packRelationshipArrays, relationshipArraysRequirement,
     relationshipArraysSentinelName, relationshipArraysSentinelStateId, relationshipsAlike, storeAsRelationshipArray, storeAsSeparateRelationships, storeGroupAsRelationshipArray, unpackRelationshipArrays
 } from '../src/relationshipArrays.mjs';
 import { knownProjectRequirements, unknownProjectRequirement } from '../src/projectRequirements.mjs';
@@ -34,7 +34,7 @@ import { pluginReferencesIn } from '../src/pluginReferences.mjs';
 import * as releasedProjectFile from './fixtures/olderVersions/v1.4.15/readers/projectFile.mjs';
 import { hydrateProjectDocument as openInV1 } from './fixtures/olderVersions/v1.4.15/readers/projectDocument.mjs';
 import { hydrateProjectDocument as openInV2 } from './fixtures/olderVersions/v2.3.5/readers/projectDocument.mjs';
-import { allToAllFireflies, arrayModels, conductionGroup, detachedFireflies, perMemberFireflies } from './fixtures/relationshipArrayModels.mjs';
+import { allToAllFireflies, arrayModels, conductionGroup, detachedFireflies, perMemberFireflies, sparseFireflies } from './fixtures/relationshipArrayModels.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -347,6 +347,27 @@ test('a file whose arrays have no sentinel is still read as a file, its arrays u
     assert.equal(isPackedDocument(withoutSentinel), true);
     assert.equal(open(JSON.stringify(withoutSentinel)).edges.length, flat.edges.length);
     assert.equal(isPackedDocument(arrayed), false, 'The app\'s own document, its members there, is not packed.');
+});
+
+test('a member without a name of its own is named by its nodes\' places, or in a list of pairs by its number, as the engine names it', () => {
+    // A list of pairs with no names column (a file written by hand): member k is "Pulses k + 1", never "Pulses null–null".
+    const file = packRelationshipArrays(sparseFireflies().arrayed);
+    const record = file.relationshipArrays[0];
+    delete record.perMember.names;
+    if (!Object.keys(record.perMember).length) delete record.perMember;
+    const expanded = new Map(unpackRelationshipArrays(file).edges.filter((edge) => edge.arrayId != null).map((edge) => [edge.id, edge.name]));
+    for (const member of arrayMembers(record)) {
+        assert.equal(arrayMemberName(record, member), `${record.name} ${member.index + 1}`);
+        assert.equal(expanded.get(member.id), `${record.name} ${member.index + 1}`);
+    }
+    // A null in a names column is named as without the column; every other member keeps its own.
+    const withNames = packRelationshipArrays(allToAllFireflies(4).arrayed).relationshipArrays[0];
+    const members = [...arrayMembers(withNames)];
+    delete withNames.definition.name;
+    withNames.perMember = { ...(withNames.perMember ?? {}), names: members.map((member) => `Own ${member.index}`) };
+    withNames.perMember.names[members[1].index] = null;
+    assert.equal(arrayMemberName(withNames, members[0]), `Own ${members[0].index}`);
+    assert.equal(arrayMemberName(withNames, members[1]), `${withNames.name} ${members[1].sourcePlace}–${members[1].targetPlace}`);
 });
 
 test('relationshipArrays is written last in requires, however the app ordered it', () => {

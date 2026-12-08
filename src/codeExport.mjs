@@ -35,7 +35,7 @@ import { programSourceVersion } from './providerTemplate.mjs';
 import { programSdkCpp, programSdkPython } from './programSdkSources.mjs';
 import { parseUnit } from './units.mjs';
 import { loopedLines, resetArrayLoopNames, oneEndedComparisonKey, patternExpressionEnds, canonicalPatternComparison, patternSymbolTexts, patternArraySetupLines, emitPatternContribution } from './arrayLoops.mjs';
-import { arrayMembers, canonicalJson, expandMember, memberCount, memberId } from './relationshipArrays.mjs';
+import { arrayMemberName, arrayMembers, canonicalJson, expandMember, memberCount, memberId } from './relationshipArrays.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 
 // The Rosenbrock methods, Rodas4 and Rodas5P: the same machinery (Jacobian, linear algebra, controller, events), their steps apart.
@@ -381,7 +381,9 @@ function latchConditions(model) {
     const allocatePatternComparison = (arrayPlan, arrayIndex, symbols, comparison, left, right, isReset) => {
         const { oneEnded, ends } = patternExpressionEnds([left, right], symbols);
         if (oneEnded) {
-            const activeEnd = ends.size === 1 ? [...ends][0] : 'node';
+            // A comparison reading neither end (the time, a parameter, a state of a fixed node) gives the same value for every node, so it is
+            // read through the member's target, a node the array uses (its function table has an entry there), as every caller can index.
+            const activeEnd = ends.size === 1 ? [...ends][0] : 'target';
             const usedMask = arrayPlan.usedAnyMask;
             const nodeFnByNode = new Array(arrayPlan.nodes.length).fill(0);
             let activeCount = 0;
@@ -517,7 +519,10 @@ function emitPatternMemberCheckCpp(arrayPlan, arrayIndex, offsetExpr, slotVar, m
     const defName = 'name' in arrayPlan.rawDefinition ? `"${cppStringText(arrayPlan.rawDefinition.name)}"` : null;
     const memberNameExpr = arrayPlan.perMemberNames
         ? `arr${arrayIndex}_names[${memberVar}]`
-        : defName ?? `(std::string("${cppStringText(arrayPlan.name)} ") + std::to_string(pair.src + 1) + "\u2013" + std::to_string(pair.dst + 1))`;
+        : defName ?? (arrayPlan.pattern === 'pairs'
+            // A list of pairs has no node list: a member is named by its number, as the engine names it (arrayMemberName).
+            ? `(std::string("${cppStringText(arrayPlan.name)} ") + std::to_string(pair.member + 1))`
+            : `(std::string("${cppStringText(arrayPlan.name)} ") + std::to_string(pair.src + 1) + "\u2013" + std::to_string(pair.dst + 1))`);
     return [
         `${indent}if (resets.endless && resets.culprit >= ${offsetExpr} && resets.culprit < ${offsetExpr} + arr${arrayIndex}_pairs.size() * ${stateNames.length}) {`,
         `${indent}    const std::size_t off = resets.culprit - ${offsetExpr};`,
@@ -1152,7 +1157,17 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
         usedAnyMask,
         stateTables,
         perMemberColumns,
-        perMemberNames: record.perMember?.names ?? null,
+        // Every member's name in the names column, a member without one of its own named as the engine names it (arrayMemberName), so the
+        // exported program never works a name out; an index that is not a member (detached, at a hole) is never named, and is written empty.
+        perMemberNames: record.perMember?.names
+            ? (record.perMember.names.includes(null)
+                ? (() => {
+                    const filled = record.perMember.names.map(() => '');
+                    for (const member of arrayMembers(record)) filled[member.index] = arrayMemberName(record, member);
+                    return filled;
+                })()
+                : record.perMember.names)
+            : null,
         hasEquation,
         equationTemplate,
         resets,
@@ -4132,7 +4147,9 @@ function emitPatternMemberCheckPython(arrayPlan, arrayIndex, offsetExpr, stateNa
     const defName = 'name' in arrayPlan.rawDefinition ? `"${pythonStringContents(arrayPlan.rawDefinition.name)}"` : null;
     const memberNameExpr = arrayPlan.perMemberNames
         ? `arr_${arrayIndex}_names[_pair[2]]`
-        : defName ?? `f"${pythonStringContents(arrayPlan.name)} {_pair[0] + 1}\\u2013{_pair[1] + 1}"`;
+        : defName ?? (arrayPlan.pattern === 'pairs'
+            ? `f"${pythonStringContents(arrayPlan.name)} {_pair[2] + 1}"`
+            : `f"${pythonStringContents(arrayPlan.name)} {_pair[0] + 1}\\u2013{_pair[1] + 1}"`);
     return [
         `${indent}if resets.endless and ${offsetExpr} <= resets.culprit < ${offsetExpr} + len(arr_${arrayIndex}_pairs) * ${stateNames.length}:`,
         `${indent}    _off = resets.culprit - ${offsetExpr}`,

@@ -190,6 +190,14 @@ print(json.dumps([[float(value) for value in row] for row in result]))
             return row && sample.states.every((state, index) => row[index + 1] === state.value);
         }), 'A list of pairs: the FMU is not the engine\'s numbers to the bit.');
         lines.push('an FMU of a list of pairs = expanded and the engine\'s numbers, to the bit');
+        // An array of equations in an FMU under each whole-model method: its tables declared once (they were twice, and the FMU did not
+        // build), and the numbers of the FMU with every member written out, to the bit.
+        for (const method of ['rungeKutta4', 'dormandPrince54', 'rodas4', 'bdf']) {
+            const equations = structuredClone(conductionGroup().arrayed);
+            equations.runConfigurations = equations.runConfigurations.map((item) => ({ ...item, method, targetTime }));
+            assert.deepEqual(await simulate('2.0', true, equations), await simulate('2.0', false, equations), `An array of equations (FMU, ${method}): written from the pattern, the numbers differ.`);
+        }
+        lines.push('FMUs of an array of equations under Runge–Kutta 4, Adaptive, Stiff and BDF = expanded, to the bit');
     }
 
     // 4. Equation array with one-ended & two-ended Which conditions: Rec 20 deduplicates one-ended conditions per node (5 + 20 = 25
@@ -249,6 +257,29 @@ print(json.dumps([[float(value) for value in row] for row in result]))
             });
             return storeAsRelationshipArray(flat, flat.edges.map((edge) => edge.id), { id: 90000 }).document;
         };
+        // A condition reading neither end, the time alone: in an array's equation (Which(t > 1, ...)) and in its resets' guard (... ∧ t > 0.5).
+        const timeEquations = (() => {
+            const flat = structuredClone(conductionGroup().flat);
+            flat.edgeGroups = [];
+            flat.edges.forEach((edge) => {
+                delete edge.groupId;
+                const t = edge.equationModel.bindings.find((binding) => binding.nodeId === edge.target.nodeId).symbol;
+                edge.equationModel.bindings.push({ kind: 'time', symbol: 't' });
+                edge.equation = edge.equationModel.latex = `\\begin{cases}-0.1\\,${t} & t > 1\\\\0 & \\text{otherwise}\\end{cases} - 0.02\\,${t}`;
+                edge.equationModel.mathJson = ['Add', ['Which', ['Greater', 't', '1'], ['Multiply', '-0.1', t], 'True', '0'], ['Multiply', '-0.02', t]];
+            });
+            return storeAsRelationshipArray(flat, flat.edges.map((edge) => edge.id), { id: 90000 }).document;
+        })();
+        const timeGuardedFireflies = (() => {
+            const flat = structuredClone(allToAllFireflies(6, targetTime).flat);
+            for (const edge of flat.edges) {
+                for (const reset of edge.resets ?? []) {
+                    reset.bindings.push({ kind: 'time', symbol: 't' });
+                    reset.when = { latex: `${reset.when.latex} \\land t > 0.5`, mathJson: [...reset.when.mathJson, ['Greater', 't', 0.5]] };
+                }
+            }
+            return storeAsRelationshipArray(flat, flat.edges.map((edge) => edge.id), { id: 90000 }).document;
+        })();
         // Every other relationship of three bodies diffusing stored as the array (its others detached), the rest, and a leak, the model's own.
         const mixed = (() => {
             const flat = structuredClone(diffusionArray().flat);
@@ -266,7 +297,9 @@ print(json.dumps([[float(value) for value in row] for row in result]))
             ['a disabled node', disabledFireflies().arrayed, [undefined, 'dormandPrince54']],
             ['an array beside the model\'s own relationships, its others detached', mixed, [undefined, 'dormandPrince54', 'rodas4', 'bdf']],
             ['equations reading the source alone', equations('source'), [undefined, 'rungeKutta4', 'rodas4', 'bdf']],
-            ['equations reading the target alone', equations('target'), [undefined, 'dormandPrince54', 'rodas4', 'bdf']]
+            ['equations reading the target alone', equations('target'), [undefined, 'dormandPrince54', 'rodas4', 'bdf']],
+            ['an equation\'s condition reading the time alone', timeEquations, [undefined, 'dormandPrince54', 'rodas4']],
+            ['resets guarded by the time alone', timeGuardedFireflies, [undefined, 'dormandPrince54']]
         ];
         for (const [name, document, methods] of cases) {
             for (const method of methods) {

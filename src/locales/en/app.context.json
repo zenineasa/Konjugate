@@ -74,6 +74,7 @@
     "main.error.selectEncryptedAgain": "An error shown when something the person asked for could not be done.",
     "main.error.resultsGone": "An error shown when something the person asked for could not be done.",
     "main.error.projectNotVerified": "An error shown when something the person asked for could not be done.",
+    "main.error.projectPartGone": "An error shown when opening or saving a very large project fails partway; the project should be opened or saved again.",
     "main.error.componentIsKjt": "An error shown when something the person asked for could not be done.",
     "main.error.chooseEncryptedComponentAgain": "An error shown when something the person asked for could not be done.",
     "main.error.componentNotVerified": "An error shown when something the person asked for could not be done.",

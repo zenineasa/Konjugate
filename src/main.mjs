@@ -10,6 +10,7 @@ import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeProjectBundle, encodeProjectFile, inspectProjectFile, ProjectFileError } from './projectFile.mjs';
 import { requireAppBundleContent } from './projectFileForms.mjs';
+import { assembleTransfer, sameTransferredDocument, splitForTransfer, transferSummary } from './projectTransfer.mjs';
 import { createLintScheduler, lintHash } from './lintScheduler.mjs';
 import { pythonProgramLintScript } from './pythonProgramLint.mjs';
 import { choosePython, createKonjugatePython, downloadSize, missingModules, packageForModule, pythonVersion, shippedPython, validPackageName } from './pythonToolchain.mjs';
@@ -1637,14 +1638,45 @@ async function createEmbeddedResultSession(resultBytes, branchMetadata = {}) {
 
 const createProjectFileError = (key, values, code) => new ProjectFileError(key, values, code);
 
+// Projects on their way between main and a window in parts (docs/proposals/largerProjects.md, recommendation 11; src/projectTransfer.mjs),
+// by a token no other page can guess: one opened, read by its window a part at a time ({ core, parts }), and one being saved, sent by its
+// window a part at a time ({ core, parts, count, sender }) and taken whole by projectSave. One a window leaves unfinished goes after ten minutes.
+const projectTransfers = new Map();
+const projectTransferLifetimeMs = 10 * 60 * 1000;
+function keepProjectTransfer(entry) {
+    const token = randomUUID();
+    projectTransfers.set(token, { ...entry, timer: setTimeout(() => projectTransfers.delete(token), projectTransferLifetimeMs) });
+    return token;
+}
+function dropProjectTransfer(token) {
+    clearTimeout(projectTransfers.get(token)?.timer);
+    projectTransfers.delete(token);
+}
+// An opened document, kept for its window to read: { token, core, count }.
+function openProjectTransfer(document) {
+    const { core, parts } = splitForTransfer(document);
+    const token = keepProjectTransfer({ direction: 'open', core: null, parts });
+    return { token, ...transferSummary({ core, parts }) };
+}
+// The document a window sent in parts for saving, whole, and forgotten here.
+function takeSavedProjectTransfer(token, sender) {
+    const entry = projectTransfers.get(token);
+    if (entry?.direction !== 'save' || entry.sender !== sender || entry.parts.length !== entry.count || entry.parts.some((part) => !part)) throw new LocalizedError('main.error.projectNotVerified');
+    dropProjectTransfer(token);
+    return assembleTransfer(entry.core, entry.parts);
+}
+
 // embeddedResult stays the first (in a legacy/single-branch file, the only) branch, so every
 // existing renderer code path that only knows about one embedded result keeps working unchanged.
 // embeddedBranches carries the rest (or, for a genuinely multi-branch save, all of them again --
 // see loadProjectDocument's own dedup-by-sessionId) for the renderer to rebuild its branch tree.
+// A model in the chunked form (form 3) is never made one text: it goes to the window as `transfer`, its core and the number of its parts,
+// which the window reads one at a time (projectTransferPart; src/projectTransfer.mjs), and `content` is absent.
 async function decodeProjectForRenderer(bytes, options = {}) {
     const bundle = await decodeProjectBundle(bytes, options);
-    let content = requireAppBundleContent(bundle, createProjectFileError);
-    JSON.parse(content);
+    const chunked = bundle.form === 3;
+    let content = chunked ? bundle.document : requireAppBundleContent(bundle, createProjectFileError);
+    if (!chunked) JSON.parse(content);
     // The FMUs the project keeps, installed in this computer's library where it does not have them (stage 8).
     let installedFromProject = [];
     if (bundle.attachments?.length) {
@@ -1657,7 +1689,7 @@ async function decodeProjectForRenderer(bytes, options = {}) {
         branchSessions.push(await createEmbeddedResultSession(buffer, branchMetadata));
     }
     return {
-        content,
+        ...(chunked ? { transfer: openProjectTransfer(content) } : { content }),
         embeddedResult: branchSessions[0] ?? null,
         embeddedBranches: branchSessions.length > 1 ? branchSessions : null,
         ...(installedFromProject.length ? { installedFmus: installedFromProject } : {})
@@ -3026,6 +3058,27 @@ ipcMain.handle('packageCheckUpdates', async (_event, { force = false } = {}) => 
     return promise;
 });
 
+// A part of a project opened in parts (decodeProjectForRenderer); the last one read lets the project go.
+ipcMain.handle('projectTransferPart', (_event, { token, index }) => {
+    const entry = projectTransfers.get(token);
+    if (entry?.direction !== 'open' || !Number.isInteger(index) || !entry.parts[index]) throw new LocalizedError('main.error.projectPartGone');
+    const part = entry.parts[index];
+    entry.parts[index] = null;
+    if (entry.parts.every((item) => item === null)) dropProjectTransfer(token);
+    return part;
+});
+
+// A project being saved in parts: begun with its core and the number of its parts, then each part, then projectSave with { transfer }.
+ipcMain.handle('projectTransferBegin', (event, { core, count }) => {
+    if (!core || typeof core !== 'object' || !Number.isInteger(count) || count < 0) throw new LocalizedError('main.error.projectNotVerified');
+    return keepProjectTransfer({ direction: 'save', core, count, parts: new Array(count).fill(null), sender: event.sender.id });
+});
+ipcMain.handle('projectTransferPut', (event, { token, index, part }) => {
+    const entry = projectTransfers.get(token);
+    if (entry?.direction !== 'save' || entry.sender !== event.sender.id || !Number.isInteger(index) || index < 0 || index >= entry.count) throw new LocalizedError('main.error.projectPartGone');
+    entry.parts[index] = part;
+});
+
 ipcMain.handle('projectUnlock', async (_event, { path, password }) => {
     if (!pendingEncryptedPaths.has(path)) throw new LocalizedError('main.error.selectEncryptedAgain');
     const bytes = await readFile(path);
@@ -3086,8 +3139,17 @@ ipcMain.on('projectPathChanged', (event, path) => {
 // single-branch save (today's common case, no forking) sends one entry with no branch metadata at
 // all, which encodeProjectFile writes in the exact legacy shape a build predating branching
 // already understands (see projectFile.mjs's own doc comment on why that distinction matters).
-ipcMain.handle('projectSave', async (event, { path: existingPath, content, suggestedFilename, password, resultBranches }) => {
+// Whether a file just written reads back as the model given: its text, or for a document saved in parts, the same document.
+function sameSavedModel(bundle, content) {
+    if (typeof content === 'string') return bundle.content === content;
+    return sameTransferredDocument(bundle.form === 3 ? bundle.document : JSON.parse(bundle.content), content);
+}
+
+ipcMain.handle('projectSave', async (event, { path: existingPath, content: given, suggestedFilename, password, resultBranches }) => {
     const targetWindow = getWindowFromEvent(event);
+    // A model too large for one text comes in parts (projectTransferBegin), as its document, which is written in the compact form or the
+    // chunked one, whichever first holds it (src/projectFileForms.mjs); any other as its text, written as it always was.
+    const content = typeof given === 'string' ? given : takeSavedProjectTransfer(given?.transfer, event.sender.id);
     let path = existingPath;
     // Save over a file another program changed since this window read or wrote it: asked first, with Save As a click away.
     if (path && await projectFileChangedOnDisk(path).catch(() => null)) {
@@ -3142,7 +3204,7 @@ ipcMain.handle('projectSave', async (event, { path: existingPath, content, sugge
         password, resultBranches: resolvedBranches.length ? resolvedBranches : null, publicNotice: publicNoticeOf(content), attachments: attachments.length ? attachments : null
     });
     const verification = await decodeProjectBundle(bytes, { password });
-    if (verification.content !== content || Boolean(verification.result) !== Boolean(resolvedBranches.length) || verification.attachments.length !== attachments.length) {
+    if (!sameSavedModel(verification, content) || Boolean(verification.result) !== Boolean(resolvedBranches.length) || verification.attachments.length !== attachments.length) {
         throw new LocalizedError('main.error.projectNotVerified');
     }
     await atomicWriteFile(path, bytes);

@@ -148,6 +148,11 @@ contextBridge.exposeInMainWorld('projectFiles', {
     reload: (path) => ipcRenderer.invoke('projectReload', { path }),
     unlock: (path, password) => ipcRenderer.invoke('projectUnlock', { path, password }),
     save: (path, content, suggestedFilename, password, resultBranches) => ipcRenderer.invoke('projectSave', { path, content, suggestedFilename, password, resultBranches }),
+    // A model too large for one text, in parts (src/projectTransfer.mjs): an opened one's parts read one at a time; one being saved begun
+    // with its core and sent a part at a time, then saved with { transfer: token } as its content.
+    readTransferPart: (token, index) => ipcRenderer.invoke('projectTransferPart', { token, index }),
+    beginTransfer: (core, count) => ipcRenderer.invoke('projectTransferBegin', { core, count }),
+    putTransferPart: (token, index, part) => ipcRenderer.invoke('projectTransferPut', { token, index, part }),
     exportResultsCsv: (suggestedFilename, csv) => ipcRenderer.invoke('projectExportResultsCsv', { suggestedFilename, csv }),
     exportGeneratedProgram: (suggestedFilename, source, kind) => ipcRenderer.invoke('projectExportGeneratedProgram', { suggestedFilename, source, kind }),
     exportFmu: (suggestedFilename, document, modelName, fmiVersion, stopTime = null, fmuInterface = null, includeSources = false, everyPlatform = false) => ipcRenderer.invoke('projectExportFmu', { suggestedFilename, document, modelName, fmiVersion, stopTime, fmuInterface, includeSources, everyPlatform }),

@@ -145,7 +145,7 @@ export function normalizePublicNotice(value) {
 // The notice a project's saved content asks to have shown in its header, or null.
 export function publicNoticeOf(content) {
     try {
-        return normalizePublicNotice(JSON.parse(content)?.ownership?.publicNotice);
+        return normalizePublicNotice((typeof content === 'string' ? JSON.parse(content) : content)?.ownership?.publicNotice);
     } catch {
         return null;
     }

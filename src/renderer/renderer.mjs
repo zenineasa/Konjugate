@@ -177,6 +177,7 @@ import { installNumberFields } from './numberFields.mjs';
 import { everyPlatformChecks } from '../everyPlatformChecks.mjs';
 import { currentLanguage, formatDate, formatDateTime, formatExactNumber, formatList, formatNumber as localizedNumber, formatTime, joinList, listSeparator, LocalizedError, localizedKey, localizedMessage, t, translateTree } from '../i18n.mjs';
 import { isTooLongForText, maximumTextLength, megabytes } from '../projectSize.mjs';
+import { receiveTransfer, sendTransfer } from '../projectTransfer.mjs';
 import { compactSamples, plotPointsForWidth, thinnedSeries } from '../signalEnvelope.mjs';
 import { isUntitledFilename, shownFilename, UNTITLED_FILENAME } from '../untitledProject.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
@@ -1349,8 +1350,16 @@ window.__debugProject = {
     fileContent: () => projectFileContent(serializeProjectDocument(), projectOwnership),
     load: (document, fileName = 'test.kjt') => loadProjectDocument(structuredClone(document), { fileName }),
     nodeCount: () => model.nodes.filter((node) => !node.deleted).length,
-    lastLoad: () => lastProjectLoad
+    lastLoad: () => lastProjectLoad,
+    // Saves send a model whose text is longer than `characters` in parts, as they send one past the string limit, so the interaction tests
+    // can prove that path on a small model; null puts the limit back.
+    sendInPartsOver: (characters) => { saveTextLimitForTesting = characters; },
+    // How the last project opened and saved here went between the processes: 'text' or 'parts'.
+    lastTransfers: () => ({ ...lastProjectTransfers })
 };
+// The interaction tests' limit on a save's text (sendInPartsOver), and how the last open and save went.
+let saveTextLimitForTesting = null;
+const lastProjectTransfers = { open: null, save: null };
 
 // For the interaction tests: the run whose results are open, and where a relationship's parts are among those it recorded.
 window.__debugResults = {
@@ -21617,6 +21626,14 @@ $('#addButton').addEventListener('click', (event) => {
 // Shared by openProject() (dialog-driven) and checkPendingProjectOpen() (an OS-initiated
 // open this window was created for) -- everything after a file/requiresPassword payload has
 // already been obtained, including the password-retry loop.
+// The document an opened file holds: its text read, or for a model too large for one text (a chunked file), read from main a part at a time
+// (src/projectTransfer.mjs, docs/proposals/largerProjects.md, recommendation 11).
+async function openedProjectDocument(file) {
+    lastProjectTransfers.open = file.transfer ? 'parts' : 'text';
+    if (!file.transfer) return JSON.parse(file.content);
+    return receiveTransfer(file.transfer, (index) => window.projectFiles.readTransferPart(file.transfer.token, index));
+}
+
 async function loadOpenedProjectFile(file) {
     let password = null;
     let passwordError = '';
@@ -21633,7 +21650,7 @@ async function loadOpenedProjectFile(file) {
             passwordError = t('dialogs.password.incorrectProject');
         }
     }
-    await loadProjectDocument(JSON.parse(file.content), {
+    await loadProjectDocument(await openedProjectDocument(file), {
         path: file.path,
         fileName: file.fileName,
         password: file.encrypted ? password : null,
@@ -23706,10 +23723,35 @@ function requestSaveContentChoice() {
 // The text of a project file: the model, with its ownership details (`ownership`, or none), add-on data, tuning and twin setups and
 // scenarios. What Save writes, and what the web edition keeps in the browser between visits.
 function projectFileContent(projectDocument, ownership) {
+    return projectFileText(projectFileDocument(projectDocument, ownership));
+}
+
+// The document a project file holds, before it is made text.
+function projectFileDocument(projectDocument, ownership) {
     // Relationship arrays packed as the file holds them, a member compared with its array as saving writes a relationship; a model without
     // arrays is written as it is.
     projectDocument = fileFormOfHeld(heldRelationshipArrays(projectDocument));
-    return `${JSON.stringify({ ...projectDocument, ...(ownership ? { ownership } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) }, null, 4)}\n`;
+    return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
+}
+
+function projectFileText(fileDocument) {
+    return `${JSON.stringify(fileDocument, null, 4)}\n`;
+}
+
+// What Save sends main: the file's text, as it always was; or, for a model whose text would pass the string limit, the document in parts
+// (src/projectTransfer.mjs), which main writes in the compact or the chunked form (docs/proposals/largerProjects.md, recommendations 9 and 11).
+async function projectFileForSaving(fileDocument) {
+    try {
+        const text = projectFileText(fileDocument);
+        if (saveTextLimitForTesting === null || text.length <= saveTextLimitForTesting) {
+            lastProjectTransfers.save = 'text';
+            return text;
+        }
+    } catch (error) {
+        if (!isTooLongForText(error) || !window.projectFiles.beginTransfer) throw error;
+    }
+    lastProjectTransfers.save = 'parts';
+    return { transfer: await sendTransfer(fileDocument, { begin: window.projectFiles.beginTransfer, put: window.projectFiles.putTransferPart }) };
 }
 
 // `rename` is a Save As under a new name that stands in for renaming the file (the title bar): the file keeps the ownership details it
@@ -23747,7 +23789,7 @@ async function saveProject(saveAs = false, password = currentProjectPassword, { 
         const resultComponents = includeResults ? [...branches.values()].filter((branch) => branch.components?.length).map((branch) => (branches.size > 1
             ? { branchUuid: branch.branchUuid, components: branch.components } : { components: branch.components })) : [];
         if (resultComponents.length) projectDocument.resultComponents = resultComponents;
-        const content = projectFileContent(projectDocument, fileOwnership);
+        const content = await projectFileForSaving(projectFileDocument(projectDocument, fileOwnership));
         // Refresh the active branch's own record before reading it (mirrors activateBranch's own
         // park-on-switch refresh) -- it can otherwise be stale between live updates.
         const activeBranchRecord = branches.get(activeBranchUuid);
@@ -23877,7 +23919,7 @@ window.launcherHost?.onOpenProject(async (payload) => {
     try {
         if (simulationRunning) return;
         if (!payload.silent && (documentController.dirty || (activeResult && !activeResultPersistedInProject)) && !await window.projectFiles.confirmDiscard()) return;
-        await loadProjectDocument(JSON.parse(payload.content), {
+        await loadProjectDocument(await openedProjectDocument(payload), {
             fileName: payload.suggestedFilename,
             saved: false,
             embeddedResult: payload.embeddedResult,

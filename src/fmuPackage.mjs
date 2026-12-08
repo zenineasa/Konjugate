@@ -216,7 +216,9 @@ export async function installedFmuArchive(directory, guid, version) {
 export async function installProjectAttachments(directory, content, attachments) {
     const fmus = (attachments ?? []).filter((attachment) => attachment.kind === 'fmu');
     if (!fmus.length) return { content, installed: [] };
-    const document = JSON.parse(content);
+    // The document itself, for a model too large for one text (a chunked file): changed in place, and given back as it is.
+    const asText = typeof content === 'string';
+    const document = asText ? JSON.parse(content) : content;
     const nodes = (document.nodes ?? []).filter((node) => node.implementation?.kind === 'fmi' && node.implementation.fmuSha256);
     const installedList = await listInstalledFmus(directory);
     const installed = [];
@@ -238,7 +240,7 @@ export async function installProjectAttachments(directory, content, attachments)
         installedList.push({ packageId: fmuId, version, manifest: { archiveSha256: attachment.sha256 } });
         installed.push(result.displayName);
     }
-    return { content: changed ? JSON.stringify(document) : content, installed };
+    return { content: changed && asText ? JSON.stringify(document) : content, installed };
 }
 
 export async function listInstalledFmus(directory) {
@@ -306,8 +308,10 @@ export async function uninstallFmu({ directory, guid, version }) {
 // decodeProjectBundle's attachments): an FMU removed from the library while a node that uses it could still come back with Undo is
 // not dropped from the file that keeps it. Returns { attachments, missing } -- missing the names of the nodes whose FMU neither has.
 export async function projectFmuAttachments(directory, content, { kept = [] } = {}) {
-    let document;
-    try { document = JSON.parse(content); } catch { return { attachments: [], missing: [] }; }
+    let document = content;
+    if (typeof content === 'string') {
+        try { document = JSON.parse(content); } catch { return { attachments: [], missing: [] }; }
+    }
     const wanted = new Map();
     for (const node of document.nodes ?? []) {
         const implementation = node.implementation;

@@ -193,6 +193,7 @@
     "main.error.notTutorialFmu": "That FMU is not part of a tutorial.",
     "main.error.onlyKjt": "Only .kjt project files are supported.",
     "main.error.projectNotVerified": "The saved project could not be verified.",
+    "main.error.projectPartGone": "Part of the project went missing on its way between the app's processes. Open or save it again.",
     "main.error.proposalTooLarge": "That proposal is too large to refer to. Ask about a smaller one, or describe the change.",
     "main.error.pushNotListening": "The push service is not listening: start it in Settings › Push service.",
     "main.error.requestLength": "The AI request must contain between 1 and 8,000 characters.",

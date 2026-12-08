@@ -1234,6 +1234,59 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(Object.keys(recorded).sort(), Object.keys(saves).sort(), 'The project files are not the ones recorded.');
     }, { skip: !driver.capabilities.osFileOpen && 'a project opened by double-click and saved where it is has no web-edition equivalent' });
 
+    // A model too large for one text goes between the app's processes in parts (docs/proposals/largerProjects.md, recommendation 11;
+    // src/projectTransfer.mjs). A file in the chunked form opens in parts, the model it holds whole; saved, a model that fits one text is sent
+    // as its text, and one that does not (here a small model, the window told to treat its text as too long) in parts, which main writes to
+    // the very bytes the text gives, but for the ownership block's save times. A model past the string limit is written in the compact or the
+    // chunked form (tests/projectTransfer.test.mjs).
+    await run('a chunked project opens in parts, and a model saved in parts is written as its text is', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-transfer-'));
+        const { stat } = await import('node:fs/promises');
+        try {
+            const document = packRelationshipArrays(allToAllFireflies(6, 1).arrayed);
+            const openFile = async (name, bytes) => {
+                const file = join(directory, `${name}.kjt`);
+                await writeFile(file, bytes);
+                const before = driver.allHandles();
+                await driver.simulateOsFileOpen(file);
+                const window = await driver.waitForNewHandle(before);
+                await waitFor(window, `document.querySelector('.documentTitle')?.textContent === '${name}'`, `The ${name} file did not open.`);
+                await settle(window, 'validation', `The ${name} file's validation`);
+                return window;
+            };
+            // The same model in today's form, opened as text: what the window holds of it is what it holds of the chunked file.
+            const asText = await openFile('today', await encodeProjectFile(`${JSON.stringify(document, null, 4)}\n`));
+            assert.equal((await evaluate(asText, 'window.__debugProject.lastTransfers()')).open, 'text', 'A file in today\'s form was not opened as its text.');
+            const heldFromText = await evaluate(asText, 'window.__debugProject.fileContent()');
+            await closeWhenValidated(asText);
+            const path = join(directory, 'chunked.kjt');
+            const opened = await openFile('chunked', await encodeProjectFile(document, { formLimits: { indented: 100, compact: 100, chunkBytes: 2048 } }));
+            assert.equal((await evaluate(opened, 'window.__debugProject.lastTransfers()')).open, 'parts', 'The chunked file was not opened in parts.');
+            assert.equal(await evaluate(opened, 'window.__debugProject.fileContent()'), heldFromText, 'The chunked file did not open as the same model in today\'s form does.');
+            const saveOnce = async () => {
+                const was = await stat(path);
+                await evaluate(opened, `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`);
+                for (let attempt = 0; attempt < 200; attempt += 1) {
+                    const now = await stat(path);
+                    if (now.ino !== was.ino || now.mtimeMs !== was.mtimeMs) return savedFingerprint(await readFile(path));
+                    await new Promise((resolve) => setTimeout(resolve, 50));
+                }
+                throw new Error('The project was not saved.');
+            };
+            const savedAsText = await saveOnce();
+            assert.equal((await evaluate(opened, 'window.__debugProject.lastTransfers()')).save, 'text', 'A model that fits one text was not saved as its text.');
+            await evaluate(opened, 'window.__debugProject.sendInPartsOver(100)');
+            const inParts = await saveOnce();
+            await evaluate(opened, 'window.__debugProject.sendInPartsOver(null)');
+            assert.equal((await evaluate(opened, 'window.__debugProject.lastTransfers()')).save, 'parts', 'The model was not saved in parts.');
+            assert.equal(inParts.fingerprint, savedAsText.fingerprint, 'Saved in parts, the file is not the one its text gives.');
+            assert.deepEqual(JSON.parse(await decodeProjectFile(await readFile(path))).relationshipArrays, document.relationshipArrays, 'The array was not saved as it was.');
+            await closeWhenValidated(opened);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.osFileOpen && 'the web edition opens and saves in the browser, not between processes' });
+
     // The app's side of a round trip with another program (docs/proposals/mcpServer.md, "Round trips with the app"): a project saved by
     // another program while it is open (an agent through Konjugate's MCP server, a sync service) is offered again when it is opened from
     // outside or its window comes to the front; keeping the window's leaves it as it is and is not asked again for that version; Save

@@ -476,6 +476,8 @@
     "cards.relationshipArray.detachConfirm": "The question asked before detaching a member of a relationship array. {member} is named by its two nodes, {array} is the array's name.",
     "cards.relationshipArray.detachedNotice": "The notice after a member of a relationship array was detached, with an Undo button beside it.",
     "cards.relationshipArray.valueSet": "Status line after one member's own parameter value was changed in a relationship array's card. {parameter} is a symbol.",
+    "cards.relationshipArray.programChanged": "Status line after a relationship array's program (C++ or Python, written once for every member) was changed in the code editor: saved, a port bound, swapped for its C++ version or back. {array} is the array's name.",
+    "cards.relationshipArray.detachedKeepProgram": "A note beside Edit program › in a relationship array's card: members detached from the array (each now an ordinary relationship of its own) keep the program they had; editing the array's program changes every other member's. {count} is how many are detached.",
     "cards.relationshipArray.storeBack": "Button at the bottom of a relationship array's card: every member becomes an ordinary relationship again, as before it was stored as an array.",
     "cards.node.inArrays": "Label in a node's card, on its Equations tab, before a link to each relationship array the node is in (one relationship written once for many pairs of nodes).",
     "cards.node.arrayLink": "A link in a node's card to a relationship array the node is in: {array} is the array's name, {members} how many of its members touch the node (\"999 members\"). The › says it opens something.",

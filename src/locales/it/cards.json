@@ -236,6 +236,8 @@
     "cards.relationshipArray.detachConfirm": "Staccare «{member}» da {array}? Diventa una relazione ordinaria modificabile da sola; Annulla la rimette.",
     "cards.relationshipArray.detachedNotice": "«{member}» staccato da {array}",
     "cards.relationshipArray.valueSet": "{parameter} di «{member}» impostato a {value}",
+    "cards.relationshipArray.programChanged": "Il programma di «{array}» è cambiato per ogni membro",
+    "cards.relationshipArray.detachedKeepProgram": "{count, plural, one {# membro staccato mantiene il proprio programma} many {# membri staccati mantengono il proprio programma} other {# membri staccati mantengono il proprio programma}}",
     "cards.relationshipArray.storeBack": "Salva di nuovo come relazioni separate",
     "cards.edgeGroup.undo.sets": "{group} ora imposta {symbol}",
     "cards.edgeGroup.undo.setsAdded": "{group} ora imposta {symbol}, aggiunto come stato a {count, plural, one {# nodo} many {# nodi} other {# nodi}}",

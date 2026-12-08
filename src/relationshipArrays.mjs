@@ -813,6 +813,21 @@ export function changeArrayDefinition(document, arrayId, change) {
     return withHeldRecords(document, records);
 }
 
+// The held document with array `arrayId`'s program (`implementation`, as member `memberId` has it, with that member's ids: a port bound in
+// the code editor, a program swapped for its C++ version) written into the array's definition, so every member has it: its ends' ids as
+// roles ("source", "target.x") and the member's own ids as "member+k", as storing the member would write them. Null when there is no such
+// member.
+export function withArrayMemberImplementation(document, arrayId, memberId, implementation) {
+    const record = recordIn(document, arrayId);
+    const member = arrayMemberById(record, memberId);
+    if (!member) return null;
+    const nodesById = nodesOf(document);
+    const ends = { source: nodesById.get(member.source), target: nodesById.get(member.target) };
+    const limit = Array.isArray(record.memberIds.list) ? roomBetween(record.memberIds.list) : record.memberIds.step;
+    const written = definitionOf({ id: member.id, implementation }, ends, limit).implementation;
+    return changeArrayDefinition(document, arrayId, (definition) => { definition.implementation = written; });
+}
+
 // The held document with array `arrayId` stored as separate relationships: each member an ordinary relationship, after the others, in the
 // array's order, as storeAsSeparateRelationships gives them from the unpacked model.
 export function separateHeldArray(document, arrayId) {

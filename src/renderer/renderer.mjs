@@ -151,7 +151,7 @@ import {
     unresolvedGroupSymbols
 } from '../edgeGroups.mjs';
 import {
-    arrayMemberAt, arrayMemberById, arrayLiveVariables, arrayTuningVariables, changeArrayDefinition, withArrayLiveLinked, checkRelationshipArray, withArrayFittedValues, withArrayTuningLinked, withArrayTwinLinked, detachArrayMember, fileFormOfHeld, setArrayMemberParameter, unpackRecords, heldRelationshipArrays, largestArrayId, relationshipsAlike, separateHeldArray, storeGroupAsRelationshipArray, storeHeldAsArray
+    arrayMemberAt, arrayMemberById, withArrayMemberImplementation, arrayLiveVariables, arrayTuningVariables, changeArrayDefinition, withArrayLiveLinked, checkRelationshipArray, withArrayFittedValues, withArrayTuningLinked, withArrayTwinLinked, detachArrayMember, fileFormOfHeld, setArrayMemberParameter, unpackRecords, heldRelationshipArrays, largestArrayId, relationshipsAlike, separateHeldArray, storeGroupAsRelationshipArray, storeHeldAsArray
 } from '../relationshipArrays.mjs';
 import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
@@ -14686,8 +14686,10 @@ function askAssistantToWriteInCpp(editorTarget, cpp) {
     const of = editorTarget?.type === 'cppVersion' ? editorTarget.of : null;
     const found = of && programOfTarget(of);
     if (!found || found.implementation.kind !== 'python') return { applied: false, error: t('codeEditor.cannotApply.partGone') };
-    const programRef = of.type === 'editor' ? of.relationshipId : of.type === 'node' ? of.nodeId : of.termId;
-    setAssistantWriteInCpp({ editorTarget, programRef, focusEntityId: of.type === 'editor' ? of.relationshipId : of.nodeId, title: found.title,
+    // A relationship array's program is the array's: the assistant is told the array's id as the program it writes, and it is what is shown.
+    const programRef = of.type === 'array' ? of.arrayId : of.type === 'editor' ? of.relationshipId : of.type === 'node' ? of.nodeId : of.termId;
+    const focusEntityId = of.type === 'array' ? of.arrayId : of.type === 'editor' ? of.relationshipId : of.nodeId;
+    setAssistantWriteInCpp({ editorTarget, programRef, focusEntityId, title: found.title,
         python: found.implementation.source ?? '', cpp: String(cpp ?? '') });
     showAssistantPanel();
     $('#assistantPrompt').value = t('assistant.writeInCpp.request', { program: found.title });
@@ -21010,6 +21012,28 @@ function nodeProgramBindingsSummary(node) {
     return { reads, sets };
 }
 
+// The member a relationship array's program is read, checked and tested by: its first, as a relationship of the model would be.
+function arrayProgramMember(record) {
+    const relationships = heldRelationships();
+    if (!relationships.arrays.includes(record)) return null;
+    const { table } = relationships.table(record);
+    return table.size ? relationships.memberEdge(arrayMemberAt(record, table.index[0]).id) : null;
+}
+
+// The relationship a code editor target's program belongs to: the model's own, or a relationship array's member it is read by.
+function relationshipOfTarget(target) {
+    if (target?.type === 'editor') return model.relationships.find((candidate) => candidate.id === target.relationshipId) ?? null;
+    if (target?.type === 'array') return programOfTarget(target)?.member ?? null;
+    return null;
+}
+
+// The array's program changed for every member, one undoable step (docs/relationshipArrays.md, Programs).
+function changeArrayProgram(arrayId, change) {
+    return applyDocumentChange((document_) => changeArrayDefinition(document_, arrayId, (definition) => {
+        definition.implementation = change(definition.implementation);
+    }), t('cards.relationshipArray.programChanged', { array: (model.relationshipArrays ?? []).find((entry) => entry.id === arrayId)?.name ?? '' }));
+}
+
 // The program a code editor target names: its implementation, what it belongs to, its own parameters and a blank template from its
 // bindings; null when it no longer has one.
 function programOfTarget(target) {
@@ -21021,6 +21045,16 @@ function programOfTarget(target) {
         if (!implementation || implementation.kind === 'plugin' || implementation.kind === 'equation') return null;
         return { implementation, title: relationship.title, parameters: relationship.parameters, program: true,
             template: () => defaultProviderSource(implementation.kind, implementation.bindings, implementation.output?.key, relationship.title) };
+    }
+    // A relationship array's program, written once for every member (docs/relationshipArrays.md, Programs): read, checked and tested as its
+    // first member has it, with that member's ids; saved into the array's definition.
+    if (target?.type === 'array') {
+        const record = (model.relationshipArrays ?? []).find((entry) => entry.id === target.arrayId);
+        const member = record ? arrayProgramMember(record) : null;
+        const implementation = member?.implementation;
+        if (!implementation || implementation.kind === 'plugin' || implementation.kind === 'equation') return null;
+        return { implementation, title: record.name, parameters: member.parameters, program: true, member, record,
+            template: () => defaultProviderSource(implementation.kind, implementation.bindings, implementation.output?.key, record.name) };
     }
     if (target?.type === 'sourceTerm' || target?.type === 'node') {
         const node = nodeObjects.get(target.nodeId);
@@ -21081,8 +21115,8 @@ function programPortContext(target, found, checkInputs = {}) {
     });
     let reads = [];
     let outputs = [];
-    if (target.type === 'editor') {
-        const relationship = model.relationships.find((candidate) => candidate.id === target.relationshipId);
+    if (target.type === 'editor' || target.type === 'array') {
+        const relationship = relationshipOfTarget(target);
         reads = edgeProgramBindingsSummary(relationship).reads;
         if (implementation.outputs?.length) {
             outputs = implementation.outputs.map((entry) => output(entry.key, entry.stateId));
@@ -21114,8 +21148,8 @@ function programPortContext(target, found, checkInputs = {}) {
 // with the binding it writes (without its key) and a test of whether a binding is this one.
 function programBindingCandidates(target) {
     const withoutKey = ({ key, ...rest }) => rest;
-    if (target.type === 'editor') {
-        const relationship = model.relationships.find((candidate) => candidate.id === target.relationshipId);
+    if (target.type === 'editor' || target.type === 'array') {
+        const relationship = relationshipOfTarget(target);
         if (!relationship) return [];
         return providerReferenceCandidates(relationship).map((candidate) => ({
             value: providerReferenceValue(candidate), label: candidate.label, binding: withoutKey(referenceToProviderBinding('', candidate)),
@@ -21159,6 +21193,12 @@ function bindProgramPort(target, { key, value }) {
     if (target.type === 'editor') {
         const relationship = model.relationships.find((candidate) => candidate.id === target.relationshipId);
         changeEdgeModel(relationship, (snapshot) => rebind(snapshot.implementation));
+    } else if (target.type === 'array') {
+        // The port bound on its member, written into the array's definition by role, for every member.
+        const implementation = structuredClone(found.member.implementation);
+        rebind(implementation);
+        applyDocumentChange((document_) => withArrayMemberImplementation(document_, target.arrayId, found.member.id, implementation),
+            t('cards.relationshipArray.programChanged', { array: found.record.name }));
     } else if (target.type === 'sourceTerm') {
         changeSourceTermModel(nodeObjects.get(target.nodeId), target.termId, (term) => rebind(term.implementation));
     } else if (target.type === 'node') {
@@ -21213,6 +21253,7 @@ window.providerEditor.onRequest?.(async ({ action, target, payload }) => {
         if (at.type === 'editor') changeEdgeModel(model.relationships.find((candidate) => candidate.id === at.relationshipId), (snapshot) => { snapshot.implementation = restore(snapshot.implementation); });
         else if (at.type === 'node') changeNodeModel(nodeObjects.get(at.nodeId), (snapshot) => { snapshot.implementation = restore(snapshot.implementation); });
         else if (at.type === 'sourceTerm') changeSourceTermModel(nodeObjects.get(at.nodeId), at.termId, (term) => { term.implementation = restore(term.implementation); });
+        else if (at.type === 'array') changeArrayProgram(at.arrayId, restore);
         else return { applied: false, error: t('codeEditor.cannotApply.unknownTarget') };
         openProgramEditor(at);
         return { applied: true };
@@ -21289,8 +21330,11 @@ window.__debugProgramCards = {
 
 // Write it in C++ (docs/proposals/oneCompilerEveryPlatform.md, recommendation 13), from an export's refusal ({ targetType, nodeId, edgeId,
 // termId }): the code editor on the C++ version of the Python program there, beside it. An older-format program is converted first.
-function openWriteInCpp({ targetType, nodeId, edgeId, termId }) {
-    const target = targetType === 'edge' ? { type: 'editor', relationshipId: Number(edgeId) }
+// A relationship array's member names its array (`arrayId`): its program is the array's, written once for every member, and the code
+// editor opens on the array (docs/relationshipArrays.md, Programs).
+function openWriteInCpp({ targetType, nodeId, edgeId, termId, arrayId }) {
+    const target = targetType === 'edge' && arrayId != null ? { type: 'array', arrayId: Number(arrayId) }
+        : targetType === 'edge' ? { type: 'editor', relationshipId: Number(edgeId) }
         : targetType === 'node' ? { type: 'node', nodeId: Number(nodeId) } : { type: 'sourceTerm', nodeId: Number(nodeId), termId: Number(termId) };
     const found = programOfTarget(target);
     if (!found) return;
@@ -21305,6 +21349,7 @@ function openWriteInCpp({ targetType, nodeId, edgeId, termId }) {
 // "Convert to version 2 ›" beside a program the Run dialog names as held (docs/proposals/programSdkV2.md, Migration): its code editor,
 // opened on the conversion.
 function openProgramConversion(target) {
+    if (target.type === 'array') return openProgramEditor({ type: 'array', arrayId: target.arrayId }, { convert: true });
     if (target.type === 'edge') return openProgramEditor({ type: 'editor', relationshipId: target.edgeId }, { convert: true });
     if (target.type === 'node') return openProgramEditor({ type: 'node', nodeId: target.nodeId }, { convert: true });
     return openProgramEditor({ type: 'sourceTerm', nodeId: target.nodeId, termId: target.termId }, { convert: true });
@@ -21325,6 +21370,7 @@ window.providerEditor.onApplied(({ source, target }) => {
         if (!programOfTarget(of)) return fail(t('codeEditor.cannotApply.partGone'));
         if (of.type === 'editor') changeEdgeModel(model.relationships.find((candidate) => candidate.id === of.relationshipId), (snapshot) => { snapshot.implementation = swap(snapshot.implementation); });
         else if (of.type === 'node') changeNodeModel(nodeObjects.get(of.nodeId), (snapshot) => { snapshot.implementation = swap(snapshot.implementation); });
+        else if (of.type === 'array') changeArrayProgram(of.arrayId, swap);
         else changeSourceTermModel(nodeObjects.get(of.nodeId), of.termId, (term) => { term.implementation = swap(term.implementation); });
         return succeed();
     }
@@ -21335,6 +21381,12 @@ window.providerEditor.onApplied(({ source, target }) => {
         changeEdgeModel(relationship, (snapshot) => {
             snapshot.implementation.source = source;
         });
+        return succeed();
+    }
+    if (editTarget.type === 'array') {
+        if (activeResult) return fail(t('codeEditor.cannotApply.resultsLocked'));
+        if (!programOfTarget(editTarget)) return fail(t('codeEditor.cannotApply.partGone'));
+        changeArrayProgram(editTarget.arrayId, (implementation) => ({ ...implementation, source }));
         return succeed();
     }
     if (editTarget.type === 'objective') {
@@ -26399,8 +26451,16 @@ function renderArrayEditor() {
         if (reset.when?.latex && reset.value?.latex) lines.push(`${reset.when.latex} \\Rightarrow ${symbol}^{+} = ${reset.value.latex}`); // i18n-ignore: LaTeX, no words
     }
     $('#arrayDefinition').replaceChildren(...lines.map((latex) => Object.assign(document.createElement('div'), { innerHTML: latexMarkup(latex) })),
-        // A program written once: said by its language, as the relationship editor names it.
-        ...(program ? [Object.assign(document.createElement('div'), { textContent: program === 'cpp' ? t('cards.edgeGroup.cProgram') : program === 'python' ? t('cards.edgeGroup.pythonProgram') : t('cards.edgeGroup.installedPluginProvider') })] : []));
+        // A program written once: said by its language, as the relationship editor names it, and opened in the code editor for every member.
+        ...(program ? [Object.assign(document.createElement('div'), { textContent: program === 'cpp' ? t('cards.edgeGroup.cProgram') : program === 'python' ? t('cards.edgeGroup.pythonProgram') : t('cards.edgeGroup.installedPluginProvider') })] : []),
+        ...(program === 'cpp' || program === 'python' ? [Object.assign(document.createElement('button'), {
+            type: 'button', id: 'arrayEditProgram', className: 'linkButton', textContent: `${t('cards.program.edit')} ›`, disabled: false,
+            onclick: () => openProgramEditor({ type: 'array', arrayId: record.id })
+        })] : []),
+        // Members detached from it are relationships of their own: they keep the program they had when the array's is edited.
+        ...((program === 'cpp' || program === 'python') && (record.detached ?? []).length ? [Object.assign(document.createElement('small'), {
+            id: 'arrayDetachedKeepProgram', className: 'arrayDetachedKeepProgram', textContent: t('cards.relationshipArray.detachedKeepProgram', { count: record.detached.length })
+        })] : []));
     const nodes = arrayNodeCount(record);
     $('#arrayBetween').textContent = record.members.pattern === 'unorderedPairs' ? t('cards.relationshipArray.betweenUnordered', { count: nodes })
         : record.members.pattern === 'orderedPairs' ? t('cards.relationshipArray.betweenOrdered', { count: nodes })
@@ -26636,6 +26696,13 @@ window.__debugArrays = {
     // A member named as a run's summary names it, and opened as a validation issue about it opens it.
     memberName: (id) => arrayMemberNameById(id) ?? null,
     openMember: (id) => openRelationshipOrMember(id),
+    // An array program's port bound as the code editor's Ports panel binds it: to the candidate whose label includes `label`.
+    bindProgramPort: (arrayId, key, label) => {
+        const target = { type: 'array', arrayId };
+        const candidate = programBindingCandidates(target).find((entry) => entry.label.includes(label));
+        return candidate ? bindProgramPort(target, { key, value: candidate.value }).applied : false;
+    },
+    programPortLabels: (arrayId) => programBindingCandidates({ type: 'array', arrayId }).map((entry) => entry.label),
     // Definitions brought in step now, as they are a moment after an edit.
     sync: () => { syncComponents(); return true; },
     // Place another instance, as its card's button does.

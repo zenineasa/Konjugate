@@ -19,8 +19,8 @@ import { unzipSync, zipSync } from 'fflate';
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { decodeProjectFile, encodeProjectFile } from '../src/projectFile.mjs';
-import { arrayParameterIds, heldRelationshipArrays, packRelationshipArrays, storeAsRelationshipArray } from '../src/relationshipArrays.mjs';
-import { allToAllFireflies, conductionGroup, diffusionArray } from './fixtures/relationshipArrayModels.mjs';
+import { arrayParameterIds, detachArrayMember, fileFormOfHeld, heldRelationshipArrays, packRelationshipArrays, storeAsRelationshipArray } from '../src/relationshipArrays.mjs';
+import { allToAllFireflies, conductionGroup, diffusionArray, programArray } from './fixtures/relationshipArrayModels.mjs';
 import { largeModel } from '../benchmarks/largeModels/models.mjs';
 import { projectFilesIn, savedFingerprint } from './fixtures/roundTripSaves.mjs';
 import { labelInSentence } from '../src/twinWindow/common.mjs';
@@ -8034,6 +8034,198 @@ export async function runInteractionTests(driver) {
         assert.equal(kept.edges.length, 0);
         await undoRedo('undo');
         assert.equal(await fileContent(), before, 'Undoing the kept value did not give the file back byte for byte.');
+    });
+
+    // A relationship array whose program is Python (docs/relationshipArrays.md, Programs): an export refuses it by the array's name, and
+    // Write it in C++ opens the code editor on the array, whose C++ version, once used, is every member's program.
+    const pythonArrayFile = async () => packRelationshipArrays(programArray('python', await readFile(join(process.cwd(), 'examples', 'providers', 'conduction.py'), 'utf8')).arrayed);
+    const exportArrayAsFmu = async (file) => {
+        await putAwayLeftovers();
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(file)}, 'Python bodies.kjt');
+        })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 4 && window.__arrayMembersDrawn() === 12`, 'The bodies did not open.');
+        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+        await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'fmu'; format.dispatchEvent(new Event('change')); })()`);
+        await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+        await waitFor(window, `Boolean(document.querySelector('#exportCodeError .exportWriteInCppLink'))`, 'The FMU export did not offer Write it in C++ for the array\'s Python program.', 30000);
+        const before = driver.allHandles();
+        await evaluate(window, `document.querySelector('#exportCodeError .exportWriteInCppLink').click()`);
+        await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Write it in C++ did not close the export dialog.');
+        return driver.waitForNewHandle(before, { titleIncludes: tr('codeEditor.windowTitle') });
+    };
+
+    await run('an export refuses a relationship array\'s Python program; Write it in C++ opens the array\'s C++ version, and Use the C++ program is every member\'s', async () => {
+        const file = await pythonArrayFile();
+        const python = file.relationshipArrays[0].definition.implementation.source;
+        const editor = await exportArrayAsFmu(file);
+        const asOpened = await fileContent();
+        await waitFor(editor, `!document.querySelector('#programEditorCompanion').hidden && window.__providerEditorView?.state.doc.toString().includes('k::Relationship')`,
+            'The code editor did not open on the array\'s C++ version beside its Python program.', 60000);
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorCompanionSource').textContent`), python);
+        const draft = await evaluate(editor, `window.__providerEditorView.state.doc.toString()`);
+        await setEditorSource(editor, draft.replace('return 0.0;', 'return x[conductance] * (x[hot] - x[cold]) / x[capacity];'));
+        await evaluate(editor, `document.querySelector('#programEditorTest').click()`);
+        await waitFor(editor, `/passed|failed/.test(document.querySelector('#programEditorCompare').className) && !document.querySelector('#programEditorCompare').hidden`,
+            'Test did not compare the C++ program with the Python one.', 120000);
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorCompare').classList.contains('passed')`), true,
+            `The C++ program did not agree with the Python one: ${await evaluate(editor, `document.querySelector('#programEditorCompare').textContent`)}`);
+        // Used: the array's definition holds the C++ program, its Python one kept with it, its ports still by role; no member detached.
+        await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
+        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.kind === 'cpp'`, 'Use the C++ program did not change the array\'s program.');
+        const saved = await savedProject();
+        const { implementation } = saved.relationshipArrays[0].definition;
+        assert.ok(implementation.source.includes('x[conductance] * (x[hot] - x[cold]) / x[capacity]'));
+        assert.deepEqual([implementation.previous?.length, implementation.previous?.[0]?.kind, implementation.previous?.[0]?.source], [1, 'python', python], 'The Python program was not kept.');
+        assert.deepEqual(implementation.bindings, file.relationshipArrays[0].definition.implementation.bindings, 'The ports were not kept by role.');
+        assert.equal(saved.edges.length, 0, 'A member was detached instead of the array changed.');
+        assert.equal(saved.relationshipArrays[0].detached, undefined);
+        await closeProgramEditor(editor);
+        await programEditorClosed(editor);
+        await undoRedo('undo');
+        assert.equal(await fileContent(), asOpened, 'Undo did not give the array\'s Python program back byte for byte.');
+        await leaveCleanProject();
+    }, { skip: programEditorWeb && 'FMU export runs in the desktop app only' });
+
+    await run('Write it in C++ on a relationship array asks the assistant for the array\'s program, and its answer reaches the editor\'s draft', async () => {
+        const file = await pythonArrayFile();
+        fakeOllama.models.add('qwen3.5:4b');
+        await evaluate(window, `(async () => {
+            const { configurations } = await window.aiProviders.listConfigurations();
+            const kept = configurations.find((configuration) => configuration.model === 'qwen3.5:4b' && configuration.endpoint === ${JSON.stringify(fakeOllama.endpoint)})
+                ?? await window.aiProviders.saveConfiguration({ name: 'Qwen3.5 4B', provider: 'ollama', endpoint: ${JSON.stringify(fakeOllama.endpoint)}, model: 'qwen3.5:4b', timeoutSeconds: 120, think: false });
+            await window.aiProviders.setActiveConfiguration(kept.uuid);
+        })()`);
+        const editor = await exportArrayAsFmu(file);
+        await waitFor(editor, `window.__providerEditorView?.state.doc.toString().includes('return 0.0;') && !document.querySelector('#programEditorAskAssistant').hidden`,
+            'The C++ version did not open with Ask the assistant to write the body.', 60000);
+        await evaluate(editor, `document.querySelector('#programEditorAskAssistant').click()`);
+        await waitFor(window, `!document.querySelector('#assistantPanel').hidden && !document.querySelector('#assistantWriteInCpp').hidden`, 'The assistant did not open with the Write it in C++ note.');
+        const name = file.relationshipArrays[0].name;
+        assert.equal(await evaluate(window, `document.querySelector('#assistantPrompt').value`), tr('assistant.writeInCpp.request', { program: name }));
+        await evaluate(window, `document.querySelector('#generateAssistantProposal').click()`);
+        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, `The assistant's C++ program for the array was not ready to apply: ${await evaluate(window, `document.querySelector('#assistantProposal')?.textContent ?? ''`)}`, 120000);
+        // Asked about the array's program, by the array's id.
+        const sent = fakeOllama.requests.filter((request) => request.path === '/api/chat').at(-1).body.messages.map((message) => message.content).join('\n');
+        const context = JSON.parse(sent.slice(sent.indexOf('MODEL CONTEXT:\n') + 'MODEL CONTEXT:\n'.length, sent.indexOf('\n\nUSER REQUEST:\n')));
+        assert.equal(context.writeInCpp.programRef, file.relationshipArrays[0].id);
+        await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
+        await waitFor(editor, `window.__providerEditorView.state.doc.toString().includes('return x[conductance] * (x[hot] - x[cold]) / x[capacity];') && !document.querySelector('#programEditorFromAssistant').hidden`,
+            'The assistant\'s C++ program did not reach the editor\'s draft.');
+        assert.equal(await evaluate(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.kind`), 'python', 'The model changed.');
+        await clickToClose(editor, '#programEditorCancel');
+        await programEditorClosed(editor);
+        await leaveCleanProject();
+    }, { skip: (programEditorWeb && 'FMU export runs in the desktop app only') || (!driver.capabilities.aiAssistant && 'no assistant in this edition') });
+
+    await run('a relationship array\'s program opens in the code editor from its card, passes Test, and is saved for every member as one undoable step', async () => {
+        await putAwayLeftovers();
+        // Four bodies, a Python conduction program on every ordered pair, stored as one array whose definition is the program.
+        const source = await readFile(join(process.cwd(), 'examples', 'providers', 'conduction.py'), 'utf8');
+        const file = packRelationshipArrays(programArray('python', source).arrayed);
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(file)}, 'bodies.kjt');
+        })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 4 && window.__arrayMembersDrawn() === 12`, 'The bodies did not open.');
+        const before = await fileContent();
+        await pickArrayMember(1, { array: 'Conduction', anyMember: true });
+        await waitFor(window, `Boolean(document.querySelector('#arrayEditProgram'))`, 'The array\'s card does not offer its program.');
+        assert.equal(await evaluate(window, `document.querySelector('#arrayEditProgram').textContent`), `${tr('cards.program.edit')} ›`);
+        assert.equal(await evaluate(window, `document.querySelector('#arrayDetachedKeepProgram')`), null, 'With no member detached, the card says some keep their own program.');
+        const handles = driver.allHandles();
+        await evaluate(window, `document.querySelector('#arrayEditProgram').click()`);
+        let editor = window;
+        if (programEditorWeb) await waitFor(window, programEditorShown, 'The code editor panel did not open.', 30000);
+        else editor = await driver.waitForNewHandle(handles, { titleIncludes: tr('codeEditor.windowTitle') });
+        await waitFor(editor, `window.__providerEditorView?.state.doc.toString() === ${JSON.stringify(source)}`, 'The code editor did not open on the array\'s program.');
+        // Tested as its first member has it, through the engine a run uses.
+        await evaluate(editor, `document.querySelector('#programEditorTest').click()`);
+        await waitFor(editor, `/passed|failed/.test(document.querySelector('#programEditorTestSummary').className)`, 'Test did not answer.', 90000);
+        assert.equal(await evaluate(editor, `document.querySelector('#programEditorTestSummary').classList.contains('passed')`), true,
+            `Test did not pass: ${await evaluate(editor, `document.querySelector('#programEditorTestPanel').textContent`)}`);
+        // Edited and applied: the array's definition, every member's program, one step.
+        const edited = source.replace('/ x.capacity', '/ (2 * x.capacity)');
+        await setEditorSource(editor, edited);
+        await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
+        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.source === ${JSON.stringify(edited)}`,
+            'Apply did not change the array\'s program.');
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('cards.relationshipArray.programChanged', { array: 'Conduction' }));
+        const saved = await savedProject();
+        assert.equal(saved.edges.length, 0, 'A member was detached instead of the array changed.');
+        assert.equal(saved.relationshipArrays[0].detached, undefined);
+        await clickToClose(editor, programEditorWeb ? '.webProgramEditorClose' : '#programEditorCancel');
+        await programEditorClosed(editor);
+        // A port bound as the Ports panel binds it, on the member the program is read by: by role and the member's own ids, for every member.
+        const arrayId = saved.relationshipArrays[0].id;
+        assert.equal(await evaluate(window, `window.__debugArrays.bindProgramPort(${arrayId}, 'conductance', 'capacity')`), true,
+            `No port to bind to capacity among ${JSON.stringify(await evaluate(window, `window.__debugArrays.programPortLabels(${arrayId})`))}.`);
+        const bound = (await savedProject()).relationshipArrays[0].definition.implementation.bindings.find((binding) => binding.key === 'conductance');
+        assert.equal(bound.parameterId, 'member+2', 'The port was not bound to every member\'s own capacity.');
+        assert.equal((await savedProject()).edges.length, 0);
+        await undoRedo('undo');
+        await undoRedo('undo');
+        assert.equal(await fileContent(), before, 'Undoing the program\'s changes did not give the file back byte for byte.');
+        // A member detached from the array keeps the program it had: said beside Edit program ›.
+        const held = heldRelationshipArrays(structuredClone(file));
+        const [record] = held.relationshipArrays;
+        const detached = fileFormOfHeld(detachArrayMember(held, record.id, record.memberIds.first + 2 * record.memberIds.step));
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(detached)}, 'bodies.kjt');
+        })()`);
+        await waitFor(window, `window.__debugProject.nodeCount() === 4 && window.__arrayMembersDrawn() === 11`, 'The bodies with a detached member did not open.');
+        await pickArrayMember(0, { array: 'Conduction', anyMember: true });
+        await waitFor(window, `Boolean(document.querySelector('#arrayDetachedKeepProgram'))`, 'The array\'s card does not say a detached member keeps its own program.');
+        assert.equal(await evaluate(window, `document.querySelector('#arrayDetachedKeepProgram').textContent`), tr('cards.relationshipArray.detachedKeepProgram', { count: 1 }));
+    });
+
+    await run('a relationship array\'s program is checked in the code editor (C++), and an older one converted there for every member', async () => {
+        await putAwayLeftovers();
+        const openArrayProgram = async (file, name) => {
+            await evaluate(window, `(async () => {
+                document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+                await window.__debugProject.load(${JSON.stringify(file)}, ${JSON.stringify(name)});
+            })()`);
+            await waitFor(window, `window.__debugProject.nodeCount() === 4 && window.__arrayMembersDrawn() === 12`, 'The bodies did not open.');
+            await pickArrayMember(1, { array: 'Conduction', anyMember: true });
+            const handles = driver.allHandles();
+            await clickElement(window, `document.querySelector('#arrayEditProgram')`);
+            if (programEditorWeb) {
+                await waitFor(window, programEditorShown, 'The code editor panel did not open.', 30000);
+                return window;
+            }
+            const editor = await driver.waitForNewHandle(handles, { titleIncludes: tr('codeEditor.windowTitle') });
+            await waitFor(editor, `document.querySelector('.cm-editor') !== null`, 'CodeMirror did not mount in the code editor window.');
+            return editor;
+        };
+        // Checked as its first member has it: a real compiler's check.
+        const cpp = await readFile(join(process.cwd(), 'examples', 'providers', 'conduction.cpp'), 'utf8');
+        let editor = await openArrayProgram(packRelationshipArrays(programArray('cpp', cpp).arrayed), 'bodies.kjt');
+        await waitFor(editor, `document.querySelector('#programEditorProblems').classList.contains('valid')`, 'The array\'s C++ program was not reported valid.', 30000);
+        await setEditorSource(editor, 'this is not valid c plus plus');
+        await waitFor(editor, `document.querySelector('#programEditorProblems').classList.contains('invalid')`, 'Invalid C++ was not flagged.', 30000);
+        await clickToClose(editor, programEditorWeb ? '.webProgramEditorClose' : '#programEditorCancel');
+        if (await evaluate(editor, `!document.querySelector('#programEditorLeave')?.hidden`).catch(() => false)) await evaluate(editor, `document.querySelector('#programEditorLeaveDiscard')?.click()`);
+        await programEditorClosed(editor);
+        // A program in the older format, converted and applied: the array's definition, for every member.
+        const older = olderProviderSource('python', [{ key: 'hot' }, { key: 'cold' }, { key: 'conductance' }, { key: 'capacity' }], 'warming', 'Conduction');
+        const { arrayed } = programArray('python', older);
+        for (const implementation of [arrayed.relationshipArrays[0].definition.implementation, ...arrayed.edges.map((edge) => edge.implementation)]) implementation.providerApiVersion = 1;
+        editor = await openArrayProgram(packRelationshipArrays(arrayed), 'older.kjt');
+        await waitFor(editor, `!document.querySelector('#programEditorFormatNotice').hidden`, 'The array\'s older program was not marked as the older format.');
+        await evaluate(editor, `document.querySelector('#programEditorConvert').click()`);
+        await waitFor(editor, `!document.querySelector('#programEditorConvertPanel').hidden`, 'Convert did not show the conversion.');
+        await evaluate(editor, `document.querySelector('#programEditorConvertAccept').click()`);
+        await waitFor(editor, `document.querySelector('#programEditorFormat').textContent === ${trIn('codeEditor.version2', { language: 'Python' })}`, 'The converted program is not in the current format.');
+        const converted = await evaluate(editor, `window.__providerEditorView.state.doc.toString()`);
+        await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
+        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.source === ${JSON.stringify(converted)}`, 'The conversion did not reach the array\'s program.');
+        assert.equal((await savedProject()).edges.length, 0, 'A member was detached instead of the array changed.');
+        await clickToClose(editor, programEditorWeb ? '.webProgramEditorClose' : '#programEditorCancel');
+        await programEditorClosed(editor);
     });
 
     await run('causal inference proposes a lagged edge and materializes it as one undoable step', async () => {

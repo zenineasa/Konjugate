@@ -236,6 +236,8 @@
     "cards.relationshipArray.detachConfirm": "「{member}」を {array} から切り離しますか？ 単独で変更できる通常の関係になります。元に戻すで戻せます。",
     "cards.relationshipArray.detachedNotice": "「{member}」を {array} から切り離しました",
     "cards.relationshipArray.valueSet": "「{member}」の {parameter} を {value} にしました",
+    "cards.relationshipArray.programChanged": "「{array}」のプログラムをすべてのメンバーで変更しました",
+    "cards.relationshipArray.detachedKeepProgram": "{count, plural, other {切り離された # 個のメンバーは自分のプログラムのままです}}",
     "cards.relationshipArray.storeBack": "個別の関係として保存し直す",
     "cards.edgeGroup.undo.sets": "{group} が {symbol} を設定するようになりました",
     "cards.edgeGroup.undo.setsAdded": "{group} が {symbol} を設定するようになり、{count, plural, other {ノード # 個}}に状態として追加しました",

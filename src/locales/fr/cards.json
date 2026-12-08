@@ -236,6 +236,8 @@
     "cards.relationshipArray.detachConfirm": "Détacher « {member} » de {array} ? Il devient une relation ordinaire modifiable seule ; Annuler le remet.",
     "cards.relationshipArray.detachedNotice": "« {member} » détaché de {array}",
     "cards.relationshipArray.valueSet": "{parameter} de « {member} » réglé à {value}",
+    "cards.relationshipArray.programChanged": "Le programme de « {array} » a changé pour chaque membre",
+    "cards.relationshipArray.detachedKeepProgram": "{count, plural, one {# membre détaché garde son propre programme} many {# membres détachés gardent leur propre programme} other {# membres détachés gardent leur propre programme}}",
     "cards.relationshipArray.storeBack": "Enregistrer de nouveau en relations séparées",
     "cards.edgeGroup.undo.sets": "{group} définit maintenant {symbol}",
     "cards.edgeGroup.undo.setsAdded": "{group} définit maintenant {symbol}, ajouté comme état à {count, plural, one {# nœud} many {# nœuds} other {# nœuds}}",

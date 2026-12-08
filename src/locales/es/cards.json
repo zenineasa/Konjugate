@@ -236,6 +236,8 @@
     "cards.relationshipArray.detachConfirm": "¿Separar «{member}» de {array}? Pasa a ser una relación ordinaria que puede cambiarse por sí sola; Deshacer lo devuelve.",
     "cards.relationshipArray.detachedNotice": "«{member}» separado de {array}",
     "cards.relationshipArray.valueSet": "{parameter} de «{member}» fijado en {value}",
+    "cards.relationshipArray.programChanged": "El programa de «{array}» cambió para todos los miembros",
+    "cards.relationshipArray.detachedKeepProgram": "{count, plural, one {# miembro separado conserva su propio programa} many {# miembros separados conservan su propio programa} other {# miembros separados conservan su propio programa}}",
     "cards.relationshipArray.storeBack": "Guardar de nuevo como relaciones separadas",
     "cards.edgeGroup.undo.sets": "{group} fija ahora {symbol}",
     "cards.edgeGroup.undo.setsAdded": "{group} fija ahora {symbol}, añadido como estado a {count, plural, one {# nodo} many {# nodos} other {# nodos}}",

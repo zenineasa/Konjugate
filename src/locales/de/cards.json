@@ -236,6 +236,8 @@
     "cards.relationshipArray.detachConfirm": "„{member}“ von {array} ablösen? Es wird eine gewöhnliche Beziehung, die sich für sich ändern lässt; Rückgängig stellt es wieder her.",
     "cards.relationshipArray.detachedNotice": "„{member}“ von {array} abgelöst",
     "cards.relationshipArray.valueSet": "{parameter} von „{member}“ auf {value} gesetzt",
+    "cards.relationshipArray.programChanged": "Das Programm von „{array}“ für jedes Mitglied geändert",
+    "cards.relationshipArray.detachedKeepProgram": "{count, plural, one {# abgelöstes Mitglied behält sein eigenes Programm} other {# abgelöste Mitglieder behalten ihr eigenes Programm}}",
     "cards.relationshipArray.storeBack": "Wieder als einzelne Beziehungen speichern",
     "cards.edgeGroup.undo.sets": "{group} setzt jetzt {symbol}",
     "cards.edgeGroup.undo.setsAdded": "{group} setzt jetzt {symbol}, als Zustand zu {count, plural, one {# Knoten} other {# Knoten}} hinzugefügt",

@@ -236,6 +236,8 @@
     "cards.relationshipArray.detachConfirm": "Separar “{member}” de {array}? Ele vira uma relação comum que pode ser alterada sozinha; Desfazer o devolve.",
     "cards.relationshipArray.detachedNotice": "“{member}” separado de {array}",
     "cards.relationshipArray.valueSet": "{parameter} de “{member}” definido como {value}",
+    "cards.relationshipArray.programChanged": "O programa de “{array}” mudou para todos os membros",
+    "cards.relationshipArray.detachedKeepProgram": "{count, plural, one {# membro separado mantém o próprio programa} many {# membros separados mantêm o próprio programa} other {# membros separados mantêm o próprio programa}}",
     "cards.relationshipArray.storeBack": "Salvar de novo como relações separadas",
     "cards.edgeGroup.undo.sets": "{group} agora define {symbol}",
     "cards.edgeGroup.undo.setsAdded": "{group} agora define {symbol}, adicionado como estado a {count, plural, one {# nó} many {# de nós} other {# nós}}",

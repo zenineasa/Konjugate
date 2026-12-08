@@ -236,6 +236,8 @@
     "cards.relationshipArray.detachConfirm": "Detach “{member}” from {array}? It becomes an ordinary relationship that can be changed on its own; Undo puts it back.",
     "cards.relationshipArray.detachedNotice": "Detached “{member}” from {array}",
     "cards.relationshipArray.valueSet": "{parameter} of “{member}” set to {value}",
+    "cards.relationshipArray.programChanged": "The program of “{array}” changed for every member",
+    "cards.relationshipArray.detachedKeepProgram": "{count, plural, one {# detached member keeps its own program} other {# detached members keep their own program}}",
     "cards.relationshipArray.storeBack": "Store back as separate relationships",
     "cards.edgeGroup.undo.sets": "{group} now sets {symbol}",
     "cards.edgeGroup.undo.setsAdded": "{group} now sets {symbol}, added as a state to {count, plural, one {# node} other {# nodes}}",

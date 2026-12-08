@@ -360,11 +360,13 @@ export function stageParticipation(document) {
         programs.push(name);
         olderPrograms.push({ name, target: { type: 'edge', edgeId: edge.id } });
     }
-    // A relationship array's program, written once for every member (docs/relationshipArrays.md): named once, by its array; it is
-    // changed in its array's definition, which has no editor of its own to point to.
+    // A relationship array's program, written once for every member (docs/relationshipArrays.md, Programs): named once, by its array, and
+    // converted in the code editor on the array's definition.
     for (const record of document?.relationshipArrays ?? []) {
         if (record.definition?.enabled === false || !record.definition?.implementation || !older(record.definition.implementation)) continue;
-        programs.push(record.name || `Relationship ${record.id}`);
+        const name = record.name || `Relationship ${record.id}`;
+        programs.push(name);
+        olderPrograms.push({ name, target: { type: 'array', arrayId: record.id } });
     }
     return { stepped, programs, older: olderPrograms };
 }

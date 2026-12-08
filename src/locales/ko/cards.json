@@ -236,6 +236,8 @@
     "cards.relationshipArray.detachConfirm": "“{member}”을(를) {array}에서 분리할까요? 단독으로 바꿀 수 있는 일반 관계가 됩니다. 실행 취소로 되돌릴 수 있습니다.",
     "cards.relationshipArray.detachedNotice": "“{member}”을(를) {array}에서 분리했습니다",
     "cards.relationshipArray.valueSet": "“{member}”의 {parameter}을(를) {value}(으)로 설정했습니다",
+    "cards.relationshipArray.programChanged": "\"{array}\"의 프로그램이 모든 멤버에 대해 바뀌었습니다",
+    "cards.relationshipArray.detachedKeepProgram": "{count, plural, other {분리된 멤버 #개는 자신의 프로그램을 유지합니다}}",
     "cards.relationshipArray.storeBack": "개별 관계로 다시 저장",
     "cards.edgeGroup.undo.sets": "이제 {group}이(가) {symbol}을(를) 설정합니다",
     "cards.edgeGroup.undo.setsAdded": "이제 {group}이(가) {symbol}을(를) 설정하며, 노드 {count, plural, other {#개}}에 상태로 추가되었습니다",

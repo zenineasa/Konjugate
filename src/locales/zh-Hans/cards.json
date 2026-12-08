@@ -236,6 +236,8 @@
     "cards.relationshipArray.detachConfirm": "将“{member}”从 {array} 中分离？它将成为可单独修改的普通关系；撤销可将其放回。",
     "cards.relationshipArray.detachedNotice": "已将“{member}”从 {array} 中分离",
     "cards.relationshipArray.valueSet": "已将“{member}”的 {parameter} 设为 {value}",
+    "cards.relationshipArray.programChanged": "“{array}”的程序已为每个成员更改",
+    "cards.relationshipArray.detachedKeepProgram": "{count, plural, other {# 个已分离的成员保留各自的程序}}",
     "cards.relationshipArray.storeBack": "重新存为单独的关系",
     "cards.edgeGroup.undo.sets": "{group} 现在设置 {symbol}",
     "cards.edgeGroup.undo.setsAdded": "{group} 现在设置 {symbol}，已作为状态添加到 {count, plural, other {# 个节点}}",

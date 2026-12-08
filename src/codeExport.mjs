@@ -683,7 +683,7 @@ export function buildModel(sourceDocument, options = {}) {
             (setsValue(outputStateId) ? outputPlan.oncePerStep : outputPlan.contributions).push(buildContribution({
                 entityLabel: `relationship "${edge.name}"`, entity: messagePart('codeExport.entity.relationship', { name: edge.name }), ownerPlan: outputPlan, alwaysLocal: false, algebraic: setsValue(outputStateId),
                 bindings, outputStateId, mathJson, implementation: edge.implementation ?? null, negate: false,
-                parameters: edge.parameters ?? [], identifierField, owner, editorTarget: { targetType: 'edge', edgeId: edge.id }, arrayId: edge.arrayId ?? null
+                parameters: edge.parameters ?? [], identifierField, owner, editorTarget: { targetType: 'edge', edgeId: edge.id, ...(edge.arrayId != null ? { arrayId: edge.arrayId } : {}) }, arrayId: edge.arrayId ?? null
             }, stateRecord, schedules));
         }
         if (edge.directionality === 'bidirectional') {
@@ -703,7 +703,7 @@ export function buildModel(sourceDocument, options = {}) {
                 (setsValue(otherStateId) ? otherPlan.oncePerStep : otherPlan.contributions).push(buildContribution({
                     entityLabel: `relationship "${edge.name}"`, entity: messagePart('codeExport.entity.relationship', { name: edge.name }), ownerPlan: otherPlan, alwaysLocal: false, algebraic: setsValue(otherStateId),
                     bindings, outputStateId: otherStateId, mathJson, implementation: edge.implementation ?? null, negate: true,
-                    parameters: edge.parameters ?? [], identifierField, owner, editorTarget: { targetType: 'edge', edgeId: edge.id }, arrayId: edge.arrayId ?? null
+                    parameters: edge.parameters ?? [], identifierField, owner, editorTarget: { targetType: 'edge', edgeId: edge.id, ...(edge.arrayId != null ? { arrayId: edge.arrayId } : {}) }, arrayId: edge.arrayId ?? null
                 }, stateRecord, schedules));
             }
         }

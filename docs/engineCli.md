@@ -135,6 +135,8 @@ git config diff.kjt.textconv "konjugate --cli cat"
 
 When running from a source checkout without an installed `konjugate` binary on `PATH`, Git invokes `textconv` with the working directory set to the repository being diffed, so point `diff.kjt.textconv` at the checkout's Electron binary and repository directory (for example `git config diff.kjt.textconv "/path/to/konjugate/node_modules/.bin/electron /path/to/konjugate --cli cat"`).
 
+`cat` always ends on its own, whatever else is running (the app's windows, another `--cli` command): it never waits for the app's other instance, a window or a click. If it cannot start at all (from a source checkout whose generated files were not made: `src/generated/reportMessages.mjs`, which `npm run build:engine` or `node scripts/generateReportProtocol.mjs` writes), it says why on standard error and exits `1`, so `git diff` reports the failure instead of waiting; an error nothing else caught ends `run`, `validate` and `cat` with `1` the same way.
+
 Encrypted projects never decrypt or prompt for a password: `cat` always prints a single JSON line containing `"encrypted":true` and whatever header metadata is readable without the password (`format`, `version`, and `publicNotice` if set) and exits `0` so `git diff` still succeeds. Files `cat` cannot read (damaged files, unknown formats, unsupported containers or versions, and documents naming an unknown `requires` feature) print one line saying why on standard output, also write the message to standard error, and exit `0` so `git log -p` keeps working across history; an unreadable or missing file path on disk exits `1`, and invalid command-line usage (such as omitting the file path) prints usage to standard error and exits `2`.
 
 ### Konjugate's MCP server

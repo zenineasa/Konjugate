@@ -28,7 +28,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const rootDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 // Modules Node or Electron start by file name: each becomes a bundle at its own path.
-const mainEntries = ['src/main.mjs', 'src/importerWorker.mjs', 'src/pushServiceProcess.mjs'];
+// src/mainEntry.mjs (package.json "main") stays a small file of its own, loading the bundled src/main.mjs beside it, so that a --cli run
+// that cannot load the main process exits instead of waiting on Electron's error box.
+const mainEntries = ['src/mainEntry.mjs', 'src/main.mjs', 'src/importerWorker.mjs', 'src/pushServiceProcess.mjs'];
 // Loaded by Electron, never bundled: preloads only import 'electron', and are just minified.
 const preloadPattern = /(?:^|\/)(?:preload|\w+Preload)\.(?:mjs|cjs)$/;
 // Native modules (and optional ones that may be missing) are left for Node to load at run time.
@@ -63,6 +65,18 @@ function leaveAlone(specifiers) {
         name: 'leave-alone',
         setup(builder) {
             builder.onResolve({ filter: /^\.\.\/tests\// }, (args) => (specifiers.includes(args.path) ? { path: args.path, external: true } : undefined));
+        }
+    };
+}
+
+// The entry's import of the main process, left to load the main process's own bundle.
+// (Matched by its end: esbuild names the importer by its real path, which a symbolic link in the checkout's path changes.)
+function mainProcessBesideEntry() {
+    const entry = `${sep}src${sep}mainEntry.mjs`;
+    return {
+        name: 'main-process-beside-entry',
+        setup(builder) {
+            builder.onResolve({ filter: /^\.\/main\.mjs$/ }, (args) => (args.importer.endsWith(entry) ? { path: './main.mjs', external: true } : undefined));
         }
     };
 }
@@ -102,7 +116,7 @@ async function bundleMainProcess(buildPath, includeTests) {
         keepNames: true,
         legalComments: 'none',
         external: [...externalPackages, ...sharedPackages],
-        plugins: includeTests ? [leaveAlone(devToolModules), testDependenciesFromCheckout()] : [leaveAlone([...testModules, ...devToolModules])],
+        plugins: [mainProcessBesideEntry(), ...(includeTests ? [leaveAlone(devToolModules), testDependenciesFromCheckout()] : [leaveAlone([...testModules, ...devToolModules])])],
         // CommonJS dependencies call require() for Node's built-in modules.
         banner: { js: "/* Copyright © 2026 Zenin Easa Panthakkalakath */\nimport{createRequire as __konjugateCreateRequire}from'node:module';const require=__konjugateCreateRequire(import.meta.url);" },
         metafile: true,

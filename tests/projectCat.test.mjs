@@ -16,6 +16,9 @@ import { packRelationshipArrays } from '../src/relationshipArrays.mjs';
 import { allToAllFireflies } from './fixtures/relationshipArrayModels.mjs';
 
 const execFileAsync = promisify(execFile);
+// A git command (and the `--cli cat` it runs as a textconv) that does not end in a minute fails the test, rather than leave npm test
+// waiting for ever.
+const gitLimits = { timeout: 60000, killSignal: 'SIGKILL' };
 const root = join(import.meta.dirname, '..');
 const examplesDir = join(root, 'examples');
 const olderVersionsDir = join(root, 'tests', 'fixtures', 'olderVersions');
@@ -175,8 +178,8 @@ test('2. shuffling entity order gives identical entity lines and differs only in
     // Reordering two edges in a real git repo shows as exactly one changed line (the edges order line).
     const repo = join(folder, 'git-edge-reorder');
     const gitEnv = gitTestEnv('git-edge-reorder-profile');
-    const git = (args) => execFileAsync('git', args, { cwd: repo, env: gitEnv });
-    await execFileAsync('git', ['init', repo], { env: gitEnv });
+    const git = (args) => execFileAsync('git', args, { cwd: repo, env: gitEnv, ...gitLimits });
+    await execFileAsync('git', ['init', repo], { env: gitEnv, ...gitLimits });
     await writeFile(join(repo, '.gitattributes'), '*.kjt diff=kjt\n', 'utf8');
     await git(['config', 'diff.kjt.textconv', `${quoteShellArg(electronPath)} ${quoteShellArg(root)} --cli cat`]);
 
@@ -205,9 +208,9 @@ test('2. shuffling entity order gives identical entity lines and differs only in
 test('3. real temp git repo with .gitattributes and textconv shows exactly one changed entity line on parameter edit', async () => {
     const repo = join(folder, 'git-proof');
     const gitEnv = gitTestEnv('git-profile');
-    const git = (args) => execFileAsync('git', args, { cwd: repo, env: gitEnv });
+    const git = (args) => execFileAsync('git', args, { cwd: repo, env: gitEnv, ...gitLimits });
 
-    await execFileAsync('git', ['init', repo], { env: gitEnv });
+    await execFileAsync('git', ['init', repo], { env: gitEnv, ...gitLimits });
     await writeFile(join(repo, '.gitattributes'), '*.kjt diff=kjt\n', 'utf8');
     await git(['config', 'diff.kjt.textconv', `${quoteShellArg(electronPath)} ${quoteShellArg(root)} --cli cat`]);
 
@@ -264,8 +267,8 @@ test('4. a relationship array prints as a single line, and changing its definiti
     // Verify in real git diff as well.
     const repo = join(folder, 'git-array');
     const gitEnv = gitTestEnv('git-array-profile');
-    const git = (args) => execFileAsync('git', args, { cwd: repo, env: gitEnv });
-    await execFileAsync('git', ['init', repo], { env: gitEnv });
+    const git = (args) => execFileAsync('git', args, { cwd: repo, env: gitEnv, ...gitLimits });
+    await execFileAsync('git', ['init', repo], { env: gitEnv, ...gitLimits });
     await writeFile(join(repo, '.gitattributes'), '*.kjt diff=kjt\n', 'utf8');
     await git(['config', 'diff.kjt.textconv', `${quoteShellArg(electronPath)} ${quoteShellArg(root)} --cli cat`]);
     await writeFile(join(repo, 'fireflies.kjt'), await readFile(arrayPathA));
@@ -442,4 +445,67 @@ test('8. unknown top-level lists print in stored order as header-style lines and
     });
     assert.equal(lines.some((line) => line.includes('"order":{"futureSequence"')), false);
     assert.deepStrictEqual(reassembleProjectCatLines(lines), doc);
+});
+
+// `--cli cat` ends on its own whatever else is running: here with another instance of the app open (the agents' server, which runs until
+// its input closes), as git diff runs it for each side of a change.
+test('9. git diff runs cat to the end while another instance of the app is open', async () => {
+    const environment = { ...gitTestEnv('another-instance-profile') };
+    const other = spawn(electronPath, [root, '--cli', 'mcp'], { cwd: root, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+    other.stdout.resume();
+    other.stderr.resume();
+    try {
+        // The other instance is up: it answers the agents' protocol's first message.
+        await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('The other instance did not start.')), 30000);
+            other.stdout.once('data', () => { clearTimeout(timer); resolve(); });
+            other.once('exit', (code) => { clearTimeout(timer); reject(new Error(`The other instance ended (${code}).`)); });
+            other.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } })}\n`);
+        });
+        const repo = join(folder, 'git-another-instance');
+        const gitEnv = gitTestEnv('git-another-instance-profile');
+        const git = (args) => execFileAsync('git', args, { cwd: repo, env: gitEnv, ...gitLimits });
+        await execFileAsync('git', ['init', repo], { env: gitEnv, ...gitLimits });
+        await writeFile(join(repo, '.gitattributes'), '*.kjt diff=kjt\n', 'utf8');
+        await git(['config', 'diff.kjt.textconv', `${quoteShellArg(electronPath)} ${quoteShellArg(root)} --cli cat`]);
+        const source = join(examplesDir, 'papers', 'fireflySynchrony.kjt');
+        const original = JSON.parse((await decodeProjectBundle(await readFile(source))).content);
+        await writeFile(join(repo, 'model.kjt'), await readFile(source));
+        await git(['add', '.']);
+        await git(['commit', '-m', 'Add']);
+        const changed = structuredClone(original);
+        changed.metadata = { ...changed.metadata, description: 'changed' };
+        await writeFile(join(repo, 'model.kjt'), await encodeProjectFile(JSON.stringify(changed)));
+        const started = Date.now();
+        const { stdout } = await git(['diff', '--', 'model.kjt']);
+        assert.ok(diffChangeLines(stdout).some((line) => line.includes('changed')), `The diff does not show the change:\n${stdout}`);
+        assert.ok(Date.now() - started < 60000);
+        assert.equal(other.exitCode, null, 'The other instance was ended by cat.');
+    } finally {
+        other.stdin.end();
+        other.kill();
+    }
+});
+
+// A main process that cannot load (here a module it imports is missing, as in a checkout whose generated files were not made) makes
+// `--cli cat` say why and exit with 1, rather than wait on Electron's error box for a click (src/mainEntry.mjs).
+test('10. cat exits with the reason when the main process cannot load, never waiting on an error box', async () => {
+    const app = join(folder, 'unloadable');
+    const { mkdir, copyFile } = await import('node:fs/promises');
+    await mkdir(join(app, 'src'), { recursive: true });
+    await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'konjugate-unloadable', main: 'src/mainEntry.mjs' }), 'utf8');
+    await copyFile(join(root, 'src', 'mainEntry.mjs'), join(app, 'src', 'mainEntry.mjs'));
+    await writeFile(join(app, 'src', 'main.mjs'), "import './generated/missing.mjs';\n", 'utf8');
+    const environment = { ...process.env, KONJUGATE_INTERACTION_USER_DATA: join(folder, 'unloadable-profile') };
+    delete environment.ELECTRON_RUN_AS_NODE;
+    const outcome = await new Promise((resolve, reject) => {
+        const child = spawn(electronPath, [app, '--cli', 'cat', join(examplesDir, 'papers', 'fireflySynchrony.kjt')], { env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
+        let stderr = '';
+        child.stdout.resume();
+        child.stderr.on('data', (chunk) => { stderr += chunk; });
+        const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`cat did not end on its own:\n${stderr}`)); }, 30000);
+        child.once('exit', (code) => { clearTimeout(timer); resolve({ code, stderr }); });
+    });
+    assert.equal(outcome.code, 1);
+    assert.match(outcome.stderr, /Konjugate could not start: .*missing\.mjs/s);
 });

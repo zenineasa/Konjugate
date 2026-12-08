@@ -230,8 +230,16 @@ console.warn = (...args) => {
     originalConsoleWarn(...args);
     recordDiagnostic({ severity: 'warning', message: formatConsoleArgs(args) });
 };
-process.on('uncaughtException', (error) => console.error('Uncaught exception:', error));
-process.on('unhandledRejection', (reason) => console.error('Unhandled rejection:', reason));
+// A one-shot command-line run (--cli cat, run, validate) that meets an error nothing caught says it and exits with 1: left running, it
+// would never end, and whatever waits for it (git diff running `--cli cat` as a textconv, a script) would wait for ever. The push
+// service and the agents' server (--cli serve, mcp) keep going, as the app does.
+const exitsOnUncaughtError = isCliMode && !['serve', 'mcp'].includes(process.argv[process.argv.indexOf('--cli') + 1]);
+const uncaught = (what) => (error) => {
+    console.error(`${what}:`, error);
+    if (exitsOnUncaughtError) app.exit(1);
+};
+process.on('uncaughtException', uncaught('Uncaught exception'));
+process.on('unhandledRejection', uncaught('Unhandled rejection'));
 
 // On a Linux machine whose GPU Chromium cannot use (a virtual machine's, typically), the GPU process keeps crashing and
 // WebGL never starts, so the app restarts once in software rendering and remembers it here. Deleting this file goes back
@@ -5639,7 +5647,13 @@ ipcMain.handle('engineReleaseComparison', async (event, comparisonId) => {
 
 app.whenReady().then(async () => {
     if (isCliMode) {
-        await runCliMode();
+        try {
+            await runCliMode();
+        } catch (error) {
+            // A command that failed in a way it did not report itself still ends (see exitsOnUncaughtError above).
+            console.error(error?.stack ?? error);
+            app.exit(1);
+        }
         return;
     }
     const operationSchema = JSON.parse(await readFile(join(currentDir, '..', 'schemas', 'assistantOperations.schema.json'), 'utf8'));

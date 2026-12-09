@@ -3406,7 +3406,13 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#ownershipButton').click()`);
         await waitFor(window, `document.querySelector('#ownershipDialog').open`, 'Project properties did not open.');
         await evaluate(window, `document.querySelector('#ownershipDefaultsOpen').click()`);
-        await waitFor(window, `document.querySelector('#settingsDialog').open && !document.querySelector('[data-settings-page="newProjects"]').hidden && !document.querySelector('#ownershipDialog').open`, 'Settings › New projects did not replace Project properties.', 15000);
+        // Failed once in a full web run and never alone: said with which of the three did not hold, and the page Settings shows instead.
+        await waitFor(window, `document.querySelector('#settingsDialog').open && !document.querySelector('[data-settings-page="newProjects"]').hidden && !document.querySelector('#ownershipDialog').open`, 'Settings › New projects did not replace Project properties.', 15000)
+            .catch(async (error) => {
+                const state = await evaluate(window, `JSON.stringify({ settingsOpen: document.querySelector('#settingsDialog').open, pageShown: [...document.querySelectorAll('#settingsDialog [data-settings-page]')].filter((page) => !page.hidden).map((page) => page.dataset.settingsPage),
+                    view: document.querySelector('#settingsDialog').dataset.view, propertiesOpen: document.querySelector('#ownershipDialog').open, openDialogs: [...document.querySelectorAll('dialog[open]')].map((dialog) => dialog.id) })`).catch(() => 'unreadable');
+                throw new Error(`${error.message} ${state}`);
+            });
         await waitFor(window, `document.querySelectorAll('#ownershipDefaultsFieldsHost [name]').length === 7`, 'The defaults\' fields were not shown.', 15000);
         assert.equal(await evaluate(window, `document.querySelector('#ownershipDefaultsFieldsHost [name="title"]') === null`), true);
         await setField('#ownershipDefaultsFieldsHost', 'owner', 'Acme Thermal Ltd');

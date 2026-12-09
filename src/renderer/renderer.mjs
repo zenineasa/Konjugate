@@ -6098,22 +6098,28 @@ function normalizeEdgeEquationModel(definition, equationModel = definition.equat
     const output = outputNode?.states.some((state) => state.id === base.output?.stateId)
         ? base.output
         : { role: 'target', stateId: targetNode?.states[0]?.id ?? null };
-    const validation = rememberedEquationReading(base.latex, bindings);
+    const validation = rememberedEquationReading(base.latex, bindings, definition);
     return { latex: base.latex ?? '', output, bindings, mathJson: validation.valid ? validation.mathJson : null };
 }
 
 // An equation's LaTeX read as validateEquationLatex reads it, remembered by the LaTeX and the symbols it may use (all the reader reads of its
 // bindings): a model of many relationships has a few equations many times over, each read again at every save and validation. Each answer
-// is a copy, so one changed by its caller changes no other's. Forgotten all at once past a few thousand.
+// is a copy, so one changed by its caller changes no other's. Forgotten all at once past a few thousand. A model whose equations all differ
+// (each naming parameters of its own) passes that many at every save and validation: the reading is also kept with the relationship it is
+// of (`owner`), for as long as its equation and symbols are the same, so a relationship left alone is not read again.
 const equationReadings = new Map();
-function rememberedEquationReading(latex, bindings) {
+const ownEquationReadings = new WeakMap();
+function rememberedEquationReading(latex, bindings, owner = null) {
     const key = `${typeof latex}:${latex}\u0000${bindings.map((binding) => binding.symbol).join('\u0001')}`;
-    let reading = equationReadings.get(key);
+    const own = owner ? ownEquationReadings.get(owner) : null;
+    let reading = own?.key === key ? own.reading : equationReadings.get(key);
+    if (owner && own?.key !== key && reading) ownEquationReadings.set(owner, { key, reading });
     if (!reading) {
         const validation = validateEquationLatex(latex, bindings);
         reading = { valid: validation.valid, mathJson: validation.valid ? validation.mathJson : null };
         if (equationReadings.size >= 5000) equationReadings.clear();
         equationReadings.set(key, reading);
+        if (owner) ownEquationReadings.set(owner, { key, reading });
     }
     return { valid: reading.valid, mathJson: reading.valid ? structuredClone(reading.mathJson) : null };
 }

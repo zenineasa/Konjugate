@@ -34,11 +34,13 @@ export function transferSummary({ core, parts }) {
 }
 
 // The document `core` and `parts` stand for, assembled in place in `core`. A part for a field the core does not hold as an array is damage.
+// A part holds its items, or their JSON as `text` (as sendTransfer sends them).
 export function assembleTransfer(core, parts) {
     for (const part of parts) {
         const target = core[part?.field];
-        if (!chunkedArrayFields.includes(part?.field) || !Array.isArray(target) || !Array.isArray(part.items)) throw new TypeError('A project part does not fit the project it is part of.'); // i18n-ignore: for the code calling it, not for a person
-        for (const item of part.items) target.push(item);
+        const items = typeof part?.text === 'string' ? JSON.parse(part.text) : part?.items;
+        if (!chunkedArrayFields.includes(part?.field) || !Array.isArray(target) || !Array.isArray(items)) throw new TypeError('A project part does not fit the project it is part of.'); // i18n-ignore: for the code calling it, not for a person
+        for (const item of items) target.push(item);
     }
     return core;
 }
@@ -49,11 +51,14 @@ export async function receiveTransfer({ core, count }, readPart) {
     return core;
 }
 
-// Sends `document` as parts through `begin(core, count)` (which returns a token) and `put(token, index, part)`; returns the token.
+// Sends `document` as parts through `begin(core, count)` (which returns a token) and `put(token, index, part)`; returns the token. Each
+// part's items go as their JSON (`text`), which assembleTransfer reads: a window's objects are copied once by its preload's bridge and
+// again by Electron's IPC, some 5 s for 100,000 relationships, where a text crosses whole (the file and the engine's input are JSON, so
+// nothing JSON would not keep is lost).
 export async function sendTransfer(document, { begin, put, itemsPerPart = transferPartItems }) {
     const { core, parts } = splitForTransfer(document, { itemsPerPart });
     const token = await begin(core, parts.length);
-    for (let index = 0; index < parts.length; ++index) await put(token, index, parts[index]);
+    for (let index = 0; index < parts.length; ++index) await put(token, index, { field: parts[index].field, text: JSON.stringify(parts[index].items) });
     return token;
 }
 

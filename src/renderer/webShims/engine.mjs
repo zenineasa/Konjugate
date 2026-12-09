@@ -22,6 +22,15 @@ import {
 // to out/webShell/engine/.
 const engineModuleUrl = new URL('../../engine/konjugateEngine.js', import.meta.url).href;
 
+// A run started here monitors every node during the run unless its caller set its own stabilityMonitoring, as the desktop's
+// engineAdapter.mjs does for every run it starts (docs/proposals/numericalStabilityDiagnostics.md): without it the engine watches
+// nothing, and a run in the web edition found no growth.
+function withStabilityMonitoring(content, configuration) {
+    if (configuration?.stabilityMonitoring) return configuration;
+    const document = typeof content === 'string' ? JSON.parse(content) : content;
+    return { ...configuration, stabilityMonitoring: { nodeIds: (document.nodes ?? []).map((node) => node.id) } };
+}
+
 export default {
     capabilities: () => getWebEngineCapabilities(engineModuleUrl),
     // Each call that takes a model has the plugin providers it names resolved to their source first, as the desktop does before the engine.
@@ -46,7 +55,10 @@ export default {
     discardFit: async () => false,
     checkSubstepConvergence: () => checkSubstepConvergenceWithWebEngine(),
     run: async (content, configuration) => runWithWebEngine(engineModuleUrl, await resolvePluginReferences(content), configuration),
-    start: async (content, configuration) => startWebEngineLiveRun(engineModuleUrl, await resolvePluginReferences(content), configuration),
+    start: async (content, configuration) => {
+        const resolved = await resolvePluginReferences(content);
+        return startWebEngineLiveRun(engineModuleUrl, resolved, withStabilityMonitoring(resolved, configuration));
+    },
     setPacing: (jobId, pacing) => setWebEngineLivePacing(jobId, pacing),
     setExecutionState: (jobId, executionState, options) => setWebEngineLiveExecutionState(jobId, executionState, options),
     setParameterValue: (jobId, parameterId, value, options) => setWebEngineLiveParameterValue(jobId, parameterId, value, options),

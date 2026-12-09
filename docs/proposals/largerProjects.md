@@ -335,6 +335,7 @@ Each stage ships on its own and is proved by its own tests; every stage also run
 
 - One merged geometry per array, picking, the group editor for arrays, finding, highlighting, inspecting, plotting and detaching a member, Undo for each, and the same in the web edition.
 - **Proved by:** the 1,000-neuron array opens in the app within the renderer target (≤ 600 MB, ≤ 3 s), measured off-screen; detaching a member and undoing it restores the file byte for byte; interaction scenarios for find, plot and detach; every bundled example's canvas unchanged.
+- **Measured 9 December 2026** (after arrays were held packed everywhere, and the batched drawing; `step.mjs app-open <directory> 1000 array`, three runs): the 1,000-neuron array, 499,500 members, opened and drawn off-screen in 0.99–1.03 s (the window's own work 0.21 s), validated 2.6 s from the start; the renderer's peak 485–573 MB. Both within the target.
 
 ### Stage 3: results, typed and plotted, and export (8, 15, 16, 17)
 

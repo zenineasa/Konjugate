@@ -1234,6 +1234,69 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(Object.keys(recorded).sort(), Object.keys(saves).sort(), 'The project files are not the ones recorded.');
     }, { skip: !driver.capabilities.osFileOpen && 'a project opened by double-click and saved where it is has no web-edition equivalent' });
 
+    // Work that takes a while is said while it goes on: a large project being opened or saved, in a notice shown before its canvas is built
+    // or its text made (each keeps the page from drawing), and an FMU being built for this computer, with the time it has taken and Cancel,
+    // Export off until it ends.
+    await run('opening and saving a large project say so while they work, and an FMU being built says so and can be cancelled', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-work-'));
+        const { stat } = await import('node:fs/promises');
+        let opened = null;
+        try {
+            // A thousand fireflies, half a million pulses: opened from the system, its notice said before the canvas was built.
+            const path = join(directory, 'Fireflies.kjt');
+            await writeFile(path, await encodeProjectFile(`${JSON.stringify(largeModel('allToAllArray', 1000).document, null, 4)}\n`));
+            const before = driver.allHandles();
+            await driver.simulateOsFileOpen(path);
+            opened = await driver.waitForNewHandle(before);
+            await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === 'Fireflies'`, 'The large project did not open.', 120000);
+            await settle(opened, 'validation', 'The large project\'s validation');
+            assert.deepEqual(await evaluate(opened, `window.__debugProjectWork()`), [tr('notices.projectWork.opening', { file: 'Fireflies.kjt' })]);
+            assert.equal(await evaluate(opened, `document.querySelector('#projectWorkNotice').hidden`), true, 'The notice stayed once the project was open.');
+            // Saved where it is: said before its text was made, and gone once written.
+            const was = await stat(path);
+            await evaluate(opened, `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`);
+            for (const until = Date.now() + 60000; ; await new Promise((resolve) => setTimeout(resolve, 100))) {
+                const now = await stat(path);
+                if (now.ino !== was.ino || now.mtimeMs !== was.mtimeMs) break;
+                assert.ok(Date.now() < until, 'The large project was not saved.');
+            }
+            await waitFor(opened, `document.querySelector('#projectWorkNotice').hidden`, 'The notice stayed once the project was saved.', 30000);
+            assert.ok((await evaluate(opened, `window.__debugProjectWork()`)).includes(tr('notices.projectWork.saving', { file: 'Fireflies.kjt' })), 'Saving was not said.');
+            await closeWhenValidated(opened);
+            opened = null;
+
+            // A hundred fireflies' FMU: its build said once it has taken a second, Export off, and Cancel ends it, said as cancelled.
+            const small = join(directory, 'Hundred.kjt');
+            const hundred = largeModel('allToAllArray', 100).document;
+            hundred.runConfigurations = hundred.runConfigurations.map((configuration) => ({ ...configuration, method: undefined, tolerance: undefined }));
+            await writeFile(small, await encodeProjectFile(`${JSON.stringify(hundred, null, 4)}\n`));
+            const beforeSmall = driver.allHandles();
+            await driver.simulateOsFileOpen(small);
+            opened = await driver.waitForNewHandle(beforeSmall);
+            await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === 'Hundred'`, 'The hundred fireflies did not open.', 60000);
+            await settle(opened, 'validation', 'The hundred fireflies\' validation');
+            assert.deepEqual(await evaluate(opened, `window.__debugProjectWork()`), [], 'A small project was said to be opening.');
+            await evaluate(opened, `document.querySelector('#exportCodeButton').click()`);
+            await waitFor(opened, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');
+            await evaluate(opened, `document.querySelector('#exportCodeFormat').value = 'fmu'; document.querySelector('#exportCodeFormat').dispatchEvent(new Event('change'))`);
+            await evaluate(opened, `document.querySelector('#exportCodeSubmit').click()`);
+            await waitFor(opened, `!document.querySelector('#fmuEveryNotice').hidden && document.querySelector('#fmuEveryNoticeTitle').textContent === ${trIn('notices.fmuExporting.title', { file: 'Hundred.fmu' })}`,
+                'The FMU being built was not said.', 30000);
+            assert.equal(await evaluate(opened, `document.querySelector('#exportCodeSubmit').disabled`), true, 'Export was not off while the FMU was built.');
+            assert.match(await evaluate(opened, `document.querySelector('#fmuEveryNoticeProgress').textContent`), /\d/, 'The time taken is not said.');
+            await evaluate(opened, `document.querySelector('#fmuEveryNoticeCancel').click()`);
+            await waitFor(opened, `document.querySelector('#statusText').textContent === ${trIn('notices.fmuExporting.cancelled')}`, 'Cancelling the FMU was not said.', 60000);
+            assert.equal(await evaluate(opened, `document.querySelector('#fmuEveryNotice').hidden`), true, 'The notice stayed once the build was cancelled.');
+            assert.equal(await evaluate(opened, `document.querySelector('#exportCodeSubmit').disabled`), false, 'Export stayed off once the build was cancelled.');
+            await evaluate(opened, `document.querySelector('#exportCodeDialog').close()`);
+            await closeWhenValidated(opened);
+            opened = null;
+        } finally {
+            if (opened) await closeWhenValidated(opened).catch(() => {});
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, { skip: (!driver.capabilities.osFileOpen && 'opened from the system and built into an FMU on the desktop only') || (!driver.capabilities.fmuExport && 'FMUs are built on the desktop only') });
+
     // A model too large for one text goes between the app's processes in parts (docs/proposals/largerProjects.md, recommendation 11;
     // src/projectTransfer.mjs). A file in the chunked form opens in parts, the model it holds whole; saved, a model that fits one text is sent
     // as its text, and one that does not (here a small model, the window told to treat its text as too long) in parts, which main writes to

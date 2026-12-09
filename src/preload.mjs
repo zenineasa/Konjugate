@@ -161,6 +161,8 @@ contextBridge.exposeInMainWorld('projectFiles', {
     fmuEveryPlatformInfo: () => ipcRenderer.invoke('fmuEveryPlatformInfo'),
     onFmuExportProgress: (callback) => ipcRenderer.on('fmuExportProgress', (_event, detail) => callback(detail)),
     cancelFmuExport: () => ipcRenderer.invoke('projectExportFmuCancel'),
+    // Opening or saving under way in the main process, once any dialog is answered: { kind: 'opening' | 'saving', fileName }.
+    onProjectWork: (callback) => ipcRenderer.on('projectWork', (_event, work) => callback(work)),
     // A new window with the FMU just exported placed as a node, and the run to compare it with (stage 7 of docs/proposals/fmuImportWorkflow.md).
     tryFmuAsNode: (path, original = null) => ipcRenderer.invoke('fmuTryAsNode', { path, original }),
     mergeFmus: () => ipcRenderer.invoke('projectMergeFmus'),

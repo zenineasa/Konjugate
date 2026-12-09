@@ -1216,6 +1216,9 @@
             <p id="toolchainNoticeProgress" class="builderHint"></p>
         </aside>
         <!-- An FMU being built for every platform: each platform as it is built, with Cancel (docs/proposals/oneCompilerEveryPlatform.md, Part C2). -->
+        <aside id="projectWorkNotice" class="validationPanel runFailurePanel" role="status" hidden>
+            <header><div><strong id="projectWorkText"></strong></div></header>
+        </aside>
         <aside id="fmuEveryNotice" class="validationPanel runFailurePanel" role="status" aria-label="Building an FMU for every platform" hidden data-i18n-attr="aria-label:notices.fmuEvery.fmuEveryNotice">
             <header><div><span class="contextKicker" data-i18n="notices.fmuEvery.kicker">Every platform</span><strong id="fmuEveryNoticeTitle"></strong></div><button id="closeFmuEveryNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <p id="fmuEveryNoticeProgress" class="builderHint"></p>

@@ -2490,6 +2490,8 @@ ipcMain.handle('projectOpen', async (event) => {
     if (result.canceled) return null;
     const [path] = result.filePaths;
     if (!path.toLowerCase().endsWith('.kjt')) throw new LocalizedError('main.error.onlyKjt');
+    // The file chosen: the window says it is opening it should reading it take a while.
+    event.sender.send('projectWork', { kind: 'opening', fileName: basename(path) });
     return readProjectFilePayload(path);
 });
 
@@ -3176,6 +3178,8 @@ ipcMain.handle('projectSave', async (event, { path: existingPath, content: given
         path = result.filePath;
     }
     if (!path.toLowerCase().endsWith('.kjt')) path += '.kjt';
+    // Where it goes is known (the save dialog, if any, answered): the window says it is saving should writing take a while.
+    event.sender.send('projectWork', { kind: 'saving', fileName: basename(path) });
     const resolvedBranches = [];
     for (const { jobId, ...branchMetadata } of resultBranches ?? []) {
         const stored = jobId ? completedEngineResults.get(jobId) : null;
@@ -3447,11 +3451,19 @@ ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, 
         leftOut = plan.leftOut.map(({ platform, arch, reason }) => ({ platform, arch, reason }));
     } else {
         // The compiler chosen in Settings or Konjugate's own when this computer has none; this computer's is the engine's own choice.
+        // Cancelled from the window's notice as every platform's is.
         const chosen = await resolveCppCompiler();
-        buffer = await generateFmuPackage(document, {
-            modelName, fmiVersion, stopTime, fmuInterface, includeSources: includeSources === true, engineOptions,
-            compiler: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null
-        });
+        const controller = new AbortController();
+        fmuExportControllers.get(event.sender.id)?.abort();
+        fmuExportControllers.set(event.sender.id, controller);
+        try {
+            buffer = await generateFmuPackage(document, {
+                modelName, fmiVersion, stopTime, fmuInterface, includeSources: includeSources === true, engineOptions,
+                compiler: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null, signal: controller.signal
+            });
+        } finally {
+            if (fmuExportControllers.get(event.sender.id) === controller) fmuExportControllers.delete(event.sender.id);
+        }
     }
     const result = await dialog.showSaveDialog(targetWindow, {
         title: t('dialog.exportFmu', { fmiVersion }),

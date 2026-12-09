@@ -154,7 +154,7 @@ import {
     unresolvedGroupSymbols
 } from '../edgeGroups.mjs';
 import {
-    arrayMemberAt, arrayMemberById, withArrayMemberImplementation, arrayLiveVariables, arrayTuningVariables, changeArrayDefinition, withArrayLiveLinked, checkRelationshipArray, withArrayFittedValues, withArrayTuningLinked, withArrayTwinLinked, detachArrayMember, fileFormOfHeld, heldComponentBlock, setArrayMemberParameter, unpackRecords, heldRelationshipArrays, largestArrayId, relationshipsAlike, separateHeldArray, storeGroupAsRelationshipArray, storeHeldAsArray
+    arrayMemberAt, arrayMemberById, withArrayMemberImplementation, arrayLiveVariables, arrayTuningVariables, changeArrayDefinition, withArrayLiveLinked, checkRelationshipArray, withArrayFittedValues, withArrayTuningLinked, withArrayTwinLinked, detachArrayMember, fileFormOfHeld, heldComponentBlock, setArrayMemberParameter, unpackRecords, heldRelationshipArrays, largestArrayId, memberCount, relationshipsAlike, separateHeldArray, storeGroupAsRelationshipArray, storeHeldAsArray
 } from '../relationshipArrays.mjs';
 import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
@@ -10927,6 +10927,10 @@ async function exportGeneratedProgram(kind, parallelism) {
 
 // fmiVersion is '2.0' or '3.0', from the Format chosen: the same model either way (src/fmiExport.mjs).
 async function exportFmu(fmiVersion = '2.0') {
+    // One build at a time: Export is off until this one has ended.
+    $('#exportCodeSubmit').disabled = true;
+    let everyPlatform = false;
+    let building = null;
     try {
         const document_ = stripEdgeGroups(executionProjectDocument(serializeProjectDocument()), { keepArrayIds: true });
         const modelName = filenameStem(currentProjectFilename);
@@ -10940,12 +10944,14 @@ async function exportFmu(fmiVersion = '2.0') {
         // refused here, said with why, before anything is built.
         const fmuInterface = projectFmuInterface();
         if (fmuInterface?.problems.length) throw new Error(fmuInterface.problems.join(' '));
-        const everyPlatform = !$('#exportFmuPlatformsField').hidden && $('#exportFmuPlatforms').value === 'every';
+        everyPlatform = !$('#exportFmuPlatformsField').hidden && $('#exportFmuPlatforms').value === 'every';
         if (everyPlatform) fmuEveryNoticeStart(`${modelName}.fmu`);
+        else building = fmuExportNoticeStart(`${modelName}.fmu`);
         let outcome;
         try {
             outcome = await window.projectFiles.exportFmu(`${modelName}.fmu`, document_, modelName, fmiVersion, stopTime, fmuInterface, $('#exportFmuSources').checked, everyPlatform);
         } finally {
+            building?.stop();
             $('#fmuEveryNotice').hidden = true;
         }
         if (outcome && fmuInterface && projectOpenedAsComponent) markFmuInterfaceNoticeSeen();
@@ -10987,13 +10993,15 @@ async function exportFmu(fmiVersion = '2.0') {
         if (outcome && tour.active) tutorialExportedKinds.add('fmu');
         if (outcome && tour.active && fmiVersion === '3.0') tutorialExportedKinds.add('fmu3');
     } catch (error) {
-        // Cancel on the Every platform notice: said, not reported as a failure.
+        // Cancel on the building notice: said, not reported as a failure.
         if (/AbortError|aborted/.test(String(error?.message ?? error))) {
-            $('#statusText').textContent = t('notices.fmuEvery.cancelled');
+            $('#statusText').textContent = everyPlatform ? t('notices.fmuEvery.cancelled') : t('notices.fmuExporting.cancelled');
             return;
         }
         console.error('The simulation could not be exported as an FMU.', error);
         showExportError(error, t('dialogs.exportCode.fmuFailed'));
+    } finally {
+        $('#exportCodeSubmit').disabled = false;
     }
 }
 
@@ -11422,10 +11430,35 @@ async function refreshEveryPlatformChoice() {
 $('#exportFmuPlatforms').addEventListener('change', () => refreshEveryPlatformChoice());
 // The build's progress, platform by platform, with Cancel.
 function fmuEveryNoticeStart(file) {
+    $('#fmuEveryNotice').setAttribute('aria-label', t('notices.fmuEvery.fmuEveryNotice'));
+    $('#fmuEveryNotice .contextKicker').textContent = t('notices.fmuEvery.kicker');
     $('#fmuEveryNoticeTitle').textContent = t('notices.fmuEvery.title', { file });
     $('#fmuEveryNoticeProgress').textContent = t('notices.fmuEvery.preparing');
     $('#fmuEveryNoticeCancel').disabled = false;
     $('#fmuEveryNotice').hidden = false;
+}
+// This computer's FMU being built: the same notice, shown once the build has taken a second (a small model's is done before), with the
+// time it has taken so far, since the compiler says nothing of how far it has got, and Cancel. { stop() } ends it.
+function fmuExportNoticeStart(file) {
+    const started = performance.now();
+    const seconds = () => Math.round((performance.now() - started) / 1000);
+    const show = () => {
+        $('#fmuEveryNotice').setAttribute('aria-label', t('notices.fmuExporting.fmuExportingNotice'));
+        $('#fmuEveryNotice .contextKicker').textContent = t('notices.fmuExporting.kicker');
+        $('#fmuEveryNoticeTitle').textContent = t('notices.fmuExporting.title', { file });
+        $('#fmuEveryNotice').hidden = false;
+    };
+    // Cancel turns itself off once pressed (its notice then says it is cancelling); one closed by its × stays closed.
+    let shown = false;
+    $('#fmuEveryNoticeCancel').disabled = false;
+    const tick = () => {
+        if ($('#fmuEveryNoticeCancel').disabled) return;
+        if (!shown) { show(); shown = true; }
+        if ($('#fmuEveryNotice').hidden) return;
+        $('#fmuEveryNoticeProgress').textContent = t('notices.fmuExporting.progress', { seconds: seconds() });
+    };
+    const timer = setInterval(tick, 1000);
+    return { stop: () => clearInterval(timer) };
 }
 window.projectFiles?.onFmuExportProgress?.(({ step, count, platform, arch }) => {
     $('#fmuEveryNoticeProgress').textContent = t('notices.fmuEvery.progress', { platform: platformNames([{ platform, arch }]), step, count });
@@ -21760,10 +21793,21 @@ async function openedProjectDocument(file) {
     return receiveTransfer(file.transfer, (index) => window.projectFiles.readTransferPart(file.transfer.token, index));
 }
 
+// A model large enough that drawing it keeps the page busy for a while: its notice is shown before, not after.
+const largeModelParts = 20000;
+function modelParts(document) {
+    const arrays = (document?.relationshipArrays ?? []).reduce((total, array) => {
+        try { return total + memberCount(array.members); } catch { return total; }
+    }, 0);
+    return (document?.nodes?.length ?? 0) + (document?.edges?.length ?? 0) + arrays;
+}
+
 async function loadOpenedProjectFile(file) {
     let password = null;
     let passwordError = '';
     while (file.requiresPassword) {
+        // Not said to be opening while it waits for the password.
+        projectWork.end();
         password = await requestProjectPassword({
             error: passwordError,
             title: t('dialogs.password.unlockFile', { file: file.fileName }),
@@ -21771,18 +21815,25 @@ async function loadOpenedProjectFile(file) {
         });
         if (password === null) return;
         try {
+            projectWork.begin('opening', file.fileName);
             file = await window.projectFiles.unlock(file.path, password);
         } catch {
             passwordError = t('dialogs.password.incorrectProject');
         }
     }
-    await loadProjectDocument(await openedProjectDocument(file), {
-        path: file.path,
-        fileName: file.fileName,
-        password: file.encrypted ? password : null,
-        embeddedResult: file.embeddedResult,
-        embeddedBranches: file.embeddedBranches
-    });
+    try {
+        const document_ = await openedProjectDocument(file);
+        if (modelParts(document_) >= largeModelParts) await projectWork.begin('opening', file.fileName, { now: true });
+        await loadProjectDocument(document_, {
+            path: file.path,
+            fileName: file.fileName,
+            password: file.encrypted ? password : null,
+            embeddedResult: file.embeddedResult,
+            embeddedBranches: file.embeddedBranches
+        });
+    } finally {
+        projectWork.end();
+    }
     activeExampleId = null;
     $('#exampleGuideButton').hidden = true;
     $('#statusText').textContent = file.embeddedResult ? t('projectFile.loadedWithResults') : t('projectFile.loaded');
@@ -23446,6 +23497,35 @@ window.__debugTour = { blockers: () => ({ simulationRunning, hasResult: Boolean(
         };
     } };
 
+// Opening or saving a project, said in a notice when it takes more than a second (a large model's reading, writing or drawing); an
+// ordinary model's is done before anything is shown. begin(kind, file, { now }) shows it at once when the work about to start keeps the
+// page from drawing (building a large model's canvas), after two frames so it is on screen first.
+const projectWork = (() => {
+    let timer = null;
+    // For the interaction tests, which cannot watch a window before it has opened: what the notice has said.
+    const said = [];
+    window.__debugProjectWork = () => [...said];
+    const show = (kind, fileName) => {
+        $('#projectWorkText').textContent = t(kind === 'saving' ? 'notices.projectWork.saving' : 'notices.projectWork.opening', { file: fileName });
+        $('#projectWorkNotice').hidden = false;
+        said.push($('#projectWorkText').textContent);
+    };
+    return {
+        begin(kind, fileName, { now = false } = {}) {
+            clearTimeout(timer);
+            if (!now) { timer = setTimeout(() => show(kind, fileName), 1000); return Promise.resolve(); }
+            show(kind, fileName);
+            return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        },
+        end() {
+            clearTimeout(timer);
+            timer = null;
+            $('#projectWorkNotice').hidden = true;
+        }
+    };
+})();
+window.projectFiles?.onProjectWork?.(({ kind, fileName }) => projectWork.begin(kind, fileName));
+
 async function openProject() {
     if (simulationRunning) return;
     try {
@@ -23457,6 +23537,8 @@ async function openProject() {
     } catch (error) {
         console.error(error);
         $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(error) });
+    } finally {
+        projectWork.end();
     }
 }
 
@@ -23912,6 +23994,7 @@ async function projectFileForSaving(fileDocument) {
 // `rename` is a Save As under a new name that stands in for renaming the file (the title bar): the file keeps the ownership details it
 // was written with, and nothing is asked, since renaming a file does not make a copy of it.
 async function saveProject(saveAs = false, password = currentProjectPassword, { rename = false } = {}) {
+    // Saying it is saving: once the file's place is known, from the main process (projectWork).
     try {
         await waitForLauncherProjects();
         // The web edition saves a project without its results (they are exported as CSV there): it is not offered "Model and results".
@@ -23935,6 +24018,10 @@ async function saveProject(saveAs = false, password = currentProjectPassword, { 
             if (!choice) return false;
             fileOwnership = choice.strip ? null : stampOwnership(choice.block, stampOptions);
             if (JSON.stringify(fileOwnership) !== JSON.stringify(savedOwnership)) copyOwnership = fileOwnership;
+        }
+        // A large model saved to its own file: said now, before its text is made, which keeps the page from drawing.
+        if (!saveAs && currentProjectPath && modelParts({ nodes: model.nodes, edges: model.relationships, relationshipArrays: model.relationshipArrays }) >= largeModelParts) {
+            await projectWork.begin('saving', shownFilename(currentProjectFilename), { now: true });
         }
         syncComponents();
         // Editing a library component in place is this window's state, not the project's: it is not written to the file.
@@ -23995,6 +24082,8 @@ async function saveProject(saveAs = false, password = currentProjectPassword, { 
         console.error(error);
         $('#statusText').textContent = t('dialogs.save.failed', { error: localizedMessage(isTooLongForText(error) ? tooLargeToSave() : error) });
         return false;
+    } finally {
+        projectWork.end();
     }
 }
 

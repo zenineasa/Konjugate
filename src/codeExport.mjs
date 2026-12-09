@@ -1673,6 +1673,19 @@ const resetMessages = (reset) => ({
 const cppStringText = (text) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 const pythonStringText = (text) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\{/g, '{{').replace(/\}/g, '}}');
 
+// Each node's reset functions are kept out of line: inlined, a thousand nodes' made one function the compiler took over ten minutes
+// to optimise (its time grows faster than the function), and apart they compile in about two. Nothing a value is changes: contraction
+// stays within a statement. A compiler without GCC's attribute (MSVC) inlines as it likes, and one's own definition is kept.
+export const cppNoinlineDefinition = [
+    '#ifndef KONJUGATE_NOINLINE',
+    '#if defined(__GNUC__) || defined(__clang__)',
+    '#define KONJUGATE_NOINLINE __attribute__((noinline))',
+    '#else',
+    '#define KONJUGATE_NOINLINE',
+    '#endif',
+    '#endif'
+].join('\n');
+
 // At main's scope, for each node with resets: its conditions and its new values, read from the node's states (`state`, its own order), and
 // applyResets<n>(time, state, held), which applies them at `time` to the node's states in place, whether any changed; and the conditions
 // as they held at the last global step's end (resetHeld<n>).
@@ -1688,13 +1701,13 @@ export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${
         const crossing = planHasCrossings(plan);
         lines.push(
             `    // Node ${plan.node.name}'s resets: each condition (1 while it holds) and new value, from the node's states just before the instant.`,
-            `    const auto resetConditions${nodeIndex} = [&](double resetTime, const std::vector<double>& values, std::vector<unsigned char>& held) {`,
+            `    const auto resetConditions${nodeIndex} = [&](double resetTime, const std::vector<double>& values, std::vector<unsigned char>& held) KONJUGATE_NOINLINE {`,
             '        [[maybe_unused]] const double* state = values.data();',
             '        static_cast<void>(resetTime);',
             `        held.resize(${count});`,
             ...plan.resets.map((reset, index) => `        held[${index}] = ${emitExpression(compileExpressionNode(reset.condition), symbolTexts(reset.symbols, 'cpp'), cppOperators)} ? 1 : 0;`),
             '    };',
-            `    const auto resetValues${nodeIndex} = [&](double resetTime, const std::vector<double>& values, const std::vector<unsigned char>& firing, std::vector<double>& next) {`,
+            `    const auto resetValues${nodeIndex} = [&](double resetTime, const std::vector<double>& values, const std::vector<unsigned char>& firing, std::vector<double>& next) KONJUGATE_NOINLINE {`,
             '        [[maybe_unused]] const double* state = values.data();',
             '        static_cast<void>(resetTime);',
             `        next.resize(${count});`,
@@ -1702,7 +1715,7 @@ export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${
             '    };',
             // Each crossing's side of zero (docs/proposals/resetAtEvent.md, Addendum: crossing operators), from the node's states.
             ...(crossing ? [
-                `    const auto resetSides${nodeIndex} = [&](double resetTime, const std::vector<double>& values, std::vector<unsigned char>& sides) {`,
+                `    const auto resetSides${nodeIndex} = [&](double resetTime, const std::vector<double>& values, std::vector<unsigned char>& sides) KONJUGATE_NOINLINE {`,
                 '        [[maybe_unused]] const double* state = values.data();',
                 '        static_cast<void>(resetTime);',
                 `        sides.assign(${count}, 0);`,
@@ -1710,7 +1723,7 @@ export function cppResetDeclarations(model, { held = (nodeIndex) => `resetHeld${
                 '    };'
             ] : []),
             // With `sides` (a substep's end, along the flow), each crossing whose side changed since the last substep's end in its direction fires.
-            `    const auto applyResets${nodeIndex} = [&](double resetTime, double* state, std::vector<unsigned char>& held${crossing ? ', std::vector<unsigned char>* sides = nullptr' : ''}) {`,
+            `    const auto applyResets${nodeIndex} = [&](double resetTime, double* state, std::vector<unsigned char>& held${crossing ? ', std::vector<unsigned char>* sides = nullptr' : ''}) KONJUGATE_NOINLINE {`,
             `        std::vector<double> values(state, state + ${stateCount});`,
             `        konjugate::integrators::Resets resets(resetConditions${nodeIndex}, resetValues${nodeIndex}, std::vector<std::size_t>{ ${plan.resets.map((reset) => reset.stateLocalIndex).join(', ')} },`,
             `            std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.crosses ? 1 : 0)).join(', ')} }, std::vector<unsigned char>{ ${plan.resets.map((reset) => (reset.adds ? 1 : 0)).join(', ')} }${cppCrossingArgument(plan.resets)});`,
@@ -3984,7 +3997,8 @@ function generateCpp(model, providers, meta, document) {
         '#include <string>',
         '#include <string_view>',
         meta.parallelism === 'stdThread' ? '#include <thread>' : '',
-        '#include <vector>'
+        '#include <vector>',
+        hasResets(model) ? cppNoinlineDefinition : ''
     ].filter(Boolean).join('\n');
 
     const header = `// Generated by Konjugate's "Export simulation code" feature from "${document.metadata?.projectName ?? 'this project'}".\n`

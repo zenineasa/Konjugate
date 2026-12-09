@@ -7849,7 +7849,8 @@ export async function runInteractionTests(driver) {
     await run('a thousand fireflies\' half a million pulses exported as C++, and a hundred as an FMU, from the held array, its members never made', async () => {
         await putAwayLeftovers();
         // The benchmark's array under Euler, node by node (an FMU writes resets only so), run briefly for the FMU's comparison. An FMU's
-        // compiling grows with the nodes, each its own step (about 12 minutes at a thousand here), so the FMU is of a hundred fireflies.
+        // compiling grows with the nodes, each its own step (about 100 s at a thousand here, 12 minutes before each node's resets were kept
+        // out of line), so the FMU is of a hundred fireflies.
         const fireflies = async (count) => {
             const { document: file } = largeModel('allToAllArray', count);
             file.runConfigurations = file.runConfigurations.map((configuration) => ({ ...configuration, method: undefined, tolerance: undefined, targetTime: 0.05 }));

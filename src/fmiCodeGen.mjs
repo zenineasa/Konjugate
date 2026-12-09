@@ -23,7 +23,7 @@ import {
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     arrayProgramTableLines, cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
     cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
-    cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines
+    cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines, cppNoinlineDefinition
 } from './codeExport.mjs';
 import { resetsCpp } from './integratorSources.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
@@ -598,7 +598,8 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         olderNodePrograms || hasResets(model) ? '#include <string>' : '',
         providers.length ? '#include <string_view>' : '',
         olderNodePrograms ? '#include <utility>' : '',
-        '#include <vector>'
+        '#include <vector>',
+        hasResets(model) ? cppNoinlineDefinition : ''
     ].filter(Boolean).join('\n');
 
     const source = [

@@ -82,13 +82,12 @@ export function assertSameRun(fromArray, fromExpanded, label, { sharing = false 
     assert.deepEqual(headerOf(fromArray), headerOf(fromExpanded), `${label}: the result headers differ`);
 }
 
-// A run continued from a checkpoint gives the uninterrupted run's samples from it on, bit for bit, wherever the expanded model's does (a
-// continued Dormand–Prince run can count its time from the checkpoint a rounding off the uninterrupted run's, 1.63 for 1.6300000000000001,
-// and land its steps there: as the expanded model does, which assertSameRun compares it with). Whether the expanded model's did.
+// A run continued from a checkpoint gives the uninterrupted run's samples from it on, bit for bit, the expanded model's as the array's: a
+// continued run counts its steps on from the checkpoint's step as the run it came from does (runToEnd, engine/src/simulationRunner.cpp).
 export function assertContinues(resumed, uninterrupted, resumedExpanded, uninterruptedExpanded, checkpoint, label) {
     const after = (result) => ({ samples: result.samples.filter((sample) => sample.time > checkpoint.time) });
     assert.ok(after(resumed).samples.length > 0, `${label}: nothing was run after the checkpoint`);
-    if (sampleDigest(after(resumedExpanded)) !== sampleDigest(after(uninterruptedExpanded))) return false;
+    assert.equal(sampleDigest(after(resumedExpanded)), sampleDigest(after(uninterruptedExpanded)), `${label}: continued from its checkpoint, the expanded model's run is not the uninterrupted one, bit for bit`);
     assert.equal(sampleDigest(after(resumed)), sampleDigest(after(uninterrupted)), `${label}: continued from its checkpoint, the run is not the uninterrupted one, bit for bit`);
     return true;
 }

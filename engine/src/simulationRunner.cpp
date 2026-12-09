@@ -1273,6 +1273,17 @@ public:
     struct PacingAnchor { std::chrono::steady_clock::time_point wall; double simulationTime; PacingMode mode; double ratio; };
     std::optional<PacingAnchor> pacingAnchor;
     void recordStepOutput(std::size_t step, double elapsed);
+    // When `count` global steps after `base` end. A checkpoint lies a whole number of global steps from the start (k * dt), and a run or
+    // a session continued from one counts its steps on from there as the run it came from counts them, (k + count) * dt, not the
+    // checkpoint's time plus count * dt, which can differ in the last bit (1.6300000000000001 + 0.01 against 164 * 0.01): its steps, and
+    // an adaptive method's within them, then land where the uninterrupted run's do. From the start (k = 0) it is counted as it always was.
+    double stepTimeAfter(double base, long long count) const {
+        if (globalTimeStep > 0 && std::isfinite(base / globalTimeStep)) {
+            const auto origin = std::llround(base / globalTimeStep);
+            if (origin >= 0 && static_cast<double>(origin) * globalTimeStep == base) return static_cast<double>(origin + count) * globalTimeStep;
+        }
+        return base + static_cast<double>(count) * globalTimeStep;
+    }
     // Answers commands until the control stream closes.
     void serveSession();
 
@@ -4862,9 +4873,9 @@ std::uint32_t Simulation::advanceTo(double time, bool takeCheckpoints, std::uint
     };
     std::uint32_t taken = 0;
     while (stepsSinceBase < targetSteps) {
-        startFollowing(baseTime + static_cast<double>(stepsSinceBase) * globalTimeStep, baseTime + static_cast<double>(stepsSinceBase + 1) * globalTimeStep);
+        startFollowing(stepTimeAfter(baseTime, stepsSinceBase), stepTimeAfter(baseTime, stepsSinceBase + 1));
         settleIfParametersChanged();
-        const double elapsed = baseTime + static_cast<double>(stepsSinceBase + 1) * globalTimeStep;
+        const double elapsed = stepTimeAfter(baseTime, stepsSinceBase + 1);
         integrateStep(stepCounter++, globalTimeStep, elapsed);
         ++stepsSinceBase;
         followStates(elapsed);
@@ -5195,8 +5206,8 @@ void runToEnd(Simulation& simulation) {
         const auto wallStepStarted = std::chrono::steady_clock::now();
         const auto synchronizationStep = simulation.wholeSteps || step + 1 < steps
             ? simulation.globalTimeStep
-            : std::min(simulation.globalTimeStep, simulation.targetTime - simulation.startTime - static_cast<double>(step) * simulation.globalTimeStep);
-        const auto elapsed = std::min(simulation.targetTime, simulation.startTime + static_cast<double>(step + 1) * simulation.globalTimeStep);
+            : std::min(simulation.globalTimeStep, simulation.targetTime - simulation.stepTimeAfter(simulation.startTime, static_cast<long long>(step)));
+        const auto elapsed = std::min(simulation.targetTime, simulation.stepTimeAfter(simulation.startTime, static_cast<long long>(step + 1)));
         simulation.integrateStep(step, synchronizationStep, elapsed);
         simulation.paceStep(wallStepStarted, elapsed - synchronizationStep, elapsed);
         simulation.recordStepOutput(step, elapsed);

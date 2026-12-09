@@ -2102,7 +2102,12 @@ std::optional<std::string> oneEndedTaskKey(
             else if (owner != distinctNode) return std::nullopt;
         }
     }
+    // Room for it at once: worked out for each of an array's members (a million at the 1,000-neuron array), it is otherwise grown a few
+    // bytes at a time, which is a third of its cost. A program's instruction takes at most 27 bytes; an expression is written out whole.
     std::string key;
+    std::size_t room = sizeof extraTag + sizeof(std::uint32_t);
+    for (const auto* task : tasks) room += 5 + (task->program.instructions.empty() ? 256 : 27 * task->program.instructions.size());
+    key.reserve(room);
     const auto append = [&](auto value) {
         const char* bytes = reinterpret_cast<const char*>(&value);
         key.append(bytes, sizeof value);

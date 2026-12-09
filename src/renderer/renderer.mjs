@@ -13,6 +13,7 @@ import { convertLatexToMarkup } from 'mathlive';
 import { DocumentController } from './documentController.mjs';
 import { createIdIndex } from './idIndex.mjs';
 import { createRelationshipBatch } from './relationshipBatch.mjs';
+import { createNodeBatch } from './nodeBatch.mjs';
 import { EntityEditor, resultLockedControls, resultLockedMathFields } from './entityEditor.mjs';
 import { createTour } from './tour.mjs';
 import { bindingInsertTitle, EquationEditor, referenceLabel, letMathFieldsWrap, ReferenceChips, showAddParameterActions } from './equationEditor.mjs';
@@ -781,6 +782,22 @@ function chooseRelationshipDrawing(count) {
     relationshipPickTargets.push(relationshipBatch.picker);
 }
 window.__debugRelationshipBatch = { active: () => relationshipBatch !== null, size: () => relationshipBatch?.size ?? 0 };
+// Nodes the same way past their own limit (nodeBatch.mjs): each keeps its mesh, which is picked, dragged and labelled, and is drawn as an
+// instance of one mesh for its shape. A node of an imported shape is drawn by its own mesh.
+const nodeBatchLimit = 3000;
+let nodeBatch = null;
+function chooseNodeDrawing(count) {
+    if (nodeBatch || count <= (window.__debugNodeBatchLimit ?? nodeBatchLimit)) return;
+    const geometries = { box: geometryFor({}), cylinder: geometryFor({ shape: 'cylinder' }), sphere: geometryFor({ shape: 'sphere' }) };
+    const parameters = Object.fromEntries(Object.entries(geometries).map(([shape, geometry]) => [shape, JSON.stringify(geometry.parameters)]));
+    const shapeOf = (mesh) => {
+        if (mesh.userData.definition?.importedGeometry) return null;
+        const shape = { BoxGeometry: 'box', CylinderGeometry: 'cylinder', SphereGeometry: 'sphere' }[mesh.geometry?.type];
+        return shape && JSON.stringify(mesh.geometry.parameters) === parameters[shape] ? shape : null;
+    };
+    nodeBatch = { batch: createNodeBatch(THREE, scene, { geometries }), shapeOf };
+}
+window.__debugNodeBatch = { active: () => nodeBatch !== null, counts: () => nodeBatch?.batch.counts() ?? null };
 
 // Label detail per group: 'compact' (the default), 'expanded', or 'hidden'. A hidden label still shows
 // while it is selected, hovered, flagged, pinned, or needed to pick an endpoint, so the canvas never
@@ -13499,8 +13516,24 @@ async function editProjectPropertiesFlow() {
 
 $('#ownershipButton').addEventListener('click', () => { editProjectPropertiesFlow(); });
 
+// The keys of the labels shown while relationship labels are hidden: the selected relationship's and the one pointed at (as updateLabelPeek
+// marks them), and those the tour holds open (tutorialRelationshipRow).
+const tourBundleKeys = new Set();
+function bundleKeysShownWhileHidden() {
+    const keys = new Set(tourBundleKeys);
+    for (const id of [selectedRelationship?.id, hoveredRelationshipId]) {
+        const relationship = id == null ? null : ownRelationshipById(id);
+        if (relationship) keys.add(relationshipBundleKey(relationship));
+    }
+    return keys;
+}
+
 function syncContextualOverlays() {
-    const bundles = activeRelationshipBundles();
+    // While relationship labels are hidden, only the labels that show even so are made (and one pinned open is kept): a large model opens
+    // with them hidden, and made for each of its pairs of nodes they took seconds at every change (docs/proposals/largerProjects.md).
+    const shownAnyway = labelModes.edges === 'hidden' ? bundleKeysShownWhileHidden() : null;
+    const bundles = shownAnyway ? activeRelationshipBundles().filter((bundle) => shownAnyway.has(bundle.key)
+        || relationshipBundleObjects.get(bundle.key)?.element.matches('.pinned, .tourPinned')) : activeRelationshipBundles();
     const activeKeys = new Set(bundles.map((bundle) => bundle.key));
     relationshipBundleObjects.forEach((overlay, key) => {
         if (activeKeys.has(key)) return;
@@ -13513,6 +13546,11 @@ function syncContextualOverlays() {
         if (!overlay) {
             overlay = createRelationshipBundleOverlay(bundle.key);
             relationshipBundleObjects.set(bundle.key, overlay);
+            // Made after the model was validated: its relationships' findings, as renderValidationStatus marks a label.
+            const severities = bundle.relationships.map((relationship) => relationshipObjects.get(relationship.id)?.line.userData.validationSeverity).filter(Boolean);
+            overlay.element.classList.toggle('validationError', severities.includes('error'));
+            overlay.element.classList.toggle('validationWarning', !severities.includes('error') && severities.includes('warning'));
+            if (shownAnyway) overlay.element.classList.toggle('peek', shownAnyway.has(bundle.key) && !tourBundleKeys.has(bundle.key));
         }
         const sourceObject = nodeObjects.get(bundle.source);
         const targetObject = nodeObjects.get(bundle.target);
@@ -13814,6 +13852,8 @@ function clearRenderedModel() {
         overlay.element.remove();
     });
     relationshipBundleObjects.clear();
+    nodeBatch?.batch.dispose();
+    nodeBatch = null;
     if (relationshipBatch) {
         relationshipBatch.dispose();
         relationshipBatch = null;
@@ -13964,6 +14004,7 @@ async function loadProjectDocumentNow(document, {
     model.nodes.forEach(createNode);
     model.subsystems.forEach(createSubsystemObject);
     chooseRelationshipDrawing(model.relationships.length);
+    chooseNodeDrawing(model.nodes.length);
     model.relationships.forEach(createRelationship);
     activeSubsystemId = null;
     refreshSubsystemView();
@@ -14031,6 +14072,7 @@ function replaceModelContents(document) {
     model.nodes.forEach(createNode);
     model.subsystems.forEach(createSubsystemObject);
     chooseRelationshipDrawing(model.relationships.length);
+    chooseNodeDrawing(model.nodes.length);
     model.relationships.forEach(createRelationship);
     activeSubsystemId = null;
     refreshSubsystemView();
@@ -21832,6 +21874,11 @@ const tourNodeLabel = (name) => {
 // open while the step that asks for it is on screen, as its ＋ holds it, since its rows are hidden at the labels' default detail.
 const tutorialRelationshipRow = (name = null) => {
     const relationship = model.relationships.find((candidate) => !candidate.deleted && (name === null || candidate.title === name));
+    // Its label made, if relationship labels are hidden and it was not (syncContextualOverlays).
+    if (relationship && !tourBundleKeys.has(relationshipBundleKey(relationship))) {
+        tourBundleKeys.add(relationshipBundleKey(relationship));
+        if (labelModes.edges === 'hidden') syncContextualOverlays();
+    }
     const row = relationship ? document.querySelector(`.relationshipRow[data-relationship="${relationship.id}"]`) : null;
     const label = row?.closest('.bundleLabel');
     if (label && !label.classList.contains('tourPinned')) {
@@ -21844,6 +21891,7 @@ const tutorialRelationshipRow = (name = null) => {
 function releaseTutorialRelationshipLabels() {
     const pinned = $$('.bundleLabel.tourPinned');
     for (const label of pinned) label.classList.toggle('tourPinned', false);
+    tourBundleKeys.clear();
     if (pinned.length) refreshLabelObjectVisibility();
 }
 $('#resultTimeline').addEventListener('input', () => { if (activeResult) tourTimelineMoved = true; });
@@ -25505,6 +25553,8 @@ function setLabelDetail(detail, mode) {
     const capital = `${detail[0].toUpperCase()}${detail.slice(1)}`;
     canvas.classList.toggle(`show${capital}Details`, mode === 'expanded');
     canvas.classList.toggle(detail === 'nodes' ? 'hideNodeLabels' : 'hideEdgeLabels', mode === 'hidden');
+    // Relationship labels are made only while they can show (syncContextualOverlays): made, or let go, with the mode.
+    if (detail === 'edges') syncContextualOverlays();
     updateHoverTracking();
     updateLabelPeek();
 }
@@ -25709,6 +25759,8 @@ function updateLabelPeek() {
         const relationship = id == null ? null : ownRelationshipById(id);
         if (relationship) keys.add(relationshipBundleKey(relationship));
     }
+    // A label not made while relationship labels are hidden is made now that it shows.
+    if (labelModes.edges === 'hidden' && [...keys].some((key) => !relationshipBundleObjects.has(key))) syncContextualOverlays();
     relationshipBundleObjects.forEach((overlay, key) => overlay.element.classList.toggle('peek', keys.has(key)));
     refreshLabelObjectVisibility();
 }
@@ -29957,8 +30009,19 @@ for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown
 }
 let lastRenderTime = 0;
 let lastLabelRefresh = 0;
+let lastFrame = null;
 function render(time) {
     requestAnimationFrame(render);
+    // What the last frame drawn cost, smoothed (a single slow one, a shader compiled, does not slow the drawing for long): its own time,
+    // or, when longer, the time until the page could draw again, less a display frame. Drawing is done after the frame's code has run, by
+    // the GPU (or, without one, the processor), and when that falls behind the page waits for it: before its next frame, or in the GL
+    // calls of the next one. Not while the page is hidden, when no frames come (and at most a few seconds: a window the system stopped
+    // drawing without saying so does not hold the drawing back for long).
+    if (lastFrame && !document.hidden) {
+        const cost = Math.min(4000, Math.max(lastFrame.cost, performance.now() - lastFrame.started - 1000 / 60));
+        frameMilliseconds = frameMilliseconds === 0 ? cost : 0.7 * frameMilliseconds + 0.3 * cost;
+    }
+    lastFrame = null;
     if (document.hidden) return;
     const gap = requestFrame.pending ? Math.max(1000 / 30, 2 * frameMilliseconds) : Math.max(1000 / 30, 10 * frameMilliseconds);
     if (time - lastRenderTime < gap) return;
@@ -29998,6 +30061,7 @@ function render(time) {
     }
     ensureArrayDrawings();
     relationshipBatch?.flush();
+    nodeBatch?.batch.sync(nodeObjects.values(), nodeBatch.shapeOf);
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
     // The reads into an FMU end at its terminals, laid out just now: drawn again when one has moved, for whatever reason.
@@ -30011,9 +30075,7 @@ function render(time) {
     }
     // Still waited for (the labels, refreshed every quarter second): drawn again until they are let go.
     if (settleWaiters.camera.length || settleWaiters.labels.length) requestFrame();
-    // What a frame costs, smoothed: a single slow one (a shader compiled) does not slow the drawing for long.
-    const cost = performance.now() - frameStarted;
-    frameMilliseconds = frameMilliseconds === 0 ? cost : 0.7 * frameMilliseconds + 0.3 * cost;
+    lastFrame = { started: frameStarted, cost: performance.now() - frameStarted };
 }
 
 // The status line's whole message on hover, however it was set: shortened on the bar when it is long (styles.css).

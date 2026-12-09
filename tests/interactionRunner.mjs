@@ -7811,8 +7811,9 @@ export async function runInteractionTests(driver) {
         const opened = await evaluate(window, `window.__debugArrays.membersMade()`);
         // A firefly's card: its 999 pulses' resets as one chip.
         await window.click(await canvasPoint(window, `window.__nodeScreenPoint('Firefly 17')`));
-        await waitFor(window, `document.querySelector('.relationshipResetChip[data-array-id]') !== null`, 'The firefly\'s card does not show its pulses.');
-        assert.match(await evaluate(window, `document.querySelector('.relationshipResetChip[data-array-id]').textContent`), new RegExp(escapeForPattern(tr('cards.relationshipArray.members', { count: 999 }))));
+        // Its own chip, not one a card before it left (a chip of another model's array): the card is filled once the click is taken in.
+        const pulses = tr('cards.relationshipArray.members', { count: 999 });
+        await waitFor(window, `document.querySelector('.relationshipResetChip[data-array-id]')?.textContent.includes(${JSON.stringify(pulses)}) === true`, 'The firefly\'s card does not show its 999 pulses.', 15000);
         // Its card names the array it is in, plainly, and the link opens the array's card on its first member.
         const link = `document.querySelector('#nodeEditorArrays .nodeArrayLink')`;
         await waitFor(window, `!document.querySelector('#nodeEditorArrays').hidden && ${link} !== null`, 'The firefly\'s card does not name the array it is in.');

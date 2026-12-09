@@ -15953,7 +15953,8 @@ class Heater(Node):
             // Put in the library as Add › FMU… puts it there (FMUs are no longer installed from Extensions).
             const added = await evaluate(window, `window.extensions.addFmu(${JSON.stringify(fmuPath)})`);
             assert.ok(added && !added.error, `The FMU was not put in the library: ${JSON.stringify(added)}`);
-            ({ guid, version } = await evaluate(window, `window.extensions.list().then((entries) => { const entry = entries.find((item) => item.packageType === 'fmu' && item.name === 'Feedthrough'); return { guid: entry.packageId, version: entry.version }; })`));
+            // The FMU just added, by what adding it says: the library may hold another of that name from scenarios before.
+            ({ guid, version } = added);
             const ports = await evaluate(window, `window.extensions.fmuPorts(${JSON.stringify(guid)}, ${JSON.stringify(version)})`);
             // Every input at 0, as a new state starts.
             const project = referenceHostDocument({ guid, version, ports, values: {}, stepSize: 0.1 });
@@ -15994,7 +15995,8 @@ class Heater(Node):
             // Put in the library as Add › FMU… puts it there (FMUs are no longer installed from Extensions).
             const added = await evaluate(window, `window.extensions.addFmu(${JSON.stringify(fmuPath)})`);
             assert.ok(added && !added.error, `The FMU was not put in the library: ${JSON.stringify(added)}`);
-            ({ guid, version } = await evaluate(window, `window.extensions.list().then((entries) => { const entry = entries.find((item) => item.packageType === 'fmu' && item.name === 'Dahlquist'); return { guid: entry.packageId, version: entry.version }; })`));
+            // The FMU just added, by what adding it says: the library may hold another Dahlquist (FMI 2.0, or an earlier build) from scenarios before.
+            ({ guid, version } = added);
             const project = {
                 format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [],
                 runConfigurations: [{ id: 900, globalTimeStep: 0.1, outputInterval: 0.1 }], activeRunConfigurationId: 900,
@@ -16064,7 +16066,8 @@ class Heater(Node):
             // Put in the library as Add › FMU… puts it there (FMUs are no longer installed from Extensions).
             const added = await evaluate(window, `window.extensions.addFmu(${JSON.stringify(fmuPath)})`);
             assert.ok(added && !added.error, `The FMU was not put in the library: ${JSON.stringify(added)}`);
-            ({ guid, version } = await evaluate(window, `window.extensions.list().then((entries) => { const entry = entries.find((item) => item.packageType === 'fmu' && item.name === 'Dahlquist'); return { guid: entry.packageId, version: entry.version }; })`));
+            // The FMU just added, by what adding it says: the library may hold another Dahlquist (FMI 2.0, or an earlier build) from scenarios before.
+            ({ guid, version } = added);
 
             await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="node"]').click()`);
             await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The new node\'s editor did not open.');

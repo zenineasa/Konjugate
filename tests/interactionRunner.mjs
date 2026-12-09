@@ -7873,32 +7873,36 @@ export async function runInteractionTests(driver) {
         assert.ok(program.length < 6000 * 1000, `The program is ${program.length} bytes.`);
         const afterCode = await evaluate(window, `window.__debugArrays.membersMade()`);
         const heapAfterCode = await evaluate(window, `performance.memory?.usedJSHeapSize ?? 0`);
-        // A hundred fireflies: a short run, then Export › FMU, compared with the run.
-        await fireflies(100);
-        await openRunDialog(window);
-        await evaluate(window, `(() => {
-            const online = document.querySelector('#runOnlineMode'); online.checked = false; online.dispatchEvent(new Event('change', { bubbles: true }));
-            document.querySelector('#startRun').click();
-        })()`);
-        await waitFor(window, `window.__debugResults.completedTo() !== null`, 'The run did not finish.', 300000);
-        await settle(window, 'validation', 'The finished run\'s window');
-        await evaluate(window, `window.__debugArrays.resetMembersMade()`);
-        await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
-        await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');
-        await evaluate(window, `document.querySelector('#exportCodeFormat').value = 'fmu'; document.querySelector('#exportCodeFormat').dispatchEvent(new Event('change'))`);
-        const { bytes: fmu } = await driver.captureExport(async () => {
-            await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
-            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', 900000);
-        }, { extension: 'fmu', maxAttempts: 4000 });
-        const entries = unzipSync(fmu);
-        assert.match(Buffer.from(entries['modelDescription.xml']).toString('utf8'), /fmiVersion="2\.0"/);
-        assert.ok(Object.keys(entries).some((name) => name.startsWith('binaries/') && name !== 'binaries/'), 'The FMU has no binary.');
-        await waitFor(window, `!document.querySelector('#exportFmuNotice').hidden`, 'The FMU\'s notice, with its comparison, did not show.', 120000);
-        const afterFmu = await evaluate(window, `window.__debugArrays.membersMade()`);
+        // A hundred fireflies: a short run, then Export › FMU, compared with the run; in an edition that exports FMUs.
+        let fmu = null;
+        let afterFmu = 0;
+        if (driver.capabilities.fmuExport) {
+            await fireflies(100);
+            await openRunDialog(window);
+            await evaluate(window, `(() => {
+                const online = document.querySelector('#runOnlineMode'); online.checked = false; online.dispatchEvent(new Event('change', { bubbles: true }));
+                document.querySelector('#startRun').click();
+            })()`);
+            await waitFor(window, `window.__debugResults.completedTo() !== null`, 'The run did not finish.', 300000);
+            await settle(window, 'validation', 'The finished run\'s window');
+            await evaluate(window, `window.__debugArrays.resetMembersMade()`);
+            await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+            await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');
+            await evaluate(window, `document.querySelector('#exportCodeFormat').value = 'fmu'; document.querySelector('#exportCodeFormat').dispatchEvent(new Event('change'))`);
+            ({ bytes: fmu } = await driver.captureExport(async () => {
+                await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+                await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', 900000);
+            }, { extension: 'fmu', maxAttempts: 4000 }));
+            const entries = unzipSync(fmu);
+            assert.match(Buffer.from(entries['modelDescription.xml']).toString('utf8'), /fmiVersion="2\.0"/);
+            assert.ok(Object.keys(entries).some((name) => name.startsWith('binaries/') && name !== 'binaries/'), 'The FMU has no binary.');
+            await waitFor(window, `!document.querySelector('#exportFmuNotice').hidden`, 'The FMU\'s notice, with its comparison, did not show.', 120000);
+            afterFmu = await evaluate(window, `window.__debugArrays.membersMade()`);
+        }
         assert.equal(afterCode, 0, `Export › Code made ${afterCode} members.`);
         assert.equal(afterFmu, 0, `Export › FMU made ${afterFmu} members.`);
         assert.ok(heapAfterCode < 1.5e9, `The window holds ${heapAfterCode} bytes after exporting.`);
-        console.log(`    exported from the held array: a thousand fireflies' C++ ${program.length} bytes (heap ${Math.round(heapAfterCode / 1e6)} MB), a hundred's FMU ${fmu.length} bytes, members made ${afterCode} + ${afterFmu}`); // i18n-ignore: test output
+        console.log(`    exported from the held array: a thousand fireflies' C++ ${program.length} bytes (heap ${Math.round(heapAfterCode / 1e6)} MB), a hundred's FMU ${fmu ? `${fmu.length} bytes` : 'not in this edition'}, members made ${afterCode} + ${afterFmu}`); // i18n-ignore: test output
     });
 
     await run('a relationship array\'s own parameter is a row of the parameters table, changed for every member, one undoable step', async () => {

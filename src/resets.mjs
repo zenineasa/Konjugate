@@ -198,11 +198,13 @@ export function stateResets(definition, stateId) {
 }
 
 // One of a state's resets moved up (−1) or down (+1) among that state's: the node's list with the two swapped, every other reset in place.
-export function movedReset(resets, resetId, direction) {
+// `among` narrows the ones it moves past: the line moves a reset that sets its state past the next that sets it, kicks staying in place.
+export function movedReset(resets, resetId, direction, among = () => true) {
     const list = [...(resets ?? [])];
     const index = list.findIndex((reset) => reset.id === resetId);
     if (index < 0) return list;
-    const sameState = list.map((reset, position) => ({ reset, position })).filter((entry) => entry.reset.stateId === list[index].stateId);
+    const sameState = list.map((reset, position) => ({ reset, position }))
+        .filter((entry) => entry.reset.stateId === list[index].stateId && (entry.position === index || among(entry.reset)));
     const place = sameState.findIndex((entry) => entry.position === index);
     const other = sameState[place + direction];
     if (!other) return list;
@@ -350,8 +352,8 @@ function valueWords(value, stateSymbol, stateName, name) {
     // A kick, what it was plus or minus an amount: n + 1, θ − 2π. Kicks at one instant add up.
     const kick = resetKickTerm(value, stateSymbol);
     if (kick !== null) {
-        if (Array.isArray(kick) && kick[0] === 'Negate') return t('cards.reset.words.kicksDown', { state: stateName, amount: formulaText(kick[1], name) });
-        return t('cards.reset.words.kicksUp', { state: stateName, amount: formulaText(kick, name) });
+        const { down, amount } = kickDirection(kick);
+        return t(down ? 'cards.reset.words.kicksDown' : 'cards.reset.words.kicksUp', { state: stateName, amount: formulaText(amount, name) });
     }
     return t('cards.reset.words.becomes', { state: stateName, value: formulaText(value, name) });
 }
@@ -370,17 +372,145 @@ export function resetKickTerm(value, stateSymbol) {
     return null;
 }
 
+// ---- What a reset does to its state, as its line offers it: sets, adds or subtracts ------------------------------------------
+// The line's choice in place of "=" (docs/proposals/resetAtEvent.md, Additive kicks): "sets" with the whole value in its field, "adds" or
+// "subtracts" with the amount alone. The file keeps x + Δ or x − Δ, as a kick always was written, so nothing in it says which was chosen.
+
+// The binary + and − at the top level of a field's LaTeX, as { index, operator }: not one inside braces, brackets or parentheses, nor a
+// sign (one leading, or one after another operator, as in x + −a or a·−b).
+function topLevelOperators(latex) {
+    const text = String(latex ?? '');
+    const found = [];
+    let depth = 0;
+    let previous = null; // 'operand', 'operator' or null at the start
+    for (let index = 0; index < text.length; index += 1) {
+        const char = text[index];
+        if (char === '\\') {
+            const command = /^\\([A-Za-z]+|.)/.exec(text.slice(index))?.[0] ?? '\\';
+            if (command === '\\left' || command === '\\right') {
+                const bracket = text[index + command.length];
+                depth += command === '\\left' ? 1 : -1;
+                index += command.length;
+                previous = command === '\\left' ? 'operator' : 'operand';
+                if (!bracket) break;
+                continue;
+            }
+            index += command.length - 1;
+            // A space (\, \; \quad) changes nothing.
+            if (['\\,', '\\;', '\\:', '\\!', '\\ ', '\\quad', '\\qquad'].includes(command)) continue;
+            previous = ['\\cdot', '\\times', '\\div', '\\pm', '\\mp'].includes(command) ? 'operator' : 'operand';
+            continue;
+        }
+        if (char === '{' || char === '(' || char === '[') { depth += 1; previous = 'operator'; continue; }
+        if (char === '}' || char === ')' || char === ']') { depth -= 1; previous = 'operand'; continue; }
+        if (/\s/.test(char)) continue;
+        if ((char === '+' || char === '-') && depth === 0) {
+            if (previous === 'operand') found.push({ index, operator: char });
+            previous = 'operator';
+            continue;
+        }
+        previous = '*/=<>^_,'.includes(char) ? 'operator' : 'operand';
+    }
+    return found;
+}
+
+// The two terms of a field's LaTeX when it is one sum or difference at the top level, a + b or a − b: { left, operator, right }, else null.
+export function splitResetSum(latex) {
+    const operators = topLevelOperators(latex);
+    if (operators.length !== 1) return null;
+    const text = String(latex);
+    const [{ index, operator }] = operators;
+    // Without the spaces around the operator, typed (x - a) or written (x\,-\,a).
+    const trimmed = (part) => part.replace(/^(?:\s|\\[,;:! ])+|(?:\s|\\[,;:! ])+$/g, '');
+    const left = trimmed(text.slice(0, index));
+    const right = trimmed(text.slice(index + 1));
+    return left && right ? { left, operator, right } : null;
+}
+
+// LaTeX that is one bracketed group, (a + b) or \left(a+b\right), without its brackets; anything else as it is.
+function unbracketed(latex) {
+    const text = String(latex ?? '').trim();
+    const forms = [['\\left(', '\\right)'], ['(', ')']];
+    for (const [open, close] of forms) {
+        if (!text.startsWith(open) || !text.endsWith(close)) continue;
+        const inner = text.slice(open.length, text.length - close.length);
+        // Only when the brackets are one pair: (a)+(b) is not one group.
+        let depth = 0;
+        let balanced = true;
+        for (const char of inner.replaceAll('\\left(', '(').replaceAll('\\right)', ')')) {
+            if (char === '(') depth += 1;
+            if (char === ')') depth -= 1;
+            if (depth < 0) { balanced = false; break; }
+        }
+        if (balanced && depth === 0) return inner.trim();
+    }
+    return text;
+}
+
+// What a reset's line shows for its value: { mode: 'sets' | 'adds' | 'subtracts', amount }, `amount` the LaTeX in its field. `latex` is the
+// value as the field would show it, `mathJson` as read, `stateSymbol` the symbol its state is read by, and `readPart(latex)` reads a piece
+// of the shown LaTeX to MathJSON. A kick is shown as adds or subtracts only when its LaTeX splits into the state and an amount that read
+// back as the kick it is; anything else is shown as it is, under sets.
+export function resetValueMode(latex, mathJson, stateSymbol, readPart) {
+    const sets = { mode: 'sets', amount: String(latex ?? '') };
+    const kick = resetKickTerm(mathJson, stateSymbol);
+    const parts = kick === null ? null : splitResetSum(latex);
+    if (!parts) return sets;
+    const same = (a, b) => a !== null && a !== undefined && JSON.stringify(a) === JSON.stringify(b);
+    const left = readPart(parts.left);
+    const right = readPart(parts.right);
+    const { down, amount } = kickDirection(kick);
+    if (parts.operator === '-' && left === stateSymbol && down && same(right, amount)) {
+        return { mode: 'subtracts', amount: unbracketed(parts.right) };
+    }
+    if (parts.operator === '+' && left === stateSymbol && same(right, kick)) return { mode: 'adds', amount: unbracketed(parts.right) };
+    if (parts.operator === '+' && right === stateSymbol && same(left, kick)) return { mode: 'adds', amount: unbracketed(parts.left) };
+    return sets;
+}
+
+// The value a reset's line writes from its choice and its field: the amount itself under sets; under adds or subtracts, the state's
+// LaTeX plus or minus it, bracketed where it is a sum itself (or, subtracted, starts with a sign). Empty while nothing is typed.
+export function composedResetValue(mode, amount, stateLatex) {
+    const text = String(amount ?? '').trim();
+    if (mode === 'sets' || !text) return text;
+    const bracket = topLevelOperators(text).length > 0 || (mode === 'subtracts' && /^[-+]/.test(text));
+    const term = bracket ? `\\left(${text}\\right)` : text;
+    return `${stateLatex}${mode === 'subtracts' ? '-' : '+'}${term}`;
+}
+
+// A kick's term as an amount and its direction: { down, amount }, x − Δ (read ['Negate', Δ], or a negative number, x − 2 read x + −2) going
+// down by Δ, and every other going up by its term.
+export function kickDirection(kick) {
+    if (Array.isArray(kick) && kick[0] === 'Negate') return { down: true, amount: kick[1] };
+    if (typeof kick === 'number' && kick < 0) return { down: true, amount: -kick };
+    return { down: false, amount: kick };
+}
+
 // Whether a node's reset adds (a kick) rather than sets.
 export function resetAdds(definition, reset) {
     const state = (definition.states ?? []).find((candidate) => candidate.id === reset.stateId);
     return resetKickTerm(reset.value?.mathJson, state?.symbol ?? reset.state) !== null;
 }
 
+// The symbol a relationship's reset reads the state it sets with (targetV), or undefined while it reads none.
+export function relationshipResetStateSymbol(edge, nodes, reset) {
+    return relationshipResetCandidates(edge, nodes, reset)
+        .find((binding) => binding.kind === 'state' && binding.role === reset.role && Number(binding.stateId) === Number(reset.stateId))?.symbol;
+}
+
 // Whether a relationship's reset adds: its value is the end's state, by the symbol it reads it with, plus or minus a term.
 export function relationshipResetAdds(edge, nodes, reset) {
-    const symbol = relationshipResetCandidates(edge, nodes, reset)
-        .find((binding) => binding.kind === 'state' && binding.role === reset.role && Number(binding.stateId) === Number(reset.stateId))?.symbol;
-    return resetKickTerm(reset.value?.mathJson, symbol) !== null;
+    return resetKickTerm(reset.value?.mathJson, relationshipResetStateSymbol(edge, nodes, reset)) !== null;
+}
+
+// What a relationship's kick adds, in the reader's names with its sign ("+ε", "−2·g"), or null when the reset sets its state: the chip
+// gathering a state's kicks of the same amount on its node's card.
+export function relationshipResetKickText(edge, nodes, reset) {
+    const kick = resetKickTerm(reset.value?.mathJson, relationshipResetStateSymbol(edge, nodes, reset));
+    if (kick === null) return null;
+    const name = relationshipResetNames(edge, nodes, reset);
+    const { down, amount } = kickDirection(kick);
+    return `${down ? '−' : '+'}${formulaText(amount, name)}`;
 }
 
 // A reset's line in words: "when Height falls below 0, Velocity becomes −e times what it was". Null while its condition or value cannot be read.
@@ -577,12 +707,15 @@ export function relationshipResetsOnState(edges, stateId) {
     return found;
 }
 
-// One of a relationship's resets moved up (−1) or down (+1) among all of them: the relationship's list with the two swapped.
-export function movedRelationshipReset(resets, resetId, direction) {
+// One of a relationship's resets moved up (−1) or down (+1): the relationship's list with it swapped with the next of those `among` takes
+// (all of them unless given; the line gives the others that set the same state).
+export function movedRelationshipReset(resets, resetId, direction, among = () => true) {
     const list = [...(resets ?? [])];
     const index = list.findIndex((reset) => reset.id === resetId);
-    const other = index + direction;
-    if (index < 0 || other < 0 || other >= list.length) return list;
-    [list[index], list[other]] = [list[other], list[index]];
+    if (index < 0) return list;
+    const others = list.map((reset, position) => ({ reset, position })).filter((entry) => entry.position === index || among(entry.reset));
+    const other = others[others.findIndex((entry) => entry.position === index) + direction];
+    if (!other) return list;
+    [list[index], list[other.position]] = [list[other.position], list[index]];
     return list;
 }

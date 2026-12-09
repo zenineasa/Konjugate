@@ -2912,7 +2912,6 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .resetMath { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .resetMark { color: #e0c15a; font-size: 11px; }
 .resetWhen, .resetColon { color: #9fb2ba; font-size: 9px; }
-.resetLine math-field { min-width: 72px; }
 /* Crossings (Addendum: crossing operators): ↗ ↘ ↕ beside a reset's condition, each typing its arrow into it. */
 .resetCrossings { display: inline-flex; gap: 2px; }
 .resetCrossing { padding: 0 5px; color: #9fb2ba; background: none; border: 1px solid #36515c; border-radius: 8px; font-size: 7.5px; white-space: nowrap; cursor: pointer; }
@@ -2930,10 +2929,35 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .addReset { margin: 2px 0 0 6px; padding: 1px 7px; color: #7d939c; background: none; border: 1px dashed #36515c; border-radius: 10px; font-size: 8px; cursor: pointer; }
 .addReset:hover { color: #b8c7ce; border-color: #3c6670; }
 .stateOnlyResets { color: #9fb2ba; }
-/* Whether a reset adds (a kick, kicks at one instant summed) or sets its state (docs/proposals/resetAtEvent.md, Additive kicks). */
-.resetKind { padding: 0 5px; border-radius: 8px; font-size: 7.5px; letter-spacing: .02em; white-space: nowrap; cursor: help; }
-.resetKind.adds { color: #7ed6a0; background: rgb(126 214 160 / 12%); border: 1px solid rgb(126 214 160 / 35%); }
-.resetKind.sets { color: #9fb2ba; background: rgb(159 178 186 / 8%); border: 1px solid rgb(159 178 186 / 25%); }
+/* A reset's line: "↯ when" with its ↑ ↓ × at the right, the condition and its crossings, then on a row of its own what it does to its state,
+   sets, adds or subtracts, chosen in place of "=" (docs/proposals/resetAtEvent.md, Additive kicks), and the value or amount. */
+.resetLineTools { display: inline-flex; align-items: center; margin-left: auto; }
+/* One line, "↯ when [h < 0] : [sets] v⁺ = [−e·v]", its fields the compact ones a state's own equation has; it wraps between the condition and
+   what it does only where the card is too narrow for both. */
+.resetWhenPart, .resetThenPart { display: contents; }
+.resetWhenPart > :not(math-field), .resetThenPart > :not(math-field) { flex-shrink: 0; }
+.resetLine math-field.equationMathField { display: inline-block; flex: 0 0 auto; width: auto; min-width: 40px; max-width: 100%; min-height: 0; margin-top: 0; padding: 0 6px; border-radius: 4px; font-size: 13px; }
+.resetLine math-field.equationMathField::part(virtual-keyboard-toggle), .resetLine math-field.equationMathField::part(menu-toggle) { display: none; }
+/* The crossings, ↗ ↘ ↕, under the line while its condition has the keyboard or is still empty. */
+.resetLine > .resetCrossings { display: none; margin: 2px 0 0 16px; }
+/* A relationship's line: the end whose state it sets, chosen under it beside its words, so what it does fits on one line. */
+.resetSubline { display: flex; align-items: baseline; gap: 6px; margin: 1px 0 0 16px; }
+.resetSubline .resetWords { margin: 0; }
+.resetLine:has(.resetCondition:focus-within) > .resetCrossings, .resetLine.noCondition > .resetCrossings { display: inline-flex; }
+.resetMode { display: inline-flex; border: 1px solid #36515c; border-radius: 8px; overflow: hidden; }
+.resetModeChoice { padding: 0 6px; color: #7d939c; background: none; border: 0; font-size: 7.5px; white-space: nowrap; cursor: pointer; }
+.resetModeChoice + .resetModeChoice { border-left: 1px solid #36515c; }
+.resetModeChoice:not(:disabled):not(.selected):hover { color: #d8e3e7; }
+.resetModeChoice.selected { color: #d8e3e7; background: rgb(159 178 186 / 14%); }
+.resetLine[data-reset-mode="adds"] .resetModeChoice.selected, .resetLine[data-reset-mode="subtracts"] .resetModeChoice.selected { color: #7ed6a0; background: rgb(126 214 160 / 12%); }
+.resetModeChoice:disabled { cursor: default; }
+.resetLine[data-reset-mode="adds"]:not(.invalid), .resetLine[data-reset-mode="subtracts"]:not(.invalid) { border-left-color: rgb(126 214 160 / 45%); }
+/* Kicks of one amount from several relationships, one chip on the node's card, unfolding into theirs. */
+.kickGroupChip::after { content: ' ▸'; color: #7d939c; }
+.kickGroupChip[aria-expanded="true"]::after { content: ' ▾'; }
+.kickGroupMembers { margin-left: 10px; }
+.kickGroupMembers[hidden] { display: none; }
+.resetBadge.kicks { color: #7ed6a0; background: rgb(126 214 160 / 12%); }
 /* A relationship's resets (stage 3): on its card under its equation, with the state each sets; on a node's card, a read-only chip each. */
 .edgeResets { margin-top: 8px; }
 .edgeResetsHeading { margin: 6px 0 2px; }

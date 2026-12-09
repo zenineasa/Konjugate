@@ -122,6 +122,7 @@
     "canvas.help.shiftDrag": "Shift+arrastar",
     "canvas.help.zoom": "zoom",
     "canvas.label.disabled": "Desativado",
+    "canvas.label.kicks": "{count, plural, one {# reinicialização que soma} many {# reinicializações que somam} other {# reinicializações que somam}}, somadas às outras no mesmo instante",
     "canvas.label.resetIncomplete": "ainda não terminada",
     "canvas.label.resetLine": "{state}: {words}",
     "canvas.label.resets": "{count, plural, one {# reinicialização} many {# reinicializações} other {# reinicializações}}",

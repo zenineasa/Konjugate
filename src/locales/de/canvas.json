@@ -122,6 +122,7 @@
     "canvas.help.shiftDrag": "Umschalt-Ziehen",
     "canvas.help.zoom": "zoomen",
     "canvas.label.disabled": "Deaktiviert",
+    "canvas.label.kicks": "{count, plural, one {# addierende Rücksetzung} other {# addierende Rücksetzungen}}, im selben Zeitpunkt mit anderen summiert",
     "canvas.label.resetIncomplete": "noch nicht fertig",
     "canvas.label.resetLine": "{state}: {words}",
     "canvas.label.resets": "{count, plural, one {# Rücksetzung} other {# Rücksetzungen}}",

@@ -9,8 +9,9 @@ import test from 'node:test';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument } from '../src/modelCodec.mjs';
 import { termsReachingStates } from '../src/ratesAndUpdates.mjs';
 import { documentRequires } from '../src/nodeProgram.mjs';
+import { validateEquationLatex } from '../src/equationModel.mjs';
 import {
-    displaySymbolText, formulaText, movedRelationshipReset, relationshipResetAdds, resetAdds, resetKickTerm, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields,
+    displaySymbolText, formulaText, movedRelationshipReset, relationshipResetAdds, resetAdds, resetKickTerm, splitResetSum, resetValueMode, composedResetValue, kickDirection, relationshipResetKickText, movedReset, newRelationshipReset, newReset, readResetCondition, relationshipResetCandidates, relationshipResetFromFields,
     relationshipResetIssue, relationshipResetsOnState, relationshipResetsOnly, relationshipResetTargets, relationshipResetWords, requiresWithResets, resetBindingCandidates,
     resetConditionShown, resetFromFields, resetIssue, resetWords, retargetedRelationshipReset, stateResets
 } from '../src/resets.mjs';
@@ -89,8 +90,8 @@ test('a reset is said in words, in the reader names', () => {
     });
     assert.equal(resetWords(ball, reset), 'when Height falls below 0, Velocity becomes −e times what it was');
     const counter = resetFromFields(ball, { id: 10, stateId: 4, parameters: [] }, { condition: '\\mathrm{height} > 2\\pi', value: '\\mathrm{count} + 1' });
-    assert.equal(resetWords(ball, counter), 'when Height rises above 2π, Count goes up by 1; kicks at the same instant add up');
-    assert.equal(resetWords(ball, { ...counter, fires: 'crosses' }), 'when Height crosses 2π, Count goes up by 1; kicks at the same instant add up');
+    assert.equal(resetWords(ball, counter), 'when Height rises above 2π, Count goes up by 1');
+    assert.equal(resetWords(ball, { ...counter, fires: 'crosses' }), 'when Height crosses 2π, Count goes up by 1');
     const setTo = resetFromFields(ball, { id: 11, stateId: 2, parameters: [] }, { condition: '0 > \\mathrm{height}', value: '0' });
     assert.equal(resetWords(ball, setTo), 'when Height falls below 0, Height becomes 0');
     assert.equal(resetWords(ball, { ...setTo, value: { latex: '', mathJson: null } }), null);
@@ -214,7 +215,7 @@ test('a relationship\'s reset in words names each end\'s state with its node', (
         'when Cart B · Position − Cart A · Position falls below w, Cart A · Velocity becomes −e times what it was');
     // A kick: B goes up by ε when A fires.
     const kick = { ...reset, role: 'target', state: 'v', stateId: 7, when: { latex: '', mathJson: ['Greater', 'sourceV', 1] }, value: { latex: '', mathJson: ['Add', 'targetV', 'e'] } };
-    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by e; kicks at the same instant add up');
+    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by e');
     assert.equal(relationshipResetWords(edge, carts, { ...reset, value: { latex: '', mathJson: null } }), null);
 });
 
@@ -271,7 +272,7 @@ test('a parameter shown with a display symbol is said by it as text in a reset\'
     // A relationship's kick, as konjugate-117's fireflies have it: B goes up by ε.
     const edge = { ...collision(), parameters: [{ id: 11, name: 'Strength', symbol: 'epsilon', displaySymbol: '\\varepsilon', value: 0.1, unit: '', mode: 'constant' }] };
     const kick = { id: 21, role: 'target', state: 'v', stateId: 7, when: { latex: '', mathJson: ['Greater', 'sourceV', 1] }, value: { latex: '', mathJson: ['Add', 'targetV', 'epsilon'] } };
-    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by ε; kicks at the same instant add up');
+    assert.equal(relationshipResetWords(edge, carts, kick), 'when Cart A · Velocity rises above 1, Cart B · Velocity goes up by ε');
     // And a node's own reset, the same way.
     const node = { ...ball, resets: [] };
     const reset = { id: 9, state: 'velocity', stateId: 3, when: { latex: '', mathJson: ['Less', 'height', 0] }, value: { latex: '', mathJson: ['Negate', ['Multiply', 'restitution', 'velocity']] },
@@ -298,4 +299,63 @@ test('a reset whose value is its state plus or minus a term adds (a kick); every
     const edge = collision();
     assert.equal(relationshipResetAdds(edge, carts, { role: 'target', stateId: 7, value: { mathJson: ['Add', 'targetV', 'e'] } }), true);
     assert.equal(relationshipResetAdds(edge, carts, { role: 'target', stateId: 7, value: { mathJson: ['Add', 'sourceV', 'e'] } }), false, 'the other end\'s state plus a term sets');
+});
+
+test('a reset\'s line shows a kick as what it adds or takes off, and writes it back as the state plus or minus it', () => {
+    // The two terms of one sum or difference at the top level, not one inside brackets, nor a sign.
+    assert.deepEqual(splitResetSum('x+\\varepsilon'), { left: 'x', operator: '+', right: '\\varepsilon' });
+    assert.deepEqual(splitResetSum('x\\,-\\,a'), { left: 'x', operator: '-', right: 'a' });
+    assert.deepEqual(splitResetSum('x+-a'), { left: 'x', operator: '+', right: '-a' });
+    assert.deepEqual(splitResetSum('x+10^{-3}'), { left: 'x', operator: '+', right: '10^{-3}' });
+    assert.equal(splitResetSum('x+a+b'), null, 'two operators');
+    assert.equal(splitResetSum('-e\\cdot x'), null, 'a leading sign');
+    assert.equal(splitResetSum('a\\cdot -b'), null, 'a sign after an operator');
+    assert.equal(splitResetSum('\\left(a+b\\right)'), null, 'inside brackets');
+    // What the line shows: a kick as adds or subtracts with its amount alone, everything else under sets as typed.
+    const bindings = ['x', 'a', 'b', 'e'].map((symbol) => ({ symbol }));
+    const read = (latex) => validateEquationLatex(latex, bindings).mathJson;
+    const shown = (latex) => resetValueMode(latex, read(latex), 'x', read);
+    assert.deepEqual(shown('x+a'), { mode: 'adds', amount: 'a' });
+    assert.deepEqual(shown('a + x'), { mode: 'adds', amount: 'a' });
+    assert.deepEqual(shown('x - a'), { mode: 'subtracts', amount: 'a' });
+    assert.deepEqual(shown('x-2'), { mode: 'subtracts', amount: '2' }, 'x − 2 is read x + −2');
+    assert.deepEqual(shown('x+\\left(a+b\\right)'), { mode: 'adds', amount: 'a+b' }, 'brackets around the whole amount are not shown');
+    assert.deepEqual(shown('-e\\cdot x'), { mode: 'sets', amount: '-e\\cdot x' });
+    assert.deepEqual(shown('x+a+b'), { mode: 'sets', amount: 'x+a+b' }, 'three terms set');
+    assert.deepEqual(shown('x+0.1x'), { mode: 'sets', amount: 'x+0.1x' }, 'an amount reading the state sets');
+    assert.deepEqual(shown(''), { mode: 'sets', amount: '' });
+    // Written back: the state plus or minus the amount, bracketed where it is a sum itself or, taken off, starts with a sign.
+    assert.equal(composedResetValue('sets', ' a ', 'x'), 'a');
+    assert.equal(composedResetValue('adds', 'a', 'x'), 'x+a');
+    assert.equal(composedResetValue('adds', '-a', 'x'), 'x+-a');
+    assert.equal(composedResetValue('adds', 'a+b', 'x'), 'x+\\left(a+b\\right)');
+    assert.equal(composedResetValue('subtracts', 'a', 'x'), 'x-a');
+    assert.equal(composedResetValue('subtracts', '-a', 'x'), 'x-\\left(-a\\right)');
+    assert.equal(composedResetValue('adds', '', 'x'), '', 'nothing typed is no value');
+    for (const [mode, amount] of [['adds', 'a+b'], ['subtracts', 'a-b'], ['subtracts', '-a'], ['adds', '\\frac{a}{b}']]) {
+        assert.deepEqual(shown(composedResetValue(mode, amount, 'x')), { mode, amount }, `${mode} ${amount} is shown as it was chosen`);
+    }
+    // A kick's direction: x − Δ and x − 2 go down.
+    assert.deepEqual(kickDirection(['Negate', 'a']), { down: true, amount: 'a' });
+    assert.deepEqual(kickDirection(-2), { down: true, amount: 2 });
+    assert.deepEqual(kickDirection('a'), { down: false, amount: 'a' });
+    assert.equal(resetWords(ball, { stateId: 4, when: { mathJson: ['Greater', 'height', 1] }, value: { mathJson: ['Add', 'count', -2] } }), 'when Height rises above 1, Count goes down by 2');
+    // A relationship's kick by its amount and sign, for the chip that gathers a state's kicks on its node's card.
+    const edge = collision();
+    assert.equal(relationshipResetKickText(edge, carts, { role: 'target', stateId: 7, value: { mathJson: ['Add', 'targetV', 'e'] } }), '+e');
+    assert.equal(relationshipResetKickText(edge, carts, { role: 'target', stateId: 7, value: { mathJson: ['Add', 'targetV', ['Negate', 'e']] } }), '−e');
+    assert.equal(relationshipResetKickText(edge, carts, { role: 'target', stateId: 7, value: { mathJson: 0 } }), null);
+});
+
+test('a reset that sets its state moves past the next that sets it, kicks staying in place', () => {
+    const sets = (reset) => !reset.kick;
+    const node = [{ id: 1, stateId: 3 }, { id: 2, stateId: 3, kick: true }, { id: 3, stateId: 3 }, { id: 4, stateId: 5 }];
+    assert.deepEqual(movedReset(node, 3, -1, sets).map((reset) => reset.id), [3, 2, 1, 4]);
+    assert.deepEqual(movedReset(node, 1, 1, sets).map((reset) => reset.id), [3, 2, 1, 4]);
+    assert.deepEqual(movedReset(node, 1, -1, sets).map((reset) => reset.id), [1, 2, 3, 4], 'the first cannot move up');
+    const relationship = [{ id: 1, stateId: 7 }, { id: 2, stateId: 8 }, { id: 3, stateId: 7 }];
+    const sameState = (reset) => reset.stateId === 7;
+    assert.deepEqual(movedRelationshipReset(relationship, 3, -1, sameState).map((reset) => reset.id), [3, 2, 1], 'past the other that sets v_A, not v_B');
+    assert.deepEqual(movedRelationshipReset(relationship, 3, 1, sameState).map((reset) => reset.id), [1, 2, 3], 'the last cannot move down');
+    assert.deepEqual(movedRelationshipReset(relationship, 2, -1).map((reset) => reset.id), [2, 1, 3], 'without a narrowing, past the next');
 });

@@ -122,6 +122,7 @@
     "canvas.help.shiftDrag": "Maj-glisser",
     "canvas.help.zoom": "zoom",
     "canvas.label.disabled": "Désactivé",
+    "canvas.label.kicks": "{count, plural, one {# réinitialisation qui ajoute} many {# réinitialisations qui ajoutent} other {# réinitialisations qui ajoutent}}, additionnées aux autres au même instant",
     "canvas.label.resetIncomplete": "pas encore terminée",
     "canvas.label.resetLine": "{state} : {words}",
     "canvas.label.resets": "{count, plural, one {# réinitialisation} many {# réinitialisations} other {# réinitialisations}}",

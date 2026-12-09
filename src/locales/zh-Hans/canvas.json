@@ -122,6 +122,7 @@
     "canvas.help.shiftDrag": "Shift + 拖动",
     "canvas.help.zoom": "缩放",
     "canvas.label.disabled": "已禁用",
+    "canvas.label.kicks": "{count, plural, other {# 个相加的重置}}，在同一瞬间与其他的相加",
     "canvas.label.resetIncomplete": "尚未完成",
     "canvas.label.resetLine": "{state}：{words}",
     "canvas.label.resets": "{count, plural, other {# 个重置}}",

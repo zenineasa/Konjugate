@@ -127,7 +127,8 @@ import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshi
 import {
     movedRelationshipReset, movedReset, newRelationshipReset, newReset, readResetCondition, resetConditionShown, resetFiresOnChange, relationshipResetCandidates, relationshipResetFromFields, relationshipResetIssue,
     relationshipResetsOnState, relationshipResetsOnly, relationshipResetState, relationshipResetTargets, relationshipResetWords, resetBindingCandidates, resetFromFields,
-    resetIssue, resetWords, retargetedRelationshipReset, stateResets, relationshipResetAdds, resetAdds
+    resetIssue, resetWords, retargetedRelationshipReset, stateResets, relationshipResetAdds, resetAdds, resetValueMode, composedResetValue, readResetValue,
+    relationshipResetStateSymbol, relationshipResetKickText
 } from '../resets.mjs';
 import { cutRingWithPreviousStep, lateReads, nodeProgramUpdates, nodeUpdates, ringCuts, updateRings, updatesDecidedBy, sayKinds, sayKindsAlike, saysKinds, stateKinds, termsReachingStates } from '../ratesAndUpdates.mjs';
 import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOwnParts, parameterForSymbol, readerLatexToStored, relationshipLatexInReaderNames, renameSymbols, shortNames, signedPart, stateInReaderNames, symbolsToAddAsParameters } from '../stateEquations.mjs';
@@ -1559,8 +1560,10 @@ function relationshipResetBadge(relationship) {
         const set = relationshipResetState(relationship, nodes, reset);
         return t('canvas.label.resetLine', { state: set ? `${set.node.title} · ${set.state.label || set.state.symbol}` : '', words: relationshipResetWords(relationship, nodes, reset) ?? t('canvas.label.resetIncomplete') });
     });
-    const label = t('canvas.label.resets', { count: resets.length });
-    return ` <span class="resetBadge" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml([label, ...lines].join('\n'))}">↯${resets.length > 1 ? `<small>${escapeHtml(formatNumber(resets.length))}</small>` : ''}</span>`;
+    // One whose every reset adds (pulses) is marked ↯+: its kicks add up with others' at one instant.
+    const kicks = resets.every((reset) => relationshipResetAdds(relationship, nodes, reset));
+    const label = t(kicks ? 'canvas.label.kicks' : 'canvas.label.resets', { count: resets.length });
+    return ` <span class="resetBadge${kicks ? ' kicks' : ''}" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml([label, ...lines].join('\n'))}">↯${kicks ? '+' : ''}${resets.length > 1 ? `<small>${escapeHtml(formatNumber(resets.length))}</small>` : ''}</span>`;
 }
 
 function createNodeLabel(definition, geometry) {
@@ -4257,7 +4260,8 @@ function ownPartField(node, state, ownEquations, help) {
     source.value = mathField.value;
     const definition = node.userData.definition;
     editor.renderReferences(sourceTermExpressionBindingCandidates(definition, ownEquations[0] ?? { parameters: [] }));
-    if (ownEquations.length) editor.diagnose(sourceTermExpressionBindingCandidates(definition, ownEquations[0]), mathField.value);
+    // Read as stored (\mathrm{drive}), as typing reads it: the field shows parameters by their display symbols (S_0), which no binding is named.
+    if (ownEquations.length) editor.diagnose(sourceTermExpressionBindingCandidates(definition, ownEquations[0]), latex);
     // Its diagnostics and references show while it is being written.
     mathField.addEventListener('focus', () => { help.hidden = false; });
     const fragment = document.createDocumentFragment();
@@ -4476,7 +4480,8 @@ function renderStateLine(node, state, index, equations, names) {
             plugin.addEventListener('click', () => createOwnPluginPart(node, state));
             equation.appendChild(plugin);
         }
-        card.append(equation, resetLines(node, state, equations), ...(lateLine ? [lateLine] : []), help);
+        // What is said of the equation being typed (its issues, the names it may read) right under it, before the state's resets.
+        card.append(equation, help, ...(lateLine ? [lateLine] : []), resetLines(node, state, equations));
         return card;
     }
     card.append(equation, ...(stateHasResets(definition, state.id) ? [resetLines(node, state, equations)] : []), ...(lateLine ? [lateLine] : []));
@@ -4499,12 +4504,27 @@ function resetLines(node, state, equations) {
     const container = document.createElement('div');
     container.className = 'stateResets';
     container.dataset.stateId = String(state.id);
-    resets.forEach((reset, position) => container.appendChild(resetLine(node, state, reset, position, resets.length, kind)));
-    // A relationship's resets of this state (stage 3): a read-only chip each, after the node's own, which opens the relationship.
+    // Order matters only among the resets that set the state (the first listed firing is taken); a line has ↑ ↓ only when two or more of
+    // the node's own set it, and moves past those alone. Kicks add up in any order.
+    const setting = resets.filter((reset) => !resetAdds(definition, reset));
+    resets.forEach((reset) => {
+        const place = setting.length > 1 ? setting.indexOf(reset) : -1;
+        container.appendChild(resetLine(node, state, reset, place < 0 ? null : { first: place === 0, last: place === setting.length - 1 }, kind));
+    });
+    // A relationship's resets of this state (stage 3): a read-only chip each, after the node's own, which opens the relationship. Kicks of the
+    // same amount from two or more relationships (pulses from every other firefly) are one chip, which unfolds into theirs.
     const nodes = equations.nodes ?? [];
     // An array says its members' resets as one chip (below); every other relationship's, a chip each.
     const fromRelationships = relationshipResetsOnState(model.relationships, state.id);
-    for (const { edge, reset } of fromRelationships) {
+    const kickText = new Map(fromRelationships.map((entry) => [entry, relationshipResetKickText(entry.edge, nodes, entry.reset)]));
+    const kickGroups = new Map();
+    for (const entry of fromRelationships) {
+        const text = kickText.get(entry);
+        if (text === null) continue;
+        if (!kickGroups.has(text)) kickGroups.set(text, []);
+        kickGroups.get(text).push(entry);
+    }
+    const relationshipChip = ({ edge, reset }) => {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'relationshipResetChip';
@@ -4514,7 +4534,17 @@ function resetLines(node, state, equations) {
         chip.innerHTML = `<span class="resetMark">↯</span> ${escapeHtml(edge.title)} <small>${escapeHtml(words)}</small>`;
         chip.title = t('cards.reset.relationshipChipTitle', { relationship: edge.title });
         chip.addEventListener('click', () => openRelationshipEditor(edge, undefined, undefined, { tab: 'equations' }));
-        container.appendChild(chip);
+        return chip;
+    };
+    const grouped = new Set();
+    for (const entry of fromRelationships) {
+        const text = kickText.get(entry);
+        const group = text === null ? null : kickGroups.get(text);
+        if (!group || group.length < 2) container.appendChild(relationshipChip(entry));
+        else if (!grouped.has(text)) {
+            grouped.add(text);
+            container.appendChild(relationshipKickGroup(state, text, group, relationshipChip));
+        }
     }
     // A packed array's members' resets of this state: one chip for each of the array's resets, with how many members, which opens the
     // array's card on the first of them (a firefly of a thousand has 999).
@@ -4537,10 +4567,11 @@ function resetLines(node, state, equations) {
         chip.addEventListener('click', () => openRelationshipOrMember(edge.id));
         container.appendChild(chip);
     }
-    if (resets.length + fromRelationships.length + fromArrays.size > 1) {
+    // Said only where it can happen: two or more resets that set the state, the node's own or a relationship's.
+    if (resetsSettingState(state.id, nodes, definition) > 1) {
         const note = document.createElement('p');
         note.className = 'resetFirstTaken';
-        note.textContent = t('cards.reset.firstTaken');
+        note.textContent = t('cards.reset.firstTaken', { state: state.label || state.symbol });
         container.appendChild(note);
     }
     if (kind !== 'update' && !definition.implementation) {
@@ -4555,11 +4586,117 @@ function resetLines(node, state, equations) {
     return container;
 }
 
-// Whether a reset adds or sets, said on its line (docs/proposals/resetAtEvent.md, Additive kicks): "adds · sums" for a kick, x⁺ = x + Δ, whose
-// kicks at one instant add up; "sets" for every other, the first listed taken when two fire at once.
-function resetKindChip(adds) {
-    const kind = adds ? 'adds' : 'sets';
-    return `<span class="resetKind ${kind}" data-reset-kind="${kind}" title="${escapeHtml(t(`cards.reset.kind.${kind}Title`))}">${escapeHtml(t(`cards.reset.kind.${kind}`))}</span>`;
+// How many resets set a state rather than add to it: the node's own (`owner`, its definition, when given), every relationship's and each
+// array member's. Two or more can fire at one instant, the first listed then taken; kicks are never a conflict. `editing` stands in for the
+// relationship whose card is open.
+function resetsSettingState(stateId, nodes, owner = null, editing = null) {
+    owner ??= nodes.find((node) => (node.states ?? []).some((state) => Number(state.id) === Number(stateId))) ?? null;
+    let count = (owner?.resets ?? []).filter((reset) => Number(reset.stateId) === Number(stateId) && !resetAdds(owner, reset)).length;
+    const edges = model.relationships.map((edge) => (editing && edge.id === editing.id ? editing : edge));
+    for (const { edge, reset } of relationshipResetsOnState(edges, stateId)) if (!relationshipResetAdds(edge, nodes, reset)) count += 1;
+    if (owner) for (const { edge, reset } of relationshipResetsOnState(arrayMembersTouching(owner.id), stateId)) if (!relationshipResetAdds(edge, nodes, reset)) count += 1;
+    return count;
+}
+
+// Kicks of one state with the same amount from two or more relationships, as one chip on the node's card: "↯ +ε from 9 relationships", which
+// unfolds into a chip for each (kept unfolded while the card is redrawn).
+const unfoldedKickGroups = new Set();
+
+function relationshipKickGroup(state, amount, entries, relationshipChip) {
+    const key = `${state.id}|${amount}`;
+    const group = document.createElement('div');
+    group.className = 'relationshipKickGroup';
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'relationshipResetChip kickGroupChip';
+    chip.dataset.kickAmount = amount;
+    const names = entries.map(({ edge }) => edge.title);
+    chip.innerHTML = `<span class="resetMark">↯</span> ${escapeHtml(t('cards.reset.kicksFrom', { amount, count: entries.length }))} <small>${escapeHtml(t('cards.reset.kicksFromNote'))}</small>`;
+    chip.title = [t('cards.reset.kicksFromTitle'), ...names].join('\n');
+    const members = document.createElement('div');
+    members.className = 'kickGroupMembers';
+    for (const entry of entries) members.appendChild(relationshipChip(entry));
+    const show = () => {
+        const open = unfoldedKickGroups.has(key);
+        members.hidden = !open;
+        chip.setAttribute('aria-expanded', String(open));
+    };
+    chip.addEventListener('click', () => {
+        if (unfoldedKickGroups.has(key)) unfoldedKickGroups.delete(key);
+        else unfoldedKickGroups.add(key);
+        show();
+    });
+    show();
+    group.append(chip, members);
+    return group;
+}
+
+// What a reset does to its state, chosen on its line in place of "=" (docs/proposals/resetAtEvent.md, Additive kicks): it sets the state to
+// the value in its field, or adds or subtracts the amount in it, written to the file as x + Δ or x − Δ. A choice made before anything is
+// typed is kept here, by reset, until its amount is.
+const resetModes = ['sets', 'adds', 'subtracts'];
+const pendingResetModes = new Map();
+
+function resetModeChoices(stateName) {
+    return `<span class="resetMode" role="radiogroup" aria-label="${escapeHtml(t('cards.reset.mode.group', { state: stateName }))}">${resetModes.map((mode) => `<button type="button" role="radio" class="resetModeChoice" data-mode="${mode}" title="${escapeHtml(t(`cards.reset.mode.${mode}Title`, { state: stateName }))}">${escapeHtml(t(`cards.reset.mode.${mode}`))}</button>`).join('')}</span>`;
+}
+
+function resetTargetLatex(mode, stateLatex) {
+    if (mode === 'sets') return `${stateLatex}^{+}=`;
+    return `${stateLatex}^{+}=${stateLatex}${mode === 'adds' ? '+' : '-'}`;
+}
+
+// A line's choice and its value field: `shown` what the field shows ({ mode, amount }, from resetValueMode), `stateLatex` the state as the
+// field writes it, `commitValue(latex)` writes the whole value as one undoable step.
+function wireResetValue(line, { resetId, shown, stateLatex, readOnly, commitValue }) {
+    const field = $('.resetValue', line);
+    if (shown.amount) pendingResetModes.delete(resetId);
+    let mode = shown.amount ? shown.mode : (pendingResetModes.get(resetId) ?? shown.mode);
+    const show = () => {
+        for (const choice of $$('.resetModeChoice', line)) {
+            const on = choice.dataset.mode === mode;
+            choice.setAttribute('aria-checked', String(on));
+            choice.classList.toggle('selected', on);
+            choice.disabled = readOnly();
+        }
+        line.dataset.resetMode = mode;
+        $('.resetTarget', line).innerHTML = latexMarkup(resetTargetLatex(mode, stateLatex));
+        field.setAttribute('placeholder', `\\text{${t(mode === 'sets' ? 'cards.reset.valuePlaceholder' : 'cards.reset.amountPlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
+    };
+    field.value = shown.amount;
+    show();
+    for (const choice of $$('.resetModeChoice', line)) {
+        // The field keeps the keyboard, so what was just typed is written with the new choice, as one step.
+        choice.addEventListener('pointerdown', (event) => event.preventDefault());
+        choice.addEventListener('click', () => {
+            if (readOnly() || choice.dataset.mode === mode) return;
+            mode = choice.dataset.mode;
+            const amount = field.value.trim();
+            if (!amount) {
+                pendingResetModes.set(resetId, mode);
+                show();
+                field.focus();
+                return;
+            }
+            pendingResetModes.delete(resetId);
+            show();
+            commitValue(composedResetValue(mode, amount, stateLatex));
+        });
+    }
+    field.addEventListener('change', () => {
+        // A field says it changed as it loses the keyboard, edited or not: what it showed, under the choice it had, is no edit.
+        if (field.value === shown.amount && mode === shown.mode) return;
+        commitValue(composedResetValue(mode, field.value, stateLatex));
+    });
+}
+
+// ↑ ↓ on a line that sets its state, when another sets it too (`order`: { first, last }, or null for none).
+function resetOrderButtons(order, stateName) {
+    if (!order) return '';
+    return `<span class="resetOrder">
+                <button type="button" class="resetUp" title="${escapeHtml(t('cards.reset.moveUp', { state: stateName }))}" ${order.first ? 'disabled' : ''}>↑</button>
+                <button type="button" class="resetDown" title="${escapeHtml(t('cards.reset.moveDown'))}" ${order.last ? 'disabled' : ''}>↓</button>
+            </span>`;
 }
 
 // Crossings in a reset's condition (docs/proposals/resetAtEvent.md, Addendum: crossing operators): three chips beside the field, ↗ rises
@@ -4582,6 +4719,8 @@ function resetCrossingLayout() {
 function wireResetCrossingChips(line, conditionField, readOnly) {
     for (const chip of $$('.resetCrossing', line)) {
         chip.disabled = readOnly();
+        // Shown while the condition has the keyboard: pressing one keeps it there.
+        chip.addEventListener('pointerdown', (event) => event.preventDefault());
         chip.addEventListener('click', () => {
             if (readOnly()) return;
             conditionField.focus();
@@ -4594,39 +4733,41 @@ function wireResetCrossingChips(line, conditionField, readOnly) {
     conditionField.addEventListener('focusout', () => { keyboard.layouts = 'default'; });
 }
 
-function resetLine(node, state, reset, position, count, kind) {
+function resetLine(node, state, reset, order, kind) {
     const definition = node.userData.definition;
     const stateName = state.label || state.symbol;
     const line = document.createElement('div');
     line.className = 'resetLine';
     line.dataset.resetId = String(reset.id);
+    line.classList.toggle('noCondition', !reset.when?.latex);
     const candidates = resetBindingCandidates(definition, reset);
     const condition = readResetCondition(reset.when?.latex ?? '', candidates);
     line.innerHTML = /* i18n-ignore: every word in it is from t() */ `
         <div class="resetMath">
-            <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
-            ${resetKindChip(resetAdds(definition, reset))}
-            <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
-            <math-field class="resetCondition equationMathField" aria-label="${escapeHtml(t('cards.reset.conditionLabel', { state: stateName }))}"></math-field>
-            ${resetCrossingChips()}
-            <span class="resetColon">:</span>
-            <span class="resetTarget">${latexMarkup(`${symbolLatex(state.symbol)}^{+}=`)}</span>
-            <math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field>
-            <span class="resetOrder">
-                <button type="button" class="resetUp" title="${escapeHtml(t('cards.reset.moveUp', { state: stateName }))}" ${position ? '' : 'disabled'}>↑</button>
-                <button type="button" class="resetDown" title="${escapeHtml(t('cards.reset.moveDown'))}" ${position + 1 < count ? '' : 'disabled'}>↓</button>
+            <span class="resetWhenPart">
+                <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
+                <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
+                <math-field class="resetCondition equationMathField" aria-label="${escapeHtml(t('cards.reset.conditionLabel', { state: stateName }))}"></math-field>
+                <span class="resetColon">:</span>
             </span>
-            <button type="button" class="resetRemove" title="${escapeHtml(t('cards.reset.remove'))}">×</button>
+            <span class="resetThenPart">
+                ${resetModeChoices(stateName)}
+                <span class="resetTarget"></span>
+                <math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field>
+            </span>
+            <span class="resetLineTools">
+                ${resetOrderButtons(order, stateName)}
+                <button type="button" class="resetRemove" title="${escapeHtml(t('cards.reset.remove'))}">×</button>
+            </span>
         </div>
+        ${resetCrossingChips()}
         <div class="resetWords"></div>
         <div class="resetFiresNote" ${resetFiresOnChange(reset) ? '' : 'hidden'}>${escapeHtml(t('cards.reset.firesNote'))}</div>
         <div class="resetIssue" role="status"></div>`;
     const conditionField = $('.resetCondition', line);
     const valueField = $('.resetValue', line);
     conditionField.setAttribute('placeholder', `\\text{${t('cards.reset.conditionPlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
-    valueField.setAttribute('placeholder', `\\text{${t('cards.reset.valuePlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
     conditionField.value = resetConditionShown(reset, candidates);
-    valueField.value = reset.value?.latex ?? '';
     $('.resetWords', line).textContent = resetWords(definition, reset) ?? '';
     const value = reset.value?.latex ? null : t('cards.reset.issue.noValue');
     const issue = resetIssue(definition, reset, () => kind)
@@ -4642,13 +4783,20 @@ function resetLine(node, state, reset, position, count, kind) {
     // Only while this line is the one the open card shows: a field left behind by an undo, which closes the card, commits nothing.
     const current = () => line.isConnected && selectedNode === node && !$('#nodeEditor').classList.contains('hidden');
     conditionField.addEventListener('change', () => { if (current()) commitReset(node, state, reset.id, { condition: conditionField.value }); });
-    valueField.addEventListener('change', () => { if (current()) commitReset(node, state, reset.id, { value: valueField.value }); });
+    const stateLatex = symbolLatex(state.symbol);
+    wireResetValue(line, {
+        resetId: reset.id, stateLatex, readOnly,
+        shown: resetValueMode(reset.value?.latex ?? '', reset.value?.mathJson, state.symbol, (latex) => readResetValue(latex, candidates).mathJson),
+        commitValue: (value) => { if (current()) commitReset(node, state, reset.id, { value }); }
+    });
     wireResetCrossingChips(line, conditionField, readOnly);
-    $('.resetUp', line).addEventListener('click', () => changeNodeModel(node, (snapshot) => {
-        snapshot.resets = movedReset(snapshot.resets, reset.id, -1);
+    // Past the next of the state's resets that sets it, kicks staying where they are.
+    const sets = (snapshot) => (other) => !resetAdds(snapshot, other);
+    $('.resetUp', line)?.addEventListener('click', () => changeNodeModel(node, (snapshot) => {
+        snapshot.resets = movedReset(snapshot.resets, reset.id, -1, sets(snapshot));
     }, t('cards.reset.undo.moved', { state: stateName })));
-    $('.resetDown', line).addEventListener('click', () => changeNodeModel(node, (snapshot) => {
-        snapshot.resets = movedReset(snapshot.resets, reset.id, 1);
+    $('.resetDown', line)?.addEventListener('click', () => changeNodeModel(node, (snapshot) => {
+        snapshot.resets = movedReset(snapshot.resets, reset.id, 1, sets(snapshot));
     }, t('cards.reset.undo.moved', { state: stateName })));
     $('.resetRemove', line).addEventListener('click', () => changeNodeModel(node, (snapshot) => {
         snapshot.resets = (snapshot.resets ?? []).filter((candidate) => candidate.id !== reset.id);
@@ -6593,8 +6741,15 @@ function renderRelationshipResets(definition) {
         only.textContent = t('cards.edge.resets.only');
         container.appendChild(only);
     }
-    resets.forEach((reset, position) => container.appendChild(relationshipResetLine(definition, reset, position, resets.length, context)));
-    if (resets.length > 1) {
+    // ↑ ↓ on a line that sets a state another of this relationship's lines sets too (order decides which is taken), moving past those alone.
+    const setsState = (reset) => !relationshipResetAdds(definition, context.nodes, reset);
+    resets.forEach((reset) => {
+        const sameState = resets.filter((other) => setsState(other) && Number(other.stateId) === Number(reset.stateId));
+        const place = setsState(reset) && sameState.length > 1 ? sameState.indexOf(reset) : -1;
+        container.appendChild(relationshipResetLine(definition, reset, place < 0 ? null : { first: place === 0, last: place === sameState.length - 1 }, context));
+    });
+    // Said only where it can happen: a state this relationship sets that something else sets too (this relationship, the node or another).
+    if (resets.some((reset) => setsState(reset) && resetsSettingState(reset.stateId, context.nodes, null, definition) > 1)) {
         const note = document.createElement('p');
         note.className = 'resetFirstTaken';
         note.textContent = t('cards.edge.resets.order');
@@ -6625,33 +6780,36 @@ function relationshipResetStored(definition, reset, latex, context) {
     return readerLatexToStored(latex ?? '', candidates, definition, context.nodes, null, context.names, definition.parameters);
 }
 
-function relationshipResetLine(definition, reset, position, count, context) {
+function relationshipResetLine(definition, reset, order, context) {
     const set = relationshipResetState(definition, context.nodes, reset);
     const stateName = set ? `${set.node.title} · ${set.state.label || set.state.symbol}` : '';
     const line = document.createElement('div');
     line.className = 'resetLine relationshipResetLine';
     line.dataset.resetId = String(reset.id);
+    line.classList.toggle('noCondition', !reset.when?.latex);
     const candidates = relationshipResetCandidates(definition, context.nodes, reset);
     const condition = readResetCondition(reset.when?.latex ?? '', candidates);
     const targetSymbol = set ? stateInReaderNames(set.state.symbol, set.node.id, null, context.names) : '?';
     line.innerHTML = /* i18n-ignore: every word in it is from t() */ `
         <div class="resetMath">
-            <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
-            ${resetKindChip(relationshipResetAdds(definition, context.nodes, reset))}
-            <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
-            <math-field class="resetCondition equationMathField" aria-label="${escapeHtml(t('cards.reset.conditionLabel', { state: stateName }))}"></math-field>
-            ${resetCrossingChips()}
-            <span class="resetColon">:</span>
-            <select class="resetState" aria-label="${escapeHtml(t('cards.edge.resets.stateLabel'))}" title="${escapeHtml(t('cards.edge.resets.stateLabel'))}"></select>
-            <span class="resetTarget">${latexMarkup(`${targetSymbol}^{+}=`)}</span>
-            <math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field>
-            <span class="resetOrder">
-                <button type="button" class="resetUp" title="${escapeHtml(t('cards.reset.moveUp', { state: stateName }))}" ${position ? '' : 'disabled'}>↑</button>
-                <button type="button" class="resetDown" title="${escapeHtml(t('cards.reset.moveDown'))}" ${position + 1 < count ? '' : 'disabled'}>↓</button>
+            <span class="resetWhenPart">
+                <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
+                <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
+                <math-field class="resetCondition equationMathField" aria-label="${escapeHtml(t('cards.reset.conditionLabel', { state: stateName }))}"></math-field>
+                <span class="resetColon">:</span>
             </span>
-            <button type="button" class="resetRemove" title="${escapeHtml(t('cards.reset.remove'))}">×</button>
+            <span class="resetThenPart">
+                ${resetModeChoices(stateName)}
+                <span class="resetTarget"></span>
+                <math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field>
+            </span>
+            <span class="resetLineTools">
+                ${resetOrderButtons(order, stateName)}
+                <button type="button" class="resetRemove" title="${escapeHtml(t('cards.reset.remove'))}">×</button>
+            </span>
         </div>
-        <div class="resetWords"></div>
+        ${resetCrossingChips()}
+        <div class="resetSubline"><select class="resetState" aria-label="${escapeHtml(t('cards.edge.resets.stateLabel'))}" title="${escapeHtml(t('cards.edge.resets.stateLabel'))}"></select><span class="resetWords"></span></div>
         <div class="resetFiresNote" ${resetFiresOnChange(reset) ? '' : 'hidden'}>${escapeHtml(t('cards.reset.firesNote'))}</div>
         <div class="resetIssue" role="status"></div>`;
     // Which end's state it sets: each Rate state of either end, by node and name.
@@ -6665,9 +6823,7 @@ function relationshipResetLine(definition, reset, position, count, context) {
     const conditionField = $('.resetCondition', line);
     const valueField = $('.resetValue', line);
     conditionField.setAttribute('placeholder', `\\text{${t('cards.reset.conditionPlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
-    valueField.setAttribute('placeholder', `\\text{${t('cards.reset.valuePlaceholder')}}`); // i18n-ignore: LaTeX around a message from t()
     conditionField.value = relationshipResetShown(definition, reset, resetConditionShown(reset, candidates), context);
-    valueField.value = relationshipResetShown(definition, reset, reset.value?.latex, context);
     $('.resetWords', line).textContent = relationshipResetWords(definition, context.nodes, reset) ?? '';
     const issue = relationshipResetIssue(definition, context.nodes, reset, context.kindOf)
         ?? (condition.valid ? null : condition.problems[0]?.message)
@@ -6704,7 +6860,12 @@ function relationshipResetLine(definition, reset, position, count, context) {
         }, undoText('cards.edge.resets.undo.changed'));
     };
     conditionField.addEventListener('change', () => commit({ condition: conditionField.value }));
-    valueField.addEventListener('change', () => commit({ value: valueField.value }));
+    wireResetValue(line, {
+        resetId: reset.id, stateLatex: targetSymbol, readOnly: () => Boolean(activeResult) || !set,
+        shown: resetValueMode(relationshipResetShown(definition, reset, reset.value?.latex, context), reset.value?.mathJson, relationshipResetStateSymbol(definition, context.nodes, reset),
+            (latex) => readResetValue(relationshipResetStored(definition, reset, latex, context), candidates).mathJson),
+        commitValue: (value) => commit({ value })
+    });
     stateChoice.addEventListener('change', () => changeEdgeModel(definition, (snapshot) => {
         const picked = parseEquationOutput(stateChoice.value);
         const target = picked && relationshipResetTargets(snapshot, context.nodes, context.kindOf).find((candidate) => candidate.role === picked.role && Number(candidate.state.id) === picked.stateId);
@@ -6712,11 +6873,13 @@ function relationshipResetLine(definition, reset, position, count, context) {
         if (target && index >= 0) snapshot.resets[index] = retargetedRelationshipReset(snapshot.resets[index], target);
     }, undoText('cards.edge.resets.undo.changed')));
     wireResetCrossingChips(line, conditionField, () => Boolean(activeResult));
-    $('.resetUp', line).addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
-        snapshot.resets = movedRelationshipReset(snapshot.resets, reset.id, -1);
+    // Past the next of this relationship's lines that sets the same state.
+    const setsSame = (snapshot) => (other) => Number(other.stateId) === Number(reset.stateId) && !relationshipResetAdds(snapshot, context.nodes, other);
+    $('.resetUp', line)?.addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
+        snapshot.resets = movedRelationshipReset(snapshot.resets, reset.id, -1, setsSame(snapshot));
     }, undoText('cards.edge.resets.undo.moved')));
-    $('.resetDown', line).addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
-        snapshot.resets = movedRelationshipReset(snapshot.resets, reset.id, 1);
+    $('.resetDown', line)?.addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
+        snapshot.resets = movedRelationshipReset(snapshot.resets, reset.id, 1, setsSame(snapshot));
     }, undoText('cards.edge.resets.undo.moved')));
     $('.resetRemove', line).addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
         snapshot.resets = (snapshot.resets ?? []).filter((candidate) => candidate.id !== reset.id);

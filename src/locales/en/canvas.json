@@ -125,6 +125,7 @@
     "canvas.label.resetIncomplete": "not finished yet",
     "canvas.label.resetLine": "{state}: {words}",
     "canvas.label.resets": "{count, plural, one {# reset} other {# resets}}",
+    "canvas.label.kicks": "{count, plural, one {# reset that adds} other {# resets that add}}, added up with others at one instant",
     "canvas.label.stabilityFindings": "Numerical stability findings for this node",
     "canvas.label.stateCount": "{count, plural, one {# state} other {# states}}",
     "canvas.labelsLeftOut": "{count} left out where they would overlap: zoom in, or point at a shape",

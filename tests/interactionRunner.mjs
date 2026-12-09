@@ -15666,9 +15666,11 @@ class Heater(Node):
         assert.ok(saved.edges[0].parameters.some((item) => item.symbol === 'width'), 'width, typed, became the relationship\'s parameter.');
         assert.equal(saved.edges[0].equation, '', 'The collision has no equation.');
         assert.equal(await evaluate(window, `document.querySelectorAll('#edgeResets .resetLine.invalid').length`), 0, 'Neither line has an issue.');
-        // Each line says whether it sets its state or adds to it (docs/proposals/resetAtEvent.md, Additive kicks): a collision's both set.
-        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#edgeResets .resetLine .resetKind')].map((chip) => chip.dataset.resetKind)`), ['sets', 'sets'],
+        // Each line's choice says what it does to its state (docs/proposals/resetAtEvent.md, Additive kicks): a collision's both set. They set
+        // two states, one each, so neither has ↑ ↓ (order changes nothing) and no note says the first listed is taken.
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#edgeResets .resetLine')].map((line) => line.dataset.resetMode)`), ['sets', 'sets'],
             'Both lines of a collision say they set their state.');
+        assert.equal(await evaluate(window, `document.querySelectorAll('#edgeResets .resetUp, #edgeResets .resetFirstTaken').length`), 0, 'A collision\'s lines offer no order.');
         // A relationship that only resets says it has no equation, and its empty equation field is no error.
         await waitFor(window, `Boolean(document.querySelector('#edgeResets .edgeResetsOnly'))`, 'The card does not say the collision has no equation.');
         assert.notEqual(await evaluate(window, `document.querySelector('#equationDiagnostics').dataset.verdict`), 'invalid', 'The empty equation of a collision is not an error.');
@@ -15696,6 +15698,113 @@ class Heater(Node):
         const summary = await evaluate(window, `window.__debugResults.summary()`);
         assert.equal(summary.integration.resets, 2, 'Both carts were set once, at the collision.');
         assert.ok((await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`)).includes(tr('results.execution.resets', { count: 2 })), 'The run\'s summary counts its resets.');
+    });
+
+    await run('a reset\'s line chooses whether it sets, adds or subtracts, on one line, ↑ ↓ and the first-taken note come only where two set one state, and a firefly\'s pulses are one chip, marked ↯+', async () => {
+        await freshExample('bouncingBall');
+        await openNode('Ball');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        const lines = (symbol) => `[...document.querySelectorAll('#nodeEditorStates .stateCard[data-symbol="${symbol}"] .resetLine')]`;
+        const note = (symbol) => `document.querySelector('#nodeEditorStates .stateCard[data-symbol="${symbol}"] .resetFirstTaken')`;
+        const values = `window.__debugProject.serialize().nodes[0].resets.map((reset) => reset.value.latex)`;
+        const type = (line, latex) => evaluate(window, `(() => { const field = ${line}.querySelector('.resetValue'); field.setValue(${JSON.stringify(latex)}); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const choose = (line, mode) => evaluate(window, `${line}.querySelector('.resetModeChoice[data-mode="${mode}"]').click()`);
+        // The bounce sets Velocity, the only reset that does: no ↑ ↓, no note.
+        await waitFor(window, `${lines('velocity')}.length === 1`, 'Velocity\'s reset has no line.');
+        assert.equal(await evaluate(window, `${lines('velocity')}[0].dataset.resetMode`), 'sets', 'The bounce sets Velocity.');
+        assert.equal(await evaluate(window, `${lines('velocity')}[0].querySelector('.resetUp') === null && ${note('velocity')} === null`), true, 'A single reset offers no order.');
+        // A new reset under Height: adds, chosen before anything is typed, is kept; 2 typed is written height + 2 and said "goes up by 2".
+        await evaluate(window, `document.querySelector('#nodeEditorStates .stateCard[data-symbol="height"] .addReset').click()`);
+        await waitFor(window, `${lines('height')}.length === 1`, 'The new reset was not added under Height.');
+        const height = `${lines('height')}[0]`;
+        await choose(height, 'adds');
+        assert.equal(await evaluate(window, `${height}.dataset.resetMode + ' ' + ${height}.querySelector('.resetModeChoice[data-mode="adds"]').getAttribute('aria-checked')`), 'adds true',
+            'Adds, chosen with nothing typed, is kept.');
+        assert.equal(await evaluate(window, `${height}.querySelector('.resetTarget').textContent.split('height').length`), 3, 'The line reads height⁺ = height + …');
+        await type(height, '2');
+        await waitFor(window, `${values}[1] === '\\\\mathrm{height}+2'`, 'The amount was not written as height + 2.');
+        await waitFor(window, `${height}?.querySelector('.resetWords').textContent.endsWith(${JSON.stringify(tr('cards.reset.words.kicksUp', { state: 'Height', amount: '2' }))}) && ${height}.querySelector('.resetValue').value === '2'`,
+            'The kick is not said in words, or its field does not hold the amount alone.');
+        // Subtracts keeps the amount and takes it off; sets makes the amount the value.
+        await choose(height, 'subtracts');
+        await waitFor(window, `${values}[1] === '\\\\mathrm{height}-2' && ${height}?.dataset.resetMode === 'subtracts'`, 'Subtracts did not write height − 2.');
+        assert.ok((await evaluate(window, `${height}.querySelector('.resetWords').textContent`)).endsWith(tr('cards.reset.words.kicksDown', { state: 'Height', amount: '2' })), 'Subtracts is said "goes down by 2".');
+        await choose(height, 'sets');
+        await waitFor(window, `${values}[1] === '2' && ${height}?.dataset.resetMode === 'sets'`, 'Sets did not make the amount the value.');
+        // A kick typed under sets is shown as the kick it is.
+        await type(height, '\\mathrm{height}+3');
+        await waitFor(window, `${values}[1] === '\\\\mathrm{height}+3' && ${height}?.dataset.resetMode === 'adds' && ${height}.querySelector('.resetValue').value === '3'`,
+            'A kick typed under sets is not shown as adds.');
+        // Each choice is one undoable step.
+        await evaluate(window, `document.activeElement?.blur()`);
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, `${values}[1] === '2'`, 'Undo did not take the typed kick back alone.');
+        // A second reset that sets Velocity: both lines have ↑ ↓ and the note says the first listed is taken; ↓ moves the bounce past the
+        // other, the reset of Height staying where it is.
+        await openNode('Ball');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        await evaluate(window, `document.querySelector('#nodeEditorStates .stateCard[data-symbol="velocity"] .addReset').click()`);
+        await waitFor(window, `${lines('velocity')}.length === 2`, 'The second reset was not added under Velocity.');
+        await type(`${lines('velocity')}[1]`, '0');
+        await waitFor(window, `${values}[2] === '0' && ${lines('velocity')}.every((line) => line.querySelector('.resetUp')) && Boolean(${note('velocity')})`,
+            'Two resets that set Velocity do not offer their order.');
+        assert.equal(await evaluate(window, `${note('velocity')}.textContent`), tr('cards.reset.firstTaken', { state: 'Velocity' }));
+        const bounce = await evaluate(window, `${values}[0]`);
+        await evaluate(window, `${lines('velocity')}[0].querySelector('.resetDown').click()`);
+        await waitFor(window, `JSON.stringify(${values}) === ${JSON.stringify(JSON.stringify(['0', '2', bounce]))}`, '↓ did not move the bounce past the other that sets Velocity.');
+        // The first made a kick: the one left setting Velocity has no ↑ ↓, and the note goes.
+        await openNode('Ball');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        await choose(`${lines('velocity')}[0]`, 'adds');
+        await waitFor(window, `${values}[0] === '\\\\mathrm{velocity}+0' && ${lines('velocity')}.every((line) => !line.querySelector('.resetUp')) && ${note('velocity')} === null`,
+            'A kick beside one reset that sets Velocity still offers an order.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+
+        // Firefly Synchrony: each firefly's card gathers the nine pulses' kicks of its Excitation into one chip, which unfolds into theirs; each
+        // pulse sets nothing, so its label is marked ↯+.
+        await putAwayLeftovers();
+        const content = await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'papers', 'fireflySynchrony.kjt')));
+        await evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${content}, 'fireflySynchrony.kjt');
+        })()`);
+        await waitFor(window, `document.querySelectorAll('.node-label-container').length === 10`, 'The Firefly Synchrony example did not load.');
+        assert.equal(await evaluate(window, `[...document.querySelectorAll('.relationshipRow .resetBadge')].every((badge) => badge.classList.contains('kicks') && badge.textContent.startsWith('↯+'))`), true,
+            'A pulse\'s label is not marked ↯+.');
+        await openNode('Firefly 3');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        // The flash on one line, "↯ when [x ≥ 1] : [sets] x⁺ = [0]", the crossings out of the way until its condition is edited.
+        await waitFor(window, `Boolean(document.querySelector('#nodeEditorStates .resetLine .resetValue'))`, 'The flash has no line.');
+        assert.equal(await evaluate(window, `(() => {
+            const line = document.querySelector('#nodeEditorStates .resetLine');
+            const top = (selector) => line.querySelector(selector).getBoundingClientRect();
+            return Math.abs(top('.resetCondition').top - top('.resetValue').top) < 4 && getComputedStyle(line.querySelector('.resetCrossings')).display === 'none';
+        })()`), true, 'The flash\'s condition and value are not on one line, or its crossings show while it is not edited.');
+        // The equation's own help (its verdict and the names it reads) right under it, the shared parameters shown as S₀ and γ read as known.
+        await evaluate(window, `document.querySelector('#nodeEditorStates .ownPart').dispatchEvent(new FocusEvent('focus'))`);
+        assert.equal(await evaluate(window, `(() => {
+            const help = document.querySelector('#nodeEditorStates .ownPartHelp');
+            return !help.hidden && help.previousElementSibling.classList.contains('stateEquation');
+        })()`), true, 'The equation\'s help is not under it.');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeEditorStates .ownPartDiagnostics').dataset.verdict`), 'valid',
+            `The firefly's equation, untouched, is said to be wrong: ${await evaluate(window, `document.querySelector('#nodeEditorStates .ownPartDiagnostics').textContent`)}`);
+        const group = `document.querySelector('#nodeEditorStates .kickGroupChip')`;
+        await waitFor(window, `Boolean(${group})`, 'The pulses\' kicks are not gathered into one chip.');
+        assert.ok((await evaluate(window, `${group}.textContent`)).includes(tr('cards.reset.kicksFrom', { amount: '+ε', count: 9 })), 'The chip does not say +ε from 9 relationships.');
+        assert.equal(await evaluate(window, `document.querySelectorAll('#nodeEditorStates .relationshipResetChip:not(.kickGroupChip)').length + ' ' + document.querySelector('.kickGroupMembers').hidden`), '9 true',
+            'The nine are not folded under the chip.');
+        assert.equal(await evaluate(window, `${note('x')} === null && document.querySelector('#nodeEditorStates .resetLine').dataset.resetMode === 'sets'`), true,
+            'The flash, the one reset that sets Excitation, is said to have a rival.');
+        await evaluate(window, `${group}.click()`);
+        await waitFor(window, `!document.querySelector('.kickGroupMembers').hidden && ${group}.getAttribute('aria-expanded') === 'true'`, 'The chip did not unfold.');
+        await evaluate(window, `document.querySelector('.kickGroupMembers .relationshipResetChip').click()`);
+        await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden')`, 'A pulse\'s chip did not open it.');
+        await evaluate(window, `document.querySelector('#edgeEditor [data-editor-tab="equations"]').click()`);
+        await waitFor(window, `document.querySelectorAll('#edgeResets .resetLine').length === 2`, 'The pulse\'s two resets are not on its card.');
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#edgeResets .resetLine')].map((line) => [line.dataset.resetMode, line.querySelector('.resetValue').value])`),
+            [['adds', '\\varepsilon'], ['adds', '\\varepsilon']], 'The pulse\'s lines do not add ε.');
+        assert.equal(await evaluate(window, `document.querySelectorAll('#edgeResets .resetUp, #edgeResets .resetFirstTaken').length`), 0, 'Kicks offer an order.');
+        await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
     });
 
     await run('a run records each part: a relationship\'s Results tab plots what it adds, and chips give each part\'s value at the timeline\'s point', async () => {

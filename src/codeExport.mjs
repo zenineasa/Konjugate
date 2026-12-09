@@ -129,13 +129,15 @@ const pythonOperators = {
     Add: (args) => (args.length ? `(${args.join(' + ')})` : '0.0'),
     Multiply: (args) => (args.length ? `(${args.join(' * ')})` : '1.0'),
     Negate: (args) => `(-${args[0]})`,
-    Divide: (args) => `(${args[0]} / ${args[1]})`,
+    // As C++ and the engine divide (IEEE 754): by zero a signed infinity, or NaN for 0/0, where Python would raise ZeroDivisionError; the
+    // checks after it then name what gave the value, as theirs do (pythonDivide, written into the program when it divides).
+    Divide: (args) => `_divide(${args[0]}, ${args[1]})`,
     Power: (args) => `math.pow(${args[0]}, ${args[1]})`,
     Sqrt: (args) => `math.sqrt(${args[0]})`,
     Abs: (args) => `abs(${args[0]})`,
     Exp: (args) => `math.exp(${args[0]})`,
     Ln: (args) => `math.log(${args[0]})`,
-    Log: (args) => (args.length === 2 ? `(math.log(${args[0]}) / math.log(${args[1]}))` : `math.log(${args[0]})`),
+    Log: (args) => (args.length === 2 ? `_divide(math.log(${args[0]}), math.log(${args[1]}))` : `math.log(${args[0]})`),
     Sin: (args) => `math.sin(${args[0]})`,
     Cos: (args) => `math.cos(${args[0]})`,
     Tan: (args) => `math.tan(${args[0]})`,
@@ -151,9 +153,9 @@ const pythonOperators = {
     Artanh: (args) => `math.atanh(${args[0]})`,
     Min: folded('min'),
     Max: folded('max'),
-    Sec: (args) => `(1.0 / math.cos(${args[0]}))`,
-    Csc: (args) => `(1.0 / math.sin(${args[0]}))`,
-    Cot: (args) => `(math.cos(${args[0]}) / math.sin(${args[0]}))`,
+    Sec: (args) => `_divide(1.0, math.cos(${args[0]}))`,
+    Csc: (args) => `_divide(1.0, math.sin(${args[0]}))`,
+    Cot: (args) => `_divide(math.cos(${args[0]}), math.sin(${args[0]}))`,
     Sign: (args) => `(lambda v: 1.0 if v > 0 else (-1.0 if v < 0 else v))(${args[0]})`,
     // math.floor and math.ceil give an int (and raise on NaN and infinity, as math.sqrt does on a negative number).
     Floor: (args) => `float(math.floor(${args[0]}))`,
@@ -5136,7 +5138,7 @@ function generatePython(model, providers, meta, document) {
         ] : [])
     ] : [];
 
-    return [
+    const source = [
         header,
         'import argparse',
         model.schedules.length ? 'import bisect' : '',
@@ -5199,7 +5201,21 @@ function generatePython(model, providers, meta, document) {
         '    run(arguments.target_time, arguments.output)',
         ''
     ].join('\n');
+    return source.includes('_divide(') ? source.replace('\nimport math\n', `\nimport math\n\n\n${pythonDivide}\n`) : source;
 }
+
+// Division as C++ and the engine divide it (IEEE 754), for the expressions the Python export writes (pythonOperators' Divide).
+const pythonDivide = [
+    'def _divide(numerator, denominator):',
+    '    # As C++ divides: by zero a signed infinity, or NaN for 0/0 (Python raises ZeroDivisionError).',
+    '    try:',
+    '        return numerator / denominator',
+    '    except ZeroDivisionError:',
+    '        if numerator != numerator or numerator == 0:',
+    '            return math.nan',
+    '        return math.copysign(math.inf, numerator) * math.copysign(1.0, denominator)',
+    ''
+].join('\n');
 
 const pythonSdkModule = `# --- vendored from engine/sdk/python/konjugate (author-facing provider SDK types) ---
 from abc import ABC, abstractmethod

@@ -857,3 +857,32 @@ test('a relationship array\'s Python program blocks C++ export naming the array,
     assert.throws(() => generateStandaloneProgram(document, 'cpp'), (error) => error.key === 'codeExport.pythonProgram'
         && error.values.targetType === 'edge' && error.values.arrayId === arrayId && error.values.edgeId === undefined);
 });
+
+// Python raises ZeroDivisionError where C++ and the engine divide as IEEE 754 does (a signed infinity, or NaN for 0/0); the exported Python
+// divides as they do, so a value that is not finite is caught where theirs is: here a bounce's new velocity, which stops the run naming it.
+test('the Python export divides by zero as C++ and the engine do, and a reset that is not finite stops the run naming it', async () => {
+    const { readFile, writeFile, mkdtemp, rm } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const { spawnSync } = await import('node:child_process');
+    const { decodeProjectFile } = await import('../src/projectFile.mjs');
+    const document = JSON.parse(await decodeProjectFile(await readFile(join(import.meta.dirname, '..', 'examples', 'bouncingBall.kjt'))));
+    document.nodes.find((node) => node.resets?.length).resets[0].value = { latex: '\\mathrm{velocity} / 0', mathJson: ['Divide', 'velocity', 0] };
+    const python = generateStandaloneProgram(document, 'python');
+    assert.match(python, /def _divide\(numerator, denominator\):/);
+    assert.doesNotMatch(generateStandaloneProgram(JSON.parse(await decodeProjectFile(await readFile(join(import.meta.dirname, '..', 'examples', 'bouncingBall.kjt')))), 'python'),
+        /def _divide/, 'A model that divides by nothing is exported as before.');
+    const directory = await mkdtemp(join(tmpdir(), 'konjugate-divide-'));
+    try {
+        await writeFile(join(directory, 'ball.py'), python);
+        const run = spawnSync(process.env.PYTHON || 'python3', [join(directory, 'ball.py'), '--target-time', '3', '--output', join(directory, 'ball.csv')], { encoding: 'utf8' });
+        const said = `${run.stdout}${run.stderr}`;
+        assert.notEqual(run.status, 0, 'A reset that is not finite did not stop the run.');
+        assert.doesNotMatch(said, /ZeroDivisionError/);
+        assert.match(said, /finite/i, said);
+        const probe = spawnSync(process.env.PYTHON || 'python3', ['-c', `${python.match(/def _divide[\s\S]*?\n\n/)[0]}\nimport math\nprint(_divide(1.0, 0.0), _divide(-1.0, 0.0), _divide(1.0, -0.0), _divide(0.0, 0.0), _divide(6.0, 3.0))`], { encoding: 'utf8' });
+        assert.equal(probe.stdout.trim(), 'inf -inf -inf nan 2.0', probe.stderr);
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});

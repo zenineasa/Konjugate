@@ -1254,12 +1254,21 @@ export async function runInteractionTests(driver) {
             assert.equal(await evaluate(opened, `document.querySelector('#projectWorkNotice').hidden`), true, 'The notice stayed once the project was open.');
             // Saved where it is: said before its text was made, and gone once written.
             const was = await stat(path);
+            // Told by the folder's watcher, listening before Save is pressed (as the chunked project's save is).
+            const { watch } = await import('node:fs');
+            const written = new Promise((resolve, reject) => {
+                const watcher = watch(directory, { signal: AbortSignal.timeout(60000) }, () => {
+                    stat(path).then((now) => {
+                        if (now.ino === was.ino && now.mtimeMs === was.mtimeMs) return;
+                        resolve();
+                        watcher.close();
+                    }, () => {});
+                });
+                watcher.on('close', () => reject(new Error('The large project was not saved.')));
+                watcher.on('error', reject);
+            });
             await evaluate(opened, `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`);
-            for (const until = Date.now() + 60000; ; await new Promise((resolve) => setTimeout(resolve, 100))) {
-                const now = await stat(path);
-                if (now.ino !== was.ino || now.mtimeMs !== was.mtimeMs) break;
-                assert.ok(Date.now() < until, 'The large project was not saved.');
-            }
+            await written;
             await waitFor(opened, `document.querySelector('#projectWorkNotice').hidden`, 'The notice stayed once the project was saved.', 30000);
             assert.ok((await evaluate(opened, `window.__debugProjectWork()`)).includes(tr('notices.projectWork.saving', { file: 'Fireflies.kjt' })), 'Saving was not said.');
             await closeWhenValidated(opened);

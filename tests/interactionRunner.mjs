@@ -12109,7 +12109,7 @@ export async function runInteractionTests(driver) {
             for (const branch of savedBranches) {
                 const bytes = Buffer.from(branch.result ?? branch.buffer);
                 assert.equal(bytes.subarray(0, 4).toString('latin1'), 'KJR\x02');
-                assert.ok(decodeSavedResult(bytes).checkpoints.length > 1);
+                assert.ok(decodeSavedResult(bytes, { checkpoints: 'all' }).checkpoints.length > 1, 'A branch was saved without the checkpoints it can be forked from.');
             }
             await closeResultsIn(opened);
             await closeWhenValidated(opened);

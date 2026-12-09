@@ -3812,9 +3812,11 @@ export async function runInteractionTests(driver) {
         })()`);
         await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The Runge–Kutta 4 run did not complete.', 30000);
         await evaluate(window, `document.querySelector('#executionSummaryButton').click()`);
-        // The summary is drawn from the finished result, a moment after the run is shown as finished.
-        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent.startsWith(${JSON.stringify(tr('results.execution.method', { method: ANY, stepsShown: 'no', toleranceShown: 'no' }).split(ANY)[0])})`, 'The execution summary did not name the method.');
-        assert.equal(await evaluate(window, `document.querySelector('#executionSummaryMethod').textContent`), tr('results.execution.method', { method: tr('results.execution.methods.rungeKutta4'), stepsShown: 'no', toleranceShown: 'no' }));
+        // The summary is drawn from the finished result, a moment after the run is shown as finished; until then it may still hold an earlier
+        // result's (another scenario's run), so it is waited for as this run's.
+        const rungeKutta4Summary = tr('results.execution.method', { method: tr('results.execution.methods.rungeKutta4'), stepsShown: 'no', toleranceShown: 'no' });
+        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent === ${JSON.stringify(rungeKutta4Summary)}`,
+            'The execution summary did not name Runge–Kutta 4.', 10000);
         await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
     });
 
@@ -16067,7 +16069,10 @@ class Heater(Node):
             await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="node"]').click()`);
             await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The new node\'s editor did not open.');
             await evaluate(window, `(() => { const element = document.querySelector('#editNodeProgramKind'); element.value = 'fmi'; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-            // The only installed FMU is chosen, and the node is built from it.
+            // Chosen from the library, where scenarios before may have put other FMUs, and the node is built from it.
+            const option = JSON.stringify(JSON.stringify([guid, version]));
+            await waitFor(window, `[...document.querySelector('#editNodeProgramFmu').options].some((item) => item.value === ${option})`, 'The FMU is not offered in the node\'s card.');
+            await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramFmu'); if (select.value !== ${option}) { select.value = ${option}; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
             await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.fmuId === ${JSON.stringify(guid)}`, 'The FMU was not chosen.', 10000);
             const saved = await evaluate(window, `window.__debugProject.serialize()`);
             const node = saved.nodes[0];

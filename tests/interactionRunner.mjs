@@ -1263,15 +1263,27 @@ export async function runInteractionTests(driver) {
             const opened = await openFile('chunked', await encodeProjectFile(document, { formLimits: { indented: 100, compact: 100, chunkBytes: 2048 } }));
             assert.equal((await evaluate(opened, 'window.__debugProject.lastTransfers()')).open, 'parts', 'The chunked file was not opened in parts.');
             assert.equal(await evaluate(opened, 'window.__debugProject.fileContent()'), heldFromText, 'The chunked file did not open as the same model in today\'s form does.');
+            // Saved: the file written again (a new file renamed into place, or the same one), told by the folder's watcher, which is
+            // listening before Save is pressed.
             const saveOnce = async () => {
                 const was = await stat(path);
+                const { watch } = await import('node:fs');
+                const signal = AbortSignal.timeout(10000);
+                const written = new Promise((resolve, reject) => {
+                    const watcher = watch(directory, { signal }, () => {
+                        stat(path).then((now) => {
+                            if (now.ino === was.ino && now.mtimeMs === was.mtimeMs) return;
+                            resolve();
+                            watcher.close();
+                        }, () => {});
+                    });
+                    // Closed by the time running out, unless saved first (a promise settles once).
+                    watcher.on('close', () => reject(new Error('The project was not saved.')));
+                    watcher.on('error', reject);
+                });
                 await evaluate(opened, `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))`);
-                for (let attempt = 0; attempt < 200; attempt += 1) {
-                    const now = await stat(path);
-                    if (now.ino !== was.ino || now.mtimeMs !== was.mtimeMs) return savedFingerprint(await readFile(path));
-                    await new Promise((resolve) => setTimeout(resolve, 50));
-                }
-                throw new Error('The project was not saved.');
+                await written;
+                return savedFingerprint(await readFile(path));
             };
             const savedAsText = await saveOnce();
             assert.equal((await evaluate(opened, 'window.__debugProject.lastTransfers()')).save, 'text', 'A model that fits one text was not saved as its text.');

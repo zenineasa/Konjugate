@@ -14039,6 +14039,9 @@ async function loadProjectDocumentNow(document, {
     chooseRelationshipDrawing(model.relationships.length);
     chooseNodeDrawing(model.nodes.length);
     model.relationships.forEach(createRelationship);
+    // Before anything draws the relationships' labels: a large model's, one for each pair of nodes, would be made and let go again
+    // (seconds at 100,000 relationships).
+    applyLargeModelLabelDefault();
     activeSubsystemId = null;
     refreshSubsystemView();
     invalidateRelationshipBundles();
@@ -14059,7 +14062,6 @@ async function loadProjectDocumentNow(document, {
     updateEncryptionControls();
     setCameraView('orbit', false);
     fitCurrentView();
-    applyLargeModelLabelDefault();
     if (embeddedResult) {
         activeResultPersistedInProject = true;
         const rootResult = embeddedBranches ? restoreBranchesFromSave(embeddedBranches) : embeddedResult.result;

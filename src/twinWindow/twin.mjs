@@ -363,13 +363,22 @@ function twinNames(signals) {
     });
 }
 
-function offerSignals(signals) {
+// `keep`: the same readings offered again for the same project (its model changed, or it was sent again): each reading keeps its row and
+// what was chosen in it, its quantity looked up in the model as it is now (none if it is gone), so a choice made by hand is not put back
+// to the suggestion, and a picker open on a row still chooses for it.
+function offerSignals(signals, { keep = false } = {}) {
+    const before = keep ? new Map(state.rows.map((row) => [row.signal.id, row])) : new Map();
     state.signals = signals;
     const suggestions = suggestMapping(signals, state.context.outline, { memory: state.memory });
     const names = twinNames(signals);
     const saved = state.saved?.source?.kind === state.source.kind ? state.saved.mapping : [];
     state.rows = signals.map((signal, index) => {
         const suggestion = suggestions[index];
+        const row = before.get(signal.id);
+        if (row) {
+            const target = row.target ? state.candidates.find((candidate) => candidate.kind === row.target.kind && candidate.id === row.target.id) ?? null : null;
+            return Object.assign(row, { signal, name: names[index], suggestion, target, conversion: target ? row.conversion : null, role: row.target && !target ? null : row.role });
+        }
         // A recording this twin made comes back with the mapping it was made with: its signals carry the twin's names.
         const carried = state.carry?.get(signal.id);
         if (carried) return { signal, name: names[index], role: carried.role, target: carried.target, conversion: carried.conversion, suggestion, kept: true };
@@ -1140,9 +1149,10 @@ api.onContext(async (context) => {
         offerLog(context.log.content, { fileName: context.log.fileName || 'the log', path: context.log.path ?? null, speed: $('#fileSpeed').value });
         return;
     }
-    // A model opened again (a demonstration's, or the project changed) with readings already chosen: they are matched again.
+    // A model opened again (a demonstration's, or the project changed) with readings already chosen: they are matched again, keeping what
+    // was chosen while it is the same project.
     if (state.signals.length) {
-        offerSignals(state.signals);
+        offerSignals(state.signals, { keep: sameProject });
         if (state.log) sourceStatus(matchedText(), 'good');
         continueDemo();
         return;
@@ -1168,7 +1178,7 @@ api.onModelChanged((text) => {
     renderModel();
     if (currentTwin()?.running) modelChanged({ revision, change });
     else if (state.signals.length && $('#room').hidden) {
-        offerSignals(state.signals);
+        offerSignals(state.signals, { keep: true });
         continueDemo();
     }
 });
@@ -1177,6 +1187,8 @@ api.onModelChanged((text) => {
 window.__debugTwinWindow = {
     setSpeed: (speed) => { if (state.log) state.log.speed = String(speed); },
     twin: () => currentTwin(),
+    // The revision of the project's model this window has, for a test to know a change made in the project window has come.
+    revision: () => state.context?.revision ?? null,
     // A log handed over as text, as if chosen.
     offerLog: (content, fileName) => {
         chooseSourceTile('file');

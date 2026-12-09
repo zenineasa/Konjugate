@@ -10653,6 +10653,17 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('.pickerSearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
         await waitFor(twin, `!document.querySelector('.pickerPopover') && document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] select[data-field="target"]').value === 'state:${nodes[21].states[0].id}'`, 'Enter did not choose.');
         assert.equal(await evaluate(twin, `document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] .pickerButton').textContent`), 'Mass 22 · Temperature (K)');
+        // The model changed in the project window (the heater's power changed in the parameters table, and the change undone): the readings
+        // are matched to it again, the match chosen by hand kept.
+        const revision = await evaluate(twin, `window.__debugTwinWindow.revision()`);
+        await evaluate(opened, `if (document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
+        const heaterPower = `document.querySelector('#parametersBody tr.sharedRow input[data-field="value"]')`;
+        await waitFor(opened, `${heaterPower} !== null`, 'The parameters table did not open.');
+        await evaluate(opened, `(() => { const input = ${heaterPower}; input.value = '1001'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await evaluate(opened, `document.querySelector('#undoButton').click(); document.querySelector('#parametersButton').click()`);
+        await waitFor(twin, `![null, ${JSON.stringify(revision)}].includes(window.__debugTwinWindow.revision())`, 'The model\'s change did not reach the twin window.', 15000);
+        assert.equal(await evaluate(twin, `document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] select[data-field="target"]').value`), `state:${nodes[21].states[0].id}`,
+            'A change to the model put the match chosen by hand back to the suggestion.');
         await evaluate(twin, `(() => { const target = document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] select[data-field="target"]'); target.value = 'state:${nodes[20].states[0].id}'; target.dispatchEvent(new Event('change')); })()`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 13`, 'The match was not put back.');
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);

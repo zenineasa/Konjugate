@@ -5,8 +5,10 @@ import test from 'node:test';
 import { lockedScreen, otherDrivenRuns, parseArguments } from '../scripts/exploreApp.mjs';
 
 test('the explore launcher takes one script and its options', () => {
-    assert.deepEqual(parseArguments(['tests/explore/openExampleOverChanges.mjs']), { script: 'tests/explore/openExampleOverChanges.mjs', out: null, minutes: 15, keepProfile: false, lang: null });
-    assert.deepEqual(parseArguments(['a.mjs', '--out', '/tmp/shots', '--minutes', '3', '--keep-profile']), { script: 'a.mjs', out: '/tmp/shots', minutes: 3, keepProfile: true, lang: null });
+    assert.deepEqual(parseArguments(['tests/explore/openExampleOverChanges.mjs']), { script: 'tests/explore/openExampleOverChanges.mjs', out: null, minutes: 15, keepProfile: false, lang: null, gpu: false });
+    assert.deepEqual(parseArguments(['a.mjs', '--out', '/tmp/shots', '--minutes', '3', '--keep-profile']), { script: 'a.mjs', out: '/tmp/shots', minutes: 3, keepProfile: true, lang: null, gpu: false });
+    // Drawn with the graphics card, as a person's app draws, for timing (benchmarks/largeModels/harness.mjs --gpu).
+    assert.equal(parseArguments(['a.mjs', '--gpu']).gpu, true);
     assert.equal(parseArguments(['a.mjs', '--lang', 'pt-BR']).lang, 'pt-BR');
     assert.equal(parseArguments(['a.mjs', '--lang=zh-Hans']).lang, 'zh-Hans');
     assert.throws(() => parseArguments(['a.mjs', '--lang']), /--lang takes a language code/);

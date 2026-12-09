@@ -121,7 +121,7 @@ if (step === 'make') {
     const [directory, nodes, arrays = 'array', actions = 'edit,save,run'] = rest;
     const root = join(import.meta.dirname, '..', '..');
     const output = await new Promise((resolve, reject) => {
-        const child = spawn(process.env.KONJUGATE_NODE ?? 'node', [join(root, 'scripts', 'exploreApp.mjs'), join(import.meta.dirname, 'appOpen.mjs'), '--out', join(directory, 'appOpen'), '--minutes', step === 'app' ? '60' : '10'], {
+        const child = spawn(process.env.KONJUGATE_NODE ?? 'node', [join(root, 'scripts', 'exploreApp.mjs'), join(import.meta.dirname, 'appOpen.mjs'), '--out', join(directory, 'appOpen'), '--minutes', step === 'app' ? '60' : '10', ...(process.env.KONJUGATE_LARGE_MODEL_GPU ? ['--gpu'] : [])], {
             cwd: root, env: { ...process.env, KONJUGATE_LARGE_MODEL: join(directory, 'model.kjt'), KONJUGATE_LARGE_MODEL_NODES: String(nodes), ...(arrays === 'none' ? { KONJUGATE_LARGE_MODEL_MEMBERS: '0' } : {}),
                 ...(step === 'app' ? { KONJUGATE_LARGE_MODEL_ACTIONS: actions, KONJUGATE_LARGE_MODEL_RUN_TIME: process.env.KONJUGATE_LARGE_MODEL_RUN_TIME ?? '0.1' } : {}) }, stdio: ['ignore', 'pipe', 'pipe']
         });

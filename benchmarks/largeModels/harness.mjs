@@ -17,6 +17,8 @@
 //                         the window's peak memory (benchmarks/largeModels/appOpen.mjs; one driven run at a time, never while locked);
 //                         or app, the same, going on in that window to an edit and its validation, Save and a run (--run-time seconds of
 //                         model time, default 0.1), each a row of its own (app-edit, app-save, app-run)
+//   --gpu                 the app steps drawn with the graphics card, as a person's app draws; without it in software, as the interaction
+//                         tests draw, where every frame of a large model costs seconds more (100,000 relationships: open 8 s, not 17)
 //   --engine <path>       the engine (default out/engine/konjugateEngine)
 //   --budget-mb <n>       a step whose estimated peak is over this is skipped and said so (default 2500)
 //   --minimum-free <n>    on macOS, stop before a step when the system's free memory is below this percentage, since another job is
@@ -59,6 +61,7 @@ const { values: options } = parseArgs({
         'budget-mb': { type: 'string', default: '2500' },
         'minimum-free': { type: 'string', default: '25' },
         'run-time': { type: 'string', default: '0.1' },
+        gpu: { type: 'boolean', default: false },
         output: { type: 'string' }
     }
 });
@@ -82,6 +85,9 @@ function freePercentage() {
 
 // The app step's run, as long as asked (step.mjs hands it to the window).
 process.env.KONJUGATE_LARGE_MODEL_RUN_TIME = options['run-time'];
+// The app steps drawn with the graphics card (--gpu), as a person's app draws, or in software as the interaction tests draw (the default,
+// as every result recorded before 9 December 2026 was measured).
+if (options.gpu) process.env.KONJUGATE_LARGE_MODEL_GPU = '1';
 async function runStep(args) {
     const { stdout } = await promisify(execFile)(process.execPath, [`--max-old-space-size=${Math.round(budget / megabyte)}`, '--expose-gc', stepScript, ...args], { maxBuffer: 1024 * 1024 });
     return JSON.parse(stdout.trim().split('\n').at(-1));

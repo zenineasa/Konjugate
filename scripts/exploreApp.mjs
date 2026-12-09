@@ -2,9 +2,11 @@
 
 // Drives the desktop app from a script, for exploring it as a person would (docs/drivingTheApp.md):
 //
-//     node scripts/exploreApp.mjs path/to/script.mjs [--out <folder>] [--minutes <n>] [--keep-profile] [--lang <code>]
+//     node scripts/exploreApp.mjs path/to/script.mjs [--out <folder>] [--minutes <n>] [--keep-profile] [--lang <code>] [--gpu]
 //
-// --lang starts the app in that language, as --lang=<code> does for a person (docs/translating.md).
+// --lang starts the app in that language, as --lang=<code> does for a person (docs/translating.md). --gpu draws with the graphics card, as
+// the app does for a person, where the interaction tests draw in software (the same on every machine, and slower: a frame of 100,000
+// relationships takes seconds there), for timing what a person would wait for (benchmarks/largeModels/harness.mjs --gpu).
 //
 // The script exports `async function explore(driver, context)`. It runs inside the app's main process, launched as the interaction
 // tests launch it: a scratch profile (the first-model tour already taken), Chromium's mock keychain, the engine in out/engine, and
@@ -26,15 +28,16 @@ import { createWelcomeStateStore, withTourCompleted } from '../src/welcomeStateS
 import { installInteractionAddons } from './interactionAddons.mjs';
 import { ensureMacSoftwareWebgl } from './macSoftwareWebgl.mjs';
 
-const usage = 'Usage: node scripts/exploreApp.mjs <script.mjs> [--out <folder>] [--minutes <n>] [--keep-profile] [--lang <code>]';
+const usage = 'Usage: node scripts/exploreApp.mjs <script.mjs> [--out <folder>] [--minutes <n>] [--keep-profile] [--lang <code>] [--gpu]';
 
 export function parseArguments(argv) {
-    const options = { script: null, out: null, minutes: 15, keepProfile: false, lang: null };
+    const options = { script: null, out: null, minutes: 15, keepProfile: false, lang: null, gpu: false };
     for (let index = 0; index < argv.length; index += 1) {
         const argument = argv[index];
         if (argument === '--out') options.out = argv[++index];
         else if (argument === '--minutes') options.minutes = Number(argv[++index]);
         else if (argument === '--keep-profile') options.keepProfile = true;
+        else if (argument === '--gpu') options.gpu = true;
         else if (argument === '--lang') options.lang = argv[++index];
         else if (argument.startsWith('--lang=')) options.lang = argument.slice('--lang='.length);
         else if (argument === '--help' || argument === '-h') return { help: true };
@@ -113,7 +116,7 @@ async function main() {
 
     // As scripts/runInteractionTests.mjs launches the app (--use-mock-keychain: no Keychain prompt for model configurations).
     ensureMacSoftwareWebgl(electronPath);
-    const child = spawn(electronPath, ['.', '--interaction-test', ...(options.lang ? [`--lang=${options.lang}`] : []), '--disable-gpu', '--enable-unsafe-swiftshader', '--use-mock-keychain'], { cwd: root, env: environment, stdio: 'inherit' });
+    const child = spawn(electronPath, ['.', '--interaction-test', ...(options.lang ? [`--lang=${options.lang}`] : []), ...(options.gpu ? [] : ['--disable-gpu', '--enable-unsafe-swiftshader']), '--use-mock-keychain'], { cwd: root, env: environment, stdio: 'inherit' });
     // Kept awake while it runs: an idle sleep in the middle stalls it in ways that look like bugs.
     const awake = process.platform === 'darwin' ? spawn('caffeinate', ['-dimsu', '-w', String(child.pid)], { stdio: 'ignore' }) : null;
     awake?.on('error', () => {});

@@ -20712,6 +20712,8 @@ $('#editNodeProgramKind').addEventListener('change', async (event) => {
     const previous = node.userData.definition.implementation;
     if (kind === 'fmi') {
         const fmus = await refreshInstalledFmus();
+        // An FMU chosen from the card while the library was read is kept, never replaced by none.
+        if (node.userData.definition.implementation?.kind === 'fmi' && node.userData.definition.implementation.fmuId) return;
         if (fmus.length === 1) { await useFmuForNode(node, fmus[0].packageId, fmus[0].version); return; }
         // Several FMUs (or none): the node is set to take one, and the user chooses which below.
         changeNodeModel(node, (snapshot) => { snapshot.implementation = { kind: 'fmi', fmuId: '', fmuVersion: '', bindings: [], outputs: [] }; },

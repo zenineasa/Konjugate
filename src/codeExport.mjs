@@ -1452,7 +1452,7 @@ export function buildModel(sourceDocument, options = {}) {
                     outputUnit: targetState.unit ?? '',
                     programOwner: tpl.program ? { arrayIndex, seed: tpl.seed } : null,
                     plan,
-                    editorTarget: { targetType: 'edge', edgeId: record.id },
+                    editorTarget: { targetType: 'edge', arrayId: record.id },
                     arrayId: record.id,
                     patternLoop: {
                         arrayPlan, arrayIndex, nodePos, mathJson: tpl.mathJson, symbols: new Map(tpl.symbols),

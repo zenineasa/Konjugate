@@ -843,3 +843,17 @@ test('the C++ export pastes the engine\'s own resets header, only into a model w
     const python = generateStandaloneProgram(withReset, 'python');
     assert.ok(python.includes('class Resets:') && python.includes('apply_resets_0(current_time + (substep + 1) * node_time_step, state, reset_held_now)'));
 });
+
+// A relationship array is exported from its pattern, never member by member: a Python program on it is refused naming the array, so the
+// dialog's Write it in C++ › opens the array's program (openWriteInCpp), not a member that is not there.
+test('a relationship array\'s Python program blocks C++ export naming the array, for Write it in C++', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { programArray } = await import('./fixtures/relationshipArrayModels.mjs');
+    const { heldRelationshipArrays, packRelationshipArrays } = await import('../src/relationshipArrays.mjs');
+    const source = await readFile(join(import.meta.dirname, '..', 'examples', 'providers', 'conduction.py'), 'utf8');
+    const document = heldRelationshipArrays(packRelationshipArrays(programArray('python', source).arrayed));
+    const arrayId = document.relationshipArrays[0].id;
+    assert.throws(() => generateStandaloneProgram(document, 'cpp'), (error) => error.key === 'codeExport.pythonProgram'
+        && error.values.targetType === 'edge' && error.values.arrayId === arrayId && error.values.edgeId === undefined);
+});

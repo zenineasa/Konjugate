@@ -16170,7 +16170,12 @@ class Heater(Node):
             const option = JSON.stringify(JSON.stringify([guid, version]));
             await waitFor(window, `[...document.querySelector('#editNodeProgramFmu').options].some((item) => item.value === ${option})`, 'The FMU is not offered in the node\'s card.');
             await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramFmu'); if (select.value !== ${option}) { select.value = ${option}; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
-            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.fmuId === ${JSON.stringify(guid)}`, 'The FMU was not chosen.', 10000);
+            // Failing, it says what the card said and what the node holds (it failed once in a full run, never alone or under load).
+            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.fmuId === ${JSON.stringify(guid)}`, 'The FMU was not chosen.', 10000).catch(async (error) => {
+                const seen = await evaluate(window, `JSON.stringify({ cardError: document.querySelector('#nodeProgramError')?.textContent ?? null, chosen: document.querySelector('#editNodeProgramFmu')?.value ?? null,
+                    implementation: (({ kind, fmuId, fmuVersion } = {}) => ({ kind, fmuId, fmuVersion }))(window.__debugProject.serialize().nodes[0]?.implementation ?? {}) })`).catch(() => 'unknown');
+                throw new Error(`${error.message} Wanted ${guid} ${version}; ${seen}`);
+            });
             const saved = await evaluate(window, `window.__debugProject.serialize()`);
             const node = saved.nodes[0];
             assert.equal(node.name, 'Dahlquist', 'The new node is named after the FMU.');

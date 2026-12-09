@@ -19988,14 +19988,16 @@ async function addFmuToModel({ path = null, position = null, installed = null } 
 // lie over anything else drawn (another box's label or terminals), measured at the zoom it is now seen at, which the fit may have
 // changed after it was placed. Its place is its object's, which the file reads; nothing else holds the earlier one.
 async function settleClearOfDrawnModel(object) {
-    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    // Measured once the view is still and the labels and terminals are laid out on it: a frame is drawn only when the last one's cost
+    // allows, so two display frames may pass with nothing drawn and every label where the view before the fit put it. A window not
+    // drawn (hidden) is measured as it stands after a second or two.
+    const laidOut = () => Promise.race([settleWaiter('labels'), new Promise((resolve) => setTimeout(resolve, 2000))]);
     const id = object.userData.id;
     // Alone in the view (an FMU tried as a node in a window of its own), nothing can lie under it: placed as it is, at once.
     const others = [...nodeObjects.values(), ...subsystemObjects.values()].some((other) => other !== object && other.visible);
     if (!others) return;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-        await frame();
-        await frame();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+        await laidOut();
         const column = labelRenderer.domElement.querySelector(`.boxPorts.left[data-box="n${id}"]`);
         if (!column) return;
         const own = column.getBoundingClientRect();

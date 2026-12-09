@@ -17,7 +17,10 @@ export function createSettingsSheet({ dialog, opened = {}, left = {}, has = () =
     const search = find('#settingsSearch');
     let current = null;
     let last = defaultSettingsPage;
+    // Who waits for the sheet to close, each with the opening it waits on (a close is said a moment after it happens, and may be said
+    // once the sheet is open again).
     const waiting = [];
+    let opening = 0;
     const textOf = (id) => find(`[data-settings-page="${id}"]`)?.textContent ?? '';
     const pages = availableSettingsPages(has);
     // A page the window cannot offer is never shown, even when asked for by name.
@@ -84,6 +87,7 @@ export function createSettingsSheet({ dialog, opened = {}, left = {}, has = () =
         if (!dialog.open) {
             search.value = '';
             current = null;
+            opening += 1;
             dialog.showModal();
         }
         if (id || !isPhoneLayout()) return show(id ?? last);
@@ -124,17 +128,23 @@ export function createSettingsSheet({ dialog, opened = {}, left = {}, has = () =
         else close();
     });
     dialog.addEventListener('close', () => {
+        // A close is said a moment after it happens: one said once the sheet has been opened again (Project properties opening
+        // Settings › New projects just after it was closed) lets go only those who waited on the opening before; this one is still open.
+        if (dialog.open) {
+            for (const waiter of waiting.filter((entry) => entry.opening < opening)) waiting.splice(waiting.indexOf(waiter), 1)[0].resolve();
+            return;
+        }
         leave();
         current = null;
         onClosed();
-        for (const resolve of waiting.splice(0)) resolve();
+        for (const waiter of waiting.splice(0)) waiter.resolve();
     });
 
     return Object.freeze({
         open, close, show, showList,
         get page() { return dialog.open ? current : null; },
         // Resolves once the sheet is closed (at once if it is).
-        closed: () => new Promise((resolve) => (dialog.open ? waiting.push(resolve) : resolve())),
+        closed: () => new Promise((resolve) => (dialog.open ? waiting.push({ resolve, opening }) : resolve())),
         pages
     });
 }

@@ -1,4 +1,8 @@
 {
+    "dialogs.arrayMembersPlot.count": "{count} sur {total} choisis ({limit} au plus)",
+    "dialogs.arrayMembersPlot.kicker": "Tableaux de relations",
+    "dialogs.arrayMembersPlot.plot": "Tracer",
+    "dialogs.arrayMembersPlot.title": "Tracer les membres de tableaux de {node}",
     "dialogs.closeResults.closeAndRemoveResults": "Fermer et retirer les résultats ?",
     "dialogs.closeResults.closeResultsMessage": "Si vous voulez recharger ces résultats plus tard, enregistrez le projet avec les résultats de simulation avant de fermer. Une fois le panneau des résultats fermé, les résultats seront retirés de cette session et ne pourront pas être rouverts s’ils n’ont pas été enregistrés.",
     "dialogs.closeResults.confirmCloseResults": "Fermer et retirer les résultats",

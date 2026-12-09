@@ -1,4 +1,8 @@
 {
+    "dialogs.arrayMembersPlot.count": "{total}개 중 {count}개 선택됨(최대 {limit}개)",
+    "dialogs.arrayMembersPlot.kicker": "관계 배열",
+    "dialogs.arrayMembersPlot.plot": "그리기",
+    "dialogs.arrayMembersPlot.title": "{node}의 배열 멤버 그리기",
     "dialogs.closeResults.closeAndRemoveResults": "결과를 닫고 제거할까요?",
     "dialogs.closeResults.closeResultsMessage": "나중에 이 결과를 다시 불러오려면 닫기 전에 시뮬레이션 결과와 함께 프로젝트를 저장하십시오. 결과 패널을 닫으면 결과가 이 세션에서 제거되며, 저장하지 않았다면 다시 열 수 없습니다.",
     "dialogs.closeResults.confirmCloseResults": "닫고 결과 제거",

@@ -1,4 +1,8 @@
 {
+    "dialogs.arrayMembersPlot.count": "{total} 個中 {count} 個を選択（最大 {limit} 個）",
+    "dialogs.arrayMembersPlot.kicker": "関係の配列",
+    "dialogs.arrayMembersPlot.plot": "プロット",
+    "dialogs.arrayMembersPlot.title": "{node} の配列のメンバーをプロット",
     "dialogs.closeResults.closeAndRemoveResults": "結果を閉じて削除しますか？",
     "dialogs.closeResults.closeResultsMessage": "あとでこの結果をもう一度読み込みたい場合は、閉じる前にシミュレーション結果付きでプロジェクトを保存してください。結果パネルを閉じると、結果はこのセッションから削除され、保存していない限り再び開くことはできません。",
     "dialogs.closeResults.confirmCloseResults": "結果を閉じて削除",

@@ -1,4 +1,8 @@
 {
+    "dialogs.arrayMembersPlot.count": "{count} de {total} elegidos (como máximo {limit})",
+    "dialogs.arrayMembersPlot.kicker": "Arreglos de relaciones",
+    "dialogs.arrayMembersPlot.plot": "Graficar",
+    "dialogs.arrayMembersPlot.title": "Graficar los miembros de arreglos de {node}",
     "dialogs.closeResults.closeAndRemoveResults": "¿Cerrar y quitar los resultados?",
     "dialogs.closeResults.closeResultsMessage": "Si quiere volver a cargar estos resultados más tarde, guarde el proyecto con los resultados de la simulación antes de cerrar. Una vez cerrado el panel de resultados, los resultados se quitarán de esta sesión y no se podrán volver a abrir a menos que se hayan guardado.",
     "dialogs.closeResults.confirmCloseResults": "Cerrar y quitar los resultados",

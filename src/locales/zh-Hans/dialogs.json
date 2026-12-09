@@ -1,4 +1,8 @@
 {
+    "dialogs.arrayMembersPlot.count": "已选 {count} 个，共 {total} 个（最多 {limit} 个）",
+    "dialogs.arrayMembersPlot.kicker": "关系数组",
+    "dialogs.arrayMembersPlot.plot": "绘制",
+    "dialogs.arrayMembersPlot.title": "绘制 {node} 的数组成员曲线图",
     "dialogs.closeResults.closeAndRemoveResults": "关闭并移除结果？",
     "dialogs.closeResults.closeResultsMessage": "如果以后还想再次加载这些结果，请在关闭前将项目连同仿真结果一起保存。结果面板关闭后，结果将从本次会话中移除，除非已保存，否则无法重新打开。",
     "dialogs.closeResults.confirmCloseResults": "关闭并移除结果",

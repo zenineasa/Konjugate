@@ -1,4 +1,8 @@
 {
+    "dialogs.arrayMembersPlot.count": "{count} di {total} scelti (al massimo {limit})",
+    "dialogs.arrayMembersPlot.kicker": "Matrici di relazioni",
+    "dialogs.arrayMembersPlot.plot": "Traccia",
+    "dialogs.arrayMembersPlot.title": "Traccia i membri di matrici di {node}",
     "dialogs.closeResults.closeAndRemoveResults": "Chiudere e rimuovere i risultati?",
     "dialogs.closeResults.closeResultsMessage": "Se si desidera ricaricare questi risultati in seguito, salvare il progetto con i risultati di simulazione prima di chiudere. Una volta chiuso il pannello dei risultati, questi verranno rimossi dalla sessione e non potranno essere riaperti se non sono stati salvati.",
     "dialogs.closeResults.confirmCloseResults": "Chiudi e rimuovi i risultati",

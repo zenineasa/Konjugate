@@ -29,7 +29,7 @@ import { ConnectionsPanel } from './connectionsPanel.mjs';
 import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShare, gradientText, limitOutcomeText, summarizeTuning, tuningWarnings } from './tuningProgress.mjs';
 import { normalizeTuningSetup, sameTuningSetup, tuningSetupFromRun } from '../tuningSetup.mjs';
 import { normalizeTwinSetup } from '../twinSetup.mjs';
-import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethodProblem, integrationMethods, methodGuide, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, withIntegrationMethod, withRecordArrayParts } from '../integrationMethods.mjs';
+import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethodProblem, integrationMethods, methodGuide, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, sameRunConfiguration, withIntegrationMethod, withRecordArrayParts } from '../integrationMethods.mjs';
 import { hasUserDetails, isSomeoneElses, makeOwnershipMine, normalizeOwnership, seedOwnership, stampOwnership } from '../ownership.mjs';
 import { editProjectProperties, editSaveOwnership, showOwnershipDefaults } from './ownershipEditor.mjs';
 import { createSettingsSheet } from './settingsSheet.mjs';
@@ -12324,7 +12324,9 @@ function saveRunConfigurationFields(values) {
         withIntegrationMethod({ ...before, ...structuredClone(values) }, values.method, values.stepsPerGlobalStep, values.tolerance),
         values.recordArrayParts
     );
-    if (JSON.stringify(before) === JSON.stringify(after)) return false;
+    // Unchanged whatever order the fields come back in: Start with nothing changed must not record a step, mark the project changed or
+    // wait for the model to be validated again (seconds for a large model in the web edition, where validation runs in the page).
+    if (sameRunConfiguration(before, after)) return false;
     applyRunConfiguration(after);
     recordHistory({ undo: () => applyRunConfiguration(before), redo: () => applyRunConfiguration(after) });
     return true;

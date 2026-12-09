@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultTolerance, integrationMethod, integrationMethodProblem, integrationMethods, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, tightestRelativeTolerance, toleranceBeyondPrecision, toleranceOf, withIntegrationMethod, withStateAbsoluteTolerance } from '../src/integrationMethods.mjs';
+import { defaultTolerance, integrationMethod, integrationMethodProblem, integrationMethods, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, tightestRelativeTolerance, toleranceBeyondPrecision, sameRunConfiguration, toleranceOf, withIntegrationMethod, withRecordArrayParts, withStateAbsoluteTolerance } from '../src/integrationMethods.mjs';
 import { validateRunConfigurationValues } from '../src/renderer/runConfigurationValidation.mjs';
 
 const configuration = { id: 3, name: 'Default', globalTimeStep: 0.01, outputInterval: 0.1, execution: { backend: 'automatic' } };
@@ -206,4 +206,14 @@ test('the Run dialog shows the methods, solvers, Jacobians and guide by id, and 
         says(`run.methodGuide.methods.${item.id}.name`, item.name);
         says(`run.methodGuide.methods.${item.id}.use`, item.use);
     }
+});
+
+test('a run configuration saved from the Run dialog unchanged is the same, its method written last; a changed one is not', () => {
+    const before = { id: 1, name: 'Run', globalTimeStep: 0.01, method: 'rungeKutta4', outputInterval: 0.05, execution: { backend: 'automatic', workerThreads: 8 } };
+    const values = { globalTimeStep: 0.01, outputInterval: 0.05, method: 'rungeKutta4', stepsPerGlobalStep: 1, tolerance: { ...defaultTolerance }, jacobian: 'automatic', recordArrayParts: false, execution: { workerThreads: 8, backend: 'automatic' } };
+    const after = withRecordArrayParts(withIntegrationMethod({ ...before, ...structuredClone(values) }, values.method, values.stepsPerGlobalStep, values.tolerance), values.recordArrayParts);
+    assert.notEqual(JSON.stringify(after), JSON.stringify(before), 'The method is written last, so the texts differ.');
+    assert.equal(sameRunConfiguration(before, after), true);
+    assert.equal(sameRunConfiguration(before, { ...after, globalTimeStep: 0.02 }), false);
+    assert.equal(sameRunConfiguration(before, { ...after, execution: { ...after.execution, workerThreads: 4 } }), false);
 });

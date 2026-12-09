@@ -256,6 +256,14 @@ export function toleranceOf(configuration) {
     return { relative: configuration?.tolerance?.relative ?? defaultTolerance.relative, absolute: configuration?.tolerance?.absolute ?? defaultTolerance.absolute };
 }
 
+// Whether two run configurations say the same, whatever order their fields are written in: withIntegrationMethod writes `method` and the
+// fields that go with it last, so a configuration saved from the Run dialog unchanged is the same with its fields in another order.
+export function sameRunConfiguration(a, b) {
+    const canonical = (value) => (Array.isArray(value) ? value.map(canonical)
+        : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])])) : value);
+    return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+}
+
 // `configuration` with `recordArrayParts` written only when true (off by default, so models without large arrays save unchanged).
 export function withRecordArrayParts(configuration, recordArrayParts) {
     const result = { ...configuration };

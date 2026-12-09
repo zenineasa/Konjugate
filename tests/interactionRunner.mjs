@@ -18226,6 +18226,11 @@ class Heater(Node):
             for (let guard = 0; guard < 20; guard += 1) {
                 const step = await evaluate(window, `window.__debugTour.step()`);
                 if (step === 'finish') break;
+                // The card can move on while the skip before is still at work (a run's step is done once the run starts, and its skip
+                // waits for the run to end, up to three minutes), with this step's buttons off until it has finished. A step that waits for
+                // Next once it is done (the plot, once seen) can turn from Skip to Next while it is read: whichever it offers is taken.
+                const skipOffered = `(!document.querySelector('.tourFloating .tourSkipStep').hidden && !document.querySelector('.tourFloating .tourSkipStep').disabled)`;
+                await waitFor(window, `!document.querySelector('.tourFloating .tourPrimary').hidden || ${skipOffered}`, `${id}/${step} offered neither Next nor Skip this step.`, 180000);
                 // A step with nothing to do (something to read) waits for Next.
                 if (!await evaluate(window, `document.querySelector('.tourFloating .tourPrimary').hidden`)) {
                     await press('.tourFloating .tourPrimary');
@@ -18233,9 +18238,6 @@ class Heater(Node):
                     await checkNextStep(id, step);
                     continue;
                 }
-                // The card can move on while the skip before is still at work (a run's step is done once the run starts, and its skip
-                // waits for the run to end, up to three minutes), with this step's buttons off until it has finished.
-                await waitFor(window, `!document.querySelector('.tourFloating .tourSkipStep').hidden && !document.querySelector('.tourFloating .tourSkipStep').disabled`, `${id}/${step} offered no Skip this step.`, 180000);
                 // Exporting and saving ask where, through the system's save dialog: answered with a file of the test's own.
                 const savesAFile = { keepAndShare: { export: 'results.csv', save: 'Thermal management.kjt' }, exportModel: { program: 'springMassDamper.py', fmu: 'springMassDamper.fmu' }, fmuRoundTrip: { export: 'springMassDamper.fmu' } }[id]?.[step];
                 if (savesAFile) await driver.captureExport(() => press('.tourFloating .tourSkipStep'), { fileName: savesAFile, maxAttempts: 1200 });

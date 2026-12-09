@@ -85,6 +85,14 @@ struct NloptContext {
     // Per coordinate: whether its gradient is differenced (the objective gives no exact one for it).
     std::vector<unsigned char> differenced;
     bool anyExact = false;
+    // Whether the search asks for gradients: then a trial takes its exact gradient whenever it can, wanted or not, since SLSQP asks for a
+    // line search's point without one and, once it takes the point, asks again at it with one.
+    bool gradientBased = false;
+    // The last point simulated, kept so that NLopt asking again at it runs nothing: its loss, its exact gradient (empty when not taken),
+    // and the whole gradient once one was worked out there.
+    std::vector<double> lastPoint;
+    double lastLoss = 0.0;
+    std::vector<double> lastExact, lastGradient;
     // The best point the search itself evaluated (never a probe), for when the search is stopped before NLopt can say.
     double bestLoss = std::numeric_limits<double>::infinity();
     std::vector<double> bestPoint;
@@ -140,21 +148,43 @@ double nloptObjective(const std::vector<double>& point, std::vector<double>& gra
     // A gradient search stops when the point and its probes would pass the limit, after the point alone when there is room for it. A
     // derivative-free search is left to NLopt's maxeval, one simulation per call, exactly as before (PRAXIS may take one call past it).
     const bool exactly = !gradient.empty() && context->anyExact;
+    // Asked again at the point it last simulated: its loss and, once worked out, its gradient, with no simulation and no trial reported.
+    const bool repeated = !context->lastPoint.empty() && point == context->lastPoint;
+    if (repeated && gradient.empty()) return context->lastLoss;
+    if (repeated && !context->lastGradient.empty()) {
+        gradient = context->lastGradient;
+        return context->lastLoss;
+    }
+    // A repeat whose exact gradient was taken needs only its differenced coordinates' probes; one without needs the simulation again.
+    const bool fromLast = repeated && (!exactly || !context->lastExact.empty());
     const std::size_t probes = gradient.empty() ? 0 : finiteDifferenceProbeCount(point, *context->bounds, exactly ? &context->differenced : nullptr);
-    if (context->simulations + 1 > context->budget) {
+    if (!fromLast && context->simulations + 1 > context->budget) {
         context->budgetSpent = true;
         throw nlopt::forced_stop();
     }
-    const bool affordGradient = context->simulations + 1 + probes <= context->budget;
-    context->simulations += 1;
+    const bool affordGradient = context->simulations + (fromLast ? 0 : 1) + probes <= context->budget;
     std::vector<double> exact;
-    const double loss = exactly && affordGradient ? objective.valueAndGradient(point, exact) : objective.loss(point);
-    if (loss < context->bestLoss || context->bestPoint.empty()) {
-        context->bestLoss = loss;
-        context->bestPoint = point;
+    double loss = 0.0;
+    if (fromLast) {
+        loss = context->lastLoss;
+        exact = context->lastExact;
+    } else {
+        context->simulations += 1;
+        // A gradient search's trial takes its exact gradient whether asked or not: it costs no simulation, and the search asks for it at
+        // the point it takes.
+        const bool takeExact = context->anyExact && (exactly ? affordGradient : context->gradientBased);
+        loss = takeExact ? objective.valueAndGradient(point, exact) : objective.loss(point);
+        context->lastPoint = point;
+        context->lastLoss = loss;
+        context->lastExact = exact;
+        context->lastGradient.clear();
+        if (loss < context->bestLoss || context->bestPoint.empty()) {
+            context->bestLoss = loss;
+            context->bestPoint = point;
+        }
+        context->iteration += 1;
+        if (*context->onProgress) (*context->onProgress)({context->iteration, loss, point});
     }
-    context->iteration += 1;
-    if (*context->onProgress) (*context->onProgress)({context->iteration, loss, point});
     if (!gradient.empty()) {
         if (!affordGradient) {
             context->budgetSpent = true;
@@ -180,6 +210,7 @@ double nloptObjective(const std::vector<double>& point, std::vector<double>& gra
             computed = finiteDifferenceGradient(counted, point, loss, *context->bounds, 1e-4, &differenced);
         }
         for (std::size_t index = 0; index < point.size(); ++index) gradient[index] = differenced[index] ? computed[index] : exact[index];
+        context->lastGradient = gradient;
     }
     return loss;
 }
@@ -230,6 +261,7 @@ public:
         }
         context.onProgress = onProgress ? &onProgress : &noProgress;
         context.bounds = &bounds;
+        context.gradientBased = info->gradientBased;
         context.budget = info->gradientBased ? options.maxIterations : std::numeric_limits<std::size_t>::max();
         ConstrainedContext constrained;
         constrained.base = &context;

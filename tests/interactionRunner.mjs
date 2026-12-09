@@ -17098,7 +17098,12 @@ class Heater(Node):
             }
         };
         // A node's label by its exact name ("Thermal mass", not "Thermal mass copy"), among those on screen.
-        const clickLabel = (name) => evaluate(window, `(() => { const labels = [...document.querySelectorAll('.objectLabel')].filter((label) => label.getClientRects().length); (labels.find((label) => label.querySelector('strong')?.textContent === ${JSON.stringify(name)}) ?? labels.find((label) => label.textContent.includes(${JSON.stringify(name)}))).click(); })()`);
+        // Waited for: a label joins the page with the frame after its node is made, which a costly frame before it puts off.
+        const clickLabel = async (name) => {
+            const found = `(() => { const labels = [...document.querySelectorAll('.objectLabel')].filter((label) => label.getClientRects().length); return labels.find((label) => label.querySelector('strong')?.textContent === ${JSON.stringify(name)}) ?? labels.find((label) => label.textContent.includes(${JSON.stringify(name)})); })()`;
+            await waitFor(window, `Boolean(${found})`, `The label of ${name} was not on the canvas to click.`);
+            await evaluate(window, `${found}.click()`);
+        };
         const cardOverlaps = (selector) => evaluate(window, `(() => { const a = document.querySelector('.tourFloating').getBoundingClientRect(); const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top); })()`);
         // A clean, empty project, so starting a tutorial asks nothing (the question about unsaved work is a native dialog on the desktop).
         const clean = async () => {

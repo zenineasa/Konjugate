@@ -21163,9 +21163,11 @@ function relationshipOfTarget(target) {
 }
 
 // The array's program changed for every member, one undoable step (docs/relationshipArrays.md, Programs).
+// Its providerApiVersion as its new source says (withProgramVersion), as a relationship's is when it is written: a program converted to the
+// current format, or swapped for its C++ version, is not left saying it is in the older one.
 function changeArrayProgram(arrayId, change) {
     return applyDocumentChange((document_) => changeArrayDefinition(document_, arrayId, (definition) => {
-        definition.implementation = change(definition.implementation);
+        definition.implementation = withProgramVersion(change(definition.implementation));
     }), t('cards.relationshipArray.programChanged', { array: (model.relationshipArrays ?? []).find((entry) => entry.id === arrayId)?.name ?? '' }));
 }
 

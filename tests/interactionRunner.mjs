@@ -8507,6 +8507,8 @@ export async function runInteractionTests(driver) {
         const converted = await evaluate(editor, `window.__providerEditorView.state.doc.toString()`);
         await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
         await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.source === ${JSON.stringify(converted)}`, 'The conversion did not reach the array\'s program.');
+        // Saying the format its source is in: left at the older one, every member would be refused as a program in the newer format.
+        assert.equal(await evaluate(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.providerApiVersion`), 2, 'The converted program still says it is in the older format.');
         assert.equal((await savedProject()).edges.length, 0, 'A member was detached instead of the array changed.');
         await clickToClose(editor, programEditorWeb ? '.webProgramEditorClose' : '#programEditorCancel');
         await programEditorClosed(editor);

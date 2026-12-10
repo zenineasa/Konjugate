@@ -24393,7 +24393,9 @@ window.launcherHost?.onAddonDataRequest?.((addonId) => projectAddonData[addonId]
 // A launcher keeps its session with this project (work in its window before any model is built), or a result
 // visualizer its own data (null removes it): saved with the project, so it counts as unsaved work until then.
 window.launcherHost?.onKeepAddonData?.((addonId, entry) => {
-    const { [addonId]: _previous, ...others } = projectAddonData;
+    const { [addonId]: previous, ...others } = projectAddonData;
+    // The same session handed back (a launcher reopened on a project that holds it) is no change.
+    if (JSON.stringify(previous ?? null) === JSON.stringify(entry ?? null)) return;
     projectAddonData = entry === null ? others : { ...others, [addonId]: entry };
     addonDataUnsaved = true;
     updateHistoryControls();

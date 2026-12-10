@@ -168,8 +168,7 @@ async function install(page, file) {
 // Opens the launcher on the rail and answers a function that calls one of its methods and gives back the answer.
 async function openLauncher(page) {
     await page.locator('#addonRailButtons button').first().click({ force: true });
-    const frame = await waitForFrame(page);
-    await frame.waitForFunction(() => typeof window.__run === 'function');
+    const frame = await readyFrame(page, () => typeof window.__run === 'function');
     return { frame, call: (...args) => frame.evaluate((a) => window.__run(...a), args) };
 }
 async function waitForFrame(page) {
@@ -179,6 +178,21 @@ async function waitForFrame(page) {
         await page.waitForTimeout(100);
     }
     throw new Error('The add-on frame did not open.');
+}
+
+// The add-on's frame once `ready` holds in it. The rail may replace the first frame it opens while the add-on starts, so a frame that goes
+// away while it is waited on is looked for again rather than failing the test.
+async function readyFrame(page, ready) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+        const frame = await waitForFrame(page);
+        try {
+            await frame.waitForFunction(ready);
+            return frame;
+        } catch (error) {
+            if (!/detached/i.test(error?.message ?? '')) throw error;
+        }
+    }
+    throw new Error('The add-on frame kept going away before it was ready.');
 }
 
 // ---- the scenarios ----------------------------------------------------------------------------------------------------------------
@@ -251,10 +265,28 @@ scenario('a launcher\'s session is kept with the project, and comes back when th
     await page.click('#saveButton');
     const savedPath = join(work, 'session.kjt');
     await (await download).saveAs(savedPath);
+    // The browser keeps the project a moment after a change (Save is one); reloaded sooner, it would come back as unsaved, as it should.
+    const keptSaved = () => page.evaluate(() => new Promise((resolve) => {
+        const request = indexedDB.open('konjugate.autosave', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('projects');
+        request.onsuccess = () => {
+            const get = request.result.transaction('projects').objectStore('projects').get('current');
+            get.onsuccess = () => { resolve(get.result?.unsaved === false); request.result.close(); };
+        };
+        request.onerror = () => resolve(false);
+    }));
+    for (let waited = 0; !await keptSaved(); waited += 200) {
+        if (waited > 15000) throw new Error('The browser did not keep the saved project as saved.');
+        await page.waitForTimeout(200);
+    }
     await open(page);
+    // Saved, the project brought back by the reload has nothing unsaved: Open asks no question, even with the launcher's session in it.
+    const asked = page.waitForEvent('dialog').then((dialog) => { dialog.dismiss(); throw new Error(`Open asked "${dialog.message()}" about a project just saved.`); });
     const chooser = page.waitForEvent('filechooser');
+    chooser.catch(() => {});
+    asked.catch(() => {});
     await page.click('#loadButton');
-    await (await chooser).setFiles(savedPath);
+    await (await Promise.race([chooser, asked])).setFiles(savedPath);
     await page.waitForTimeout(2500);
     ({ call } = await openLauncher(page));
     const restored = await call('restoreSession');
@@ -294,6 +326,8 @@ scenario('a launcher with analysis.infer gets the lagged link a table contains, 
 scenario('a visualizer hears a run in progress, can change its pace until it ends, and keeps data with the project', async () => {
     const page = await bootPage();
     await page.click('#exampleButton');
+    // The explorer opens on its categories; All lists every example.
+    await page.locator('.examplesCategoryTile[data-facet="all"]').click();
     await page.locator('[data-example-id="springMassDamper.kjt"]').click();
     await page.click('#examplesExplorerLoad');
     await page.waitForTimeout(2500);
@@ -307,8 +341,7 @@ scenario('a visualizer hears a run in progress, can change its pace until it end
     await page.waitForTimeout(1500);
     await install(page, visualizerPackage());
     await page.locator('#addonRailButtons button').first().click({ force: true });
-    const frame = await waitForFrame(page);
-    await frame.waitForFunction(() => Array.isArray(window.__ev));
+    const frame = await readyFrame(page, () => Array.isArray(window.__ev));
     const call = (...args) => frame.evaluate((a) => window.__call(...a), args);
     assert.equal((await call('requestPacing', { mode: 'fastest', simulationSecondsPerWallSecond: 1 })).ok, true, 'The pace of a run in progress can be changed.');
     await frame.waitForFunction(() => window.__ev.some(([name, x]) => name === 'status' && x.lifecycle === 'completed'), null, { timeout: 30000 });

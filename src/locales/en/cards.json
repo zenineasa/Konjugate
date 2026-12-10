@@ -252,6 +252,7 @@
     "cards.equation.chooseState": "Choose the state this equation sets.",
     "cards.equation.definedTwice": "\"{name}\" is defined twice.",
     "cards.equation.insertParameter": "Insert parameter",
+    "cards.equation.otherwise": "otherwise",
     "cards.equation.insertState": "Insert state reference",
     "cards.equation.insertStateOf": "Insert {symbol} of {node}",
     "cards.equation.insertTime": "Insert simulation time (seconds)",

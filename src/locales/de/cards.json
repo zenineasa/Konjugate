@@ -225,6 +225,7 @@
     "cards.equation.insertStateOf": "{symbol} von {node} einfügen",
     "cards.equation.insertTime": "Simulationszeit einfügen (Sekunden)",
     "cards.equation.nameTaken": "„{name}“ ist hier schon der Name eines Zustands, eines Parameters oder der Zeit; wählen Sie einen anderen.",
+    "cards.equation.otherwise": "sonst",
     "cards.equation.setTwice": "{state} wird schon von einer anderen Gleichung dieser Beziehung gesetzt.",
     "cards.equation.timeChip": "{symbol} (Zeit)",
     "cards.equation.valid": "Gültiger Ausdruck · MathJSON bereit",

@@ -15687,6 +15687,39 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
     });
 
+    await run('a node\'s Numerics tab shows no empty button under Updates when no program sets them', async () => {
+        await freshExample('bouncingBall');
+        await openNode('Ball');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="numerics"]').click()`);
+        const setBy = `document.querySelector('#editNodeUpdatesSetBy')`;
+        await waitFor(window, `${setBy}.closest('[hidden]') === null || ${setBy}.hidden`, 'The Numerics tab did not open.');
+        assert.equal(await evaluate(window, `${setBy}.hidden`), true, 'No program sets the Ball\'s updates, yet its "set by program" button is not hidden.');
+        assert.equal(await evaluate(window, `getComputedStyle(${setBy}).display`), 'none', 'The hidden "set by program" button is still drawn, empty.');
+    });
+
+    await run('a conditional equation says "otherwise" in the person\'s language, typeset and in its field, and the file keeps the English word', async () => {
+        await freshExample('bouncingBall');
+        await openNode('Ball');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        const line = `document.querySelector('#nodeEditorStates .stateCard[data-symbol="velocity"] .resetLine')`;
+        await waitFor(window, `Boolean(${line})`, 'Velocity\'s reset has no line under its equation.');
+        const word = tr('cards.equation.otherwise');
+        // Its field shows the language's word, and gives back the English one, as the file keeps it.
+        const field = `${line}.querySelector('.resetValue')`;
+        await waitFor(window, `${field}.shadowRoot?.textContent.includes(${JSON.stringify(word)})`, `The reset's value does not say "${word}".`);
+        assert.ok((await evaluate(window, `${field}.value`)).includes('\\text{otherwise}'), 'The field does not give back \\text{otherwise}.');
+        // Edited and left, the file still says \text{otherwise}, and the reader takes it.
+        await evaluate(window, `(() => { const f = ${field}; f.focus(); f.executeCommand('moveToMathfieldEnd'); f.executeCommand(['insert', '+0']); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const kept = `window.__debugProject.serialize().nodes.flatMap((node) => node.resets ?? []).find((reset) => (reset.value?.latex ?? '').endsWith('+0'))`;
+        await waitFor(window, `Boolean(${kept})`, 'The edit was not saved.');
+        const saved = await evaluate(window, `JSON.stringify(${kept}.value)`);
+        assert.ok(JSON.parse(saved).latex.includes('\\text{otherwise}'), `The file does not keep \\text{otherwise}: ${saved}`);
+        assert.ok(JSON.parse(saved).mathJson, `The edited value was not read: ${saved}`);
+        // Typeset, as a relationship array's card writes its resets: the same word.
+        const typeset = await evaluate(window, `(() => { const box = document.createElement('div'); box.innerHTML = window.__debugLatexMarkup('\\\\begin{cases} 1 & x > 0 \\\\\\\\ 0 & \\\\text{otherwise} \\\\end{cases}'); return box.textContent; })()`);
+        assert.ok(typeset.includes(word), `Typeset, the word is not "${word}": ${typeset}`);
+    });
+
     await run('Tab out of an edited reset field saves the edit, with no error from the field the card redraws under it', async () => {
         await freshExample('bouncingBall');
         await openNode('Ball');

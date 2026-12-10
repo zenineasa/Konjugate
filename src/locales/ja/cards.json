@@ -225,6 +225,7 @@
     "cards.equation.insertStateOf": "{node} の {symbol} を挿入",
     "cards.equation.insertTime": "シミュレーション時刻（秒）を挿入",
     "cards.equation.nameTaken": "「{name}」はここではすでに状態、パラメーター、時刻のいずれかの名前です。別の名前にしてください。",
+    "cards.equation.otherwise": "それ以外",
     "cards.equation.setTwice": "{state} はこの関係の別の式で設定されています。",
     "cards.equation.timeChip": "{symbol}（時刻）",
     "cards.equation.valid": "有効な式 · MathJSON 準備完了",

@@ -225,6 +225,7 @@
     "cards.equation.insertStateOf": "{node}의 {symbol} 삽입",
     "cards.equation.insertTime": "시뮬레이션 시간(초) 삽입",
     "cards.equation.nameTaken": "“{name}”은(는) 이미 여기서 상태, 파라미터 또는 시간의 이름입니다. 다른 이름을 고르십시오.",
+    "cards.equation.otherwise": "그 외",
     "cards.equation.setTwice": "{state}은(는) 이 관계의 다른 방정식이 설정합니다.",
     "cards.equation.timeChip": "{symbol}(시간)",
     "cards.equation.valid": "유효한 식 · MathJSON 준비됨",

@@ -225,6 +225,7 @@
     "cards.equation.insertStateOf": "插入 {node} 的 {symbol}",
     "cards.equation.insertTime": "插入仿真时间（秒）",
     "cards.equation.nameTaken": "“{name}”在这里已经是某个状态、参数或时间的名称；请另选一个。",
+    "cards.equation.otherwise": "其他情况",
     "cards.equation.setTwice": "{state} 已由此关系的另一个方程设置。",
     "cards.equation.timeChip": "{symbol}（时间）",
     "cards.equation.valid": "表达式有效 · MathJSON 已就绪",

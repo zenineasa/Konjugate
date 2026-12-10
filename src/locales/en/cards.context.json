@@ -3,6 +3,7 @@
     "cards.edge.resets.heading": "A heading on a relationship's Equations tab, above its resets (docs/proposals/resetAtEvent.md): rules that give a state of either end a new value at the instant a condition becomes true, as a collision sets both carts' velocities. Short.",
     "cards.edge.resets.stateLabel": "A choice on a relationship's reset line: which state of its two end nodes the reset sets.",
     "cards.edge.resets.order": "Under a relationship's resets. A node's own resets are those written on the node's card.",
+    "cards.equation.otherwise": "The word for the last case of a conditional equation, shown inside the equation as in \"0 if v < 0, 0 otherwise\": the value it takes in every other case. One word or a short phrase, lower case, as a mathematician writes it in a cases expression; files keep the English word.",
     "cards.reset.conditionPlaceholder": "Inside an empty math field; keep h < 0 as it is.",
     "cards.reset.onlyResets": "On a state's line, lower case, after its name and start value: a state with no rate and only resets, such as a counter.",
     "cards.reset.when": "Lower case: the word before a reset's condition on its line, \"↯ when h < 0 : v⁺ = −e·v\".",

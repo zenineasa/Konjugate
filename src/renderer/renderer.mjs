@@ -10,6 +10,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { convertLatexToMarkup } from 'mathlive';
+import { otherwiseShown, otherwiseStored } from '../otherwiseWord.mjs';
 import { DocumentController } from './documentController.mjs';
 import { createIdIndex } from './idIndex.mjs';
 import { createRelationshipBatch } from './relationshipBatch.mjs';
@@ -438,7 +439,34 @@ function setupVirtualKeyboardLayout() {
     window.addEventListener('resize', updateInset);
 }
 
+// A cases expression's "otherwise" in the person's language in every equation field (src/otherwiseWord.mjs): a field shows the language's
+// word, and gives back \text{otherwise}, which the reader takes and files keep, however it is read (value, getValue) or set (value,
+// setValue). Installed once on the field's class, so every field, made before or after, has it.
+function sayOtherwiseInFields(Field) {
+    if (!Field || Field.prototype.__otherwiseInLanguage) return;
+    Object.defineProperty(Field.prototype, '__otherwiseInLanguage', { value: true });
+    const word = () => t('cards.equation.otherwise');
+    const value = Object.getOwnPropertyDescriptor(Field.prototype, 'value');
+    if (value?.get && value?.set) {
+        Object.defineProperty(Field.prototype, 'value', {
+            configurable: true, enumerable: value.enumerable,
+            get() { return otherwiseStored(value.get.call(this), word()); },
+            set(latex) { value.set.call(this, otherwiseShown(latex, word())); }
+        });
+    }
+    const { getValue, setValue } = Field.prototype;
+    // Only LaTeX is said in words: another format (MathJSON, a range of the field) is given as MathLive gives it.
+    if (getValue) Field.prototype.getValue = function (...args) {
+        const result = getValue.apply(this, args);
+        const format = args.find((argument) => typeof argument === 'string');
+        return typeof result === 'string' && (!format || format.startsWith('latex')) ? otherwiseStored(result, word()) : result;
+    };
+    if (setValue) Field.prototype.setValue = function (latex, ...rest) { return setValue.call(this, otherwiseShown(latex, word()), ...rest); };
+}
+sayOtherwiseInFields(customElements.get('math-field'));
+
 customElements.whenDefined('math-field').then(() => {
+    sayOtherwiseInFields(customElements.get('math-field'));
     letMathFieldsWrap();
     setupVirtualKeyboardLayout();
 });
@@ -1395,6 +1423,8 @@ transformControls.addEventListener('mouseUp', () => {
 // The document the canvas would save, for the interaction tests to check what it keeps.
 // `load` opens a project document in this window, as opening a file does, so a test can start from a model of its own
 // in either edition (the web edition has no OS file open).
+// LaTeX as the cards typeset it, for the interaction tests ("otherwise" in the person's language).
+window.__debugLatexMarkup = (latex) => latexMarkup(latex);
 window.__debugProject = {
     serialize: () => serializeProjectDocument(),
     // What Save writes, its relationship arrays packed (projectFileContent), with the project's ownership details.
@@ -4011,7 +4041,8 @@ function stateEquationContext() {
 function latexMarkup(latex) {
     if (!latex?.trim()) return '<span class="emptyMath">—</span>';
     try {
-        return convertLatexToMarkup(latex);
+        // "otherwise" in the person's language, as an equation field shows it.
+        return convertLatexToMarkup(otherwiseShown(latex, t('cards.equation.otherwise')));
     } catch {
         return escapeHtml(latex);
     }

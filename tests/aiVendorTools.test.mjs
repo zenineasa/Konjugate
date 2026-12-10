@@ -5,7 +5,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createVendorToolProviders, createVendorToolRunner, parseAntigravityModels, parsePlanUsage } from '../src/aiVendorTools.mjs';
+import { createVendorToolProviders, createVendorToolRunner, npmShimScript, parseAntigravityModels, parsePlanUsage } from '../src/aiVendorTools.mjs';
 import { EventEmitter } from 'node:events';
 
 const schema = { oneOf: [{ type: 'object', additionalProperties: false, properties: { proposalVersion: { const: 1 } } }] };
@@ -530,6 +530,47 @@ function recordingSpawn() {
     return { started, spawn };
 }
 
+// A spawn whose program writes nothing and exits at once, recording what was started.
+function exitingSpawn() {
+    const started = [];
+    const spawn = (command, args, options) => {
+        started.push({ command, args, options });
+        const child = new EventEmitter();
+        const stream = () => Object.assign(new EventEmitter(), { setEncoding() {} });
+        child.stdout = stream();
+        child.stderr = stream();
+        child.stdin = Object.assign(new EventEmitter(), { end() {} });
+        child.kill = () => {};
+        setImmediate(() => child.emit('close', 0));
+        return child;
+    };
+    return { started, spawn };
+}
+
+test('On Windows an npm launcher\'s script is run with Node and no shell, so cmd.exe neither rewrites nor cuts the long arguments', async () => {
+    const shim = '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n';
+    assert.equal(npmShimScript(shim), 'node_modules\\@anthropic-ai\\claude-code\\cli.js');
+    assert.equal(npmShimScript('@echo off\r\n"C:\\Tools\\other.exe" %*'), null);
+    const long = ['--system-prompt', `${'Say "100%" ^ & | < > '.repeat(800)}`];
+    // Node beside the launcher, and Node from the PATH where there is none.
+    for (const [nodeThere, node] of [[true, join('C:/npm', 'node.exe')], [false, 'node']]) {
+        const recorded = exitingSpawn();
+        const runner = createVendorToolRunner({ spawn: recorded.spawn, platform: 'win32', env: {}, readText: () => shim, exists: () => nodeThere });
+        await runner.run('C:/npm/claude.cmd', long);
+        const [started] = recorded.started;
+        assert.equal(started.command, node);
+        assert.deepEqual(started.args, [join('C:/npm', 'node_modules\\@anthropic-ai\\claude-code\\cli.js'), ...long], 'The arguments go to the script unchanged.');
+        assert.equal(started.options.shell, false);
+    }
+    // Any other .cmd still needs cmd.exe; an .exe and other platforms never use a shell.
+    const other = exitingSpawn();
+    await createVendorToolRunner({ spawn: other.spawn, platform: 'win32', env: {}, readText: () => '@echo off\r\nrun.exe %*' }).run('C:/tools/tool.cmd', ['a']);
+    await createVendorToolRunner({ spawn: other.spawn, platform: 'win32', env: {}, readText: () => { throw new Error('unreadable'); } }).run('C:/tools/tool.cmd', ['a']);
+    await createVendorToolRunner({ spawn: other.spawn, platform: 'win32', env: {} }).run('C:/tools/claude.exe', ['a']);
+    await createVendorToolRunner({ spawn: other.spawn, platform: 'linux', env: {} }).run('/usr/bin/claude', ['a']);
+    assert.deepEqual(other.started.map((item) => [item.command, item.options.shell]), [['C:/tools/tool.cmd', true], ['C:/tools/tool.cmd', true], ['C:/tools/claude.exe', false], ['/usr/bin/claude', false]]);
+});
+
 test('Signing in to the Antigravity CLI opens it in a terminal window of the person\'s own', unixOnly, async () => {
     const root = await mkdtemp(join(tmpdir(), 'konjugate-terminal-'));
     try {
@@ -572,6 +613,11 @@ test('Sign in for the Antigravity CLI says it opened a terminal, and Google\'s i
     assert.match(opened[0].options.cwd, /konjugate-antigravity-sign-in$/, 'One folder, used again each time.');
     await agy.signInWithTool();
     assert.equal(opened[1].options.cwd, opened[0].options.cwd);
+    // The app's own folder when it gives one, rather than the temporary folder every account on a Linux computer shares.
+    const own = join(root, 'userData', 'antigravitySignIn');
+    const agyInApp = createVendorToolProviders({ operationSchema: schema, antigravitySignInFolder: own, runner: { ...runner, openTerminal: async (path, options) => { opened.push({ path, options }); return true; } } })[2];
+    await agyInApp.signInWithTool();
+    assert.equal(opened[2].options.cwd, own);
     assert.match(lines.join('\n'), /terminal window/);
     assert.equal(agy.terminalSignIn, true);
     assert.deepEqual(agy.installer('darwin'), { command: '/bin/bash', args: ['-c', 'curl -fsSL https://antigravity.google/cli/install.sh | bash'], source: 'https://antigravity.google/cli/install.sh' });

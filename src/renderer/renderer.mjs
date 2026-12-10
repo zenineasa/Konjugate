@@ -14182,7 +14182,7 @@ async function loadProjectDocumentNow(document, {
     projectOwnership = normalizeOwnership(document?.ownership, document?.copyright);
     ownershipSettled = true;
     savedCopyOwnership = null;
-    confidentialHostedAssistantConfirmed = false;
+    confidentialHostedProvidersConfirmed.clear();
     agentConsent.clear();
     agentRunConsent.clear();
     addonDataUnsaved = false;
@@ -19174,21 +19174,28 @@ window.aiProviders.onProgress((progress) => {
 });
 
 // A model marked confidential (docs/proposals/modelOwnership.md) is not sent to a hosted provider without asking first: once for each
-// project opened in this window. A local model never leaves the computer, so it is never asked about. Asking does not block: the person
-// may be the owner, and may choose to send it.
-let confidentialHostedAssistantConfirmed = false;
+// project opened in this window and each provider it would go to, since agreeing to send it to one company is not agreeing to send it
+// to another. A local model never leaves the computer, so it is never asked about. Asking does not block: the person may be the owner,
+// and may choose to send it.
+const confidentialHostedProvidersConfirmed = new Set();
 function confirmConfidentialHostedAssistant(configuration = activeConfigurationRecord()) {
-    if (projectOwnership?.confidential !== true || confidentialHostedAssistantConfirmed) return true;
+    if (projectOwnership?.confidential !== true) return true;
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider);
-    if (!provider || provider.locality === 'local') return true;
+    if (!provider || provider.locality === 'local' || confidentialHostedProvidersConfirmed.has(provider.id)) return true;
     // A provider whose own terms say more (Antigravity: Google's people may review what is sent) says it too.
     // It goes before the closing question.
     const asked = t('assistant.confidentialConfirm', { provider: provider.name });
     const note = provider.confidentialNote === 'antigravity' ? t('assistant.confidentialNoteAntigravity') : '';
     const confirmed = window.confirm(note ? asked.replace(/\n\n(?=[^\n]*$)/, `\n\n${note}\n\n`) : asked);
-    if (confirmed) confidentialHostedAssistantConfirmed = true;
+    if (confirmed) confidentialHostedProvidersConfirmed.add(provider.id);
     return confirmed;
 }
+window.__debugConfidentialAssistant = {
+    async confirm(provider) {
+        if (!assistantConfigurationCatalog.providers.length) await refreshAssistantConfigurations();
+        return confirmConfidentialHostedAssistant({ provider });
+    }
+};
 
 // `configurationUuid` and `account`: another model, or another of its tool's accounts, for this one request (Ask with another
 // model, after a failure); the panel's own otherwise.

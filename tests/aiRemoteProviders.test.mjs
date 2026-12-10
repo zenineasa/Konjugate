@@ -565,6 +565,29 @@ test('ChatGPT lists the plan\'s models in its own order, refreshing an expired a
     await assert.rejects(ended.listModels(input('chatGpt', { credential: 'sk-not-a-sign-in' })), { code: 'credentialRequired' });
 });
 
+test('A request cancelled while ChatGPT\'s sign-in is renewed stops waiting, and the renewal still finishes and saves the new refresh token', async () => {
+    const saved = [];
+    let answer;
+    const tokenSignals = [];
+    const adapter = provider('chatGpt', (url, options = {}) => {
+        if (String(url).endsWith('/oauth/token')) {
+            tokenSignals.push(options.signal);
+            return new Promise((resolve) => { answer = () => resolve(jsonResponse({ access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 3600 })); });
+        }
+        return Promise.resolve(jsonResponse({ models: [] }));
+    });
+    const controller = new AbortController();
+    const listing = adapter.listModels(input('chatGpt', { credential: chatGptCredential({ expiresAt: 0 }), onCredential: (value) => saved.push(JSON.parse(value)), signal: controller.signal }));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.notEqual(tokenSignals[0], controller.signal, 'The renewal has a time limit of its own, not the request\'s cancel.');
+    controller.abort();
+    await assert.rejects(listing, { name: 'AbortError' });
+    answer();
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(saved[0]?.refreshToken, 'refresh-2', 'OpenAI\'s new refresh token was not kept.');
+});
+
 test('ChatGPT proposals use the Responses API as plan usage requires, and only a completed reply counts', async () => {
     let body;
     const events = [];

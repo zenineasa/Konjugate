@@ -5738,7 +5738,7 @@ app.whenReady().then(async () => {
         return;
     }
     const operationSchema = JSON.parse(await readFile(join(currentDir, '..', 'schemas', 'assistantOperations.schema.json'), 'utf8'));
-    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, ...(process.argv.includes('--interaction-test') ? { runner: drivenVendorToolRunner() } : {}), claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode'), claudeAccountsDirectory: join(app.getPath('userData'), 'claudeAccounts'), copilotAccountsDirectory: join(app.getPath('userData'), 'copilotAccounts'), antigravityModelsFile: join(app.getPath('userData'), 'antigravityModels.json') })]);
+    aiProviderRegistry = createAIProviderRegistry([...createRemoteAIProviders({ operationSchema }), ...createVendorToolProviders({ operationSchema, ...(process.argv.includes('--interaction-test') ? { runner: drivenVendorToolRunner() } : {}), claudeConfigDirectory: join(app.getPath('userData'), 'claudeCode'), claudeAccountsDirectory: join(app.getPath('userData'), 'claudeAccounts'), copilotAccountsDirectory: join(app.getPath('userData'), 'copilotAccounts'), antigravityModelsFile: join(app.getPath('userData'), 'antigravityModels.json'), antigravitySignInFolder: join(app.getPath('userData'), 'antigravitySignIn') })]);
     // Every assistant conversation, kept for the person (docs/proposals/assistantHistory.md).
     assistantHistory = createAssistantHistory({ directory: join(app.getPath('userData'), 'assistantHistory') });
     aiConfigurationStore = createAIConfigurationStore({

@@ -600,6 +600,21 @@ function chatGptFailure(error) {
 
 const terminalRefreshErrors = new Set(['invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired', 'refresh_token_invalidated', 'refresh_token_reused']);
 
+// How long renewing a ChatGPT sign-in may take.
+const chatGptRefreshMilliseconds = 30_000;
+
+// `promise`, or a rejection as cancelled as soon as `signal` ends, leaving `promise` to finish on its own.
+function untilCancelled(promise, signal) {
+    if (!signal) return promise;
+    const cancelled = () => new DOMException('The request was cancelled.', 'AbortError'); // i18n-ignore: a cancellation, which is never shown as an error
+    if (signal.aborted) return Promise.reject(cancelled());
+    return new Promise((resolve, reject) => {
+        const onAbort = () => reject(cancelled());
+        signal.addEventListener('abort', onAbort, { once: true });
+        promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    });
+}
+
 function chatGptProvider() {
     // One refresh at a time per refresh token: OpenAI replaces the refresh token on each use, so two at once would race.
     const refreshing = new Map();
@@ -638,6 +653,9 @@ function chatGptProvider() {
     }
 
     // The credential with an access token good for at least another minute, refreshing (and saving through `onCredential`) if not.
+    // The refresh is not ended by `signal`: OpenAI may have replaced the refresh token before a cancelled request stopped waiting,
+    // and the new one would then never be saved, ending the sign-in. It has a time limit of its own instead, and a request
+    // cancelled meanwhile stops waiting for it while it finishes.
     async function current({ credential, onCredential, signal, fetchImpl }) {
         const record = readChatGptCredential(credential);
         if (record.expiresAt - Date.now() > 60_000) return record;
@@ -648,7 +666,7 @@ function chatGptProvider() {
                 try {
                     const body = await tokenRequest(fetchImpl, {
                         grant_type: 'refresh_token', client_id: record.clientId, refresh_token: record.refreshToken, resource: chatGptResource
-                    }, signal);
+                    }, AbortSignal.timeout(chatGptRefreshMilliseconds));
                     const renewed = {
                         ...record, accessToken: body.access_token, refreshToken: body.refresh_token ?? record.refreshToken,
                         expiresAt: Date.now() + (Number(body.expires_in) || 3600) * 1000, scope: body.scope ?? record.scope
@@ -666,7 +684,7 @@ function chatGptProvider() {
             })();
             refreshing.set(record.refreshToken, pending);
         }
-        return pending;
+        return untilCancelled(pending, signal);
     }
 
     const apiBase = (configuration) => baseUrl({ ...configuration, provider: 'chatGpt', endpoint: configuration.endpoint || defaults.openAi });

@@ -1955,6 +1955,37 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
+    await run('a confidential project is sent to a hosted model only once the person agrees, asked again for each other provider and each time the project opens', async () => {
+        await freshExample();
+        const confidential = await evaluate(window, `(() => { const document = window.__debugProject.serialize(); document.ownership = { ...(document.ownership ?? {}), confidential: true }; return document; })()`);
+        const open = async () => {
+            await evaluate(window, `(async () => { await window.__debugProject.load(${JSON.stringify(confidential)}, 'confidential.kjt'); })()`);
+            await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'confidential'`, 'The confidential project did not open.');
+        };
+        await open();
+        await evaluate(window, `(() => { window.__asked = []; window.confirm = (text) => { window.__asked.push(text); return window.__answer; }; })()`);
+        const send = async (provider, answer = true) => {
+            await evaluate(window, `window.__answer = ${answer}`);
+            return evaluate(window, `window.__debugConfidentialAssistant.confirm(${JSON.stringify(provider)})`);
+        };
+        // Declined: not sent, and asked again next time.
+        assert.equal(await send('claudeCode', false), false);
+        assert.equal(await send('claudeCode'), true);
+        assert.equal(await send('claudeCode'), true);
+        assert.equal((await evaluate(window, `window.__asked.length`)), 2, 'Claude Code was asked about again after the person agreed.');
+        assert.match(await evaluate(window, `window.__asked[1]`), trPattern('assistant.confidentialConfirm', { provider: tr('vendorTools.claudeCode.name') }, { within: true }));
+        // Agreeing to one company is not agreeing to another; a local model is never asked about.
+        assert.equal(await send('copilotCli'), true);
+        assert.equal(await evaluate(window, `window.__asked.length`), 3, 'GitHub Copilot was sent the project on Claude Code\'s agreement.');
+        assert.equal(await send('ollama'), true);
+        assert.equal(await evaluate(window, `window.__asked.length`), 3, 'A local model was asked about.');
+        // Opening the project again asks again.
+        await open();
+        assert.equal(await send('claudeCode'), true);
+        assert.equal(await evaluate(window, `window.__asked.length`), 4, 'The agreement outlived the project being opened again.');
+        await evaluate(window, `(() => { window.confirm = () => true; })()`);
+    }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
+
     await run("the assistant opens by itself on a new project and when the tour ends, offers requests to start from, and shows where it went when closed", async () => {
         const { ipcMain } = await import('electron');
         const handlers = ipcMain._invokeHandlers;

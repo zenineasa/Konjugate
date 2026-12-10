@@ -18,9 +18,9 @@
 import { spawn as spawnProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { constants, readFileSync } from 'node:fs';
+import { constants, existsSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { AssistantProviderError } from './assistantProviders.mjs';
 import { messagePart, t } from './i18n.mjs';
 import { usageFrom } from './assistantUsage.mjs';
@@ -51,7 +51,14 @@ const linuxTerminals = Object.freeze([['x-terminal-emulator', '-e'], ['gnome-ter
 
 // `env`: the environment the tools are looked for in and run with, or a function giving it each time (one that changes while the app
 // runs). `installFolders: false` looks only on its PATH, not where the tools' installers put them.
-export function createVendorToolRunner({ spawn = spawnProcess, platform = process.platform, home = homedir(), env = process.env, installFolders = true } = {}) {
+// The script an npm launcher (a .cmd written by npm's cmd-shim) starts with Node, as a path relative to the launcher's folder,
+// or null when `text` is not such a launcher.
+export function npmShimScript(text) {
+    const found = /"%dp0%\\([^"%]+\.(?:js|cjs|mjs))"/i.exec(String(text ?? ''));
+    return found ? found[1] : null;
+}
+
+export function createVendorToolRunner({ spawn = spawnProcess, platform = process.platform, home = homedir(), env = process.env, installFolders = true, readText = (path) => readFileSync(path, 'utf8'), exists = existsSync } = {}) {
     const environment = typeof env === 'function' ? env : () => env;
     const names = (tool) => (platform === 'win32' ? [`${tool}.exe`, `${tool}.cmd`] : [tool]);
     // The tool's executable, or null when it is not installed where its installers put it.
@@ -73,6 +80,19 @@ export function createVendorToolRunner({ spawn = spawnProcess, platform = proces
         child.once('error', reject);
         child.once('spawn', () => { child.unref?.(); resolve(true); });
     });
+    // What to start for `path` with `args`, and whether through a shell. A .cmd needs cmd.exe on Windows, which would rewrite the
+    // arguments (quotes, % and ^) and refuses a command line over 8,191 characters, too short for Claude Code's instructions and
+    // schema. An npm launcher only starts a Node script, so that script is run with the launcher's own node.exe, or Node on the PATH,
+    // and no shell. Any other .cmd still goes through cmd.exe; every argument here is Konjugate's own, never the person's text.
+    function direct(path, args) {
+        if (platform !== 'win32' || !/\.cmd$/i.test(path)) return [path, args, false];
+        let script = null;
+        try { script = npmShimScript(readText(path)); } catch { /* unreadable: run through the shell */ }
+        if (!script) return [path, args, true];
+        const folder = dirname(path);
+        const node = join(folder, 'node.exe');
+        return [exists(node) ? node : 'node', [join(folder, script), ...args], false];
+    }
     return Object.freeze({
         platform, home, find,
         // Opens a terminal window of the person's own running `path` in the folder `cwd`, for a tool that signs in only in an
@@ -104,8 +124,8 @@ export function createVendorToolRunner({ spawn = spawnProcess, platform = proces
         run(path, args, { stdin = '', cwd, onLine, onErrorLine, signal, timeoutMilliseconds = 30_000, extraEnv = {} } = {}) {
             return new Promise((resolve, reject) => {
                 if (signal?.aborted) { reject(new DOMException('The request was cancelled.', 'AbortError')); return; }
-                // A .cmd needs a shell on Windows; every argument here is Konjugate's own, never the person's text.
-                const child = spawn(path, args, { cwd, env: { ...environment(), ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: platform === 'win32' && path.endsWith('.cmd') });
+                const [command, commandArgs, shell] = direct(path, args);
+                const child = spawn(command, commandArgs, { cwd, env: { ...environment(), ...extraEnv }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell });
                 let stdout = '';
                 let stderr = '';
                 let pending = '';
@@ -726,7 +746,7 @@ export function antigravityRunArguments({ schemaFile, model = 'default' }) {
 // It signs in only in an interactive session (Google's browser sign-in, kept in the system's keychain), has no status command and
 // no setting for another folder, so Konjugate uses the person's own sign-in: Sign in opens `agy` in a terminal window, and whether
 // it is signed in shows when it is used. `modelsFile` keeps the last list `agy models` gave, for the panel's model choice.
-function antigravityProvider({ runner, modelsFile = null }) {
+function antigravityProvider({ runner, modelsFile = null, signInFolder = null }) {
     const notInstalled = () => new AssistantProviderError(messagePart('vendorTools.antigravity.notInstalled'), 'toolNotInstalled');
     const notSignedIn = () => new AssistantProviderError(messagePart('vendorTools.antigravity.notSignedIn'), 'toolNotSignedIn');
     const limitReached = () => new AssistantProviderError(messagePart('vendorTools.antigravity.quotaUsedUp'), 'planLimitReached');
@@ -762,11 +782,12 @@ function antigravityProvider({ runner, modelsFile = null }) {
         get installNotice() { return t('vendorTools.antigravity.installNotice'); },
         async install({ signal, onOutput }) { return runInstaller({ runner, installer: antigravityInstaller, signal, onOutput }); },
         // Signing in happens in the tool's own interactive session, in a terminal window of its own, opened in one folder of
-        // Konjugate's that is used again each time (it must outlive the window, so it is not removed).
+        // Konjugate's that is used again each time (it must outlive the window, so it is not removed). It is the app's own folder,
+        // not one under /tmp, which every account on a Linux computer shares and where another could make it first.
         terminalSignIn: true,
         async signInWithTool({ onOutput } = {}) {
             const path = await executable();
-            const cwd = join(tmpdir(), 'konjugate-antigravity-sign-in');
+            const cwd = signInFolder ?? join(tmpdir(), 'konjugate-antigravity-sign-in');
             await mkdir(cwd, { recursive: true, mode: 0o700 });
             await runner.openTerminal(path, { cwd, title: t('vendorTools.antigravity.terminalTitle') });
             onOutput?.(t('vendorTools.antigravity.signInThere'));
@@ -867,13 +888,14 @@ function antigravityProvider({ runner, modelsFile = null }) {
 // `claudeConfigDirectory`: the folder that holds Konjugate's own Claude Code sign-in.
 // `claudeAccountsDirectory`: where further Claude accounts are kept, one folder each.
 // `copilotAccountsDirectory`: where Konjugate's own GitHub Copilot accounts are kept, one COPILOT_HOME each.
-// `antigravityModelsFile`: where the models the Antigravity CLI listed last are kept.
-export function createVendorToolProviders({ runner = createVendorToolRunner(), operationSchema, claudeConfigDirectory = null, claudeAccountsDirectory = null, copilotAccountsDirectory = null, antigravityModelsFile = null, uuidFactory } = {}) {
+// `antigravityModelsFile`: where the models the Antigravity CLI listed last are kept. `antigravitySignInFolder`: the folder its
+// sign-in terminal opens in, the app's own; without one, a folder of the person's own temporary folder.
+export function createVendorToolProviders({ runner = createVendorToolRunner(), operationSchema, claudeConfigDirectory = null, claudeAccountsDirectory = null, copilotAccountsDirectory = null, antigravityModelsFile = null, antigravitySignInFolder = null, uuidFactory } = {}) {
     if (!operationSchema) throw new Error('Vendor tool providers require an operation schema.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     return [
         claudeCodeProvider({ runner, configDirectory: claudeConfigDirectory, accountsDirectory: claudeAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),
         copilotProvider({ runner, accountsDirectory: copilotAccountsDirectory, ...(uuidFactory ? { uuidFactory } : {}) }),
-        antigravityProvider({ runner, modelsFile: antigravityModelsFile })
+        antigravityProvider({ runner, modelsFile: antigravityModelsFile, signInFolder: antigravitySignInFolder })
     // Copied with their getters (a name, a description, a note in the person's language), which are read each time, not once here
     // before the language is known.
     ].map((provider) => Object.freeze(Object.defineProperties({}, {

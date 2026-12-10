@@ -4651,6 +4651,11 @@ function resetTargetLatex(mode, stateLatex) {
     return `${stateLatex}^{+}=${stateLatex}${mode === 'adds' ? '+' : '-'}`;
 }
 
+// A math field says it changed as it loses the keyboard, and Tab takes it away in the middle of MathLive's own handling of the key: a commit
+// that redraws the card then takes the field away under it, and MathLive, reading its model after the change, throws. The value is read at
+// once and committed once that keystroke is over.
+const afterMathFieldKeystroke = (commit) => setTimeout(commit, 0);
+
 // A line's choice and its value field: `shown` what the field shows ({ mode, amount }, from resetValueMode), `stateLatex` the state as the
 // field writes it, `commitValue(latex)` writes the whole value as one undoable step.
 function wireResetValue(line, { resetId, shown, stateLatex, readOnly, commitValue }) {
@@ -4696,7 +4701,8 @@ function wireResetValue(line, { resetId, shown, stateLatex, readOnly, commitValu
     field.addEventListener('change', () => {
         // A field says it changed as it loses the keyboard, edited or not: what it showed, under the choice it had, is no edit.
         if (field.value === shown.amount && mode === shown.mode) return;
-        commitValue(composedResetValue(mode, field.value, stateLatex));
+        const value = composedResetValue(mode, field.value, stateLatex);
+        afterMathFieldKeystroke(() => commitValue(value));
     });
 }
 
@@ -4793,7 +4799,10 @@ function resetLine(node, state, reset, order, kind) {
     }
     // Only while this line is the one the open card shows: a field left behind by an undo, which closes the card, commits nothing.
     const current = () => line.isConnected && selectedNode === node && !$('#nodeEditor').classList.contains('hidden');
-    conditionField.addEventListener('change', () => { if (current()) commitReset(node, state, reset.id, { condition: conditionField.value }); });
+    conditionField.addEventListener('change', () => {
+        const condition = conditionField.value;
+        afterMathFieldKeystroke(() => { if (current()) commitReset(node, state, reset.id, { condition }); });
+    });
     const stateLatex = symbolLatex(state.symbol);
     wireResetValue(line, {
         resetId: reset.id, stateLatex, readOnly,
@@ -6894,7 +6903,10 @@ function relationshipResetLine(definition, reset, order, context) {
             snapshot.parameters = read.parameters;
         }, undoText('cards.edge.resets.undo.changed'));
     };
-    conditionField.addEventListener('change', () => commit({ condition: conditionField.value }));
+    conditionField.addEventListener('change', () => {
+        const condition = conditionField.value;
+        afterMathFieldKeystroke(() => commit({ condition }));
+    });
     wireResetValue(line, {
         resetId: reset.id, stateLatex: targetSymbol, readOnly: () => Boolean(activeResult) || !set,
         shown: resetValueMode(relationshipResetShown(definition, reset, reset.value?.latex, context), reset.value?.mathJson, relationshipResetStateSymbol(definition, context.nodes, reset),
@@ -14822,7 +14834,8 @@ function assistantTurnCheckpoints(turn, index) {
         ...(proposal ? [
             ['applyAgain', t('assistant.turn.applyAgain'), t('assistant.turn.applyAgainTitle')],
             ['askAbout', t('assistant.turn.askAbout'), t('assistant.turn.askAboutTitle')],
-            ...(forkable && !/^Apply again: /.test(turn.request) ? [['regenerate', t('assistant.regenerateAssistantProposal'), t('assistant.turn.regenerateTitle')]] : [])
+            // An agent's proposal was the agent's to make: the person's own model is not asked for another one.
+            ...(forkable && !/^Apply again: /.test(turn.request) && (turn.provider ?? turn.model?.provider) !== 'agent' ? [['regenerate', t('assistant.regenerateAssistantProposal'), t('assistant.turn.regenerateTitle')]] : [])
         ] : []),
         ...(applied ? [
             ['restoreBefore', t('assistant.turn.restoreBefore'), t('assistant.turn.restoreBeforeTitle')],
@@ -19773,10 +19786,20 @@ const agentRunConsent = new Map();
 // The agent's proposal under review in the panel: { requestId, agent, resolve, references }.
 let agentProposal = null;
 
+// While an AI agent's proposal is under review, the panel offers only Apply and Discard: revising or regenerating it would ask the person's
+// own model (or ask them to choose one), so the prompt, Regenerate… and the model setup are put away and a line says to ask the agent.
+function showAgentProposal(agent) {
+    $('#assistantPanel').classList.toggle('agentProposal', Boolean(agent));
+    $('#assistantAgentAsk').textContent = agent ? t('assistant.agent.askAgent', { agent: agent.name }) : '';
+    $('#assistantAgentAsk').hidden = !agent;
+    if (agent) showAssistantRegenerate(false);
+}
+
 function settleAgentProposal(outcome) {
     const waiting = agentProposal;
     if (!waiting) return;
     agentProposal = null;
+    showAgentProposal(null);
     waiting.resolve({ ...outcome, ...(outcome.applied ? { references: waiting.references } : {}) });
 }
 
@@ -19853,6 +19876,7 @@ const agentHandlers = {
         $('#assistantPanel').classList.remove('collapsed');
         return new Promise((resolve) => {
             agentProposal = { requestId, agent, references, resolve };
+            showAgentProposal(agent);
             signal.addEventListener('abort', () => {
                 if (agentProposal?.requestId !== requestId) return;
                 updateAssistantTurnOutcome(pendingAssistantTurnRecord, `Withdrawn by ${agent.name}`);
@@ -27082,8 +27106,10 @@ function renderArrayEditor() {
     if (definition.equationModel?.latex) lines.push(definition.equationModel.latex);
     const program = definition.implementation?.kind;
     for (const reset of definition.resets ?? []) {
-        // The state it sets by its symbol: as written, or read from its "source.x" / "target.x".
-        const symbol = reset.state ?? /^(?:source|target)\.(.+)$/.exec(reset.stateId ?? '')?.[1] ?? 'x';
+        // The state it sets by the name its condition and value read it with (targetX), so the line says which end changes, as both ends are
+        // members of the array; else by its symbol, as written or read from its "source.x" / "target.x".
+        const bound = (reset.bindings ?? []).find((binding) => binding.kind === 'state' && binding.stateId === reset.stateId && binding.symbol);
+        const symbol = bound ? latexForBinding(bound) : reset.state ?? /^(?:source|target)\.(.+)$/.exec(reset.stateId ?? '')?.[1] ?? 'x';
         if (reset.when?.latex && reset.value?.latex) lines.push(`${reset.when.latex} \\Rightarrow ${symbol}^{+} = ${reset.value.latex}`); // i18n-ignore: LaTeX, no words
     }
     $('#arrayDefinition').replaceChildren(...lines.map((latex) => Object.assign(document.createElement('div'), { innerHTML: latexMarkup(latex) })),

@@ -13,7 +13,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../src/mcpServer/main.mjs';
 import { createMcpServer, supportedProtocolVersions, ToolInputError } from '../src/mcpServer/protocol.mjs';
-import { knownRequirements, layOutNewNodes, summarizeSamples, thinSamples, unsupportedReason } from '../src/mcpServer/tools.mjs';
+import { knownRequirements, layOutNewNodes, reportedFindings, summarizeSamples, thinSamples, unsupportedReason } from '../src/mcpServer/tools.mjs';
 import { openWorkspace } from '../src/mcpServer/workspace.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
 
@@ -125,6 +125,16 @@ test('the folder: a file changed since it was last read or written is not writte
     await assert.rejects(workspace.write('theirs.kjt', Buffer.from('mine')), /already exists/);
     await workspace.write('model.kjt', Buffer.from('three'), { overwrite: true });
     assert.equal(await readFile(join(folder, 'model.kjt'), 'utf8'), 'three');
+});
+
+test('a completed run\'s findings are reported as the app lists them: an early growth finding only on a node a confirming check flagged', () => {
+    const early = (nodeId) => ({ nodeId, stateId: nodeId * 10, code: 'duringRunGrowthTrend', globalTime: 0.1 });
+    const confirmed = { nodeId: 2, stateId: 0, code: 'duringRunPotentiallyUnstable', globalTime: 0.5 };
+    assert.deepEqual(reportedFindings([early(1), early(2), confirmed], 'completed'), [early(2), confirmed]);
+    assert.deepEqual(reportedFindings([early(1)], 'completed'), [], 'a spring let go grows a few steps running, and that is all');
+    assert.deepEqual(reportedFindings([early(1)], undefined), [], 'a run that says nothing of how it ended ran to its end');
+    assert.deepEqual(reportedFindings([early(1)], 'diverged'), [early(1)], 'a run that stopped keeps what grew until it stopped');
+    assert.deepEqual(reportedFindings(undefined, 'completed'), []);
 });
 
 test('values read back thinned keep every peak, as a low and a high for each stretch', () => {
@@ -264,6 +274,13 @@ test('a bundled example is copied with its links; one that holds a program is re
     const tankRan = await server.call('run_model', { model: tank.structuredContent.model });
     assert.equal(tankRan.isError, undefined, tankRan.content[0].text);
     assert.equal(tankRan.structuredContent.configuration.targetTime, 60000, '100 steps of 600 s');
+    // The traffic ring's run raises an early growth finding on every car as the cars start to move (1,291 of them), and no confirming check
+    // flags any car: as the app lists a completed run, an agent is told of none.
+    const ring = await server.call('new_model', { example: 'papers/phantomTrafficJam' });
+    const ringRan = await server.call('run_model', { model: ring.structuredContent.model });
+    assert.equal(ringRan.isError, undefined, ringRan.content[0].text);
+    assert.deepEqual(ringRan.structuredContent.findings, []);
+    assert.match(ringRan.content[0].text, /No stability findings\./);
     const examples = (await server.call('new_model', { list_examples: true })).structuredContent.examples;
     assert.ok(examples.length > 20);
     const withProgram = [];

@@ -73,6 +73,7 @@
     "assistant.confidentialConfirm": "This project is marked confidential. Your request and a description of the model (its names, parameters and equations) will be sent to {provider}, an online provider that handles it under its own terms.\n\nSend it anyway?",
     "assistant.agent.confidentialConfirm": "“{project}” is marked confidential or kept with a password. {agent}, an AI agent connected to Konjugate, asks to see it: the model with its names, parameters and equations, and its results. What the agent sees may be sent to the company that runs it, under its own terms.\n\nShow it to {agent}?",
     "assistant.agent.proposalFrom": "Proposed by {agent}, an AI agent connected to Konjugate. Nothing changes until you apply it.",
+    "assistant.agent.askAgent": "To change it, ask {agent}: it sends its new proposal here.",
     "assistant.agent.run.kicker": "AI agent",
     "assistant.agent.run.title": "{agent} asks to run “{project}”",
     "assistant.agent.run.intro": "This project holds code that runs on this computer with your access to it: your files, your network and your other programs. {agent}, an AI agent connected to Konjugate, did not necessarily write it. Read each part before you agree; the run is shown here as your own runs are.",

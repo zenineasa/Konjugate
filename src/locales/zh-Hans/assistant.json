@@ -1,6 +1,7 @@
 {
     "assistant.about": "关于",
     "assistant.aboutReference": "关于：{summary}",
+    "assistant.agent.askAgent": "如需更改，请让 {agent} 修改：它会把新的提案发送到这里。",
     "assistant.agent.confidentialConfirm": "“{project}”被标记为机密或受密码保护。{agent} 是连接到 Konjugate 的 AI 代理，它请求查看：包括名称、参数和方程的模型，以及其结果。代理看到的内容可能会按其运营公司自己的条款发送给该公司。\n\n要向 {agent} 显示吗？",
     "assistant.agent.proposalFrom": "由连接到 Konjugate 的 AI 代理 {agent} 提出。在您应用之前，什么都不会改变。",
     "assistant.agent.run.again": "项目打开期间，如果其中任何部分发生变化，Konjugate 会再次询问。",

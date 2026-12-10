@@ -1,6 +1,7 @@
 {
     "assistant.about": "対象",
     "assistant.aboutReference": "対象：{summary}",
+    "assistant.agent.askAgent": "変更するには {agent} に頼んでください。新しい提案はここに届きます。",
     "assistant.agent.confidentialConfirm": "「{project}」は機密に指定されているか、パスワードで保護されています。Konjugate に接続している AI エージェント {agent} が、これを見ることを求めています。対象は、名前・パラメーター・式を含むモデルとその結果です。エージェントが見た内容は、エージェントを運営する企業に、その企業の規約のもとで送信されることがあります。\n\n{agent} に見せますか？",
     "assistant.agent.proposalFrom": "Konjugate に接続している AI エージェント {agent} からの提案です。適用するまで何も変わりません。",
     "assistant.agent.run.again": "プロジェクトを開いている間にどれかが変わった場合、Konjugate はもう一度確認します。",

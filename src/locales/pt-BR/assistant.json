@@ -1,6 +1,7 @@
 {
     "assistant.about": "Sobre",
     "assistant.aboutReference": "Sobre: {summary}",
+    "assistant.agent.askAgent": "Para alterá-la, peça a {agent}: ele envia a nova proposta para cá.",
     "assistant.agent.confidentialConfirm": "“{project}” está marcado como confidencial ou protegido por senha. {agent}, um agente de IA conectado ao Konjugate, pede para vê-lo: o modelo com seus nomes, parâmetros e equações, e seus resultados. O que o agente vê pode ser enviado à empresa que o opera, sob os termos dela.\n\nMostrar a {agent}?",
     "assistant.agent.proposalFrom": "Proposto por {agent}, um agente de IA conectado ao Konjugate. Nada muda até você aplicar.",
     "assistant.agent.run.again": "O Konjugate pergunta de novo se algo disso mudar enquanto o projeto estiver aberto.",

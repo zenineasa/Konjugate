@@ -1,6 +1,7 @@
 {
     "assistant.about": "관련 제안",
     "assistant.aboutReference": "관련 제안: {summary}",
+    "assistant.agent.askAgent": "바꾸려면 {agent}에게 요청하세요. 새 제안이 여기로 전송됩니다.",
     "assistant.agent.confidentialConfirm": "“{project}”은(는) 기밀로 표시되었거나 비밀번호로 보호되어 있습니다. Konjugate에 연결된 AI 에이전트 {agent}이(가) 이를 보려고 합니다. 이름, 파라미터, 방정식을 포함한 모델과 그 결과입니다. 에이전트가 본 내용은 에이전트를 운영하는 회사에 그 회사의 약관에 따라 전송될 수 있습니다.\n\n{agent}에게 보여 줄까요?",
     "assistant.agent.proposalFrom": "Konjugate에 연결된 AI 에이전트 {agent}의 제안입니다. 적용하기 전까지는 아무것도 바뀌지 않습니다.",
     "assistant.agent.run.again": "프로젝트가 열려 있는 동안 이 중 무엇이든 바뀌면 Konjugate가 다시 묻습니다.",

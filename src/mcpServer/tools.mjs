@@ -26,6 +26,7 @@ import { nativePartsOf } from '../nativeParts.mjs';
 import { settlingNodeProgramsRequirement } from '../nodeProgram.mjs';
 import { describeModelDiff, diffIsEmpty, diffModels } from '../modelDiff.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../projectFile.mjs';
+import { confirmedFindingsOnceCompleted } from '../stabilityFindingGroups.mjs';
 import { resetCrossingsRequirement, resetsRequirement } from '../resets.mjs';
 import { executionProjectDocument } from '../subsystems.mjs';
 import { arrayParameterIds, arrayTuningVariables, fileFormOfHeld, withArrayLiveLinked, heldRelationshipArrays, relationshipArraysRequirement, withArrayTuningLinked } from '../relationshipArrays.mjs';
@@ -146,6 +147,14 @@ function entityIndex(document) {
 }
 
 // The engine's problems, each with the entity it is about, as the assistant panel lists them.
+// A run's stability findings as the app lists them (src/stabilityFindingGroups.mjs): once the run has completed, an early growth finding
+// (a state's change grew a few steps running, as anything does as it starts to move) only on a node some confirming check also flagged.
+// A run that stopped keeps them all, for what grew until it stopped.
+export function reportedFindings(findings, lifecycle) {
+    const all = findings ?? [];
+    return !lifecycle || lifecycle === 'completed' ? confirmedFindingsOnceCompleted(all) : all;
+}
+
 function problemLines(issues, document) {
     const { names } = entityIndex(document);
     // A member of a relationship array, named as the app names it, by its array's numbering (docs/relationshipArrays.md).
@@ -354,7 +363,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         const samples = (ran.times ?? []).map((time, index) => ({ time, states: ran.stateIds.map((stateId, column) => ({ stateId, value: ran.values[index][column] })) }));
         const { states, names } = entityIndex(executionDocument(entry.document));
         const summary = summarizeSamples(samples, states);
-        const findings = (ran.findings ?? []).map((finding) => {
+        // As the app lists them once a run has completed: an early growth finding only where a confirming check also flagged its node.
+        const findings = reportedFindings(ran.findings, ran.lifecycle).map((finding) => {
             const about = names.get(String(finding.stateId)) ?? names.get(String(finding.nodeId));
             return `${about ? `${about}: ` : ''}${findingMessage(finding)}${Number.isFinite(finding.globalTime) ? ` (at t = ${round(finding.globalTime)} s)` : ''}`;
         });
@@ -649,7 +659,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             const wallSeconds = round((Date.now() - started) / 1000);
             const { states, names } = entityIndex(prepared);
             const summary = summarizeSamples(result.samples ?? [], states);
-            const findings = (result.stabilityFindings ?? []).map((finding) => {
+            const findings = reportedFindings(result.stabilityFindings, result.lifecycle).map((finding) => {
                 const about = names.get(String(finding.stateId)) ?? names.get(String(finding.nodeId));
                 return `${about ? `${about}: ` : ''}${findingMessage(finding)} (at t = ${round(finding.globalTime)} s)`;
             });

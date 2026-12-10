@@ -1327,6 +1327,9 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .validationIssue:hover { background: #182832; }
 .validationIssue i { width: 7px; height: 7px; margin-top: 2px; background: var(--orange); border-radius: 50%; }
 .validationIssue.error i { background: #d96f78; }
+/* An AI agent's proposal under review: only Apply and Discard, nothing that would ask the person's own model (showAgentProposal). */
+#assistantPanel.agentProposal #assistantSetup, #assistantPanel.agentProposal #assistantPromptForm, #assistantPanel.agentProposal #regenerateAssistantProposal,
+#assistantPanel.agentProposal #assistantRegenerateForm { display: none !important; }
 /* A growth marked as intended (docs/proposals/intendedGrowth.md): a note, its dot quieter than a warning's. */
 .validationIssue.note i { background: #6f9a8e; }
 .validationIssue strong, .validationIssue small { display: block; user-select: text; }

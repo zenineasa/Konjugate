@@ -3243,11 +3243,24 @@ export async function runInteractionTests(driver) {
             const renaming = call('change_model', { model, summary: 'Rename the hot body', operations: [{ kind: 'updateNode', nodeRef: 1, name: 'Heater' }] }, 60000);
             await waitFor(window, `!document.querySelector('#assistantProposal').hidden && !document.querySelector('#applyAssistantProposal').disabled`, 'The agent\'s change was not shown as a proposal.', 20000);
             assert.equal(await evaluate(window, `document.querySelector('#assistantProposalNote').textContent`), tr('assistant.agent.proposalFrom', { agent: 'interaction-agent' }));
+            // Only Apply and Discard: nothing that would ask the person's own model, or ask them to choose one, and a line to ask the agent.
+            const agentPanel = `(() => {
+                const shown = (selector) => getComputedStyle(document.querySelector(selector)).display !== 'none';
+                const ask = document.querySelector('#assistantAgentAsk');
+                return { agentOnly: document.querySelector('#assistantPanel').classList.contains('agentProposal'), prompt: shown('#assistantPromptForm'),
+                    regenerate: shown('#regenerateAssistantProposal'), setup: shown('#assistantSetup'), ask: ask.hidden ? null : ask.textContent };
+            })()`;
+            assert.deepEqual(await evaluate(window, agentPanel), { agentOnly: true, prompt: false, regenerate: false, setup: false, ask: tr('assistant.agent.askAgent', { agent: 'interaction-agent' }) });
             assert.equal(await evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 1).name`), 'Hot body', 'Nothing changes before Apply.');
             await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
             const renamed = await renaming;
             assert.equal(renamed.structuredContent?.applied, true, renamed.content[0].text);
             assert.equal(await evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 1).name`), 'Heater');
+            // Applied, the panel is the person's own again; the agent's turn offers no Regenerate, which would ask the person's model.
+            // The model setup comes back only where the person has no model of their own.
+            const noModel = await evaluate(window, `document.querySelector('#assistantPanel').classList.contains('needsModel')`);
+            assert.deepEqual(await evaluate(window, agentPanel), { agentOnly: false, prompt: true, regenerate: false, setup: noModel, ask: null });
+            assert.equal(await evaluate(window, `document.querySelectorAll('#assistantTranscript [data-turn-action="regenerate"]').length`), 0);
 
             // Discarded: the agent hears it, and the model stays as it was.
             const discarding = call('change_model', { model, operations: [{ kind: 'updateNode', nodeRef: 3, name: 'Room' }] }, 60000);
@@ -3255,6 +3268,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#discardAssistantProposal').click()`);
             const discarded = await discarding;
             assert.equal(discarded.structuredContent?.applied, false, discarded.content[0].text);
+            assert.equal(await evaluate(window, `document.querySelector('#assistantPanel').classList.contains('agentProposal')`), false, 'Discarded, the panel still held the agent\'s proposal.');
             assert.equal(await evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.id === 3).name`), 'Cold body');
             await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
 
@@ -7878,6 +7892,11 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, `document.querySelector('.relationshipResetChip[data-array-id]').textContent`), new RegExp(`Pulses ${escapeForPattern(tr('cards.relationshipArray.members', { count: 9 }))}`));
         await clickElement(window, `document.querySelector('.relationshipResetChip[data-array-id]')`);
         await waitFor(window, `${arrayCardOpen} && window.__arrayPicked() !== null`, 'The chip did not open the array\'s card on a member.');
+        // Its pulse sets the end it kicks by the name its value reads it with, targetX⁺ = targetX + ε: both ends are fireflies, so x⁺ alone
+        // would not say which.
+        const pulses = await evaluate(window, `[...document.querySelectorAll('#arrayDefinition > div')].map((line) => line.textContent).filter((text) => text.includes('epsilon'))`);
+        assert.equal(pulses.length, 2, `The array's card does not show its two pulses: ${JSON.stringify(pulses)}`);
+        for (const pulse of pulses) assert.match(pulse.replace(/\s+/g, ''), /(target|source)X\+?=\1X\+epsilon/, `A pulse does not say which end it sets: ${pulse}`);
         // Three fireflies copied and pasted: the three pulses between them come along, as relationships of their own.
         await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
         await clickElement(window, `document.querySelector('#copySelection')`);
@@ -15666,6 +15685,29 @@ class Heater(Node):
         assert.equal(plot.legend, true, 'A desktop plot keeps its legend.');
         assert.equal(plot.chips, false, 'A desktop plot has no phone chips.');
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+    });
+
+    await run('Tab out of an edited reset field saves the edit, with no error from the field the card redraws under it', async () => {
+        await freshExample('bouncingBall');
+        await openNode('Ball');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        const line = `document.querySelector('#nodeEditorStates .stateCard[data-symbol="velocity"] .resetLine')`;
+        await waitFor(window, `Boolean(${line})`, 'Velocity\'s reset has no line under its equation.');
+        await evaluate(window, `(() => {
+            window.__tabErrors = [];
+            window.addEventListener('error', (event) => window.__tabErrors.push(String(event.error?.stack ?? event.message)));
+        })()`);
+        // Each field edited, then left with a real Tab, which MathLive handles as moving to its next group while the field loses the keyboard.
+        for (const field of ['.resetCondition', '.resetValue']) {
+            // The window takes the keys, as a person's window does: a key sent to one without focus goes nowhere.
+            await window.focus();
+            await evaluate(window, `(() => { const f = ${line}.querySelector('${field}'); f.focus(); f.executeCommand('moveToMathfieldEnd'); f.executeCommand(['insert', '+0']); })()`);
+            await waitFor(window, `document.activeElement === ${line}.querySelector('${field}')`, `${field} did not take the keyboard.`);
+            await window.keyDown('Tab');
+            await window.keyUp('Tab');
+            await waitFor(window, `window.__debugProject.serialize().nodes.flatMap((node) => node.resets ?? []).some((reset) => (${field === '.resetCondition' ? 'reset.when' : 'reset.value'}?.latex ?? '').endsWith('+0'))`, `Tab out of ${field} did not save the edit.`);
+        }
+        assert.deepEqual(await evaluate(window, `window.__tabErrors`), [], 'Tab out of a reset field threw.');
     });
 
     await run('a reset under a state: the ball\'s bounce is said in words and marked ↯, + Add a reset adds one and undo takes it back, and a run draws each bounce as a jump', async () => {

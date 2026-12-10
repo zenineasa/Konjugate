@@ -317,7 +317,7 @@ Provider changes must preserve these invariants:
 
 1. Persisted credentials never cross into renderer-visible configuration data.
 2. Credentials are not written to logs, proposal errors or model context.
-3. Remote endpoints require HTTPS; HTTP is restricted to loopback hosts.
+3. An endpoint may be HTTPS or plain HTTP at any address, since Ollama has no HTTPS of its own and is often reached on the person's own network. Where an endpoint is is read from its address alone (`src/endpointReach.mjs`): Settings flags one on the internet that is unencrypted or is an Ollama, and a project marked confidential asks before it goes to an Ollama on the internet, as before any hosted provider.
 4. Provider output is treated as untrusted data.
 5. No proposal mutates the active model before host and native validation. A clarification response never reaches that path at all.
 6. The user explicitly approves the final proposal.

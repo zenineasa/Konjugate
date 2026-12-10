@@ -16339,10 +16339,12 @@ class Heater(Node):
             await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The new node\'s editor did not open.');
             await evaluate(window, `(() => { const element = document.querySelector('#editNodeProgramKind'); element.value = 'fmi'; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
             // Chosen from the library, where scenarios before may have put other FMUs, and the node is built from it.
+            // Once the node takes an FMU (chosen at once when the library holds only this one), as the card then offers the library's.
             const option = JSON.stringify(JSON.stringify([guid, version]));
+            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.kind === 'fmi'`, 'The node does not take an FMU.');
             await waitFor(window, `[...document.querySelector('#editNodeProgramFmu').options].some((item) => item.value === ${option})`, 'The FMU is not offered in the node\'s card.');
-            await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramFmu'); if (select.value !== ${option}) { select.value = ${option}; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
-            // Failing, it says what the card said and what the node holds (it failed once in a full run, never alone or under load).
+            await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramFmu'); if (window.__debugProject.serialize().nodes[0].implementation.fmuId !== ${JSON.stringify(guid)} || select.value !== ${option}) { select.value = ${option}; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+            // Failing, it says what the card said and what the node holds.
             await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.fmuId === ${JSON.stringify(guid)}`, 'The FMU was not chosen.', 10000).catch(async (error) => {
                 const seen = await evaluate(window, `JSON.stringify({ cardError: document.querySelector('#nodeProgramError')?.textContent ?? null, chosen: document.querySelector('#editNodeProgramFmu')?.value ?? null,
                     implementation: (({ kind, fmuId, fmuVersion } = {}) => ({ kind, fmuId, fmuVersion }))(window.__debugProject.serialize().nodes[0]?.implementation ?? {}) })`).catch(() => 'unknown');

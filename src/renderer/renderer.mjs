@@ -5240,6 +5240,12 @@ function renderNodeProgram(node) {
     const kind = implementation?.kind ?? '';
     $('#editNodeProgramKind').value = ['python', 'cpp', 'fmi'].includes(kind) ? kind : '';
     $('#nodeProgramFields').hidden = !implementation;
+    // The FMU list is drawn only for a node that takes an FMU: for any other it is emptied, and a drawing still under way for the node
+    // before is passed over, so it never holds another node's choice, which a node about to take an FMU would seem to have made.
+    if (kind !== 'fmi') {
+        $('#editNodeProgramFmu').replaceChildren();
+        nodeProgramFmusWritten.list = nodeProgramFmusWritten.about = ++nodeProgramFmusDrawing;
+    }
     if (!implementation) return;
     const isFmu = kind === 'fmi';
     $('#nodeProgramSourceFields').hidden = isFmu;

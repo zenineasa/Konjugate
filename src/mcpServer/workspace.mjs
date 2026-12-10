@@ -37,8 +37,15 @@ export async function openWorkspace(folder = defaultWorkspace()) {
             throw new ToolInputError(`Only ${[...extensions].join(' and ')} files are read or written here; "${basename(candidate)}" is not one.`);
         }
         // A link, or a folder that is a link, may point out of the workspace: what the path is once followed must still be inside it.
-        const parent = await realpath(dirname(candidate)).catch(() => null);
-        if (parent && !inside(parent)) throw new ToolInputError(`"${name}" leads out of Konjugate's folder, ${root}.`);
+        // Folders a save would make do not exist yet, so the nearest one that does is followed, or a link above them would let the save
+        // make them, and write the file, outside.
+        let existing = dirname(candidate);
+        let parent = null;
+        while (!parent) {
+            parent = await realpath(existing).catch((error) => (error.code === 'ENOENT' || error.code === 'ENOTDIR' ? null : Promise.reject(error)));
+            if (!parent) existing = dirname(existing);
+        }
+        if (!inside(parent)) throw new ToolInputError(`"${name}" leads out of Konjugate's folder, ${root}.`);
         const followed = await realpath(candidate).catch(() => null);
         if (followed && !inside(followed)) throw new ToolInputError(`"${name}" leads out of Konjugate's folder, ${root}.`);
         return candidate;

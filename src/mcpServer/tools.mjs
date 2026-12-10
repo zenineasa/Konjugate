@@ -597,11 +597,21 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             if (!entry.document.nodes.length) throw new ToolInputError('The model is empty: add nodes and states with change_model first.');
             const saved = entry.document.runConfigurations?.find((configuration) => configuration.id === entry.document.activeRunConfigurationId)
                 ?? entry.document.runConfigurations?.[0] ?? {};
-            const targetTime = duration ?? saved.targetTime ?? 10;
-            const globalTimeStep = step ?? saved.globalTimeStep ?? Math.min(targetTime / 1000, 1);
+            // With no duration from the call or the run settings, 10 s, unless that is shorter than the step: then 100 steps, as the
+            // app's Run until opens at (runUntil in the renderer), so Tank Calibration's 600 s step runs as it does in the app.
+            const savedStep = step ?? saved.globalTimeStep;
+            const targetTime = duration ?? saved.targetTime ?? (savedStep > 10 ? Number((100 * savedStep).toPrecision(12)) : 10);
+            const globalTimeStep = savedStep ?? Math.min(targetTime / 1000, 1);
             const interval = outputInterval ?? saved.outputInterval ?? Math.max(globalTimeStep, targetTime / 1000);
             for (const [name, value] of [['duration', targetTime], ['step', globalTimeStep], ['output_interval', interval]]) {
                 if (!(value > 0) || !Number.isFinite(value)) throw new ToolInputError(`"${name}" must be a positive number of seconds.`);
+            }
+            // A step or an interval longer than the run leaves the engine nothing to do but fail, which it would say less plainly. The
+            // duration may be the 10 s taken when neither the call nor the model's run settings give one, while the step is the model's.
+            for (const [name, value, given] of [['step', globalTimeStep, step], ['output_interval', interval, outputInterval]]) {
+                if (value <= targetTime) continue;
+                const durationFrom = duration !== undefined ? '' : saved.targetTime !== undefined ? ', the model\'s run settings\'' : ', taken because neither this call nor the model\'s run settings give one';
+                throw new ToolInputError(`The ${name === 'step' ? 'step' : 'output interval'} of ${value} s${given === undefined ? ' (from the model\'s run settings)' : ''} is longer than the ${targetTime} s run${durationFrom}. Give a "duration" of at least ${value} s, or a smaller "${name}".`);
             }
             if (targetTime / globalTimeStep > runLimits.steps) throw new ToolInputError(`A step of ${globalTimeStep} s over ${targetTime} s is more than ${runLimits.steps.toLocaleString('en')} steps. Take a larger step or a shorter run.`);
             if (targetTime / interval > runLimits.samples) throw new ToolInputError(`An output interval of ${interval} s over ${targetTime} s keeps more than ${runLimits.samples.toLocaleString('en')} samples. Take a larger interval.`);

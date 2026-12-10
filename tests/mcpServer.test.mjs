@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -107,6 +107,10 @@ test('the folder: a path out of it, by .., an absolute path or a link, and a fil
         await assert.rejects(workspace.read(name), ToolInputError, name);
     }
     await assert.rejects(workspace.write('away/new.kjt', Buffer.from('x')), ToolInputError);
+    // Through a linked folder into folders that do not exist yet, which a save would make outside.
+    await assert.rejects(workspace.write('away/made/deeper/new.kjt', Buffer.from('x')), ToolInputError);
+    await assert.rejects(stat(join(outside, 'made')), { code: 'ENOENT' }, 'nothing is made outside');
+    assert.equal((await workspace.write('mine/deeper/new.kjt', Buffer.from('x'))).name, 'mine/deeper/new.kjt', 'new folders inside are still made');
 });
 
 test('the folder: a file changed since it was last read or written is not written over unless asked', async (t) => {
@@ -220,6 +224,8 @@ test('an agent builds a model, runs it, opens it in the app, and reads back what
     assert.equal(read.structuredContent.series[0].values.length, 11);
     assert.match((await server.call('read_results', { run: ran.structuredContent.run, states: ['level'] })).content[0].text, /no state "level"/);
     assert.match((await server.call('run_model', { model, duration: 1e9, step: 1e-3 })).content[0].text, /more than 20,000,000 steps/);
+    assert.match((await server.call('run_model', { model, duration: 5, step: 10 })).content[0].text, /The step of 10 s is longer than the 5 s run\. Give a "duration" of at least 10 s/);
+    assert.match((await server.call('run_model', { model, duration: 5, step: 1, output_interval: 6 })).content[0].text, /The output interval of 6 s is longer than the 5 s run/);
 
     const shown = await server.call('open_in_app', { model, file: 'tank.kjt' });
     assert.equal(shown.isError, undefined, shown.content[0].text);
@@ -253,6 +259,11 @@ test('a bundled example is copied with its links; one that holds a program is re
     const ran = await server.call('run_model', { model: copied.structuredContent.model });
     assert.equal(ran.isError, undefined, ran.content[0].text);
     assert.equal(ran.structuredContent.configuration.targetTime, 5, 'the example\'s own run settings');
+    // Its run settings give a 600 s step and no duration: 10 s cannot run, so 100 steps, as the app's Run until opens at.
+    const tank = await server.call('new_model', { example: 'tankCalibration' });
+    const tankRan = await server.call('run_model', { model: tank.structuredContent.model });
+    assert.equal(tankRan.isError, undefined, tankRan.content[0].text);
+    assert.equal(tankRan.structuredContent.configuration.targetTime, 60000, '100 steps of 600 s');
     const examples = (await server.call('new_model', { list_examples: true })).structuredContent.examples;
     assert.ok(examples.length > 20);
     const withProgram = [];

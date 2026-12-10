@@ -1,4 +1,8 @@
 {
+    "dialogs.arrayMembersPlot.count": "{count} von {total} gewählt (höchstens {limit})",
+    "dialogs.arrayMembersPlot.kicker": "Beziehungs-Arrays",
+    "dialogs.arrayMembersPlot.plot": "Darstellen",
+    "dialogs.arrayMembersPlot.title": "Array-Mitglieder von {node} darstellen",
     "dialogs.closeResults.closeAndRemoveResults": "Ergebnisse schließen und entfernen?",
     "dialogs.closeResults.closeResultsMessage": "Wenn Sie diese Ergebnisse später wieder laden möchten, speichern Sie das Projekt vor dem Schließen mit Simulationsergebnissen. Sobald die Ergebnisansicht geschlossen ist, werden die Ergebnisse aus dieser Sitzung entfernt und lassen sich nicht wieder öffnen, sofern sie nicht gespeichert wurden.",
     "dialogs.closeResults.confirmCloseResults": "Ergebnisse schließen und entfernen",
@@ -203,6 +207,7 @@
     "dialogs.extensions.verification.unclaimed": "Herausgeber nicht bestätigt",
     "dialogs.extensions.verification.unsigned": "nicht signiert",
     "dialogs.extensions.verification.verified": "geprüft",
+    "dialogs.extensions.verification.verifiedPostQuantum": "geprüft, quantensicher",
     "dialogs.extensions.version": "Version",
     "dialogs.extensions.versionAvailable": "Version {latest} ist verfügbar (derzeit {installed}).",
     "dialogs.extensions.videos": "Videos",
@@ -419,9 +424,5 @@
     "dialogs.tutorials.tutorialsEmpty": "Dazu gibt es noch kein Tutorial. Das Menü „Beispiele“ und die Dokumentation decken mehr ab.",
     "dialogs.tutorials.tutorialsSearch": "Tutorials suchen, z. B. kalibrieren, Regler, Diagramm",
     "dialogs.tutorials.tutorialsSearchLabel": "Tutorials suchen",
-    "dialogs.tutorials.tutorialsTitle": "Tutorials",
-    "dialogs.arrayMembersPlot.kicker": "Beziehungs-Arrays",
-    "dialogs.arrayMembersPlot.title": "Array-Mitglieder von {node} darstellen",
-    "dialogs.arrayMembersPlot.count": "{count} von {total} gewählt (höchstens {limit})",
-    "dialogs.arrayMembersPlot.plot": "Darstellen"
+    "dialogs.tutorials.tutorialsTitle": "Tutorials"
 }

@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 import { t } from './i18n.mjs';
-import { inspectEntries, isPrefixOf, matchingPrefix, namespacePrefixPattern, signatureEntryName, signatureFormat, signatureFormatVersion, packageIdPattern, PackageArchiveError, failureReason, inspectPackageArchive, safeArchivePath, validatePackageManifest } from './packageInspection.mjs';
+import { algorithmName, hybridSignatureFormatVersion, inspectEntries, isPrefixOf, matchingPrefix, namespacePrefixPattern, readSignatureEntry, signatureEntryName, signatureFormat, packageIdPattern, PackageArchiveError, failureReason, inspectPackageArchive, safeArchivePath, validatePackageManifest } from './packageInspection.mjs';
 
 // What this module used to define itself and others import from here, now in packageInspection.mjs (which has no Node in it).
 export {
@@ -153,35 +153,67 @@ export function createPackageArchive({ packageManifest, contributionManifest, fi
 
 // Independent of zip byte layout (compression, entry order) -- only the set of (name, content)
 // pairs matters, so re-zipping identical contents (as signPackageArchive does, to add
-// signature.json) can't change what was signed.
-function contentDigest(files) {
-    const lines = Object.keys(files).sort().map((name) => `${name}:${createHash('sha256').update(files[name]).digest('hex')}`);
-    return createHash('sha256').update(lines.join('\n')).digest();
+// signature.json) can't change what was signed. SHA-256 for a version 1 signature, SHA-512 for version 2.
+function contentDigest(files, algorithm) {
+    const lines = Object.keys(files).sort().map((name) => `${name}:${createHash(algorithm).update(files[name]).digest('hex')}`);
+    return createHash(algorithm).update(lines.join('\n')).digest();
 }
 
-// privateKey: a PEM string or a crypto KeyObject for an Ed25519 private key (see docs/registry.md
-// for generating one). prefix: the namespace prefix this key is (expected to be) registered
-// under -- signing doesn't check the registry itself, only verifying does, so this can be done
-// entirely offline/in CI with no access to the registry.
-export function signPackageArchive(archive, { privateKey, prefix }) {
+// Which signature a key makes or checks: 'ed25519', 'ecdsa-p521-sha512', 'ml-dsa-87', or null for any other key.
+function keyAlgorithm(key) {
+    if (key.asymmetricKeyType === 'ed25519') return 'ed25519';
+    if (key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'secp521r1') return 'ecdsa-p521-sha512';
+    if (key.asymmetricKeyType === 'ml-dsa-87') return 'ml-dsa-87';
+    return null;
+}
+
+function signWith(algorithm, digest, key) {
+    // ECDSA's signature as r || s (IEEE P1363), the form WebCrypto checks, rather than node's DER default.
+    if (algorithm === 'ecdsa-p521-sha512') return cryptoSign('sha512', digest, { key, dsaEncoding: 'ieee-p1363' });
+    return cryptoSign(null, digest, key);
+}
+
+function verifyWith(algorithm, digest, key, signature) {
+    if (algorithm === 'ecdsa-p521-sha512') return cryptoVerify('sha512', digest, { key, dsaEncoding: 'ieee-p1363' }, signature);
+    return cryptoVerify(null, digest, key, signature);
+}
+
+// privateKeys: the publisher's two private keys, PEM strings or crypto KeyObjects in either order, an
+// ECDSA P-521 key and an ML-DSA-87 key (scripts/generateSigningKeys.mjs makes them; see docs/registry.md).
+// prefix: the namespace prefix these keys are (expected to be) registered under -- signing doesn't check
+// the registry itself, only verifying does, so this can be done entirely offline/in CI with no access to
+// the registry. The package is signed with both (format version 2); an Ed25519 key alone, which signed
+// version 1, is no longer taken.
+export function signPackageArchive(archive, { privateKeys, prefix }) {
     if (typeof prefix !== 'string' || !namespacePrefixPattern.test(prefix)) throw new PackageArchiveError('packages.signingPrefix', {}, 'INVALID_PREFIX');
+    const keys = (Array.isArray(privateKeys) ? privateKeys : []).map((key) => {
+        try {
+            return typeof key === 'string' ? createPrivateKey(key) : key;
+        } catch {
+            return null;
+        }
+    });
+    const byAlgorithm = new Map(keys.map((key) => [key ? keyAlgorithm(key) : null, key]));
+    if (keys.length !== 2 || !byAlgorithm.get('ecdsa-p521-sha512') || !byAlgorithm.get('ml-dsa-87')) {
+        throw new PackageArchiveError('packages.signingKeys', {}, 'INVALID_SIGNING_KEYS');
+    }
     const files = inspectEntries(archive);
     if (files[signatureEntryName]) throw new PackageArchiveError('packages.alreadySigned', {}, 'ALREADY_SIGNED');
-    const digest = contentDigest(files);
-    const keyObject = typeof privateKey === 'string' ? createPrivateKey(privateKey) : privateKey;
-    const signature = cryptoSign(null, digest, keyObject);
+    const digest = contentDigest(files, 'sha512');
     const signatureEntry = {
-        format: signatureFormat, formatVersion: signatureFormatVersion, prefix, algorithm: 'ed25519',
-        digest: `sha256:${digest.toString('hex')}`, signature: signature.toString('base64'), signedAt: new Date().toISOString()
+        format: signatureFormat, formatVersion: hybridSignatureFormatVersion, prefix, digest: `sha512:${digest.toString('hex')}`,
+        signatures: ['ecdsa-p521-sha512', 'ml-dsa-87'].map((algorithm) => ({ algorithm, signature: signWith(algorithm, digest, byAlgorithm.get(algorithm)).toString('base64') })),
+        signedAt: new Date().toISOString()
     };
     return Buffer.from(zipSync({ ...files, [signatureEntryName]: strToU8(JSON.stringify(signatureEntry, null, 2)) }, { level: 6, mtime: new Date('1980-01-01T00:00:00Z') }));
 }
 
 // namespaces: the parsed contents of loadNamespaceRegistry's return value (or { prefixes: {...} }; pass {} or omit
 // entirely to always get 'unclaimed'/'unsigned' rather than 'verified', e.g. if the caller has
-// no registry available). Returns { status, prefix?, owner?, reason? } and never throws for a
+// no registry available). Returns { status, prefix?, owner?, postQuantum?, reason? } and never throws for a
 // well-formed archive -- see the module comment above for why a failure here is a status to
-// display, not an error to propagate.
+// display, not an error to propagate. postQuantum: the signature is version 2, ECDSA P-521 and ML-DSA-87
+// both holding; a version 1 (Ed25519) signature verifies without it.
 export function verifyPackageArchive(archive, { namespaces } = {}) {
     const { packageManifest, files } = inspectPackageArchive(archive);
     const packageId = packageManifest.packageId;
@@ -194,36 +226,40 @@ export function verifyPackageArchive(archive, { namespaces } = {}) {
     } catch {
         return { status: 'invalid', reason: t('packages.signature.notJson') };
     }
-    if (signatureEntry.format !== signatureFormat || signatureEntry.formatVersion !== signatureFormatVersion || signatureEntry.algorithm !== 'ed25519') {
-        return { status: 'invalid', reason: t('packages.signature.format') };
-    }
+    const read = readSignatureEntry(signatureEntry);
+    if (read.reason) return { status: 'invalid', reason: t(read.reason) };
     if (typeof signatureEntry.prefix !== 'string' || !isPrefixOf(signatureEntry.prefix, packageId)) {
         return { status: 'invalid', reason: t('packages.signature.prefixClaim') };
     }
-    const entry = namespaces?.prefixes?.[signatureEntry.prefix];
-    if (!entry) return { status: 'invalid', reason: t('packages.signature.notReserved', { prefix: signatureEntry.prefix }), prefix: signatureEntry.prefix };
+    const prefix = signatureEntry.prefix;
+    const entry = namespaces?.prefixes?.[prefix];
+    if (!entry) return { status: 'invalid', reason: t('packages.signature.notReserved', { prefix }), prefix };
     const filesWithoutSignature = Object.fromEntries(Object.entries(files).filter(([name]) => name !== signatureEntryName));
-    const digest = contentDigest(filesWithoutSignature);
-    if (`sha256:${digest.toString('hex')}` !== signatureEntry.digest) {
-        return { status: 'invalid', reason: t('packages.signature.digest'), prefix: signatureEntry.prefix };
-    }
-    let signatureBytes;
-    try {
-        signatureBytes = Buffer.from(signatureEntry.signature, 'base64');
-    } catch {
-        return { status: 'invalid', reason: t('packages.signature.base64'), prefix: signatureEntry.prefix };
-    }
-    const publicKeys = Array.isArray(entry.publicKeys) ? entry.publicKeys : [];
-    const verified = publicKeys.some((pem) => {
+    const digest = contentDigest(filesWithoutSignature, read.digestAlgorithm);
+    if (digest.toString('hex') !== read.digest) return { status: 'invalid', reason: t('packages.signature.digest'), prefix };
+    const publicKeys = (Array.isArray(entry.publicKeys) ? entry.publicKeys : []).flatMap((pem) => {
         try {
-            return cryptoVerify(null, digest, createPublicKey(pem), signatureBytes);
+            const key = createPublicKey(pem);
+            return [{ key, algorithm: keyAlgorithm(key) }];
         } catch {
-            return false;
+            return [];
         }
     });
-    return verified
-        ? { status: 'verified', prefix: signatureEntry.prefix, owner: entry.owner }
-        : { status: 'invalid', reason: t('packages.signature.noKey'), prefix: signatureEntry.prefix };
+    // Every signature the format carries must hold, each against a registered key of its own kind.
+    for (const { algorithm, signature } of read.signatures) {
+        const candidates = publicKeys.filter((candidate) => candidate.algorithm === algorithm);
+        if (!candidates.length) return { status: 'invalid', reason: t('packages.signature.noKeyOfKind', { algorithm: algorithmName(algorithm), prefix }), prefix };
+        const signatureBytes = Buffer.from(signature, 'base64');
+        const holds = candidates.some(({ key }) => {
+            try {
+                return verifyWith(algorithm, digest, key, signatureBytes);
+            } catch {
+                return false;
+            }
+        });
+        if (!holds) return { status: 'invalid', reason: t('packages.signature.noKey'), prefix };
+    }
+    return { status: 'verified', prefix, owner: entry.owner, postQuantum: read.version === hybridSignatureFormatVersion };
 }
 
 // ---- Registry (see docs/registry.md) -----------------------------------------------------------
@@ -266,6 +302,16 @@ export function validateNamespaceEntry(entry, prefix) {
     if (!Array.isArray(entry.publicKeys) || !entry.publicKeys.length || entry.publicKeys.some((key) => typeof key !== 'string' || !key)) {
         invalid('publicKeys must be a non-empty list of PEM-encoded keys.');
     }
+    // Each a key one of the checks uses: Ed25519 (version 1 signatures), or ECDSA P-521 and ML-DSA-87 (version 2, both needed).
+    entry.publicKeys.forEach((pem, index) => {
+        let key;
+        try {
+            key = createPublicKey(pem);
+        } catch {
+            invalid(`publicKeys[${index}] is not a PEM-encoded public key.`);
+        }
+        if (!keyAlgorithm(key)) invalid(`publicKeys[${index}] is an ${key.asymmetricKeyType} key; a key must be Ed25519, ECDSA P-521 or ML-DSA-87.`);
+    });
     for (const optional of ['title', 'description', 'license', 'commercialLicenseUrl', 'domain', 'url', 'downloadUrl']) {
         if (entry[optional] !== undefined && (typeof entry[optional] !== 'string' || !entry[optional])) invalid(`${optional}, if present, must be a non-empty string.`);
     }

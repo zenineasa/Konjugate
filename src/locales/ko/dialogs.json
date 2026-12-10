@@ -207,6 +207,7 @@
     "dialogs.extensions.verification.unclaimed": "확인되지 않은 게시자",
     "dialogs.extensions.verification.unsigned": "서명 없음",
     "dialogs.extensions.verification.verified": "확인됨",
+    "dialogs.extensions.verification.verifiedPostQuantum": "확인됨, 양자내성",
     "dialogs.extensions.version": "버전",
     "dialogs.extensions.versionAvailable": "버전 {latest}을(를) 사용할 수 있습니다(현재 {installed}).",
     "dialogs.extensions.videos": "동영상",

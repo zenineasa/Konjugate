@@ -203,6 +203,7 @@
     "dialogs.extensions.verification.unclaimed": "unclaimed publisher",
     "dialogs.extensions.verification.unsigned": "unsigned",
     "dialogs.extensions.verification.verified": "verified",
+    "dialogs.extensions.verification.verifiedPostQuantum": "verified, post-quantum",
     "dialogs.extensions.version": "Version",
     "dialogs.extensions.versionAvailable": "Version {latest} is available (currently {installed}).",
     "dialogs.extensions.videos": "Videos",

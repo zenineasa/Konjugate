@@ -207,6 +207,7 @@
     "dialogs.extensions.verification.unclaimed": "publicador não reivindicado",
     "dialogs.extensions.verification.unsigned": "sem assinatura",
     "dialogs.extensions.verification.verified": "verificado",
+    "dialogs.extensions.verification.verifiedPostQuantum": "verificado, pós-quântico",
     "dialogs.extensions.version": "Versão",
     "dialogs.extensions.versionAvailable": "A versão {latest} está disponível (atual: {installed}).",
     "dialogs.extensions.videos": "Vídeos",

@@ -33,10 +33,11 @@ const permissionWords = {
 function describeVerification(verification) {
     if (!verification) return null;
     switch (verification.status) {
-        case 'verified': return t('packages.review.verified', { owner: verification.owner, prefix: verification.prefix });
+        case 'verified': return t(verification.postQuantum ? 'packages.review.verifiedPostQuantum' : 'packages.review.verified', { owner: verification.owner, prefix: verification.prefix });
         case 'unsigned': return t('packages.review.unsigned', { prefix: verification.reservedPrefix });
         case 'unclaimed': return t('packages.review.unclaimed');
-        case 'unverifiable': return t('packages.review.unverifiable');
+        // Which algorithm this browser lacks (ML-DSA-87 is not yet in every browser's WebCrypto).
+        case 'unverifiable': return `${t('packages.review.unverifiable')} ${verification.reason ?? ''}`.trim();
         default: return t('packages.review.invalid', { reason: verification.reason });
     }
 }

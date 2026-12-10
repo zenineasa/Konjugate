@@ -1,9 +1,9 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
 import test from 'node:test';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { createPackageArchive, registryImagePathPattern, registryScreenshotPathPattern, registryVideoUrlPattern, signPackageArchive, verifyPackageArchive } from '../src/packageArchive.mjs';
 import { verifyPackageArchiveAsync } from '../src/packageSignature.mjs';
 import { buildRegistryMirror } from '../src/webRegistryMirror.mjs';
@@ -18,35 +18,67 @@ const pluginArchive = (version = '1.0.0', packageId = 'example.parts') => create
     files: { 'parts.kjt': strToU8('{}') }
 });
 
-test('the web check of a signature agrees with the desktop\'s on every status', async () => {
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const other = generateKeyPairSync('ed25519');
-    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: [pem(publicKey, 'spki')] } } };
-    const signed = signPackageArchive(pluginArchive(), { privateKey: pem(privateKey, 'pkcs8'), prefix: 'example' });
-    const wrongKey = signPackageArchive(pluginArchive(), { privateKey: pem(other.privateKey, 'pkcs8'), prefix: 'example' });
+// A publisher's two signing keys, and a version 1 (Ed25519) signature made as packages were signed before.
+function hybridKeys() {
+    const ecdsa = generateKeyPairSync('ec', { namedCurve: 'P-521' });
+    const mlDsa = generateKeyPairSync('ml-dsa-87');
+    return { privateKeys: [pem(ecdsa.privateKey, 'pkcs8'), pem(mlDsa.privateKey, 'pkcs8')], publicKeys: [pem(ecdsa.publicKey, 'spki'), pem(mlDsa.publicKey, 'spki')] };
+}
+function signClassically(archive, privateKey, prefix) {
+    const files = unzipSync(archive);
+    const lines = Object.keys(files).sort().map((name) => `${name}:${createHash('sha256').update(files[name]).digest('hex')}`);
+    const digest = createHash('sha256').update(lines.join('\n')).digest();
+    const entry = { format: 'konjugate-package-signature', formatVersion: 1, prefix, algorithm: 'ed25519', digest: `sha256:${digest.toString('hex')}`, signature: cryptoSign(null, digest, privateKey).toString('base64') };
+    return zipSync({ ...files, 'signature.json': strToU8(JSON.stringify(entry)) });
+}
+const changeSignature = (archive, change) => {
+    const files = unzipSync(archive);
+    return zipSync({ ...files, 'signature.json': strToU8(JSON.stringify(change(JSON.parse(new TextDecoder().decode(files['signature.json']))))) });
+};
+
+test('the web check of a signature agrees with the desktop\'s on every status, for both formats', async () => {
+    const keys = hybridKeys();
+    const other = hybridKeys();
+    const classical = generateKeyPairSync('ed25519');
+    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: [...keys.publicKeys, pem(classical.publicKey, 'spki')] } } };
+    const signed = signPackageArchive(pluginArchive(), { privateKeys: keys.privateKeys, prefix: 'example' });
+    const wrongKeys = signPackageArchive(pluginArchive(), { privateKeys: other.privateKeys, prefix: 'example' });
+    const older = signClassically(pluginArchive(), classical.privateKey, 'example');
+    const mixed = changeSignature(signed, (entry) => ({ ...entry, signatures: [entry.signatures[0], JSON.parse(new TextDecoder().decode(unzipSync(wrongKeys)['signature.json'])).signatures[1]] }));
     const cases = [
-        [signed, namespaces], [wrongKey, namespaces], [pluginArchive(), namespaces], [pluginArchive(), { prefixes: {} }], [signed, { prefixes: {} }],
-        [signed, { prefixes: { example: { owner: 'X', publicKeys: [pem(other.publicKey, 'spki'), pem(publicKey, 'spki')] } } }]
+        [signed, namespaces], [wrongKeys, namespaces], [older, namespaces], [mixed, namespaces], [pluginArchive(), namespaces], [pluginArchive(), { prefixes: {} }], [signed, { prefixes: {} }],
+        [signed, { prefixes: { example: { owner: 'X', publicKeys: [...other.publicKeys, ...keys.publicKeys] } } }],
+        [signed, { prefixes: { example: { owner: 'X', publicKeys: [keys.publicKeys[0]] } } }],
+        [signed, { prefixes: { example: { owner: 'X', publicKeys: [keys.publicKeys[1]] } } }],
+        [older, { prefixes: { example: { owner: 'X', publicKeys: keys.publicKeys } } }],
+        [changeSignature(signed, (entry) => ({ ...entry, signatures: entry.signatures.slice(1) })), namespaces]
     ];
     for (const [archive, registry] of cases) assert.deepEqual(await verifyPackageArchiveAsync(archive, { namespaces: registry }), verifyPackageArchive(archive, { namespaces: registry }));
-    assert.equal((await verifyPackageArchiveAsync(signed, { namespaces })).status, 'verified');
+    assert.deepEqual(await verifyPackageArchiveAsync(signed, { namespaces }), { status: 'verified', prefix: 'example', owner: 'Example Org', postQuantum: true });
+    assert.equal((await verifyPackageArchiveAsync(older, { namespaces })).postQuantum, false);
 });
 
-test('a changed file, a changed signature and a browser without Ed25519 are each reported, not trusted', async () => {
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: [pem(publicKey, 'spki')] } } };
-    const signed = signPackageArchive(pluginArchive(), { privateKey: pem(privateKey, 'pkcs8'), prefix: 'example' });
-    const { unzipSync } = await import('fflate');
+test('a changed file, a changed signature and a browser without an algorithm are each reported, not trusted', async () => {
+    const keys = hybridKeys();
+    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: keys.publicKeys } } };
+    const signed = signPackageArchive(pluginArchive(), { privateKeys: keys.privateKeys, prefix: 'example' });
     const files = unzipSync(signed);
     const tampered = zipSync({ ...files, 'plugin.json': strToU8(JSON.stringify({ pluginId: 'example.parts', name: 'Evil', version: '1.0.0', apiVersion: 1, permissions: [], contributes: [{ kind: 'example', exampleId: 'parts', apiVersion: 1, name: 'Parts', entry: 'parts.kjt' }] })) });
     assert.match((await verifyPackageArchiveAsync(tampered, { namespaces })).reason, /digest does not match/);
-    const broken = { ...JSON.parse(new TextDecoder().decode(files['signature.json'])) };
-    broken.signature = Buffer.alloc(64).toString('base64');
-    const resigned = zipSync({ ...files, 'signature.json': strToU8(JSON.stringify(broken)) });
+    const resigned = changeSignature(signed, (entry) => ({ ...entry, signatures: entry.signatures.map((item) => (item.algorithm === 'ml-dsa-87' ? { ...item, signature: Buffer.alloc(4627).toString('base64') } : item)) }));
     assert.match((await verifyPackageArchiveAsync(resigned, { namespaces })).reason, /does not verify/);
-    const noEd25519 = { generateKey: async () => { throw new Error('unsupported'); }, digest: async () => new ArrayBuffer(0) };
-    const result = await verifyPackageArchiveAsync(signed, { namespaces, subtle: noEd25519 });
+    // A browser whose WebCrypto has ECDSA but not ML-DSA (Chrome has both; not every browser has ML-DSA yet): nothing claimed.
+    const { webcrypto } = await import('node:crypto');
+    const withoutMlDsa = new Proxy(webcrypto.subtle, {
+        get: (target, name) => (name === 'generateKey'
+            ? async (algorithm, ...rest) => { if (String(algorithm.name).startsWith('ML-DSA')) throw new Error('unsupported'); return target.generateKey(algorithm, ...rest); }
+            : target[name].bind(target))
+    });
+    const result = await verifyPackageArchiveAsync(signed, { namespaces, subtle: withoutMlDsa });
     assert.equal(result.status, 'unverifiable');
+    assert.match(result.reason, /cannot check ML-DSA-87 signatures/);
+    const nothing = { generateKey: async () => { throw new Error('unsupported'); }, digest: async () => new ArrayBuffer(0) };
+    assert.match((await verifyPackageArchiveAsync(signed, { namespaces, subtle: nothing })).reason, /cannot check ECDSA P-521 signatures/);
 });
 
 test('path shapes the page checks are the ones the desktop checks', () => {

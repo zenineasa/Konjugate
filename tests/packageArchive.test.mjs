@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -302,27 +302,123 @@ function pem(keyObject, type) {
     return keyObject.export({ type, format: 'pem' }).toString();
 }
 
-test('a signed package verifies against its namespace entry', () => {
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: [pem(publicKey, 'spki')] } } };
-    const signed = signPackageArchive(addonArchive(), { privateKey: pem(privateKey, 'pkcs8'), prefix: 'example' });
+// A publisher's two signing keys, as scripts/generateSigningKeys.mjs makes them: privateKeys to sign with, publicKeys for the entry.
+function hybridKeys() {
+    const ecdsa = generateKeyPairSync('ec', { namedCurve: 'P-521' });
+    const mlDsa = generateKeyPairSync('ml-dsa-87');
+    return {
+        ecdsa, mlDsa,
+        privateKeys: [pem(ecdsa.privateKey, 'pkcs8'), pem(mlDsa.privateKey, 'pkcs8')],
+        publicKeys: [pem(ecdsa.publicKey, 'spki'), pem(mlDsa.publicKey, 'spki')]
+    };
+}
+
+// A version 1 signature, Ed25519 over the SHA-256 content digest, as packages were signed before: made here, since
+// signPackageArchive no longer makes one, to check such packages still verify.
+function signClassically(archive, privateKey, prefix) {
+    const files = unzipSync(archive);
+    const lines = Object.keys(files).sort().map((name) => `${name}:${createHash('sha256').update(files[name]).digest('hex')}`);
+    const digest = createHash('sha256').update(lines.join('\n')).digest();
+    const entry = { format: 'konjugate-package-signature', formatVersion: 1, prefix, algorithm: 'ed25519', digest: `sha256:${digest.toString('hex')}`, signature: cryptoSign(null, digest, privateKey).toString('base64') };
+    return Buffer.from(zipSync({ ...files, 'signature.json': strToU8(JSON.stringify(entry)) }));
+}
+
+const withSignatureEntry = (archive, change) => {
+    const files = unzipSync(archive);
+    const entry = change(JSON.parse(new TextDecoder().decode(files['signature.json'])));
+    return Buffer.from(zipSync({ ...files, 'signature.json': strToU8(JSON.stringify(entry)) }));
+};
+
+test('a signed package verifies against its namespace entry, signed with ECDSA P-521 and ML-DSA-87 together', () => {
+    const keys = hybridKeys();
+    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: keys.publicKeys } } };
+    const signed = signPackageArchive(addonArchive(), { privateKeys: keys.privateKeys, prefix: 'example' });
     const result = verifyPackageArchive(signed, { namespaces });
-    assert.deepEqual(result, { status: 'verified', prefix: 'example', owner: 'Example Org' });
+    assert.deepEqual(result, { status: 'verified', prefix: 'example', owner: 'Example Org', postQuantum: true });
+    const entry = JSON.parse(new TextDecoder().decode(unzipSync(signed)['signature.json']));
+    assert.equal(entry.formatVersion, 2);
+    assert.match(entry.digest, /^sha512:[0-9a-f]{128}$/);
+    assert.deepEqual(entry.signatures.map((item) => item.algorithm), ['ecdsa-p521-sha512', 'ml-dsa-87']);
+    // The keys in either order sign the same way.
+    const reversed = signPackageArchive(addonArchive(), { privateKeys: [...keys.privateKeys].reverse(), prefix: 'example' });
+    assert.equal(verifyPackageArchive(reversed, { namespaces }).status, 'verified');
     // Signing must not disturb the package's own contents -- it only adds one file.
     assert.equal(inspectPackageArchive(signed, { extension: '.kja' }).packageManifest.packageId, 'example.helloWorld');
 });
 
-test('key rotation: an older registered key still verifies alongside a newer one', () => {
-    const older = generateKeyPairSync('ed25519');
-    const newer = generateKeyPairSync('ed25519');
-    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: [pem(newer.publicKey, 'spki'), pem(older.publicKey, 'spki')] } } };
-    const signed = signPackageArchive(addonArchive(), { privateKey: pem(older.privateKey, 'pkcs8'), prefix: 'example' });
-    assert.equal(verifyPackageArchive(signed, { namespaces }).status, 'verified');
+test('a package signed with Ed25519 before still verifies, not as post-quantum, until its prefix drops the Ed25519 key', () => {
+    const classical = generateKeyPairSync('ed25519');
+    const keys = hybridKeys();
+    const signed = signClassically(addonArchive(), classical.privateKey, 'example');
+    const both = { prefixes: { example: { owner: 'Example Org', publicKeys: [pem(classical.publicKey, 'spki'), ...keys.publicKeys] } } };
+    assert.deepEqual(verifyPackageArchive(signed, { namespaces: both }), { status: 'verified', prefix: 'example', owner: 'Example Org', postQuantum: false });
+    // Once the publisher has signed again and removed the Ed25519 key, an Ed25519 signature (one a quantum computer could forge)
+    // no longer counts for the prefix.
+    const result = verifyPackageArchive(signed, { namespaces: { prefixes: { example: { owner: 'Example Org', publicKeys: keys.publicKeys } } } });
+    assert.equal(result.status, 'invalid');
+    assert.match(result.reason, /no registered Ed25519 key/);
+});
+
+test('both signatures must hold, each against a registered key of its own kind', () => {
+    const keys = hybridKeys();
+    const other = hybridKeys();
+    const signed = signPackageArchive(addonArchive(), { privateKeys: keys.privateKeys, prefix: 'example' });
+    const registered = (publicKeys) => ({ prefixes: { example: { owner: 'Example Org', publicKeys } } });
+    // A registry entry with only one of the two kinds of key cannot confirm the other signature.
+    for (const [publicKeys, missing] of [[[keys.publicKeys[1]], /ECDSA P-521/], [[keys.publicKeys[0]], /ML-DSA-87/]]) {
+        const result = verifyPackageArchive(signed, { namespaces: registered(publicKeys) });
+        assert.equal(result.status, 'invalid');
+        assert.match(result.reason, missing);
+    }
+    // One signature from another publisher's key: the package's ECDSA holds, its ML-DSA does not, and the other way round.
+    const theirs = JSON.parse(new TextDecoder().decode(unzipSync(signPackageArchive(addonArchive(), { privateKeys: other.privateKeys, prefix: 'example' }))['signature.json']));
+    for (const algorithm of ['ecdsa-p521-sha512', 'ml-dsa-87']) {
+        const mixed = withSignatureEntry(signed, (entry) => ({ ...entry, signatures: entry.signatures.map((item) => (item.algorithm === algorithm ? theirs.signatures.find((t) => t.algorithm === algorithm) : item)) }));
+        const result = verifyPackageArchive(mixed, { namespaces: registered(keys.publicKeys) });
+        assert.equal(result.status, 'invalid', algorithm);
+        assert.match(result.reason, /does not verify/);
+    }
+    // Every key of the publisher listed, the other publisher's too: still both of this package's own.
+    assert.equal(verifyPackageArchive(signed, { namespaces: registered([...other.publicKeys, ...keys.publicKeys]) }).status, 'verified');
+});
+
+test('a version 2 signature with one signature dropped, doubled or swapped for Ed25519 is not the format', () => {
+    const keys = hybridKeys();
+    const classical = generateKeyPairSync('ed25519');
+    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: [...keys.publicKeys, pem(classical.publicKey, 'spki')] } } };
+    const signed = signPackageArchive(addonArchive(), { privateKeys: keys.privateKeys, prefix: 'example' });
+    const changes = [
+        (entry) => ({ ...entry, signatures: entry.signatures.slice(1) }),
+        (entry) => ({ ...entry, signatures: [entry.signatures[1], entry.signatures[1]] }),
+        (entry) => ({ ...entry, signatures: [{ algorithm: 'ed25519', signature: 'AAAA' }, entry.signatures[1]] }),
+        (entry) => ({ ...entry, digest: entry.digest.replace('sha512', 'sha256') }),
+        (entry) => ({ ...entry, formatVersion: 3 })
+    ];
+    for (const change of changes) {
+        const result = verifyPackageArchive(withSignatureEntry(signed, change), { namespaces });
+        assert.equal(result.status, 'invalid');
+        assert.match(result.reason, /format or algorithm/);
+    }
+});
+
+test('signing takes an ECDSA P-521 key and an ML-DSA-87 key, and nothing else', () => {
+    const keys = hybridKeys();
+    const refused = [
+        [pem(generateKeyPairSync('ed25519').privateKey, 'pkcs8')],
+        [keys.privateKeys[0]],
+        [keys.privateKeys[0], keys.privateKeys[0]],
+        [pem(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, 'pkcs8'), keys.privateKeys[1]],
+        [keys.privateKeys[0], 'not a key'],
+        undefined
+    ];
+    for (const privateKeys of refused) {
+        assert.throws(() => signPackageArchive(addonArchive(), { privateKeys, prefix: 'example' }),
+            (error) => error instanceof PackageArchiveError && error.code === 'INVALID_SIGNING_KEYS');
+    }
 });
 
 test('an unsigned package under a reserved prefix reports "unsigned", not "unclaimed"', () => {
-    const { publicKey } = generateKeyPairSync('ed25519');
-    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: [pem(publicKey, 'spki')] } } };
+    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: hybridKeys().publicKeys } } };
     const result = verifyPackageArchive(addonArchive(), { namespaces });
     assert.deepEqual(result, { status: 'unsigned', reservedPrefix: 'example' });
 });
@@ -335,9 +431,9 @@ test('an unsigned package under no reserved prefix reports "unclaimed"', () => {
 });
 
 test('tampering with a signed package after signing invalidates it', () => {
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: [pem(publicKey, 'spki')] } } };
-    const signed = signPackageArchive(addonArchive(), { privateKey: pem(privateKey, 'pkcs8'), prefix: 'example' });
+    const keys = hybridKeys();
+    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: keys.publicKeys } } };
+    const signed = signPackageArchive(addonArchive(), { privateKeys: keys.privateKeys, prefix: 'example' });
     // Re-zip with one file's content changed, keeping the same signature.json (simulating someone
     // swapping in different code after the fact without re-signing).
     const files = unzipSync(signed);
@@ -347,39 +443,37 @@ test('tampering with a signed package after signing invalidates it', () => {
     assert.match(result.reason, /digest/i);
 });
 
-test('a signature does not verify against the wrong key', () => {
-    const signingKey = generateKeyPairSync('ed25519');
-    const registeredKey = generateKeyPairSync('ed25519');
-    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: [pem(registeredKey.publicKey, 'spki')] } } };
-    const signed = signPackageArchive(addonArchive(), { privateKey: pem(signingKey.privateKey, 'pkcs8'), prefix: 'example' });
+test('a signature does not verify against the wrong keys', () => {
+    const signingKeys = hybridKeys();
+    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: hybridKeys().publicKeys } } };
+    const signed = signPackageArchive(addonArchive(), { privateKeys: signingKeys.privateKeys, prefix: 'example' });
     assert.equal(verifyPackageArchive(signed, { namespaces }).status, 'invalid');
 });
 
 test('a signature claiming an unreserved prefix is invalid, not silently unverified', () => {
-    const { privateKey } = generateKeyPairSync('ed25519');
-    const signed = signPackageArchive(addonArchive(), { privateKey: pem(privateKey, 'pkcs8'), prefix: 'example' });
+    const signed = signPackageArchive(addonArchive(), { privateKeys: hybridKeys().privateKeys, prefix: 'example' });
     const result = verifyPackageArchive(signed, { namespaces: { prefixes: {} } });
     assert.equal(result.status, 'invalid');
     assert.match(result.reason, /not a reserved prefix/);
 });
 
 test('a signature claiming a prefix that is not actually a prefix of the package id is invalid', () => {
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const namespaces = { prefixes: { 'someone.else': { owner: 'Someone Else', publicKeys: [pem(publicKey, 'spki')] } } };
+    const keys = hybridKeys();
+    const namespaces = { prefixes: { 'someone.else': { owner: 'Someone Else', publicKeys: keys.publicKeys } } };
     // example.helloWorld signed while claiming an unrelated prefix -- must not be accepted even
-    // though "someone.else" is validly reserved and the key is real.
-    const signed = signPackageArchive(addonArchive(), { privateKey: pem(privateKey, 'pkcs8'), prefix: 'someone.else' });
+    // though "someone.else" is validly reserved and the keys are real.
+    const signed = signPackageArchive(addonArchive(), { privateKeys: keys.privateKeys, prefix: 'someone.else' });
     const result = verifyPackageArchive(signed, { namespaces });
     assert.equal(result.status, 'invalid');
     assert.match(result.reason, /prefix/);
 });
 
 test('signPackageArchive refuses to double-sign, and rejects an invalid prefix', () => {
-    const { privateKey } = generateKeyPairSync('ed25519');
-    const signed = signPackageArchive(addonArchive(), { privateKey: pem(privateKey, 'pkcs8'), prefix: 'example' });
-    assert.throws(() => signPackageArchive(signed, { privateKey: pem(privateKey, 'pkcs8'), prefix: 'example' }),
+    const { privateKeys } = hybridKeys();
+    const signed = signPackageArchive(addonArchive(), { privateKeys, prefix: 'example' });
+    assert.throws(() => signPackageArchive(signed, { privateKeys, prefix: 'example' }),
         (error) => error instanceof PackageArchiveError && error.code === 'ALREADY_SIGNED');
-    assert.throws(() => signPackageArchive(addonArchive(), { privateKey: pem(privateKey, 'pkcs8'), prefix: 'not a valid prefix!' }),
+    assert.throws(() => signPackageArchive(addonArchive(), { privateKeys, prefix: 'not a valid prefix!' }),
         (error) => error instanceof PackageArchiveError && error.code === 'INVALID_PREFIX');
 });
 
@@ -408,9 +502,10 @@ async function withRegistry(files, task) {
     }
 }
 
+const registeredKey = pem(generateKeyPairSync('ed25519').publicKey, 'spki');
 const minimalEntry = (overrides = {}) => JSON.stringify({
     format: 'konjugate-namespace-entry', formatVersion: 1,
-    owner: 'Example Org', contact: 'https://example.org', publicKeys: ['-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\n'],
+    owner: 'Example Org', contact: 'https://example.org', publicKeys: [registeredKey],
     ...overrides
 });
 
@@ -579,13 +674,27 @@ test('loadNamespaceRegistry rejects an image that is a URL, leaves images/ or is
 });
 
 test('a package signed under a prefix loaded from a real registry directory verifies end to end', async () => {
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const entry = minimalEntry({ publicKeys: [pem(publicKey, 'spki')] });
+    const keys = hybridKeys();
+    const entry = minimalEntry({ publicKeys: keys.publicKeys });
     await withRegistry({ 'example.json': entry }, async (directory) => {
         const namespaces = await loadNamespaceRegistry(directory);
-        const signed = signPackageArchive(addonArchive(), { privateKey: pem(privateKey, 'pkcs8'), prefix: 'example' });
+        const signed = signPackageArchive(addonArchive(), { privateKeys: keys.privateKeys, prefix: 'example' });
         assert.equal(verifyPackageArchive(signed, { namespaces }).status, 'verified');
     });
+});
+
+test('a registry entry\'s keys are each Ed25519, ECDSA P-521 or ML-DSA-87', async () => {
+    const refused = [
+        ['-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\n', /is not a PEM-encoded public key/],
+        [pem(generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey, 'spki'), /is an ec key/],
+        [pem(generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey, 'spki'), /is an rsa key/],
+        [pem(generateKeyPairSync('ml-dsa-44').publicKey, 'spki'), /is an ml-dsa-44 key/]
+    ];
+    for (const [key, reason] of refused) {
+        await withRegistry({ 'example.json': minimalEntry({ publicKeys: [...hybridKeys().publicKeys, key] }) }, async (directory) => {
+            await assert.rejects(() => loadNamespaceRegistry(directory), (error) => error.code === 'INVALID_REGISTRY_ENTRY' && reason.test(error.message));
+        });
+    }
 });
 
 // ---- Compatibility (docs/proposals/packageCompatibility.md) ----------------------------------------------------------

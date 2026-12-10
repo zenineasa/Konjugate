@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
+import { connect as tlsConnect } from 'node:tls';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import * as grpc from '@grpc/grpc-js';
@@ -438,6 +439,31 @@ describe('push service on the network', () => {
             assert.equal(refused.code, grpc.status.UNAVAILABLE, 'gRPC that does not trust the certificate does not connect.');
             untrusting.close();
             assert.equal(delivered.length, 2);
+        } finally {
+            await service.stop();
+        }
+    });
+
+    // Readings recorded on a lab network today could be read once a quantum computer can break X25519: every front end agrees on
+    // the hybrid X25519MLKEM768 with a client that offers it (node's and Electron's TLS do by default; this keeps it so), and still
+    // on a classical group with one that does not, such as macOS's own Python 3.9 with LibreSSL.
+    test('over TLS every front end agrees on post-quantum X25519MLKEM768 with a client that offers it, and on X25519 with one that does not', async () => {
+        const store = new PushKeyStore(directory);
+        const tls = await ensurePushCertificate(directory, { addresses: { ips: [], names: [] } });
+        const service = new PushService({ keyStore: store, deliver: () => {} });
+        const status = await service.start({ host: '127.0.0.1', port: 0, grpcPort: 0, tls });
+        const agreed = (port, groups, ALPNProtocols) => new Promise((resolve, reject) => {
+            const socket = tlsConnect({ host: '127.0.0.1', port, ca: tls.certificate, ecdhCurve: groups, ALPNProtocols }, () => {
+                resolve(socket.getEphemeralKeyInfo().name);
+                socket.destroy();
+            });
+            socket.once('error', reject);
+        });
+        try {
+            for (const [port, alpn] of [[status.port, ['http/1.1']], [status.grpcPort, ['h2']]]) {
+                assert.equal(await agreed(port, 'X25519MLKEM768:X25519', alpn), 'X25519MLKEM768', `port ${port}`);
+                assert.equal(await agreed(port, 'X25519:P-256', alpn), 'X25519', `port ${port}`);
+            }
         } finally {
             await service.stop();
         }

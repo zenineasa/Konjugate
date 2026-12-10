@@ -207,6 +207,7 @@
     "dialogs.extensions.verification.unclaimed": "未確認の発行元",
     "dialogs.extensions.verification.unsigned": "署名なし",
     "dialogs.extensions.verification.verified": "検証済み",
+    "dialogs.extensions.verification.verifiedPostQuantum": "検証済み、耐量子",
     "dialogs.extensions.version": "バージョン",
     "dialogs.extensions.versionAvailable": "バージョン {latest} が利用できます（現在は {installed}）。",
     "dialogs.extensions.videos": "動画",

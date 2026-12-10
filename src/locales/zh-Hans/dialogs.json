@@ -207,6 +207,7 @@
     "dialogs.extensions.verification.unclaimed": "未认领的发布者",
     "dialogs.extensions.verification.unsigned": "未签名",
     "dialogs.extensions.verification.verified": "已验证",
+    "dialogs.extensions.verification.verifiedPostQuantum": "已验证，抗量子",
     "dialogs.extensions.version": "版本",
     "dialogs.extensions.versionAvailable": "版本 {latest} 已可用（当前为 {installed}）。",
     "dialogs.extensions.videos": "视频",

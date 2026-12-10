@@ -21,6 +21,7 @@
     "dialogs.extensions.typeWord.addon": "A small badge on a registry entry: the kind of package it holds.",
     "dialogs.extensions.installedOne": "{name} is a package ID and version; {restart} says whether a restart is needed.",
     "dialogs.extensions.verification.verified": "Whether a package's signature was checked, in brackets after its name.",
+    "dialogs.extensions.verification.verifiedPostQuantum": "Whether a package's signature was checked, in brackets after its name: checked, and made with a post-quantum signature (one made to stay secure against a future quantum computer).",
     "dialogs.extensions.installedSome": "{heldBack} is empty or a sentence ending with a space.",
     "dialogs.help.ctrl": "The Control key, as printed on keyboards.",
     "dialogs.tutorials.meta": "{start} says what the tutorial starts from.",

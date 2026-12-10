@@ -26,13 +26,13 @@ Open a pull request adding `registry/<your-prefix>.json` (e.g. `registry/your.pr
     "formatVersion": 1,
     "owner": "Your name or organization",
     "contact": "A URL or address someone can reach you at",
-    "publicKeys": ["-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"]
+    "publicKeys": ["-----BEGIN PUBLIC KEY-----\n(ECDSA P-521)\n-----END PUBLIC KEY-----\n", "-----BEGIN PUBLIC KEY-----\n(ML-DSA-87)\n-----END PUBLIC KEY-----\n"]
 }
 ```
 
 `owner`, `contact`, and `publicKeys` are the only required fields — an entry with just these three reserves the prefix without listing it anywhere for discovery, which is the intended way to express "reserved but private," not a gap to fill in another way.
 
-- `publicKeys` is a list (not a single key) so a key can be rotated by adding the new one alongside the old, rather than needing every already-signed package re-signed atomically the moment a key changes.
+- `publicKeys` is a list (not a single key): it holds your ECDSA P-521 and ML-DSA-87 public keys (see Signing a package), and a key can be rotated by adding the new one alongside the old, rather than needing every already-signed package re-signed atomically the moment a key changes. Each must be an Ed25519 (packages signed before), ECDSA P-521 or ML-DSA-87 key; an entry with any other is refused.
 - Reservations are first-come, first-served, reviewed the way any pull request is — there's no separate approval process beyond that, and it won't scale indefinitely if the ecosystem actually grows, but that's worth revisiting once volume makes it a real bottleneck, not before.
 - A prefix must not already be reserved, or be a parent/child of one that is, by a different owner (`konjugate.fintech` and `konjugate.fintech.markets` can't be reserved by two different people — the longer prefix would make the shorter one's signature claim ambiguous).
 - You don't need to reserve a prefix to publish under it. You need to reserve it if you want packages under it to be checkable as genuinely yours.
@@ -55,12 +55,49 @@ Add any of these to also make the prefix discoverable, once there's an Explorer 
 
 ## Signing a package
 
-```js
-import { signPackageArchive } from './src/packageArchive.mjs';
-const signed = signPackageArchive(archiveBytes, { privateKey: privateKeyPem, prefix: 'your.prefix' });
+A package is signed twice over one SHA-512 digest of its contents, with **ECDSA P-521** and with **ML-DSA-87** (FIPS 204), and both signatures must hold for it to verify. ML-DSA is a post-quantum signature: a quantum computer large enough to forge ECDSA or Ed25519 would not forge it. ECDSA stays beside it so the signature still stands if a weakness is ever found in the newer scheme. This is the pairing CNSA 2.0 sets for the move to post-quantum signatures, at its strength (P-521 and ML-DSA-87, SHA-512).
+
+Make the two key pairs once, in a folder outside this repository:
+
+```sh
+node scripts/generateSigningKeys.mjs ~/konjugate-signing-keys
 ```
 
-The private key never appears in this repository — only the corresponding public key does, in the registry entry. Keep the private key wherever you keep other release secrets (a CI secret store, for instance); losing it means registering a new key here, not recovering the old one.
+It writes `ecdsa-p521.private.pem` and `ml-dsa-87.private.pem`, readable by you only, never over keys already there, and prints the two public keys as a `publicKeys` list to put in your entry. Then sign each package:
+
+```sh
+node scripts/signPackage.mjs your.prefix.toolbox.kja --prefix your.prefix --keys ~/konjugate-signing-keys
+```
+
+It signs in place (or to `--out`), and only once the signature verifies against `registry/` here, so a key not yet in your entry is said at once rather than by everyone who installs the package. From code, `signPackageArchive(archiveBytes, { privateKeys: [ecdsaPem, mlDsaPem], prefix: 'your.prefix' })` does the same; it takes exactly those two keys, in either order, and nothing else.
+
+The private keys never appear in this repository — only the public keys do, in the registry entry. Keep them wherever you keep other release secrets (a CI secret store, for instance); losing them means registering new keys here, not recovering the old ones.
+
+### What signature.json holds
+
+```json
+{
+    "format": "konjugate-package-signature",
+    "formatVersion": 2,
+    "prefix": "your.prefix",
+    "digest": "sha512:…",
+    "signatures": [
+        { "algorithm": "ecdsa-p521-sha512", "signature": "…" },
+        { "algorithm": "ml-dsa-87", "signature": "…" }
+    ],
+    "signedAt": "…"
+}
+```
+
+The digest is SHA-512 over the sorted lines `<file name>:<SHA-512 of the file>` of every file but `signature.json`, so re-zipping the same contents never changes it. The ECDSA signature is SHA-512 over that digest, written as `r || s` (IEEE P1363, the form WebCrypto checks); the ML-DSA-87 signature is over the digest itself, with an empty context. Each is checked against the registered keys of its own kind, and a signature with one of the two missing, doubled or of another algorithm is not this format.
+
+### Packages signed with Ed25519 before
+
+Packages were signed with one Ed25519 signature over a SHA-256 digest (`formatVersion` 1) until version 2. They still verify, against an Ed25519 key in the entry, but are not shown as post-quantum, and new ones are no longer made. To move a prefix over: make the new keys, add both public keys to `publicKeys` beside the Ed25519 one, sign every package again and publish them, then **remove the Ed25519 key** from the entry. Until it is removed, an Ed25519 signature still counts for the prefix, and one forged by a quantum computer would too; once it is removed, only the post-quantum signatures do.
+
+### Where it is checked
+
+The desktop checks with `node:crypto` in `verifyPackageArchive`, and the web edition with WebCrypto in `verifyPackageArchiveAsync` (`src/packageSignature.mjs`); a test signs archives on the desktop and checks that the two agree on every status. ML-DSA is in Chrome's WebCrypto but not yet in every browser's: a browser without it says the package is signed but that it cannot check ML-DSA-87 signatures, and claims nothing either way. A verified post-quantum signature is shown as "verified, post-quantum" after the package's name, and in the web edition's review before it is installed.
 
 ## Loading the registry
 

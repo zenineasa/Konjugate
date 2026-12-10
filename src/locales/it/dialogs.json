@@ -207,6 +207,7 @@
     "dialogs.extensions.verification.unclaimed": "editore non rivendicato",
     "dialogs.extensions.verification.unsigned": "non firmato",
     "dialogs.extensions.verification.verified": "verificato",
+    "dialogs.extensions.verification.verifiedPostQuantum": "verificato, post-quantistico",
     "dialogs.extensions.version": "Versione",
     "dialogs.extensions.versionAvailable": "È disponibile la versione {latest} (attualmente {installed}).",
     "dialogs.extensions.videos": "Video",

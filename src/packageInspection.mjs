@@ -227,7 +227,34 @@ export function inspectPackageArchive(archive, { extension = null, appVersion = 
 // which prefix covers a package or what a signature file says.
 export const signatureEntryName = 'signature.json';
 export const signatureFormat = 'konjugate-package-signature';
-export const signatureFormatVersion = 1;
+// Version 1: one Ed25519 signature over a SHA-256 content digest, still checked so packages signed before keep verifying, but no
+// longer made. Version 2: a SHA-512 content digest signed twice, with ECDSA P-521 (SHA-512) and with ML-DSA-87, both of which must
+// hold, so the signature stands while either scheme does (docs/registry.md, Post-quantum signatures).
+export const classicalSignatureFormatVersion = 1;
+export const hybridSignatureFormatVersion = 2;
+export const hybridSignatureAlgorithms = ['ecdsa-p521-sha512', 'ml-dsa-87'];
+// A signature algorithm as a message names it: the standard's own name, the same in every language.
+export const algorithmName = (algorithm) => ({ ed25519: 'Ed25519', 'ecdsa-p521-sha512': 'ECDSA P-521', 'ml-dsa-87': 'ML-DSA-87' })[algorithm] ?? algorithm;
+
+// What a signature.json says, read the same way by both checks: { version, digestAlgorithm ('sha256' or 'sha512'), digest (hex),
+// signatures: [{ algorithm, signature (base64) }] }, or { reason }, a message key, when it is not a signature either check takes.
+export function readSignatureEntry(entry) {
+    if (!entry || entry.format !== signatureFormat) return { reason: 'packages.signature.format' };
+    const digestMatch = /^(sha256|sha512):([0-9a-f]+)$/.exec(typeof entry.digest === 'string' ? entry.digest : '');
+    if (entry.formatVersion === classicalSignatureFormatVersion) {
+        if (entry.algorithm !== 'ed25519' || digestMatch?.[1] !== 'sha256' || typeof entry.signature !== 'string') return { reason: 'packages.signature.format' };
+        return { version: 1, digestAlgorithm: 'sha256', digest: digestMatch[2], signatures: [{ algorithm: 'ed25519', signature: entry.signature }] };
+    }
+    if (entry.formatVersion === hybridSignatureFormatVersion) {
+        const signatures = Array.isArray(entry.signatures) ? entry.signatures : [];
+        // Exactly one of each, in no particular order: a second of one kind, or one of another kind, is not this format.
+        const algorithms = signatures.map((item) => item?.algorithm).sort();
+        if (digestMatch?.[1] !== 'sha512' || JSON.stringify(algorithms) !== JSON.stringify([...hybridSignatureAlgorithms].sort())
+            || signatures.some((item) => typeof item.signature !== 'string')) return { reason: 'packages.signature.format' };
+        return { version: 2, digestAlgorithm: 'sha512', digest: digestMatch[2], signatures: signatures.map(({ algorithm, signature }) => ({ algorithm, signature })) };
+    }
+    return { reason: 'packages.signature.format' };
+}
 
 export function isPrefixOf(prefix, packageId) {
     return packageId === prefix || packageId.startsWith(`${prefix}.`);

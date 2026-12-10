@@ -35,7 +35,8 @@ okf_version: "0.2"
 * [Add-on Development](addonDevelopment.md) - Building launcher and visualizer add-ons (.kja) with the visualizer bridge and window state
 * [Plugin Development](pluginDevelopment.md) - Authoring .kjp packages with numerical behavior and declarative component templates
 * [Package Development](packageDevelopment.md) - Building and distributing portable .kja and .kjp packages
-* [Package Registry](registry.md) - Publisher key registration, namespace prefixes, and cryptographic archive signing
+* [Package Registry](registry.md) - Publisher key registration, namespace prefixes, and post-quantum archive signing (ECDSA P-521 with ML-DSA-87)
+* [Post-quantum Cryptography](postQuantum.md) - Where Konjugate uses cryptography, what stands against a future quantum computer, and what others' formats fix
 * [Package Manager Distribution](packageManagerDistribution.md) - Packaging and automated distribution for Homebrew, Flathub, and Windows stores
 * [Translating Konjugate](translating.md) - For a language's reviewer: the catalogs in src/locales/, how a message is written, the glossary questionnaire, the check, skimming and signing a language off so it is no longer marked unreviewed, and keeping it in step with the English
 * [Phone Test Checklist](phoneTestChecklist.md) - What only a real phone can confirm about the web edition's phone layout, offline copy and install

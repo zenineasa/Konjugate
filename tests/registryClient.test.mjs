@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,9 +54,10 @@ function bytesResponse(bytes, { ok = true, status = 200 } = {}) {
 }
 
 const listingUrl = 'https://api.github.com/repos/zenineasa/Konjugate/contents/registry?ref=master';
+const registeredKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString();
 const minimalEntry = (overrides = {}) => ({
     format: 'konjugate-namespace-entry', formatVersion: 1,
-    owner: 'Example Org', contact: 'https://example.org', publicKeys: ['-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\n'],
+    owner: 'Example Org', contact: 'https://example.org', publicKeys: [registeredKey],
     ...overrides
 });
 

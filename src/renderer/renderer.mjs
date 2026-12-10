@@ -25543,7 +25543,9 @@ $('#extensionsDiscoverInstall').addEventListener('click', async () => {
         await refreshExtensionsList();
         renderDiscoverResults();
         renderDiscoverDetail();
-        const summary = joinList(results.map((result) => `${result.packageId} ${result.version} (${verificationLabel[result.verification.status] ?? result.verification.status})`));
+        // A version 2 signature (ECDSA P-521 and ML-DSA-87) says it is post-quantum; an Ed25519 one is verified as before.
+        const labelOf = (verification) => (verification.status === 'verified' && verification.postQuantum ? t('dialogs.extensions.verification.verifiedPostQuantum') : verificationLabel[verification.status] ?? verification.status);
+        const summary = joinList(results.map((result) => `${result.packageId} ${result.version} (${labelOf(result.verification)})`));
         const hasInvalid = results.some((r) => r.verification?.status === 'invalid');
         const heldBack = heldBackSentence(results);
         showExtensionsNotice(

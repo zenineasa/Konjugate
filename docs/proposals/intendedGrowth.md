@@ -1,17 +1,17 @@
 ---
 type: Proposal
 title: Growth a model is meant to have
-description: "Proposed, design only: the author of a model that is unstable on purpose (a walker's falling stance leg, a traffic wave, a population) marks the growth as intended, with a reason kept in the project; the warning then reads as a note with that reason and no longer counts as a model warning, and comes back when an edit makes the model grow faster than it was marked for. Also: the warning leads with the growth, not the step, under every method."
+description: "Accepted 10 December 2026 (all six recommendations; the three questions answered as recommended) and built: the author of a model that is unstable on purpose (a walker's falling stance leg, a traffic wave, a population) marks the growth as intended, with a reason kept in the project; the warning then reads as a note with that reason and no longer counts as a model warning, and comes back when an edit makes the model grow faster than it was marked for. Also: the warning leads with the growth, not the step, under every method."
 tags: [proposals, numerics, validation, stability, examples, editors]
 status: draft
-implementation: none
+implementation: complete
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
 
 # Growth a model is meant to have
 
-**Status: proposed 10 December 2026, design only.** Raised by a reviewer of 3.0: the new Simplest Walker example opens with "1 model warning", which reads as a mistake in the model, though the instability is the point of it.
+**Status: accepted 10 December 2026, with all six recommendations, and built in the three stages of the [order of work](#order-of-work)** (the engine's rate and words 12b184a6, the mark in the app 94ced917, the examples and guides after it). The three questions were answered as recommended: a margin of 25%, a reason required, and the issues list alone. Two things came out other than written here, said where they are: the traffic ring grows at 0.0864 per second, not 0.0865 (its guide had rounded the step's amplification), and a version before this one drops the field when it saves a marked project, rather than keeping it ([In the project](#in-the-project)). Raised by a reviewer of 3.0: the new Simplest Walker example opens with "1 model warning", which reads as a mistake in the model, though the instability is the point of it.
 
 ## The problem
 
@@ -29,7 +29,7 @@ Rewording the warning does not solve it, since the right words depend on the mod
 ## What exists today
 
 - **The check.** `addWholeModelStability` in `engine/src/modelValidator.cpp` assesses the model's Jacobian at its initial states (`assessWholeModelStability`, `engine/src/stabilityAnalysis.cpp`; node by node, each node's neighbours held, past 400 integrated states). An eigenvalue with a real part above the neutral rate makes the assessment `unconditionallyUnstable`, and the validator adds `numericsPotentiallyUnstable`, a warning, located at the active run configuration, with the variant `growsWhateverStep` (Adaptive, Stiff) or `fixedGrowsWhateverStep` (fixed-step methods), and the arguments `symbol` (the state that moves fastest, by its symbol alone), `named`, `judged` and `stateCount`. The fixed-step variant also gives `method`, `step` and `amplification`. Neither gives the growth rate itself, though the eigenvalues it comes from are at hand.
-- **The fixed-step sentence blames the step.** The traffic ring runs with Runge–Kutta 4, so its warning begins "The model may be unstable with Runge–Kutta 4 at its step of 0.02 s (amplification factor 1.00173 > 1 per step)" and only then says that no step can stabilize it. An amplification of 1.00173 per 0.02 s is a growth of 0.0865 per second, the traffic wave's own rate (the guide linearises the ring by hand and gets 0.0879): a smaller step would not change it.
+- **The fixed-step sentence blames the step.** The traffic ring runs with Runge–Kutta 4, so its warning begins "The model may be unstable with Runge–Kutta 4 at its step of 0.02 s (amplification factor 1.00173 > 1 per step)" and only then says that no step can stabilize it. An amplification of 1.00173 per 0.02 s is a growth of 0.0864 per second, the traffic wave's own rate (the guide linearises the ring by hand and gets 0.0879): a smaller step would not change it.
 - **The app.** The status bar counts warnings ("1 model warning", `canvas.validation.warnings`), and the issues list (`#validationIssues`, `renderer.mjs`) shows each issue as a button, with an action beside some of them (Use Stiff, semi-implicit Euler, cut the ring). There is no way to mark any issue as expected.
 - **Run findings are a separate matter.** During a run, the early growth check flags a state whose change grows for four steps running, and the app keeps such a finding once the run completes only on a node a confirming check also flagged (`confirmedFindingsOnceCompleted`). The traffic ring's run raises 1,291 early findings, every one of them dropped at completion; the walker's raises none. They are not what the reviewer saw, and the early check's looseness on healthy models is its own finding (below, [Not part of this](#not-part-of-this)).
 - **Agents see none of it.** The MCP server passes a validation's errors to an agent and leaves its warnings out (`problemLines` in `src/mcpServer/tools.mjs`), so an agent is not told of this warning today, marked or not.
@@ -56,7 +56,7 @@ What this lets through, to be honest about it: a second growing mode slower than
 
 Whatever the method, a growth no step can hold leads with the growth, with its rate, and says what to do in both cases:
 
-> The model grows at 0.0865 per second whatever the step ('x' moves fastest), so it is the dynamics that grow, not the numerics. If the model is meant to grow (an inverted pendulum, a traffic wave, a population), mark it as intended; otherwise check the signs and gains of what feeds 'x'.
+> The model grows at 0.0864 per second whatever the step ('x' moves fastest), so it is the dynamics that grow, not the numerics. If the model is meant to grow (an inverted pendulum, a traffic wave, a population), mark it as intended; otherwise check the signs and gains of what feeds 'x'.
 
 For a fixed-step method the amplification per step is kept as a detail after it, not as the headline. The engine gives the rate as a new argument, `growthRate`, on both variants; the variants and every other argument stay as they are, so what reads them by code keeps working.
 
@@ -71,7 +71,7 @@ A new optional top-level object, written only when a mark exists:
 - `reason`: required, the author's words, at most 300 characters. A mark with no reason would quiet the warning and tell the next reader nothing, which is the problem this solves.
 - `rate`: the growth rate in 1/s when it was marked, as the engine gave it.
 
-One mark per project, since the check reports the model's growth as a whole, not per configuration: it is located at the active run configuration only because that holds the method and step its other variants depend on. The engine does not read the object: it is the app's matter, like `tuningSetup`. So it is not in `requires`: an older Konjugate opens the file, ignores the field, shows the warning as it always did, and keeps the field when it saves (to be checked in stage 1, as the round trip test below says).
+One mark per project, since the check reports the model's growth as a whole, not per configuration: it is located at the active run configuration only because that holds the method and step its other variants depend on. The engine does not read the object: it is the app's matter, like `tuningSetup`. So it is not in `requires`: an older Konjugate opens the file and shows the warning as it always did. As built, checked: an older app writes only the top-level fields it knows when it saves (`projectFileDocument` in the renderer), so saving a marked project there drops the mark, and the warning is back when it is opened in this version, ready to be marked again. Losing a note is mild; making older versions refuse the file over it, with `requires`, would not be.
 
 ## Who may mark
 
@@ -96,7 +96,7 @@ Each guide's paragraph about the warning becomes one sentence: the model's growt
 ## Order of work
 
 1. **The engine's rate and words.** `growthRate` on both variants of `numericsPotentiallyUnstable` (whole-model and node-by-node assessments; the largest real part, in 1/s), and the warning's new sentence, in English in the engine and in the app's message for each language (the other eight drafted, unreviewed). Engine tests: the rate of a one-state `ẋ = a·x` model is `a`, under each method and step; the walker's and the ring's rates are what their guides derive. The example digests do not change, since no number of any run does.
-2. **The mark in the app.** `intendedGrowth` read and written with the project; a small pure module (`src/intendedGrowth.mjs`) that, given the validation's issues and the mark, says which warning is now a note and which comes back, so that the desktop, the web edition and later the MCP server share one rule; the action, the field, the note, **Not intended**, undo and redo; the status bar's count. Unit tests for the module, each rule case on its own (marked; marked and faster by 24% and by 26%; marked and no longer growing; a mark with an empty reason refused). Round trip: a marked project saved, closed and reopened keeps its mark and its note; the same file opened by the 2.3.5 engine and app still opens, shows the warning and saves the field back unchanged.
+2. **The mark in the app.** `intendedGrowth` read and written with the project; a small pure module (`src/intendedGrowth.mjs`) that, given the validation's issues and the mark, says which warning is now a note and which comes back, so that the desktop, the web edition and later the MCP server share one rule; the action, the field, the note, **Not intended**, undo and redo; the status bar's count. Unit tests for the module, each rule case on its own (marked; marked and faster by 24% and by 26%; marked and no longer growing; a mark with an empty reason refused). Round trip: a marked project saved, closed and reopened keeps its mark and its note. (As built: the engine never reads the field, so any engine opens the file; the 2.3.5 app opens it and shows the warning, but drops the field when it saves, as [In the project](#in-the-project) says.)
 3. **The examples and guides.** Both examples marked, with the reasons above; the guides shortened in nine languages; the interaction scenarios that open the walker and the ring say "Model valid" and find the note with its reason. The example-guide tests pass.
 
 Each stage is a commit of its own, with the tests above, `npm test`, and the interaction scenarios that open these examples or read the issues list.
@@ -108,6 +108,9 @@ Each stage is a commit of its own, with the tests above, `npm test`, and the int
 - **Passing warnings to agents.** Today the MCP server gives agents errors only; whether it should give them warnings, and how, is its own question.
 
 ## Questions for the maintainer
+
+Answered 10 December 2026, each as recommended: 25%, a reason required, the issues list alone.
+
 
 1. Is 25% the right margin for the warning to come back, or would you rather it come back at any rise in the rate (strict, more re-marking) or only at a doubling (lenient)?
 2. Should the reason be required, as recommended, or may a mark have none?

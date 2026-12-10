@@ -65,7 +65,7 @@ Encontrado pelo método de Newton sobre a aplicação de um passo ao seguinte, c
 
 A cascata, encontrada do mesmo jeito, cada duplicação onde um autovalor do andar passa por −1: o mancar vira um ritmo de quatro passos numa inclinação de 0,017669, este vira oito passos em 0,018160, dezesseis em 0,018265 e trinta e dois em 0,018287. As distâncias entre elas encolhem 5,26, 4,69 e 4,66 vezes de uma para a seguinte, onde o artigo dá 5,9, 5,2 e 4,6 e a constante de Feigenbaum, 4,669, é o limite, então as duplicações se acumulam por volta de 0,01829 e a caminhada fica caótica. Seguido rampa acima a partir da caminhada caótica, o andador ainda anda em 0,01909, cai em 0,01906 após 152 passos e cai em toda inclinação a partir de 0,01912; o artigo não encontrou caminhada acima de 0,019.
 
-O Konjugate sinaliza o modelo com um aviso: ele tem um modo que cresce "qualquer que seja o passo", em $\theta$. É a perna de apoio, um pêndulo invertido, caindo para a frente, não um problema numérico: cada apoio do calcanhar a segura.
+O crescimento do modelo está marcado como intencional, então ele abre como válido: sua perna de apoio, um pêndulo invertido, cresce a uma taxa de 0,987 por segundo em $\theta$ até que cada pisada do calcanhar a segure, e “Problemas do modelo” mostra isso como uma nota com o motivo, não como um aviso.
 
 Iniciado num estado a partir do qual não consegue andar, o andador empaca: seus passos encolhem até nada, e a simulação para, dizendo que a redefinição de Stance angle disparou mais rápido do que seus instantes podiam ser localizados. A bacia de atração do andador é pequena, e é a programação da inclinação que o mantém andando de um andar ao seguinte: se for guiá-lo à mão, mude a inclinação em cerca de 0,0002, com uns dez passos de intervalo.
 

@@ -10206,6 +10206,21 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(await kept(), { reason, rate: 0.987 });
     });
 
+    await run('the two papers that grow on purpose open as valid, their growth a note with the reason their file gives', async () => {
+        for (const name of ['simplestWalker', 'phantomTrafficJam']) {
+            const shipped = JSON.parse(await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'papers', `${name}.kjt`))));
+            assert.ok(shipped.intendedGrowth?.reason, `${name} ships without its growth marked.`);
+            await evaluate(window, `(async () => {
+                document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+                await window.__debugProject.load(${JSON.stringify(shipped)}, ${JSON.stringify(`${name}.kjt`)});
+            })()`);
+            const note = `document.querySelector('#validationIssues .intendedGrowthIssue .validationIssue.note strong')`;
+            await waitFor(window, `${note}?.textContent.endsWith(${JSON.stringify(shipped.intendedGrowth.reason)})`, `${name} did not list its growth as a note with its reason.`, 60000);
+            assert.equal(await evaluate(window, `document.querySelector('#validationSummary').classList.contains('warning')`), false, `${name} still counts a warning.`);
+            assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.validation.valid'), `${name} does not open as valid.`);
+        }
+    });
+
     await run('in the web edition a tuning objective written as a program opens in the same editor, its keys in Ports, and Test says where it runs', async () => {
         const content = await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'tankCalibration.kjt')));
         const measured = await readFile(join(process.cwd(), 'examples', 'tankCalibrationMeasured.csv'), 'utf8');

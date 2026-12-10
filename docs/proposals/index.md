@@ -4,7 +4,7 @@
 * [Web Edition Packages](webEditionPackages.md) - Installing and running add-ons and plugins in the web edition: storage, a sandbox for third-party code, a mirrored registry, and a staged plan
 * [Open Example Links](openExampleLinks.md) - Proposed, design only: "Open this example" links from the blog and the docs: web.konjugate.com/open, ?example= in the web edition, konjugate:// on the desktop and in every package, bundled examples by name only
 * [Numerical Stability Diagnostics](numericalStabilityDiagnostics.md) - Runtime stability monitoring, divergence detection, and convergence checks
-* [Growth a Model Is Meant to Have](intendedGrowth.md) - Proposed, design only: the author marks a model's growth as intended, with a reason kept in the project, so the warning reads as a note and comes back when an edit makes the model grow faster; the warning leads with the growth, not the step
+* [Growth a Model Is Meant to Have](intendedGrowth.md) - Built: the author marks a model's growth as intended, with a reason kept in the project, so the warning reads as a note and comes back when an edit makes the model grow faster; the warning leads with the growth, not the step
 * [Causal Inference Input Replay](causalInferenceInputReplay.md) - Replaying external time series inputs through candidate relationships
 * [Causal Inference Interaction Terms](causalInferenceInteractionTerms.md) - Multi-variable interaction term discovery
 * [Causal Inference Design](causalInference.md) - Original design proposal for continuous-time causal inference

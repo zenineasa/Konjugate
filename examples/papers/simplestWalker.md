@@ -65,7 +65,7 @@ Found by Newton's method on the step-to-step map, each evaluation a Konjugate ru
 
 The cascade, found the same way, each doubling where a gait's eigenvalue passes through −1: the limp turns into a four-step rhythm at a slope of 0.017669, that into eight steps at 0.018160, sixteen at 0.018265 and thirty-two at 0.018287. The distances between them shrink by 5.26, 4.69 and 4.66 from one to the next, where the paper gives 5.9, 5.2 and 4.6 and Feigenbaum's constant, 4.669, is the limit, so the doublings pile up at about 0.01829 and the walk turns chaotic. Followed up the slopes from its chaotic walk, the walker still walks at 0.01909, falls at 0.01906 after 152 steps, and falls on every slope from 0.01912; the paper found no walking above 0.019.
 
-Konjugate flags the model with one warning, that it has a mode that grows "whatever the step", in $\theta$. That is the stance leg, an inverted pendulum, falling forward, not a numerical problem: each heel strike catches it.
+The model's growth is marked as intended, so it opens as valid: its stance leg, an inverted pendulum, grows at 0.987 per second in $\theta$ until each heel strike catches it, and Model issues lists that as a note with the reason, not as a warning.
 
 Started from a state it cannot walk on from, the walker stalls: its steps shrink to nothing, and the run stops, saying that the reset of Stance angle fired faster than its instants could be located. The walker's basin of attraction is small, and the slope's schedule is what keeps it walking from one gait to the next: steering it by hand, move the slope by 0.0002 or so, about ten steps apart.
 

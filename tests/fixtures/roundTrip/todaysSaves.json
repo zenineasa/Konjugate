@@ -1,6 +1,6 @@
 {
     "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
-    "recordedWith": "the app at dc4a5307, before stage 0 of docs/proposals/largerProjects.md",
+    "recordedWith": "the app at dc4a5307, before stage 0 of docs/proposals/largerProjects.md; examples/papers/simplestWalker.kjt and examples/papers/phantomTrafficJam.kjt by the app at 8b63f69d, once their growth was marked as intended (docs/proposals/intendedGrowth.md)",
     "saves": {
         "benchmarks/chaos/lorenz/oneNode.kjt": "270780a39e5816884481bf858ea2458b6395b39eb9dc38ee9dda7bed8c11478f",
         "benchmarks/chaos/lorenz/tangent.kjt": "bad9e08413fdeeae893691a3067d39b538c94ed2f236639dd5e97e6eff8ee131",
@@ -57,10 +57,10 @@
         "examples/papers/climateTippingCascade.kjt": "ad09532228e37e5f8048148a8fde83d26af6d5983826080bcfd7b9a1f32e7a13",
         "examples/papers/fireflySynchrony.kjt": "7524209f5f35a8fc1532fd2a6346c80ca99b25279601767677023ce94f3a3c3f",
         "examples/papers/lorenz96Ring.kjt": "5c784df487bc1744f41318eddfd1a4a919a0528069192e246118676e8958eed2",
-        "examples/papers/phantomTrafficJam.kjt": "ee77bf3178b29e04c4d8715767613e4677b1f58fcc887d33b1aff9982286e2e5",
+        "examples/papers/phantomTrafficJam.kjt": "c288e1a5e72f15f4314b197fa19b9d5c27e2c9ec5f70c4e0b55898a11586c030",
         "examples/papers/quadrupleTank.kjt": "9e72bb0fdd9e4d5557ef9730a6a4dca9acc3e636fbe0fc5715a2710d5f28541c",
         "examples/papers/quarterCarCoSimulation.kjt": "24058db47b732788f4b28b795f05c95aab987783e5c5e25ae588f2cc146f796d",
-        "examples/papers/simplestWalker.kjt": "61de0fdf845e5b2facda9711746ae9a7d7134c01a5cb01d7d0a7f53ab1e7176e",
+        "examples/papers/simplestWalker.kjt": "07d6b3dbace375f3f8fd1665f7d58c05236ba86a605812fac0630f7296d02c24",
         "examples/papers/spikingNeuronGallery.kjt": "6b9d0e0b5be917fc6189ed9d9cfcd975c8435f3b43a994a77429179e27bb8c86",
         "examples/pidController/HeatedRoom.kjt": "1321af60a092ad67ce7399a02236b4aa12799420ee94622b2c2487f916e4276b",
         "examples/pidController/HeatedRoomPid.kjt": "0591f355e44f5984227b9f30bce801971ae2528207dd30e9bd9ac9dcb7358693",

@@ -4666,6 +4666,11 @@ function wireResetValue(line, { resetId, shown, stateLatex, readOnly, commitValu
     };
     field.value = shown.amount;
     show();
+    // A value set out on several rows (cases, a matrix) or long goes under x⁺ =, which stays on the first row; a short one keeps
+    // x⁺ = x + Δ together, so that it never sits alone on a row of its own.
+    const markWide = () => line.classList.toggle('wideValue', /\\begin\{|\\\\/.test(field.value) || field.value.length > 40);
+    markWide();
+    field.addEventListener('input', markWide);
     for (const choice of $$('.resetModeChoice', line)) {
         // The field keeps the keyboard, so what was just typed is written with the new choice, as one step.
         choice.addEventListener('pointerdown', (event) => event.preventDefault());
@@ -4745,6 +4750,7 @@ function resetLine(node, state, reset, order, kind) {
     const condition = readResetCondition(reset.when?.latex ?? '', candidates);
     line.innerHTML = /* i18n-ignore: every word in it is from t() */ `
         <div class="resetMath">
+            <span class="resetMain">
             <span class="resetWhenPart">
                 <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
                 <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
@@ -4753,8 +4759,8 @@ function resetLine(node, state, reset, order, kind) {
             </span>
             <span class="resetThenPart">
                 ${resetModeChoices(stateName)}
-                <span class="resetTarget"></span>
-                <math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field>
+                <span class="resetAssign"><span class="resetTarget"></span><math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field></span>
+            </span>
             </span>
             <span class="resetLineTools">
                 ${resetOrderButtons(order, stateName)}
@@ -6793,6 +6799,7 @@ function relationshipResetLine(definition, reset, order, context) {
     const targetSymbol = set ? stateInReaderNames(set.state.symbol, set.node.id, null, context.names) : '?';
     line.innerHTML = /* i18n-ignore: every word in it is from t() */ `
         <div class="resetMath">
+            <span class="resetMain">
             <span class="resetWhenPart">
                 <span class="resetMark" title="${escapeHtml(t('cards.reset.markTitle', { state: stateName }))}">↯</span>
                 <span class="resetWhen">${escapeHtml(t('cards.reset.when'))}</span>
@@ -6801,8 +6808,8 @@ function relationshipResetLine(definition, reset, order, context) {
             </span>
             <span class="resetThenPart">
                 ${resetModeChoices(stateName)}
-                <span class="resetTarget"></span>
-                <math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field>
+                <span class="resetAssign"><span class="resetTarget"></span><math-field class="resetValue equationMathField" aria-label="${escapeHtml(t('cards.reset.valueLabel', { state: stateName }))}"></math-field></span>
+            </span>
             </span>
             <span class="resetLineTools">
                 ${resetOrderButtons(order, stateName)}

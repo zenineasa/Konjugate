@@ -15828,6 +15828,21 @@ class Heater(Node):
             const top = (selector) => line.querySelector(selector).getBoundingClientRect();
             return Math.abs(top('.resetCondition').top - top('.resetValue').top) < 4 && getComputedStyle(line.querySelector('.resetCrossings')).display === 'none';
         })()`), true, 'The flash\'s condition and value are not on one line, or its crossings show while it is not edited.');
+        // Where the line has to wrap (a narrow card, a longer language), × stays level with the condition and x⁺ = 0 wraps whole.
+        const wrapped = await evaluate(window, `(async () => {
+            const line = document.querySelector('#nodeEditorStates .resetLine');
+            const card = document.querySelector('#nodeEditor');
+            const width = card.style.width;
+            card.style.width = '330px';
+            await new Promise(requestAnimationFrame);
+            const middle = (selector) => { const box = line.querySelector(selector).getBoundingClientRect(); return box.top + box.height / 2; };
+            const result = { rows: line.querySelector('.resetMain').getBoundingClientRect().height > 1.5 * line.querySelector('.resetCondition').getBoundingClientRect().height,
+                remove: Math.abs(middle('.resetRemove') - middle('.resetCondition')), value: Math.abs(middle('.resetValue') - middle('.resetTarget')) };
+            card.style.width = width;
+            return result;
+        })()`);
+        assert.ok(wrapped.rows, 'A narrow card did not wrap the flash\'s line, so it checks nothing.');
+        assert.ok(wrapped.remove < 4 && wrapped.value < 4, `Wrapped, × left the condition's row or the value left its x⁺ =: ${JSON.stringify(wrapped)}`);
         // The equation's own help (its verdict and the names it reads) right under it, the shared parameters shown as S₀ and γ read as known.
         await evaluate(window, `document.querySelector('#nodeEditorStates .ownPart').dispatchEvent(new FocusEvent('focus'))`);
         assert.equal(await evaluate(window, `(() => {

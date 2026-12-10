@@ -5219,13 +5219,19 @@ function fmuValueText(value, unit) {
     return `${Number.isFinite(value) ? Number(value.toPrecision(12)) : value}${shownUnit(unit) ? ` ${shownUnit(unit)}` : ''}`;
 }
 
+// Two asked at once (a node's card drawn again while an FMU is being added) may answer out of order: the latest asked is kept, so an
+// answer from before the FMU was added never replaces one from after it.
+let installedFmusAsked = 0;
 async function refreshInstalledFmus() {
+    const asked = ++installedFmusAsked;
+    let listed;
     try {
-        installedFmus = (await window.extensions.list()).filter((entry) => entry.packageType === 'fmu');
+        listed = (await window.extensions.list()).filter((entry) => entry.packageType === 'fmu');
     } catch {
-        installedFmus = [];
+        listed = [];
     }
-    return installedFmus;
+    if (asked === installedFmusAsked) installedFmus = listed;
+    return asked === installedFmusAsked ? listed : (installedFmus ?? listed);
 }
 
 function renderNodeProgram(node) {
@@ -5446,10 +5452,18 @@ function renderNodeProgram(node) {
     $('#nodeProgramError').textContent = errors.errors.join(' ');
 }
 
+// The card's FMU list is drawn after asking for the library, and About this FMU after asking for its ports; drawings of the card started
+// one after another may finish out of order. Each part is written by a drawing newer than the last that wrote it, so an older answer (a
+// list from before an FMU was added, under a choice being made) never replaces a newer one, and a card drawn again and again still shows.
+let nodeProgramFmusDrawing = 0;
+const nodeProgramFmusWritten = { list: 0, about: 0 };
 async function renderNodeProgramFmus(node) {
+    const drawing = ++nodeProgramFmusDrawing;
     const select = $('#editNodeProgramFmu');
     const implementation = node.userData.definition.implementation;
     const fmus = installedFmus ?? await refreshInstalledFmus();
+    if (drawing < nodeProgramFmusWritten.list) return;
+    nodeProgramFmusWritten.list = drawing;
     // FMUs come into a model through Add › FMU… or a .fmu dropped on the canvas (the single FMU workflow), never Extensions; the web
     // edition runs none.
     const empty = fmusRunHere() ? t('cards.node.fmu.noneInLibrary') : t('cards.node.fmu.desktopOnly');
@@ -5464,7 +5478,10 @@ async function renderNodeProgramFmus(node) {
     const known = Boolean(fmuPortsFor(implementation));
     const ports = implementation?.fmuId ? await window.extensions.fmuPorts(implementation.fmuId, implementation.fmuVersion) : null;
     if (ports) rememberFmuPorts(fmuPortsKey(implementation), ports);
+    if (drawing < nodeProgramFmusWritten.about) return;
+    nodeProgramFmusWritten.about = drawing;
     await showFmuNotes(ports);
+    if (drawing < nodeProgramFmusWritten.about) return;
     const aboutLines = fmuAboutLines(ports && !ports.error ? ports.about : null);
     // Which copy of the library it runs: another build that kept its ID is kept beside it under another version (FMI review #1).
     if (aboutLines.length && implementation?.fmuVersion) aboutLines.push(t('cards.node.fmu.libraryVersion', { version: implementation.fmuVersion }));

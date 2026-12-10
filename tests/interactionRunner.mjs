@@ -16361,7 +16361,8 @@ class Heater(Node):
             await waitFor(window, `document.querySelector('#nodeProgramInputs .fmuPortRow select')?.selectedOptions[0]?.textContent === ${trIn('cards.node.program.fmuStartValueIs', { value: '1' })}`, 'k\'s row does not give the FMU\'s value.', 10000);
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramInputs .fmuPortRow [data-field="key"]').value`), 'k');
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramInputs .fmuPortAbout').textContent`), `${tr('nodeProgram.role.fixed')} · ${tr('nodeProgram.hint.setOnce')}`);
-            assert.ok((await evaluate(window, `document.querySelector('#nodeProgramFmuAboutLines').textContent`)).includes(tr('nodeProgram.about.kindGenerated', { version: '3.0', tool: 'Reference FMUs' })), 'About this FMU does not say what it is and what made it.');
+            // Written once the FMU's ports are read, which can come after the rows (under load, a moment after).
+            await waitFor(window, `document.querySelector('#nodeProgramFmuAboutLines').textContent.includes(${JSON.stringify(tr('nodeProgram.about.kindGenerated', { version: '3.0', tool: 'Reference FMUs' }))})`, 'About this FMU does not say what it is and what made it.', 10000);
             assert.match(await evaluate(window, `document.querySelector('#nodeEditor .setByProgram').textContent`), new RegExp(`^${tr('cards.node.setByFmu')} x ›$`));
             assert.equal(await evaluate(window, `[...document.querySelectorAll('#nodeProgramInputs .nodeProgramRowError, #nodeProgramOutputs .nodeProgramRowError')].map((element) => element.textContent).join('')`), '');
 
@@ -17057,7 +17058,10 @@ class Heater(Node):
                 await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.kind === 'fmi'`, 'The FMU was not added.', 20000);
             });
             await waitFor(window, `!document.querySelector('#nodeProgramFmuKeep').hidden`, 'The card does not say where the FMU is kept.', 10000);
-            assert.match(await evaluate(window, `document.querySelector('#nodeProgramFmuKeepText').textContent`), trPattern('cards.node.fmu.keptSized', { size: ANY }));
+            // Its size is said once the FMU's ports are read, which comes after the line (under load, a moment after).
+            const keptSized = trPattern('cards.node.fmu.keptSized', { size: ANY });
+            await waitFor(window, `new RegExp(${JSON.stringify(keptSized.source)}).test(document.querySelector('#nodeProgramFmuKeepText').textContent)`, 'The card does not say the FMU is kept in the file, with its size.', 10000)
+                .catch(async (error) => { throw new Error(`${error.message} It says: ${await evaluate(window, `document.querySelector('#nodeProgramFmuKeepText').textContent`)}`); });
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuKeepToggle').textContent`), tr('cards.node.fmu.linkInstead'));
             const archive = await referenceFmuArchive('3.0', 'Dahlquist');
             const { createHash } = await import('node:crypto');

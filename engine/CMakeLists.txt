@@ -542,10 +542,17 @@ if(EMSCRIPTEN)
     # control flow in several places (e.g. executionPlan.cpp's compileExpression: try parsing a
     # literal number, catch means it's a symbol instead), so this isn't optional -- without it,
     # a caught exception calls abort() instead of unwinding to its handler.
-    target_compile_options(konjugateEngine PRIVATE -fexceptions)
-    target_compile_options(konjugateCore PRIVATE -fexceptions)
+    #
+    # Wasm's own exceptions, not Emscripten's JavaScript ones (-fexceptions): with those, every call
+    # that might throw went out to a JavaScript invoke_* wrapper and back, which took about 5.8 s of
+    # the engine worker's 11.1 s on the 1,000-firefly array (docs/proposals/largerProjects.md). The
+    # legacy encoding, Emscripten's default, runs in Chrome 95, Firefox 100 and Safari 15.2 and later.
+    # setjmp/longjmp then use wasm's too, so every dependency is compiled with -fwasm-exceptions as
+    # well (vcpkgOverlays/triplets): wasm-ld refuses to mix the two kinds of longjmp.
+    target_compile_options(konjugateEngine PRIVATE -fwasm-exceptions)
+    target_compile_options(konjugateCore PRIVATE -fwasm-exceptions)
     target_link_options(konjugateEngine PRIVATE
-        -fexceptions
+        -fwasm-exceptions
         # Emscripten's default stack (64KB) is far smaller than a native thread's and overflows
         # immediately on this codebase's recursive JSON/expression parsing. 8MB comfortably
         # covers it with headroom; revisit if a deeply nested model ever needs more.

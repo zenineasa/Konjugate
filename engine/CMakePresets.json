@@ -37,6 +37,7 @@
             "cacheVariables": {
                 "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/../.tools/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
                 "VCPKG_TARGET_TRIPLET": "wasm32-emscripten",
+                "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/../vcpkgOverlays/triplets",
                 "BUILD_TESTING": "OFF",
                 "KONJUGATE_ENABLE_METIS": "ON",
                 "KONJUGATE_REQUIRE_METIS": "ON"

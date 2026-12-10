@@ -42,9 +42,10 @@ set(VCPKG_LIBRARY_LINKAGE static)
 set(VCPKG_CMAKE_SYSTEM_NAME Emscripten)
 set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "${VCPKG_ROOT_DIR}/scripts/toolchains/emscripten.cmake")
 
-# The only real difference from the upstream triplet: every dependency gets -pthread so its
-# object files are link-compatible with konjugateEngine's own -pthread build (see
-# engine/CMakeLists.txt's KONJUGATE_WEB_THREADS-gated block).
-set(VCPKG_C_FLAGS "-pthread")
-set(VCPKG_CXX_FLAGS "-pthread")
-set(VCPKG_LINKER_FLAGS "-pthread")
+# The differences from the upstream triplet: every dependency gets -pthread so its object files
+# are link-compatible with konjugateEngine's own -pthread build (see engine/CMakeLists.txt's
+# KONJUGATE_WEB_THREADS-gated block), and -fwasm-exceptions, so that its setjmp/longjmp (METIS's
+# GKlib) are wasm's own as the engine's are; wasm-ld refuses to link the two kinds together.
+set(VCPKG_C_FLAGS "-pthread -fwasm-exceptions")
+set(VCPKG_CXX_FLAGS "-pthread -fwasm-exceptions")
+set(VCPKG_LINKER_FLAGS "-pthread -fwasm-exceptions")

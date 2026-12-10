@@ -22,6 +22,7 @@ import { objectiveNameLatex, objectiveSummaries } from '../objectiveText.mjs';
 import { ProgramSourceSection, ProgramSummaryView } from './programSourceSection.mjs';
 import { programStatusKey } from './programSummary.mjs';
 import { compareWithOriginal } from '../fmuComparison.mjs';
+import { endpointFlag, endpointReach, staysOffInternet } from '../endpointReach.mjs';
 import { fmuReplacementPlan, instanceOutputPorts, instanceRunByPortName, replaceInstanceWithFmu } from '../fmuReplacement.mjs';
 import { bindPort, entryIndexByKey, referenceToProviderBinding, sourceTermReferenceToBinding } from '../programBinding.mjs';
 import { measuredAt, objectivePorts } from '../objectiveTest.mjs';
@@ -18405,7 +18406,7 @@ const assistantVendorToolProviders = new Set(['claudeCode']);
 // `short`: for the panel's menu, without a name's "(through …)" and with "reasons first" for a model that does.
 function assistantConfigurationLabel(configuration, { short = false } = {}) {
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration.provider);
-    const locality = provider?.locality === 'local' ? t('assistant.local') : t('assistant.online');
+    const locality = staysOffInternet(provider?.locality, configuration.endpoint) ? t('assistant.local') : t('assistant.online');
     const name = short ? assistantShortName(configuration) : configuration.name;
     return `${name} · ${locality}${configuration.think === true ? ` · ${short ? t('assistant.reasonsFirst') : t('assistant.reasonsSlow')}` : ''}`;
 }
@@ -18553,10 +18554,8 @@ document.addEventListener('click', (event) => {
     if (link) showAssistantTab(link.dataset.assistantTabLink);
 });
 
-// Whether a local provider's model runs on this computer, or on another on the network (its endpoint's host).
-const assistantOnThisComputer = (configuration) => {
-    try { return ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(new URL(configuration.endpoint || 'http://127.0.0.1').hostname); } catch { return true; }
-};
+// Whether a local provider's model runs on this computer, or on another on the network or the internet (its endpoint's host).
+const assistantOnThisComputer = (configuration) => !configuration.endpoint || (endpointReach(configuration.endpoint) ?? 'thisComputer') === 'thisComputer';
 
 // How a model was set up, said on its card: "Signed in · through Claude Code", "API key · Anthropic", "On this computer · Ollama".
 function assistantRouteTag(configuration, provider) {
@@ -18566,7 +18565,8 @@ function assistantRouteTag(configuration, provider) {
     if (route === 'local' && !assistantOnThisComputer(configuration)) {
         let host = '';
         try { host = new URL(configuration.endpoint).host; } catch { /* an address not read */ }
-        return `${t('settings.assistant.route.network')} · ${provider?.name ?? configuration.provider}${host ? ` · ${host}` : ''}`;
+        const where = endpointReach(configuration.endpoint) === 'internet' ? 'settings.assistant.route.internet' : 'settings.assistant.route.network';
+        return `${t(where)} · ${provider?.name ?? configuration.provider}${host ? ` · ${host}` : ''}`;
     }
     return `${t(route === 'local' ? 'settings.assistant.route.local' : 'settings.assistant.route.key')} · ${provider?.name ?? configuration.provider}`;
 }
@@ -18758,6 +18758,17 @@ function syncAssistantProviderFields({ replaceEndpoint = false } = {}) {
     syncAssistantThinkNote();
     const existing = assistantConfigurationCatalog.configurations.find((item) => item.uuid === $('#assistantConfigurationUuid').value);
     $('#assistantConfigurationCredential').required = provider.credentialRequired && !provider.signInOnly && !existing?.credentialConfigured;
+    syncAssistantEndpointFlag();
+}
+
+// Plain HTTP is allowed to any address; one across the internet is flagged as unencrypted, and an Ollama on the internet as
+// outside the person's network (a hosted provider at its own HTTPS address is not flagged).
+function syncAssistantEndpointFlag() {
+    const provider = selectedProviderDescriptor();
+    const flag = provider && !provider.vendorTool ? endpointFlag($('#assistantConfigurationEndpoint').value.trim(), provider.locality) : null;
+    $('#assistantEndpointFlag').hidden = !flag;
+    $('#assistantEndpointFlag').dataset.flag = flag ?? '';
+    $('#assistantEndpointFlag').textContent = flag ? t(flag === 'unencrypted' ? 'settings.assistant.endpointUnencrypted' : 'settings.assistant.endpointInternet') : '';
 }
 
 function syncAssistantThinkNote() {
@@ -18800,6 +18811,7 @@ function populateAssistantConfiguration(configuration = null, { forKey = false, 
     // Another computer's address is the person's to give: the field starts empty, with an example of its shape.
     $('#assistantConfigurationEndpoint').placeholder = onNetwork ? 'http://192.168.1.20:11434' : ''; // i18n-ignore: an example address
     if (onNetwork) $('#assistantConfigurationEndpoint').value = '';
+    syncAssistantEndpointFlag();
     assistantConfigurationBaseline = assistantConfigurationDraftSignature();
     renderAssistantConfigurationList();
     clearTimeout(assistantDiscoveryTimer);
@@ -19175,25 +19187,30 @@ window.aiProviders.onProgress((progress) => {
 
 // A model marked confidential (docs/proposals/modelOwnership.md) is not sent to a hosted provider without asking first: once for each
 // project opened in this window and each provider it would go to, since agreeing to send it to one company is not agreeing to send it
-// to another. A local model never leaves the computer, so it is never asked about. Asking does not block: the person may be the owner,
+// to another. A local model on this computer or the person's network is never asked about; one on the internet is, as a hosted one. Asking does not block: the person may be the owner,
 // and may choose to send it.
 const confidentialHostedProvidersConfirmed = new Set();
 function confirmConfidentialHostedAssistant(configuration = activeConfigurationRecord()) {
     if (projectOwnership?.confidential !== true) return true;
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider);
-    if (!provider || provider.locality === 'local' || confidentialHostedProvidersConfirmed.has(provider.id)) return true;
+    if (!provider || staysOffInternet(provider.locality, configuration?.endpoint)) return true;
+    // An Ollama on the internet is asked about for its address, apart from the others.
+    const asking = provider.locality === 'local' ? `${provider.id}@${configuration.endpoint}` : provider.id;
+    if (confidentialHostedProvidersConfirmed.has(asking)) return true;
     // A provider whose own terms say more (Antigravity: Google's people may review what is sent) says it too.
     // It goes before the closing question.
-    const asked = t('assistant.confidentialConfirm', { provider: provider.name });
+    let named = provider.name;
+    if (provider.locality === 'local') { try { named = `${provider.name} (${new URL(configuration.endpoint).host})`; } catch { /* named alone */ } }
+    const asked = t('assistant.confidentialConfirm', { provider: named });
     const note = provider.confidentialNote === 'antigravity' ? t('assistant.confidentialNoteAntigravity') : '';
     const confirmed = window.confirm(note ? asked.replace(/\n\n(?=[^\n]*$)/, `\n\n${note}\n\n`) : asked);
-    if (confirmed) confidentialHostedProvidersConfirmed.add(provider.id);
+    if (confirmed) confidentialHostedProvidersConfirmed.add(asking);
     return confirmed;
 }
 window.__debugConfidentialAssistant = {
-    async confirm(provider) {
+    async confirm(provider, endpoint = '') {
         if (!assistantConfigurationCatalog.providers.length) await refreshAssistantConfigurations();
-        return confirmConfidentialHostedAssistant({ provider });
+        return confirmConfidentialHostedAssistant({ provider, endpoint });
     }
 };
 
@@ -19922,6 +19939,7 @@ $('#assistantConfiguration').addEventListener('change', async () => {
 });
 $('#manageAssistantConfigurations').addEventListener('click', () => openAssistantSettings('your'));
 $('#assistantKeyPage').addEventListener('click', () => { window.aiProviders.openKeyPage($('#assistantConfigurationProvider').value).catch(() => {}); });
+$('#assistantConfigurationEndpoint').addEventListener('input', syncAssistantEndpointFlag);
 $('#assistantConfigurationProvider').addEventListener('change', () => {
     // A name Konjugate gave follows the provider; one the person typed stays.
     const name = $('#assistantConfigurationName');

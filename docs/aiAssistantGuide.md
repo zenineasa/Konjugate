@@ -180,9 +180,9 @@ API keys are handled by Electron's main process. Saved keys are encrypted throug
 
 A key entered while discovering models or testing a draft configuration remains transient. It is persisted only when **Save** is selected. Leaving the key field blank while editing a saved configuration preserves and securely reuses the existing key.
 
-When an online provider is selected, the request, a summary of the active model, and the conversation history described above are sent to that provider. Users should not send confidential model information to a service they are not authorised to use. A project marked confidential asks before its first request to each online provider, and again each time it is opened; agreeing for one provider does not agree for another. Ollama remains local when its endpoint points to localhost; changing it to a remote endpoint changes that privacy boundary.
+When an online provider is selected, the request, a summary of the active model, and the conversation history described above are sent to that provider. Users should not send confidential model information to a service they are not authorised to use. A project marked confidential asks before its first request to each online provider, and again each time it is opened; agreeing for one provider does not agree for another. Ollama on this computer, or on another computer on your network (a private address such as `192.168.1.20`, or a `.local` name), keeps your requests off the internet and counts as local; an Ollama at an address on the internet counts as online, so a confidential project asks before it goes there, naming its address.
 
-Remote endpoints must use HTTPS. Plain HTTP is accepted only for loopback addresses such as `127.0.0.1` and `localhost`.
+Endpoints may use HTTPS or plain HTTP, since Ollama has no HTTPS of its own. Plain HTTP is not encrypted: on this computer or a network you trust that is fine, but across the internet your requests, the model's description and any API key can be read on the way. Settings flags such an address under the Endpoint field, and flags an Ollama on the internet as outside your network; a hosted provider at its own HTTPS address is not flagged. Whether an address is on your network is read from the address alone (`src/endpointReach.mjs`), never by looking the name up.
 
 ## Proposal lifecycle
 

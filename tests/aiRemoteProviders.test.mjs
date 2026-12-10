@@ -157,11 +157,18 @@ test('Ollama and Gemini adapters send the fixed instructions first, then the con
     assert.match(geminiBody.contents[0].parts[0].text, /^CONVERSATION SO FAR:\nUser: Earlier request\nAssistant: Applied something\./);
 });
 
-test('remote adapters reject insecure non-local endpoints and missing credentials', async () => {
-    const adapter = provider('openAi', async () => jsonResponse({}));
+test('remote adapters take plain HTTP to any address, refuse other schemes, and require their credentials', async () => {
+    const asked = [];
+    const adapter = provider('openAi', async (url) => { asked.push(String(url)); return jsonResponse({ data: [] }); });
+    // Ollama has no HTTPS of its own, so an address on the person's network, or anywhere, is reached over plain HTTP; Settings flags
+    // one on the internet.
+    for (const endpoint of ['http://192.168.1.20:11434', 'http://example.com']) {
+        await adapter.listModels(input('openAi', { configuration: { provider: 'openAi', endpoint, model: 'test' } }));
+    }
+    assert.deepEqual(asked, ['http://192.168.1.20:11434/v1/models', 'http://example.com/v1/models']);
     await assert.rejects(() => adapter.generateProposal(input('openAi', {
-        configuration: { provider: 'openAi', endpoint: 'http://example.com', model: 'test' }
-    })), /must use HTTPS/);
+        configuration: { provider: 'openAi', endpoint: 'ftp://example.com', model: 'test' }
+    })), { code: 'invalidEndpoint' });
     await assert.rejects(() => adapter.generateProposal(input('openAi', { credential: null })), /requires an API key/);
 });
 

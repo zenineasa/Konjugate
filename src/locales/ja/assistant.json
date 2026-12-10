@@ -336,7 +336,6 @@
     "assistant.remote.geminiOldKey": "キーを作成してから時間が経っている場合、Google が受け付けなくなっている可能性があります。Gemini API の標準 API キーは段階的に廃止されています（制限のないキーはすでに拒否されます）。Google AI Studio で新しいキーを作成し、この設定に入力してください。",
     "assistant.remote.huggingFaceNoToken": "Hugging Face がアクセストークンを返しませんでした。",
     "assistant.remote.huggingFaceNotAllowed": "サインインしましたが、Konjugate に推論リクエストが許可されませんでした。サインインし直して許可してください。",
-    "assistant.remote.insecureEndpoint": "リモートの AI エンドポイントは HTTPS を使う必要があります。通常の HTTP は localhost にだけ使えます。",
     "assistant.remote.invalidContext": "アシスタントには有効なモデルの概要が必要です。",
     "assistant.remote.invalidEndpoint": "プロバイダーのエンドポイントが有効な URL ではありません。",
     "assistant.remote.invalidJson": "AI プロバイダーが無効な JSON を返しました。",

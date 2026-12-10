@@ -336,7 +336,6 @@
     "assistant.remote.geminiOldKey": "Wenn der Schlüssel schon vor einiger Zeit erstellt wurde, akzeptiert Google ihn vielleicht nicht mehr: Google stellt Standard-API-Schlüssel für die Gemini-API nach und nach ein (uneingeschränkte werden bereits abgelehnt). Erstellen Sie in Google AI Studio einen neuen Schlüssel und geben Sie ihn in dieser Konfiguration ein.",
     "assistant.remote.huggingFaceNoToken": "Hugging Face hat kein Zugriffstoken zurückgegeben.",
     "assistant.remote.huggingFaceNotAllowed": "Sie haben sich angemeldet, aber Konjugate durfte keine Inferenzanfragen stellen. Melden Sie sich erneut an und erlauben Sie es.",
-    "assistant.remote.insecureEndpoint": "Entfernte KI-Endpunkte müssen HTTPS verwenden. Einfaches HTTP ist nur für localhost erlaubt.",
     "assistant.remote.invalidContext": "Der Assistent braucht eine gültige Zusammenfassung des Modells.",
     "assistant.remote.invalidEndpoint": "Der Endpunkt des Anbieters ist keine gültige URL.",
     "assistant.remote.invalidJson": "Der KI-Anbieter hat ungültiges JSON zurückgegeben.",

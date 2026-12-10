@@ -336,7 +336,6 @@
     "assistant.remote.geminiOldKey": "Si la clé a été créée il y a un certain temps, Google ne l’accepte peut-être plus : il retire progressivement les clés d’API standard pour l’API Gemini (celles sans restriction sont déjà refusées). Créez une nouvelle clé dans Google AI Studio et saisissez-la dans cette configuration.",
     "assistant.remote.huggingFaceNoToken": "Hugging Face n’a renvoyé aucun jeton d’accès.",
     "assistant.remote.huggingFaceNotAllowed": "Vous vous êtes connecté, mais Konjugate n’a pas été autorisé à faire des requêtes d’inférence. Reconnectez-vous et autorisez-le.",
-    "assistant.remote.insecureEndpoint": "Les points de terminaison d’IA distants doivent utiliser HTTPS. Le HTTP simple n’est autorisé que pour localhost.",
     "assistant.remote.invalidContext": "L’assistant nécessite un résumé valide du modèle.",
     "assistant.remote.invalidEndpoint": "Le point de terminaison du fournisseur n’est pas une URL valide.",
     "assistant.remote.invalidJson": "Le fournisseur d’IA a renvoyé du JSON non valide.",

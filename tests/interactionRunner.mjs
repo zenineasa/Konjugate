@@ -1660,7 +1660,18 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#addNetworkOllama').click()`);
         assert.deepEqual(await evaluate(window, `[document.querySelector('#assistantConfigurationProvider').value, document.querySelector('#assistantConfigurationEndpoint').value, document.querySelector('#assistantConfigurationEndpoint').placeholder, document.querySelector('#assistantConfigurationName').value, document.activeElement?.id]`),
             ['ollama', '', 'http://192.168.1.20:11434', tr('settings.assistant.ollamaElsewhere'), 'assistantConfigurationEndpoint']);
-        await evaluate(window, `document.querySelector('#assistantConfigurationBack').click()`);
+        // Plain HTTP is taken to any address. One on the network is not flagged; across the internet it is flagged as unencrypted, and
+        // an Ollama on the internet over HTTPS as outside the network.
+        const typeEndpoint = async (endpoint) => {
+            await evaluate(window, `(() => { const field = document.querySelector('#assistantConfigurationEndpoint'); field.value = ${JSON.stringify(endpoint)}; field.dispatchEvent(new Event('input')); })()`);
+            return evaluate(window, `(() => { const flag = document.querySelector('#assistantEndpointFlag'); return flag.hidden ? null : [flag.dataset.flag, flag.textContent]; })()`);
+        };
+        assert.equal(await typeEndpoint('http://192.168.1.20:11434'), null, 'An Ollama on the network was flagged.');
+        assert.deepEqual(await typeEndpoint('http://ollama.example.com:11434'), ['unencrypted', tr('settings.assistant.endpointUnencrypted')]);
+        assert.deepEqual(await typeEndpoint('https://ollama.example.com'), ['internet', tr('settings.assistant.endpointInternet')]);
+        assert.equal(await isRenderedVisible(window, '#assistantEndpointFlag'), true);
+        assert.equal(await typeEndpoint('http://workstation.local:11434'), null);
+        await evaluate(window, `(() => { window.confirm = () => true; document.querySelector('#assistantConfigurationBack').click(); })()`);
         await evaluate(window, `document.querySelector('#assistantTabKeys').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantKeySection').checkVisibility()`), true, 'Use an API key was not shown on its tab.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantKeyProviders').textContent`), tr('settings.assistant.pasteKeyFrom', { providers: formatList(['Anthropic (Claude)', 'OpenAI', 'Google Gemini', 'OpenRouter', 'NVIDIA', 'Hugging Face'], 'disjunction') }));
@@ -1955,7 +1966,7 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
-    await run('a confidential project is sent to a hosted model only once the person agrees, asked again for each other provider and each time the project opens', async () => {
+    await run('a confidential project is sent to a hosted model, or an Ollama on the internet, only once the person agrees, asked again for each other provider and each time the project opens', async () => {
         await freshExample();
         const confidential = await evaluate(window, `(() => { const document = window.__debugProject.serialize(); document.ownership = { ...(document.ownership ?? {}), confidential: true }; return document; })()`);
         const open = async () => {
@@ -1964,9 +1975,9 @@ export async function runInteractionTests(driver) {
         };
         await open();
         await evaluate(window, `(() => { window.__asked = []; window.confirm = (text) => { window.__asked.push(text); return window.__answer; }; })()`);
-        const send = async (provider, answer = true) => {
+        const send = async (provider, answer = true, endpoint = '') => {
             await evaluate(window, `window.__answer = ${answer}`);
-            return evaluate(window, `window.__debugConfidentialAssistant.confirm(${JSON.stringify(provider)})`);
+            return evaluate(window, `window.__debugConfidentialAssistant.confirm(${JSON.stringify(provider)}, ${JSON.stringify(endpoint)})`);
         };
         // Declined: not sent, and asked again next time.
         assert.equal(await send('claudeCode', false), false);
@@ -1978,11 +1989,17 @@ export async function runInteractionTests(driver) {
         assert.equal(await send('copilotCli'), true);
         assert.equal(await evaluate(window, `window.__asked.length`), 3, 'GitHub Copilot was sent the project on Claude Code\'s agreement.');
         assert.equal(await send('ollama'), true);
-        assert.equal(await evaluate(window, `window.__asked.length`), 3, 'A local model was asked about.');
+        assert.equal(await send('ollama', true, 'http://192.168.1.20:11434'), true);
+        assert.equal(await evaluate(window, `window.__asked.length`), 3, 'An Ollama on this computer or the network was asked about.');
+        // An Ollama on the internet is asked about, by its address.
+        assert.equal(await send('ollama', true, 'https://ollama.example.com'), true);
+        assert.equal(await send('ollama', true, 'https://ollama.example.com'), true);
+        assert.equal(await evaluate(window, `window.__asked.length`), 4, 'An Ollama on the internet was not asked about, or asked twice.');
+        assert.match(await evaluate(window, `window.__asked[3]`), trPattern('assistant.confidentialConfirm', { provider: 'Ollama (ollama.example.com)' }, { within: true }));
         // Opening the project again asks again.
         await open();
         assert.equal(await send('claudeCode'), true);
-        assert.equal(await evaluate(window, `window.__asked.length`), 4, 'The agreement outlived the project being opened again.');
+        assert.equal(await evaluate(window, `window.__asked.length`), 5, 'The agreement outlived the project being opened again.');
         await evaluate(window, `(() => { window.confirm = () => true; })()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 

@@ -23,10 +23,9 @@ function baseUrl(configuration) {
     const value = configuration.endpoint || defaults[configuration.provider];
     let url;
     try { url = new URL(value); } catch { throw new AssistantProviderError(messagePart('assistant.remote.invalidEndpoint'), 'invalidEndpoint'); }
-    const local = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
-        throw new AssistantProviderError(messagePart('assistant.remote.insecureEndpoint'), 'insecureEndpoint');
-    }
+    // Plain HTTP is allowed to any address: Ollama has no HTTPS of its own, and an Ollama on another computer on the person's network
+    // is reached that way. Settings flags one on the internet (endpointFlag in src/endpointReach.mjs).
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new AssistantProviderError(messagePart('assistant.remote.invalidEndpoint'), 'invalidEndpoint');
     return url.href.replace(/\/$/, '');
 }
 

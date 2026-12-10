@@ -317,7 +317,6 @@
     "assistant.remote.geminiOldKey": "If the key was made some time ago, Google may no longer accept it: it is phasing out standard API keys for the Gemini API (unrestricted ones are already refused). Create a new key in Google AI Studio and enter it in this configuration.",
     "assistant.remote.huggingFaceNoToken": "Hugging Face did not return an access token.",
     "assistant.remote.huggingFaceNotAllowed": "You signed in, but Konjugate was not allowed to make inference requests. Sign in again and allow it.",
-    "assistant.remote.insecureEndpoint": "Remote AI endpoints must use HTTPS. Plain HTTP is allowed only for localhost.",
     "assistant.remote.invalidContext": "The assistant requires a valid model summary.",
     "assistant.remote.invalidEndpoint": "The provider endpoint is not a valid URL.",
     "assistant.remote.invalidJson": "The AI provider returned invalid JSON.",

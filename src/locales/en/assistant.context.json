@@ -101,7 +101,6 @@
     "assistant.progress.askedAgain": "In the assistant panel while a request is under way. {reason} is why it was rejected.",
     "assistant.progress.slowStart": "In the assistant panel while a request is under way. When a hosted model has not answered for 15 seconds.",
     "assistant.remote.invalidEndpoint": "Why the model assistant could not get an answer from an AI provider (a hosted model service), in the assistant panel or Settings › Assistant. The endpoint is the address of the service, set in Settings.",
-    "assistant.remote.insecureEndpoint": "Why the model assistant could not get an answer from an AI provider (a hosted model service), in the assistant panel or Settings › Assistant. Keep HTTPS, HTTP and localhost.",
     "assistant.remote.connectionFailed": "Why the model assistant could not get an answer from an AI provider (a hosted model service), in the assistant panel or Settings › Assistant. {reason} is the network error, often in English.",
     "assistant.remote.invalidJson": "Why the model assistant could not get an answer from an AI provider (a hosted model service), in the assistant panel or Settings › Assistant. ",
     "assistant.remote.providerError": "Why the model assistant could not get an answer from an AI provider (a hosted model service), in the assistant panel or Settings › Assistant. {detail} is the provider's own words, usually English.",

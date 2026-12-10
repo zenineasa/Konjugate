@@ -336,7 +336,6 @@
     "assistant.remote.geminiOldKey": "如果密钥是很久以前创建的，Google 可能已不再接受它：Google 正在逐步淘汰 Gemini API 的标准 API 密钥（无限制的密钥已被拒绝）。请在 Google AI Studio 中创建新密钥，并在此配置中输入。",
     "assistant.remote.huggingFaceNoToken": "Hugging Face 未返回访问令牌。",
     "assistant.remote.huggingFaceNotAllowed": "您已登录，但 Konjugate 未获准发出推理请求。请重新登录并允许。",
-    "assistant.remote.insecureEndpoint": "远程 AI 端点必须使用 HTTPS。仅 localhost 允许使用普通 HTTP。",
     "assistant.remote.invalidContext": "助手需要有效的模型摘要。",
     "assistant.remote.invalidEndpoint": "提供商端点不是有效的 URL。",
     "assistant.remote.invalidJson": "AI 提供商返回了无效的 JSON。",

@@ -182,6 +182,39 @@ std::string stateSymbol(const std::unordered_map<EntityId, std::string>& stateSy
     return found == stateSymbolsById.end() ? std::string() : found->second;
 }
 
+// A growth rate as the growth warnings give it (docs/proposals/intendedGrowth.md): to three significant figures, the same number in
+// the sentence and in its argument, and written out without an exponent, as the app writes numbers, however slow the growth.
+double roundedGrowthRate(double rate) {
+    if (!(rate > 0) || !std::isfinite(rate)) return 0;
+    const auto scale = std::pow(10.0, 2 - std::floor(std::log10(rate)));
+    return std::round(rate * scale) / scale;
+}
+
+std::string growthRateText(double rate) {
+    const auto decimals = std::max(0, 2 - static_cast<int>(std::floor(std::log10(rate))));
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(decimals) << rate;
+    auto text = out.str();
+    if (text.find('.') != std::string::npos) {
+        text.erase(text.find_last_not_of('0') + 1);
+        if (text.back() == '.') text.pop_back();
+    }
+    return text;
+}
+
+// The sentence a growth that no step holds is said with (docs/proposals/intendedGrowth.md): the growth first, with its rate when
+// there is one, then what to do whether it is meant or not. `subject`: "The model" or "This node"; `driver`: how a node's growth
+// is driven (", driven mainly by ..."), or empty; `numerics`: what follows "not the numerics", for a node the method no substep
+// count can help.
+std::string growthSentence(const std::string& subject, double rate, const std::string& symbol, const std::string& driver, const std::string& numerics) {
+    std::ostringstream message;
+    message << subject << " grows" << (rate > 0 ? " at " + growthRateText(rate) + " per second" : "") << " whatever the step"
+            << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)") << driver << ", so it is the dynamics that grow, not the numerics"
+            << numerics << ". If the model is meant to grow (an inverted pendulum, a traffic wave, a population), mark it as intended; "
+            << "otherwise check the signs and gains " << (symbol.empty() ? "in the model." : "of what feeds '" + symbol + "'.");
+    return message.str();
+}
+
 // The stability pass under a whole-model method (assessWholeModelStability): one finding for the model, on its run settings, where
 // the step is chosen -- a global timestep, or steps per global step, rather than a node's substeps.
 // Which version of the program SDK a program's source is written against: 2 when it includes konjugate/sdk/v2 or imports konjugate.v2.
@@ -235,6 +268,11 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
             .number("stateCount", static_cast<double>(assessment->stateCount));
         return issue.arguments;
     };
+    // How fast the model itself grows, said and given with every growth no step holds (docs/proposals/intendedGrowth.md).
+    const auto growthRate = roundedGrowthRate(assessment->growthRate);
+    const auto rated = [&](MessageArguments& arguments) -> MessageArguments& {
+        return arguments.flag("rated", growthRate > 0).number("growthRate", growthRate);
+    };
     // The names the Run dialog gives the methods.
     const auto adaptive = isAdaptive(integration);
     const std::string methodName = integration.method == IntegrationMethod::dormandPrince54
@@ -248,11 +286,9 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
         // Stiff is L-stable: no step is too large for a mode that decays, however fast, and a stiff model is what it is for. Only a
         // mode that grows whatever the step is worth saying.
         if (assessment->unconditionallyUnstable) {
-            message << "The model has a mode that grows whatever the step" << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)")
-                    << " -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this dynamics is "
-                    << "intentionally unstable.";
-            common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
-                .variant("growsWhateverStep");
+            message << growthSentence("The model", growthRate, symbol, "", "");
+            rated(common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+                .variant("growsWhateverStep"));
         } else if (integration.method == IntegrationMethod::bdf && assessment->largestDecayingAngleDegrees > 51.0) {
             // BDF's orders 3 to 5 are stable only for modes within 80, 66 and 51 degrees of the negative real axis: a model that
             // oscillates as it decays holds it to lower orders, or to small steps.
@@ -269,11 +305,9 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
         // Adaptive keeps itself stable by shrinking its steps; what matters is a mode no step can hold, or a stiff model whose
         // stability, not its accuracy, will set the steps.
         if (assessment->unconditionallyUnstable) {
-            message << "The model has a mode that grows whatever the step" << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)")
-                    << " -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this dynamics is "
-                    << "intentionally unstable.";
-            common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
-                .variant("growsWhateverStep");
+            message << growthSentence("The model", growthRate, symbol, "", "");
+            rated(common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+                .variant("growsWhateverStep"));
         } else if (assessment->stiffnessRatio && *assessment->stiffnessRatio > 1000) {
             message << "The model is stiff (fastest/slowest rate ratio " << *assessment->stiffnessRatio << "): Adaptive stays stable only with "
                     << "steps of at most about ";
@@ -288,21 +322,24 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
     }
     if (!assessment->stable) {
         std::string shape = "fixed";
-        message << "The model may be unstable with " << methodName << " at its step of " << assessment->stepSize << " s (amplification factor "
-                << assessment->maxAmplificationFactor << " > 1 per step)";
         if (assessment->unconditionallyUnstable) {
-            message << " -- " << (symbol.empty() ? "a state" : "'" + symbol + "'") << " has a mode that grows whatever the step, so no step "
-                    << "can stabilize it -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this "
-                    << "dynamics is intentionally unstable before adjusting numerics.";
+            // The growth first: a smaller step would not change it. The step's amplification after it, as a detail.
+            message << growthSentence("The model", growthRate, symbol, "", "") << " (With " << methodName << " at its step of "
+                    << assessment->stepSize << " s, an amplification factor of " << assessment->maxAmplificationFactor << " per step.)";
             shape = "fixedGrowsWhateverStep";
-        } else if (assessment->requiredStepsPerGlobalStep && assessment->largestStableStep) {
-            shape = "fixedSteps";
+        } else {
+            message << "The model may be unstable with " << methodName << " at its step of " << assessment->stepSize << " s (amplification factor "
+                    << assessment->maxAmplificationFactor << " > 1 per step)";
+            if (assessment->requiredStepsPerGlobalStep && assessment->largestStableStep) shape = "fixedSteps";
+        }
+        if (shape == "fixedSteps") {
             message << " -- take at least " << *assessment->requiredStepsPerGlobalStep << " steps per global step (Run settings, Steps per "
                     << "global step), or a global timestep of at most " << *assessment->largestStableStep * static_cast<double>(assessment->stepsPerGlobalStep)
                     << " s" << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)") << ".";
         }
         auto& arguments = common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
             .variant(shape).text("method", methodId).number("step", assessment->stepSize).number("amplification", assessment->maxAmplificationFactor);
+        if (shape == "fixedGrowsWhateverStep") rated(arguments);
         if (shape == "fixedSteps") {
             arguments.number("requiredSteps", static_cast<double>(*assessment->requiredStepsPerGlobalStep))
                 .number("largestStep", *assessment->largestStableStep * static_cast<double>(assessment->stepsPerGlobalStep));
@@ -2128,11 +2165,12 @@ ValidationResult validateModel(const ModelSource& source) {
                             .arguments.flag("named", !symbol.empty()).text("symbol", symbol);
                         continue;
                     }
+                    const auto growthRate = roundedGrowthRate(assessment->growthRate);
                     if (assessment->unconditionallyUnstable) {
-                        message << " -- no substep count can stabilize this with " << (finding.verlet ? "Verlet" : "Explicit Euler") << " ("
-                                << (symbol.empty() ? "its dominant state" : "'" + symbol + "'") << " has a genuinely growing mode) "
-                                << "-- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether "
-                                << "this dynamics is intentionally unstable before adjusting numerics.";
+                        // The growth first, as for the whole model (docs/proposals/intendedGrowth.md): the substep count is not the cause.
+                        message.str("");
+                        message << growthSentence("This node", growthRate, symbol, resolved ? ", driven mainly by " + resolved->phrase : "",
+                            std::string(": no substep count holds it with ") + (finding.verlet ? "Verlet" : "Explicit Euler"));
                     } else {
                         // In the words of the node's card: its Numerics tab's "Substeps per global step", and a state whose equation sets its
                         // value (an Update) rather than how fast it changes.
@@ -2160,7 +2198,9 @@ ValidationResult validateModel(const ModelSource& source) {
                         }
                         issue.arguments.entity("parameter", "parameter", resolved->location.parameterId, parameterName);
                     }
-                    if (assessment->unconditionallyUnstable) issue.arguments.text("method", finding.verlet ? "verlet" : "explicitEuler");
+                    if (assessment->unconditionallyUnstable) {
+                        issue.arguments.text("method", finding.verlet ? "verlet" : "explicitEuler").flag("rated", growthRate > 0).number("growthRate", growthRate);
+                    }
                     else issue.arguments.number("requiredSubsteps", static_cast<double>(*assessment->requiredSubsteps));
                 } else if (assessment->stiffnessRatio && *assessment->stiffnessRatio > 1000) {
                     std::ostringstream message;

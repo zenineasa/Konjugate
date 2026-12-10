@@ -182,7 +182,10 @@ std::optional<NodeStabilityAssessment> assessNodeStability(
         } else if (eigenvalue.real() > neutralRate || std::abs(eigenvalue.imag()) > neutralRate) {
             // Growing, or oscillating without decay: Explicit Euler amplifies either at every step size.
             hasNonNegativeRealPart = true;
-            if (eigenvalue.real() > neutralRate) hasGrowingRealPart = true;
+            if (eigenvalue.real() > neutralRate) {
+                hasGrowingRealPart = true;
+                assessment.growthRate = std::max(assessment.growthRate, eigenvalue.real());
+            }
         }
     }
     // A small tolerance above the exact 1.0 boundary, not a real stability margin: the
@@ -575,6 +578,8 @@ std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
                 assessment.dominantNodeId = plan.nodes[nodeOf[member]].nodeId;
             }
             assessment.maxAmplificationFactor = std::max(assessment.maxAmplificationFactor, amplification);
+            // A real part left above the neutral rate is a growth of the model itself.
+            if (eigenvalue.real() > 0) assessment.growthRate = std::max(assessment.growthRate, eigenvalue.real());
             if (eigenvalue.real() < 0) {
                 const auto rate = -eigenvalue.real();
                 if (!decaying || rate > fastest) fastest = rate;

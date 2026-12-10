@@ -55,6 +55,9 @@ struct NodeStabilityAssessment {
     // is too aggressive -- a modeling/tuning question this diagnostic can flag but not answer.
     // Mutually exclusive with requiredSubsteps by construction. Only meaningful when `!stable`.
     bool unconditionallyUnstable = false;
+    // The largest real part among the eigenvalues, in 1/s, when it is a growth (above the neutral rate), else 0: how fast the
+    // node's own dynamics grow, whatever the method or step (docs/proposals/intendedGrowth.md).
+    double growthRate = 0;
     // Of those, the case where no mode truly grows (no Re(λ) > 0): the node oscillates without damping, which Explicit Euler
     // makes grow at every step and semi-implicit Euler keeps bounded (docs/proposals/integrators.md, decision 1). Only set for
     // a node integrated explicitly with more than one state; a semi-implicit node is judged by its own amplification matrix.
@@ -161,6 +164,10 @@ struct WholeModelStabilityAssessment {
     std::optional<double> largestStableStep;
     std::optional<std::size_t> requiredStepsPerGlobalStep;
     bool unconditionallyUnstable = false;
+    // The largest real part among the eigenvalues, in 1/s, when it is a growth (above the neutral rate), else 0: how fast the
+    // model's dynamics grow, whatever the method or step (docs/proposals/intendedGrowth.md). Node by node (perNode), the
+    // largest of the nodes'.
+    double growthRate = 0;
     // The largest angle of a decaying mode from the negative real axis, in degrees (0 for a mode that decays without oscillating, near
     // 90 for one that oscillates many times while it decays): BDF's higher orders are stable only within an angle of it (decreasing
     // from 90 degrees at orders 1 and 2 to 51 at order 5).

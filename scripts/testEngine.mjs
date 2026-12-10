@@ -12,6 +12,7 @@ await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'engineCompa
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'inspectCliContract.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'numericalRegression.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'exampleDigests.mjs'), executable]);
+await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'growthRates.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'resultDecoding.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'engineInputCompression.mjs'), executable]);
 await run(process.execPath, [join(rootDirectory, 'tests', 'engine', 'fileForms.mjs'), executable]);

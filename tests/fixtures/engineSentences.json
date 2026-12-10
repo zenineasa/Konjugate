@@ -1260,7 +1260,7 @@
   },
   {
    "code": "numericsPotentiallyUnstable",
-   "message": "The model may be unstable with Runge–Kutta 4 at its step of 0.02 s (amplification factor 1.00173 > 1 per step) -- 'x' has a mode that grows whatever the step, so no step can stabilize it -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this dynamics is intentionally unstable before adjusting numerics.",
+   "message": "The model grows at 0.0864 per second whatever the step ('x' moves fastest), so it is the dynamics that grow, not the numerics. If the model is meant to grow (an inverted pendulum, a traffic wave, a population), mark it as intended; otherwise check the signs and gains of what feeds 'x'. (With Runge–Kutta 4 at its step of 0.02 s, an amplification factor of 1.00173 per step.)",
    "arguments": [
     {
      "name": "named",
@@ -1293,12 +1293,20 @@
     {
      "name": "amplification",
      "number": 1.001729866984207
+    },
+    {
+     "name": "rated",
+     "text": "true"
+    },
+    {
+     "name": "growthRate",
+     "number": 0.0864
     }
    ]
   },
   {
    "code": "numericsPotentiallyUnstable",
-   "message": "The model has a mode that grows whatever the step ('x' moves fastest) -- this looks like a modeling or gain-tuning issue rather than a numerics one; check whether this dynamics is intentionally unstable.",
+   "message": "The model grows at 0.0864 per second whatever the step ('x' moves fastest), so it is the dynamics that grow, not the numerics. If the model is meant to grow (an inverted pendulum, a traffic wave, a population), mark it as intended; otherwise check the signs and gains of what feeds 'x'.",
    "arguments": [
     {
      "name": "named",
@@ -1319,6 +1327,52 @@
     {
      "name": "variant",
      "text": "growsWhateverStep"
+    },
+    {
+     "name": "rated",
+     "text": "true"
+    },
+    {
+     "name": "growthRate",
+     "number": 0.0864
+    }
+   ]
+  },
+  {
+   "code": "numericsPotentiallyUnstable",
+   "message": "This node grows at 0.987 per second whatever the step ('theta' moves fastest), so it is the dynamics that grow, not the numerics: no substep count holds it with Explicit Euler. If the model is meant to grow (an inverted pendulum, a traffic wave, a population), mark it as intended; otherwise check the signs and gains of what feeds 'theta'.",
+   "arguments": [
+    {
+     "name": "variant",
+     "text": "nodeGrowsWhateverStep"
+    },
+    {
+     "name": "amplification",
+     "number": 1.0987381067302857
+    },
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "theta"
+    },
+    {
+     "name": "driver",
+     "text": "none"
+    },
+    {
+     "name": "method",
+     "text": "explicitEuler"
+    },
+    {
+     "name": "rated",
+     "text": "true"
+    },
+    {
+     "name": "growthRate",
+     "number": 0.987
     }
    ]
   },

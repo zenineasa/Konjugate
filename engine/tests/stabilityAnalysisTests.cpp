@@ -485,6 +485,63 @@ void assessNodeStabilityFlagsUnconditionalInstability() {
 }
 
 
+boost::property_tree::ptree splitOscillatorProject(double omegaSquared);
+
+// dx/dt = rate * x as a one-node project, with one substep.
+boost::property_tree::ptree growthProject(double rate) {
+    std::ostringstream json;
+    json << R"json({
+        "format": "konjugate", "version": 1,
+        "nodes": [{
+            "id": 1, "name": "Growth",
+            "states": [{"id": 11, "name": "X", "symbol": "x", "initialValue": 1}],
+            "sourceTerms": [{
+                "id": 21, "state": "x", "expression": "\\mathrm{growthRate} \\cdot x",
+                "parameters": [{"id": 22, "name": "Growth rate", "symbol": "growthRate", "value": )json" << rate << R"json(, "mode": "constant"}],
+                "expressionModel": {
+                    "latex": "\\mathrm{growthRate} \\cdot x", "output": {"stateId": 11},
+                    "bindings": [
+                        {"kind": "state", "stateId": 11, "symbol": "x", "label": "x"},
+                        {"kind": "parameter", "parameterId": 22, "symbol": "growthRate", "label": "growthRate"}
+                    ],
+                    "mathJson": ["Multiply", "growthRate", "x"]
+                }
+            }],
+            "numerics": {"substepsPerGlobalStep": 1}
+        }],
+        "edges": []
+    })json";
+    return parseProject(json.str());
+}
+
+// The growth rate the warnings give (docs/proposals/intendedGrowth.md) is the model's own: for dx/dt = a x it is a, whatever the step
+// and whatever the method, node by node or whole, and judged node by node too; a model that decays, or oscillates without growing, has none.
+void growthRateIsTheModelsOwnWhateverTheMethodOrStep() {
+    for (const double rate : {5.0, 0.0864, 2e-9}) {
+        const auto plan = konjugate::compileExecutionPlan(growthProject(rate));
+        const auto near = [&](double value) { return std::abs(value - rate) <= 1e-9 * rate; };
+        for (const double step : {0.01, 0.1, 10.0}) {
+            const auto node = konjugate::assessNodeStability(plan.nodes.at(0), plan.initialStates, step);
+            require(node && near(node->growthRate), "A node's growth rate must be a, at every step.");
+            // A growth too slow to move the amplification past its tolerance at this step is not flagged; its rate is still given.
+            if (rate * step > 1e-5) require(node->unconditionallyUnstable, "A growth no substep count holds.");
+            for (const auto method : {konjugate::IntegrationMethod::rungeKutta4, konjugate::IntegrationMethod::dormandPrince54, konjugate::IntegrationMethod::tsit5,
+                                      konjugate::IntegrationMethod::rodas4, konjugate::IntegrationMethod::rodas5p, konjugate::IntegrationMethod::bdf}) {
+                for (const std::size_t denseLimit : {std::size_t{400}, std::size_t{0}}) {
+                    const auto whole = konjugate::assessWholeModelStability(plan, plan.initialStates, step, 1, denseLimit, method);
+                    require(whole && whole->unconditionallyUnstable && near(whole->growthRate), "The model's growth rate must be a, under every method and step.");
+                }
+            }
+        }
+    }
+    const auto decay = konjugate::compileExecutionPlan(decayProject(21, 1));
+    const auto decaying = konjugate::assessNodeStability(decay.nodes.at(0), decay.initialStates, 0.1);
+    require(decaying && decaying->growthRate == 0, "A decay does not grow, though Explicit Euler is unstable at this step.");
+    const auto oscillator = konjugate::compileExecutionPlan(splitOscillatorProject(4.0));
+    const auto oscillating = konjugate::assessWholeModelStability(oscillator, oscillator.initialStates, 2.0, 1);
+    require(oscillating && !oscillating->stable && oscillating->growthRate == 0, "An undamped oscillation does not grow, though the step is too long.");
+}
+
 // Runge–Kutta 4's stability function is the degree-4 Taylor polynomial of e^z, and its region reaches about 2.785 along the
 // negative real axis and 2 sqrt(2) along the imaginary axis (Hairer and Wanner, Solving ODEs II, IV.2).
 void rungeKutta4StabilityFunctionIsTheTaylorPolynomial() {
@@ -1114,6 +1171,7 @@ int main() {
         tsit5StabilityFunctionIsFifthOrder();
         tsit5IsFifthOrderWithAFourthOrderDenseOutput();
         assessWholeModelStabilityJudgesTheCouplingWithTheMethodsRegion();
+        growthRateIsTheModelsOwnWhateverTheMethodOrStep();
         rodas4StabilityFunctionIsLStableAndFourthOrder();
         ownLinearSolveAgreesWithEigen();
         rodas4IsFourthOrderAtFixedSteps();

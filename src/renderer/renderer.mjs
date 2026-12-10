@@ -29,6 +29,7 @@ import { measuredAt, objectivePorts } from '../objectiveTest.mjs';
 import { ConnectionsPanel } from './connectionsPanel.mjs';
 import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShare, gradientText, limitOutcomeText, summarizeTuning, tuningWarnings } from './tuningProgress.mjs';
 import { normalizeTuningSetup, sameTuningSetup, tuningSetupFromRun } from '../tuningSetup.mjs';
+import { growthRateOf, growthSymbolOf, markIntendedGrowth, normalizeIntendedGrowth, reasonLimit as intendedGrowthReasonLimit, withIntendedGrowth } from '../intendedGrowth.mjs';
 import { normalizeTwinSetup } from '../twinSetup.mjs';
 import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethodProblem, integrationMethods, methodGuide, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, sameRunConfiguration, withIntegrationMethod, withRecordArrayParts } from '../integrationMethods.mjs';
 import { hasUserDetails, isSomeoneElses, makeOwnershipMine, normalizeOwnership, seedOwnership, stampOwnership } from '../ownership.mjs';
@@ -709,6 +710,9 @@ let boxPortDrag = null;
 // The Parameter tuning card's setup kept with the project the same way (src/tuningSetup.mjs): read on open, written on save, and counted
 // as unsaved work (addonDataUnsaved) when a run changes it.
 let projectTuningSetup = null;
+// Growth the author marked as intended, with the reason (src/intendedGrowth.mjs, docs/proposals/intendedGrowth.md): kept with the project
+// as `intendedGrowth`, read on open and written on save; marking and unmarking are undoable steps.
+let projectIntendedGrowth = null;
 // The twin's setup (docs/proposals/controlRoom.md), set in the twin's own window and kept with the project as `twin`.
 let projectTwinSetup = null;
 // Scenarios tried in a live twin's sandbox (src/scenarios.mjs), kept with the project the same way: read on open, written on save,
@@ -8707,8 +8711,9 @@ function renderValidationFailure(message) {
 // What validation last wrote on the status line, to tell it from what an action wrote since.
 let lastValidationStatusText = null;
 function renderValidationStatus() {
-    const issues = capturedProgramWarnings.length && $('#validationSummary').dataset.validationSource === 'engine'
-        ? [...currentValidation.issues, ...programWarningIssues(capturedProgramWarnings, serializeProjectDocument())] : currentValidation.issues;
+    // Growth marked as intended is a note, not a warning (src/intendedGrowth.mjs): it counts as neither, and is listed with its reason.
+    const issues = withIntendedGrowth(capturedProgramWarnings.length && $('#validationSummary').dataset.validationSource === 'engine'
+        ? [...currentValidation.issues, ...programWarningIssues(capturedProgramWarnings, serializeProjectDocument())] : currentValidation.issues, projectIntendedGrowth);
     const errors = issues.filter((item) => item.severity === 'error').length;
     const warnings = issues.filter((item) => item.severity === 'warning').length;
     const summary = $('#validationSummary');
@@ -8752,8 +8757,9 @@ function renderValidationStatus() {
     });
     updateRelationshipSelection();
 
-    $('#validationPanelTitle').textContent = issues.length
-        ? t('canvas.validation.panelTitle', { errors, warnings }) : t('canvas.validation.validationPanelTitle');
+    // Notes alone (a growth marked as intended) are listed under the panel's own name, not under "No issues".
+    $('#validationPanelTitle').textContent = errors || warnings ? t('canvas.validation.panelTitle', { errors, warnings })
+        : issues.length ? t('canvas.validation.validationPanel') : t('canvas.validation.validationPanelTitle');
     const container = $('#validationIssues');
     container.replaceChildren();
     if (!issues.length) container.innerHTML = `<p class="validationEmpty">${escapeHtml(t('canvas.validation.noIssues'))}</p>`;
@@ -8763,8 +8769,12 @@ function renderValidationStatus() {
         button.className = `validationIssue ${item.severity}`;
         // Which finding it is, for what reads it in any language (the words are the person's).
         button.dataset.code = item.code ?? '';
-        button.innerHTML = `<i></i><span><strong>${escapeHtml(issueMessage(item))}</strong><small>${escapeHtml(item.location.kind)}${item.location.field ? ` · ${escapeHtml(item.location.field)}` : ''}</small></span>`;
+        button.innerHTML = `<i></i><span><strong>${escapeHtml(growthIssueMessage(item) ?? issueMessage(item))}</strong><small>${escapeHtml(item.location.kind)}${item.location.field ? ` · ${escapeHtml(item.location.field)}` : ''}</small></span>`;
         button.addEventListener('click', () => navigateToValidationIssue(item));
+        if (growthRateOf(currentValidationIssue(item)) !== null) {
+            container.appendChild(withIntendedGrowthAction(button, item, issues));
+            return;
+        }
         container.appendChild(item.code === 'updatesRing' ? withRingCutAction(button, item)
             : item.code === 'numericsVerletCoupling' ? withRungeKutta4Action(button)
             : withSemiImplicitAction(button, item.code === 'numericsUndampedOscillation' ? Number(item.location.entityId) : null));
@@ -8826,6 +8836,105 @@ function useRungeKutta4Button() {
 
 // Verlet nodes coupled both ways gain energy node by node (docs/proposals/extrapolatedCoupling.md, Verlet nodes): the warning, and the
 // finding a run raises for it, offer Runge–Kutta 4 for the run alone, since semi-implicit nodes gain it faster still.
+// ---- Growth a model is meant to have (docs/proposals/intendedGrowth.md) ----
+
+// The issue as validation gave it, before a mark made it a note: what growthRateOf reads, since a note is no longer a warning.
+const currentValidationIssue = (item) => (item.intendedGrowth || item.fasterThanMarked ? { ...item, severity: 'warning' } : item);
+
+// What a marked growth says, as a note or as a warning faster than marked; null for every other issue, said as the engine said it.
+function growthIssueMessage(item) {
+    const symbol = growthSymbolOf(item);
+    const values = { named: String(Boolean(symbol)), symbol, rate: localizedNumber(item.intendedGrowth?.rate ?? item.fasterThanMarked?.rate ?? 0, { maximumSignificantDigits: 3, useGrouping: false }) };
+    if (item.intendedGrowth) return t('canvas.validation.growth.note', { ...values, reason: item.intendedGrowth.reason });
+    if (item.fasterThanMarked) return t('canvas.validation.growth.faster', { ...values, marked: localizedNumber(item.fasterThanMarked.marked, { maximumSignificantDigits: 3, useGrouping: false }) });
+    return null;
+}
+
+// A growth warning offers "It is meant to grow…", which asks why and marks it; a marked one, a note, offers "Not intended", which takes the
+// mark away. Both change the project as one undoable step, so neither is offered while a result is shown (the model is locked then).
+function withIntendedGrowthAction(item, issue, issues) {
+    const row = document.createElement('div');
+    row.className = 'issueWithAction intendedGrowthIssue';
+    const locked = Boolean(activeResult);
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'issueAction';
+    action.disabled = locked;
+    if (issue.intendedGrowth) {
+        action.dataset.action = 'notIntended';
+        action.textContent = t('canvas.validation.growth.notIntended');
+        action.title = locked ? t('canvas.validation.growth.locked') : t('canvas.validation.growth.notIntendedTitle');
+        action.addEventListener('click', () => setIntendedGrowth(null));
+        row.append(item, action);
+        return row;
+    }
+    action.dataset.action = 'meantToGrow';
+    action.textContent = t('canvas.validation.growth.meant');
+    action.title = locked ? t('canvas.validation.growth.locked') : t('canvas.validation.growth.meantTitle');
+    const form = document.createElement('form');
+    form.className = 'intendedGrowthForm';
+    form.hidden = true;
+    const label = document.createElement('label');
+    label.textContent = t('canvas.validation.growth.reasonLabel');
+    const reason = document.createElement('textarea');
+    reason.rows = 2;
+    reason.maxLength = intendedGrowthReasonLimit;
+    reason.placeholder = t('canvas.validation.growth.reasonPlaceholder');
+    // Marking again after a faster growth keeps the reason, ready to edit.
+    reason.value = projectIntendedGrowth?.reason ?? '';
+    label.appendChild(reason);
+    const problem = document.createElement('p');
+    problem.className = 'intendedGrowthProblem';
+    problem.setAttribute('role', 'status');
+    const buttons = document.createElement('div');
+    buttons.className = 'intendedGrowthButtons';
+    const mark = document.createElement('button');
+    mark.type = 'submit';
+    mark.className = 'issueAction';
+    mark.textContent = t('canvas.validation.growth.mark');
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'issueAction';
+    cancel.textContent = t('common.cancel');
+    buttons.append(mark, cancel);
+    form.append(label, problem, buttons);
+    action.addEventListener('click', () => {
+        form.hidden = !form.hidden;
+        if (!form.hidden) reason.focus();
+    });
+    cancel.addEventListener('click', () => { form.hidden = true; });
+    // What was said of an empty reason goes once one is being written.
+    reason.addEventListener('input', () => { problem.textContent = ''; });
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        // The rate the author sees now, every growth listed covered: the fastest of them.
+        const marked = markIntendedGrowth(issues.map(currentValidationIssue), reason.value);
+        if (!marked) {
+            problem.textContent = t('canvas.validation.growth.reasonNeeded');
+            reason.focus();
+            return;
+        }
+        setIntendedGrowth(marked);
+    });
+    row.append(item, action, form);
+    return row;
+}
+
+// Marks or unmarks the project's growth as one undoable step, and lists the issues again as the mark makes them.
+function setIntendedGrowth(next) {
+    if (activeResult) return;
+    const before = projectIntendedGrowth ? { ...projectIntendedGrowth } : null;
+    const after = next ? { ...next } : null;
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    const apply = (value) => {
+        projectIntendedGrowth = value ? { ...value } : null;
+        renderValidationStatus();
+    };
+    apply(after);
+    recordHistory({ undo: () => apply(before), redo: () => apply(after) });
+    $('#statusText').textContent = t(after ? 'canvas.validation.growth.marked' : 'canvas.validation.growth.unmarked');
+}
+
 function withRungeKutta4Action(item) {
     const row = document.createElement('div');
     row.className = 'issueWithAction';
@@ -14206,6 +14315,7 @@ async function loadProjectDocumentNow(document, {
     const nextModel = hydrateProjectDocument(document);
     projectAddonData = addonDataOf(document);
     projectTuningSetup = normalizeTuningSetup(document?.tuningSetup);
+    projectIntendedGrowth = normalizeIntendedGrowth(document?.intendedGrowth);
     projectTwinSetup = normalizeTwinSetup(document?.twin);
     projectScenarios = normalizeScenarios(document?.scenarios);
     projectPythonPackages = normalizePythonPackages(document?.python?.packages);
@@ -24180,7 +24290,7 @@ function projectFileDocument(projectDocument, ownership) {
     // Relationship arrays packed as the file holds them, a member compared with its array as saving writes a relationship; a model without
     // arrays is written as it is.
     projectDocument = fileFormOfHeld(heldRelationshipArrays(projectDocument));
-    return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
+    return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectIntendedGrowth ? { intendedGrowth: projectIntendedGrowth } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
 }
 
 function projectFileText(fileDocument) {

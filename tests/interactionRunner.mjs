@@ -10141,6 +10141,71 @@ export async function runInteractionTests(driver) {
         await closeWhenValidated(opened);
     }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
 
+    await run('a model that grows on purpose: its growth marked as intended, with why, is a note with the reason, undone and redone, kept when saved, and comes back when it grows faster', async () => {
+        // The Simplest Walker without a mark (docs/proposals/intendedGrowth.md): its stance leg, an inverted pendulum, grows at 0.987 per second.
+        const walker = JSON.parse(await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'papers', 'simplestWalker.kjt'))));
+        delete walker.intendedGrowth;
+        const reason = 'The stance leg falls forward until each heel strike catches it.';
+        const load = (document_) => evaluate(window, `(async () => {
+            document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
+            await window.__debugProject.load(${JSON.stringify(document_)}, 'simplestWalker.kjt');
+        })()`);
+        const growthRow = `document.querySelector('#validationIssues .intendedGrowthIssue')`;
+        const warned = `${growthRow}?.querySelector('[data-action="meantToGrow"]') && document.querySelector('#validationSummary').classList.contains('warning')`;
+        const noted = `${growthRow}?.querySelector('.validationIssue.note') && ${growthRow}.querySelector('[data-action="notIntended"]') && !document.querySelector('#validationSummary').classList.contains('warning')`;
+        const kept = async () => JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`)).intendedGrowth ?? null;
+
+        await load(walker);
+        await waitFor(window, warned, 'The walker did not open with its growth warning and "It is meant to grow…".', 30000);
+        if (await evaluate(window, `document.querySelector('#validationPanel').hidden`)) await evaluate(window, `document.querySelector('#validationSummary').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.validation.warnings', { count: 1 }));
+
+        // Asked why; a mark with no reason is refused, saying why.
+        await evaluate(window, `${growthRow}.querySelector('[data-action="meantToGrow"]').click()`);
+        assert.equal(await evaluate(window, `${growthRow}.querySelector('.intendedGrowthForm').hidden`), false, 'The field did not open.');
+        await evaluate(window, `${growthRow}.querySelector('.intendedGrowthForm').requestSubmit()`);
+        assert.equal(await evaluate(window, `${growthRow}.querySelector('.intendedGrowthProblem').textContent`), tr('canvas.validation.growth.reasonNeeded'));
+        assert.equal(await kept(), null, 'Nothing was marked without a reason.');
+
+        // Marked: a note with the reason, no longer a warning, kept in what Save writes.
+        await evaluate(window, `(() => { const field = ${growthRow}.querySelector('.intendedGrowthForm textarea'); field.value = ${JSON.stringify(reason)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        assert.equal(await evaluate(window, `${growthRow}.querySelector('.intendedGrowthProblem').textContent`), '', 'What was said of an empty reason stayed while one was written.');
+        await evaluate(window, `${growthRow}.querySelector('.intendedGrowthForm').requestSubmit()`);
+        await waitFor(window, noted, 'Marked, the growth did not become a note.');
+        assert.ok((await evaluate(window, `${growthRow}.querySelector('.validationIssue.note strong').textContent`)).endsWith(reason), 'The note does not end with the reason.');
+        assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.validation.growth.marked'));
+        assert.equal(await evaluate(window, `document.querySelector('#validationPanelTitle').textContent`), tr('canvas.validation.validationPanel'));
+        assert.deepEqual(await kept(), { reason, rate: 0.987 });
+
+        // Undone and redone as one step each.
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, warned, 'Undo did not bring the warning back.');
+        assert.equal(await kept(), null);
+        await evaluate(window, `document.querySelector('#redoButton').click()`);
+        await waitFor(window, noted, 'Redo did not mark it again.');
+
+        // Saved and opened again, the note and its reason are still there.
+        await load(JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`)));
+        await waitFor(window, `${noted} && ${growthRow}.querySelector('.validationIssue.note strong').textContent.endsWith(${JSON.stringify(reason)})`, 'Opened again, the mark was lost.', 30000);
+
+        // Not intended takes the mark away.
+        await evaluate(window, `${growthRow}.querySelector('[data-action="notIntended"]').click()`);
+        await waitFor(window, warned, 'Not intended did not bring the warning back.');
+        assert.equal(await kept(), null);
+
+        // Marked for a slower growth than it has (0.5 per second, the walker's 0.987 is more than 25% faster), it is a warning that says
+        // so, and marking it again starts from the reason given.
+        await load({ ...walker, intendedGrowth: { reason, rate: 0.5 } });
+        await waitFor(window, warned, 'A growth faster than marked did not warn.', 30000);
+        const faster = await evaluate(window, `${growthRow}.querySelector('.validationIssue strong').textContent`);
+        assert.equal(faster, tr('canvas.validation.growth.faster', { named: 'true', symbol: 'theta', rate: trNumber(0.987, { maximumSignificantDigits: 3, useGrouping: false }), marked: trNumber(0.5, { maximumSignificantDigits: 3, useGrouping: false }) }));
+        await evaluate(window, `${growthRow}.querySelector('[data-action="meantToGrow"]').click()`);
+        assert.equal(await evaluate(window, `${growthRow}.querySelector('.intendedGrowthForm textarea').value`), reason);
+        await evaluate(window, `${growthRow}.querySelector('.intendedGrowthForm').requestSubmit()`);
+        await waitFor(window, noted, 'Marked again, the growth did not become a note.');
+        assert.deepEqual(await kept(), { reason, rate: 0.987 });
+    });
+
     await run('in the web edition a tuning objective written as a program opens in the same editor, its keys in Ports, and Test says where it runs', async () => {
         const content = await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'tankCalibration.kjt')));
         const measured = await readFile(join(process.cwd(), 'examples', 'tankCalibrationMeasured.csv'), 'utf8');

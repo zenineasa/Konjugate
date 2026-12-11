@@ -3353,6 +3353,21 @@ void resolveParameterValuesInto(const std::vector<ContributionTask>& tasks, cons
                                 const std::vector<ParameterSchedule>& activeSchedules, double simulationTime, NodeParameterValues& resolved) {
     // Resized, never shrunk below what it has held: each task's vector keeps its capacity from one call to the next.
     if (resolved.size() < tasks.size()) resolved.resize(tasks.size());
+    // Nothing changed by hand and no schedule under way, as in most runs: each parameter is its own value, or its own schedule's at this
+    // time, as resolveParameterValue would find after looking through the schedules and the live values for nothing. It is asked for every
+    // node at every substep and stage, so the looking cost a tenth of a run.
+    if (activeSchedules.empty() && liveParameterValues.empty()) {
+        for (std::size_t taskIndex = 0; taskIndex < tasks.size(); ++taskIndex) {
+            const auto& parameters = tasks[taskIndex].parameters;
+            auto& values = resolved[taskIndex];
+            values.resize(parameters.size());
+            for (std::size_t index = 0; index < parameters.size(); ++index) {
+                const auto& parameter = parameters[index];
+                values[index] = parameter.schedule ? evaluateParameterSchedule(*parameter.schedule, simulationTime) : parameter.value;
+            }
+        }
+        return;
+    }
     for (std::size_t taskIndex = 0; taskIndex < tasks.size(); ++taskIndex) {
         const auto& parameters = tasks[taskIndex].parameters;
         auto& values = resolved[taskIndex];

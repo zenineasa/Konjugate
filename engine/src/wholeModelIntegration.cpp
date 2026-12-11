@@ -648,7 +648,15 @@ struct StageScratch {
     std::vector<double> providerParameters;
     std::vector<EvaluatedContribution> evaluated;
     std::vector<std::vector<double>> symbolsByTask;
+    std::vector<double> termValues;
 };
+
+// The thread's scratch, reached once a call through this function: on macOS each reach for a thread_local is a call of its own, and a
+// function-local one's declaration and each use reached for it separately.
+StageScratch& threadStageScratch() {
+    thread_local StageScratch scratch;
+    return scratch;
+}
 }
 
 void evaluateSharedArrayTerms(const WholeModelPlan& whole, const StateValues& stageStates,
@@ -664,8 +672,7 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
                            const std::vector<double>* latches, NodeStageResult& result, bool timeNode,
                            const std::vector<double>* sharedTermValues) {
     const auto startedAt = timeNode ? computeClockNanoseconds() : std::uint64_t{0};
-    thread_local StageScratch threadScratch;
-    auto& scratch = threadScratch;  // found once: on macOS each reach for a thread_local is a call of its own
+    auto& scratch = threadStageScratch();
     if (evaluateHeld) held.clear();
     // The compiled kernel, when the node has one and holds nothing: the same derivatives without the bookkeeping.
     if (stageNode.kernel && held.empty()) {
@@ -674,7 +681,7 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
             resolveParameterValuesInto(stage.contributions, liveParameterValues, activeSchedules, stageTime, scratch.parameters);
         }
         result.evaluatedContributions = evaluateNodeStageKernel(*stageNode.kernel, stage, stageStates, scratch.parameters, stageTime, latches,
-            result.derivatives, sharedTermValues);
+            result.derivatives, sharedTermValues, &scratch.termValues);
         result.computeNanoseconds = timeNode ? computeClockSince(startedAt) : 0;
         return;
     }

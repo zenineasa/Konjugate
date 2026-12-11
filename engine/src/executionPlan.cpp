@@ -938,16 +938,24 @@ std::optional<NodeStageKernel> compileNodeStageKernel(const NodeExecutionPlan& s
     return kernel;
 }
 
+namespace {
+std::vector<double>& threadTermValues() {
+    thread_local std::vector<double> values;
+    return values;
+}
+}
+
 std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExecutionPlan& stage, const StateValues& stageStates,
                                     const NodeParameterValues& parameters, double stageTime, const std::vector<double>* latches,
                                     std::vector<std::pair<std::size_t, double>>& derivatives,
-                                    const std::vector<double>* sharedTermValues) {
+                                    const std::vector<double>* sharedTermValues,
+                                    std::vector<double>* termValues) {
     if (kernel.readsLatches && !latches) throw std::runtime_error("A latched condition was evaluated without its latches.");
     const auto termCount = stage.contributions.size();
     // Each term's value in task order (so a failing term is the one the general path would meet first), then summed in the
-    // reduction's order. The thread's buffer is found once a call: on macOS each reach for a thread_local is a call of its own.
-    thread_local std::vector<double> termValues;
-    auto& values = termValues;
+    // reduction's order. In the caller's buffer when it gives one, else the thread's: on macOS each reach for a thread_local is a call of
+    // its own, and a stage evaluates every node's kernel.
+    auto& values = termValues ? *termValues : threadTermValues();
     values.resize(termCount);
     const auto* states = stageStates.data();
     for (std::size_t term = 0; term < termCount; ++term) {
@@ -3102,7 +3110,11 @@ void evaluateContributionTasksInto(
         std::vector<std::uint64_t> stamps;
         std::uint64_t evaluations = 0;
     };
-    thread_local GroupScratch threadGroups;
+    // Declared inside a function called only then: passing the declaration of a thread_local reaches for it too.
+    const auto threadGroups = []() -> GroupScratch& {
+        thread_local GroupScratch scratch;
+        return scratch;
+    };
     GroupScratch* groups = nullptr;
     std::uint64_t evaluation = 0;
 
@@ -3116,7 +3128,7 @@ void evaluateContributionTasksInto(
         const bool grouped = task.nodeSharedGroup != std::numeric_limits<std::uint32_t>::max() && task.implementation == ContributionImplementation::equation;
         if (grouped) {
             if (!groups) {
-                groups = &threadGroups;
+                groups = &threadGroups();
                 evaluation = ++groups->evaluations;
             }
             if (groups->values.size() <= task.nodeSharedGroup) {
@@ -3938,8 +3950,12 @@ void integrateNodeInto(const NodeExecutionPlan& node,
         std::vector<std::pair<std::size_t, double>> derivatives;
         std::vector<std::pair<std::size_t, double>> algebraicNodeProviderWrites;
     };
-    thread_local SubstepScratch threadScratch;
-    auto& scratch = threadScratch;  // found once: on macOS each reach for a thread_local is a call of its own
+    // The thread's, reached once a call through a function: on macOS each reach for a thread_local is a call of its own, and a function-local
+    // one's declaration and each use reached for it separately.
+    auto& scratch = []() -> SubstepScratch& {
+        thread_local SubstepScratch threadScratch;
+        return threadScratch;
+    }();
     auto& parameterValues = scratch.parameterValues;
     resolveParameterValuesInto(node.contributions, liveParameterValues, activeSchedules, simulationTime, parameterValues);
     // Semi-implicit: the node's contributions, one group per state it updates, in the node's order.

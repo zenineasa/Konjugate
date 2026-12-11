@@ -933,7 +933,8 @@ std::optional<NodeStageKernel> compileNodeStageKernel(const NodeExecutionPlan& s
 std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExecutionPlan& stage, const StateValues& stageStates,
                                     const NodeParameterValues& parameters, double stageTime, const std::vector<double>* latches,
                                     std::vector<std::pair<std::size_t, double>>& derivatives,
-                                    const std::vector<double>* sharedTermValues = nullptr);
+                                    const std::vector<double>* sharedTermValues = nullptr,
+                                    std::vector<double>* termValues = nullptr);
 
 // Canonical key for one-ended array tasks (one task, or a switching function's left and right sides) reading states of at most one
 // distinct node; empty optional when states from two or more distinct nodes are read. `stateSlotForBinding` returns the plan state

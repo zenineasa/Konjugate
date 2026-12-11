@@ -13,6 +13,7 @@ import { convertLatexToMarkup } from 'mathlive';
 import { otherwiseShown, otherwiseStored } from '../otherwiseWord.mjs';
 import { DocumentController } from './documentController.mjs';
 import { createIdIndex } from './idIndex.mjs';
+import { autosaveLookWait } from './autosavePacing.mjs';
 import { createRelationshipBatch } from './relationshipBatch.mjs';
 import { createNodeBatch } from './nodeBatch.mjs';
 import { EntityEditor, resultLockedControls, resultLockedMathFields } from './entityEditor.mjs';
@@ -605,6 +606,11 @@ function hydrateProjectDocument(document) {
             }
             if (!['constant', 'live'].includes(parameter.mode)) {
                 throw new LocalizedError('projectFile.document.edgeParameterMode', { name: edge.name ?? edge.id });
+            }
+            // Its value, when it has one, a number, as the engine checks it (relationshipParameterValueInvalid); a relationship array's
+            // member's own values are checked as the array is (checkRelationshipArray).
+            if ('value' in parameter && !(typeof parameter.value === 'number' && Number.isFinite(parameter.value))) {
+                throw new LocalizedError('projectFile.document.edgeParameterValue', { name: edge.name ?? edge.id, symbol: parameter.symbol });
             }
             if (parameter.mode === 'live' && parameter.control && parameterControlError(Number(parameter.value), {
                 minimum: Number(parameter.control.minimum),
@@ -9677,9 +9683,11 @@ function renderExecutionSummary() {
     }
     const atSubsteps = activeResult.resetsAtSubsteps;
     if (atSubsteps) {
-        const late = Math.max(0, ...(atSubsteps.resets ?? []).map((reset) => Number(reset.substep) || 0));
+        // The engine lists the first thousand resets; past that (a relationship array's members) it says the latest substep and how many
+        // are a relationship's beside them.
+        const late = Number(atSubsteps.latestSubstep) || (atSubsteps.resets ?? []).reduce((latest, reset) => Math.max(latest, Number(reset.substep) || 0), 0);
         // A relationship's resets are applied at the end of each global step (stage 3), the nodes' at their substeps' ends.
-        const atGlobalSteps = (atSubsteps.resets ?? []).some((reset) => reset.relationshipId !== undefined);
+        const atGlobalSteps = Number(atSubsteps.relationshipResets) > 0 || (atSubsteps.resets ?? []).some((reset) => reset.relationshipId !== undefined);
         methodLines.push(t(atGlobalSteps ? 'results.execution.resetsAtGlobalSteps' : 'results.execution.resetsAtSubsteps', { count: atSubsteps.fired ?? 0, late: formatResultTime(late) }));
     }
     const omittedArrays = activeResult.omittedArrayParts ?? [];
@@ -24028,7 +24036,10 @@ function flushAutosave() {
     autosaveState.writing = autosaveState.writing.then(async () => {
         try {
             // Made inside: a project that cannot be kept now is tried again at the next change rather than stopping here.
+            const snapshotStarted = performance.now();
             const snapshot = autosaveSnapshot();
+            // The next look without a change waits ten times as long as this one took, at most 30 s (autosavePacing.mjs).
+            autosaveState.nextLookAt = Date.now() + autosaveLookWait(performance.now() - snapshotStarted);
             if (!await mayKeepLinkedExample(snapshot)) return;
             if (snapshot.key === autosaveState.kept) return;
             if (snapshot.kept) {
@@ -24299,7 +24310,7 @@ $('#restoredNoticeDismiss').addEventListener('click', hideRestoredNotice);
 if (browserAutosave) {
     documentController.subscribe(scheduleAutosave);
     // What changes without passing through the model's history (a tuning or twin setup, a result arriving) is caught here.
-    setInterval(() => { if (document.visibilityState === 'visible') scheduleAutosave(); }, 5000);
+    setInterval(() => { if (document.visibilityState === 'visible' && Date.now() >= (autosaveState.nextLookAt ?? 0)) scheduleAutosave(); }, 5000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAutosave(); });
     window.addEventListener('beforeunload', (event) => {
         if (!changesNotKept()) return;

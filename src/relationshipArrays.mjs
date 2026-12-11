@@ -151,6 +151,28 @@ export function checkRelationshipArray(record, nodesById) {
         if (!(record.definition.parameters ?? []).some((parameter) => parameter.symbol === symbol)) throw invalid(record, `perMember.parameters.${symbol}`);
     }
     if (record.detached !== undefined && (!Array.isArray(record.detached) || !record.detached.every(isId))) throw invalid(record, 'detached');
+    checkMemberValues(record);
+}
+
+const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+
+// Every member's own value of a parameter (its perMember column) a number, as the engine checks it (engine/src/modelValidator.cpp,
+// relationshipParameterValueInvalid): the first member that gives one that is not ("abc", null, an object) named, in the members' order
+// and the definition's order of parameters. A hole in the pattern or a detached member has no relationship, and its place is not read.
+function checkMemberValues(record) {
+    const columns = record.perMember?.parameters;
+    if (!columns || !Object.values(columns).some((values) => !values.every(isNumber))) return;
+    const symbols = (record.definition.parameters ?? []).map((parameter) => parameter.symbol).filter((symbol) => symbol in columns);
+    const detached = new Set(record.detached ?? []);
+    for (const member of arrayMembers(record)) {
+        if (detached.has(member.id)) continue;
+        const symbol = symbols.find((each) => !isNumber(columns[each][member.index]));
+        if (symbol !== undefined) {
+            const error = new LocalizedError('projectFile.document.relationshipArrayValue', { name: String(record.name ?? record.id), member: arrayMemberName(record, member), symbol });
+            error.reason = `perMember.parameters.${symbol}`; // i18n-ignore: for a developer reading the error, not shown
+            throw error;
+        }
+    }
 }
 
 // ---- One member ------------------------------------------------------------------------------------------------------------

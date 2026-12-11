@@ -1676,6 +1676,8 @@ private:
         switching->floorStart = read(8 * switching->overshoots.size());
         switching->floorTime = read(8 * switching->overshoots.size() + 8);
     }
+    // Past this many resets, Euler's record of which hold is written as runs (version 2) rather than a byte each (version 1).
+    static constexpr std::size_t eulerHeldRunsAbove = 4096;
     std::string solverState() const {
         auto record = methodSolverState();
         if (hasAnyWholeResets() && !record.empty()) record += resetArmingRecord();
@@ -1686,11 +1688,37 @@ private:
         // Checkpoints and restart), version byte 1 then a byte per reset in plan order. Every other Euler checkpoint stays empty.
         if (integration.method == IntegrationMethod::nodeByNode) {
             if (resetPlaces.empty()) return {};
-            std::string record(1, '\x01');
-            for (const auto& place : resetPlaces) {
+            const auto heldAt = [&](const ResetPlace& place) {
                 const auto& held = place.relationship ? eulerRelationshipHeld : eulerResetHeld[place.node];
-                record.push_back(held.size() > place.reset && held[place.reset] ? 1 : 0);
+                return held.size() > place.reset && held[place.reset];
+            };
+            // More resets than a model of its own nodes has (a relationship array's members can number a million): version byte 2, then
+            // the lengths of the runs of equal bytes, alternately of 0s and of 1s from a run of 0s (which may be empty), each a LEB128
+            // number, so a checkpoint of a million resets that mostly do not hold is a few bytes, not a megabyte.
+            if (resetPlaces.size() > eulerHeldRunsAbove) {
+                std::string record(1, '\x02');
+                const auto write = [&](std::uint64_t length) {
+                    do {
+                        const auto low = static_cast<unsigned char>(length & 0x7f);
+                        length >>= 7;
+                        record.push_back(static_cast<char>(length ? low | 0x80 : low));
+                    } while (length);
+                };
+                bool current = false;
+                std::uint64_t run = 0;
+                for (const auto& place : resetPlaces) {
+                    if (heldAt(place) != current) {
+                        write(run);
+                        current = !current;
+                        run = 0;
+                    }
+                    ++run;
+                }
+                write(run);
+                return record;
             }
+            std::string record(1, '\x01');
+            for (const auto& place : resetPlaces) record.push_back(heldAt(place) ? 1 : 0);
             return record;
         }
         if (integration.method == IntegrationMethod::bdf) {
@@ -1766,12 +1794,35 @@ private:
         if (integration.method == IntegrationMethod::nodeByNode && !resetPlaces.empty()) {
             eulerResetsEstablished = false;
             eulerUniqueCondEstablished = false;
+            // Each reset's byte, from version 1's bytes or version 2's runs; a record that does not say every reset is not used.
+            std::vector<unsigned char> bytes;
             if (record.size() == 1 + resetPlaces.size() && record[0] == 1) {
+                bytes.assign(record.begin() + 1, record.end());
+            } else if (!record.empty() && record[0] == 2) {
+                bool current = false;
+                bool whole = true;
+                for (std::size_t at = 1; at < record.size() && whole;) {
+                    std::uint64_t length = 0;
+                    unsigned shift = 0;
+                    while (true) {
+                        if (at >= record.size() || shift > 63) { whole = false; break; }
+                        const auto byte = static_cast<unsigned char>(record[at++]);
+                        length |= static_cast<std::uint64_t>(byte & 0x7f) << shift;
+                        shift += 7;
+                        if (!(byte & 0x80)) break;
+                    }
+                    if (!whole || length > resetPlaces.size() - bytes.size()) { whole = false; break; }
+                    bytes.insert(bytes.end(), length, current ? 1 : 0);
+                    current = !current;
+                }
+                if (!whole || bytes.size() != resetPlaces.size()) bytes.clear();
+            }
+            if (!bytes.empty() && bytes.size() == resetPlaces.size()) {
                 for (std::size_t index = 0; index < resetPlaces.size(); ++index) {
                     const auto& place = resetPlaces[index];
                     auto& held = place.relationship ? eulerRelationshipHeld : eulerResetHeld[place.node];
                     held.resize(place.relationship ? executionPlan.relationshipResets->size() : executionPlan.nodes[place.node].resets->resets.size(), 0);
-                    held[place.reset] = record[1 + index] ? 1 : 0;
+                    held[place.reset] = bytes[index];
                 }
                 eulerResetsEstablished = true;
             }
@@ -1839,6 +1890,9 @@ private:
 
 public:
     std::chrono::steady_clock::time_point lastPublishedAt;
+    // How long the last publication took: the next waits ten times that (at least 250 ms), so a model whose result header is large (a
+    // thousand nodes' metrics, states and dependencies, a megabyte of it) spends at most about a tenth of its run publishing.
+    std::chrono::steady_clock::duration lastPublicationCost{};
     // Starts a fit's sensitivities from the run's first sample, or says why it cannot.
     void startSensitivities(SensitivityRequest& request);
     // Gives up the sensitivities for the rest of the run, saying why; the run goes on.
@@ -2905,15 +2959,30 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
     // Euler, node by node, applies resets at its nodes' substeps' ends (docs/proposals/resetAtEvent.md, Methods): which, how many fired, and
     // the first thousand, for the summary's line and the plots. Only for a model with resets.
     if (integration.method == IntegrationMethod::nodeByNode && !resetPlaces.empty()) {
+        // The first thousand resets, as the event list keeps its first thousand firings: a relationship array's members can number a
+        // million. With more, how many there are, how many are a relationship's and the latest any is applied are said beside them.
+        const auto substepOf = [&](std::size_t index) {
+            return resetPlaces[index].relationship ? globalTimeStep : globalTimeStep / static_cast<double>(executionPlan.nodes[resetPlaces[index].node].substeps);
+        };
+        constexpr std::size_t listedResets = 1000;
         json << ",\"resetsAtSubsteps\":{\"resets\":[";
-        for (std::size_t index = 0; index < resetPlaces.size(); ++index) {
+        for (std::size_t index = 0; index < resetPlaces.size() && index < listedResets; ++index) {
             const auto& reset = resetAt(index);
             // A relationship's reset is applied at global steps, up to one late (stage 3).
-            json << (index ? "," : "") << "{\"resetId\":" << reset.resetId << ",\"stateId\":" << reset.stateId << ",\"substep\":"
-                 << (reset.relationship ? globalTimeStep : globalTimeStep / static_cast<double>(executionPlan.nodes[resetPlaces[index].node].substeps))
+            json << (index ? "," : "") << "{\"resetId\":" << reset.resetId << ",\"stateId\":" << reset.stateId << ",\"substep\":" << substepOf(index)
                  << (reset.relationship ? ",\"relationshipId\":" + std::to_string(reset.ownerId) : std::string()) << '}';
         }
-        json << "],\"fired\":" << resetsFired << ",\"eventList\":[";
+        json << ']';
+        if (resetPlaces.size() > listedResets) {
+            std::size_t relationshipResets = 0;
+            double latest = 0;
+            for (std::size_t index = 0; index < resetPlaces.size(); ++index) {
+                if (resetPlaces[index].relationship) ++relationshipResets;
+                latest = std::max(latest, substepOf(index));
+            }
+            json << ",\"count\":" << resetPlaces.size() << ",\"relationshipResets\":" << relationshipResets << ",\"latestSubstep\":" << latest;
+        }
+        json << ",\"fired\":" << resetsFired << ",\"eventList\":[";
         for (std::size_t index = 0; index < resetEventList.size(); ++index) writeResetEvent(json, resetEventList[index], index);
         json << "]}";
     }
@@ -4694,9 +4763,11 @@ void Simulation::recordStepOutput(std::size_t step, double elapsed) {
     if (!((step + 1) % static_cast<std::size_t>(outputSteps) == 0 || step + 1 == steps)) return;
     recordSample(elapsed);
     const auto publicationTime = std::chrono::steady_clock::now();
-    if (step + 1 == steps || publicationTime - lastPublishedAt >= std::chrono::milliseconds(250)) {
+    const auto interval = std::max<std::chrono::steady_clock::duration>(std::chrono::milliseconds(250), 10 * lastPublicationCost);
+    if (step + 1 == steps || publicationTime - lastPublishedAt >= interval) {
         writeResult(step + 1 == steps ? "completed" : "running", elapsed, step + 1 == steps);
         lastPublishedAt = publicationTime;
+        lastPublicationCost = std::chrono::steady_clock::now() - publicationTime;
     }
 }
 

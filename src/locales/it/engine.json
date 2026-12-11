@@ -106,6 +106,8 @@
     "engine.issue.parameterSymbolInvalid.shared": "Un simbolo di parametro condiviso deve essere in lower camel case.",
     "engine.issue.parameterTuningInvalid": "I limiti di stima di un parametro stimabile richiedono minimo < massimo e un valore iniziale entro i limiti.",
     "engine.issue.parameterValueInvalid": "Un parametro condiviso richiede un valore finito.",
+    "engine.issue.relationshipParameterValueInvalid.arrayMember": "La relazione «{relationship}» dell'array di relazioni «{array}» dà al suo parametro «{symbol}» un valore che non è un numero.",
+    "engine.issue.relationshipParameterValueInvalid.relationship": "La relazione «{relationship}» dà al suo parametro «{symbol}» un valore che non è un numero.",
     "engine.issue.programOutputsUnsupported.bidirectional": "Una relazione in entrambi i versi dà una sola uscita, che raggiunge entrambe le estremità; dare a un programma con più uscite una relazione a senso unico.",
     "engine.issue.programOutputsUnsupported.olderFormat": "Solo un programma nel formato attuale può dare più uscite a una relazione.",
     "engine.issue.programUpdatesInvalid": "I valori di un programma di nodo si stabilizzano («settle») o, se omesso, sono un passo dopo ciò che leggono.",

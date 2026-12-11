@@ -106,6 +106,8 @@
     "engine.issue.parameterSymbolInvalid.shared": "공유 파라미터 기호는 lower camel case여야 합니다.",
     "engine.issue.parameterTuningInvalid": "조정 가능한 파라미터의 피팅 범위에는 최솟값 < 최댓값과 범위 안의 초기값이 필요합니다.",
     "engine.issue.parameterValueInvalid": "공유 파라미터에는 유한한 값이 필요합니다.",
+    "engine.issue.relationshipParameterValueInvalid.arrayMember": "관계 배열 “{array}”의 관계 “{relationship}”이(가) 파라미터 “{symbol}”에 숫자가 아닌 값을 주고 있습니다.",
+    "engine.issue.relationshipParameterValueInvalid.relationship": "관계 “{relationship}”이(가) 파라미터 “{symbol}”에 숫자가 아닌 값을 주고 있습니다.",
     "engine.issue.programOutputsUnsupported.bidirectional": "양방향 관계는 양 끝에 닿는 출력 하나를 줍니다. 출력이 여러 개인 프로그램에는 단방향 관계를 쓰십시오.",
     "engine.issue.programOutputsUnsupported.olderFormat": "현재 프로그램 형식의 프로그램만 관계에 여러 출력을 줄 수 있습니다.",
     "engine.issue.programUpdatesInvalid": "노드 프로그램의 값은 수렴하거나(\"settle\"), 생략하면 읽은 값보다 한 스텝 뒤에 옵니다.",

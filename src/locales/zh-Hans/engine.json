@@ -106,6 +106,8 @@
     "engine.issue.parameterSymbolInvalid.shared": "共享参数符号必须是小驼峰式。",
     "engine.issue.parameterTuningInvalid": "可调参数的拟合范围要求最小值 < 最大值，且初始值在范围内。",
     "engine.issue.parameterValueInvalid": "共享参数需要一个有限值。",
+    "engine.issue.relationshipParameterValueInvalid.arrayMember": "关系数组“{array}”中的关系“{relationship}”给其参数“{symbol}”的值不是数字。",
+    "engine.issue.relationshipParameterValueInvalid.relationship": "关系“{relationship}”给其参数“{symbol}”的值不是数字。",
     "engine.issue.programOutputsUnsupported.bidirectional": "双向关系只给出一个输出，它会到达两端；有多个输出的程序请使用单向关系。",
     "engine.issue.programOutputsUnsupported.olderFormat": "只有当前程序格式的程序才能给关系提供多个输出。",
     "engine.issue.programUpdatesInvalid": "节点程序的值要么收敛（“settle”），要么省略时比所读取的值晚一步。",

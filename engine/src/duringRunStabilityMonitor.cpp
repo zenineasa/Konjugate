@@ -40,6 +40,16 @@ DuringRunStabilityMonitor::DuringRunStabilityMonitor(
         for (const auto& reset : node.resets->resets) resetStates_.insert(node.stateIndexes.at(reset.localState));
     }
     if (plan_.relationshipResets) for (std::size_t reset = 0; reset < plan_.relationshipResets->size(); ++reset) resetStates_.insert(plan_.relationshipResets->localStateAt(reset));
+    for (const auto& node : plan_.nodes) {
+        if (!node.nodeProvider) continue;
+        // A program that reads a state can feed its own Update state back into itself (u = 1.5 * prev, prev bound to u): a real
+        // runaway, watched as any state is. Only one that reads parameters and the time alone (a noise source) is left out.
+        const auto& bindings = node.nodeProvider->bindings;
+        if (std::any_of(bindings.begin(), bindings.end(), [](const CompiledBinding& binding) {
+                return binding.source == BindingSource::localState || binding.source == BindingSource::synchronizationSnapshot;
+            })) continue;
+        for (const auto& output : node.nodeProvider->outputs) if (output.setsValue) programValueStates_.insert(node.stateIndexes.at(output.stateIndex));
+    }
 }
 
 std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalStep(
@@ -70,6 +80,7 @@ std::vector<DuringRunStabilityFinding> DuringRunStabilityMonitor::observeGlobalS
         auto& output = resetNode ? heldByNode_[nodeId].findings : findings;
 
         for (std::size_t localIndex = 0; localIndex < node->stateIndexes.size(); ++localIndex) {
+            if (programValueStates_.contains(node->stateIndexes[localIndex])) continue;
             const auto currentValue = synchronizedStates.at(node->stateIndexes[localIndex]);
             auto& trend = nodeTrends[localIndex];
             const auto difference = currentValue - trend.previousValue;

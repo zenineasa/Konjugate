@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument } from '../src/modelCodec.mjs';
 import {
-    arrayMemberName, arrayMembers, checkRelationshipArray, expandRelationshipArrays, isPackedDocument, packRelationshipArrays, relationshipArraysRequirement,
+    arrayMemberName, arrayMembers, checkRelationshipArray, expandMember, expandRelationshipArrays, isPackedDocument, packRelationshipArrays, relationshipArraysRequirement,
     relationshipArraysSentinelName, relationshipArraysSentinelStateId, relationshipsAlike, storeAsRelationshipArray, storeAsSeparateRelationships, storeGroupAsRelationshipArray, unpackRelationshipArrays
 } from '../src/relationshipArrays.mjs';
 import { knownProjectRequirements, unknownProjectRequirement } from '../src/projectRequirements.mjs';
@@ -76,17 +76,28 @@ async function projectFiles(directory) {
     return found;
 }
 
-test('every model the repository holds has no array, and is packed, expanded and given to the engine as it is', async () => {
+test('every model the repository holds without an array is packed, expanded and given to the engine as it is, and one with arrays stays packed', async () => {
     const paths = (await Promise.all(['examples', 'benchmarks', 'tests/fixtures', 'tests/engine/fixtures'].map((directory) => projectFiles(join(root, directory))))).flat();
     assert.ok(paths.length >= 99, `Only ${paths.length} project files were found.`);
+    let arrayed = 0;
     for (const path of paths) {
         const { content } = await decodeProjectBundle(await readFile(path));
         const document = JSON.parse(content);
+        // A model stored with arrays (the Spiking Neuron Network example): packed, and given to the engine with every array still packed.
+        if (Array.isArray(document.relationshipArrays)) {
+            ++arrayed;
+            assert.equal(isPackedDocument(document), true, path);
+            const given = JSON.parse(contentForEngine(content));
+            assert.deepEqual(given.relationshipArrays.map((record) => record.id), document.relationshipArrays.map((record) => record.id), `${path} is given to the engine with its arrays packed`);
+            assert.equal(given.edges.length, document.edges.length, `${path} is given to the engine without its members made`);
+            continue;
+        }
         assert.equal(isPackedDocument(document), false, path);
         assert.equal(packRelationshipArrays(document), document, `${path} is packed into something else`);
         assert.equal(expandRelationshipArrays(document), document, `${path} is expanded into something else`);
         if (!content.includes('"signal"') && !content.includes(rootPortSignalsRequirement)) assert.equal(contentForEngine(content), content, `${path} is given to the engine changed`);
     }
+    assert.ok(arrayed >= 1, 'The Spiking Neuron Network example holds its synapses as an array.');
 });
 
 test('a model with an array is saved, opened and saved again byte for byte, its content the same each time', async () => {
@@ -296,6 +307,42 @@ test('the engine is given arrays packed, as the file holds them, and export ever
     assert.equal(stripped.relationshipArrays, undefined);
     assert.ok(stripped.edges.every((edge) => edge.arrayId === undefined && edge.sentinel === undefined));
     assert.equal(stripped.edges.length, flat.edges.length);
+});
+
+test('a member\'s own value that is not a number is refused, naming the array, the member and the parameter', () => {
+    const { arrayed } = perMemberFireflies();
+    const nodesById = new Map(arrayed.nodes.map((node) => [node.id, node]));
+    const good = JSON.parse(fileText(arrayed)).relationshipArrays[0];
+    assert.ok(good.perMember.parameters.epsilon, 'The fixture gives each member its own pulse strength.');
+    assert.doesNotThrow(() => checkRelationshipArray(good, nodesById));
+    const members = [...arrayMembers(good)];
+    for (const [bad, index] of [['abc', 3], [null, 0], [{ value: 1 }, 7], [Number.NaN, 12]]) {
+        const record = structuredClone(good);
+        record.perMember.parameters.epsilon[index] = bad;
+        const place = members.find((each) => each.index === index);
+        const member = arrayMemberName(record, place);
+        assert.throws(() => checkRelationshipArray(record, nodesById), (error) => error.key === 'projectFile.document.relationshipArrayValue'
+            && error.values.name === good.name && error.values.member === member && error.values.symbol === 'epsilon'
+            && error.message === `In the relationship array “${good.name}”, the member “${member}” gives its parameter “epsilon” a value that is not a number.`,
+        `${JSON.stringify(bad)} at member ${index}`);
+        assert.throws(() => expandRelationshipArrays({ ...JSON.parse(fileText(arrayed)), relationshipArrays: [record] }), { key: 'projectFile.document.relationshipArrayValue' });
+        // Its expanded model's relationship is refused as the app opens it, named as the member is (renderer.mjs's document check).
+        const edge = expandMember(record, place, nodesById);
+        assert.equal(edge.name, member);
+        assert.deepEqual(edge.parameters.find((parameter) => parameter.symbol === 'epsilon').value, bad);
+        assert.equal(englishText('projectFile.document.edgeParameterValue', { name: edge.name, symbol: 'epsilon' }),
+            `The relationship “${member}” gives its parameter “epsilon” a value that is not a number.`);
+    }
+    // A detached member's place is not read: it has no relationship of the array's.
+    const detached = structuredClone(good);
+    detached.perMember.parameters.epsilon[5] = 'abc';
+    detached.detached = [members.find((each) => each.index === 5).id];
+    assert.doesNotThrow(() => checkRelationshipArray(detached, nodesById));
+});
+
+test('the app\'s document check refuses an ordinary relationship\'s parameter value that is not a number', async () => {
+    const renderer = await readFile(new URL('../src/renderer/renderer.mjs', import.meta.url), 'utf8');
+    assert.match(renderer, /if \('value' in parameter && !\(typeof parameter\.value === 'number' && Number\.isFinite\(parameter\.value\)\)\) \{\n\s+throw new LocalizedError\('projectFile\.document\.edgeParameterValue', \{ name: edge\.name \?\? edge\.id, symbol: parameter\.symbol \}\);/);
 });
 
 test('a plugin a relationship array\'s definition names is found in the file', () => {

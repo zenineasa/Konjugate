@@ -18,6 +18,7 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -337,6 +338,32 @@ struct ProgramContext {
     std::unordered_map<EntityId, std::string> parameterUnits;
     std::unordered_map<EntityId, std::string> stateLabels;
     std::unordered_map<EntityId, std::string> parameterLabels;
+    // A relationship array's members' parameters, without a member made or an entry per member: every member's parameter k is its
+    // definition's "member+k", with that one's unit and label, so a member's id (first + step · index) and whether it is there say it.
+    struct ArrayParameters {
+        EntityId first = 0;
+        EntityId step = 0;
+        std::vector<char> present;
+        // The offset k, unit and label of each of the definition's parameters.
+        std::vector<std::tuple<EntityId, std::string, std::string>> parameters;
+    };
+    std::vector<ArrayParameters> arrays;
+
+    // The unit (or label) of parameter `id` when it is an array member's, else nullptr. Later arrays first, as each array's members were
+    // written over what came before them.
+    const std::string* arrayParameter(EntityId id, bool label) const {
+        for (auto array = arrays.rbegin(); array != arrays.rend(); ++array) {
+            if (!array->step || id <= array->first) continue;
+            for (const auto& [offset, unit, name] : array->parameters) {
+                if (id < array->first + offset) continue;
+                const auto from = id - offset - array->first;
+                if (from % array->step) continue;
+                const auto index = from / array->step;
+                if (index < array->present.size() && array->present[index]) return label ? &name : &unit;
+            }
+        }
+        return nullptr;
+    }
 };
 
 ProgramContext scanProgramContext(const ModelSource& source) {
@@ -387,7 +414,41 @@ ProgramContext scanProgramContext(const ModelSource& source) {
     source.forEachEdge([&](const boost::property_tree::ptree& edge) {
         if (!isSentinelRelationship(edge)) relationshipParameters(edge);
     });
-    forEachArrayMember(source, relationshipParameters);
+    // An array of a uniform definition with arithmetic ids: its members' parameters said by the definition's (ProgramContext::arrays);
+    // any other array's members made, each, as before.
+    std::vector<bool> whole;
+    forEachArrayMemberLazily(source, [&](const ArrayMemberSlot& slot, const std::function<const boost::property_tree::ptree&()>& made) {
+        const auto& record = *slot.record;
+        if (slot.array >= whole.size()) {
+            whole.resize(slot.array + 1, true);
+            context.arrays.resize(slot.array + 1);
+            auto& array = context.arrays[slot.array];
+            const auto definition = record.get_child_optional("definition");
+            bool arithmetic = definition && definitionIsUniform(*definition) && !record.get_child_optional("memberIds.list");
+            if (arithmetic) {
+                array.first = record.get<EntityId>("memberIds.first", 0);
+                array.step = record.get<EntityId>("memberIds.step", 0);
+                if (const auto parameters = definition->get_child_optional("parameters")) for (const auto& [unusedKey, parameter] : *parameters) {
+                    const auto id = value(parameter, "id");
+                    EntityId offset = 0;
+                    if (id.rfind("member+", 0) == 0 && id.size() > 7 && id.size() <= 23 && id.find_first_not_of("0123456789", 7) == std::string::npos) {
+                        offset = std::stoull(id.substr(7));
+                    }
+                    if (!offset || offset >= array.step) arithmetic = false;
+                    array.parameters.emplace_back(offset, parameterUnit(parameter), parameterLabel(parameter));
+                }
+                arithmetic = arithmetic && array.step;
+            }
+            if (arithmetic) {
+                array.present.assign(relationshipArrayMemberCount(record), 0);
+                whole[slot.array] = false;
+            } else {
+                array = ProgramContext::ArrayParameters{};
+            }
+        }
+        if (whole[slot.array]) relationshipParameters(made());
+        else if (slot.index < context.arrays[slot.array].present.size()) context.arrays[slot.array].present[slot.index] = 1;
+    });
     return context;
 }
 
@@ -410,8 +471,10 @@ void bindProgramUnits(std::vector<CompiledBinding>& bindings, const ProgramConte
             binding.unit = "s";
             binding.label = "the time";
         } else if (binding.source == BindingSource::parameter) {
-            binding.unit = lookup(context.parameterUnits);
-            binding.label = lookup(context.parameterLabels);
+            const auto* unit = context.arrayParameter(binding.valueId, false);
+            const auto* label = context.arrayParameter(binding.valueId, true);
+            binding.unit = unit ? *unit : lookup(context.parameterUnits);
+            binding.label = label ? *label : lookup(context.parameterLabels);
         } else {
             binding.unit = lookup(context.stateUnits);
             binding.label = lookup(context.stateLabels);
@@ -1703,6 +1766,9 @@ struct ArrayEnds {
     std::vector<std::pair<bool, std::string>> sets;
     std::vector<std::vector<std::pair<bool, std::string>>> reads;
     std::vector<CompiledParameter> parameters;
+    // For each of `parameters`, its column of members' own values (perMember.parameters, by its symbol), or empty: a member's value is
+    // read from its place there as its relationship would read it, the column's entry put as the parameter's value.
+    std::vector<std::vector<const boost::property_tree::ptree*>> columns;
     EntityId step = 0;
 };
 
@@ -2780,7 +2846,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& source) {
                     const bool first = array.resets.empty();
                     addResetArrayMember(array, slot.id, slot.name, compiled);
                     // Read from its ends only in a uniform array whose ids are first + step·k (listed ids make every member, as the docs say).
-                    if (!first || slot.ownValues || !record.get_child_optional("definition") || !definitionIsUniform(record.get_child("definition"))
+                    if (!first || !record.get_child_optional("definition") || !definitionIsUniform(record.get_child("definition"))
                         || record.get_child_optional("memberIds.list")) return;
                     // From the first member: which end and symbol each state its resets set and read is.
                     const auto endOf = [&](std::size_t place) -> std::optional<std::pair<bool, std::string>> {
@@ -2806,6 +2872,31 @@ ExecutionPlan compileExecutionPlan(const ModelSource& source) {
                     for (const auto& parameter : ends.parameters) {
                         if (!ends.step || parameter.id <= slot.id || parameter.id - slot.id >= ends.step) ends.usable = false;
                     }
+                    // Members' own values (a weight each, say): each parameter's column, found by its symbol as the member's relationship
+                    // is given it (the last column of that symbol), for one not linked to a shared parameter, whose own value is not read.
+                    ends.columns.assign(ends.parameters.size(), {});
+                    if (slot.ownValues && ends.usable) {
+                        const auto definitionParameters = record.get_child_optional("definition.parameters");
+                        const auto columns = record.get_child_optional("perMember.parameters");
+                        if (!definitionParameters || !columns || definitionParameters->size() != ends.parameters.size()) {
+                            ends.usable = false;
+                            return;
+                        }
+                        std::size_t place = 0;
+                        for (const auto& [unusedKey, parameter] : *definitionParameters) {
+                            if (!parameter.get_child_optional("sharedParameterId")) {
+                                const auto symbol = parameter.get<std::string>("symbol", "");
+                                const boost::property_tree::ptree* found = nullptr;
+                                for (const auto& [columnSymbol, column] : *columns) if (columnSymbol == symbol) found = &column;
+                                if (found) {
+                                    auto& values = ends.columns[place];
+                                    values.reserve(found->size());
+                                    for (const auto& [unusedEntryKey, entry] : *found) values.push_back(&entry);
+                                }
+                            }
+                            ++place;
+                        }
+                    }
                     return;
                 }
                 // A member after the first: skipped as its relationship would be, else its slots read from its ends.
@@ -2819,10 +2910,14 @@ ExecutionPlan compileExecutionPlan(const ModelSource& source) {
                     for (const auto& read : ends.reads[reset]) array.slots.push_back(static_cast<std::uint32_t>(placeOf(read)));
                 }
                 std::vector<CompiledParameter> parameters(ends.parameters);
-                for (auto& parameter : parameters) {
+                for (std::size_t place = 0; place < parameters.size(); ++place) {
+                    auto& parameter = parameters[place];
                     const auto own = parameter.controlId == parameter.id;
                     parameter.id = parameter.id - array.firstMemberId + slot.id;
                     if (own) parameter.controlId = parameter.id;
+                    // As compileParameter reads the value its relationship would be given: the entry's, or 0 when it is not a number.
+                    const auto& column = ends.columns[place];
+                    if (!column.empty()) parameter.value = slot.index < column.size() ? column[slot.index]->get_value<double>(0.0) : 0.0;
                 }
                 appendMemberParameters(array, parameters);
                 array.memberIds.push_back(slot.id);

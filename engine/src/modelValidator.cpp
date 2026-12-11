@@ -1519,6 +1519,26 @@ ValidationResult validateModel(const ModelSource& source) {
     // group's own parameters, under the group's ids, so that one value and one live control reach them all. Repeated in another member
     // of the same group, such an id is the same parameter, not a duplicate.
     std::unordered_map<std::string, std::string> groupParameters;
+    // A relationship's parameter whose value is there but is not a number ("abc", null, an object): refused, naming the relationship and,
+    // for a member of a relationship array, the array (an expanded model's member is an ordinary relationship, named by its own name).
+    std::string relationshipArrayName;
+    bool inRelationshipArray = false;
+    const auto parameterValueNotNumber = [](const boost::property_tree::ptree& parameter) {
+        const auto entry = parameter.get_child_optional("value");
+        if (!entry) return false;
+        if (!entry->empty()) return true;
+        const auto number = parameter.get_optional<double>("value");
+        return !number || !std::isfinite(*number);
+    };
+    const auto reportParameterValue = [&](const std::string& edgeId, const std::string& edgeName, const std::string& symbol) {
+        auto& issue = inRelationshipArray
+            ? add(result, "relationshipParameterValueInvalid", "error", "Relationship \"" + edgeName + "\" of the relationship array \"" + relationshipArrayName
+                + "\" gives its parameter \"" + symbol + "\" a value that is not a number.", "edge", edgeId, "parameters")
+            : add(result, "relationshipParameterValueInvalid", "error", "Relationship \"" + edgeName + "\" gives its parameter \"" + symbol
+                + "\" a value that is not a number.", "edge", edgeId, "parameters");
+        issue.arguments.variant(inRelationshipArray ? "arrayMember" : "relationship").text("relationship", edgeName).text("symbol", symbol);
+        if (inRelationshipArray) issue.arguments.text("array", relationshipArrayName);
+    };
     const auto validateRelationship = [&](const boost::property_tree::ptree& edge) {
         const auto id = value(edge, "id");
         registerId(id, "edge", id, "Relationship \"" + value(edge, "name") + "\"", "relationship", value(edge, "name"));
@@ -1586,6 +1606,7 @@ ValidationResult validateModel(const ModelSource& source) {
             }
             parameterIds.insert(value(parameter, "id"));
             validateSharedLink(parameter, "edge", id, "parameters");
+            if (parameterValueNotNumber(parameter)) reportParameterValue(id, value(edge, "name"), value(parameter, "symbol"));
             if (!edgeEnabled) continue;
             const auto symbol = value(parameter, "symbol");
             if (!isLowerCamelSymbol(symbol)) {
@@ -1906,8 +1927,24 @@ ValidationResult validateModel(const ModelSource& source) {
                     check.resets.push_back(std::move(light));
                 }
             }
+            // Members' own values are read by validation only for a parameter that is fitted or a live control (its bounds); a column of
+            // any other parameter's values (a weight each) changes nothing validating the first member of each kind of ends finds.
+            bool columnsUnread = true;
+            if (const auto columns = array.get_child_optional("perMember.parameters")) {
+                boost::optional<const boost::property_tree::ptree&> parameters;
+                if (definition) parameters = definition->get_child_optional("parameters");
+                for (const auto& [symbol, unusedColumn] : *columns) {
+                    if (!parameters) continue;
+                    for (const auto& [unusedKey, parameter] : *parameters) {
+                        if (value(parameter, "symbol") != symbol) continue;
+                        if (parameter.get_child_optional("tuning") || (value(parameter, "mode") == "live" && parameter.get_child_optional("control"))) {
+                            columnsUnread = false;
+                        }
+                    }
+                }
+            }
             check.light = definition && definitionIsUniform(*definition) && first && step && *first && *step && count && offsetsFine
-                && !array.get_child_optional("perMember.parameters") && !array.get_child_optional("memberIds.list")
+                && columnsUnread && !array.get_child_optional("memberIds.list")
                 && count - 1 <= (9007199254740991ULL - *first) / *step && largest <= 9007199254740991ULL - (*first + *step * (count - 1));
             if (check.light) {
                 const std::pair<std::uint64_t, std::uint64_t> span{*first, *first + *step * (count - 1) + largest};
@@ -1986,9 +2023,39 @@ ValidationResult validateModel(const ModelSource& source) {
         return false;
     };
     std::unordered_set<std::uint64_t> arrayResetStates;
+    // A member only checked by its ids still has its own values (its array's perMember columns) checked as validating it whole would:
+    // for each array checked so, the members whose value of a parameter is not a number, with those parameters in the definition's order.
+    std::vector<std::unordered_map<std::size_t, std::vector<std::string>>> notNumbers(arrayChecks.size());
+    {
+        std::size_t arrayIndex = 0;
+        source.forEachRelationshipArray([&](const boost::property_tree::ptree& array) {
+            const auto index = arrayIndex++;
+            if (index >= arrayChecks.size() || !arrayChecks[index].light) return;
+            const auto columns = array.get_child_optional("perMember.parameters");
+            const auto parameters = array.get_child_optional("definition.parameters");
+            if (!columns || !parameters) return;
+            for (const auto& [unusedKey, parameter] : *parameters) {
+                const auto symbol = value(parameter, "symbol");
+                const auto column = columns->get_child_optional(boost::property_tree::ptree::path_type(symbol, '\0'));
+                if (!column) continue;
+                std::size_t member = 0;
+                for (const auto& [unusedEntryKey, entry] : *column) {
+                    if (!entry.empty()) notNumbers[index][member].push_back(symbol);
+                    else if (const auto number = entry.get_value_optional<double>(); !number || !std::isfinite(*number)) notNumbers[index][member].push_back(symbol);
+                    ++member;
+                }
+            }
+        });
+    }
+    inRelationshipArray = true;
+    std::size_t namedArray = std::numeric_limits<std::size_t>::max();
     try {
         forEachArrayMemberLazily(source, [&](const ArrayMemberSlot& slot, const std::function<const boost::property_tree::ptree&()>& made) {
             ++relationshipCount;
+            if (slot.array != namedArray && slot.record) {
+                namedArray = slot.array;
+                relationshipArrayName = slot.record->get<std::string>("name", slot.record->get<std::string>("id", "?"));
+            }
             const bool light = slot.array < arrayChecks.size() && arrayChecks[slot.array].light;
             const auto ends = light ? (static_cast<std::uint64_t>(endKind(slot.source)) << 32) | endKind(slot.target) : 0;
             const bool firstOfEnds = light && validatedEnds.emplace(slot.array, ends).second;
@@ -2006,8 +2073,12 @@ ValidationResult validateModel(const ModelSource& source) {
                 }
                 return;
             }
-            // Only its ids against those registered (the relationship made only to name a clash), and the states its resets set, each once.
+            // Only its ids against those registered (the relationship made only to name a clash), and the states its resets set, each once;
+            // and its own values.
             const auto& check = arrayChecks[slot.array];
+            if (const auto found = notNumbers[slot.array].find(slot.index); found != notNumbers[slot.array].end()) {
+                for (const auto& symbol : found->second) reportParameterValue(std::to_string(slot.id), slot.name, symbol);
+            }
             const auto clash = [&](std::uint64_t id, const std::string& label, const std::string& what, const std::string& name) {
                 if (!registeredIds.contains(id)) return;
                 add(result, "duplicateId", "error", label + " reuses an existing id.", "edge", std::to_string(slot.id), "id").arguments.text("what", what).text("name", name);
@@ -2025,11 +2096,13 @@ ValidationResult validateModel(const ModelSource& source) {
             }
         });
     } catch (const CodedError& error) {
+        inRelationshipArray = false;
         // An array that cannot be read, named, as a model that cannot be compiled is.
         auto& issue = add(result, "modelCompileFailed", "error", error.what(), "model", "");
         issue.arguments.variant(error.code());
         issue.arguments.items.insert(issue.arguments.items.end(), error.arguments().items.begin(), error.arguments().items.end());
     }
+    inRelationshipArray = false;
     result.edgeCount = relationshipCount;
     // What a state is against what reaches it (docs/proposals/ratesAndUpdates.md). A state is an Update when it says so,
     // or, saying nothing, when a setsValue source term or a relationship's several equations set it; what sets an Update

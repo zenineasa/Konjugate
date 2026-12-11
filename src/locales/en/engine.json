@@ -106,6 +106,8 @@
     "engine.issue.parameterSymbolInvalid.shared": "Shared parameter symbol must be lower camel case.",
     "engine.issue.parameterTuningInvalid": "Tunable parameter fitting bounds require minimum < maximum and an initial value within the bounds.",
     "engine.issue.parameterValueInvalid": "A shared parameter needs a finite value.",
+    "engine.issue.relationshipParameterValueInvalid.arrayMember": "Relationship \"{relationship}\" of the relationship array \"{array}\" gives its parameter \"{symbol}\" a value that is not a number.",
+    "engine.issue.relationshipParameterValueInvalid.relationship": "Relationship \"{relationship}\" gives its parameter \"{symbol}\" a value that is not a number.",
     "engine.issue.programOutputsUnsupported.bidirectional": "A two-way relationship gives one output, which reaches both ends; give a program with several outputs a one-way relationship.",
     "engine.issue.programOutputsUnsupported.olderFormat": "Only a program in the current program format can give a relationship several outputs.",
     "engine.issue.programUpdatesInvalid": "A node program's values settle (\"settle\") or, left out, are a step after what they read.",

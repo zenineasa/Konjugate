@@ -589,9 +589,10 @@ if(EMSCRIPTEN)
         -sFORCE_FILESYSTEM=1
         # The engine holds a batch run's samples in memory, so how much it needs grows with the model and the run's length: without
         # growth it aborted at the default INITIAL_MEMORY on bundled examples run for their stated length (the 22-car ring for
-        # 450 s, the 40-site Lorenz-96 ring for 30). 1GB is the ceiling in both builds.
+        # 450 s, the 40-site Lorenz-96 ring for 30). 4GB, the most wasm32 addresses, is the ceiling in both builds: the Spiking Neuron Network
+        # example (999,000 synapses with a weight each) passed 1GB while validating (docs/developmentSetup.md, Web build).
         -sALLOW_MEMORY_GROWTH=1
-        -sMAXIMUM_MEMORY=1GB
+        -sMAXIMUM_MEMORY=4GB
     )
     if(KONJUGATE_WEB_THREADS)
         # -pthread is codegen-affecting (shared-memory atomics), not just a link flag, like

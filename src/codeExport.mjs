@@ -1035,6 +1035,9 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
     const tables = listed || detachedIndicesSet.size > 0 || !allEnabled || Object.keys(record.perMember?.parameters ?? {}).length > 0 || ownParameters.length > 0
         || Boolean(def.implementation);
     const nodeMembers = tables ? rawNodes.map(() => []) : null;
+    // Which nodes are a member's source, and which a target: in a list of pairs, a node only ever at one end need not have the other
+    // end's states (a neuron counted on a counter node, say).
+    const atEnd = { source: rawNodes.map(() => false), target: rawNodes.map(() => false) };
     forEachMember((i, j, index) => {
         if (i < 0 || detachedIndicesSet.has(index) || !rawNodes[i].enabled || !rawNodes[j].enabled) return;
         if (tables) {
@@ -1045,6 +1048,8 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
         if (ownParameters.length) activeMemberIndices.push(index);
         usedAnyMask[i] = true;
         usedAnyMask[j] = true;
+        atEnd.source[i] = true;
+        atEnd.target[j] = true;
     });
 
     const stateTables = [];
@@ -1065,6 +1070,11 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
             }
             const state = entry.node.states.find((s) => s.symbol === symbol);
             const rec = state ? stateRecord.get(state.id) : null;
+            if (!rec && !atEnd[end][rawNodes.indexOf(entry)]) {
+                globals.push(-1);
+                locals.push(undefined);
+                continue;
+            }
             if (!rec) throw new Error(`Relationship array "${record.name}" reads state "${symbol}" missing on node "${entry.node.name}".`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
             globals.push(rec.globalIndex);
             locals.push(entry.plan.localIndexByStateId.get(state.id));
@@ -1146,7 +1156,8 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
         const symbols = buildTemplateSymbols(reset.bindings ?? [], def.parameters ?? [], 'reset', rawDef.parameters ?? []);
         const role = reset.role ?? (/^(source|target)\./.exec(reset.stateId ?? '')?.[1] ?? 'target');
         const stateSymbol = reset.state ?? (/^(?:source|target)\.(.+)$/.exec(reset.stateId ?? '')?.[1] ?? null);
-        const firstActive = rawNodes.find((entry) => entry.enabled);
+        // The first enabled node with the state: in a list of pairs, a node at the other end only (a neuron counted on a counter) has not.
+        const firstActive = rawNodes.find((entry) => entry.enabled && entry.node.states.some((s) => s.symbol === stateSymbol)) ?? rawNodes.find((entry) => entry.enabled);
         const targetState = stateSymbol && firstActive ? firstActive.node.states.find((s) => s.symbol === stateSymbol) : null;
         if (!targetState) throw new Error(`A reset of relationship array "${record.name}" sets a state missing from its nodes.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
         const targetTable = registerStateTable(`${role}.${targetState.symbol}`);

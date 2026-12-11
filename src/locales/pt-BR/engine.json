@@ -106,6 +106,8 @@
     "engine.issue.parameterSymbolInvalid.shared": "O símbolo do parâmetro compartilhado precisa estar em lower camel case.",
     "engine.issue.parameterTuningInvalid": "Os limites de ajuste de um parâmetro ajustável exigem mínimo < máximo e um valor inicial dentro dos limites.",
     "engine.issue.parameterValueInvalid": "Um parâmetro compartilhado precisa de um valor finito.",
+    "engine.issue.relationshipParameterValueInvalid.arrayMember": "A relação “{relationship}” do array de relações “{array}” dá ao seu parâmetro “{symbol}” um valor que não é um número.",
+    "engine.issue.relationshipParameterValueInvalid.relationship": "A relação “{relationship}” dá ao seu parâmetro “{symbol}” um valor que não é um número.",
     "engine.issue.programOutputsUnsupported.bidirectional": "Uma relação bidirecional dá uma saída, que chega às duas pontas; dê a um programa com várias saídas uma relação unidirecional.",
     "engine.issue.programOutputsUnsupported.olderFormat": "Só um programa no formato atual pode dar várias saídas a uma relação.",
     "engine.issue.programUpdatesInvalid": "Os valores de um programa de nó convergem (“settle”) ou, se omitido, ficam um passo atrás do que leem.",

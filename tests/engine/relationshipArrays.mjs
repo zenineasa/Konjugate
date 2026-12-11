@@ -20,8 +20,8 @@ import { decodeProjectBundle, encodeProjectFile } from '../../src/projectFile.mj
 import { decodeValidationReport } from '../../src/reportProtocol.mjs';
 import { contentForEngine } from '../../src/components.mjs';
 import { issueMessage } from '../../src/engineMessages.mjs';
-import { expandRelationshipArrays, packRelationshipArrays, storeAsRelationshipArray } from '../../src/relationshipArrays.mjs';
-import { allToAllFireflies, arrayModels } from '../fixtures/relationshipArrayModels.mjs';
+import { arrayMemberName, arrayMembers, expandRelationshipArrays, packRelationshipArrays, storeAsRelationshipArray } from '../../src/relationshipArrays.mjs';
+import { allToAllFireflies, arrayModels, perMemberFireflies } from '../fixtures/relationshipArrayModels.mjs';
 import { assertContinues, assertSameRun, engineRunner } from './fixtures/sameRun.mjs';
 
 const executable = process.argv[2];
@@ -303,6 +303,40 @@ try {
     assert.ok(clashes.some((entry) => entry.location.entityId === '100'), `The member whose id is a node's is not refused: ${JSON.stringify(clashes.map((entry) => entry.location))}`);
     console.log('✓ a member whose id is another\'s is refused, though only its ids are checked');
 
+    // A member's own value that is not a number ("abc", null, an object) is refused, as the same relationship written out is: the same
+    // issue on the same relationships, the array named beside its member. Validated whole when the first member of its kind of ends is
+    // given one (every member of that kind then is), and only its ids checked otherwise (the array resetting only): both are tried.
+    {
+        const fixture = perMemberFireflies();
+        const good = packRelationshipArrays(fixture.arrayed);
+        const record = good.relationshipArrays[0];
+        const places = [...arrayMembers(record)];
+        for (const [label, broken] of [['the first member\'s too', [[0, 'abc'], [4, null], [9, { value: 1 }]]], ['others\' alone', [[4, 'abc'], [9, null], [17, { value: 1 }]]]]) {
+            const packed = structuredClone(good);
+            for (const [index, bad] of broken) packed.relationshipArrays[0].perMember.parameters.epsilon[index] = bad;
+            const expanded = expandRelationshipArrays(good);
+            for (const [index, bad] of broken) {
+                const edge = expanded.edges.find((each) => each.id === places[index].id);
+                edge.parameters.find((parameter) => parameter.symbol === 'epsilon').value = bad;
+            }
+            const packedReport = await validate(await engineFile(`${JSON.stringify(packed, null, 4)}\n`), { valid: false });
+            const expandedReport = await validate(await engineFile(`${JSON.stringify(expanded, null, 4)}\n`), { valid: false });
+            const said = (report) => report.issues.filter((issue) => issue.code === 'relationshipParameterValueInvalid');
+            assert.equal(packedReport.valid, false, label);
+            assert.equal(expandedReport.valid, false, label);
+            assert.deepEqual(packedReport.issues.filter((issue) => issue.code !== 'relationshipParameterValueInvalid'),
+                expandedReport.issues.filter((issue) => issue.code !== 'relationshipParameterValueInvalid'), `${label}: nothing else is said of either`);
+            const where = (issue) => [issue.location?.kind, issue.location?.entityId, issue.location?.field, issue.severity];
+            assert.deepEqual(said(packedReport).map(where), said(expandedReport).map(where), `${label}: the same relationships refused, in the same order`);
+            assert.deepEqual(said(expandedReport).map((issue) => issue.location?.entityId), broken.map(([index]) => String(places[index].id)), label);
+            for (const [n, [index]] of broken.entries()) {
+                const member = arrayMemberName(record, places[index]);
+                assert.equal(issueMessage(said(packedReport)[n]), `Relationship "${member}" of the relationship array "${record.name}" gives its parameter "epsilon" a value that is not a number.`);
+                assert.equal(issueMessage(said(expandedReport)[n]), `Relationship "${member}" gives its parameter "epsilon" a value that is not a number.`);
+            }
+        }
+        console.log('✓ a member\'s own value that is not a number is refused, packed or expanded, naming the array and the member');
+    }
     if (olderEngine) {
         const path = await engineFile(`${JSON.stringify(packed, null, 4)}\n`);
         const reportPath = `${path}.older.report`;

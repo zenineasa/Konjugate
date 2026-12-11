@@ -35,6 +35,8 @@
     "engine.issue.nodeIntegrationInvalid.verletStructure": "{node} is the node's name; {state}, {read} and {splitState} are its states' names.",
     "engine.issue.nodeProgramInRing.fmu": "Updates and Settle within the step are the names of a node's settings; Previous step is a component.",
     "engine.issue.nodeProviderKindInvalid": "python and cpp are values in the file, kept as they are.",
+    "engine.issue.relationshipParameterValueInvalid.arrayMember": "Why a model cannot be run: a value in the file that should be a number is not (text, empty, or a group of values). {relationship} is one member of the array, {array} the array (one relationship stored once for many pairs of nodes), {symbol} the parameter.",
+    "engine.issue.relationshipParameterValueInvalid.relationship": "Why a model cannot be run: a value in the file that should be a number is not (text, empty, or a group of values). {relationship} is the relationship's name, {symbol} the parameter.",
     "engine.issue.nodeUpdatesInvalid.limit": "updatesLimit is a name in the file, kept as it is.",
     "engine.issue.nodeUpdatesInvalid.updates": "oncePerStep and settle are values in the file, kept as they are.",
     "engine.issue.numericsPotentiallyUnstable.fixedGrowsWhateverStep": "A warning before a run: the model's equations make it grow on their own, at {growthRate} per second, which no step or method can change. \"Mark it as intended\" refers to the button beside this warning, \"It is meant to grow…\", which the author uses when the model is unstable on purpose. A gain is a coefficient in a feedback loop. The sentence in brackets at the end gives the step's amplification as a detail; the method names are those in the Run dialog.",

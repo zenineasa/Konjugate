@@ -116,6 +116,32 @@ try {
     assert.ok(runaway.stabilityFindings.some((finding) => finding.code === 'duringRunGrowthTrend'), 'Growth no reset ends is still flagged.');
     assert.ok(runaway.stabilityFindings.some((finding) => finding.code === 'duringRunPotentiallyUnstable'), 'And still confirmed by the re-check.');
     console.log('✓ a node with a reset that never ends its runaway growth is still flagged, both tiers.');
+
+    // A program's Update state is watched when the program reads a state: here it reads its own (u = 1.5 · prev, prev bound to u), so u
+    // runs away and is flagged. Only a program that reads parameters and the time alone (a noise source, as the Spiking Neuron Network's
+    // Thalamus; tests/engine/spikingNeuronNetwork.mjs) has its Update states left out of the growth check.
+    const doubler = {
+        format: 'konjugate', version: 1, metadata: { units: 'SI' }, edges: [], nodes: [{
+            id: 1, name: 'Controller', position: [0, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#2f6970' }, sourceTerms: [],
+            states: [{ id: 11, name: 'U', symbol: 'u', initialValue: 1, unit: '', kind: 'update' }],
+            implementation: {
+                kind: 'python', providerApiVersion: 2,
+                source: 'from konjugate.v2 import Input, Node, Output\n\n\nclass Doubler(Node):\n    prev = Input("")\n    u = Output("")\n\n'
+                    + '    def evaluate(self, t, x):\n        return self.outputs(u=1.5 * x.prev)\n',
+                bindings: [{ key: 'prev', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'u', stateId: 11 }]
+            }
+        }]
+    };
+    const python = { executionMode: 'inProcess', python: { sdkPath: join(import.meta.dirname, '..', '..', 'engine', 'sdk', 'python') } };
+    const fedBack = await runOnce(executable, directory, 'programRunaway', doubler, { nodeIds: [1] },
+        { targetTime: 40, globalTimeStep: 1, outputInterval: 1, providers: python, execution: { backend: 'serial' } });
+    const last = fedBack.samples.at(-1).states.find((state) => state.stateId === 11).value;
+    assert.ok(last > 1e7, `u runs away (${last}).`);
+    const programFinding = fedBack.stabilityFindings.find((finding) => finding.code === 'duringRunGrowthTrend');
+    assert.ok(programFinding, 'A program feeding its Update state back into itself is flagged.');
+    assert.equal(programFinding.nodeId, 1);
+    assert.equal(programFinding.stateId, 11);
+    console.log('✓ a program whose Update state feeds back into itself (u = 1.5 · prev) is flagged.');
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

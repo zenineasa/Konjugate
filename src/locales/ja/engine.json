@@ -106,6 +106,8 @@
     "engine.issue.parameterSymbolInvalid.shared": "共有パラメーターの記号はロワーキャメルケースでなければなりません。",
     "engine.issue.parameterTuningInvalid": "調整可能なパラメーターのフィッティング範囲には、最小値 < 最大値と範囲内の初期値が必要です。",
     "engine.issue.parameterValueInvalid": "共有パラメーターには有限の値が必要です。",
+    "engine.issue.relationshipParameterValueInvalid.arrayMember": "関係の配列「{array}」の関係「{relationship}」は、パラメーター「{symbol}」に数値ではない値を与えています。",
+    "engine.issue.relationshipParameterValueInvalid.relationship": "関係「{relationship}」は、パラメーター「{symbol}」に数値ではない値を与えています。",
     "engine.issue.programOutputsUnsupported.bidirectional": "双方向の関係は 1 つの出力を両端に与えます。複数の出力を持つプログラムには一方向の関係を使ってください。",
     "engine.issue.programOutputsUnsupported.olderFormat": "関係に複数の出力を与えられるのは、現在のプログラム形式のプログラムだけです。",
     "engine.issue.programUpdatesInvalid": "ノードプログラムの値は収束させる（\"settle\"）か、省略時は読み取る値の 1 ステップ後になります。",

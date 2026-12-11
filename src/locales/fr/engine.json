@@ -106,6 +106,8 @@
     "engine.issue.parameterSymbolInvalid.shared": "Un symbole de paramètre partagé doit être en lower camel case.",
     "engine.issue.parameterTuningInvalid": "Les bornes d’ajustement d’un paramètre ajustable exigent minimum < maximum et une valeur initiale dans les bornes.",
     "engine.issue.parameterValueInvalid": "Un paramètre partagé nécessite une valeur finie.",
+    "engine.issue.relationshipParameterValueInvalid.arrayMember": "La relation « {relationship} » du tableau de relations « {array} » donne à son paramètre « {symbol} » une valeur qui n’est pas un nombre.",
+    "engine.issue.relationshipParameterValueInvalid.relationship": "La relation « {relationship} » donne à son paramètre « {symbol} » une valeur qui n’est pas un nombre.",
     "engine.issue.programOutputsUnsupported.bidirectional": "Une relation dans les deux sens donne une seule sortie, qui atteint les deux extrémités ; donnez à un programme à plusieurs sorties une relation à sens unique.",
     "engine.issue.programOutputsUnsupported.olderFormat": "Seul un programme au format de programme actuel peut donner plusieurs sorties à une relation.",
     "engine.issue.programUpdatesInvalid": "Les valeurs d’un programme de nœud se stabilisent (« settle ») ou, si ce n’est pas indiqué, ont un pas de retard sur ce qu’elles lisent.",

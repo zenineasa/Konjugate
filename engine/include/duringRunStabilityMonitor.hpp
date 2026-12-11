@@ -106,6 +106,10 @@ private:
     std::vector<EntityId> pendingTier2Queue_;
     // The states some reset sets (their places in the plan's state vector), and those a reset set since the last step was observed.
     std::unordered_set<std::size_t> resetStates_;
+    // The states a node program sets by value (its Update states, a value drawn or computed each step): not integrated, so their change
+    // growing for a few steps (a random draw, say) is no instability, and they are not watched for it. Only a program that reads no
+    // state: one that reads a state can feed it back into itself, and its Update states are watched.
+    std::unordered_set<std::size_t> programValueStates_;
     std::unordered_set<std::size_t> resetsThisStep_;
     // A node some reset sets: the findings of its growth held, whether they asked for the re-check, and each growing state's size or change
     // per step when it was held, the larger (by its place among the node's states), to say them once its change is a thousand times that.

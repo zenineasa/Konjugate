@@ -415,10 +415,13 @@ export function documentCompilesCpp(document) {
     const pending = [document];
     while (pending.length) {
         const value = pending.pop();
-        if (Array.isArray(value)) pending.push(...value);
-        else if (value && typeof value === 'object') {
+        // One at a time, not spread: a relationship array's column of members' values can hold a million numbers, more arguments than a
+        // call takes.
+        if (Array.isArray(value)) {
+            for (const item of value) if (item && typeof item === 'object') pending.push(item);
+        } else if (value && typeof value === 'object') {
             if (value.kind === 'cpp' && typeof value.source === 'string') return true;
-            pending.push(...Object.values(value));
+            for (const item of Object.values(value)) if (item && typeof item === 'object') pending.push(item);
         }
     }
     return false;

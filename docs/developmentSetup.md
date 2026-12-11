@@ -56,6 +56,8 @@ npm run build:web
 
 Builds the engine (the real, complete `konjugateEngine` target -- no source changes needed) via the `web` CMake preset (`engine/CMakePresets.json`), producing `out/engineWeb/konjugateEngine.js`/`.wasm` -- an ES module exporting a `createKonjugateEngine()` factory (`-sMODULARIZE=1 -sEXPORT_ES6=1`), not an auto-running script. `make buildWeb` runs `setupWeb` first, then this.
 
+Its memory grows as a model needs it, up to 4 GB (`-sMAXIMUM_MEMORY` in `engine/CMakeLists.txt`), the most a 32-bit WebAssembly module can address: the Spiking Neuron Network example (a thousand neurons, 999,000 synapses each with its own weight) needs more than the 1 GB it had, which it passed while validating, and runs its second within 1.9 GB of Chrome's memory.
+
 Same `validate`/`run`/etc. CLI contract as the desktop engine (see [Engine CLI contract](engineCli.md)), just driven explicitly instead of via `process.argv`: instantiate the module, write input files into its exported virtual filesystem (`Module.FS`), invoke a command with an argv array (`Module.callMain([...])`), then read output files back out the same way. Verified to produce byte-for-byte identical output to the desktop CLI, both under plain Node and in a real Chromium renderer (Electron) -- not just Node, since a real browser has no filesystem passthrough to lean on:
 
 ```js

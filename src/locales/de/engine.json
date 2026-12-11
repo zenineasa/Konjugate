@@ -106,6 +106,8 @@
     "engine.issue.parameterSymbolInvalid.shared": "Das Symbol eines gemeinsamen Parameters muss in lowerCamelCase geschrieben sein.",
     "engine.issue.parameterTuningInvalid": "Die Grenzen eines anpassbaren Parameters brauchen Minimum < Maximum und einen Anfangswert innerhalb der Grenzen.",
     "engine.issue.parameterValueInvalid": "Ein gemeinsamer Parameter braucht einen endlichen Wert.",
+    "engine.issue.relationshipParameterValueInvalid.arrayMember": "Die Beziehung „{relationship}“ des Beziehungs-Arrays „{array}“ gibt ihrem Parameter „{symbol}“ einen Wert, der keine Zahl ist.",
+    "engine.issue.relationshipParameterValueInvalid.relationship": "Die Beziehung „{relationship}“ gibt ihrem Parameter „{symbol}“ einen Wert, der keine Zahl ist.",
     "engine.issue.programOutputsUnsupported.bidirectional": "Eine Beziehung in beide Richtungen gibt einen Ausgang, der beide Enden erreicht; geben Sie einem Programm mit mehreren Ausgängen eine Beziehung in eine Richtung.",
     "engine.issue.programOutputsUnsupported.olderFormat": "Nur ein Programm im aktuellen Format kann einer Beziehung mehrere Ausgänge geben.",
     "engine.issue.programUpdatesInvalid": "Die Werte eines Knotenprogramms gleichen sich aus („settle“) oder liegen, wenn nichts angegeben ist, einen Schritt hinter dem, was es liest.",

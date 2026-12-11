@@ -626,7 +626,9 @@ NodeStageResult evaluateNodeStage(const NodeExecutionPlan& node, const WholeMode
 }
 
 void shareStageTime(std::vector<NodeStageResult>& results, const std::vector<bool>& evaluated, std::uint64_t stageNanoseconds) {
-    thread_local std::vector<std::uint64_t> weights, shares;
+    thread_local std::vector<std::uint64_t> threadWeights, threadShares;
+    auto& weights = threadWeights;  // found once each: on macOS each reach for a thread_local is a call of its own
+    auto& shares = threadShares;
     weights.resize(results.size());
     shares.resize(results.size());
     for (std::size_t index = 0; index < results.size(); ++index) {
@@ -662,7 +664,8 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
                            const std::vector<double>* latches, NodeStageResult& result, bool timeNode,
                            const std::vector<double>* sharedTermValues) {
     const auto startedAt = timeNode ? computeClockNanoseconds() : std::uint64_t{0};
-    thread_local StageScratch scratch;
+    thread_local StageScratch threadScratch;
+    auto& scratch = threadScratch;  // found once: on macOS each reach for a thread_local is a call of its own
     if (evaluateHeld) held.clear();
     // The compiled kernel, when the node has one and holds nothing: the same derivatives without the bookkeeping.
     if (stageNode.kernel && held.empty()) {

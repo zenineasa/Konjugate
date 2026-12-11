@@ -945,8 +945,9 @@ std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExe
     if (kernel.readsLatches && !latches) throw std::runtime_error("A latched condition was evaluated without its latches.");
     const auto termCount = stage.contributions.size();
     // Each term's value in task order (so a failing term is the one the general path would meet first), then summed in the
-    // reduction's order.
-    thread_local std::vector<double> values;
+    // reduction's order. The thread's buffer is found once a call: on macOS each reach for a thread_local is a call of its own.
+    thread_local std::vector<double> termValues;
+    auto& values = termValues;
     values.resize(termCount);
     const auto* states = stageStates.data();
     for (std::size_t term = 0; term < termCount; ++term) {
@@ -1840,7 +1841,8 @@ void resolveArrayMemberParameters(const ResetArray& array, std::size_t member, c
 double evaluateArrayResetTask(const ResetArray& array, std::size_t member, std::size_t reset, const ContributionTask& task, const StateValues& states,
                               const std::vector<double>& parameterValues, double time) {
     // As evaluateResetTasks reads a task's symbols: a parameter's resolved value, the time, or the state its binding reads.
-    thread_local std::vector<double> symbols;
+    thread_local std::vector<double> threadSymbols;
+    auto& symbols = threadSymbols;  // found once: on macOS each reach for a thread_local is a call of its own
     symbols.resize(task.bindings.size());
     const auto* read = array.slotsOf(member, reset) + 2;
     std::size_t state = 0;
@@ -3093,11 +3095,16 @@ void evaluateContributionTasksInto(
     std::vector<std::pair<const std::string*, std::vector<std::size_t>>> providerGroups;
     // Resized, never shrunk: each task's buffer keeps its capacity from one call to the next.
     if (symbolsByTask.size() < node.contributions.size()) symbolsByTask.resize(node.contributions.size());
-    // The values of the node's groups of equal terms worked out in this evaluation (stamped with it).
-    thread_local std::vector<double> groupValues;
-    thread_local std::vector<std::uint64_t> groupStamps;
-    thread_local std::uint64_t evaluations = 0;
-    const auto evaluation = ++evaluations;
+    // The values of the node's groups of equal terms worked out in this evaluation (stamped with it), the thread's, found only once a call
+    // meets a term in a group: on macOS each reach for a thread_local is a call of its own, and most nodes have no such group.
+    struct GroupScratch {
+        std::vector<double> values;
+        std::vector<std::uint64_t> stamps;
+        std::uint64_t evaluations = 0;
+    };
+    thread_local GroupScratch threadGroups;
+    GroupScratch* groups = nullptr;
+    std::uint64_t evaluation = 0;
 
     for (std::size_t taskIndex = 0; taskIndex < node.contributions.size(); ++taskIndex) {
         const auto& task = node.contributions[taskIndex];
@@ -3108,12 +3115,16 @@ void evaluateContributionTasksInto(
         // A term equal to one of the node's already worked out in this evaluation: its value, read (recommendation 20).
         const bool grouped = task.nodeSharedGroup != std::numeric_limits<std::uint32_t>::max() && task.implementation == ContributionImplementation::equation;
         if (grouped) {
-            if (groupValues.size() <= task.nodeSharedGroup) {
-                groupValues.resize(task.nodeSharedGroup + 1, 0.0);
-                groupStamps.resize(task.nodeSharedGroup + 1, 0);
+            if (!groups) {
+                groups = &threadGroups;
+                evaluation = ++groups->evaluations;
             }
-            if (groupStamps[task.nodeSharedGroup] == evaluation) {
-                evaluated.push_back({task.sequence, task.outputStateIndex, finalizeContribution(task, groupValues[task.nodeSharedGroup])});
+            if (groups->values.size() <= task.nodeSharedGroup) {
+                groups->values.resize(task.nodeSharedGroup + 1, 0.0);
+                groups->stamps.resize(task.nodeSharedGroup + 1, 0);
+            }
+            if (groups->stamps[task.nodeSharedGroup] == evaluation) {
+                evaluated.push_back({task.sequence, task.outputStateIndex, finalizeContribution(task, groups->values[task.nodeSharedGroup])});
                 continue;
             }
         }
@@ -3136,8 +3147,8 @@ void evaluateContributionTasksInto(
         if (task.implementation == ContributionImplementation::equation) {
             const auto value = evaluateTask(task, symbols);
             if (grouped) {
-                groupValues[task.nodeSharedGroup] = value;
-                groupStamps[task.nodeSharedGroup] = evaluation;
+                groups->values[task.nodeSharedGroup] = value;
+                groups->stamps[task.nodeSharedGroup] = evaluation;
             }
             const auto contribution = finalizeContribution(task, value);
             evaluated.push_back({task.sequence, task.outputStateIndex, contribution});
@@ -3912,7 +3923,8 @@ void integrateNodeInto(const NodeExecutionPlan& node,
         std::vector<std::pair<std::size_t, double>> derivatives;
         std::vector<std::pair<std::size_t, double>> algebraicNodeProviderWrites;
     };
-    thread_local SubstepScratch scratch;
+    thread_local SubstepScratch threadScratch;
+    auto& scratch = threadScratch;  // found once: on macOS each reach for a thread_local is a call of its own
     auto& parameterValues = scratch.parameterValues;
     resolveParameterValuesInto(node.contributions, liveParameterValues, activeSchedules, simulationTime, parameterValues);
     // Semi-implicit: the node's contributions, one group per state it updates, in the node's order.
@@ -4321,7 +4333,8 @@ void evaluateSharedTerms(const std::vector<ContributionTask>& terms, const State
                          std::vector<double>& values) {
     values.resize(terms.size());
     if (terms.empty()) return;
-    thread_local std::vector<double> symbols;
+    thread_local std::vector<double> threadSymbols;
+    auto& symbols = threadSymbols;  // found once: on macOS each reach for a thread_local is a call of its own
     const auto parameters = resolveParameterValues(terms, liveParameterValues, activeSchedules, time);
     for (std::size_t index = 0; index < terms.size(); ++index) {
         const auto& task = terms[index];

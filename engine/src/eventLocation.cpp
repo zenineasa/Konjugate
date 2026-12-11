@@ -404,7 +404,8 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
 }
 
 bool resetConditionHolds(const ResetCondition& condition, const std::vector<double>& latches) {
-    thread_local std::vector<double> symbols;
+    thread_local std::vector<double> threadSymbols;
+    auto& symbols = threadSymbols;  // found once: on macOS each reach for a thread_local is a call of its own
     symbols.assign(condition.bindingCount, 0.0);
     for (const auto slot : condition.latchSlots) symbols.push_back(latches.at(slot));
     return condition.latched.evaluate(symbols) != 0.0;
@@ -413,7 +414,8 @@ bool resetConditionHolds(const ResetCondition& condition, const std::vector<doub
 bool arrayResetHolds(const ArrayEvents& array, std::size_t member, std::size_t reset, const std::vector<double>& latches) {
     const auto& condition = array.resets[reset];
     const auto memberBase = member * array.functions.size();
-    thread_local std::vector<double> symbols;
+    thread_local std::vector<double> threadSymbols;
+    auto& symbols = threadSymbols;  // found once: on macOS each reach for a thread_local is a call of its own
     symbols.assign(condition.bindingCount, 0.0);
     for (const auto slot : condition.latchSlots) {
         const auto local = array.memberFunction[memberBase + slot];

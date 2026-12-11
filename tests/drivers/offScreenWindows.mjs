@@ -67,13 +67,20 @@ export function installWindowDisplay() {
         }
         order = [...order.filter((other) => other !== win && alive(other)), win];
         if (focused === win) {
-            win.webContents.focus();
+            focusPage(win);
             return;
         }
         if (alive(focused)) blurWindow(focused, { passOn: false });
         focused = win;
-        win.webContents.focus();
+        focusPage(win);
         win.emit('focus');
+    }
+    // The page takes the keyboard back as well as the window: blurWebView (above) takes it from the page, and webContents.focus() alone
+    // does not give it back to a window off the screen on macOS, so a window focused again after another kept document.hasFocus() false
+    // for the rest of the run, and a math field left with Tab said nothing changed.
+    function focusPage(win) {
+        win.webContents.focus();
+        try { win.focusOnWebView(); } catch { /* its page is gone */ }
     }
 
     const offScreen = () => windowsOffScreen();
@@ -156,7 +163,7 @@ export function installWindowDisplay() {
         });
         // A page loaded into the focused window has the focus, as one loaded into the window in front does.
         win.webContents.on('did-finish-load', () => {
-            if (offScreen() && focused === win && alive(win)) win.webContents.focus();
+            if (offScreen() && focused === win && alive(win)) focusPage(win);
         });
         if (offScreen()) focusWindow(win);
     };

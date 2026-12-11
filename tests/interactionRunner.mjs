@@ -15729,16 +15729,25 @@ class Heater(Node):
         await evaluate(window, `(() => {
             window.__tabErrors = [];
             window.addEventListener('error', (event) => window.__tabErrors.push(String(event.error?.stack ?? event.message)));
+            // What became of each Tab, said if the edit is not saved: whether the key reached the page, where, and where the keyboard went.
+            window.__tabKeys = [];
+            window.addEventListener('keydown', (event) => event.key === 'Tab' && window.__tabKeys.push({ target: event.composedPath()[0]?.tagName ?? '', prevented: event.defaultPrevented }), true);
+            window.addEventListener('change', (event) => window.__tabKeys.push({ change: event.target?.className ?? '' }), true);
         })()`);
         // Each field edited, then left with a real Tab, which MathLive handles as moving to its next group while the field loses the keyboard.
         for (const field of ['.resetCondition', '.resetValue']) {
             // The window takes the keys, as a person's window does: a key sent to one without focus goes nowhere.
             await window.focus();
+            await waitFor(window, `document.hasFocus()`, 'The window did not take the keyboard back when focused.');
             await evaluate(window, `(() => { const f = ${line}.querySelector('${field}'); f.focus(); f.executeCommand('moveToMathfieldEnd'); f.executeCommand(['insert', '+0']); })()`);
             await waitFor(window, `document.activeElement === ${line}.querySelector('${field}')`, `${field} did not take the keyboard.`);
             await window.keyDown('Tab');
             await window.keyUp('Tab');
-            await waitFor(window, `window.__debugProject.serialize().nodes.flatMap((node) => node.resets ?? []).some((reset) => (${field === '.resetCondition' ? 'reset.when' : 'reset.value'}?.latex ?? '').endsWith('+0'))`, `Tab out of ${field} did not save the edit.`);
+            const saved = `window.__debugProject.serialize().nodes.flatMap((node) => node.resets ?? []).some((reset) => (${field === '.resetCondition' ? 'reset.when' : 'reset.value'}?.latex ?? '').endsWith('+0'))`;
+            const after = `JSON.stringify({ keys: window.__tabKeys, active: document.activeElement?.className || document.activeElement?.tagName, focused: document.hasFocus(), value: ${line}?.querySelector('${field}')?.value, line: Boolean(${line}) })`;
+            await waitFor(window, saved, `Tab out of ${field} did not save the edit.`).catch(async (error) => {
+                throw new Error(`${error.message} After the Tab: ${await evaluate(window, after)}.`);
+            });
         }
         assert.deepEqual(await evaluate(window, `window.__tabErrors`), [], 'Tab out of a reset field threw.');
     });

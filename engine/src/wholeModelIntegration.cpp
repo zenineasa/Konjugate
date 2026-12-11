@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "wholeModelIntegration.hpp"
+#include "computeClock.hpp"
 #include "messageArguments.hpp"
 #include <algorithm>
 #include <chrono>
@@ -660,7 +661,7 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
                            std::vector<EvaluatedContribution>& held, ProviderEvaluator* providerEvaluator,
                            const std::vector<double>* latches, NodeStageResult& result, bool timeNode,
                            const std::vector<double>* sharedTermValues) {
-    const auto startedAt = timeNode ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const auto startedAt = timeNode ? computeClockNanoseconds() : std::uint64_t{0};
     thread_local StageScratch scratch;
     if (evaluateHeld) held.clear();
     // The compiled kernel, when the node has one and holds nothing: the same derivatives without the bookkeeping.
@@ -671,8 +672,7 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
         }
         result.evaluatedContributions = evaluateNodeStageKernel(*stageNode.kernel, stage, stageStates, scratch.parameters, stageTime, latches,
             result.derivatives, sharedTermValues);
-        result.computeNanoseconds = timeNode ? static_cast<std::uint64_t>(std::max<std::int64_t>(0,
-            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - startedAt).count())) : 0;
+        result.computeNanoseconds = timeNode ? computeClockSince(startedAt) : 0;
         return;
     }
     auto& localStates = scratch.localStates;
@@ -703,8 +703,7 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
     result.evaluatedContributions = evaluated.size();
     evaluated.insert(evaluated.end(), held.begin(), held.end());
     reduceContributionsInto(evaluated, result.derivatives);
-    result.computeNanoseconds = timeNode ? static_cast<std::uint64_t>(std::max<std::int64_t>(0,
-        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - startedAt).count())) : 0;
+    result.computeNanoseconds = timeNode ? computeClockSince(startedAt) : 0;
 }
 
 }

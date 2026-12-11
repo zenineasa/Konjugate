@@ -2,6 +2,7 @@
 
 #include "simulationRunner.hpp"
 #include "engineProtocol.pb.h"
+#include "computeClock.hpp"
 #include "dependencyGraph.hpp"
 #include "duringRunStabilityMonitor.hpp"
 #include "messageArgumentsProtocol.hpp"
@@ -969,6 +970,10 @@ public:
     // run's vector.
     virtual void restore(const Values&) {}
     virtual Communication communication() const { return {}; }
+    // Whether integrate() times its nodes itself. One that does not (the serial executor) leaves each node's computeNanoseconds 0, and the
+    // run shares the step's own time among them with shareStepTime, so a step reads the clock twice rather than four times.
+    virtual bool timesItsNodes() const { return true; }
+    virtual void shareStepTime(std::uint64_t, std::vector<std::uint64_t>&) {}
     // One stage of a whole-model step (docs/proposals/integrators.md): every node that takes part in stages evaluated at
     // `stageStates`, each reading the same immutable vector, so the derivatives are the same on every backend. Indexed by node;
     // a stepped node's entry is not to be read. The results stay the executor's, valid until its next evaluateStage, so each node's
@@ -988,32 +993,35 @@ public:
 
     std::vector<NodeIntegrationResult> integrate(const Values& snapshot, const RunControl& control, double time, double step,
         double endTime, std::size_t, ProviderRuntime* providers) override {
-        // The nodes are integrated one after another, so the step is timed once and its time shared among them by the work each
-        // does (estimated operations a substep times substeps), as the stages are: timing every node cost a large part of a run.
-        const auto startedAt = std::chrono::steady_clock::now();
+        // The nodes are integrated one after another, so they are not timed here: the run times the whole step and shares its time
+        // among them (shareStepTime), as the stages are; timing every node, and then the step again, cost a large part of a small model's run.
         std::vector<NodeIntegrationResult> nodeResults(plan_.nodes.size());
         for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
             nodeResults[index] = integrateNode(plan_.nodes[index], snapshot, control.parameterValues, time, step, providers, control.activeSchedules,
                 endTime, false, control.stepSharedValues);
         }
-        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - startedAt).count();
+        return nodeResults;
+    }
+
+    bool timesItsNodes() const override { return false; }
+
+    // The step's time shared among the nodes by the work each does (estimated operations a substep times substeps).
+    void shareStepTime(std::uint64_t elapsed, std::vector<std::uint64_t>& shares) override {
         nodeWeights_.resize(plan_.nodes.size());
-        nodeShares_.assign(plan_.nodes.size(), 0);
+        shares.assign(plan_.nodes.size(), 0);
         allNodes_.assign(plan_.nodes.size(), true);
         for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
             const auto& node = plan_.nodes[index];
             nodeWeights_[index] = static_cast<std::uint64_t>(node.estimatedOperationsPerSubstep) * static_cast<std::uint64_t>(node.substeps);
         }
-        shareMeasuredTime(nodeWeights_, allNodes_, static_cast<std::uint64_t>(std::max<std::int64_t>(0, elapsed)), nodeShares_);
-        for (std::size_t index = 0; index < plan_.nodes.size(); ++index) nodeResults[index].computeNanoseconds = nodeShares_[index];
-        return nodeResults;
+        shareMeasuredTime(nodeWeights_, allNodes_, elapsed, shares);
     }
 
     const std::vector<NodeStageResult>& evaluateStage(const Values& stageStates, const RunControl& control, const StageRequest& request,
         ProviderRuntime* providers) override {
         // The nodes are evaluated one after another, so the stage is timed once and its time shared among them (shareStageTime):
         // timing every node cost about a quarter of a large model's run.
-        const auto startedAt = std::chrono::steady_clock::now();
+        const auto startedAt = computeClockNanoseconds();
         stageResults_.resize(plan_.nodes.size());
         evaluatedNodes_.assign(plan_.nodes.size(), false);
         for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
@@ -1024,14 +1032,13 @@ public:
                 stageResults_[index], false, request.sharedTermValues);
             evaluatedNodes_[index] = true;
         }
-        shareStageTime(stageResults_, evaluatedNodes_, static_cast<std::uint64_t>(std::max<std::int64_t>(0,
-            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - startedAt).count())));
+        shareStageTime(stageResults_, evaluatedNodes_, computeClockSince(startedAt));
         return stageResults_;
     }
 
 private:
     std::vector<bool> evaluatedNodes_;
-    std::vector<std::uint64_t> nodeWeights_, nodeShares_;
+    std::vector<std::uint64_t> nodeWeights_;
     std::vector<bool> allNodes_;
 };
 
@@ -1863,6 +1870,14 @@ private:
     std::optional<DuringRunStabilityMonitor> stabilityMonitor;
     std::vector<DuringRunStabilityFinding> stabilityFindings;
     std::chrono::steady_clock::time_point lastControlReadAt;
+    // The clock is looked at every controlClockStride-th call of refreshRunControl, not at every step: a small model's step lasts well under
+    // a microsecond, and a look at the clock each one was a large part of its run. The stride follows the steps' pace, so that the looks
+    // stay a quarter of a millisecond to a millisecond apart, well inside the 10 ms at which commands are read.
+    std::uint32_t controlClockStride = 1;
+    // Each node's share of a serial step's time (StepExecutor::shareStepTime), kept from one step to the next.
+    std::vector<std::uint64_t> stepTimeShares;
+    std::uint32_t controlCallsUntilClock = 0;
+    std::chrono::steady_clock::time_point lastClockLookAt;
     // How many parameter changes the algebraic states were last set with (see settleIfParametersChanged).
     std::size_t settledInterventions = 0;
     // How many times a ring of settling Updates stopped at its limit without settling; for each such ring (by its index in
@@ -3242,7 +3257,21 @@ void Simulation::writeSnapshot(const std::filesystem::path& path, protocol::Resu
 }
 
 void Simulation::refreshRunControl(bool force) {
+    if (!force && controlCallsUntilClock > 0) {
+        --controlCallsUntilClock;
+        // A held command is carried out at its own step, however long since the clock was last looked at.
+        applyDueHeldCommands(runControl, currentTime);
+        return;
+    }
     const auto now = std::chrono::steady_clock::now();
+    if (!force) {
+        constexpr std::uint32_t mostCalls = 1024;
+        const auto sinceLook = now - lastClockLookAt;
+        if (sinceLook < std::chrono::microseconds(250) && controlClockStride < mostCalls) controlClockStride *= 2;
+        else if (sinceLook > std::chrono::milliseconds(1) && controlClockStride > 1) controlClockStride /= 2;
+    }
+    lastClockLookAt = now;
+    controlCallsUntilClock = controlClockStride - 1;
     if (force || now - lastControlReadAt >= std::chrono::milliseconds(10)) {
 #ifdef __EMSCRIPTEN__
         pollEmscriptenControlBytes(*controlInbox, emscriptenControlBuffer);
@@ -4208,7 +4237,7 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         integrateWholeModelStep(synchronizationStep, elapsed);
         return;
     }
-    const auto synchronizationStartedAt = std::chrono::steady_clock::now();
+    const auto synchronizationStartedAt = computeClockNanoseconds();
     // Resets whose conditions an Update, a control or a schedule changed at this instant fire here, before the nodes step.
     if (!resetPlaces.empty()) {
         clearResetFiringsThisStep();
@@ -4253,9 +4282,12 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
             [&](const auto& task) { return task.implementation == ContributionImplementation::equation && node.verletKicked[task.outputStateIndex]; }));
         metrics.computeNanoseconds += result.computeNanoseconds;
     }
-    const auto synchronizationElapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now() - synchronizationStartedAt).count();
-    synchronizationComputeNanoseconds += static_cast<std::uint64_t>(std::max<std::int64_t>(0, synchronizationElapsed));
+    const auto stepNanoseconds = computeClockSince(synchronizationStartedAt);
+    synchronizationComputeNanoseconds += stepNanoseconds;
+    if (!stepExecutor->timesItsNodes()) {
+        stepExecutor->shareStepTime(stepNanoseconds, stepTimeShares);
+        for (std::size_t index = 0; index < stepTimeShares.size(); ++index) nodeMetrics[index].computeNanoseconds += stepTimeShares[index];
+    }
     states = std::move(synchronizedStates);
     trackSensitivities([&](SensitivityTracker& tracker) {
         tracker.afterNodeByNodeStep(snapshot, currentTime, synchronizationStep, runControl.parameterValues, runControl.activeSchedules);
@@ -4292,7 +4324,7 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
 // backend from one immutable vector of stage values; every other state held. Then, as node by node, the Updates set at the step's
 // end and the stability monitor told: the global step stays the instant at which Updates, controls, samples and checkpoints happen.
 void Simulation::integrateWholeModelStep(double synchronizationStep, double elapsed) {
-    const auto synchronizationStartedAt = std::chrono::steady_clock::now();
+    const auto synchronizationStartedAt = computeClockNanoseconds();
     const auto snapshot = states;
     std::vector<NodeIntegrationResult> stepped;
     stepped.reserve(wholeModel.steppedNodes.size());
@@ -4717,9 +4749,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         ++nodeMetrics[index].invocations;
         if (!wholeModel.nodes[index].stepped) nodeMetrics[index].executedSubsteps += takenSteps;
     }
-    const auto synchronizationElapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now() - synchronizationStartedAt).count();
-    synchronizationComputeNanoseconds += static_cast<std::uint64_t>(std::max<std::int64_t>(0, synchronizationElapsed));
+    synchronizationComputeNanoseconds += computeClockSince(synchronizationStartedAt);
     states = std::move(reached);
     currentTime = elapsed;
     afterGlobalStep(currentTime, synchronizationStep);
@@ -4741,7 +4771,8 @@ void Simulation::paceStep(std::chrono::steady_clock::time_point wallStepStarted,
     constexpr auto mostBehind = std::chrono::milliseconds(250);
     while (pacing.mode != PacingMode::fastest) {
         if (!pacingAnchor || pacingAnchor->mode != pacing.mode || pacingAnchor->ratio != pacing.ratio) {
-            pacingAnchor = PacingAnchor{pacingAnchor ? std::chrono::steady_clock::now() : wallStepStarted, stepStartTime, pacing.mode, pacing.ratio};
+            pacingAnchor = PacingAnchor{pacingAnchor || wallStepStarted == std::chrono::steady_clock::time_point{} ? std::chrono::steady_clock::now() : wallStepStarted,
+                stepStartTime, pacing.mode, pacing.ratio};
         }
         const auto due = pacingAnchor->wall + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
             std::chrono::duration<double>((stepEndTime - pacingAnchor->simulationTime) / pacing.ratio));
@@ -5274,7 +5305,8 @@ void runToEnd(Simulation& simulation) {
             return;
         }
         simulation.settleIfParametersChanged();
-        const auto wallStepStarted = std::chrono::steady_clock::now();
+        // The step's start on the wall clock, which only pacing reads: a run as fast as it goes does not look at the clock for it.
+        const auto wallStepStarted = simulation.pacing.mode != PacingMode::fastest ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         const auto synchronizationStep = simulation.wholeSteps || step + 1 < steps
             ? simulation.globalTimeStep
             : std::min(simulation.globalTimeStep, simulation.targetTime - simulation.stepTimeAfter(simulation.startTime, static_cast<long long>(step)));

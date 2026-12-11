@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "executionPlan.hpp"
+#include "computeClock.hpp"
 #include "relationshipArrays.hpp"
 #include "wholeModelIntegration.hpp"
 #include "messageArguments.hpp"
@@ -3839,12 +3840,8 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
     // The node's Update states are not worked out here: through the step they hold their values from its start, and the
     // update phase (applyUpdates) sets them after it, from the Rate states this leaves (docs/proposals/ratesAndUpdates.md).
     static_cast<void>(synchronizationEndTime);
-    const auto startedAt = timeNode ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-    const auto elapsedSince = [&] {
-        if (!timeNode) return std::uint64_t{0};
-        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - startedAt).count();
-        return static_cast<std::uint64_t>(std::max<std::int64_t>(0, elapsed));
-    };
+    const auto startedAt = timeNode ? computeClockNanoseconds() : std::uint64_t{0};
+    const auto elapsedSince = [&] { return timeNode ? computeClockSince(startedAt) : std::uint64_t{0}; };
     StateValues localStates(node.stateIndexes.size());
     for (std::size_t index = 0; index < node.stateIndexes.size(); ++index) {
         localStates[index] = synchronizationSnapshot.at(node.stateIndexes[index]);

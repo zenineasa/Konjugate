@@ -3837,12 +3837,31 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
                                     double synchronizationEndTime,
                                     bool timeNode,
                                     const std::vector<double>* stepSharedValues) {
+    NodeIntegrationResult result;
+    integrateNodeInto(node, synchronizationSnapshot, liveParameterValues, simulationTime, synchronizationStep, providerEvaluator, activeSchedules,
+        synchronizationEndTime, timeNode, stepSharedValues, result);
+    return result;
+}
+
+void integrateNodeInto(const NodeExecutionPlan& node,
+                       const StateValues& synchronizationSnapshot,
+                       const EntityValues& liveParameterValues,
+                       double simulationTime,
+                       double synchronizationStep,
+                       ProviderEvaluator* providerEvaluator,
+                       const std::vector<ParameterSchedule>& activeSchedules,
+                       double synchronizationEndTime,
+                       bool timeNode,
+                       const std::vector<double>* stepSharedValues,
+                       NodeIntegrationResult& result) {
     // The node's Update states are not worked out here: through the step they hold their values from its start, and the
     // update phase (applyUpdates) sets them after it, from the Rate states this leaves (docs/proposals/ratesAndUpdates.md).
     static_cast<void>(synchronizationEndTime);
     const auto startedAt = timeNode ? computeClockNanoseconds() : std::uint64_t{0};
     const auto elapsedSince = [&] { return timeNode ? computeClockSince(startedAt) : std::uint64_t{0}; };
-    StateValues localStates(node.stateIndexes.size());
+    // The result's own vectors are worked in, so a caller that keeps its result from one step to the next allocates nothing for them.
+    StateValues& localStates = result.states;
+    localStates.resize(node.stateIndexes.size());
     for (std::size_t index = 0; index < node.stateIndexes.size(); ++index) {
         localStates[index] = synchronizationSnapshot.at(node.stateIndexes[index]);
     }
@@ -3856,27 +3875,32 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
     // The node's resets (docs/proposals/resetAtEvent.md, Methods): checked at the end of each substep and applied there, every condition
     // read at the step's start without firing (an edge at the global step's instant is the run's, before this).
     std::vector<unsigned char> resetHeld;
-    std::vector<ResetFiringRecord> resetFirings;
+    auto& resetFirings = result.resets;
+    resetFirings.clear();
     // Each crossing's side at the step's start, after the instant's jumps (docs/proposals/resetAtEvent.md, Addendum: crossing operators).
     std::vector<unsigned char> resetSides;
     if (node.resets) readNodeResetConditions(*node.resets, localStates, liveParameterValues, activeSchedules, simulationTime, resetHeld);
     if (node.resets && node.resets->hasCrossings) readResetCrossingSides(*node.resets, localStates, liveParameterValues, activeSchedules, simulationTime, resetSides);
     // The states before the last substep's resets, kept when they fired there.
-    StateValues beforeResets;
+    auto& beforeResets = result.beforeResets;
+    beforeResets.clear();
+    StateValues before;
     const auto resetAfter = [&](double end, StateValues& values) {
-        StateValues before = values;
+        before = values;
         const auto fired = resetFirings.size();
         const bool changed = applyNodeResets(*node.resets, values, liveParameterValues, activeSchedules, end, resetHeld, resetFirings,
             node.resets->hasCrossings ? &resetSides : nullptr);
-        if (resetFirings.size() > fired) beforeResets = std::move(before);
+        if (resetFirings.size() > fired) beforeResets = before;
         else beforeResets.clear();
         return changed;
     };
     if (node.verlet) {
-        auto result = integrateVerletNode(node, std::move(localStates), synchronizationSnapshot, liveParameterValues, simulationTime,
+        auto reached = integrateVerletNode(node, std::move(localStates), synchronizationSnapshot, liveParameterValues, simulationTime,
             nodeTimeStep, providerEvaluator, activeSchedules, hasSchedules,
             node.resets ? std::function<bool(double, StateValues&)>(resetAfter) : std::function<bool(double, StateValues&)>());
-        return {std::move(result), elapsedSince(), std::move(resetFirings), std::move(beforeResets)};
+        result.states = std::move(reached);
+        result.computeNanoseconds = elapsedSince();
+        return;
     }
     // What the substeps work in, kept per thread from one call to the next (a node is often integrated one substep a call), so a
     // substep allocates nothing once each has grown: the same values in the same order as when each made its own.
@@ -3945,7 +3969,7 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
             simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, nodeTimeStep, providerEvaluator);
         if (node.resets) resetAfter(simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, localStates);
     }
-    return {std::move(localStates), elapsedSince(), std::move(resetFirings), std::move(beforeResets)};
+    result.computeNanoseconds = elapsedSince();
 }
 
 namespace {

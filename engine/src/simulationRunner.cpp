@@ -964,7 +964,8 @@ public:
 
     virtual ~StepExecutor() = default;
     // `endTime` is the time the step ends at, as the run records it (see integrateNode).
-    virtual std::vector<NodeIntegrationResult> integrate(const Values& snapshot, const RunControl& control, double time,
+    // The results are the executor's, kept from one step to the next (so their vectors are reused), valid until its next integrate.
+    virtual const std::vector<NodeIntegrationResult>& integrate(const Values& snapshot, const RunControl& control, double time,
         double step, double endTime, std::size_t stepIndex, ProviderRuntime* providers) = 0;
     // The states the next step starts from have been set from outside (a restore); nothing to do while the states live in the
     // run's vector.
@@ -985,22 +986,23 @@ protected:
     explicit StepExecutor(const ExecutionPlan& plan) : plan_(plan) {}
     const ExecutionPlan& plan_;
     std::vector<NodeStageResult> stageResults_;
+    std::vector<NodeIntegrationResult> nodeResults_;
 };
 
 class SerialStepExecutor final : public StepExecutor {
 public:
     explicit SerialStepExecutor(const ExecutionPlan& plan) : StepExecutor(plan) {}
 
-    std::vector<NodeIntegrationResult> integrate(const Values& snapshot, const RunControl& control, double time, double step,
+    const std::vector<NodeIntegrationResult>& integrate(const Values& snapshot, const RunControl& control, double time, double step,
         double endTime, std::size_t, ProviderRuntime* providers) override {
         // The nodes are integrated one after another, so they are not timed here: the run times the whole step and shares its time
         // among them (shareStepTime), as the stages are; timing every node, and then the step again, cost a large part of a small model's run.
-        std::vector<NodeIntegrationResult> nodeResults(plan_.nodes.size());
+        nodeResults_.resize(plan_.nodes.size());
         for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
-            nodeResults[index] = integrateNode(plan_.nodes[index], snapshot, control.parameterValues, time, step, providers, control.activeSchedules,
-                endTime, false, control.stepSharedValues);
+            integrateNodeInto(plan_.nodes[index], snapshot, control.parameterValues, time, step, providers, control.activeSchedules,
+                endTime, false, control.stepSharedValues, nodeResults_[index]);
         }
-        return nodeResults;
+        return nodeResults_;
     }
 
     bool timesItsNodes() const override { return false; }
@@ -1046,9 +1048,10 @@ class ThreadPoolStepExecutor final : public StepExecutor {
 public:
     ThreadPoolStepExecutor(const ExecutionPlan& plan, std::size_t workerThreads) : StepExecutor(plan), taskExecutor_(workerThreads) {}
 
-    std::vector<NodeIntegrationResult> integrate(const Values& snapshot, const RunControl& control, double time, double step,
+    const std::vector<NodeIntegrationResult>& integrate(const Values& snapshot, const RunControl& control, double time, double step,
         double endTime, std::size_t, ProviderRuntime* providers) override {
-        std::vector<NodeIntegrationResult> nodeResults(plan_.nodes.size());
+        auto& nodeResults = nodeResults_;
+        nodeResults.resize(plan_.nodes.size());
         const auto parameterValues = control.parameterValues;
         const auto activeSchedules = control.activeSchedules;
         std::vector<std::future<NodeIntegrationResult>> futures;
@@ -1062,7 +1065,7 @@ public:
             });
         }
         for (std::size_t index = 0; index < futures.size(); ++index) nodeResults[index] = futures[index].get();
-        return nodeResults;
+        return nodeResults_;
     }
 
     const std::vector<NodeStageResult>& evaluateStage(const Values& stageStates, const RunControl& control, const StageRequest& request,
@@ -1125,9 +1128,10 @@ public:
         partitionTransport_ = std::make_unique<InMemoryPartitionTransport>();
     }
 
-    std::vector<NodeIntegrationResult> integrate(const Values& snapshot, const RunControl& control, double time, double step,
+    const std::vector<NodeIntegrationResult>& integrate(const Values& snapshot, const RunControl& control, double time, double step,
         double endTime, std::size_t stepIndex, ProviderRuntime* providers) override {
-        std::vector<NodeIntegrationResult> nodeResults(plan_.nodes.size());
+        auto& nodeResults = nodeResults_;
+        nodeResults.assign(plan_.nodes.size(), {});
         // Each partition worker gets the run's active schedules with the live values, so a
         // scheduled parameter intervention (a scenario fork's changes) applies under this
         // backend as it does under serial and thread-pool execution.
@@ -1168,7 +1172,7 @@ public:
                 nodeResults[nodeResult.nodeIndex] = {nodeResult.states, nodeResult.computeNanoseconds, nodeResult.resets, nodeResult.beforeResets};
             }
         }
-        return nodeResults;
+        return nodeResults_;
     }
 
     Communication communication() const override { return communication_; }
@@ -1876,6 +1880,9 @@ private:
     std::uint32_t controlClockStride = 1;
     // Each node's share of a serial step's time (StepExecutor::shareStepTime), kept from one step to the next.
     std::vector<std::uint64_t> stepTimeShares;
+    // A node-by-node step's start and its shared terms' values, kept from one step to the next (integrateStep).
+    Values stepSnapshot;
+    std::vector<double> stepSharedScratch;
     std::uint32_t controlCallsUntilClock = 0;
     std::chrono::steady_clock::time_point lastClockLookAt;
     // How many parameter changes the algebraic states were last set with (see settleIfParametersChanged).
@@ -4246,17 +4253,19 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         if (executionPlan.relationshipResets) applyEulerGlobalResets(currentTime, states);
         else applyEulerBoundaryResets(currentTime, states);
     }
-    const auto snapshot = states;
-    auto synchronizedStates = snapshot;
+    // The step's start, which every node reads, kept from one step to the next so a step allocates nothing for it; the nodes' results are
+    // written into `states` itself, which until then holds the same values.
+    stepSnapshot = states;
+    const auto& snapshot = stepSnapshot;
     // A relationship array's one-ended terms that hold through the step, each worked out once for every node reading it (recommendation 20):
     // while no schedule is active, which could move a parameter they read within the step.
-    std::vector<double> stepShared;
+    auto& stepShared = stepSharedScratch;
     runControl.stepSharedValues = nullptr;
     if (!executionPlan.stepSharedTerms.empty() && runControl.activeSchedules.empty()) {
         evaluateSharedTerms(executionPlan.stepSharedTerms, snapshot, runControl.parameterValues, runControl.activeSchedules, currentTime, nullptr, stepShared);
         runControl.stepSharedValues = &stepShared;
     }
-    const auto nodeResults = stepExecutor->integrate(snapshot, runControl, currentTime, synchronizationStep, elapsed, step, providerRuntime.get());
+    const auto& nodeResults = stepExecutor->integrate(snapshot, runControl, currentTime, synchronizationStep, elapsed, step, providerRuntime.get());
     runControl.stepSharedValues = nullptr;
     // The resets the nodes applied at their substeps' ends, node by node in plan order.
     if (!resetPlaces.empty()) {
@@ -4271,7 +4280,7 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         const auto& node = executionPlan.nodes[index];
         const auto& result = nodeResults[index];
         for (std::size_t stateIndex = 0; stateIndex < node.stateIndexes.size(); ++stateIndex) {
-            synchronizedStates[node.stateIndexes[stateIndex]] = result.states.at(stateIndex);
+            states[node.stateIndexes[stateIndex]] = result.states.at(stateIndex);
         }
         auto& metrics = nodeMetrics[index];
         ++metrics.invocations;
@@ -4288,7 +4297,6 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         stepExecutor->shareStepTime(stepNanoseconds, stepTimeShares);
         for (std::size_t index = 0; index < stepTimeShares.size(); ++index) nodeMetrics[index].computeNanoseconds += stepTimeShares[index];
     }
-    states = std::move(synchronizedStates);
     trackSensitivities([&](SensitivityTracker& tracker) {
         tracker.afterNodeByNodeStep(snapshot, currentTime, synchronizationStep, runControl.parameterValues, runControl.activeSchedules);
     });

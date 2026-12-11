@@ -1022,6 +1022,12 @@ NodeIntegrationResult integrateNode(const NodeExecutionPlan& node,
                                     double synchronizationEndTime = std::numeric_limits<double>::quiet_NaN(),
                                     bool timeNode = true,
                                     const std::vector<double>* stepSharedValues = nullptr);
+// integrateNode into a result the caller keeps: its vectors are reused, so a node integrated every step allocates nothing for them once
+// they have grown. The same values, to the bit.
+void integrateNodeInto(const NodeExecutionPlan& node, const StateValues& synchronizationSnapshot, const EntityValues& liveParameterValues,
+                       double simulationTime, double synchronizationStep, ProviderEvaluator* providerEvaluator,
+                       const std::vector<ParameterSchedule>& activeSchedules, double synchronizationEndTime, bool timeNode,
+                       const std::vector<double>* stepSharedValues, NodeIntegrationResult& result);
 // The plan's stepSharedTerms (or any such terms) evaluated from the whole vector `states`, into `values`: what each stands for reads.
 void evaluateSharedTerms(const std::vector<ContributionTask>& terms, const StateValues& states, const EntityValues& liveParameterValues,
                          const std::vector<ParameterSchedule>& activeSchedules, double time, const std::vector<double>* latches,

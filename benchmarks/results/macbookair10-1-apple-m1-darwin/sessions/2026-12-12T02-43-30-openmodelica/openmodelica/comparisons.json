@@ -1,0 +1,3128 @@
+{
+ "description": "Konjugate evaluated against established tools, reproducibly: benchmarks/comparisons/ (README, Comparisons with established tools)",
+ "updatedAt": "2026-12-12T02:45:41.289Z",
+ "machine": {
+  "model": "MacBook Air",
+  "modelIdentifier": "MacBookAir10,1",
+  "chip": "Apple M1",
+  "cpu": "Apple M1",
+  "performanceCores": 4,
+  "efficiencyCores": 4,
+  "operatingSystem": "macOS 26.7.3 (25G342)",
+  "power": {
+   "source": "AC Power",
+   "batteryPercent": 80,
+   "lowPowerMode": false
+  },
+  "platform": "darwin",
+  "architecture": "arm64",
+  "logicalProcessors": 8,
+  "memoryBytes": 8589934592,
+  "node": "v24.19.0",
+  "loadAverage": [
+   2.41,
+   1.44,
+   1.24
+  ],
+  "engineBuild": {
+   "buildType": "RelWithDebInfo",
+   "compiler": "/usr/bin/c++",
+   "compilerVersion": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+   "flags": "-O2 -g -DNDEBUG",
+   "compileFlags": "-O2 -g -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=11.0 -ffp-contract=on",
+   "optimisation": "-O2",
+   "shipped": true
+  }
+ },
+ "conditions": {
+  "openmodelicaInDocker": {
+   "start": {
+    "at": "2026-12-12T02:43:31.382Z",
+    "loadAverage": [
+     2.41,
+     1.44,
+     1.24
+    ],
+    "power": "Now drawing from 'AC Power'",
+    "thermal": "Note: No thermal warning level has been recorded; Note: No performance warning level has been recorded; Note: No CPU power status has been recorded"
+   },
+   "end": {
+    "at": "2026-12-12T02:45:41.243Z",
+    "loadAverage": [
+     3.16,
+     2.02,
+     1.5
+    ],
+    "power": "Now drawing from 'AC Power'",
+    "thermal": "Note: No thermal warning level has been recorded; Note: No performance warning level has been recorded; Note: No CPU power status has been recorded"
+   }
+  }
+ },
+ "rounds": 3,
+ "versions": {
+  "openmodelica": "OpenModelica 1.27.1, image openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824 (linux/arm64 under Docker 29.9.3 linux/aarch64); executables run with -jacobian=coloredSymbolical",
+  "konjugate": {
+   "version": "2.3.5",
+   "commit": "5883b77d",
+   "workingTreeChanges": false,
+   "uncommittedSources": [],
+   "engineBuild": {
+    "buildType": "RelWithDebInfo",
+    "compiler": "/usr/bin/c++",
+    "compilerVersion": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+    "flags": "-O2 -g -DNDEBUG",
+    "compileFlags": "-O2 -g -DNDEBUG -std=c++20 -arch arm64 -mmacosx-version-min=11.0 -ffp-contract=on",
+    "optimisation": "-O2",
+    "shipped": true
+   },
+   "exportCompiler": "Apple clang version 21.0.0 (clang-2100.4.1.1) -std=c++20 -O2 -DNDEBUG"
+  }
+ },
+ "startup": {
+  "openmodelica": {
+   "Translating a model: frontend, backend and code generation (median over problems)": 0.019749458,
+   "Compiling the generated C (median over problems)": 0.41959399999999997
+  }
+ },
+ "references": {
+  "robertson": {
+   "source": "SciPy solve_ivp Radau with the exact Jacobian, rtol 1e-12, atol 1e-20/1e-26/1e-20, restarted at every sample",
+   "radauBdfAgreement": 7.818471247043771e-11,
+   "largestRelativeDifferenceFromCommittedCheckpoints": 6.440113008796945e-13,
+   "checkpointsCompared": 2
+  },
+  "vanDerPol": {
+   "source": "oscillators/vanDerPol/reference.json: SciPy Radau with the exact Jacobian at rtol = atol = 1e-12"
+  },
+  "lorenz": {
+   "source": "chaos/lorenz/reference.json: Taylor series in 70-digit arithmetic"
+  },
+  "rcNetwork": {
+   "source": "the exact solution (matrix exponential, thermal/rcNetwork)"
+  },
+  "stiffGrid256": {
+   "source": "the exact solution (three decaying sine modes, scaling/graphScalability)"
+  },
+  "stiffGrid1024": {
+   "source": "the exact solution (three decaying sine modes, scaling/graphScalability)"
+  },
+  "buck": {
+   "source": "the exact solution (matrix exponential across every switching interval, electrical/switchedCircuits)"
+  }
+ },
+ "openModelicaTranslation": {
+  "robertson": {
+   "frontend": 0.0015853750000000002,
+   "backend": 0.0073082500000000005,
+   "simCode": 0.0005,
+   "templates": 0.010570833,
+   "compile": 0.546105292,
+   "translation": 0.019964458
+  },
+  "vanDerPol": {
+   "frontend": 0.0011280840000000001,
+   "backend": 0.00565125,
+   "simCode": 0.000418667,
+   "templates": 0.010068541,
+   "compile": 0.41959399999999997,
+   "translation": 0.017266542
+  },
+  "lorenz": {
+   "frontend": 0.001151459,
+   "backend": 0.005790292000000001,
+   "simCode": 0.00043333300000000005,
+   "templates": 0.011111834000000001,
+   "compile": 0.36436887500000004,
+   "translation": 0.018486918
+  },
+  "rcNetwork": {
+   "frontend": 0.001123291,
+   "backend": 0.006429000000000001,
+   "simCode": 0.0005885840000000001,
+   "templates": 0.010191541,
+   "compile": 0.367173625,
+   "translation": 0.018332416
+  },
+  "stiffGrid256": {
+   "frontend": 0.011507959,
+   "backend": 0.10952175,
+   "simCode": 0.020591,
+   "templates": 0.052986042000000004,
+   "compile": 0.51917775,
+   "translation": 0.19460675100000002
+  },
+  "stiffGrid1024": {
+   "frontend": 0.039148875,
+   "backend": 0.44755275099999997,
+   "simCode": 0.100506458,
+   "templates": 0.156157959,
+   "compile": 1.19472525,
+   "translation": 0.743366043
+  },
+  "buck": {
+   "frontend": 0.0014671250000000001,
+   "backend": 0.007378000000000001,
+   "simCode": 0.000649583,
+   "templates": 0.01025475,
+   "compile": 0.367062,
+   "translation": 0.019749458
+  }
+ },
+ "tolerances": [
+  0.001,
+  0.0001,
+  0.00001,
+  0.000001,
+  1e-7,
+  1e-8,
+  1e-9,
+  1e-10
+ ],
+ "families": {
+  "explicit": {
+   "title": "Explicit Runge–Kutta pairs",
+   "konjugate": [
+    "dormandPrince54",
+    "tsit5"
+   ],
+   "scipy": [
+    "RK45",
+    "DOP853"
+   ],
+   "julia": [
+    "Tsit5",
+    "DP5"
+   ],
+   "openmodelica": []
+  },
+  "oneStepImplicit": {
+   "title": "Rosenbrock and implicit Runge–Kutta",
+   "konjugate": [
+    "rodas4",
+    "rodas5p"
+   ],
+   "scipy": [
+    "Radau"
+   ],
+   "julia": [
+    "Rodas4",
+    "Rodas5P"
+   ],
+   "openmodelica": []
+  },
+  "multistep": {
+   "title": "Multistep (BDF) and automatic switching",
+   "konjugate": [
+    "bdf"
+   ],
+   "scipy": [
+    "BDF",
+    "LSODA"
+   ],
+   "julia": [
+    "FBDF",
+    "QNDF"
+   ],
+   "openmodelica": [
+    "dassl",
+    "cvode"
+   ]
+  }
+ },
+ "problems": [
+  {
+   "id": "robertson",
+   "title": "Robertson chemical kinetics",
+   "kind": "robertson",
+   "stiff": true,
+   "run": {
+    "targetTime": 100000000000,
+    "outputInterval": 1000000000
+   },
+   "states": 3,
+   "compared": 3,
+   "skipped": {
+    "explicit": "An explicit method's step is held by stability below about 1e-3 s here, so crossing 1e11 s would take on the order of 1e14 steps."
+   }
+  },
+  {
+   "id": "vanDerPol",
+   "title": "Van der Pol oscillator, μ = 1000",
+   "kind": "vanDerPol",
+   "stiff": true,
+   "run": {
+    "targetTime": 3200,
+    "outputInterval": 16
+   },
+   "states": 2,
+   "compared": 2,
+   "skipped": {
+    "explicit": "An explicit method's step is held by stability near 3.3/μ on the slow flanks, about 2.4 million steps a period; over two periods its cost says nothing about accuracy."
+   }
+  },
+  {
+   "id": "lorenz",
+   "title": "Lorenz system, first 10 s",
+   "kind": "lorenz",
+   "stiff": false,
+   "run": {
+    "targetTime": 10,
+    "outputInterval": 0.125
+   },
+   "states": 3,
+   "compared": 3,
+   "skipped": {}
+  },
+  {
+   "id": "rcNetwork",
+   "title": "Thermal RC network",
+   "kind": "linear",
+   "stiff": false,
+   "run": {
+    "targetTime": 16384,
+    "outputInterval": 256
+   },
+   "states": 5,
+   "compared": 5,
+   "skipped": {}
+  },
+  {
+   "id": "stiffGrid256",
+   "title": "Stiff thermal grid, 256 nodes",
+   "kind": "linear",
+   "stiff": true,
+   "run": {
+    "targetTime": 20,
+    "outputInterval": 2
+   },
+   "states": 256,
+   "compared": 256,
+   "skipped": {}
+  },
+  {
+   "id": "stiffGrid1024",
+   "title": "Stiff thermal grid, 1024 nodes",
+   "kind": "linear",
+   "stiff": true,
+   "run": {
+    "targetTime": 40,
+    "outputInterval": 4
+   },
+   "states": 1024,
+   "compared": 1024,
+   "skipped": {}
+  },
+  {
+   "id": "buck",
+   "title": "Switched buck converter, 156 switching periods",
+   "kind": "buck",
+   "stiff": false,
+   "run": {
+    "targetTime": 0.0078125,
+    "outputInterval": 0.00000762939453125
+   },
+   "states": 5,
+   "compared": 2,
+   "skipped": {}
+  }
+ ],
+ "quietGate": {
+  "openmodelicaInDocker": {
+   "rule": "full gate: AC power, no compiler, build tool, Konjugate Electron, interaction test or Docker, 1-minute load below 1000 for 0 s; before every timed run: AC power, none of those, other processes below 1000 cores",
+   "fullGates": 8,
+   "quickChecks": 312,
+   "quickFailures": 0,
+   "waitedSeconds": 1,
+   "loadAverageAtTimedRuns": {
+    "median": 2.55,
+    "maximum": 3.37
+   },
+   "timedRunsWithDockerUp": 312,
+   "limits": {
+    "load": 1000,
+    "otherCores": 1000
+   },
+   "baseline": null,
+   "runnerTimedRuns": 0,
+   "runnerTimedRunsWithDockerUp": 0
+  }
+ },
+ "records": [
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.000629786,
+    0.000629231,
+    0.00056058
+   ],
+   "wallSeconds": [
+    0.012675375,
+    0.012137625,
+    0.011365625
+   ],
+   "relativeError": 0.00883722525096052,
+   "work": {
+    "steps": 357,
+    "nfev": 505,
+    "njev": 72,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.000688417,
+    0.000641096,
+    0.000657106
+   ],
+   "wallSeconds": [
+    0.012246833,
+    0.01043475,
+    0.011710458
+   ],
+   "relativeError": 0.0012115535151271408,
+   "work": {
+    "steps": 511,
+    "nfev": 732,
+    "njev": 76,
+    "rejected": 9,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.00073532,
+    0.000839904,
+    0.000791048
+   ],
+   "wallSeconds": [
+    0.012087834,
+    0.013165666,
+    0.013129291
+   ],
+   "relativeError": 0.0001488072012590851,
+   "work": {
+    "steps": 794,
+    "nfev": 1087,
+    "njev": 90,
+    "rejected": 21,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.000910977,
+    0.000885374,
+    0.000857052
+   ],
+   "wallSeconds": [
+    0.013627042,
+    0.013001375,
+    0.012347959
+   ],
+   "relativeError": 0.000023689218839550708,
+   "work": {
+    "steps": 1077,
+    "nfev": 1396,
+    "njev": 100,
+    "rejected": 18,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.00106705,
+    0.00104114,
+    0.00103812
+   ],
+   "wallSeconds": [
+    0.013576416,
+    0.013339875,
+    0.013543166
+   ],
+   "relativeError": 0.000002544976530299531,
+   "work": {
+    "steps": 1439,
+    "nfev": 1776,
+    "njev": 131,
+    "rejected": 26,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.0011492,
+    0.00119548,
+    0.00117176
+   ],
+   "wallSeconds": [
+    0.013844875,
+    0.0141225,
+    0.013793875
+   ],
+   "relativeError": 3.377971173109102e-7,
+   "work": {
+    "steps": 1862,
+    "nfev": 2146,
+    "njev": 145,
+    "rejected": 28,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-9,
+   "ok": false,
+   "error": "DASKR--  ERROR TEST FAILED REPEATEDLY OR WITH ABS(H)=HMIN                        LOG_STDOUT        | warning | DDASSL had repeated error test failures on the last attempted step. LOG_STDOUT        | info    | model terminate | Integrator failed. | Simulation terminated at time 1.30184e-07",
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-10,
+   "ok": false,
+   "error": "DASKR--  ERROR TEST FAILED REPEATEDLY OR WITH ABS(H)=HMIN                        LOG_STDOUT        | warning | DDASSL had repeated error test failures on the last attempted step. LOG_STDOUT        | info    | model terminate | Integrator failed. | Simulation terminated at time 2.41771e-08",
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.00058663,
+    0.000618163,
+    0.000601662
+   ],
+   "wallSeconds": [
+    0.012800875,
+    0.011896625,
+    0.012293583
+   ],
+   "relativeError": 18642272.814717706,
+   "work": {
+    "steps": 698,
+    "nfev": 1169,
+    "njev": 30,
+    "rejected": 41,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.000532031,
+    0.000586093,
+    0.000702186
+   ],
+   "wallSeconds": [
+    0.012257041,
+    0.013017375,
+    0.013569292
+   ],
+   "relativeError": 0.01230902708895169,
+   "work": {
+    "steps": 648,
+    "nfev": 861,
+    "njev": 12,
+    "rejected": 18,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.000597498,
+    0.00068134,
+    0.000472235
+   ],
+   "wallSeconds": [
+    0.012774292,
+    0.012996708,
+    0.009822916
+   ],
+   "relativeError": 0.0006335251297747022,
+   "work": {
+    "steps": 912,
+    "nfev": 1278,
+    "njev": 16,
+    "rejected": 52,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.000578312,
+    0.000622015,
+    0.000605777
+   ],
+   "wallSeconds": [
+    0.011932792,
+    0.0122505,
+    0.012329458
+   ],
+   "relativeError": 0.00005614480593706684,
+   "work": {
+    "steps": 1114,
+    "nfev": 1484,
+    "njev": 20,
+    "rejected": 65,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-7,
+   "ok": false,
+   "error": "LOG_STDOUT        | info    | ##CVODE## -1 error occurred at time = 143127.332572227 LOG_STDOUT        | info    | model terminate | Integrator failed. | Simulation terminated at time 143127 |                 | |       | | |    57 error test failures",
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-8,
+   "ok": false,
+   "error": "LOG_STDOUT        | info    | ##CVODE## -1 error occurred at time = 2785.9598169997 LOG_STDOUT        | info    | model terminate | Integrator failed. | Simulation terminated at time 2785.96 |                 | |       | | |    96 error test failures",
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-9,
+   "ok": false,
+   "error": "LOG_STDOUT        | info    | ##CVODE## -1 error occurred at time = 507.101368235964 LOG_STDOUT        | info    | model terminate | Integrator failed. | Simulation terminated at time 507.101 |                 | |       | | |    83 error test failures",
+   "family": "multistep"
+  },
+  {
+   "problem": "robertson",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-10,
+   "ok": false,
+   "error": "LOG_STDOUT        | info    | ##CVODE## -1 error occurred at time = 68.8118836487675 LOG_STDOUT        | info    | model terminate | Integrator failed. | Simulation terminated at time 68.8119 |                 | |       | | |    76 error test failures",
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.00103689,
+    0.00097179,
+    0.000981413
+   ],
+   "wallSeconds": [
+    0.012703666,
+    0.012777042,
+    0.01239225
+   ],
+   "relativeError": 2.3017600565385297,
+   "work": {
+    "steps": 697,
+    "nfev": 1361,
+    "njev": 246,
+    "rejected": 44,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.000977321,
+    0.000908632,
+    0.00114702
+   ],
+   "wallSeconds": [
+    0.012600666,
+    0.012271584,
+    0.013368625
+   ],
+   "relativeError": 0.7694790228489101,
+   "work": {
+    "steps": 755,
+    "nfev": 1446,
+    "njev": 174,
+    "rejected": 75,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.00103895,
+    0.000956495,
+    0.00101086
+   ],
+   "wallSeconds": [
+    0.013176333,
+    0.012286417,
+    0.013103125
+   ],
+   "relativeError": 0.038762348180024504,
+   "work": {
+    "steps": 993,
+    "nfev": 1669,
+    "njev": 156,
+    "rejected": 62,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.00121739,
+    0.00111093,
+    0.00124675
+   ],
+   "wallSeconds": [
+    0.013690292,
+    0.013438125,
+    0.013566584
+   ],
+   "relativeError": 0.007207921524204701,
+   "work": {
+    "steps": 1398,
+    "nfev": 2328,
+    "njev": 171,
+    "rejected": 85,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.00162347,
+    0.0012597,
+    0.00144464
+   ],
+   "wallSeconds": [
+    0.014227083,
+    0.0127125,
+    0.014385208
+   ],
+   "relativeError": 0.00048563345184646624,
+   "work": {
+    "steps": 1921,
+    "nfev": 3003,
+    "njev": 190,
+    "rejected": 79,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.00197216,
+    0.00189593,
+    0.00185298
+   ],
+   "wallSeconds": [
+    0.015681153,
+    0.014938459,
+    0.015174042
+   ],
+   "relativeError": 0.00013076660206762507,
+   "work": {
+    "steps": 3005,
+    "nfev": 4603,
+    "njev": 176,
+    "rejected": 55,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.00248584,
+    0.00243117,
+    0.00230749
+   ],
+   "wallSeconds": [
+    0.015917208,
+    0.015909708,
+    0.015644875
+   ],
+   "relativeError": 0.000015370588598061574,
+   "work": {
+    "steps": 4294,
+    "nfev": 6366,
+    "njev": 198,
+    "rejected": 33,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.00315269,
+    0.00337706,
+    0.0034028
+   ],
+   "wallSeconds": [
+    0.017361208,
+    0.017961417,
+    0.017274542
+   ],
+   "relativeError": 0.000001073100551590603,
+   "work": {
+    "steps": 6795,
+    "nfev": 9647,
+    "njev": 234,
+    "rejected": 69,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.000683451,
+    0.000620769,
+    0.000632352
+   ],
+   "wallSeconds": [
+    0.013163042,
+    0.012322166,
+    0.012505708
+   ],
+   "relativeError": 0.8354731451478195,
+   "work": {
+    "steps": 649,
+    "nfev": 995,
+    "njev": 32,
+    "rejected": 47,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.000695831,
+    0.000678819,
+    0.000714031
+   ],
+   "wallSeconds": [
+    0.011453708,
+    0.012922084,
+    0.0126465
+   ],
+   "relativeError": 0.05981562750334765,
+   "work": {
+    "steps": 851,
+    "nfev": 1308,
+    "njev": 20,
+    "rejected": 75,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.000745507,
+    0.000810747,
+    0.000796662
+   ],
+   "wallSeconds": [
+    0.012913792,
+    0.012678166,
+    0.0132915
+   ],
+   "relativeError": 0.03921925779023967,
+   "work": {
+    "steps": 1206,
+    "nfev": 1739,
+    "njev": 26,
+    "rejected": 89,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.00084651,
+    0.00106728,
+    0.000981271
+   ],
+   "wallSeconds": [
+    0.013658875,
+    0.01373325,
+    0.014310958
+   ],
+   "relativeError": 0.007016861533656256,
+   "work": {
+    "steps": 1791,
+    "nfev": 2723,
+    "njev": 32,
+    "rejected": 144,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.00112938,
+    0.00111309,
+    0.0013563
+   ],
+   "wallSeconds": [
+    0.01474725,
+    0.01457,
+    0.014342875
+   ],
+   "relativeError": 0.0007852745987579967,
+   "work": {
+    "steps": 2636,
+    "nfev": 3667,
+    "njev": 48,
+    "rejected": 169,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.00123175,
+    0.00123888,
+    0.00113216
+   ],
+   "wallSeconds": [
+    0.014194542,
+    0.01528825,
+    0.014870417
+   ],
+   "relativeError": 0.00024040690256440633,
+   "work": {
+    "steps": 3689,
+    "nfev": 4758,
+    "njev": 65,
+    "rejected": 169,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-9,
+   "ok": false,
+   "error": "LOG_STDOUT        | info    | ##CVODE## -1 error occurred at time = 807.092992836472 LOG_STDOUT        | info    | model terminate | Integrator failed. | Simulation terminated at time 807.093 |                 | |       | | |    75 error test failures",
+   "family": "multistep"
+  },
+  {
+   "problem": "vanDerPol",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-10,
+   "ok": false,
+   "error": "LOG_STDOUT        | info    | ##CVODE## -1 error occurred at time = 807.086828548277 LOG_STDOUT        | info    | model terminate | Integrator failed. | Simulation terminated at time 807.087 |                 | |       | | |    68 error test failures",
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.00064553,
+    0.000589873,
+    0.000558245
+   ],
+   "wallSeconds": [
+    0.012169916,
+    0.011852416,
+    0.011554458
+   ],
+   "relativeError": 0.025027894852869638,
+   "work": {
+    "steps": 409,
+    "nfev": 518,
+    "njev": 21,
+    "rejected": 9,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.000651956,
+    0.000631914,
+    0.000667221
+   ],
+   "wallSeconds": [
+    0.012030459,
+    0.010949333,
+    0.012026292
+   ],
+   "relativeError": 0.002159620646651794,
+   "work": {
+    "steps": 617,
+    "nfev": 768,
+    "njev": 30,
+    "rejected": 8,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.000663271,
+    0.000689459,
+    0.00070707
+   ],
+   "wallSeconds": [
+    0.012093875,
+    0.012174791,
+    0.011898583
+   ],
+   "relativeError": 0.0006555047586200192,
+   "work": {
+    "steps": 822,
+    "nfev": 920,
+    "njev": 20,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.000971406,
+    0.0008652,
+    0.000892504
+   ],
+   "wallSeconds": [
+    0.013692667,
+    0.012769083,
+    0.012900667
+   ],
+   "relativeError": 0.00014755693749782432,
+   "work": {
+    "steps": 1185,
+    "nfev": 1451,
+    "njev": 27,
+    "rejected": 7,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.000966117,
+    0.000980129,
+    0.000963899
+   ],
+   "wallSeconds": [
+    0.013391875,
+    0.013534,
+    0.013023208
+   ],
+   "relativeError": 0.000018819287282363887,
+   "work": {
+    "steps": 1824,
+    "nfev": 1868,
+    "njev": 26,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.0013828,
+    0.00131613,
+    0.00163862
+   ],
+   "wallSeconds": [
+    0.013945333,
+    0.013864958,
+    0.014338083
+   ],
+   "relativeError": 0.000006560563233677638,
+   "work": {
+    "steps": 2556,
+    "nfev": 3146,
+    "njev": 29,
+    "rejected": 10,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.00154149,
+    0.00198483,
+    0.0019635
+   ],
+   "wallSeconds": [
+    0.01314225,
+    0.015055667,
+    0.01511625
+   ],
+   "relativeError": 3.4315471314446755e-7,
+   "work": {
+    "steps": 3781,
+    "nfev": 4506,
+    "njev": 58,
+    "rejected": 19,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.00250314,
+    0.00232495,
+    0.0023524
+   ],
+   "wallSeconds": [
+    0.016869042,
+    0.015664916,
+    0.016141584
+   ],
+   "relativeError": 2.5136109956266554e-8,
+   "work": {
+    "steps": 5831,
+    "nfev": 6386,
+    "njev": 36,
+    "rejected": 12,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.000482245,
+    0.000508089,
+    0.000556634
+   ],
+   "wallSeconds": [
+    0.012709959,
+    0.012090833,
+    0.011669375
+   ],
+   "relativeError": 0.18238906763593868,
+   "work": {
+    "steps": 501,
+    "nfev": 600,
+    "njev": 10,
+    "rejected": 5,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.000544914,
+    0.000605692,
+    0.000560201
+   ],
+   "wallSeconds": [
+    0.01244925,
+    0.011918833,
+    0.012337292
+   ],
+   "relativeError": 0.028358736483106734,
+   "work": {
+    "steps": 675,
+    "nfev": 821,
+    "njev": 13,
+    "rejected": 14,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.000507465,
+    0.000601953,
+    0.000582728
+   ],
+   "wallSeconds": [
+    0.011686125,
+    0.012064375,
+    0.012251291
+   ],
+   "relativeError": 0.0030107423193389137,
+   "work": {
+    "steps": 886,
+    "nfev": 1054,
+    "njev": 16,
+    "rejected": 15,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.000583966,
+    0.000570388,
+    0.000583456
+   ],
+   "wallSeconds": [
+    0.012753792,
+    0.012384333,
+    0.011754042
+   ],
+   "relativeError": 0.000037019977343911536,
+   "work": {
+    "steps": 1180,
+    "nfev": 1345,
+    "njev": 21,
+    "rejected": 15,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.000728241,
+    0.000701654,
+    0.000732136
+   ],
+   "wallSeconds": [
+    0.013581541,
+    0.012810542,
+    0.0136235
+   ],
+   "relativeError": 0.000009504635992057977,
+   "work": {
+    "steps": 1678,
+    "nfev": 1885,
+    "njev": 29,
+    "rejected": 17,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.000895469,
+    0.000924341,
+    0.00075775
+   ],
+   "wallSeconds": [
+    0.013949125,
+    0.014227583,
+    0.013858542
+   ],
+   "relativeError": 0.000003237560972092014,
+   "work": {
+    "steps": 2316,
+    "nfev": 2550,
+    "njev": 40,
+    "rejected": 22,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.00109486,
+    0.000912823,
+    0.00106935
+   ],
+   "wallSeconds": [
+    0.014764375,
+    0.014560041,
+    0.014291959
+   ],
+   "relativeError": 2.1761729015156008e-7,
+   "work": {
+    "steps": 3357,
+    "nfev": 3697,
+    "njev": 57,
+    "rejected": 32,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "lorenz",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.00114526,
+    0.00113605,
+    0.00117692
+   ],
+   "wallSeconds": [
+    0.015114417,
+    0.014968583,
+    0.015494625
+   ],
+   "relativeError": 1.3779824629920255e-7,
+   "work": {
+    "steps": 4772,
+    "nfev": 5185,
+    "njev": 81,
+    "rejected": 40,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.000492043,
+    0.000390756,
+    0.000422351
+   ],
+   "wallSeconds": [
+    0.012019541,
+    0.01051925,
+    0.012062042
+   ],
+   "relativeError": 0.0012754625453670367,
+   "work": {
+    "steps": 42,
+    "nfev": 60,
+    "njev": 16,
+    "rejected": 2,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.000474732,
+    0.000398742,
+    0.000419334
+   ],
+   "wallSeconds": [
+    0.011791334,
+    0.011278417,
+    0.011363291
+   ],
+   "relativeError": 0.00010336402097234704,
+   "work": {
+    "steps": 58,
+    "nfev": 69,
+    "njev": 19,
+    "rejected": 0,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.000437613,
+    0.000422476,
+    0.000422122
+   ],
+   "wallSeconds": [
+    0.011722417,
+    0.011587083,
+    0.011923583
+   ],
+   "relativeError": 0.000018650608791066047,
+   "work": {
+    "steps": 76,
+    "nfev": 87,
+    "njev": 22,
+    "rejected": 0,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.000468672,
+    0.000439561,
+    0.000499284
+   ],
+   "wallSeconds": [
+    0.0114235,
+    0.011809583,
+    0.011679416
+   ],
+   "relativeError": 0.0000033800321103198448,
+   "work": {
+    "steps": 102,
+    "nfev": 115,
+    "njev": 25,
+    "rejected": 0,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.00045837,
+    0.000491636,
+    0.00047697
+   ],
+   "wallSeconds": [
+    0.011552208,
+    0.011554666,
+    0.011600833
+   ],
+   "relativeError": 7.636434958740441e-7,
+   "work": {
+    "steps": 136,
+    "nfev": 161,
+    "njev": 29,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.000513282,
+    0.000468839,
+    0.000495707
+   ],
+   "wallSeconds": [
+    0.01163075,
+    0.011562542,
+    0.013374292
+   ],
+   "relativeError": 1.0168607601993618e-7,
+   "work": {
+    "steps": 193,
+    "nfev": 220,
+    "njev": 32,
+    "rejected": 2,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.000540684,
+    0.000550115,
+    0.000475057
+   ],
+   "wallSeconds": [
+    0.012908667,
+    0.011739792,
+    0.009608041
+   ],
+   "relativeError": 1.7363239472353215e-8,
+   "work": {
+    "steps": 261,
+    "nfev": 282,
+    "njev": 34,
+    "rejected": 0,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.000524705,
+    0.00054645,
+    0.000527953
+   ],
+   "wallSeconds": [
+    0.011654,
+    0.011635,
+    0.011746667
+   ],
+   "relativeError": 2.7614773885069576e-9,
+   "work": {
+    "steps": 358,
+    "nfev": 380,
+    "njev": 37,
+    "rejected": 0,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.000407338,
+    0.000433244,
+    0.000471811
+   ],
+   "wallSeconds": [
+    0.011795833,
+    0.012851583,
+    0.011438792
+   ],
+   "relativeError": 0.0001461926121132433,
+   "work": {
+    "steps": 80,
+    "nfev": 86,
+    "njev": 2,
+    "rejected": 0,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.000438208,
+    0.000392916,
+    0.000434576
+   ],
+   "wallSeconds": [
+    0.011689791,
+    0.011357375,
+    0.011786916
+   ],
+   "relativeError": 0.00006554371240584756,
+   "work": {
+    "steps": 87,
+    "nfev": 96,
+    "njev": 2,
+    "rejected": 1,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.000329413,
+    0.000444169,
+    0.000429894
+   ],
+   "wallSeconds": [
+    0.009486667,
+    0.011191875,
+    0.012157083
+   ],
+   "relativeError": 0.000029345053502349833,
+   "work": {
+    "steps": 126,
+    "nfev": 143,
+    "njev": 3,
+    "rejected": 0,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.000373394,
+    0.000464731,
+    0.0004821
+   ],
+   "wallSeconds": [
+    0.011228625,
+    0.011631666,
+    0.011734208
+   ],
+   "relativeError": 0.000006571794059567895,
+   "work": {
+    "steps": 120,
+    "nfev": 142,
+    "njev": 3,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.000491944,
+    0.000434034,
+    0.000483797
+   ],
+   "wallSeconds": [
+    0.011876042,
+    0.012070333,
+    0.011858167
+   ],
+   "relativeError": 4.930625014467859e-7,
+   "work": {
+    "steps": 168,
+    "nfev": 193,
+    "njev": 4,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.000423053,
+    0.000499071,
+    0.000464692
+   ],
+   "wallSeconds": [
+    0.011636542,
+    0.011753291,
+    0.012210833
+   ],
+   "relativeError": 8.304735634293738e-7,
+   "work": {
+    "steps": 279,
+    "nfev": 341,
+    "njev": 6,
+    "rejected": 5,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.000457417,
+    0.000534332,
+    0.000458283
+   ],
+   "wallSeconds": [
+    0.012243333,
+    0.012004959,
+    0.011797416
+   ],
+   "relativeError": 3.1160249778079495e-8,
+   "work": {
+    "steps": 294,
+    "nfev": 381,
+    "njev": 6,
+    "rejected": 13,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "rcNetwork",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.000486455,
+    0.000436635,
+    0.00049963
+   ],
+   "wallSeconds": [
+    0.012347584,
+    0.011777667,
+    0.012015417
+   ],
+   "relativeError": 7.74091684946555e-9,
+   "work": {
+    "steps": 371,
+    "nfev": 453,
+    "njev": 7,
+    "rejected": 9,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.000929048,
+    0.000878616,
+    0.0011005
+   ],
+   "wallSeconds": [
+    0.03014475,
+    0.029069458,
+    0.029162083
+   ],
+   "relativeError": 0.0004241550269698525,
+   "work": {
+    "steps": 59,
+    "nfev": 83,
+    "njev": 16,
+    "rejected": 1,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.00113587,
+    0.00111271,
+    0.00112575
+   ],
+   "wallSeconds": [
+    0.032709958,
+    0.032395375,
+    0.033174375
+   ],
+   "relativeError": 0.00006436189711883232,
+   "work": {
+    "steps": 90,
+    "nfev": 117,
+    "njev": 20,
+    "rejected": 1,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.00134288,
+    0.00130838,
+    0.00133032
+   ],
+   "wallSeconds": [
+    0.035522292,
+    0.035045792,
+    0.035726333
+   ],
+   "relativeError": 9.349238377217748e-7,
+   "work": {
+    "steps": 142,
+    "nfev": 174,
+    "njev": 23,
+    "rejected": 2,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.0014609,
+    0.00140287,
+    0.00137821
+   ],
+   "wallSeconds": [
+    0.0365675,
+    0.035469583,
+    0.037013125
+   ],
+   "relativeError": 3.4750766960569334e-7,
+   "work": {
+    "steps": 154,
+    "nfev": 183,
+    "njev": 28,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.00159008,
+    0.00154829,
+    0.00158641
+   ],
+   "wallSeconds": [
+    0.039635209,
+    0.039321583,
+    0.040341291
+   ],
+   "relativeError": 5.635727421862965e-8,
+   "work": {
+    "steps": 215,
+    "nfev": 238,
+    "njev": 29,
+    "rejected": 2,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.00183964,
+    0.00188396,
+    0.00181567
+   ],
+   "wallSeconds": [
+    0.044708875,
+    0.044166375,
+    0.0440345
+   ],
+   "relativeError": 3.8467422783100945e-9,
+   "work": {
+    "steps": 289,
+    "nfev": 318,
+    "njev": 34,
+    "rejected": 2,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.00274471,
+    0.00268869,
+    0.00273941
+   ],
+   "wallSeconds": [
+    0.05459725,
+    0.055328209,
+    0.054837541
+   ],
+   "relativeError": 5.091304534950854e-10,
+   "work": {
+    "steps": 511,
+    "nfev": 581,
+    "njev": 37,
+    "rejected": 6,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.00275275,
+    0.00258685,
+    0.0026966
+   ],
+   "wallSeconds": [
+    0.056962042,
+    0.0553755,
+    0.05722775
+   ],
+   "relativeError": 1.3658520516733575e-10,
+   "work": {
+    "steps": 579,
+    "nfev": 604,
+    "njev": 38,
+    "rejected": 0,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.037118,
+    0.03874125,
+    0.039857708
+   ],
+   "wallSeconds": [
+    0.037118,
+    0.03874125,
+    0.039857708
+   ],
+   "relativeError": 0.0003971750110158673,
+   "work": {
+    "steps": 62,
+    "nfev": 80,
+    "njev": 2,
+    "rejected": 1,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.040085125,
+    0.041293041,
+    0.042122625
+   ],
+   "wallSeconds": [
+    0.040085125,
+    0.041293041,
+    0.042122625
+   ],
+   "relativeError": 0.000025666411529074538,
+   "work": {
+    "steps": 83,
+    "nfev": 112,
+    "njev": 2,
+    "rejected": 5,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.000965961,
+    0.00098642,
+    0.00101427
+   ],
+   "wallSeconds": [
+    0.043771792,
+    0.044848625,
+    0.045283917
+   ],
+   "relativeError": 0.000010476724680490542,
+   "work": {
+    "steps": 112,
+    "nfev": 143,
+    "njev": 3,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.000118044,
+    0.000210398,
+    0.00016533
+   ],
+   "wallSeconds": [
+    0.048983083,
+    0.05219825,
+    0.052193917
+   ],
+   "relativeError": 4.173266995635561e-7,
+   "work": {
+    "steps": 151,
+    "nfev": 203,
+    "njev": 3,
+    "rejected": 8,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.000684747,
+    0.00073884,
+    0.000706561
+   ],
+   "wallSeconds": [
+    0.05181525,
+    0.054170458,
+    0.054194792
+   ],
+   "relativeError": 1.2845081379924282e-7,
+   "work": {
+    "steps": 188,
+    "nfev": 232,
+    "njev": 4,
+    "rejected": 6,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.06431757,
+    0.0652805,
+    0.065028458
+   ],
+   "wallSeconds": [
+    0.06431757,
+    0.0652805,
+    0.065028458
+   ],
+   "relativeError": 4.508343637301582e-8,
+   "work": {
+    "steps": 271,
+    "nfev": 346,
+    "njev": 5,
+    "rejected": 12,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.000974967,
+    0.000980274,
+    0.00102852
+   ],
+   "wallSeconds": [
+    0.066990791,
+    0.066986208,
+    0.066937667
+   ],
+   "relativeError": 6.8153344891632136e-9,
+   "work": {
+    "steps": 368,
+    "nfev": 433,
+    "njev": 7,
+    "rejected": 9,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid256",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.0012449,
+    0.00125303,
+    0.00178368
+   ],
+   "wallSeconds": [
+    0.074148792,
+    0.0748975,
+    0.081673666
+   ],
+   "relativeError": 6.498278322552018e-10,
+   "work": {
+    "steps": 490,
+    "nfev": 559,
+    "njev": 9,
+    "rejected": 11,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.00213375,
+    0.00212346,
+    0.00212673
+   ],
+   "wallSeconds": [
+    0.213613417,
+    0.210087166,
+    0.207059459
+   ],
+   "relativeError": 0.0010294577493278534,
+   "work": {
+    "steps": 65,
+    "nfev": 83,
+    "njev": 15,
+    "rejected": 1,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.00297934,
+    0.00307332,
+    0.00293254
+   ],
+   "wallSeconds": [
+    0.271343417,
+    0.272380583,
+    0.269750542
+   ],
+   "relativeError": 0.00011462615426242991,
+   "work": {
+    "steps": 87,
+    "nfev": 118,
+    "njev": 21,
+    "rejected": 4,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.00385021,
+    0.00376892,
+    0.00389988
+   ],
+   "wallSeconds": [
+    0.312188791,
+    0.318199541,
+    0.309218959
+   ],
+   "relativeError": 0.000016640219731851515,
+   "work": {
+    "steps": 136,
+    "nfev": 173,
+    "njev": 23,
+    "rejected": 2,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.00453758,
+    0.0048198,
+    0.004634
+   ],
+   "wallSeconds": [
+    0.395907334,
+    0.392776375,
+    0.387051375
+   ],
+   "relativeError": 0.0000015433566105682603,
+   "work": {
+    "steps": 173,
+    "nfev": 235,
+    "njev": 29,
+    "rejected": 7,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.00558024,
+    0.00583472,
+    0.00558893
+   ],
+   "wallSeconds": [
+    0.418179542,
+    0.418373833,
+    0.421488875
+   ],
+   "relativeError": 8.693938224135836e-8,
+   "work": {
+    "steps": 219,
+    "nfev": 268,
+    "njev": 31,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.00713592,
+    0.00845483,
+    0.00765184
+   ],
+   "wallSeconds": [
+    0.522046292,
+    0.536147792,
+    0.537638667
+   ],
+   "relativeError": 8.094502053485871e-9,
+   "work": {
+    "steps": 342,
+    "nfev": 394,
+    "njev": 37,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.00819318,
+    0.00800664,
+    0.00847325
+   ],
+   "wallSeconds": [
+    0.536436,
+    0.537090375,
+    0.550172444
+   ],
+   "relativeError": 1.6404432888098955e-9,
+   "work": {
+    "steps": 457,
+    "nfev": 519,
+    "njev": 32,
+    "rejected": 6,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.0114249,
+    0.0112843,
+    0.0113107
+   ],
+   "wallSeconds": [
+    0.677844917,
+    0.66628325,
+    0.672593458
+   ],
+   "relativeError": 9.95107731923689e-10,
+   "work": {
+    "steps": 597,
+    "nfev": 649,
+    "njev": 41,
+    "rejected": 2,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.425856667,
+    0.426581708,
+    0.426102001
+   ],
+   "wallSeconds": [
+    0.425856667,
+    0.426581708,
+    0.426102001
+   ],
+   "relativeError": 0.00009250513123304503,
+   "work": {
+    "steps": 80,
+    "nfev": 111,
+    "njev": 2,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.00759998,
+    0.00841581,
+    0.00891064
+   ],
+   "wallSeconds": [
+    0.376752125,
+    0.37608825,
+    0.376938583
+   ],
+   "relativeError": 0.000056620292440081974,
+   "work": {
+    "steps": 77,
+    "nfev": 113,
+    "njev": 2,
+    "rejected": 5,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.50566475,
+    0.509537792,
+    0.509701917
+   ],
+   "wallSeconds": [
+    0.50566475,
+    0.509537792,
+    0.509701917
+   ],
+   "relativeError": 0.000004479939641012723,
+   "work": {
+    "steps": 111,
+    "nfev": 143,
+    "njev": 3,
+    "rejected": 4,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.609997751,
+    0.610183708,
+    0.607805292
+   ],
+   "wallSeconds": [
+    0.609997751,
+    0.610183708,
+    0.607805292
+   ],
+   "relativeError": 4.277258534599621e-7,
+   "work": {
+    "steps": 144,
+    "nfev": 180,
+    "njev": 3,
+    "rejected": 5,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.640671,
+    0.639033666,
+    0.644731167
+   ],
+   "wallSeconds": [
+    0.640671,
+    0.639033666,
+    0.644731167
+   ],
+   "relativeError": 8.619970979817051e-7,
+   "work": {
+    "steps": 203,
+    "nfev": 242,
+    "njev": 4,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.827463583,
+    0.836150959,
+    0.816301167
+   ],
+   "wallSeconds": [
+    0.827463583,
+    0.836150959,
+    0.816301167
+   ],
+   "relativeError": 3.523451713637054e-8,
+   "work": {
+    "steps": 282,
+    "nfev": 326,
+    "njev": 5,
+    "rejected": 3,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.904677001,
+    0.000540958,
+    0.903580834
+   ],
+   "wallSeconds": [
+    0.904677001,
+    0.903312334,
+    0.903580834
+   ],
+   "relativeError": 9.375053266532588e-9,
+   "work": {
+    "steps": 382,
+    "nfev": 439,
+    "njev": 7,
+    "rejected": 6,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "stiffGrid1024",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    1.120678625,
+    1.124356209,
+    1.120024334
+   ],
+   "wallSeconds": [
+    1.120678625,
+    1.124356209,
+    1.120024334
+   ],
+   "relativeError": 9.826423853540842e-10,
+   "work": {
+    "steps": 522,
+    "nfev": 588,
+    "njev": 10,
+    "rejected": 8,
+    "events": 0
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.00528778,
+    0.00569041,
+    0.00553653
+   ],
+   "wallSeconds": [
+    0.032516959,
+    0.043472917,
+    0.033417333
+   ],
+   "relativeError": 0.0017970272052427233,
+   "work": {
+    "steps": 4445,
+    "nfev": 5324,
+    "njev": 3600,
+    "rejected": 0,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.00571178,
+    0.00573419,
+    0.00563872
+   ],
+   "wallSeconds": [
+    0.03499225,
+    0.03715525,
+    0.034711833
+   ],
+   "relativeError": 0.000456442621140113,
+   "work": {
+    "steps": 5137,
+    "nfev": 6231,
+    "njev": 3325,
+    "rejected": 0,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.00657345,
+    0.00650887,
+    0.00646301
+   ],
+   "wallSeconds": [
+    0.037581917,
+    0.035749042,
+    0.035994125
+   ],
+   "relativeError": 0.00006867793986016831,
+   "work": {
+    "steps": 6763,
+    "nfev": 8317,
+    "njev": 3953,
+    "rejected": 2,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.00773519,
+    0.00764358,
+    0.00769118
+   ],
+   "wallSeconds": [
+    0.040137833,
+    0.039536958,
+    0.0394075
+   ],
+   "relativeError": 0.000004809364465428807,
+   "work": {
+    "steps": 8954,
+    "nfev": 10902,
+    "njev": 4743,
+    "rejected": 16,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.00876259,
+    0.00862882,
+    0.00874742
+   ],
+   "wallSeconds": [
+    0.042018583,
+    0.041917125,
+    0.042605792
+   ],
+   "relativeError": 7.20317255150606e-7,
+   "work": {
+    "steps": 11101,
+    "nfev": 13357,
+    "njev": 5515,
+    "rejected": 19,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.00985332,
+    0.0111259,
+    0.0100016
+   ],
+   "wallSeconds": [
+    0.051501666,
+    0.046979042,
+    0.044968083
+   ],
+   "relativeError": 8.463496908489562e-8,
+   "work": {
+    "steps": 13655,
+    "nfev": 16745,
+    "njev": 6598,
+    "rejected": 8,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.0113532,
+    0.0123657,
+    0.0118934
+   ],
+   "wallSeconds": [
+    0.048759083,
+    0.049787667,
+    0.048855625
+   ],
+   "relativeError": 6.383214275786409e-9,
+   "work": {
+    "steps": 15821,
+    "nfev": 18658,
+    "njev": 7761,
+    "rejected": 84,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "dassl",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.0136442,
+    0.0135857,
+    0.0136026
+   ],
+   "wallSeconds": [
+    0.054425833,
+    0.053877751,
+    0.053821875
+   ],
+   "relativeError": 1.2382324779620694e-9,
+   "work": {
+    "steps": 20566,
+    "nfev": 25566,
+    "njev": 8741,
+    "rejected": 56,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.001,
+   "ok": true,
+   "solveSeconds": [
+    0.00542882,
+    0.00537942,
+    0.00527723
+   ],
+   "wallSeconds": [
+    0.029745709,
+    0.030076958,
+    0.028769333
+   ],
+   "relativeError": 0.0017727812971303565,
+   "work": {
+    "steps": 2364,
+    "nfev": 3735,
+    "njev": 313,
+    "rejected": 1,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.0001,
+   "ok": true,
+   "solveSeconds": [
+    0.00598139,
+    0.00554485,
+    0.00592238
+   ],
+   "wallSeconds": [
+    0.031379708,
+    0.029989709,
+    0.03143475
+   ],
+   "relativeError": 0.0005045903114780561,
+   "work": {
+    "steps": 3745,
+    "nfev": 5917,
+    "njev": 313,
+    "rejected": 175,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.00001,
+   "ok": true,
+   "solveSeconds": [
+    0.00644535,
+    0.00618044,
+    0.00656573
+   ],
+   "wallSeconds": [
+    0.033416417,
+    0.032459875,
+    0.03381175
+   ],
+   "relativeError": 0.00004573786618915279,
+   "work": {
+    "steps": 5168,
+    "nfev": 7901,
+    "njev": 313,
+    "rejected": 276,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 0.000001,
+   "ok": true,
+   "solveSeconds": [
+    0.00740736,
+    0.00710725,
+    0.00691401
+   ],
+   "wallSeconds": [
+    0.035295709,
+    0.035274792,
+    0.034814416
+   ],
+   "relativeError": 0.000008064829344821538,
+   "work": {
+    "steps": 6813,
+    "nfev": 9911,
+    "njev": 313,
+    "rejected": 306,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-7,
+   "ok": true,
+   "solveSeconds": [
+    0.00790937,
+    0.00758793,
+    0.00751443
+   ],
+   "wallSeconds": [
+    0.037934,
+    0.036910417,
+    0.03657925
+   ],
+   "relativeError": 0.0000016254493931621431,
+   "work": {
+    "steps": 8629,
+    "nfev": 12290,
+    "njev": 313,
+    "rejected": 356,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-8,
+   "ok": true,
+   "solveSeconds": [
+    0.00860577,
+    0.00864972,
+    0.00840006
+   ],
+   "wallSeconds": [
+    0.039399167,
+    0.040198542,
+    0.038867708
+   ],
+   "relativeError": 2.5225243573458873e-7,
+   "work": {
+    "steps": 10933,
+    "nfev": 15384,
+    "njev": 313,
+    "rejected": 451,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-9,
+   "ok": true,
+   "solveSeconds": [
+    0.00942843,
+    0.00955553,
+    0.00942014
+   ],
+   "wallSeconds": [
+    0.042683833,
+    0.042691125,
+    0.042161083
+   ],
+   "relativeError": 3.0262465315268094e-8,
+   "work": {
+    "steps": 13772,
+    "nfev": 19020,
+    "njev": 323,
+    "rejected": 501,
+    "events": 312
+   },
+   "family": "multistep"
+  },
+  {
+   "problem": "buck",
+   "tool": "OpenModelica",
+   "method": "cvode",
+   "tolerance": 1e-10,
+   "ok": true,
+   "solveSeconds": [
+    0.0103315,
+    0.0101225,
+    0.0103291
+   ],
+   "wallSeconds": [
+    0.045360583,
+    0.044166834,
+    0.044669542
+   ],
+   "relativeError": 4.041725443601594e-9,
+   "work": {
+    "steps": 15905,
+    "nfev": 21318,
+    "njev": 408,
+    "rejected": 575,
+    "events": 312
+   },
+   "family": "multistep"
+  }
+ ]
+}

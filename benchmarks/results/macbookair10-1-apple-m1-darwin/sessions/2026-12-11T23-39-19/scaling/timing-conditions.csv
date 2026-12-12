@@ -1,0 +1,401 @@
+at,label,load1,docker,waitedAgain
+2026-12-11T23:54:12.382Z,"chain100.kjt explicit serial",1.25,false,false
+2026-12-11T23:54:12.572Z,"chain100.kjt explicit serial",1.25,false,false
+2026-12-11T23:54:12.763Z,"chain100.kjt explicit serial",1.25,false,false
+2026-12-11T23:54:12.952Z,"chain100.kjt explicit serial",1.25,false,false
+2026-12-11T23:54:13.139Z,"chain100.kjt explicit serial",1.25,false,false
+2026-12-11T23:54:13.990Z,"chain100.kjt explicit threadPool 4",1.55,false,false
+2026-12-11T23:54:14.749Z,"chain100.kjt explicit threadPool 4",1.55,false,false
+2026-12-11T23:54:15.510Z,"chain100.kjt explicit threadPool 4",1.55,false,false
+2026-12-11T23:54:16.271Z,"chain100.kjt explicit threadPool 4",1.55,false,false
+2026-12-11T23:54:17.035Z,"chain100.kjt explicit threadPool 4",1.55,false,false
+2026-12-11T23:54:18.172Z,"chain100.kjt explicit partitioned 4",1.55,false,false
+2026-12-11T23:54:18.655Z,"chain100.kjt explicit partitioned 4",1.75,false,false
+2026-12-11T23:54:19.139Z,"chain100.kjt explicit partitioned 4",1.75,false,false
+2026-12-11T23:54:19.623Z,"chain100.kjt explicit partitioned 4",1.75,false,false
+2026-12-11T23:54:20.103Z,"chain100.kjt explicit partitioned 4",1.75,false,false
+2026-12-11T23:54:20.789Z,"chain100.kjt rungeKutta4 serial",1.75,false,false
+2026-12-11T23:54:21.094Z,"chain100.kjt rungeKutta4 serial",1.75,false,false
+2026-12-11T23:54:21.396Z,"chain100.kjt rungeKutta4 serial",1.75,false,false
+2026-12-11T23:54:21.700Z,"chain100.kjt rungeKutta4 serial",1.75,false,false
+2026-12-11T23:54:22.002Z,"chain100.kjt rungeKutta4 serial",1.75,false,false
+2026-12-11T23:54:24.784Z,"chain100.kjt rungeKutta4 threadPool 4",1.93,false,false
+2026-12-11T23:54:27.348Z,"chain100.kjt rungeKutta4 threadPool 4",1.93,false,false
+2026-12-11T23:54:29.920Z,"chain100.kjt rungeKutta4 threadPool 4",2.17,false,false
+2026-12-11T23:54:32.450Z,"chain100.kjt rungeKutta4 threadPool 4",2.17,false,false
+2026-12-11T23:54:35.025Z,"chain100.kjt rungeKutta4 threadPool 4",2.4,false,false
+2026-12-11T23:54:38.861Z,"chain100.kjt rungeKutta4 partitioned 4",2.45,false,false
+2026-12-11T23:54:40.259Z,"chain100.kjt rungeKutta4 partitioned 4",2.45,false,false
+2026-12-11T23:54:41.659Z,"chain100.kjt rungeKutta4 partitioned 4",2.45,false,false
+2026-12-11T23:54:43.053Z,"chain100.kjt rungeKutta4 partitioned 4",2.45,false,false
+2026-12-11T23:54:44.448Z,"chain100.kjt rungeKutta4 partitioned 4",2.57,false,false
+2026-12-11T23:54:46.002Z,"chain1000.kjt explicit serial",2.57,false,false
+2026-12-11T23:54:46.239Z,"chain1000.kjt explicit serial",2.57,false,false
+2026-12-11T23:54:46.476Z,"chain1000.kjt explicit serial",2.57,false,false
+2026-12-11T23:54:46.711Z,"chain1000.kjt explicit serial",2.57,false,false
+2026-12-11T23:54:46.948Z,"chain1000.kjt explicit serial",2.57,false,false
+2026-12-11T23:54:47.867Z,"chain1000.kjt explicit threadPool 4",2.57,false,false
+2026-12-11T23:54:48.663Z,"chain1000.kjt explicit threadPool 4",3.01,false,false
+2026-12-11T23:54:49.453Z,"chain1000.kjt explicit threadPool 4",3.01,false,false
+2026-12-11T23:54:50.237Z,"chain1000.kjt explicit threadPool 4",3.01,false,false
+2026-12-11T23:54:51.019Z,"chain1000.kjt explicit threadPool 4",3.01,false,false
+2026-12-11T23:54:51.984Z,"chain1000.kjt explicit partitioned 4",3.01,false,false
+2026-12-11T23:54:52.270Z,"chain1000.kjt explicit partitioned 4",3.01,false,false
+2026-12-11T23:54:52.556Z,"chain1000.kjt explicit partitioned 4",3.01,false,false
+2026-12-11T23:54:52.842Z,"chain1000.kjt explicit partitioned 4",3.01,false,false
+2026-12-11T23:54:53.131Z,"chain1000.kjt explicit partitioned 4",3.01,false,false
+2026-12-11T23:54:53.677Z,"chain1000.kjt rungeKutta4 serial",2.84,false,false
+2026-12-11T23:54:54.035Z,"chain1000.kjt rungeKutta4 serial",2.84,false,false
+2026-12-11T23:54:54.395Z,"chain1000.kjt rungeKutta4 serial",2.84,false,false
+2026-12-11T23:54:54.754Z,"chain1000.kjt rungeKutta4 serial",2.84,false,false
+2026-12-11T23:54:55.114Z,"chain1000.kjt rungeKutta4 serial",2.84,false,false
+2026-12-11T23:54:57.831Z,"chain1000.kjt rungeKutta4 threadPool 4",2.84,false,false
+2026-12-11T23:55:00.425Z,"chain1000.kjt rungeKutta4 threadPool 4",3.02,false,false
+2026-12-11T23:55:03.061Z,"chain1000.kjt rungeKutta4 threadPool 4",3.02,false,false
+2026-12-11T23:55:05.672Z,"chain1000.kjt rungeKutta4 threadPool 4",3.1,false,false
+2026-12-11T23:55:08.336Z,"chain1000.kjt rungeKutta4 threadPool 4",3.1,false,false
+2026-12-11T23:55:11.405Z,"chain1000.kjt rungeKutta4 partitioned 4",3.25,false,false
+2026-12-11T23:55:11.949Z,"chain1000.kjt rungeKutta4 partitioned 4",3.25,false,false
+2026-12-11T23:55:12.495Z,"chain1000.kjt rungeKutta4 partitioned 4",3.25,false,false
+2026-12-11T23:55:13.036Z,"chain1000.kjt rungeKutta4 partitioned 4",3.25,false,false
+2026-12-11T23:55:13.577Z,"chain1000.kjt rungeKutta4 partitioned 4",3.23,false,false
+2026-12-11T23:55:14.953Z,"chain10000.kjt explicit serial",3.23,false,false
+2026-12-11T23:55:15.678Z,"chain10000.kjt explicit serial",3.23,false,false
+2026-12-11T23:55:16.398Z,"chain10000.kjt explicit serial",3.23,false,false
+2026-12-11T23:55:17.116Z,"chain10000.kjt explicit serial",3.23,false,false
+2026-12-11T23:55:17.853Z,"chain10000.kjt explicit serial",3.23,false,false
+2026-12-11T23:55:19.845Z,"chain10000.kjt explicit threadPool 4",3.13,false,false
+2026-12-11T23:55:21.211Z,"chain10000.kjt explicit threadPool 4",3.13,false,false
+2026-12-11T23:55:22.563Z,"chain10000.kjt explicit threadPool 4",3.13,false,false
+2026-12-11T23:55:23.933Z,"chain10000.kjt explicit threadPool 4",3.28,false,false
+2026-12-11T23:55:25.293Z,"chain10000.kjt explicit threadPool 4",3.28,false,false
+2026-12-11T23:55:27.313Z,"chain10000.kjt explicit partitioned 4",3.28,false,false
+2026-12-11T23:55:28.062Z,"chain10000.kjt explicit partitioned 4",3.28,false,false
+2026-12-11T23:55:28.806Z,"chain10000.kjt explicit partitioned 4",3.26,false,false
+2026-12-11T23:55:29.560Z,"chain10000.kjt explicit partitioned 4",3.26,false,false
+2026-12-11T23:55:30.308Z,"chain10000.kjt explicit partitioned 4",3.26,false,false
+2026-12-11T23:55:32.151Z,"chain10000.kjt rungeKutta4 serial",3.26,false,false
+2026-12-11T23:55:33.336Z,"chain10000.kjt rungeKutta4 serial",3.26,false,false
+2026-12-11T23:55:34.508Z,"chain10000.kjt rungeKutta4 serial",3.08,false,false
+2026-12-11T23:55:35.683Z,"chain10000.kjt rungeKutta4 serial",3.08,false,false
+2026-12-11T23:55:36.855Z,"chain10000.kjt rungeKutta4 serial",3.08,false,false
+2026-12-11T23:55:41.764Z,"chain10000.kjt rungeKutta4 threadPool 4",3.23,false,false
+2026-12-11T23:55:45.635Z,"chain10000.kjt rungeKutta4 threadPool 4",3.45,false,false
+2026-12-11T23:55:49.456Z,"chain10000.kjt rungeKutta4 threadPool 4",3.41,false,false
+2026-12-11T23:55:53.345Z,"chain10000.kjt rungeKutta4 threadPool 4",3.41,false,false
+2026-12-11T23:55:57.203Z,"chain10000.kjt rungeKutta4 threadPool 4",3.22,false,false
+2026-12-11T23:56:02.180Z,"chain10000.kjt rungeKutta4 partitioned 4",3.36,false,false
+2026-12-11T23:56:03.356Z,"chain10000.kjt rungeKutta4 partitioned 4",3.36,false,false
+2026-12-11T23:56:04.532Z,"chain10000.kjt rungeKutta4 partitioned 4",3.25,false,false
+2026-12-11T23:56:05.702Z,"chain10000.kjt rungeKutta4 partitioned 4",3.25,false,false
+2026-12-11T23:56:06.877Z,"chain10000.kjt rungeKutta4 partitioned 4",3.25,false,false
+2026-12-11T23:56:18.298Z,"chain100000.kjt explicit serial",2.98,false,false
+2026-12-11T23:56:24.902Z,"chain100000.kjt explicit serial",2.83,false,false
+2026-12-11T23:56:32.331Z,"chain100000.kjt explicit serial",2.76,false,false
+2026-12-11T23:56:39.444Z,"chain100000.kjt explicit serial",2.49,false,false
+2026-12-11T23:56:46.631Z,"chain100000.kjt explicit serial",2.37,false,false
+2026-12-11T23:57:01.087Z,"chain100000.kjt explicit threadPool 4",2.36,false,false
+2026-12-11T23:57:08.987Z,"chain100000.kjt explicit threadPool 4",2.47,false,false
+2026-12-11T23:57:16.747Z,"chain100000.kjt explicit threadPool 4",2.43,false,false
+2026-12-11T23:57:25.052Z,"chain100000.kjt explicit threadPool 4",2.45,false,false
+2026-12-11T23:57:33.197Z,"chain100000.kjt explicit threadPool 4",2.33,false,false
+2026-12-11T23:57:49.043Z,"chain100000.kjt explicit partitioned 4",2.65,false,false
+2026-12-11T23:57:56.734Z,"chain100000.kjt explicit partitioned 4",2.6,false,false
+2026-12-11T23:58:04.440Z,"chain100000.kjt explicit partitioned 4",2.82,false,false
+2026-12-11T23:58:11.890Z,"chain100000.kjt explicit partitioned 4",2.75,false,false
+2026-12-11T23:58:19.594Z,"chain100000.kjt explicit partitioned 4",2.72,false,false
+2026-12-11T23:58:35.535Z,"chain100000.kjt rungeKutta4 serial",2.34,false,false
+2026-12-11T23:58:44.083Z,"chain100000.kjt rungeKutta4 serial",2.47,false,false
+2026-12-11T23:58:52.478Z,"chain100000.kjt rungeKutta4 serial",2.33,false,false
+2026-12-11T23:59:00.652Z,"chain100000.kjt rungeKutta4 serial",2.28,false,false
+2026-12-11T23:59:09.278Z,"chain100000.kjt rungeKutta4 serial",2.16,false,false
+2026-12-11T23:59:29.193Z,"chain100000.kjt rungeKutta4 threadPool 4",2.6,false,false
+2026-12-11T23:59:41.358Z,"chain100000.kjt rungeKutta4 threadPool 4",2.85,false,false
+2026-12-11T23:59:53.495Z,"chain100000.kjt rungeKutta4 threadPool 4",3.03,false,false
+2026-12-12T00:00:05.757Z,"chain100000.kjt rungeKutta4 threadPool 4",3.33,false,false
+2026-12-12T00:00:17.897Z,"chain100000.kjt rungeKutta4 threadPool 4",3.44,false,false
+2026-12-12T00:00:38.851Z,"chain100000.kjt rungeKutta4 partitioned 4",3.12,false,false
+2026-12-12T00:00:47.733Z,"chain100000.kjt rungeKutta4 partitioned 4",3.03,false,false
+2026-12-12T00:00:56.267Z,"chain100000.kjt rungeKutta4 partitioned 4",2.95,false,false
+2026-12-12T00:01:04.908Z,"chain100000.kjt rungeKutta4 partitioned 4",2.73,false,false
+2026-12-12T00:01:13.097Z,"chain100000.kjt rungeKutta4 partitioned 4",2.83,false,false
+2026-12-12T00:01:21.637Z,"grid100.kjt explicit serial",3.02,false,false
+2026-12-12T00:01:21.880Z,"grid100.kjt explicit serial",3.02,false,false
+2026-12-12T00:01:22.125Z,"grid100.kjt explicit serial",3.02,false,false
+2026-12-12T00:01:22.369Z,"grid100.kjt explicit serial",3.02,false,false
+2026-12-12T00:01:22.614Z,"grid100.kjt explicit serial",3.02,false,false
+2026-12-12T00:01:23.523Z,"grid100.kjt explicit threadPool 4",3.02,false,false
+2026-12-12T00:01:24.315Z,"grid100.kjt explicit threadPool 4",3.02,false,false
+2026-12-12T00:01:25.105Z,"grid100.kjt explicit threadPool 4",3.01,false,false
+2026-12-12T00:01:25.893Z,"grid100.kjt explicit threadPool 4",3.01,false,false
+2026-12-12T00:01:26.695Z,"grid100.kjt explicit threadPool 4",3.01,false,false
+2026-12-12T00:01:27.984Z,"grid100.kjt explicit partitioned 4",3.01,false,false
+2026-12-12T00:01:28.585Z,"grid100.kjt explicit partitioned 4",3.01,false,false
+2026-12-12T00:01:29.179Z,"grid100.kjt explicit partitioned 4",3.01,false,false
+2026-12-12T00:01:29.779Z,"grid100.kjt explicit partitioned 4",3.01,false,false
+2026-12-12T00:01:30.378Z,"grid100.kjt explicit partitioned 4",3.01,false,false
+2026-12-12T00:01:31.306Z,"grid100.kjt rungeKutta4 serial",3.01,false,false
+2026-12-12T00:01:31.746Z,"grid100.kjt rungeKutta4 serial",3.01,false,false
+2026-12-12T00:01:32.184Z,"grid100.kjt rungeKutta4 serial",3.01,false,false
+2026-12-12T00:01:32.625Z,"grid100.kjt rungeKutta4 serial",3.01,false,false
+2026-12-12T00:01:33.063Z,"grid100.kjt rungeKutta4 serial",3.01,false,false
+2026-12-12T00:01:36.183Z,"grid100.kjt rungeKutta4 threadPool 4",3.09,false,false
+2026-12-12T00:01:39.014Z,"grid100.kjt rungeKutta4 threadPool 4",3.09,false,false
+2026-12-12T00:01:41.771Z,"grid100.kjt rungeKutta4 threadPool 4",3.16,false,false
+2026-12-12T00:01:44.573Z,"grid100.kjt rungeKutta4 threadPool 4",3.16,false,false
+2026-12-12T00:01:47.343Z,"grid100.kjt rungeKutta4 threadPool 4",2.99,false,false
+2026-12-12T00:01:51.716Z,"grid100.kjt rungeKutta4 partitioned 4",3.15,false,false
+2026-12-12T00:01:53.387Z,"grid100.kjt rungeKutta4 partitioned 4",3.15,false,false
+2026-12-12T00:01:55.075Z,"grid100.kjt rungeKutta4 partitioned 4",2.98,false,false
+2026-12-12T00:01:56.771Z,"grid100.kjt rungeKutta4 partitioned 4",2.98,false,false
+2026-12-12T00:01:58.452Z,"grid100.kjt rungeKutta4 partitioned 4",2.98,false,false
+2026-12-12T00:02:00.416Z,"grid1024.kjt explicit serial",2.82,false,false
+2026-12-12T00:02:00.745Z,"grid1024.kjt explicit serial",2.82,false,false
+2026-12-12T00:02:01.074Z,"grid1024.kjt explicit serial",2.82,false,false
+2026-12-12T00:02:01.402Z,"grid1024.kjt explicit serial",2.82,false,false
+2026-12-12T00:02:01.734Z,"grid1024.kjt explicit serial",2.82,false,false
+2026-12-12T00:02:02.813Z,"grid1024.kjt explicit threadPool 4",2.82,false,false
+2026-12-12T00:02:03.645Z,"grid1024.kjt explicit threadPool 4",2.82,false,false
+2026-12-12T00:02:04.508Z,"grid1024.kjt explicit threadPool 4",2.82,false,false
+2026-12-12T00:02:05.368Z,"grid1024.kjt explicit threadPool 4",2.67,false,false
+2026-12-12T00:02:06.231Z,"grid1024.kjt explicit threadPool 4",2.67,false,false
+2026-12-12T00:02:07.374Z,"grid1024.kjt explicit partitioned 4",2.67,false,false
+2026-12-12T00:02:07.732Z,"grid1024.kjt explicit partitioned 4",2.67,false,false
+2026-12-12T00:02:08.088Z,"grid1024.kjt explicit partitioned 4",2.67,false,false
+2026-12-12T00:02:08.445Z,"grid1024.kjt explicit partitioned 4",2.67,false,false
+2026-12-12T00:02:08.801Z,"grid1024.kjt explicit partitioned 4",2.67,false,false
+2026-12-12T00:02:09.569Z,"grid1024.kjt rungeKutta4 serial",2.67,false,false
+2026-12-12T00:02:10.084Z,"grid1024.kjt rungeKutta4 serial",2.54,false,false
+2026-12-12T00:02:10.599Z,"grid1024.kjt rungeKutta4 serial",2.54,false,false
+2026-12-12T00:02:11.148Z,"grid1024.kjt rungeKutta4 serial",2.54,false,false
+2026-12-12T00:02:11.659Z,"grid1024.kjt rungeKutta4 serial",2.54,false,false
+2026-12-12T00:02:14.839Z,"grid1024.kjt rungeKutta4 threadPool 4",2.74,false,false
+2026-12-12T00:02:17.584Z,"grid1024.kjt rungeKutta4 threadPool 4",2.74,false,false
+2026-12-12T00:02:20.194Z,"grid1024.kjt rungeKutta4 threadPool 4",2.92,false,false
+2026-12-12T00:02:22.984Z,"grid1024.kjt rungeKutta4 threadPool 4",2.92,false,false
+2026-12-12T00:02:25.759Z,"grid1024.kjt rungeKutta4 threadPool 4",3,false,false
+2026-12-12T00:02:29.098Z,"grid1024.kjt rungeKutta4 partitioned 4",3,false,false
+2026-12-12T00:02:29.797Z,"grid1024.kjt rungeKutta4 partitioned 4",3.08,false,false
+2026-12-12T00:02:30.492Z,"grid1024.kjt rungeKutta4 partitioned 4",3.08,false,false
+2026-12-12T00:02:31.198Z,"grid1024.kjt rungeKutta4 partitioned 4",3.08,false,false
+2026-12-12T00:02:31.892Z,"grid1024.kjt rungeKutta4 partitioned 4",3.08,false,false
+2026-12-12T00:02:33.978Z,"grid10000.kjt explicit serial",3.08,false,false
+2026-12-12T00:02:35.143Z,"grid10000.kjt explicit serial",3.08,false,false
+2026-12-12T00:02:36.288Z,"grid10000.kjt explicit serial",3.08,false,false
+2026-12-12T00:02:37.456Z,"grid10000.kjt explicit serial",3.08,false,false
+2026-12-12T00:02:38.611Z,"grid10000.kjt explicit serial",3.08,false,false
+2026-12-12T00:02:41.424Z,"grid10000.kjt explicit threadPool 4",2.91,false,false
+2026-12-12T00:02:43.182Z,"grid10000.kjt explicit threadPool 4",2.91,false,false
+2026-12-12T00:02:44.969Z,"grid10000.kjt explicit threadPool 4",3.24,false,false
+2026-12-12T00:02:46.738Z,"grid10000.kjt explicit threadPool 4",3.24,false,false
+2026-12-12T00:02:48.528Z,"grid10000.kjt explicit threadPool 4",3.24,false,false
+2026-12-12T00:02:51.322Z,"grid10000.kjt explicit partitioned 4",3.38,false,false
+2026-12-12T00:02:52.482Z,"grid10000.kjt explicit partitioned 4",3.38,false,false
+2026-12-12T00:02:53.646Z,"grid10000.kjt explicit partitioned 4",3.38,false,false
+2026-12-12T00:02:54.811Z,"grid10000.kjt explicit partitioned 4",3.19,false,false
+2026-12-12T00:02:55.976Z,"grid10000.kjt explicit partitioned 4",3.19,false,false
+2026-12-12T00:02:58.492Z,"grid10000.kjt explicit threadPool 1",3.19,false,false
+2026-12-12T00:02:59.939Z,"grid10000.kjt explicit threadPool 1",3.17,false,false
+2026-12-12T00:03:01.304Z,"grid10000.kjt explicit threadPool 1",3.17,false,false
+2026-12-12T00:03:02.678Z,"grid10000.kjt explicit threadPool 1",3.17,false,false
+2026-12-12T00:03:04.041Z,"grid10000.kjt explicit threadPool 1",3.17,false,false
+2026-12-12T00:03:06.634Z,"grid10000.kjt explicit partitioned 1",3.08,false,false
+2026-12-12T00:03:07.902Z,"grid10000.kjt explicit partitioned 1",3.08,false,false
+2026-12-12T00:03:09.195Z,"grid10000.kjt explicit partitioned 1",3.08,false,false
+2026-12-12T00:03:10.471Z,"grid10000.kjt explicit partitioned 1",2.99,false,false
+2026-12-12T00:03:11.752Z,"grid10000.kjt explicit partitioned 1",2.99,false,false
+2026-12-12T00:03:14.524Z,"grid10000.kjt explicit threadPool 2",2.99,false,false
+2026-12-12T00:03:16.055Z,"grid10000.kjt explicit threadPool 2",2.83,false,false
+2026-12-12T00:03:17.565Z,"grid10000.kjt explicit threadPool 2",2.83,false,false
+2026-12-12T00:03:19.097Z,"grid10000.kjt explicit threadPool 2",2.83,false,false
+2026-12-12T00:03:20.631Z,"grid10000.kjt explicit threadPool 2",2.93,false,false
+2026-12-12T00:03:23.259Z,"grid10000.kjt explicit partitioned 2",2.93,false,false
+2026-12-12T00:03:24.453Z,"grid10000.kjt explicit partitioned 2",2.93,false,false
+2026-12-12T00:03:25.641Z,"grid10000.kjt explicit partitioned 2",2.93,false,false
+2026-12-12T00:03:26.837Z,"grid10000.kjt explicit partitioned 2",2.93,false,false
+2026-12-12T00:03:28.036Z,"grid10000.kjt explicit partitioned 2",2.93,false,false
+2026-12-12T00:03:30.921Z,"grid10000.kjt explicit threadPool 4",2.78,false,false
+2026-12-12T00:03:32.696Z,"grid10000.kjt explicit threadPool 4",2.78,false,false
+2026-12-12T00:03:34.437Z,"grid10000.kjt explicit threadPool 4",2.78,false,false
+2026-12-12T00:03:36.212Z,"grid10000.kjt explicit threadPool 4",2.71,false,false
+2026-12-12T00:03:37.979Z,"grid10000.kjt explicit threadPool 4",2.71,false,false
+2026-12-12T00:03:40.850Z,"grid10000.kjt explicit partitioned 4",2.58,false,false
+2026-12-12T00:03:42.045Z,"grid10000.kjt explicit partitioned 4",2.58,false,false
+2026-12-12T00:03:43.214Z,"grid10000.kjt explicit partitioned 4",2.58,false,false
+2026-12-12T00:03:44.405Z,"grid10000.kjt explicit partitioned 4",2.58,false,false
+2026-12-12T00:03:45.586Z,"grid10000.kjt explicit partitioned 4",2.45,false,false
+2026-12-12T00:03:49.012Z,"grid10000.kjt explicit threadPool 8",2.45,false,false
+2026-12-12T00:03:51.285Z,"grid10000.kjt explicit threadPool 8",2.41,false,false
+2026-12-12T00:03:53.540Z,"grid10000.kjt explicit threadPool 8",2.41,false,false
+2026-12-12T00:03:55.903Z,"grid10000.kjt explicit threadPool 8",2.94,false,false
+2026-12-12T00:03:58.208Z,"grid10000.kjt explicit threadPool 8",2.94,false,false
+2026-12-12T00:04:01.650Z,"grid10000.kjt explicit partitioned 8",3.11,false,false
+2026-12-12T00:04:02.821Z,"grid10000.kjt explicit partitioned 8",3.11,false,false
+2026-12-12T00:04:03.993Z,"grid10000.kjt explicit partitioned 8",3.11,false,false
+2026-12-12T00:04:05.165Z,"grid10000.kjt explicit partitioned 8",3.66,false,false
+2026-12-12T00:04:06.333Z,"grid10000.kjt explicit partitioned 8",3.66,false,false
+2026-12-12T00:04:09.243Z,"grid10000.kjt rungeKutta4 serial",3.66,false,false
+2026-12-12T00:04:11.101Z,"grid10000.kjt rungeKutta4 serial",3.44,false,false
+2026-12-12T00:04:12.944Z,"grid10000.kjt rungeKutta4 serial",3.44,false,false
+2026-12-12T00:07:37.323Z,"grid10000.kjt rungeKutta4 serial",1.27,false,true
+2026-12-12T00:07:39.168Z,"grid10000.kjt rungeKutta4 serial",1.27,false,false
+2026-12-12T00:07:45.546Z,"grid10000.kjt rungeKutta4 threadPool 4",1.32,false,false
+2026-12-12T00:07:50.195Z,"grid10000.kjt rungeKutta4 threadPool 4",1.62,false,false
+2026-12-12T00:07:54.464Z,"grid10000.kjt rungeKutta4 threadPool 4",1.89,false,false
+2026-12-12T00:07:59.023Z,"grid10000.kjt rungeKutta4 threadPool 4",2.14,false,false
+2026-12-12T00:08:03.641Z,"grid10000.kjt rungeKutta4 threadPool 4",2.29,false,false
+2026-12-12T00:08:09.894Z,"grid10000.kjt rungeKutta4 partitioned 4",2.58,false,false
+2026-12-12T00:08:11.654Z,"grid10000.kjt rungeKutta4 partitioned 4",2.58,false,false
+2026-12-12T00:08:13.405Z,"grid10000.kjt rungeKutta4 partitioned 4",2.7,false,false
+2026-12-12T00:08:15.159Z,"grid10000.kjt rungeKutta4 partitioned 4",2.7,false,false
+2026-12-12T00:08:16.919Z,"grid10000.kjt rungeKutta4 partitioned 4",2.64,false,false
+2026-12-12T00:08:36.072Z,"grid99856.kjt explicit serial",2.48,false,false
+2026-12-12T00:08:49.421Z,"grid99856.kjt explicit serial",2.43,false,false
+2026-12-12T00:09:02.730Z,"grid99856.kjt explicit serial",2.19,false,false
+2026-12-12T00:09:16.008Z,"grid99856.kjt explicit serial",2.4,false,false
+2026-12-12T00:09:29.209Z,"grid99856.kjt explicit serial",2.24,false,false
+2026-12-12T00:09:56.378Z,"grid99856.kjt explicit threadPool 4",1.96,false,false
+2026-12-12T00:10:10.200Z,"grid99856.kjt explicit threadPool 4",1.96,false,false
+2026-12-12T00:10:24.175Z,"grid99856.kjt explicit threadPool 4",2.21,false,false
+2026-12-12T00:10:38.304Z,"grid99856.kjt explicit threadPool 4",2.24,false,false
+2026-12-12T00:10:52.295Z,"grid99856.kjt explicit threadPool 4",2.52,false,false
+2026-12-12T00:11:20.173Z,"grid99856.kjt explicit partitioned 4",2.52,false,false
+2026-12-12T00:11:33.754Z,"grid99856.kjt explicit partitioned 4",2.78,false,false
+2026-12-12T00:11:47.395Z,"grid99856.kjt explicit partitioned 4",2.58,false,false
+2026-12-12T00:12:00.763Z,"grid99856.kjt explicit partitioned 4",2.61,false,false
+2026-12-12T00:12:14.648Z,"grid99856.kjt explicit partitioned 4",2.55,false,false
+2026-12-12T00:12:42.615Z,"grid99856.kjt rungeKutta4 serial",2.28,false,false
+2026-12-12T00:12:57.167Z,"grid99856.kjt rungeKutta4 serial",2.46,false,false
+2026-12-12T00:13:11.598Z,"grid99856.kjt rungeKutta4 serial",2.52,false,false
+2026-12-12T00:13:26.261Z,"grid99856.kjt rungeKutta4 serial",2.48,false,false
+2026-12-12T00:13:40.976Z,"grid99856.kjt rungeKutta4 serial",2.37,false,false
+2026-12-12T00:14:13.394Z,"grid99856.kjt rungeKutta4 threadPool 4",2.4,false,false
+2026-12-12T00:14:31.457Z,"grid99856.kjt rungeKutta4 threadPool 4",2.39,false,false
+2026-12-12T00:14:49.376Z,"grid99856.kjt rungeKutta4 threadPool 4",2.21,false,false
+2026-12-12T00:15:07.564Z,"grid99856.kjt rungeKutta4 threadPool 4",2.23,false,false
+2026-12-12T00:15:26.023Z,"grid99856.kjt rungeKutta4 threadPool 4",2.81,false,false
+2026-12-12T00:15:58.526Z,"grid99856.kjt rungeKutta4 partitioned 4",4,false,false
+2026-12-12T00:16:13.245Z,"grid99856.kjt rungeKutta4 partitioned 4",3.69,false,false
+2026-12-12T00:16:27.831Z,"grid99856.kjt rungeKutta4 partitioned 4",3.45,false,false
+2026-12-12T00:16:42.572Z,"grid99856.kjt rungeKutta4 partitioned 4",3.06,false,false
+2026-12-12T00:16:57.454Z,"grid99856.kjt rungeKutta4 partitioned 4",2.83,false,false
+2026-12-12T00:17:13.021Z,"random100.kjt explicit serial",2.56,false,false
+2026-12-12T00:17:13.290Z,"random100.kjt explicit serial",2.56,false,false
+2026-12-12T00:17:13.557Z,"random100.kjt explicit serial",2.56,false,false
+2026-12-12T00:17:13.826Z,"random100.kjt explicit serial",2.43,false,false
+2026-12-12T00:17:14.096Z,"random100.kjt explicit serial",2.43,false,false
+2026-12-12T00:17:15.179Z,"random100.kjt explicit threadPool 4",2.43,false,false
+2026-12-12T00:17:16.064Z,"random100.kjt explicit threadPool 4",2.43,false,false
+2026-12-12T00:17:16.946Z,"random100.kjt explicit threadPool 4",2.43,false,false
+2026-12-12T00:17:17.839Z,"random100.kjt explicit threadPool 4",2.43,false,false
+2026-12-12T00:17:18.735Z,"random100.kjt explicit threadPool 4",2.64,false,false
+2026-12-12T00:17:20.158Z,"random100.kjt explicit partitioned 4",2.64,false,false
+2026-12-12T00:17:20.786Z,"random100.kjt explicit partitioned 4",2.64,false,false
+2026-12-12T00:17:21.402Z,"random100.kjt explicit partitioned 4",2.64,false,false
+2026-12-12T00:17:22.021Z,"random100.kjt explicit partitioned 4",2.64,false,false
+2026-12-12T00:17:22.647Z,"random100.kjt explicit partitioned 4",2.64,false,false
+2026-12-12T00:17:23.838Z,"random100.kjt rungeKutta4 serial",2.51,false,false
+2026-12-12T00:17:24.436Z,"random100.kjt rungeKutta4 serial",2.51,false,false
+2026-12-12T00:17:25.031Z,"random100.kjt rungeKutta4 serial",2.51,false,false
+2026-12-12T00:17:25.627Z,"random100.kjt rungeKutta4 serial",2.51,false,false
+2026-12-12T00:17:26.202Z,"random100.kjt rungeKutta4 serial",2.51,false,false
+2026-12-12T00:17:29.970Z,"random100.kjt rungeKutta4 threadPool 4",2.71,false,false
+2026-12-12T00:17:33.242Z,"random100.kjt rungeKutta4 threadPool 4",2.71,false,false
+2026-12-12T00:17:36.538Z,"random100.kjt rungeKutta4 threadPool 4",2.81,false,false
+2026-12-12T00:17:39.813Z,"random100.kjt rungeKutta4 threadPool 4",2.83,false,false
+2026-12-12T00:17:43.084Z,"random100.kjt rungeKutta4 threadPool 4",2.83,false,false
+2026-12-12T00:17:48.282Z,"random100.kjt rungeKutta4 partitioned 4",3,false,false
+2026-12-12T00:17:50.304Z,"random100.kjt rungeKutta4 partitioned 4",3.08,false,false
+2026-12-12T00:17:52.354Z,"random100.kjt rungeKutta4 partitioned 4",3.08,false,false
+2026-12-12T00:17:54.420Z,"random100.kjt rungeKutta4 partitioned 4",3.15,false,false
+2026-12-12T00:17:56.481Z,"random100.kjt rungeKutta4 partitioned 4",3.15,false,false
+2026-12-12T00:17:58.900Z,"random1000.kjt explicit serial",2.98,false,false
+2026-12-12T00:17:59.259Z,"random1000.kjt explicit serial",2.98,false,false
+2026-12-12T00:17:59.618Z,"random1000.kjt explicit serial",2.98,false,false
+2026-12-12T00:17:59.977Z,"random1000.kjt explicit serial",2.98,false,false
+2026-12-12T00:18:00.335Z,"random1000.kjt explicit serial",2.98,false,false
+2026-12-12T00:18:01.460Z,"random1000.kjt explicit threadPool 4",2.98,false,false
+2026-12-12T00:18:02.341Z,"random1000.kjt explicit threadPool 4",2.98,false,false
+2026-12-12T00:18:03.199Z,"random1000.kjt explicit threadPool 4",2.98,false,false
+2026-12-12T00:18:04.023Z,"random1000.kjt explicit threadPool 4",3.14,false,false
+2026-12-12T00:18:04.900Z,"random1000.kjt explicit threadPool 4",3.14,false,false
+2026-12-12T00:18:06.084Z,"random1000.kjt explicit partitioned 4",3.14,false,false
+2026-12-12T00:18:06.458Z,"random1000.kjt explicit partitioned 4",3.14,false,false
+2026-12-12T00:18:06.830Z,"random1000.kjt explicit partitioned 4",3.14,false,false
+2026-12-12T00:18:07.203Z,"random1000.kjt explicit partitioned 4",3.14,false,false
+2026-12-12T00:18:07.580Z,"random1000.kjt explicit partitioned 4",3.14,false,false
+2026-12-12T00:18:08.579Z,"random1000.kjt rungeKutta4 serial",3.14,false,false
+2026-12-12T00:18:09.269Z,"random1000.kjt rungeKutta4 serial",3.21,false,false
+2026-12-12T00:18:09.959Z,"random1000.kjt rungeKutta4 serial",3.21,false,false
+2026-12-12T00:18:10.648Z,"random1000.kjt rungeKutta4 serial",3.21,false,false
+2026-12-12T00:18:11.340Z,"random1000.kjt rungeKutta4 serial",3.21,false,false
+2026-12-12T00:18:14.823Z,"random1000.kjt rungeKutta4 threadPool 4",3.35,false,false
+2026-12-12T00:18:17.715Z,"random1000.kjt rungeKutta4 threadPool 4",3.35,false,false
+2026-12-12T00:18:20.399Z,"random1000.kjt rungeKutta4 threadPool 4",3.32,false,false
+2026-12-12T00:18:23.217Z,"random1000.kjt rungeKutta4 threadPool 4",3.32,false,false
+2026-12-12T00:18:26.150Z,"random1000.kjt rungeKutta4 threadPool 4",3.46,false,false
+2026-12-12T00:18:29.612Z,"random1000.kjt rungeKutta4 partitioned 4",3.34,false,false
+2026-12-12T00:18:30.450Z,"random1000.kjt rungeKutta4 partitioned 4",3.34,false,false
+2026-12-12T00:18:31.292Z,"random1000.kjt rungeKutta4 partitioned 4",3.34,false,false
+2026-12-12T00:18:32.134Z,"random1000.kjt rungeKutta4 partitioned 4",3.34,false,false
+2026-12-12T00:18:32.956Z,"random1000.kjt rungeKutta4 partitioned 4",3.34,false,false
+2026-12-12T00:18:35.519Z,"random10000.kjt explicit serial",3.31,false,false
+2026-12-12T00:18:36.798Z,"random10000.kjt explicit serial",3.31,false,false
+2026-12-12T00:18:38.106Z,"random10000.kjt explicit serial",3.31,false,false
+2026-12-12T00:18:39.399Z,"random10000.kjt explicit serial",3.29,false,false
+2026-12-12T00:18:40.689Z,"random10000.kjt explicit serial",3.29,false,false
+2026-12-12T00:18:43.787Z,"random10000.kjt explicit threadPool 4",3.1,false,false
+2026-12-12T00:18:45.702Z,"random10000.kjt explicit threadPool 4",3.1,false,false
+2026-12-12T00:18:47.646Z,"random10000.kjt explicit threadPool 4",3.1,false,false
+2026-12-12T00:18:49.558Z,"random10000.kjt explicit threadPool 4",3.26,false,false
+2026-12-12T00:18:51.539Z,"random10000.kjt explicit threadPool 4",3.26,false,false
+2026-12-12T00:18:54.753Z,"random10000.kjt explicit partitioned 4",3.08,false,false
+2026-12-12T00:18:56.163Z,"random10000.kjt explicit partitioned 4",3.08,false,false
+2026-12-12T00:18:57.488Z,"random10000.kjt explicit partitioned 4",3.08,false,false
+2026-12-12T00:18:58.834Z,"random10000.kjt explicit partitioned 4",2.91,false,false
+2026-12-12T00:19:00.171Z,"random10000.kjt explicit partitioned 4",2.91,false,false
+2026-12-12T00:19:03.837Z,"random10000.kjt rungeKutta4 serial",2.84,false,false
+2026-12-12T00:19:06.263Z,"random10000.kjt rungeKutta4 serial",2.84,false,false
+2026-12-12T00:19:08.661Z,"random10000.kjt rungeKutta4 serial",2.84,false,false
+2026-12-12T00:19:11.038Z,"random10000.kjt rungeKutta4 serial",2.85,false,false
+2026-12-12T00:19:13.421Z,"random10000.kjt rungeKutta4 serial",2.85,false,false
+2026-12-12T00:19:20.591Z,"random10000.kjt rungeKutta4 threadPool 4",2.88,false,false
+2026-12-12T00:19:25.597Z,"random10000.kjt rungeKutta4 threadPool 4",2.73,false,false
+2026-12-12T00:19:30.483Z,"random10000.kjt rungeKutta4 threadPool 4",2.75,false,false
+2026-12-12T00:19:35.457Z,"random10000.kjt rungeKutta4 threadPool 4",2.93,false,false
+2026-12-12T00:19:40.411Z,"random10000.kjt rungeKutta4 threadPool 4",3.02,false,false
+2026-12-12T00:19:47.366Z,"random10000.kjt rungeKutta4 partitioned 4",3.18,false,false
+2026-12-12T00:19:49.556Z,"random10000.kjt rungeKutta4 partitioned 4",3.24,false,false
+2026-12-12T00:19:51.728Z,"random10000.kjt rungeKutta4 partitioned 4",3.24,false,false
+2026-12-12T00:19:53.907Z,"random10000.kjt rungeKutta4 partitioned 4",3.06,false,false
+2026-12-12T00:19:56.069Z,"random10000.kjt rungeKutta4 partitioned 4",3.06,false,false
+2026-12-12T00:20:18.709Z,"random100000.kjt explicit serial",2.89,false,false
+2026-12-12T00:20:33.584Z,"random100000.kjt explicit serial",2.68,false,false
+2026-12-12T00:20:48.508Z,"random100000.kjt explicit serial",2.44,false,false
+2026-12-12T00:21:03.278Z,"random100000.kjt explicit serial",2.52,false,false
+2026-12-12T00:21:17.951Z,"random100000.kjt explicit serial",2.26,false,false
+2026-12-12T00:21:48.566Z,"random100000.kjt explicit threadPool 4",2.26,false,false
+2026-12-12T00:22:04.528Z,"random100000.kjt explicit threadPool 4",1.97,false,false
+2026-12-12T00:22:20.134Z,"random100000.kjt explicit threadPool 4",1.83,false,false
+2026-12-12T00:22:35.904Z,"random100000.kjt explicit threadPool 4",2.31,false,false
+2026-12-12T00:22:51.638Z,"random100000.kjt explicit threadPool 4",2.74,false,false
+2026-12-12T00:23:22.970Z,"random100000.kjt explicit partitioned 4",2.46,false,false
+2026-12-12T00:23:38.402Z,"random100000.kjt explicit partitioned 4",2.36,false,false
+2026-12-12T00:23:54.021Z,"random100000.kjt explicit partitioned 4",2.4,false,false
+2026-12-12T00:24:09.193Z,"random100000.kjt explicit partitioned 4",2.52,false,false
+2026-12-12T00:24:24.856Z,"random100000.kjt explicit partitioned 4",2.32,false,false
+2026-12-12T00:24:57.284Z,"random100000.kjt rungeKutta4 serial",2.14,false,false
+2026-12-12T00:25:13.969Z,"random100000.kjt rungeKutta4 serial",2.18,false,false
+2026-12-12T00:25:30.648Z,"random100000.kjt rungeKutta4 serial",1.91,false,false
+2026-12-12T00:25:47.526Z,"random100000.kjt rungeKutta4 serial",1.85,false,false
+2026-12-12T00:26:04.081Z,"random100000.kjt rungeKutta4 serial",1.81,false,false
+2026-12-12T00:26:39.943Z,"random100000.kjt rungeKutta4 threadPool 4",2.26,false,false
+2026-12-12T00:30:31.724Z,"random100000.kjt rungeKutta4 threadPool 4",1.35,false,true
+2026-12-12T00:30:51.728Z,"random100000.kjt rungeKutta4 threadPool 4",1.71,false,false
+2026-12-12T00:31:11.743Z,"random100000.kjt rungeKutta4 threadPool 4",1.9,false,false
+2026-12-12T00:31:31.702Z,"random100000.kjt rungeKutta4 threadPool 4",2.51,false,false
+2026-12-12T00:32:08.930Z,"random100000.kjt rungeKutta4 partitioned 4",2.75,false,false
+2026-12-12T00:32:26.248Z,"random100000.kjt rungeKutta4 partitioned 4",2.66,false,false
+2026-12-12T00:32:43.411Z,"random100000.kjt rungeKutta4 partitioned 4",2.64,false,false
+2026-12-12T00:33:00.852Z,"random100000.kjt rungeKutta4 partitioned 4",3.02,false,false
+2026-12-12T00:33:18.105Z,"random100000.kjt rungeKutta4 partitioned 4",2.72,false,false

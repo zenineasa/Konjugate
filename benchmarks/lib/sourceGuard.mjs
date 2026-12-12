@@ -95,3 +95,23 @@ export function checkTimedSources({ allowUncommitted = false, root = repositoryR
         message: `Not going to ${action}: ${what}\nCommit them first, so the results record the commit that was timed, then run this again. To go on regardless, add --allow-uncommitted; the session is then marked as timed with uncommitted changes, in its results and at the top of its report.`
     };
 }
+
+// What the timed engine is built from: the timed sources without the harness and package.json. A timing stands for a later checkout, a
+// release of a newer version included, as long as none of these changed (engineSourcesChangedBetween): the harness can change how it
+// measures or reports without changing the engine it measured.
+export const engineSourcePaths = timedSourcePaths.filter((path) => path !== 'benchmarks' && path !== 'package.json');
+
+// The engine sources that changed from commit `from` to commit `to` (or, without `to`, to the checkout as it stands, untracked files
+// included), repository-relative and sorted; documentation (*.md) is not counted. null when it cannot be told: not a git checkout, or a
+// commit git does not know.
+export function engineSourcesChangedBetween(from, to = null, root = repositoryRoot) {
+    const run = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const pathspecs = ['--', ...engineSourcePaths, ':(exclude,glob)**/*.md'];
+    try {
+        const changed = run(['diff', '--name-only', '-z', from, ...(to ? [to] : []), ...pathspecs]).split('\0').filter(Boolean);
+        if (!to) changed.push(...run(['ls-files', '--others', '--exclude-standard', '-z', ...pathspecs]).split('\0').filter(Boolean));
+        return [...new Set(changed)].sort();
+    } catch {
+        return null;
+    }
+}

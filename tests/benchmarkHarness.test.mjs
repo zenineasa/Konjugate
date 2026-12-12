@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { combineSessions, selectSessions } from '../benchmarks/combine.mjs';
 import { resultsDirectory } from '../benchmarks/lib/results.mjs';
-import { checkTimedSources, harnessImports, parsePorcelain, uncommittedTimedSources } from '../benchmarks/lib/sourceGuard.mjs';
+import { checkTimedSources, engineSourcesChangedBetween, harnessImports, parsePorcelain, uncommittedTimedSources } from '../benchmarks/lib/sourceGuard.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { largestSupersededPage, partReports, relativeLinks, writeSite } from '../benchmarks/pages.mjs';
 
@@ -227,6 +227,78 @@ test('a session refuses to time uncommitted changes to the engine or the harness
     assert.equal(unknown.ok, false);
     assert.equal(unknown.files, null);
     assert.match(unknown.message, /not a git checkout/);
+});
+
+test('a timing stands for a later checkout while nothing the engine is built from changes, documentation and the harness aside', (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'konjugateEngineSources-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const write = (path, content) => {
+        mkdirSync(join(root, path, '..'), { recursive: true });
+        writeFileSync(join(root, path), content);
+    };
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: root, encoding: 'utf8' }).trim();
+    write('engine/src/main.cpp', 'int main() {}\n');
+    write('engine/README.md', 'The engine.\n');
+    write('benchmarks/run.mjs', 'export {};\n');
+    write('docs/notes.md', 'Notes.\n');
+    write('package.json', '{ "version": "2.0.0" }\n');
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'timed');
+    const timed = git('rev-parse', 'HEAD');
+
+    // Documentation, the harness and the version: the timing still stands.
+    write('engine/README.md', 'The engine, described again.\n');
+    write('docs/notes.md', 'More notes.\n');
+    write('benchmarks/run.mjs', 'export const changed = true;\n');
+    write('package.json', '{ "version": "3.0.0" }\n');
+    git('commit', '-q', '-am', 'release');
+    assert.deepEqual(engineSourcesChangedBetween(timed, 'HEAD', root), []);
+    assert.deepEqual(engineSourcesChangedBetween(timed, null, root), []);
+
+    // An engine source, committed or not, or a new one: it does not.
+    write('engine/src/main.cpp', 'int main() { return 0; }\n');
+    assert.deepEqual(engineSourcesChangedBetween(timed, null, root), ['engine/src/main.cpp']);
+    write('protocol/new.proto', 'syntax = "proto3";\n');
+    assert.deepEqual(engineSourcesChangedBetween(timed, null, root), ['engine/src/main.cpp', 'protocol/new.proto']);
+    git('add', '-A');
+    git('commit', '-q', '-m', 'engine');
+    assert.deepEqual(engineSourcesChangedBetween(timed, 'HEAD', root), ['engine/src/main.cpp', 'protocol/new.proto']);
+
+    // A commit git does not know cannot be told.
+    assert.equal(engineSourcesChangedBetween('ddddddd', null, root), null);
+});
+
+test('a report names the version it is released as when nothing the engine is built from changed since it was timed', async (t) => {
+    const machineDirectory = mkdtempSync(join(tmpdir(), 'konjugateRelease-'));
+    t.after(() => rmSync(machineDirectory, { recursive: true, force: true }));
+    const write = (session, part, file, content) => {
+        mkdirSync(join(machineDirectory, 'sessions', session, part), { recursive: true });
+        writeFileSync(join(machineDirectory, 'sessions', session, part, file), JSON.stringify(content));
+    };
+    write('2026-01-01T00-00-00', 'problems', 'summary.json', { run: { konjugateVersion: '2.0.0', gitCommit: 'aaaaaaa', workingTreeChanges: false } });
+    // OpenModelica alone, run after a commit that changed only documentation, and another after the engine changed.
+    const openModelica = (commit) => ({ versions: { konjugate: { version: '2.0.0', commit } }, records: [{ tool: 'OpenModelica' }] });
+    write('2026-01-02T00-00-00-openmodelica', 'openmodelica', 'comparisons.json', openModelica('bbbbbbb'));
+    write('2026-01-03T00-00-00-openmodelica', 'openmodelica', 'comparisons.json', openModelica('ccccccc'));
+    const changedSince = (from, to = null) => (to === 'ccccccc' ? ['engine/src/main.cpp'] : []);
+
+    const released = selectSessions(machineDirectory, null, { packageVersion: '3.0.0', changedSince });
+    assert.equal(released.source.konjugateVersion, '2.0.0');
+    assert.equal(released.source.currentVersion, '3.0.0');
+    assert.deepEqual(released.sessions.map((session) => session.name), ['2026-01-01T00-00-00', '2026-01-02T00-00-00-openmodelica']);
+    assert.deepEqual(released.superseded.map((entry) => entry.session), ['2026-01-03T00-00-00-openmodelica']);
+
+    // The same version as timed, or an engine changed since: the version it was timed as.
+    assert.equal(selectSessions(machineDirectory, null, { packageVersion: '2.0.0', changedSince }).source.currentVersion, undefined);
+    assert.equal(selectSessions(machineDirectory, null, { packageVersion: '3.0.0', changedSince: () => ['engine/src/main.cpp'] }).source.currentVersion, undefined);
+    assert.equal(selectSessions(machineDirectory, null, { packageVersion: '3.0.0', changedSince: () => null }).source.currentVersion, undefined);
+
+    // The report's header (the OpenModelica stand-ins above have no results to draw, so they are left out of it).
+    for (const session of ['2026-01-02T00-00-00-openmodelica', '2026-01-03T00-00-00-openmodelica']) rmSync(join(machineDirectory, 'sessions', session), { recursive: true });
+    const report = readFileSync(await combineSessions(machineDirectory, { packageVersion: '3.0.0', changedSince }), 'utf8');
+    assert.match(report, /Timed for Konjugate 3\.0\.0: the engine built from commit .*aaaaaaa.*, timed when package\.json said 2\.0\.0, and nothing the engine is built from has changed since/);
+    assert.match(report, /Konjugate 3\.0\.0 benchmarked/);
 });
 
 test('git status output is read path by path, a rename by its new path', () => {

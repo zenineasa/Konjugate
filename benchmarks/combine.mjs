@@ -24,6 +24,7 @@ import { aboutBox, brandBar, brandHead, brandStyles, siteUrl, taglineHtml } from
 import { repositoryRoot } from './lib/engine.mjs';
 import { describeEngineBuild } from './lib/machine.mjs';
 import { resultsDirectory } from './lib/results.mjs';
+import { engineSourcesChangedBetween } from './lib/sourceGuard.mjs';
 import { timingStatistics } from './lib/metrics.mjs';
 import { darkTheme, formatNumber, lightTheme } from './lib/plots.mjs';
 
@@ -135,8 +136,12 @@ function describeProvenance(session, note, source) {
 
 // Every session with results, each part marked as timed from the newest source (combined) or not (superseded). A session folder counts only
 // if a part in it wrote its results: a session stopped before any part finished (its preflight refused, or it was interrupted) leaves an
-// empty folder, which is not a session.
-export function selectSessions(machineDirectory, chosen = null) {
+// empty folder, which is not a session. A part that times Konjugate is the newest source's only if it recorded the same commit; a part that
+// does not (OpenModelica alone) also if no engine source changed between its commit and the newest (lib/sourceGuard.mjs), as when it ran
+// after a commit that only touched documentation. The source names the version package.json now has (currentVersion) when that differs
+// from the one recorded but nothing the engine is built from has changed since, as after a version bump for a release: the timing stands
+// for that version.
+export function selectSessions(machineDirectory, chosen = null, { packageVersion = currentPackageVersion(), changedSince = engineSourcesChangedBetween } = {}) {
     const directory = join(machineDirectory, 'sessions');
     if (!existsSync(directory)) return { sessions: [], source: null, superseded: [] };
     const all = readdirSync(directory).filter((name) => statSync(join(directory, name)).isDirectory() && (!chosen || chosen.includes(name))).sort()
@@ -146,7 +151,8 @@ export function selectSessions(machineDirectory, chosen = null) {
     const newestEntry = all.flatMap((session) => session.parts.map((entry) => ({ ...entry, session }))).filter((entry) => entry.source.timesKonjugate && known(entry.source.gitCommit)).at(-1) ?? null;
     const newest = newestEntry?.source ?? null;
     const newestTime = newest ? commitTime(newest.gitCommit) : null;
-    const current = (session, source) => !newest || (known(source.gitCommit) ? source.gitCommit === newest.gitCommit : newestTime !== null && sessionStart(session.name) !== null && sessionStart(session.name) > newestTime);
+    const sameEngine = (source) => source.gitCommit === newest.gitCommit || (!source.timesKonjugate && changedSince(newest.gitCommit, source.gitCommit)?.length === 0);
+    const current = (session, source) => !newest || (known(source.gitCommit) ? sameEngine(source) : newestTime !== null && sessionStart(session.name) !== null && sessionStart(session.name) > newestTime);
     const superseded = [];
     const sessions = all.map((session) => {
         const parts = new Set();
@@ -157,8 +163,18 @@ export function selectSessions(machineDirectory, chosen = null) {
         return { name: session.name, directory: session.directory, parts, details: Object.fromEntries(session.parts.map(({ part, source }) => [part, describePart(session.name, part, source, session.note)])) };
     }).filter((session) => session.parts.size);
     const newestPart = newest && describePart(newestEntry.session.name, newestEntry.part, newest, newestEntry.session.note);
-    const source = newest ? { konjugateVersion: newest.konjugateVersion, gitCommit: newest.gitCommit, fullCommit: newestPart.fullCommit, commitUrl: newestPart.commitUrl, ...(newestPart.provenance ? { provenance: newestPart.provenance } : {}) } : null;
+    const standsFor = newest && packageVersion && packageVersion !== newest.konjugateVersion && !newest.workingTreeChanges && changedSince(newest.gitCommit)?.length === 0;
+    const source = newest ? { konjugateVersion: newest.konjugateVersion, ...(standsFor ? { currentVersion: packageVersion } : {}), gitCommit: newest.gitCommit, fullCommit: newestPart.fullCommit, commitUrl: newestPart.commitUrl, ...(newestPart.provenance ? { provenance: newestPart.provenance } : {}) } : null;
     return { sessions, source, superseded };
+}
+
+// The version package.json has now; null when it cannot be read.
+function currentPackageVersion() {
+    try {
+        return JSON.parse(readFileSync(join(repositoryRoot, 'package.json'), 'utf8')).version ?? null;
+    } catch {
+        return null;
+    }
 }
 
 function combineSuite(sessions, part) {
@@ -306,8 +322,8 @@ function csv(rows) {
     return `${columns.join(',')}\n${lines.join('\n')}\n`;
 }
 
-export async function combineSessions(machineDirectory, { sessions: chosen = null } = {}) {
-    const { sessions, source, superseded } = selectSessions(machineDirectory, chosen);
+export async function combineSessions(machineDirectory, { sessions: chosen = null, ...selection } = {}) {
+    const { sessions, source, superseded } = selectSessions(machineDirectory, chosen, selection);
     if (!sessions.length) throw new Error(`No sessions under ${join(machineDirectory, 'sessions')}: run npm run benchmark:performance first.`);
     const problems = combineSuite(sessions, 'problems');
     const scaling = combineSuite(sessions, 'scaling');
@@ -327,7 +343,8 @@ export async function combineSessions(machineDirectory, { sessions: chosen = nul
     // What a link preview says: what was measured, counted from the data, and where.
     const compared = comparisons?.problems?.length ?? 0;
     const measured = [problems.rows.length ? `${problems.rows.length} problem timings` : null, scaling.rows.length ? `${scaling.rows.length} graph-scalability cases` : null, compared ? `${compared} problems compared with established tools` : null].filter(Boolean);
-    const description = `Konjugate${source?.konjugateVersion ? ` ${source.konjugateVersion}` : ''} benchmarked reproducibly${machine ? ` on a ${[machine.model, machine.chip ?? machine.cpu].filter(Boolean).join(', ')}` : ''}: ${measured.length ? measured.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'no timings yet'}, from ${sessions.length} timing session${sessions.length === 1 ? '' : 's'}, with all the raw data.`;
+    const version = source?.currentVersion ?? source?.konjugateVersion;
+    const description = `Konjugate${version ? ` ${version}` : ''} benchmarked reproducibly${machine ? ` on a ${[machine.model, machine.chip ?? machine.cpu].filter(Boolean).join(', ')}` : ''}: ${measured.length ? measured.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'no timings yet'}, from ${sessions.length} timing session${sessions.length === 1 ? '' : 's'}, with all the raw data.`;
     const head = brandHead({ title: 'Konjugate performance report', description, url: new URL(`${encodeURIComponent(basename(machineDirectory))}/report.html`, siteUrl).href });
     writeFileSync(reportPath, `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Konjugate performance report</title>
@@ -347,7 +364,7 @@ ${brandBar()}
 <h1>Konjugate performance report</h1>
 ${taglineHtml}
 <p>${escapeXml(machineText)}</p>
-${source ? `<p>Timed from Konjugate ${escapeXml(source.konjugateVersion ?? 'version not recorded')}, the engine ${sourceHtml(source)}: ${combinedParts.map((entry) => `${escapeXml(entry.part)} started ${escapeXml(utc(entry.startedAt))}${timedUncommitted(entry) && !entry.provenance ? ' (dirty: uncommitted changes)' : ''}`).join('; ')}.</p>\n` : ''}${uncommittedNotice(combinedParts)}<p class="lede">Konjugate evaluated against established tools, reproducibly, on this computer: ${sessions.length} timing session${sessions.length === 1 ? '' : 's'} combined${superseded.length ? `, all timed from that commit; ${supersededSessions.length} earlier session${supersededSessions.length === 1 ? '' : 's'}, timed from an older source, ${supersededSessions.length === 1 ? 'is' : 'are'} kept but not combined (<a href="#superseded">Superseded sessions</a>)` : ''}. Every timing's headline is its minimum over all runs of the combined sessions, since noise on a computer only adds time; beside it are the median and interquartile range over all runs, the spread between the sessions' minimums, and a flag where a session's runs spread more than 5 %. The accuracy checks are in each session's own report${latestProblems ? ` (<a href="sessions/${latestProblems.name}/problems/report.html">the latest</a>)` : ''}; the methods are in benchmarks/README.md.</p>
+${source ? `<p>${source.currentVersion ? `Timed for Konjugate ${escapeXml(source.currentVersion)}: the engine ${sourceHtml(source)}, timed when package.json said ${escapeXml(source.konjugateVersion ?? 'no version')}, and nothing the engine is built from has changed since` : `Timed from Konjugate ${escapeXml(source.konjugateVersion ?? 'version not recorded')}, the engine ${sourceHtml(source)}`}: ${combinedParts.map((entry) => `${escapeXml(entry.part)} started ${escapeXml(utc(entry.startedAt))}${timedUncommitted(entry) && !entry.provenance ? ' (dirty: uncommitted changes)' : ''}`).join('; ')}.</p>\n` : ''}${uncommittedNotice(combinedParts)}<p class="lede">Konjugate evaluated against established tools, reproducibly, on this computer: ${sessions.length} timing session${sessions.length === 1 ? '' : 's'} combined${superseded.length ? `, all timed from that commit; ${supersededSessions.length} earlier session${supersededSessions.length === 1 ? '' : 's'}, timed from an older source, ${supersededSessions.length === 1 ? 'is' : 'are'} kept but not combined (<a href="#superseded">Superseded sessions</a>)` : ''}. Every timing's headline is its minimum over all runs of the combined sessions, since noise on a computer only adds time; beside it are the median and interquartile range over all runs, the spread between the sessions' minimums, and a flag where a session's runs spread more than 5 %. The accuracy checks are in each session's own report${latestProblems ? ` (<a href="sessions/${latestProblems.name}/problems/report.html">the latest</a>)` : ''}; the methods are in benchmarks/README.md.</p>
 <nav><p><a href="#sessions">Sessions</a> · <a href="#problems">Problem timings</a> · <a href="#scaling">Graph scalability</a>${superseded.length ? ' · <a href="#superseded">Superseded sessions</a>' : ''}</p></nav>
 <section id="sessions"><h2>Sessions and their conditions</h2>${sessionsTable(sessionEntries)}</section>
 <section id="problems"><h2>Problem timings</h2><p>Each problem's timing cases: the engine process's wall time and its own integration time.</p>${problems.rows.length ? suiteTable(problems.rows, { scaling: false }) : '<p>Not run in these sessions.</p>'}</section>

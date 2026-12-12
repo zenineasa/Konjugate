@@ -190,12 +190,16 @@ NodeStageResult evaluateNodeStage(const NodeExecutionPlan& node, const WholeMode
 // at every stage. Without `timeNode` the node is not timed (computeNanoseconds 0): reading the clock twice for every node at every
 // stage cost about a quarter of a large model's run, so a caller evaluating the nodes one after another times the stage once instead
 // (shareStageTime).
+// What a node's stage works in, kept per thread (wholeModelIntegration.cpp). A caller evaluating many nodes on one thread reaches the
+// thread's once and passes it in: on macOS each reach for a thread_local is a call of its own, and a stage evaluates every node.
+struct StageScratch;
+StageScratch& threadStageScratch();
 void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& stageNode, const StateValues& stageStates,
                            const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules,
                            double stageTime, double stepSize, bool evaluateHeld, double heldStepSize,
                            std::vector<EvaluatedContribution>& held, ProviderEvaluator* providerEvaluator,
                            const std::vector<double>* latches, NodeStageResult& result, bool timeNode = true,
-                           const std::vector<double>* sharedTermValues = nullptr);
+                           const std::vector<double>* sharedTermValues = nullptr, StageScratch* scratch = nullptr);
 // Evaluates `whole.sharedArrayTerms` once per distinct node at a stage, into `values`.
 void evaluateSharedArrayTerms(const WholeModelPlan& whole, const StateValues& stageStates,
                               const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules,

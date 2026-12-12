@@ -1026,12 +1026,13 @@ public:
         const auto startedAt = computeClockNanoseconds();
         stageResults_.resize(plan_.nodes.size());
         evaluatedNodes_.assign(plan_.nodes.size(), false);
+        auto& scratch = threadStageScratch();
         for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
             const auto& wholeNode = request.wholeModel->nodes[index];
             if (wholeNode.stepped) continue;
             evaluateNodeStageInto(plan_.nodes[index], wholeNode, stageStates, control.parameterValues, control.activeSchedules,
                 request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, request.held->at(index), providers, request.latches,
-                stageResults_[index], false, request.sharedTermValues);
+                stageResults_[index], false, request.sharedTermValues, &scratch);
             evaluatedNodes_[index] = true;
         }
         shareStageTime(stageResults_, evaluatedNodes_, computeClockSince(startedAt));
@@ -1130,8 +1131,11 @@ public:
 
     const std::vector<NodeIntegrationResult>& integrate(const Values& snapshot, const RunControl& control, double time, double step,
         double endTime, std::size_t stepIndex, ProviderRuntime* providers) override {
+        // The results are kept from one step to the next and each reported node's values copied into its own vectors, which then allocate
+        // nothing; a node no partition reports is emptied afterwards, as a fresh result would be.
         auto& nodeResults = nodeResults_;
-        nodeResults.assign(plan_.nodes.size(), {});
+        nodeResults.resize(plan_.nodes.size());
+        reported_.assign(plan_.nodes.size(), false);
         // Each partition worker gets the run's active schedules with the live values, so a
         // scheduled parameter intervention (a scenario fork's changes) applies under this
         // backend as it does under serial and thread-pool execution.
@@ -1169,8 +1173,16 @@ public:
             }
             communication_.boundaryWaitNanoseconds += result.boundaryWaitNanoseconds;
             for (const auto& nodeResult : result.nodes) {
-                nodeResults[nodeResult.nodeIndex] = {nodeResult.states, nodeResult.computeNanoseconds, nodeResult.resets, nodeResult.beforeResets};
+                auto& kept = nodeResults[nodeResult.nodeIndex];
+                kept.states.assign(nodeResult.states.begin(), nodeResult.states.end());
+                kept.computeNanoseconds = nodeResult.computeNanoseconds;
+                kept.resets.assign(nodeResult.resets.begin(), nodeResult.resets.end());
+                kept.beforeResets.assign(nodeResult.beforeResets.begin(), nodeResult.beforeResets.end());
+                reported_[nodeResult.nodeIndex] = true;
             }
+        }
+        for (std::size_t index = 0; index < nodeResults.size(); ++index) {
+            if (!reported_[index]) nodeResults[index] = {};
         }
         return nodeResults_;
     }
@@ -1227,6 +1239,8 @@ private:
     std::vector<std::unique_ptr<PartitionRuntime>> partitionRuntimes_;
     std::unique_ptr<InMemoryPartitionTransport> partitionTransport_;
     Communication communication_;
+    // Which nodes a step's partitions reported (integrate).
+    std::vector<bool> reported_;
 };
 
 // Throws the run settings' errors before the model is compiled, so a bad configuration is reported first, as it always was.

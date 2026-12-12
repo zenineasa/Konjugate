@@ -761,18 +761,16 @@ ExpressionProgram relationshipProgram(const CompiledExpression& expression, cons
 // Runs a program, each symbol's value from `read`. Reading a symbol may run other programs (an algebraic relationship's
 // definitions, worked out when first read): each run keeps its own stack.
 template <typename Read>
-double runProgram(const ExpressionProgram& program, Read& read) {
+double runInstructions(const ExpressionInstruction* instructions, std::size_t count, std::size_t depth, Read& read) {
     constexpr std::size_t onFrame = 64;
     double frame[onFrame];
     std::vector<double> large;
     double* stack = frame;
-    if (program.depth > onFrame) {
-        large.resize(program.depth);
+    if (depth > onFrame) {
+        large.resize(depth);
         stack = large.data();
     }
     std::size_t top = 0;
-    const auto* instructions = program.instructions.data();
-    const auto count = program.instructions.size();
     for (std::size_t at = 0; at < count; ++at) {
         const auto& instruction = instructions[at];
         switch (instruction.code) {
@@ -844,6 +842,11 @@ double runProgram(const ExpressionProgram& program, Read& read) {
         }
     }
     return stack[0];
+}
+
+template <typename Read>
+double runProgram(const ExpressionProgram& program, Read& read) {
+    return runInstructions(program.instructions.data(), program.instructions.size(), program.depth, read);
 }
 
 // An expression's value: by its program when it has one, otherwise by walking its tree.
@@ -920,6 +923,10 @@ std::optional<NodeStageKernel> compileNodeStageKernel(const NodeExecutionPlan& s
         }
         kernel.sharedTermSlots.push_back(task.sharedTermSlot);
         if (task.sharedTermSlot != most) kernel.readsSharedTerms = true;
+        if (kernel.instructions.size() + task.program.instructions.size() >= most || task.program.depth >= most) return std::nullopt;
+        kernel.terms.push_back({static_cast<std::uint32_t>(kernel.instructions.size()), static_cast<std::uint32_t>(task.program.instructions.size()),
+            static_cast<std::uint32_t>(task.program.depth), task.negateOutput});
+        kernel.instructions.insert(kernel.instructions.end(), task.program.instructions.begin(), task.program.instructions.end());
     }
     // reduceContributions' order: by sequence, stably; each state's first term sets its sum.
     std::vector<std::uint32_t> order(stage.contributions.size());
@@ -958,11 +965,17 @@ std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExe
     auto& values = termValues ? *termValues : threadTermValues();
     values.resize(termCount);
     const auto* states = stageStates.data();
+    // A term's value as finalizeContribution gives it, from the kernel's copy of its sign; its task is read only to report a value that is
+    // not finite, which finalizeContribution then refuses as it always did.
+    const auto finalize = [&](std::size_t term, const NodeStageKernel::Term& compiled, double contribution) {
+        const double value = compiled.negate ? -contribution : contribution;
+        return std::isfinite(value) ? value : finalizeContribution(stage.contributions[term], contribution);
+    };
     for (std::size_t term = 0; term < termCount; ++term) {
-        const auto& task = stage.contributions[term];
+        const auto& compiled = kernel.terms[term];
         const auto sharedSlot = kernel.sharedTermSlots[term];
         if (sharedTermValues && sharedSlot < sharedTermValues->size()) {
-            values[term] = finalizeContribution(task, (*sharedTermValues)[sharedSlot]);
+            values[term] = finalize(term, compiled, (*sharedTermValues)[sharedSlot]);
             continue;
         }
         const auto* inputs = kernel.inputs.data() + kernel.firstInput[term];
@@ -976,7 +989,8 @@ std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExe
             }
             return 0;
         };
-        values[term] = finalizeContribution(task, runProgram(task.program, read));
+        values[term] = finalize(term, compiled,
+            runInstructions(kernel.instructions.data() + compiled.firstInstruction, compiled.instructionCount, compiled.depth, read));
     }
     derivatives.resize(kernel.outputStates.size());
     for (const auto& sum : kernel.sums) {

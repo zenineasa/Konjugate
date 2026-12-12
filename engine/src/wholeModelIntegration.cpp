@@ -639,7 +639,6 @@ void shareStageTime(std::vector<NodeStageResult>& results, const std::vector<boo
     for (std::size_t index = 0; index < results.size(); ++index) results[index].computeNanoseconds = shares[index];
 }
 
-namespace {
 // What one stage of one node needs in passing, kept per thread so a stage allocates nothing once each buffer has grown to the
 // largest node's size. Every buffer is overwritten before it is read.
 struct StageScratch {
@@ -657,7 +656,6 @@ StageScratch& threadStageScratch() {
     thread_local StageScratch scratch;
     return scratch;
 }
-}
 
 void evaluateSharedArrayTerms(const WholeModelPlan& whole, const StateValues& stageStates,
                               const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules,
@@ -670,9 +668,9 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
                            double stageTime, double stepSize, bool evaluateHeld, double heldStepSize,
                            std::vector<EvaluatedContribution>& held, ProviderEvaluator* providerEvaluator,
                            const std::vector<double>* latches, NodeStageResult& result, bool timeNode,
-                           const std::vector<double>* sharedTermValues) {
+                           const std::vector<double>* sharedTermValues, StageScratch* givenScratch) {
     const auto startedAt = timeNode ? computeClockNanoseconds() : std::uint64_t{0};
-    auto& scratch = threadStageScratch();
+    auto& scratch = givenScratch ? *givenScratch : threadStageScratch();
     if (evaluateHeld) held.clear();
     // The compiled kernel, when the node has one and holds nothing: the same derivatives without the bookkeeping.
     if (stageNode.kernel && held.empty()) {

@@ -919,6 +919,16 @@ struct NodeStageKernel {
     // Each derivative's state (the node's own index), in the order reduceContributions lists them.
     std::vector<std::size_t> outputStates;
     std::vector<std::uint32_t> sharedTermSlots;
+    // Each term's program and sign, copied here so that a stage reads only the kernel: the terms' own tasks are several hundred bytes
+    // each, with the program, the sign and the parameters lines apart, and in a large model every stage read them all from memory.
+    struct Term {
+        std::uint32_t firstInstruction = 0;
+        std::uint32_t instructionCount = 0;
+        std::uint32_t depth = 0;
+        bool negate = false;
+    };
+    std::vector<Term> terms;
+    std::vector<ExpressionInstruction> instructions;
     bool hasParameters = false;
     bool readsLatches = false;
     bool readsSharedTerms = false;

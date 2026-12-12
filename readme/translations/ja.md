@@ -65,7 +65,7 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 | **Lorenz 系**<br><sub>カオス、最初の 10 秒、適応的な陽解法で</sub> | 0.79&nbsp;ms<br><sub>Tsit5</sub> | ★&nbsp;**0.56&nbsp;ms**<br><sub>Tsit5</sub> | 10.9&nbsp;ms<br><sub>DOP853</sub> |
 | **熱グリッド、1,024 ノード**<br><sub>32 × 32 の熱容量の格子上の熱伝導、硬い系</sub> | 22.1&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**14.9&nbsp;ms**<br><sub>Rodas5P</sub> | 104&nbsp;ms<br><sub>Radau</sub> |
 
-<sub>MacBook Air（M1）1 台で、Konjugate 2.3.5+ (`4f6ed9e8`) を Julia の DifferentialEquations.jl および SciPy の `solve_ivp` と比較。レポートのうち 5 行です。完全な比較は OpenModelica と Konjugate のエクスポートした C++ も含めて 7 問題 × 8 許容誤差からなり、Konjugate が最も遅れをとる箇所も示しています（1,024 ノードのグリッドでの適応手法、Julia の 6.3 ms に対して 56 ms）。降圧コンバーターでは、どのツールも方程式から切り替えを見つけます。正確な切り替え時刻を与えると、Julia は 1.5 ms です。各セルはそのツールで最速の手法で、両者とも Rodas4 と Rodas5P を備えています。手法どうしで比べると、Konjugate の Rodas4 は Robertson の反応速度論を Julia の 2.21 ms に対して 0.92 ms で解き、Rodas5P どうしでは Julia の 1.19 ms に対して 1.12 ms です。</sub>
+<sub>MacBook Air（M1）1 台で、Konjugate 3.0.0 を Julia の DifferentialEquations.jl および SciPy の `solve_ivp` と比較。レポートのうち 5 行です。完全な比較は OpenModelica と Konjugate のエクスポートした C++ も含めて 7 問題 × 8 許容誤差からなり、Konjugate が最も遅れをとる箇所も示しています（1,024 ノードのグリッドでの適応手法、Julia の 6.3 ms に対して 56 ms）。降圧コンバーターでは、どのツールも方程式から切り替えを見つけます。正確な切り替え時刻を与えると、Julia は 1.5 ms です。各セルはそのツールで最速の手法で、両者とも Rodas4 と Rodas5P を備えています。手法どうしで比べると、Konjugate の Rodas4 は Robertson の反応速度論を Julia の 2.21 ms に対して 0.92 ms で解き、Rodas5P どうしでは Julia の 1.19 ms に対して 1.12 ms です。</sub>
 
 すべての数値、プロット、生データは[ベンチマークレポート](https://web.konjugate.com/benchmarks/)にあります。どう測ったか、そしてどこまで言えるかは [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) にあります。テスト一式そのものは [benchmarks/](benchmarks/README.md) にあります。
 

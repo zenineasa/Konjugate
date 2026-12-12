@@ -65,7 +65,7 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 | **Lorenz 系统**<br><sub>混沌，前 10 秒，使用自适应显式方法</sub> | 0.79&nbsp;ms<br><sub>Tsit5</sub> | ★&nbsp;**0.56&nbsp;ms**<br><sub>Tsit5</sub> | 10.9&nbsp;ms<br><sub>DOP853</sub> |
 | **热网格，1,024 个节点**<br><sub>32 × 32 热质量网格上的热传导，刚性</sub> | 22.1&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**14.9&nbsp;ms**<br><sub>Rodas5P</sub> | 104&nbsp;ms<br><sub>Radau</sub> |
 
-<sub>一台 MacBook Air（M1），Konjugate 2.3.5+ (`4f6ed9e8`) 对比 Julia 的 DifferentialEquations.jl 和 SciPy 的 `solve_ivp`。这是报告中的 5 行：完整比较还包括 OpenModelica 和 Konjugate 导出的 C++，共 7 个问题、8 种容差，并展示了 Konjugate 落后最多之处（1,024 节点网格上的自适应方法，56 ms 对 Julia 的 6.3 ms）。在降压变换器中，每个工具都从方程中找出切换；若告知精确的切换时刻，Julia 用时 1.5 ms。每个单元格是该工具最快的方法；两者都提供 Rodas4 和 Rodas5P。按方法对比，Konjugate 的 Rodas4 求解 Robertson 动力学用时 0.92 ms，Julia 为 2.21 ms；Rodas5P 为 1.12 ms，Julia 为 1.19 ms。</sub>
+<sub>一台 MacBook Air（M1），Konjugate 3.0.0 对比 Julia 的 DifferentialEquations.jl 和 SciPy 的 `solve_ivp`。这是报告中的 5 行：完整比较还包括 OpenModelica 和 Konjugate 导出的 C++，共 7 个问题、8 种容差，并展示了 Konjugate 落后最多之处（1,024 节点网格上的自适应方法，56 ms 对 Julia 的 6.3 ms）。在降压变换器中，每个工具都从方程中找出切换；若告知精确的切换时刻，Julia 用时 1.5 ms。每个单元格是该工具最快的方法；两者都提供 Rodas4 和 Rodas5P。按方法对比，Konjugate 的 Rodas4 求解 Robertson 动力学用时 0.92 ms，Julia 为 2.21 ms；Rodas5P 为 1.12 ms，Julia 为 1.19 ms。</sub>
 
 所有数字、图表和原始数据都在[基准测试报告](https://web.konjugate.com/benchmarks/)中；如何测量、结论适用到哪里，见 [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) 测试套件本身在 [benchmarks/](benchmarks/README.md)。
 

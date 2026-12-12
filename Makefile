@@ -34,8 +34,14 @@ else
 	hostSystem := $(shell uname -s)
 	hostMachine := $(shell uname -m)
 endif
+# macOS signing and notarization (docs/releasePackaging.md, "Signing (macOS)"): a Developer ID Application identity, as
+# `security find-identity -v -p codesigning` names it, and either a notarytool keychain profile or an App Store Connect API key
+# (the .p8 file, its key id and the team's issuer id). All empty: the app is signed ad hoc and not notarized.
 macSignIdentity ?=
 appleNotaryProfile ?=
+appleNotaryKey ?=
+appleNotaryKeyId ?=
+appleNotaryIssuer ?=
 # Embedded into the AppImage so AppImageUpdate and similar tools can find newer releases; the
 # glob has to keep matching the .zsync file distributableLinux publishes next to the AppImage.
 # Set it to empty to build an AppImage without update information (and without needing zsyncmake).
@@ -303,7 +309,7 @@ endif
 # `distributable`: the release runs it when the repository variable SHIP_KONJUGATE_TOOLCHAINS is 'true'.
 .PHONY: toolchains
 toolchains:
-	node scripts/packToolchains.mjs --all
+	node scripts/packToolchains.mjs --all $(if $(and $(filter Darwin,$(hostSystem)),$(strip $(macSignIdentity))),--mac-sign-identity "$(macSignIdentity)")
 
 distributableMacos: packageMacos $(iconDir)/app.icns $(dmgBackgroundPng)
 	@command -v create-dmg >/dev/null 2>&1 || { echo "create-dmg is required to create a DMG (brew install create-dmg)."; exit 1; }
@@ -311,19 +317,9 @@ distributableMacos: packageMacos $(iconDir)/app.icns $(dmgBackgroundPng)
 	rm -rf $(releaseDir)/dmg/$(appName).app $(releaseDir)/dmg/Applications
 	cp -R $(packageDir)/$(appName)-darwin-$(hostArch)/$(appName).app $(releaseDir)/dmg/
 ifneq ($(strip $(macSignIdentity)),)
-	# The engine loads programs and FMUs built on the person's computer: packaging/macos/engine.entitlements lets it.
-	codesign --force --options runtime --timestamp --entitlements packaging/macos/engine.entitlements --sign "$(macSignIdentity)" \
-		$(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/konjugateEngine
-	for f in $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/libmetis.dylib; do \
-		[ -f "$$f" ] && codesign --force --options runtime --timestamp --sign "$(macSignIdentity)" "$$f"; \
-	done; true
-	codesign \
-		--deep \
-		--force \
-		--options runtime \
-		--timestamp \
-		--sign "$(macSignIdentity)" \
-		$(releaseDir)/dmg/$(appName).app
+	# Every piece of code inside out, with the hardened runtime, a timestamp and its own entitlements (the engine's lets it load the
+	# programs and FMUs built on the person's computer).
+	node scripts/signMacApp.mjs $(releaseDir)/dmg/$(appName).app --identity "$(macSignIdentity)"
 else
 	for f in $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/konjugateEngine \
 	         $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/libmetis.dylib; do \
@@ -335,10 +331,11 @@ else
 		--sign - \
 		$(releaseDir)/dmg/$(appName).app
 endif
-	codesign -dv $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/konjugateEngine 2>&1 | grep -q "^Signature=" \
+	# A valid signature, ad hoc or Developer ID (codesign -dv describes the two differently, so its output is not read).
+	codesign --verify --strict $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/konjugateEngine \
 		|| { echo "konjugateEngine is not signed inside the packaged app."; exit 1; }
 	@if [ -f $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/libmetis.dylib ]; then \
-		codesign -dv $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/libmetis.dylib 2>&1 | grep -q "^Signature=" \
+		codesign --verify --strict $(releaseDir)/dmg/$(appName).app/Contents/Resources/engine/libmetis.dylib \
 			|| { echo "libmetis.dylib is not signed inside the packaged app."; exit 1; }; \
 	fi
 	rm -f $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
@@ -355,13 +352,19 @@ endif
 		--format UDZO \
 		$(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg \
 		$(releaseDir)/dmg
-ifneq ($(strip $(appleNotaryProfile)),)
+ifneq ($(strip $(macSignIdentity)),)
+	codesign --force --timestamp --sign "$(macSignIdentity)" $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
+endif
+ifneq ($(strip $(appleNotaryProfile)$(appleNotaryKey)),)
 	@test -n "$(macSignIdentity)" || { echo "macSignIdentity is required when notarizing."; exit 1; }
+	# Notarized as one DMG, which covers the app inside it; the ticket is stapled to the DMG, so it opens without a network check.
 	xcrun notarytool submit \
 		$(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg \
-		--keychain-profile "$(appleNotaryProfile)" \
+		$(if $(strip $(appleNotaryKey)),--key "$(appleNotaryKey)" --key-id "$(appleNotaryKeyId)" --issuer "$(appleNotaryIssuer)",--keychain-profile "$(appleNotaryProfile)") \
 		--wait
 	xcrun stapler staple $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
+	xcrun stapler validate $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
+	spctl --assess --type open --context context:primary-signature --verbose=2 $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
 endif
 	rm -rf $(releaseDir)/dmg
 	@echo "Created $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg"

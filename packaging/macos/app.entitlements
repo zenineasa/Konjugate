@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- Konjugate.app and its Electron helpers, signed with a Developer ID and the hardened runtime (scripts/signMacApp.mjs). Electron's
+     JavaScript engine compiles the code it runs as it goes (V8's JIT), which the hardened runtime refuses without this. Nothing else is
+     asked for: game controllers (HID) and opening Bluetooth settings need no entitlement outside the App Sandbox, and the app uses no
+     camera, microphone, location, contacts or Apple Events. The engine has its own (engine.entitlements). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+</dict>
+</plist>

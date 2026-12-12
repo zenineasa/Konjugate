@@ -165,6 +165,43 @@ jobs:
                   cmake --version
                   cmake --version | head -n1 | grep -q "version 4.3.4"
             - run: npm ci
+            - name: Prepare macOS signing and notarization
+              # Opt-in by secret, like the other channels (docs/releasePackaging.md, "Signing (macOS)"): with MACOS_CERTIFICATE_P12 set, the
+              # Developer ID Application certificate (base64 of the .p12 exported from Keychain Access) goes into a keychain of this run's
+              # own, and the Makefile signs the app, its toolchains and the DMG with it; with APPLE_NOTARY_KEY_P8 too (base64 of the App
+              # Store Connect API key's .p8), the DMG is notarized and stapled. Without them the build is signed ad hoc, as before.
+              if: runner.os == 'macOS'
+              shell: bash
+              env:
+                  MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+                  MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+                  APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+                  APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+                  APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+              run: |
+                  set -euo pipefail
+                  if [ -z "$MACOS_CERTIFICATE_P12" ]; then echo "No MACOS_CERTIFICATE_P12: the app is signed ad hoc and not notarized."; exit 0; fi
+                  keychain="$RUNNER_TEMP/signing.keychain-db"
+                  password="$(openssl rand -hex 24)"
+                  echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+                  security create-keychain -p "$password" "$keychain"
+                  security set-keychain-settings -lut 21600 "$keychain"
+                  security unlock-keychain -p "$password" "$keychain"
+                  security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+                  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+                  security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+                  rm "$RUNNER_TEMP/certificate.p12"
+                  identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -n1)"
+                  test -n "$identity" || { echo "::error::MACOS_CERTIFICATE_P12 holds no Developer ID Application identity."; exit 1; }
+                  echo "macSignIdentity=$identity" >> "$GITHUB_ENV"
+                  if [ -n "$APPLE_NOTARY_KEY_P8" ]; then
+                      echo "$APPLE_NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notaryKey.p8"
+                      {
+                          echo "appleNotaryKey=$RUNNER_TEMP/notaryKey.p8"
+                          echo "appleNotaryKeyId=$APPLE_NOTARY_KEY_ID"
+                          echo "appleNotaryIssuer=$APPLE_NOTARY_ISSUER"
+                      } >> "$GITHUB_ENV"
+                  fi
             - name: Pack Konjugate's toolchains
               # docs/proposals/oneCompilerEveryPlatform.md, Part D: every pin in src/toolchainPins.mjs (Zig, Python) for this runner's
               # platform, downloaded, checked (SHA-256, and minisign where upstream signs, all pinned there), trimmed and packed into out/packageResources/toolchains,
@@ -175,8 +212,8 @@ jobs:
               shell: bash
               run: make toolchains
             - name: Build distributable
-              # Unsigned for now -- macSignIdentity/appleNotaryProfile are left unset, which the
-              # Makefile treats as an intentional opt-out rather than an error.
+              # On macOS, signed and notarized when the step "Prepare macOS signing and notarization" set macSignIdentity and
+              # appleNotaryKey*; unset, the Makefile signs ad hoc, as an intentional opt-out rather than an error.
               #
               # Deliberately NOT using the Ninja generator here despite docs/developmentSetup.md's
               # own speed recommendation: with no generator pinned, the development CMake preset's

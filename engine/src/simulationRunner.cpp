@@ -26,6 +26,8 @@
 #include "konjugate/integrators/rungeKutta4.hpp"
 #include <boost/property_tree/json_parser.hpp>
 #include <algorithm>
+#include <atomic>
+#include <exception>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -1051,46 +1053,77 @@ public:
 
     const std::vector<NodeIntegrationResult>& integrate(const Values& snapshot, const RunControl& control, double time, double step,
         double endTime, std::size_t, ProviderRuntime* providers) override {
-        auto& nodeResults = nodeResults_;
-        nodeResults.resize(plan_.nodes.size());
+        nodeResults_.resize(plan_.nodes.size());
         const auto parameterValues = control.parameterValues;
         const auto activeSchedules = control.activeSchedules;
-        std::vector<std::future<NodeIntegrationResult>> futures;
-        futures.reserve(plan_.nodes.size());
-        futures.resize(plan_.nodes.size());
-        for (const auto index : plan_.taskSubmissionOrder) {
-            const auto* nodePlan = &plan_.nodes[index];
-            futures[index] = taskExecutor_.submit([nodePlan, &snapshot, &parameterValues, &activeSchedules, time, step, endTime, evaluatorPtr = providers,
-                                                   shared = control.stepSharedValues] {
-                return integrateNode(*nodePlan, snapshot, parameterValues, time, step, evaluatorPtr, activeSchedules, endTime, true, shared);
-            });
-        }
-        for (std::size_t index = 0; index < futures.size(); ++index) nodeResults[index] = futures[index].get();
+        const auto* shared = control.stepSharedValues;
+        forEachNode([&](std::size_t index) {
+            integrateNodeInto(plan_.nodes[index], snapshot, parameterValues, time, step, providers, activeSchedules, endTime, true, shared,
+                nodeResults_[index]);
+        });
         return nodeResults_;
     }
 
     const std::vector<NodeStageResult>& evaluateStage(const Values& stageStates, const RunControl& control, const StageRequest& request,
         ProviderRuntime* providers) override {
         stageResults_.resize(plan_.nodes.size());
-        std::vector<std::future<void>> futures(plan_.nodes.size());
-        for (const auto index : plan_.taskSubmissionOrder) {
-            const auto* wholeNode = &request.wholeModel->nodes[index];
-            if (wholeNode->stepped) continue;
-            const auto* nodePlan = &plan_.nodes[index];
-            auto* held = &request.held->at(index);
-            // Each task writes its own node's entry only, so the tasks never share one.
-            auto* result = &stageResults_[index];
-            futures[index] = taskExecutor_.submit([nodePlan, wholeNode, held, result, &stageStates, &control, &request, providers] {
-                evaluateNodeStageInto(*nodePlan, *wholeNode, stageStates, control.parameterValues, control.activeSchedules,
-                    request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, *held, providers, request.latches, *result, true,
-                    request.sharedTermValues);
-            });
-        }
-        for (auto& future : futures) if (future.valid()) future.get();
+        forEachNode([&](std::size_t index) {
+            const auto& wholeNode = request.wholeModel->nodes[index];
+            if (wholeNode.stepped) return;
+            // Each node writes its own entry only, so the workers never share one.
+            evaluateNodeStageInto(plan_.nodes[index], wholeNode, stageStates, control.parameterValues, control.activeSchedules,
+                request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, request.held->at(index), providers, request.latches,
+                stageResults_[index], true, request.sharedTermValues, &threadStageScratch());
+        });
         return stageResults_;
     }
 
 private:
+    // Runs `work` for every node, in the plan's submission order, on the pool: one task per worker, each taking the next run of nodes
+    // from a shared counter, rather than a task, a future and a queue entry for every node. Every node is run, and the failure thrown
+    // is the lowest-numbered node's, as waiting on the nodes' own tasks in node order threw it.
+    template <typename Work>
+    void forEachNode(Work&& work) {
+        const auto& order = plan_.taskSubmissionOrder;
+        const auto count = order.size();
+        const auto workers = std::max<std::size_t>(1, std::min(taskExecutor_.workerCount(), count));
+        // Runs of a few dozen nodes keep the counter off the hot path while still sharing out uneven nodes.
+        const auto run = std::clamp<std::size_t>(count / (workers * 16), 1, 256);
+        std::atomic<std::size_t> next{0};
+        failures_.assign(workers, {});
+        workerTasks_.clear();
+        for (std::size_t worker = 0; worker < workers; ++worker) {
+            workerTasks_.push_back(taskExecutor_.submit([&, worker] {
+                auto& failure = failures_[worker];
+                for (;;) {
+                    const auto begin = next.fetch_add(run, std::memory_order_relaxed);
+                    if (begin >= count) return;
+                    const auto end = std::min(count, begin + run);
+                    for (std::size_t at = begin; at < end; ++at) {
+                        const auto index = order[at];
+                        try {
+                            work(index);
+                        } catch (...) {
+                            if (!failure.error || index < failure.node) failure = {index, std::current_exception()};
+                        }
+                    }
+                }
+            }));
+        }
+        for (auto& task : workerTasks_) task.get();
+        const NodeFailure* first = nullptr;
+        for (const auto& failure : failures_) {
+            if (failure.error && (!first || failure.node < first->node)) first = &failure;
+        }
+        if (first) std::rethrow_exception(first->error);
+    }
+
+    struct NodeFailure {
+        std::size_t node = 0;
+        std::exception_ptr error;
+    };
+    std::vector<NodeFailure> failures_;
+    std::vector<std::future<void>> workerTasks_;
     TaskExecutor taskExecutor_;
 };
 

@@ -39,7 +39,8 @@
   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/4f6ed9e83dabc62b3b2524afba41414e13ce0244"
  },
  "sessions": [
-  "2026-12-12T10-06-09"
+  "2026-12-12T10-06-09",
+  "2026-12-12T14-26-53-openmodelica"
  ],
  "sessionParts": [
   {
@@ -72,6 +73,17 @@
    "gitCommit": "4f6ed9e8",
    "fullCommit": "4f6ed9e83dabc62b3b2524afba41414e13ce0244",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/4f6ed9e83dabc62b3b2524afba41414e13ce0244",
+   "workingTreeChanges": false,
+   "uncommittedSources": []
+  },
+  {
+   "session": "2026-12-12T14-26-53-openmodelica",
+   "part": "openmodelica",
+   "startedAt": "2026-12-12T14:26:53.554Z",
+   "konjugateVersion": "2.3.5",
+   "gitCommit": "b0573fb0",
+   "fullCommit": "b0573fb071e2f663131560c04b4d221ec42acfea",
+   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/b0573fb071e2f663131560c04b4d221ec42acfea",
    "workingTreeChanges": false,
    "uncommittedSources": []
   }

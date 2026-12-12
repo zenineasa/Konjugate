@@ -402,6 +402,9 @@ jobs:
             - name: Install release check prerequisites
               # metis on macOS for the engine, as in the build job; libomp for the exported C++'s OpenMP mode; FMPy, the independent
               # FMI simulator; Open MPI and mpi4py on Linux for the MPI modes. Windows needs only FMPy (vcpkg brings the engine's own).
+              # Homebrew no longer has libomp prebuilt for Intel Macs (it compiled it and CMake for half an hour), so the Intel runner
+              # takes conda-forge's build instead: pinned with its checksum, unpacked outside Homebrew and named by
+              # KONJUGATE_LIBOMP_PREFIX. To move it, change the file name and checksum together (api.anaconda.org lists both).
               shell: bash
               run: |
                   python -m pip install fmpy
@@ -409,6 +412,17 @@ jobs:
                       sudo apt-get update
                       sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin
                       python -m pip install mpi4py
+                  elif [ "$RUNNER_OS" = macOS ] && [ "$RUNNER_ARCH" = X64 ]; then
+                      brew install metis
+                      package=llvm-openmp-23.1.7-h6158462_0.conda
+                      sha256=127c799086f485fb6d742cd15d6c0645b490d5ceb49da0a007a6822578f38fc1
+                      libomp="$RUNNER_TEMP/libomp"
+                      mkdir -p "$libomp"
+                      curl --fail --location --retry 6 --retry-all-errors --connect-timeout 30 -o "$RUNNER_TEMP/$package" "https://conda.anaconda.org/conda-forge/osx-64/$package"
+                      echo "$sha256  $RUNNER_TEMP/$package" | shasum -a 256 --check
+                      unzip -p "$RUNNER_TEMP/$package" "pkg-${package%.conda}.tar.zst" | tar --zstd -x -C "$libomp" -f -
+                      test -f "$libomp/include/omp.h" && test -f "$libomp/lib/libomp.dylib"
+                      echo "KONJUGATE_LIBOMP_PREFIX=$libomp" >> "$GITHUB_ENV"
                   elif [ "$RUNNER_OS" = macOS ]; then
                       brew install metis libomp
                   fi
@@ -634,12 +648,13 @@ jobs:
                   Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\out"
                   Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\.tools"
             - name: Install the check's prerequisites
-              # As releaseChecks, without Open MPI: FMPy runs the FMUs; the runner's own compiler builds its export and the rebuild.
+              # As releaseChecks, without Open MPI or libomp (nothing here builds OpenMP): FMPy runs the FMUs; the runner's own compiler
+              # builds its export and the rebuild.
               shell: bash
               run: |
                   python -m pip install fmpy cmake==4.3.4
                   cmake --version | head -n1 | grep -q "version 4.3.4"
-                  if [ "$RUNNER_OS" = macOS ]; then brew install metis libomp; fi
+                  if [ "$RUNNER_OS" = macOS ]; then brew install metis; fi
             - run: npm ci
             - name: Build the engine
               run: make engine

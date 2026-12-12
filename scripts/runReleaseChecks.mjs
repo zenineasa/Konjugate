@@ -83,7 +83,7 @@ const tools = {
 tools.mpi4py = tools.python && await pythonImports('mpi4py');
 tools.fmpy = tools.python && await pythonImports('fmpy');
 if (process.platform === 'darwin') {
-    const prefix = (await execute('brew', ['--prefix', 'libomp'])).output.trim();
+    const prefix = process.env.KONJUGATE_LIBOMP_PREFIX || (await execute('brew', ['--prefix', 'libomp'])).output.trim();
     tools.libomp = Boolean(prefix) && existsSync(join(prefix, 'include', 'omp.h'));
 } else {
     tools.libomp = true;
@@ -98,7 +98,7 @@ const gccStyleMissing = !tools.cxx && process.platform === 'win32'
     : null;
 if (!tools.cxx && !gccStyleMissing) problems.push(`No C++ compiler (${process.env.CXX || 'c++'}): the C++ export and FMU checks need one. Set CXX to name it.`);
 if (!tools.python) problems.push(`No Python (${python}): the Python export check needs it. Set PYTHON to name it.`);
-if (!tools.libomp) problems.push('No OpenMP for the C++ openmp mode: on macOS, brew install libomp.');
+if (!tools.libomp) problems.push('No OpenMP for the C++ openmp mode: on macOS, brew install libomp (or set KONJUGATE_LIBOMP_PREFIX to another libomp).');
 const cppMpi = tools.mpicxx && tools.mpirun;
 const pythonMpi = tools.mpirun && tools.mpi4py;
 const missingMpi = [!tools.mpicxx && 'mpic++', !tools.mpirun && 'mpirun', !tools.mpi4py && 'mpi4py'].filter(Boolean);

@@ -420,11 +420,12 @@ try {
 
     // libomp is keg-only on macOS (not symlinked into the Homebrew prefix), so -I/-L must name its
     // keg path explicitly -- matches the exact flags documented in the generated header comment
-    // (src/codeExport.mjs's cppRunInstructionLines).
+    // (src/codeExport.mjs's cppRunInstructionLines). KONJUGATE_LIBOMP_PREFIX names another libomp (the Intel Mac release check uses
+    // conda-forge's, since Homebrew no longer has it prebuilt there); its library is found through @rpath, hence the rpath.
     let openmpCompilerArgs = ['-fopenmp'];
     if (process.platform === 'darwin') {
-        const libompPrefix = (await execute('brew', ['--prefix', 'libomp'])).stdout.trim();
-        openmpCompilerArgs = ['-Xpreprocessor', '-fopenmp', '-I', `${libompPrefix}/include`, '-L', `${libompPrefix}/lib`, '-lomp'];
+        const libompPrefix = process.env.KONJUGATE_LIBOMP_PREFIX || (await execute('brew', ['--prefix', 'libomp'])).stdout.trim();
+        openmpCompilerArgs = ['-Xpreprocessor', '-fopenmp', '-I', `${libompPrefix}/include`, '-L', `${libompPrefix}/lib`, '-lomp', `-Wl,-rpath,${libompPrefix}/lib`];
     }
 
     await verifyCppVariant('serial');

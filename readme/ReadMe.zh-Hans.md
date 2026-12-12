@@ -55,19 +55,19 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 
 ## 精度与速度
 
-**584 项精度检查全部通过，其中 226 项针对的并非我们自己编写的问题：** 96 项完全按发表的原样使用（Modelica Standard Library 的参考结果、FMI Reference FMUs、一个已发表测试集中的刚性问题），130 项是文献中的经典方程，358 项是我们自己的模型，与独立工具进行了核对。
+**616 项精度检查全部通过，其中 227 项针对的并非我们自己编写的问题：** 96 项完全按发表的原样使用（Modelica Standard Library 的参考结果、FMI Reference FMUs、一个已发表测试集中的刚性问题），131 项是文献中的经典方程，389 项是我们自己的模型，与独立工具进行了核对。
 
 **相同精度下的速度：** 误差不超过 1e-6 的最快求解，各工具使用相同的方程、容差和输出采样，并给出达到该结果的方法。越低越好；★ 标出每行最快者。
 
 | 问题 | Konjugate | Julia | SciPy |
 | :--- | :---: | :---: | :---: |
-| **Robertson 动力学**<br><sub>三种化学物质，速率常数从 0.04 到 3·10⁷，经典的刚性测试</sub> | ★&nbsp;**0.99&nbsp;ms**<br><sub>Rodas4</sub> | 1.19&nbsp;ms<br><sub>Rodas5P</sub> | 73.8&nbsp;ms<br><sub>Radau</sub> |
-| **降压变换器**<br><sub>经历 156 个开关周期的开关电源变换器</sub> | ★&nbsp;**27.2&nbsp;ms**<br><sub>Rodas4</sub> | 37.1&nbsp;ms<br><sub>Rodas4</sub> | 1.44&nbsp;s<br><sub>Radau</sub> |
-| **Van der Pol，μ = 1000**<br><sub>张弛振荡器，刚性</sub> | 2.77&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.64&nbsp;ms**<br><sub>Rodas5P</sub> | 151&nbsp;ms<br><sub>Radau</sub> |
-| **Lorenz 系统**<br><sub>混沌，前 10 秒，使用自适应显式方法</sub> | 0.86&nbsp;ms<br><sub>Tsit5</sub> | ★&nbsp;**0.56&nbsp;ms**<br><sub>Tsit5</sub> | 10.8&nbsp;ms<br><sub>DOP853</sub> |
-| **热网格，1,024 个节点**<br><sub>32 × 32 热质量网格上的热传导，刚性</sub> | 22.9&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**15.1&nbsp;ms**<br><sub>Rodas5P</sub> | 105&nbsp;ms<br><sub>Radau</sub> |
+| **Robertson 动力学**<br><sub>三种化学物质，速率常数从 0.04 到 3·10⁷，经典的刚性测试</sub> | ★&nbsp;**0.92&nbsp;ms**<br><sub>Rodas4</sub> | 1.19&nbsp;ms<br><sub>Rodas5P</sub> | 74.1&nbsp;ms<br><sub>Radau</sub> |
+| **降压变换器**<br><sub>经历 156 个开关周期的开关电源变换器</sub> | ★&nbsp;**26.5&nbsp;ms**<br><sub>Rodas4</sub> | 37.9&nbsp;ms<br><sub>Rodas4</sub> | 1.47&nbsp;s<br><sub>Radau</sub> |
+| **Van der Pol，μ = 1000**<br><sub>张弛振荡器，刚性</sub> | 2.62&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.41&nbsp;ms**<br><sub>Rodas5P</sub> | 151&nbsp;ms<br><sub>Radau</sub> |
+| **Lorenz 系统**<br><sub>混沌，前 10 秒，使用自适应显式方法</sub> | 0.79&nbsp;ms<br><sub>Tsit5</sub> | ★&nbsp;**0.56&nbsp;ms**<br><sub>Tsit5</sub> | 10.9&nbsp;ms<br><sub>DOP853</sub> |
+| **热网格，1,024 个节点**<br><sub>32 × 32 热质量网格上的热传导，刚性</sub> | 22.1&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**14.9&nbsp;ms**<br><sub>Rodas5P</sub> | 104&nbsp;ms<br><sub>Radau</sub> |
 
-<sub>一台 MacBook Air（M1），Konjugate 2.1.8 对比 Julia 的 DifferentialEquations.jl 和 SciPy 的 `solve_ivp`。这是报告中的 5 行：完整比较还包括 OpenModelica 和 Konjugate 导出的 C++，共 7 个问题、8 种容差，并展示了 Konjugate 落后最多之处（1,024 节点网格上的自适应方法，60 ms 对 Julia 的 6.3 ms）。在降压变换器中，每个工具都从方程中找出切换；若告知精确的切换时刻，Julia 用时 1.6 ms。每个单元格是该工具最快的方法；两者都提供 Rodas4 和 Rodas5P。按方法对比，Konjugate 的 Rodas4 求解 Robertson 动力学用时 0.99 ms，Julia 为 2.21 ms；两者的 Rodas5P 运行持平，都是 1.19 ms。</sub>
+<sub>一台 MacBook Air（M1），Konjugate 2.3.5+ (`4f6ed9e8`) 对比 Julia 的 DifferentialEquations.jl 和 SciPy 的 `solve_ivp`。这是报告中的 5 行：完整比较还包括 OpenModelica 和 Konjugate 导出的 C++，共 7 个问题、8 种容差，并展示了 Konjugate 落后最多之处（1,024 节点网格上的自适应方法，56 ms 对 Julia 的 6.3 ms）。在降压变换器中，每个工具都从方程中找出切换；若告知精确的切换时刻，Julia 用时 1.5 ms。每个单元格是该工具最快的方法；两者都提供 Rodas4 和 Rodas5P。按方法对比，Konjugate 的 Rodas4 求解 Robertson 动力学用时 0.92 ms，Julia 为 2.21 ms；Rodas5P 为 1.12 ms，Julia 为 1.19 ms。</sub>
 
 所有数字、图表和原始数据都在[基准测试报告](https://web.konjugate.com/benchmarks/)中；如何测量、结论适用到哪里，见 [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) 测试套件本身在 [benchmarks/](../benchmarks/README.md)。
 

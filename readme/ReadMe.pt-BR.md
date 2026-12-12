@@ -55,19 +55,19 @@ que aquece com potência $P$ das 08:00 às 18:00 do primeiro dia ($t$ em segundo
 
 ## Precisão e velocidade
 
-**584 de 584 verificações de precisão passam, 226 delas em problemas que não escrevemos:** 96 usados exatamente como publicados (resultados de referência da Modelica Standard Library, as FMI Reference FMUs, um problema rígido de um conjunto de testes publicado), 130 equações clássicas da literatura e 358 modelos nossos verificados com ferramentas independentes.
+**616 de 616 verificações de precisão passam, 227 delas em problemas que não escrevemos:** 96 usados exatamente como publicados (resultados de referência da Modelica Standard Library, as FMI Reference FMUs, um problema rígido de um conjunto de testes publicado), 131 equações clássicas da literatura e 389 modelos nossos verificados com ferramentas independentes.
 
 **Velocidade com a mesma precisão:** a solução mais rápida cujo erro é no máximo 1e-6, com as mesmas equações, tolerâncias e amostras de saída em cada ferramenta, e o método que a alcançou. Menor é melhor; ★ marca a mais rápida de cada linha.
 
 | Problema | Konjugate | Julia | SciPy |
 | :--- | :---: | :---: | :---: |
-| **Cinética de Robertson**<br><sub>Três espécies químicas com constantes de velocidade de 0,04 a 3·10⁷, um teste rígido clássico</sub> | ★&nbsp;**0,99&nbsp;ms**<br><sub>Rodas4</sub> | 1,19&nbsp;ms<br><sub>Rodas5P</sub> | 73,8&nbsp;ms<br><sub>Radau</sub> |
-| **Conversor buck**<br><sub>Um conversor de potência chaveado ao longo de 156 períodos de chaveamento</sub> | ★&nbsp;**27,2&nbsp;ms**<br><sub>Rodas4</sub> | 37,1&nbsp;ms<br><sub>Rodas4</sub> | 1,44&nbsp;s<br><sub>Radau</sub> |
-| **Van der Pol, μ = 1000**<br><sub>Um oscilador de relaxação, rígido</sub> | 2,77&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1,64&nbsp;ms**<br><sub>Rodas5P</sub> | 151&nbsp;ms<br><sub>Radau</sub> |
-| **Sistema de Lorenz**<br><sub>Caótico, seus primeiros 10 s, com métodos explícitos adaptativos</sub> | 0,86&nbsp;ms<br><sub>Tsit5</sub> | ★&nbsp;**0,56&nbsp;ms**<br><sub>Tsit5</sub> | 10,8&nbsp;ms<br><sub>DOP853</sub> |
-| **Malha térmica, 1024 nós**<br><sub>Condução de calor em uma malha de 32 × 32 massas térmicas, rígida</sub> | 22,9&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**15,1&nbsp;ms**<br><sub>Rodas5P</sub> | 105&nbsp;ms<br><sub>Radau</sub> |
+| **Cinética de Robertson**<br><sub>Três espécies químicas com constantes de velocidade de 0,04 a 3·10⁷, um teste rígido clássico</sub> | ★&nbsp;**0,92&nbsp;ms**<br><sub>Rodas4</sub> | 1,19&nbsp;ms<br><sub>Rodas5P</sub> | 74,1&nbsp;ms<br><sub>Radau</sub> |
+| **Conversor buck**<br><sub>Um conversor de potência chaveado ao longo de 156 períodos de chaveamento</sub> | ★&nbsp;**26,5&nbsp;ms**<br><sub>Rodas4</sub> | 37,9&nbsp;ms<br><sub>Rodas4</sub> | 1,47&nbsp;s<br><sub>Radau</sub> |
+| **Van der Pol, μ = 1000**<br><sub>Um oscilador de relaxação, rígido</sub> | 2,62&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1,41&nbsp;ms**<br><sub>Rodas5P</sub> | 151&nbsp;ms<br><sub>Radau</sub> |
+| **Sistema de Lorenz**<br><sub>Caótico, seus primeiros 10 s, com métodos explícitos adaptativos</sub> | 0,79&nbsp;ms<br><sub>Tsit5</sub> | ★&nbsp;**0,56&nbsp;ms**<br><sub>Tsit5</sub> | 10,9&nbsp;ms<br><sub>DOP853</sub> |
+| **Malha térmica, 1024 nós**<br><sub>Condução de calor em uma malha de 32 × 32 massas térmicas, rígida</sub> | 22,1&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**14,9&nbsp;ms**<br><sub>Rodas5P</sub> | 104&nbsp;ms<br><sub>Radau</sub> |
 
-<sub>Um MacBook Air (M1), Konjugate 2.1.8 contra o DifferentialEquations.jl de Julia e o `solve_ivp` do SciPy. 5 linhas do relatório: a comparação completa, incluindo o OpenModelica e o C++ exportado pelo Konjugate, tem 7 problemas em 8 tolerâncias e mostra onde o Konjugate fica mais para trás (métodos adaptativos na malha de 1024 nós, 60 ms contra 6,3 ms de Julia). No conversor buck, cada ferramenta encontra os chaveamentos a partir das equações; informada dos instantes exatos de chaveamento, Julia leva 1,6 ms. Cada célula é o método mais rápido daquela ferramenta; ambas oferecem Rodas4 e Rodas5P. Método a método, o Rodas4 do Konjugate resolve a cinética de Robertson em 0,99 ms contra 2,21 ms de Julia, e suas execuções com Rodas5P empatam em 1,19 ms.</sub>
+<sub>Um MacBook Air (M1), Konjugate 2.3.5+ (`4f6ed9e8`) contra o DifferentialEquations.jl de Julia e o `solve_ivp` do SciPy. 5 linhas do relatório: a comparação completa, incluindo o OpenModelica e o C++ exportado pelo Konjugate, tem 7 problemas em 8 tolerâncias e mostra onde o Konjugate fica mais para trás (métodos adaptativos na malha de 1024 nós, 56 ms contra 6,3 ms de Julia). No conversor buck, cada ferramenta encontra os chaveamentos a partir das equações; informada dos instantes exatos de chaveamento, Julia leva 1,5 ms. Cada célula é o método mais rápido daquela ferramenta; ambas oferecem Rodas4 e Rodas5P. Método a método, o Rodas4 do Konjugate resolve a cinética de Robertson em 0,92 ms contra 2,21 ms de Julia, e seu Rodas5P em 1,12 ms contra 1,19 ms de Julia.</sub>
 
 Cada número, gráfico e os dados brutos estão no [relatório de benchmarks](https://web.konjugate.com/benchmarks/); como foi medido, e onde isso para, está em [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) O conjunto de testes em si está em [benchmarks/](../benchmarks/README.md).
 

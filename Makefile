@@ -1,7 +1,5 @@
 # Copyright © 2026 Zenin Easa Panthakkalakath
 
-svgIcon := assets/icon.svg
-dmgBackgroundSvg := assets/dmgBackground.svg
 dmgBackgroundPng := assets/dmgBackground.png
 iconDir := assets/icons
 pngDir := $(iconDir)/png
@@ -123,7 +121,7 @@ else
 endif
 
 .PHONY: \
-	icons iconsPng iconsWindows iconsMacos iconsWeb cleanIcons \
+	icons iconsPng iconsWindows iconsMacos iconsWeb \
 	engine \
 	installDependencies checkPackaging packageApp packageMacos packageWindows packageLinux \
 	distributable distributableMacos distributableWindows distributableWindowsPortable distributableWindowsMsix distributableLinux distributableLinuxDeb createDeb \
@@ -139,34 +137,15 @@ ifeq ($(hostPlatform),darwin)
 icons: iconsMacos
 endif
 
+# The PNGs rendered from SVG (assets/icons/png, appleTouchIcon.png, msix/ and assets/dmgBackground.png) are committed, so no
+# build needs rsvg-convert (librsvg), whose Homebrew packages no longer come prebuilt for Intel Macs. After changing
+# assets/icon.svg or assets/dmgBackground.svg, render them again with rsvg-convert at the sizes their file names give
+# (dmgBackground.png at 1400x900, then sips --setProperty dpiWidth 144 --setProperty dpiHeight 144 so Finder treats it
+# as retina) and commit them.
 iconsPng: $(pngIcons) $(iconDir)/app.png
 
-ifeq ($(OS),Windows_NT)
-$(pngDir)/%.png: $(svgIcon)
-	@where rsvg-convert >nul 2>nul || (echo rsvg-convert is required - please install librsvg. && exit 1)
-	@$(MKDIR) $(pngDir)
-	rsvg-convert --width $* --height $* $< --output $@
-else
-$(pngDir)/%.png: $(svgIcon)
-	@command -v rsvg-convert >/dev/null 2>&1 || { echo "rsvg-convert is required (install librsvg)."; exit 1; }
-	@$(MKDIR) $(pngDir)
-	rsvg-convert --width $* --height $* $< --output $@
-endif
-
 $(iconDir)/app.png: $(pngDir)/512.png
-	@$(MKDIR) $(iconDir)
 	$(CP) $< $@
-
-
-# Rendered at 1400x900 px (2x of the 700x450-pt DMG window --window-size below) and then tagged
-# 144 DPI so Finder's DMG background renderer treats it as a retina asset scaled to fit that
-# window, rather than displaying it at its full pixel size and cropping it -- rsvg-convert itself
-# has no option to embed DPI metadata (verified: its -d/-p flags only affect internal SVG-unit
-# conversion, not the output PNG's stored resolution), so sips sets it as a separate step.
-$(dmgBackgroundPng): $(dmgBackgroundSvg)
-	@command -v rsvg-convert >/dev/null 2>&1 || { echo "rsvg-convert is required (install librsvg)."; exit 1; }
-	rsvg-convert --width 1400 --height 900 $< --output $@
-	sips --setProperty dpiWidth 144 --setProperty dpiHeight 144 $@ --out $@ >/dev/null
 
 iconsWindows: $(iconDir)/app.ico
 
@@ -202,12 +181,6 @@ $(iconDir)/favicon16.png: $(pngDir)/16.png
 
 $(iconDir)/favicon32.png: $(pngDir)/32.png
 	$(CP) $< $@
-
-$(iconDir)/appleTouchIcon.png: $(svgIcon)
-	rsvg-convert --width 180 --height 180 $< --output $@
-
-cleanIcons:
-	$(RM) $(iconDir)
 
 installDependencies:
 	@node -e "try { require('@electron/packager'); } catch (e) { const fs = require('fs'); const cmd = fs.existsSync('package-lock.json') ? 'npm ci' : 'npm install'; require('child_process').execSync(cmd, { stdio: 'inherit' }); }"
@@ -458,4 +431,4 @@ cleanWorkspace:
 	$(RM) out
 	$(RM) scripts/__pycache__
 
-clean: cleanPackage cleanIcons cleanVCPKG cleanWorkspace
+clean: cleanPackage cleanVCPKG cleanWorkspace

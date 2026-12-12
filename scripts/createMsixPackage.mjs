@@ -129,11 +129,8 @@ await rm(stagingDirectory, { recursive: true, force: true });
 await mkdir(join(stagingDirectory, 'Assets'), { recursive: true });
 await cp(packagedDirectory, stagingDirectory, { recursive: true });
 
-// Required tile/store logos, rendered from the same SVG the rest of the icon set comes from.
-const logoSizes = { 'StoreLogo.png': 50, 'Square44x44Logo.png': 44, 'Square150x150Logo.png': 150 };
-for (const [fileName, size] of Object.entries(logoSizes)) {
-    run('rsvg-convert', ['--width', String(size), '--height', String(size), join(rootDirectory, 'assets', 'icon.svg'), '--output', join(stagingDirectory, 'Assets', fileName)]);
-}
+// Required tile/store logos, rendered from assets/icon.svg like the rest of the icon set and committed (see the Makefile's icon notes).
+await cp(join(rootDirectory, 'assets', 'icons', 'msix'), join(stagingDirectory, 'Assets'), { recursive: true });
 
 await writeFile(join(stagingDirectory, 'AppxManifest.xml'), manifest);
 await mkdir(dirname(outputPath), { recursive: true });

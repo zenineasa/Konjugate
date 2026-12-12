@@ -114,8 +114,6 @@ SciPy나 Julia의 모델은 함수입니다. Konjugate 모델은 실행되는 �
 
 Konjugate는 macOS, Windows, Linux에서 실행됩니다. 공개 베타 단계로, 실제 작업에 쓰이고 있지만 엔진, 파일 스키마, 인터페이스는 릴리스마다 아직 바뀝니다. 먼저 둘러보고 싶다면 아무것도 설치하지 않고 **[브라우저에서 사용해 보세요](https://web.konjugate.com/)**. 브라우저 버전은 모델을 일괄 실행하며 C++ 프로바이더, FMU, 애드온, 모델 어시스턴트는 포함하지 않습니다.
 
-Konjugate는 아직 코드 서명이 되어 있지 않아서, 릴리스 페이지에서 받은 파일을 처음 열 때 보안 경고가 나타날 수 있습니다. 다운로드한 파일은 손상되지 않았습니다. 아래 각 절에 해결 방법이 있습니다.
-
 ### macOS
 
 [Homebrew](https://brew.sh)로 설치하세요. 공개된 체크섬으로 다운로드를 검증하고 경고 없이 열립니다.
@@ -124,7 +122,7 @@ Konjugate는 아직 코드 서명이 되어 있지 않아서, 릴리스 페이�
 brew install --cask zenineasa/konjugate/konjugate
 ```
 
-또는 [최신 릴리스](https://github.com/zenineasa/Konjugate/releases/latest)에서 Apple 실리콘용 또는 Intel용 DMG를 받으세요. macOS가 "Konjugate.app이(가) 손상되었기 때문에 열 수 없습니다"라고 하면, 앱을 응용 프로그램 폴더로 옮기고 터미널에서 `xattr -cr /Applications/Konjugate.app`을 실행하거나, 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 선택하세요.
+또는 [최신 릴리스](https://github.com/zenineasa/Konjugate/releases/latest)에서 Apple 실리콘용 또는 Intel용 DMG를 받으세요.
 
 ### Windows
 

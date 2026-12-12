@@ -6,13 +6,12 @@
 // draft was already wrong (still labeled v0.7.3) by the time v0.7.4 shipped.
 //
 // Two flavors, one template:
-//   - default: the cask for the *first* Homebrew/homebrew-cask submission (see below). Official casks
-//     may not paper over missing signing, so it only tells the user how to clear macOS's quarantine.
+//   - default: the cask for the *first* Homebrew/homebrew-cask submission (see below).
 //   - `--tap`: the cask for Konjugate's own tap (zenineasa/homebrew-konjugate, see
-//     docs/packageManagerDistribution.md). A personal tap isn't held to the official repo's rules, so
-//     this one clears the quarantine flag itself in a postflight step, which is what lets
-//     `brew install --cask` hand over an app that opens without the Gatekeeper "damaged" warning.
-//     Written to distribution/homebrew/tap/Casks/konjugate.rb, the layout a tap repository needs.
+//     docs/packageManagerDistribution.md), written to distribution/homebrew/tap/Casks/konjugate.rb,
+//     the layout a tap repository needs.
+// The DMGs are signed with Konjugate's Developer ID and notarized from 3.0.0 on, so neither flavor
+// touches macOS's quarantine flag: Gatekeeper checks the app and lets it open.
 //
 // The default flavor only ever matters for the *first* Homebrew/homebrew-cask submission (see
 // docs/packageManagerDistribution.md) -- every update after that PR merges flows through
@@ -67,30 +66,6 @@ const header = forTap
 # needed for the very first submission -- eugenesvk/action-homebrew-bump-cask handles every
 # update after that PR merges, against the live upstream tap, not this file.`;
 
-// What happens about macOS's quarantine flag differs by flavor -- see the header comment.
-const macosLaunchSupport = forTap
-    ? `    # Homebrew marks everything it installs as downloaded-from-the-internet, and an app that is
-    # neither signed nor notarized then fails Gatekeeper's check with "Konjugate is damaged". This
-    # clears that mark, which is what makes a plain \`brew install --cask\` give an app that opens.
-    postflight do
-      system_command "/usr/bin/xattr",
-                     args: ["-dr", "com.apple.quarantine", "#{appdir}/Konjugate.app"]
-    end
-
-    caveats <<~EOS
-      Konjugate is not code-signed or notarized yet (an active choice while the project is in
-      beta). To let it open, this cask removes macOS's quarantine flag from Konjugate.app after
-      installing it -- which also means macOS has not checked the app. Only install it if you
-      trust this tap and the project.
-    EOS
-`
-    : `    caveats <<~EOS
-      Konjugate is not code-signed or notarized yet (an active choice while the project is in
-      beta). If macOS reports that "Konjugate.app is damaged and can't be opened", run:
-        xattr -cr "#{appdir}/Konjugate.app"
-    EOS
-`;
-
 const cask = `${header}
 #
 # Covers both macOS (DMG/.app) and Linux (AppImage, via the app_image artifact stanza) in one
@@ -115,7 +90,6 @@ cask "konjugate" do
     # docs/engineCli.md), Konjugate's MCP server for an AI agent (\`konjugate --cli mcp\`) among it.
     binary "#{appdir}/Konjugate.app/Contents/MacOS/Konjugate", target: "konjugate"
 
-${macosLaunchSupport}
     zap trash: [
       "~/Library/Application Support/Konjugate",
       "~/Library/Preferences/com.konjugate.plist",

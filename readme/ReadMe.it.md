@@ -114,8 +114,6 @@ Nuovi qui? Guardate l’introduzione, poi seguite la <a href="https://www.youtub
 
 Konjugate funziona su macOS, Windows e Linux. È in beta pubblica: usato per lavoro vero, ma il motore, lo schema dei file e l’interfaccia cambiano ancora tra una versione e l’altra. Per dare prima un’occhiata, **[provatelo nel browser](https://web.konjugate.com/)** senza installare nulla; l’edizione per browser esegue i modelli in batch e non include i provider C++, le FMU, gli add-on e l’Assistente del modello.
 
-Konjugate non ha ancora una firma del codice, quindi un download dalla pagina delle versioni può mostrare un avviso di sicurezza la prima volta che lo aprite. Il download non è danneggiato; ogni sezione qui sotto dice cosa fare.
-
 ### macOS
 
 Installatelo con [Homebrew](https://brew.sh), che verifica il download con il suo checksum pubblicato e lo apre senza avvisi:
@@ -124,7 +122,7 @@ Installatelo con [Homebrew](https://brew.sh), che verifica il download con il su
 brew install --cask zenineasa/konjugate/konjugate
 ```
 
-Oppure scaricate il DMG per Apple silicon o Intel dall’[ultima versione](https://github.com/zenineasa/Konjugate/releases/latest). Se poi macOS dice «Konjugate.app è danneggiato e non può essere aperto», spostatelo in Applicazioni ed eseguite `xattr -cr /Applications/Konjugate.app` nel Terminale, oppure aprite Impostazioni di Sistema → Privacy e sicurezza → Apri comunque.
+Oppure scaricate il DMG per Apple silicon o Intel dall’[ultima versione](https://github.com/zenineasa/Konjugate/releases/latest).
 
 ### Windows
 

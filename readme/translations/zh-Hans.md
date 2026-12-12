@@ -116,8 +116,6 @@ SciPy 或 Julia 中的模型是一个函数。Konjugate 的模型是一张图，
 
 Konjugate 可在 macOS、Windows 和 Linux 上运行。它处于公开测试阶段：已用于实际工作，但引擎、文件结构和界面在版本之间仍会变化。想先看看，可以**[在浏览器中试用](https://web.konjugate.com/)**，无需安装任何东西；浏览器版以批处理方式运行模型，不包含 C++ 提供程序、FMU、附加模块和模型助手。
 
-Konjugate 尚未进行代码签名，因此从发布页面下载的文件第一次打开时可能会出现安全警告。下载并没有损坏；下面每一节都说明了该怎么做。
-
 ### macOS
 
 用 [Homebrew](https://brew.sh) 安装，它会用公布的校验和核对下载，打开时没有警告：
@@ -126,7 +124,7 @@ Konjugate 尚未进行代码签名，因此从发布页面下载的文件第一�
 brew install --cask zenineasa/konjugate/konjugate
 ```
 
-也可以从[最新版本](https://github.com/zenineasa/Konjugate/releases/latest)下载适用于 Apple 芯片或 Intel 的 DMG。如果 macOS 提示“Konjugate.app 已损坏，无法打开”，请把它移到“应用程序”文件夹，并在终端中运行 `xattr -cr /Applications/Konjugate.app`，或者打开系统设置 → 隐私与安全性 → 仍要打开。
+也可以从[最新版本](https://github.com/zenineasa/Konjugate/releases/latest)下载适用于 Apple 芯片或 Intel 的 DMG。
 
 ### Windows
 

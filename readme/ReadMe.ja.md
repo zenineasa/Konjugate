@@ -114,8 +114,6 @@ SciPy や Julia のモデルは関数です。Konjugate のモデルは、実行
 
 Konjugate は macOS、Windows、Linux で動きます。現在パブリックベータです。実際の仕事に使われていますが、エンジン、ファイルスキーマ、インターフェースはリリースごとにまだ変わります。まず見てみたい方は、何もインストールせずに **[ブラウザーで試してください](https://web.konjugate.com/)**。ブラウザー版はモデルをバッチで実行し、C++ プロバイダー、FMU、アドオン、モデルアシスタントは含みません。
 
-Konjugate はまだコード署名されていないため、リリースページからダウンロードしたものを初めて開くときにセキュリティ警告が出ることがあります。ダウンロードは壊れていません。以下の各節に対処法があります。
-
 ### macOS
 
 [Homebrew](https://brew.sh) でインストールしてください。公開されたチェックサムでダウンロードを検証し、警告なしで開きます：
@@ -124,7 +122,7 @@ Konjugate はまだコード署名されていないため、リリースペー�
 brew install --cask zenineasa/konjugate/konjugate
 ```
 
-または、Apple シリコン用か Intel 用の DMG を[最新リリース](https://github.com/zenineasa/Konjugate/releases/latest)からダウンロードします。macOS が「“Konjugate.app”は壊れているため開けません」と表示したら、アプリを「アプリケーション」に移してターミナルで `xattr -cr /Applications/Konjugate.app` を実行するか、システム設定 → プライバシーとセキュリティ → 「このまま開く」を選びます。
+または、Apple シリコン用か Intel 用の DMG を[最新リリース](https://github.com/zenineasa/Konjugate/releases/latest)からダウンロードします。
 
 ### Windows
 

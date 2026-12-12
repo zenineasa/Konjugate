@@ -51,13 +51,13 @@ The engine integrates nodes sequentially on one worker. This has the least sched
 
 ### Thread pool
 
-The engine submits node integrations to a persistent shared worker pool. Nodes with the greatest estimated work are submitted first. Every task reads the same synchronization-boundary snapshot, and results are committed in stable node order after all tasks finish.
+The engine runs node integrations on a persistent shared worker pool. Each synchronization step (and, under Runge–Kutta 4, each stage) starts one task per worker; the workers take runs of nodes from a shared counter, in an order that puts the nodes with the greatest estimated work first, and each node writes only its own result, kept from one step to the next. Every node reads the same synchronization-boundary snapshot, and results are committed in stable node order after all workers finish. If nodes fail, every node still runs and the lowest-numbered node's error is reported.
 
 Thread-pool execution is useful when node workloads are large enough to run concurrently but partition boundaries would exchange too much state.
 
 ### Partitioned
 
-The engine groups nodes using METIS k-way partitioning or the built-in communication-aware greedy partitioner. METIS uses estimated node computation as vertex weights and aggregated state-dependency traffic as edge weights. The built-in algorithm balances estimated computation while keeping strongly communicating nodes together. Each partition has a persistent worker and receives an immutable, versioned boundary message for each global synchronization step.
+The engine groups nodes using METIS k-way partitioning or the built-in communication-aware greedy partitioner. METIS uses estimated node computation as vertex weights and aggregated state-dependency traffic as edge weights. The built-in algorithm balances estimated computation while keeping strongly communicating nodes together. Each partition has a persistent worker and receives an immutable, versioned boundary message for each global synchronization step. The message carries the states the partition reads as values in an order agreed once, when the partitions are set up, so no state identifier is sent or looked up per step; each partition's results reuse their storage from one step to the next.
 
 Partitioned execution currently runs inside one C++ engine process and uses an in-memory transport. It is not multi-process, distributed or multi-machine execution yet. The transport abstraction and explicit message boundary provide a foundation for those later implementations.
 

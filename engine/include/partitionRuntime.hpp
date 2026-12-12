@@ -23,6 +23,9 @@ struct PartitionBoundaryMessage {
     std::size_t synchronizationIndex = 0;
     std::size_t targetPartition = 0;
     EntityValues states;
+    // The same states as values in the order of the receiving partition's boundary layout (PartitionRuntime::setBoundaryLayout), when
+    // its sender and receiver agreed one: no state's id is sent or looked up, so a large partition's message costs a copy of its values.
+    std::vector<double> values;
 };
 
 struct PartitionNodeResult {
@@ -119,10 +122,25 @@ public:
                                                    std::chrono::milliseconds receiveTimeout,
                                                    ProviderEvaluator* providerEvaluator);
 
+    // The states a boundary message's `values` carry, in order: the partition's nodes' own states and the others' they read.
+    void setBoundaryLayout(const std::vector<EntityId>& stateIds);
+    // A result message handed back once its results have been taken (swapped out), so the next step's results reuse its storage.
+    void recycle(PartitionResultMessage&& message);
+
 private:
+    // The partition's copy of the step's snapshot, from a boundary message: the states its nodes read, every other entry 0.
+    void fillSnapshot(const PartitionBoundaryMessage& boundary, StateValues& snapshot) const;
+
     std::size_t partition_;
     const ExecutionPlan& executionPlan_;
     std::vector<std::size_t> nodeIndexes_;
+    // Where each of a boundary message's `values` goes in the plan's states (setBoundaryLayout).
+    std::vector<std::size_t> boundaryIndexes_;
+    bool hasBoundaryLayout_ = false;
+    // Kept from one step to the next, and touched only by the partition's one worker, one task after another.
+    StateValues snapshot_;
+    NodeIntegrationResult nodeScratch_;
+    std::vector<PartitionNodeResult> spareNodes_;
     TaskExecutor executor_{1};
 };
 

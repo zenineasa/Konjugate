@@ -1123,8 +1123,14 @@ public:
             }
             partitionSnapshotStateIds_[partition].assign(snapshotStateIds.begin(), snapshotStateIds.end());
         }
+        // Each boundary message carries its states as values in an order agreed here, once: the partition's snapshot state ids.
+        partitionSnapshotIndexes_.resize(partitionSnapshotStateIds_.size());
+        for (std::size_t partition = 0; partition < partitionSnapshotStateIds_.size(); ++partition) {
+            for (const auto stateId : partitionSnapshotStateIds_[partition]) partitionSnapshotIndexes_[partition].push_back(plan.stateIndexes.at(stateId));
+        }
         for (std::size_t partition = 0; partition < partitionPlan.effectivePartitions; ++partition) {
             partitionRuntimes_.push_back(std::make_unique<PartitionRuntime>(partition, plan, partitionNodeIndexes_[partition]));
+            partitionRuntimes_.back()->setBoundaryLayout(partitionSnapshotStateIds_[partition]);
         }
         partitionTransport_ = std::make_unique<InMemoryPartitionTransport>();
     }
@@ -1142,22 +1148,14 @@ public:
         const auto parameterValues = control.parameterValues;
         const auto activeSchedules = control.activeSchedules;
         for (std::size_t partition = 0; partition < partitionRuntimes_.size(); ++partition) {
-            const auto preparationStartedAt = std::chrono::steady_clock::now();
-            PartitionBoundaryMessage message;
-            message.synchronizationIndex = stepIndex;
-            message.targetPartition = partition;
-            message.states.reserve(partitionSnapshotStateIds_[partition].size());
-            for (const auto& stateId : partitionSnapshotStateIds_[partition]) {
-                message.states[stateId] = snapshot.at(plan_.stateIndexes.at(stateId));
-            }
-            communication_.messagePreparationNanoseconds += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - preparationStartedAt).count());
+            const auto preparationStartedAt = computeClockNanoseconds();
+            auto message = boundaryMessage(partition, stepIndex, snapshot);
+            communication_.messagePreparationNanoseconds += computeClockSince(preparationStartedAt);
             communication_.boundaryPayloadBytes += partitionMessagePayloadBytes(message);
             ++communication_.boundaryMessages;
-            const auto publishStartedAt = std::chrono::steady_clock::now();
+            const auto publishStartedAt = computeClockNanoseconds();
             partitionTransport_->publish(std::move(message));
-            communication_.transportPublishNanoseconds += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - publishStartedAt).count());
+            communication_.transportPublishNanoseconds += computeClockSince(publishStartedAt);
         }
         std::vector<std::future<PartitionResultMessage>> futures;
         futures.reserve(partitionRuntimes_.size());
@@ -1167,19 +1165,22 @@ public:
                 std::chrono::milliseconds(receiveTimeout_), providers, activeSchedules, endTime));
         }
         for (std::size_t partition = 0; partition < futures.size(); ++partition) {
-            const auto result = futures[partition].get();
+            auto result = futures[partition].get();
             if (result.version != 1 || result.synchronizationIndex != stepIndex || result.sourcePartition != partition) {
                 throw std::runtime_error("A partition returned an incompatible result message.");
             }
             communication_.boundaryWaitNanoseconds += result.boundaryWaitNanoseconds;
-            for (const auto& nodeResult : result.nodes) {
+            // Each node's values are swapped into the kept results, and the message, holding the storage they had, is handed back to its
+            // partition for the next step: no vector is copied, allocated or freed.
+            for (auto& nodeResult : result.nodes) {
                 auto& kept = nodeResults[nodeResult.nodeIndex];
-                kept.states.assign(nodeResult.states.begin(), nodeResult.states.end());
+                kept.states.swap(nodeResult.states);
                 kept.computeNanoseconds = nodeResult.computeNanoseconds;
-                kept.resets.assign(nodeResult.resets.begin(), nodeResult.resets.end());
-                kept.beforeResets.assign(nodeResult.beforeResets.begin(), nodeResult.beforeResets.end());
+                kept.resets.swap(nodeResult.resets);
+                kept.beforeResets.swap(nodeResult.beforeResets);
                 reported_[nodeResult.nodeIndex] = true;
             }
+            partitionRuntimes_[partition]->recycle(std::move(result));
         }
         for (std::size_t index = 0; index < nodeResults.size(); ++index) {
             if (!reported_[index]) nodeResults[index] = {};
@@ -1188,6 +1189,17 @@ public:
     }
 
     Communication communication() const override { return communication_; }
+
+    // A partition's boundary message: its snapshot states' values from `states`, in the order its runtime was given (setBoundaryLayout).
+    PartitionBoundaryMessage boundaryMessage(std::size_t partition, std::size_t sequence, const Values& states) const {
+        PartitionBoundaryMessage message;
+        message.synchronizationIndex = sequence;
+        message.targetPartition = partition;
+        const auto& indexes = partitionSnapshotIndexes_[partition];
+        message.values.resize(indexes.size());
+        for (std::size_t at = 0; at < indexes.size(); ++at) message.values[at] = states.at(indexes[at]);
+        return message;
+    }
 
     // As integrate(), a stage at a time: each partition is sent its nodes' and their neighbours' stage values, one boundary message
     // a stage, on a transport of its own so the stages' messages never meet the node-by-node steps'.
@@ -1198,20 +1210,14 @@ public:
         results.assign(plan_.nodes.size(), NodeStageResult{});
         const auto sequence = stageSequence_++;
         for (std::size_t partition = 0; partition < partitionRuntimes_.size(); ++partition) {
-            const auto preparationStartedAt = std::chrono::steady_clock::now();
-            PartitionBoundaryMessage message;
-            message.synchronizationIndex = sequence;
-            message.targetPartition = partition;
-            message.states.reserve(partitionSnapshotStateIds_[partition].size());
-            for (const auto& stateId : partitionSnapshotStateIds_[partition]) message.states[stateId] = stageStates.at(plan_.stateIndexes.at(stateId));
-            communication_.messagePreparationNanoseconds += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - preparationStartedAt).count());
+            const auto preparationStartedAt = computeClockNanoseconds();
+            auto message = boundaryMessage(partition, sequence, stageStates);
+            communication_.messagePreparationNanoseconds += computeClockSince(preparationStartedAt);
             communication_.boundaryPayloadBytes += partitionMessagePayloadBytes(message);
             ++communication_.boundaryMessages;
-            const auto publishStartedAt = std::chrono::steady_clock::now();
+            const auto publishStartedAt = computeClockNanoseconds();
             stageTransport_.publish(std::move(message));
-            communication_.transportPublishNanoseconds += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - publishStartedAt).count());
+            communication_.transportPublishNanoseconds += computeClockSince(publishStartedAt);
         }
         std::vector<std::future<PartitionStageMessage>> futures;
         futures.reserve(partitionRuntimes_.size());
@@ -1236,6 +1242,8 @@ private:
     std::size_t stageSequence_ = 0;
     std::vector<std::vector<std::size_t>> partitionNodeIndexes_;
     std::vector<std::vector<EntityId>> partitionSnapshotStateIds_;
+    // Each partition's snapshot states' places in the plan's states, in their boundary messages' order.
+    std::vector<std::vector<std::size_t>> partitionSnapshotIndexes_;
     std::vector<std::unique_ptr<PartitionRuntime>> partitionRuntimes_;
     std::unique_ptr<InMemoryPartitionTransport> partitionTransport_;
     Communication communication_;

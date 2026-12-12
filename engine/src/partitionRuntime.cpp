@@ -7,24 +7,6 @@
 namespace konjugate {
 namespace {
 
-// Thin wrapper adding this backend's own nodeIndex around the shared integrateNode()
-// (executionPlan.hpp/.cpp) -- the actual substep loop (including algebraic-task recomputation)
-// lives in exactly one place now, shared verbatim with the serial/thread-pool backend
-// (simulationRunner.cpp), so the two can never silently diverge on that logic.
-PartitionNodeResult integrateNode(const NodeExecutionPlan& node,
-                                  std::size_t nodeIndex,
-                                  const StateValues& synchronizationSnapshot,
-                                  const EntityValues& liveParameterValues,
-                                  double simulationTime,
-                                  double synchronizationStep,
-                                  ProviderEvaluator* providerEvaluator,
-                                  const std::vector<ParameterSchedule>& activeSchedules,
-                                  double synchronizationEndTime) {
-    auto result = konjugate::integrateNode(node, synchronizationSnapshot, liveParameterValues,
-                                            simulationTime, synchronizationStep, providerEvaluator, activeSchedules, synchronizationEndTime);
-    return {nodeIndex, std::move(result.states), result.computeNanoseconds, std::move(result.resets), std::move(result.beforeResets)};
-}
-
 // The states a node reads, from a boundary message into the partition's copy of the snapshot: its own, and the other nodes'
 // states its terms and provider bind.
 void fillNodeSnapshot(const ExecutionPlan& plan, const NodeExecutionPlan& node, const PartitionBoundaryMessage& boundary, StateValues& snapshot) {
@@ -82,6 +64,33 @@ PartitionRuntime::PartitionRuntime(std::size_t partition,
     }
 }
 
+void PartitionRuntime::setBoundaryLayout(const std::vector<EntityId>& stateIds) {
+    boundaryIndexes_.clear();
+    boundaryIndexes_.reserve(stateIds.size());
+    for (const auto stateId : stateIds) {
+        const auto found = executionPlan_.stateIndexes.find(stateId);
+        if (found == executionPlan_.stateIndexes.end() || found->second >= executionPlan_.initialStates.size()) {
+            throw std::invalid_argument("A partition's boundary layout references an unknown state.");
+        }
+        boundaryIndexes_.push_back(found->second);
+    }
+    hasBoundaryLayout_ = true;
+}
+
+void PartitionRuntime::recycle(PartitionResultMessage&& message) {
+    spareNodes_ = std::move(message.nodes);
+}
+
+void PartitionRuntime::fillSnapshot(const PartitionBoundaryMessage& boundary, StateValues& snapshot) const {
+    // Every entry but the boundary's 0, as a fresh vector was: the storage is kept, not the previous step's values.
+    snapshot.assign(executionPlan_.initialStates.size(), 0.0);
+    if (boundary.values.empty()) return;
+    if (!hasBoundaryLayout_ || boundary.values.size() != boundaryIndexes_.size()) {
+        throw std::runtime_error("A partition received boundary values that do not match its layout.");
+    }
+    for (std::size_t at = 0; at < boundaryIndexes_.size(); ++at) snapshot[boundaryIndexes_[at]] = boundary.values[at];
+}
+
 std::size_t PartitionRuntime::partition() const noexcept {
     return partition_;
 }
@@ -114,14 +123,25 @@ std::future<PartitionResultMessage> PartitionRuntime::submit(PartitionTransport&
         result.synchronizationIndex = synchronizationIndex;
         result.sourcePartition = partition_;
         result.boundaryWaitNanoseconds = static_cast<std::uint64_t>(std::max<std::int64_t>(0, waitNanoseconds));
-        StateValues synchronizationSnapshot(executionPlan_.initialStates.size());
-        result.nodes.reserve(nodeIndexes_.size());
-        for (const auto nodeIndex : nodeIndexes_) {
+        auto& synchronizationSnapshot = snapshot_;
+        fillSnapshot(boundary, synchronizationSnapshot);
+        // The results go into the storage of the last message handed back (recycle), each node integrated into the partition's own
+        // result and swapped into place, so a step allocates nothing for them once each has grown.
+        result.nodes = std::move(spareNodes_);
+        spareNodes_.clear();
+        result.nodes.resize(nodeIndexes_.size());
+        for (std::size_t at = 0; at < nodeIndexes_.size(); ++at) {
+            const auto nodeIndex = nodeIndexes_[at];
             const auto& node = executionPlan_.nodes[nodeIndex];
-            fillNodeSnapshot(executionPlan_, node, boundary, synchronizationSnapshot);
-            result.nodes.push_back(integrateNode(
-                node, nodeIndex, synchronizationSnapshot, parameterValues, simulationTime, synchronizationStep, providerEvaluator,
-                activeSchedules, synchronizationEndTime));
+            if (!hasBoundaryLayout_ || !boundary.states.empty()) fillNodeSnapshot(executionPlan_, node, boundary, synchronizationSnapshot);
+            integrateNodeInto(node, synchronizationSnapshot, parameterValues, simulationTime, synchronizationStep, providerEvaluator,
+                activeSchedules, synchronizationEndTime, true, nullptr, nodeScratch_);
+            auto& out = result.nodes[at];
+            out.nodeIndex = nodeIndex;
+            out.states.swap(nodeScratch_.states);
+            out.computeNanoseconds = nodeScratch_.computeNanoseconds;
+            out.resets.swap(nodeScratch_.resets);
+            out.beforeResets.swap(nodeScratch_.beforeResets);
         }
         return result;
     });
@@ -147,12 +167,13 @@ std::future<PartitionStageMessage> PartitionRuntime::submitStage(PartitionTransp
         result.synchronizationIndex = synchronizationIndex;
         result.sourcePartition = partition_;
         result.boundaryWaitNanoseconds = static_cast<std::uint64_t>(std::max<std::int64_t>(0, waitNanoseconds));
-        StateValues stageStates(executionPlan_.initialStates.size());
+        auto& stageStates = snapshot_;
+        fillSnapshot(boundary, stageStates);
         for (const auto nodeIndex : nodeIndexes_) {
             const auto& wholeNode = request.wholeModel->nodes.at(nodeIndex);
             if (wholeNode.stepped) continue;
             const auto& node = executionPlan_.nodes[nodeIndex];
-            fillNodeSnapshot(executionPlan_, node, boundary, stageStates);
+            if (!hasBoundaryLayout_ || !boundary.states.empty()) fillNodeSnapshot(executionPlan_, node, boundary, stageStates);
             result.nodes.emplace_back(nodeIndex, evaluateNodeStage(node, wholeNode, stageStates, parameterValues, activeSchedules,
                 request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, request.held->at(nodeIndex), providerEvaluator,
                 request.latches, request.sharedTermValues));
@@ -162,7 +183,8 @@ std::future<PartitionStageMessage> PartitionRuntime::submitStage(PartitionTransp
 }
 
 std::size_t partitionMessagePayloadBytes(const PartitionBoundaryMessage& message) noexcept {
-    std::size_t bytes = 0;
+    // A value in the agreed layout is counted as a state's id and value, as in `states`, so the reported payload is the same either way.
+    std::size_t bytes = message.values.size() * (sizeof(EntityId) + sizeof(double));
     for (const auto& [stateId, stateValue] : message.states) {
         static_cast<void>(stateValue);
         bytes += sizeof(stateId) + sizeof(double);

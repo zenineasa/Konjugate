@@ -810,6 +810,38 @@ void partitionRuntimeReplaysDeterministicallyThroughMessages() {
         "Partition replay was not deterministic.");
 }
 
+// A boundary message's states as values in the partition's agreed layout give the same results as by id, step after step with the
+// result storage handed back, and the same payload accounting; values that do not match the layout are refused.
+void partitionRuntimeReadsBoundaryValuesInItsLayout() {
+    const auto plan = singleNodeRuntimePlan();
+    konjugate::PartitionRuntime runtime(0, plan, {0});
+    runtime.setBoundaryLayout({2});
+    konjugate::InMemoryPartitionTransport transport;
+    const auto execute = [&](std::size_t synchronizationIndex, std::vector<double> values) {
+        auto future = runtime.submit(transport, synchronizationIndex, {}, 0.1);
+        konjugate::PartitionBoundaryMessage message{1, synchronizationIndex, 0, {}, std::move(values)};
+        transport.publish(std::move(message));
+        return future.get();
+    };
+    konjugate::PartitionBoundaryMessage counted{1, 0, 0, {}, {1}};
+    require(konjugate::partitionMessagePayloadBytes(counted) == sizeof(konjugate::EntityId) + sizeof(double),
+        "Boundary values in a layout were not counted as a state's id and value.");
+    for (std::size_t step = 1; step <= 3; ++step) {
+        auto result = execute(step, {1});
+        require(result.nodes.size() == 1 && result.nodes.front().nodeIndex == 0 && result.nodes.front().states.size() == 1 &&
+                std::abs(result.nodes.front().states.at(0) - 1.1) < 1e-12,
+            "A partition read its boundary values in its layout wrongly.");
+        runtime.recycle(std::move(result));
+    }
+    bool mismatchRefused = false;
+    try {
+        static_cast<void>(execute(4, {1, 2}));
+    } catch (const std::runtime_error&) {
+        mismatchRefused = true;
+    }
+    require(mismatchRefused, "Boundary values that do not match the partition's layout were accepted.");
+}
+
 void automaticBackendSelectionAccountsForWorkAndCommunication() {
     using konjugate::BackendSelectionReason;
     using konjugate::ExecutionBackend;
@@ -1270,6 +1302,7 @@ int main() {
         partitionTransportWaitsForDelayedMessagesAndRejectsDuplicates();
         partitionTransportReportsMissingMessagesAndWorkerFailures();
         partitionRuntimeReplaysDeterministicallyThroughMessages();
+        partitionRuntimeReadsBoundaryValuesInItsLayout();
         partitionRuntimeAppliesActiveParameterSchedules();
         partitionRuntimeHandsANodeProviderTheRemoteStatesItReads();
         nodeProgramOutputsMatchTheirBindingsByKey();

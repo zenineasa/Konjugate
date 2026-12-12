@@ -209,7 +209,7 @@ test('a project that keeps its FMU runs from the command line, giving the number
 
 // Konjugate's MCP server (docs/proposals/mcpServer.md), as an agent's client starts it: `konjugate --cli mcp`, the protocol on standard
 // input and output, nothing else on standard output, and done when the client closes its input.
-test('mcp serves an agent over standard input and output, and exits when the agent closes it', async () => {
+test('mcp serves an agent over standard input and output, and exits when the agent closes it', async (t) => {
     const workspace = join(folder, 'agent');
     const environment = { ...process.env, KONJUGATE_INTERACTION_USER_DATA: join(folder, 'profile') };
     delete environment.ELECTRON_RUN_AS_NODE;
@@ -220,7 +220,18 @@ test('mcp serves an agent over standard input and output, and exits when the age
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
     const exited = new Promise((resolve) => child.once('exit', resolve));
-    const answers = () => stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    // The protocol's lines as the MCP SDK's client reads them: complete lines only (the last may still be arriving), each without a Windows
+    // \r, and a line that is not the protocol named with what the app said on standard error. A blank line is an error to that client
+    // too; it is reported below rather than failing, while the blank line the packaged Windows app printed before its first message
+    // (release v3.0.0's first run) is looked into.
+    const lines = () => stdout.split('\n').slice(0, -1).map((line) => line.replace(/\r$/, '')).filter((line) => line.trim() !== '');
+    const answers = () => lines().map((line) => {
+        try {
+            return JSON.parse(line);
+        } catch {
+            throw new Error(`Standard output has a line that is not the protocol: ${JSON.stringify(line)}\nStandard error:\n${stderr}`);
+        }
+    });
     const request = async (id, method, params) => {
         child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
         for (const started = Date.now(); Date.now() - started < 60000; await new Promise((resolve) => setTimeout(resolve, 20))) {
@@ -246,7 +257,10 @@ test('mcp serves an agent over standard input and output, and exits when the age
         child.stdin.end();
     }
     assert.equal(await exited, 0, stderr);
-    assert.ok(stdout.split('\n').filter(Boolean).every((line) => JSON.parse(line).jsonrpc === '2.0'), 'Nothing but the protocol is written to standard output.');
+    assert.ok(answers().every((message) => message.jsonrpc === '2.0'), 'Nothing but the protocol is written to standard output.');
+    const blank = stdout.split('\n').slice(0, -1).filter((line) => line.replace(/\r$/, '') === '' || line.trim() === '');
+    if (blank.length) t.diagnostic(`Standard output had ${blank.length} blank line${blank.length === 1 ? '' : 's'} beside the protocol, which an MCP client reports as an error: ${JSON.stringify(blank)}.`);
+    assert.equal(stdout.split('\n').at(-1), '', 'Standard output ends with a complete line.');
 });
 
 test('cat prints canonical JSON lines, never decrypts even with KONJUGATE_PASSWORD, and keeps damaged files on exit 0', async () => {

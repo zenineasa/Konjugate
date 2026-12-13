@@ -444,7 +444,8 @@ jobs:
                   node scripts/packToolchains.mjs --toolchain zig
                   npm run test:zigToolchain
             - name: Release checks (code export, FMU export, accuracy benchmarks)
-              timeout-minutes: 45
+              # About 20 minutes on Apple Silicon and Linux, 25 on Windows, about 50 on the Intel Mac runner (v3.0.0).
+              timeout-minutes: 90
               shell: bash
               env:
                   PYTHON: python

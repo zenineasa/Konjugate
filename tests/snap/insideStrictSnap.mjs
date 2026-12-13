@@ -310,6 +310,8 @@ std::unique_ptr<konjugate::sdk::v1::RelationshipProvider> createRelationshipProv
         if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return { skipped: 'no display (run it under Xvfb)' };
         const app = join(process.env.SNAP, 'usr', 'lib', 'konjugate', 'Konjugate');
         // The app's processes, each as its arguments; the launcher execs the app, so its main process is the one without --type=.
+        // Chromium rewrites a child process's command line as one string, its arguments joined by spaces (setproctitle), so --type= is
+        // looked for in the whole line, not as an argument of its own (measured with Electron 45 in the strict snap, v3.0.0).
         const appProcesses = async () => {
             const found = [];
             for (const pid of (await readdir('/proc')).filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid)) {
@@ -320,7 +322,7 @@ std::unique_ptr<konjugate::sdk::v1::RelationshipProvider> createRelationshipProv
         };
         const running = execute(launcher, [join(root, 'examples', 'thermalEquilibrium.kjt')], { env: appEnvironment, timeoutMs: 20000 });
         await new Promise((done) => setTimeout(done, 10000));
-        const main = (await appProcesses()).filter(({ args }) => !args.some((arg) => arg.startsWith('--type=')));
+        const main = (await appProcesses()).filter(({ args }) => !/(^| )--type=/.test(args.join(' ')));
         const started = await running;
         assert.ok(started.timedOut, `The app ended by itself (code ${started.code}) instead of staying open:\n${started.stderr.slice(-4000)}`);
         assert.equal(main.length, 1, `Not one main process of the app while its window was open: ${main.map(({ pid, args }) => `${pid} ${args.join(' ')}`).join('; ') || 'none'}`);

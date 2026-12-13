@@ -310,19 +310,20 @@ std::unique_ptr<konjugate::sdk::v1::RelationshipProvider> createRelationshipProv
         if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return { skipped: 'no display (run it under Xvfb)' };
         const app = join(process.env.SNAP, 'usr', 'lib', 'konjugate', 'Konjugate');
         // The app's processes, each as its arguments; the launcher execs the app, so its main process is the one without --type=.
-        // Chromium rewrites a child process's command line as one string, its arguments joined by spaces (setproctitle), so --type= is
-        // looked for in the whole line, not as an argument of its own (measured with Electron 45 in the strict snap, v3.0.0).
+        // Chromium rewrites its processes' command lines, the main one's too, as one string with the arguments joined by spaces
+        // (setproctitle), so a line is split at spaces as well as at NULs (measured with Electron 45 in the strict snap, v3.0.0; no
+        // argument here holds a space).
         const appProcesses = async () => {
             const found = [];
             for (const pid of (await readdir('/proc')).filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid)) {
                 const command = await readFile(join('/proc', pid, 'cmdline'), 'utf8').catch(() => '');
-                if (command.startsWith(app)) found.push({ pid, args: command.split('\0').filter(Boolean) });
+                if (command.startsWith(app)) found.push({ pid, args: command.split(/[\0 ]/).filter(Boolean) });
             }
             return found;
         };
         const running = execute(launcher, [join(root, 'examples', 'thermalEquilibrium.kjt')], { env: appEnvironment, timeoutMs: 20000 });
         await new Promise((done) => setTimeout(done, 10000));
-        const main = (await appProcesses()).filter(({ args }) => !/(^| )--type=/.test(args.join(' ')));
+        const main = (await appProcesses()).filter(({ args }) => !args.some((arg) => arg.startsWith('--type=')));
         const started = await running;
         assert.ok(started.timedOut, `The app ended by itself (code ${started.code}) instead of staying open:\n${started.stderr.slice(-4000)}`);
         assert.equal(main.length, 1, `Not one main process of the app while its window was open: ${main.map(({ pid, args }) => `${pid} ${args.join(' ')}`).join('; ') || 'none'}`);

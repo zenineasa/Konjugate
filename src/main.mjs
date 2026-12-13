@@ -3,7 +3,7 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { access, copyFile, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
 import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
@@ -4989,8 +4989,11 @@ async function runMcpServerCli(args) {
     extensionStateStore = createExtensionStateStore({ directory: join(app.getPath('userData'), 'packages') });
     try {
         const { startServer } = await import('./mcpServer/main.mjs');
+        // On Windows, Electron gives its main process an empty stand-in for process.stdin, which ends at once, though the client's pipe
+        // is there: it is read through its descriptor instead (measured with Electron 45.6.0 on Windows 11).
+        const input = process.platform === 'win32' ? createReadStream(null, { fd: 0 }) : process.stdin;
         await startServer({
-            argv: args, applicationPath: app.getAppPath(), engineOptions: await engineOptions(), userData: app.getPath('userData'),
+            argv: args, input, applicationPath: app.getAppPath(), engineOptions: await engineOptions(), userData: app.getPath('userData'),
             openFile: async (path) => {
                 const failure = await shell.openPath(path);
                 if (failure) throw new Error(`The file could not be opened: ${failure}`);

@@ -222,8 +222,8 @@ test('mcp serves an agent over standard input and output, and exits when the age
     const exited = new Promise((resolve) => child.once('exit', resolve));
     // The protocol's lines as the MCP SDK's client reads them: complete lines only (the last may still be arriving), each without a Windows
     // \r, and a line that is not the protocol named with what the app said on standard error. A blank line is an error to that client
-    // too; it is reported below rather than failing, while the blank line the packaged Windows app printed before its first message
-    // (release v3.0.0's first run) is looked into.
+    // too (it reports it and reads on); it is reported below rather than failing, since Electron on Windows writes one at startup,
+    // before any of the app's code runs (measured with Electron 45.6.0 on Windows 11).
     const lines = () => stdout.split('\n').slice(0, -1).map((line) => line.replace(/\r$/, '')).filter((line) => line.trim() !== '');
     const answers = () => lines().map((line) => {
         try {

@@ -6,6 +6,7 @@
 // Plain C++ with no dependency beyond the standard library: the engine includes it, and C++ code export pastes it into the
 // program it writes, so the exported program steps with exactly this arithmetic.
 
+#include "stepScratch.hpp"
 #include <cstddef>
 #include <vector>
 
@@ -35,7 +36,12 @@ template <typename Evaluate>
 void rungeKutta4GlobalStep(double startTime, double globalStep, std::size_t steps, std::vector<double>& states,
                            const std::vector<unsigned char>& integrated, Evaluate&& evaluate) {
     const std::size_t count = states.size();
-    std::vector<double> k1(count, 0.0), k2(count, 0.0), k3(count, 0.0), k4(count, 0.0), stage(states);
+    StepScratch scratch;
+    auto& k1 = scratch.zeros(count);
+    auto& k2 = scratch.zeros(count);
+    auto& k3 = scratch.zeros(count);
+    auto& k4 = scratch.zeros(count);
+    auto& stage = scratch.copy(states);
     const double h = globalStep / static_cast<double>(steps);
     const double half = 0.5 * h;
     for (std::size_t step = 0; step < steps; ++step) {

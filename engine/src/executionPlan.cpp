@@ -849,6 +849,94 @@ double runProgram(const ExpressionProgram& program, Read& read) {
     return runInstructions(program.instructions.data(), program.instructions.size(), program.depth, read);
 }
 
+// Runs a term's program as a kernel runs it (KernelInstruction): each operation as runInstructions does it, reading states from the
+// plan's, parameters from the term's resolved values, and latches checked as the kernel's reads checked them.
+double runKernelSteps(const KernelInstruction* steps, std::size_t count, std::size_t depth, const double* states, const double* parameters,
+                      double time, const std::vector<double>* latches) {
+    constexpr std::size_t onFrame = 64;
+    double frame[onFrame];
+    std::vector<double> large;
+    double* stack = frame;
+    if (depth > onFrame) {
+        large.resize(depth);
+        stack = large.data();
+    }
+    std::size_t top = 0;
+    for (std::size_t at = 0; at < count; ++at) {
+        const auto& step = steps[at];
+        switch (step.code) {
+            case KernelCode::literal: stack[top++] = step.value; break;
+            case KernelCode::state: stack[top++] = states[step.index]; break;
+            case KernelCode::parameter: stack[top++] = parameters[step.index]; break;
+            case KernelCode::time: stack[top++] = time; break;
+            case KernelCode::latch: stack[top++] = latches->at(step.index); break;
+            case KernelCode::addLiteral: stack[top - 1] += step.value; break;
+            case KernelCode::addState: stack[top - 1] += states[step.index]; break;
+            case KernelCode::addParameter: stack[top - 1] += parameters[step.index]; break;
+            case KernelCode::subtractLiteral: stack[top - 1] += -step.value; break;
+            case KernelCode::subtractState: stack[top - 1] += -states[step.index]; break;
+            case KernelCode::subtractParameter: stack[top - 1] += -parameters[step.index]; break;
+            case KernelCode::multiplyLiteral: stack[top - 1] *= step.value; break;
+            case KernelCode::multiplyState: stack[top - 1] *= states[step.index]; break;
+            case KernelCode::multiplyParameter: stack[top - 1] *= parameters[step.index]; break;
+            case KernelCode::divideLiteral: stack[top - 1] = stack[top - 1] / step.value; break;
+            case KernelCode::divideState: stack[top - 1] = stack[top - 1] / states[step.index]; break;
+            case KernelCode::divideParameter: stack[top - 1] = stack[top - 1] / parameters[step.index]; break;
+            case KernelCode::add: --top; stack[top - 1] += stack[top]; break;
+            case KernelCode::multiply: --top; stack[top - 1] *= stack[top]; break;
+            case KernelCode::negate: stack[top - 1] = -stack[top - 1]; break;
+            case KernelCode::divide: --top; stack[top - 1] = stack[top - 1] / stack[top]; break;
+            case KernelCode::power: --top; stack[top - 1] = std::pow(stack[top - 1], stack[top]); break;
+            case KernelCode::squareRoot: stack[top - 1] = std::sqrt(stack[top - 1]); break;
+            case KernelCode::absolute: stack[top - 1] = std::abs(stack[top - 1]); break;
+            case KernelCode::exponential: stack[top - 1] = std::exp(stack[top - 1]); break;
+            case KernelCode::logarithm: stack[top - 1] = std::log(stack[top - 1]); break;
+            case KernelCode::sine: stack[top - 1] = std::sin(stack[top - 1]); break;
+            case KernelCode::cosine: stack[top - 1] = std::cos(stack[top - 1]); break;
+            case KernelCode::tangent: stack[top - 1] = std::tan(stack[top - 1]); break;
+            case KernelCode::arcsine: stack[top - 1] = std::asin(stack[top - 1]); break;
+            case KernelCode::arccosine: stack[top - 1] = std::acos(stack[top - 1]); break;
+            case KernelCode::arctangent: stack[top - 1] = std::atan(stack[top - 1]); break;
+            case KernelCode::arctangent2: --top; stack[top - 1] = std::atan2(stack[top - 1], stack[top]); break;
+            case KernelCode::hyperbolicTangent: stack[top - 1] = std::tanh(stack[top - 1]); break;
+            case KernelCode::hyperbolicSine: stack[top - 1] = std::sinh(stack[top - 1]); break;
+            case KernelCode::hyperbolicCosine: stack[top - 1] = std::cosh(stack[top - 1]); break;
+            case KernelCode::inverseHyperbolicSine: stack[top - 1] = std::asinh(stack[top - 1]); break;
+            case KernelCode::inverseHyperbolicCosine: stack[top - 1] = std::acosh(stack[top - 1]); break;
+            case KernelCode::inverseHyperbolicTangent: stack[top - 1] = std::atanh(stack[top - 1]); break;
+            case KernelCode::sign: stack[top - 1] = signOf(stack[top - 1]); break;
+            case KernelCode::floor: stack[top - 1] = std::floor(stack[top - 1]); break;
+            case KernelCode::ceiling: stack[top - 1] = std::ceil(stack[top - 1]); break;
+            case KernelCode::errorFunction: stack[top - 1] = std::erf(stack[top - 1]); break;
+            case KernelCode::minimum: --top; stack[top - 1] = std::min(stack[top - 1], stack[top]); break;
+            case KernelCode::maximum: --top; stack[top - 1] = std::max(stack[top - 1], stack[top]); break;
+            case KernelCode::compare: {
+                const double left = stack[top - 2];
+                const double right = stack[top - 1];
+                bool holds = false;
+                switch (step.index) {
+                    case 0: holds = left < right; break;
+                    case 1: holds = left <= right; break;
+                    case 2: holds = left > right; break;
+                    case 3: holds = left >= right; break;
+                    case 4: holds = left == right; break;
+                    default: holds = left != right; break;
+                }
+                stack[top - 2] = right;
+                stack[top - 1] = holds ? 1.0 : 0.0;
+                break;
+            }
+            case KernelCode::logicalNot: stack[top - 1] = stack[top - 1] == 0.0 ? 1.0 : 0.0; break;
+            case KernelCode::jump: at = step.index - 1; break;
+            case KernelCode::jumpIfZero: if (stack[--top] == 0.0) at = step.index - 1; break;
+            case KernelCode::jumpIfNonzero: if (stack[--top] != 0.0) at = step.index - 1; break;
+            case KernelCode::pop: --top; break;
+            case KernelCode::fail: throw std::runtime_error(programFailures[std::min<std::size_t>(step.index, 3)]);
+        }
+    }
+    return stack[0];
+}
+
 // An expression's value: by its program when it has one, otherwise by walking its tree.
 template <typename Read>
 double evaluateCompiled(const CompiledExpression& expression, const ExpressionProgram& program, Read& read) {
@@ -883,6 +971,82 @@ std::size_t CompiledExpression::operationCount() const noexcept {
 namespace {
 // A term's value as recorded: negated for a two-way relationship's far end, refused when not finite (defined below).
 double finalizeContribution(const ContributionTask& task, double contribution);
+
+// A term's program as the kernel runs it (KernelInstruction), each symbol read through `inputs` (the kernel's for the term), into `out`;
+// false, with nothing added, for a program with an instruction a kernel's program never has (it then runs as compiled). A read followed
+// by add, multiply or divide, or by negate and add, is one instruction, unless a jump lands inside the pair.
+bool appendKernelSteps(const ExpressionInstruction* instructions, std::size_t count, const NodeStageKernel::Input* inputs, std::size_t inputCount,
+                       std::vector<KernelInstruction>& out) {
+    std::vector<KernelInstruction> plain;
+    plain.reserve(count);
+    std::vector<unsigned char> target(count + 1, 0);
+    for (std::size_t at = 0; at < count; ++at) {
+        const auto& instruction = instructions[at];
+        KernelInstruction step{KernelCode::literal, instruction.index, instruction.value};
+        switch (instruction.code) {
+            case InstructionCode::literal: step = {KernelCode::literal, 0, instruction.value}; break;
+            case InstructionCode::symbol: {
+                if (instruction.index >= inputCount) return false;
+                const auto& input = inputs[instruction.index];
+                switch (input.source) {
+                    case NodeStageKernel::Source::state: step = {KernelCode::state, input.index, 0}; break;
+                    case NodeStageKernel::Source::parameter: step = {KernelCode::parameter, input.index, 0}; break;
+                    case NodeStageKernel::Source::time: step = {KernelCode::time, 0, 0}; break;
+                    case NodeStageKernel::Source::latch: step = {KernelCode::latch, input.index, 0}; break;
+                }
+                break;
+            }
+            case InstructionCode::state: case InstructionCode::resolved: case InstructionCode::definition: return false;
+#define KONJUGATE_KERNEL_CODE(name) case InstructionCode::name: step.code = KernelCode::name; break;
+            KONJUGATE_KERNEL_CODE(add) KONJUGATE_KERNEL_CODE(multiply) KONJUGATE_KERNEL_CODE(negate) KONJUGATE_KERNEL_CODE(divide)
+            KONJUGATE_KERNEL_CODE(power) KONJUGATE_KERNEL_CODE(squareRoot) KONJUGATE_KERNEL_CODE(absolute) KONJUGATE_KERNEL_CODE(exponential)
+            KONJUGATE_KERNEL_CODE(logarithm) KONJUGATE_KERNEL_CODE(sine) KONJUGATE_KERNEL_CODE(cosine) KONJUGATE_KERNEL_CODE(tangent)
+            KONJUGATE_KERNEL_CODE(arcsine) KONJUGATE_KERNEL_CODE(arccosine) KONJUGATE_KERNEL_CODE(arctangent) KONJUGATE_KERNEL_CODE(arctangent2)
+            KONJUGATE_KERNEL_CODE(hyperbolicTangent) KONJUGATE_KERNEL_CODE(hyperbolicSine) KONJUGATE_KERNEL_CODE(hyperbolicCosine)
+            KONJUGATE_KERNEL_CODE(inverseHyperbolicSine) KONJUGATE_KERNEL_CODE(inverseHyperbolicCosine) KONJUGATE_KERNEL_CODE(inverseHyperbolicTangent)
+            KONJUGATE_KERNEL_CODE(sign) KONJUGATE_KERNEL_CODE(floor) KONJUGATE_KERNEL_CODE(ceiling) KONJUGATE_KERNEL_CODE(errorFunction)
+            KONJUGATE_KERNEL_CODE(minimum) KONJUGATE_KERNEL_CODE(maximum) KONJUGATE_KERNEL_CODE(compare) KONJUGATE_KERNEL_CODE(logicalNot)
+            KONJUGATE_KERNEL_CODE(jump) KONJUGATE_KERNEL_CODE(jumpIfZero) KONJUGATE_KERNEL_CODE(jumpIfNonzero) KONJUGATE_KERNEL_CODE(pop)
+            KONJUGATE_KERNEL_CODE(fail)
+#undef KONJUGATE_KERNEL_CODE
+        }
+        if (step.code == KernelCode::jump || step.code == KernelCode::jumpIfZero || step.code == KernelCode::jumpIfNonzero) {
+            if (instruction.index > count) return false;
+            target[instruction.index] = 1;
+        }
+        plain.push_back(step);
+    }
+    // The fused forms of a read: of a literal, a state or a parameter (the time and latches are read as they are).
+    const auto fused = [](KernelCode read, KernelCode literal, KernelCode state, KernelCode parameter) {
+        return read == KernelCode::literal ? literal : read == KernelCode::state ? state : parameter;
+    };
+    const auto fusable = [](KernelCode code) { return code == KernelCode::literal || code == KernelCode::state || code == KernelCode::parameter; };
+    std::vector<std::uint32_t> position(count + 1, 0);
+    const auto first = out.size();
+    for (std::size_t at = 0; at < count;) {
+        position[at] = static_cast<std::uint32_t>(out.size() - first);
+        auto step = plain[at];
+        std::size_t taken = 1;
+        if (fusable(step.code) && at + 1 < count && !target[at + 1]) {
+            const auto next = plain[at + 1].code;
+            if (next == KernelCode::add) step.code = fused(step.code, KernelCode::addLiteral, KernelCode::addState, KernelCode::addParameter), taken = 2;
+            else if (next == KernelCode::multiply) step.code = fused(step.code, KernelCode::multiplyLiteral, KernelCode::multiplyState, KernelCode::multiplyParameter), taken = 2;
+            else if (next == KernelCode::divide) step.code = fused(step.code, KernelCode::divideLiteral, KernelCode::divideState, KernelCode::divideParameter), taken = 2;
+            else if (next == KernelCode::negate && at + 2 < count && !target[at + 2] && plain[at + 2].code == KernelCode::add) {
+                step.code = fused(step.code, KernelCode::subtractLiteral, KernelCode::subtractState, KernelCode::subtractParameter);
+                taken = 3;
+            }
+        }
+        for (std::size_t inside = 1; inside < taken; ++inside) position[at + inside] = position[at];
+        out.push_back(step);
+        at += taken;
+    }
+    position[count] = static_cast<std::uint32_t>(out.size() - first);
+    for (auto step = out.begin() + static_cast<std::ptrdiff_t>(first); step != out.end(); ++step) {
+        if (step->code == KernelCode::jump || step->code == KernelCode::jumpIfZero || step->code == KernelCode::jumpIfNonzero) step->index = position[step->index];
+    }
+    return true;
+}
 }
 
 std::optional<NodeStageKernel> compileNodeStageKernel(const NodeExecutionPlan& stage, std::size_t stateCount) {
@@ -924,8 +1088,14 @@ std::optional<NodeStageKernel> compileNodeStageKernel(const NodeExecutionPlan& s
         kernel.sharedTermSlots.push_back(task.sharedTermSlot);
         if (task.sharedTermSlot != most) kernel.readsSharedTerms = true;
         if (kernel.instructions.size() + task.program.instructions.size() >= most || task.program.depth >= most) return std::nullopt;
-        kernel.terms.push_back({static_cast<std::uint32_t>(kernel.instructions.size()), static_cast<std::uint32_t>(task.program.instructions.size()),
-            static_cast<std::uint32_t>(task.program.depth), task.negateOutput});
+        NodeStageKernel::Term compiled{static_cast<std::uint32_t>(kernel.instructions.size()), static_cast<std::uint32_t>(task.program.instructions.size()),
+            static_cast<std::uint32_t>(task.program.depth), task.negateOutput};
+        compiled.firstStep = static_cast<std::uint32_t>(kernel.steps.size());
+        if (appendKernelSteps(task.program.instructions.data(), task.program.instructions.size(), kernel.inputs.data() + kernel.firstInput.back(), symbols,
+                              kernel.steps)) {
+            compiled.stepCount = static_cast<std::uint32_t>(kernel.steps.size() - compiled.firstStep);
+        }
+        kernel.terms.push_back(compiled);
         kernel.instructions.insert(kernel.instructions.end(), task.program.instructions.begin(), task.program.instructions.end());
     }
     // reduceContributions' order: by sequence, stably; each state's first term sets its sum.
@@ -976,6 +1146,11 @@ std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExe
         const auto sharedSlot = kernel.sharedTermSlots[term];
         if (sharedTermValues && sharedSlot < sharedTermValues->size()) {
             values[term] = finalize(term, compiled, (*sharedTermValues)[sharedSlot]);
+            continue;
+        }
+        if (compiled.stepCount) {
+            values[term] = finalize(term, compiled, runKernelSteps(kernel.steps.data() + compiled.firstStep, compiled.stepCount, compiled.depth, states,
+                kernel.hasParameters ? parameters[term].data() : nullptr, stageTime, latches));
             continue;
         }
         const auto* inputs = kernel.inputs.data() + kernel.firstInput[term];

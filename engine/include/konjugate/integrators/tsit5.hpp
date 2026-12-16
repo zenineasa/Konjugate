@@ -13,6 +13,7 @@
 // code export pastes it into the program it writes, so the exported program steps with exactly this arithmetic.
 
 #include "dormandPrince54.hpp"
+#include "stepScratch.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -71,8 +72,18 @@ void tsit5GlobalStepWithEvents(double startTime, double endTime, std::vector<dou
     const std::size_t count = states.size();
     const double globalStep = endTime - startTime;
     const double stateCount = static_cast<double>(std::max<std::size_t>(1, dormandPrince54Detail::groupedCount(errorGroups)));
-    std::vector<double> k1(count, 0.0), k2(count, 0.0), k3(count, 0.0), k4(count, 0.0), k5(count, 0.0), k6(count, 0.0), k7(count, 0.0);
-    std::vector<double> stage(states), next(states), sixth(states), point(states);
+    StepScratch scratch;
+    auto& k1 = scratch.zeros(count);
+    auto& k2 = scratch.zeros(count);
+    auto& k3 = scratch.zeros(count);
+    auto& k4 = scratch.zeros(count);
+    auto& k5 = scratch.zeros(count);
+    auto& k6 = scratch.zeros(count);
+    auto& k7 = scratch.zeros(count);
+    auto& stage = scratch.copy(states);
+    auto& next = scratch.copy(states);
+    auto& sixth = scratch.copy(states);
+    auto& point = scratch.copy(states);
     std::size_t evaluation = 0;
     const auto call = [&](double time, const std::vector<double>& values, std::vector<double>& derivatives) {
         evaluate(evaluation, time, values, derivatives);

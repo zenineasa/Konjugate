@@ -14,8 +14,10 @@
 // engine includes it, and C++ code export pastes it into the program it writes.
 
 #include "rodas4.hpp"
+#include "stepScratch.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -84,10 +86,25 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
     const auto& integratedStates = system.integratedStates;
     const double globalStep = endTime - startTime;
     const double stateCount = static_cast<double>(std::max<std::size_t>(1, n));
-    std::vector<double> f0(count, 0.0), derivative(count, 0.0), dT(n, 0.0), jacobian(system.rowStart[n], 0.0);
-    std::vector<std::vector<double>> k(S, std::vector<double>(n, 0.0));
-    std::vector<double> rhs(n), w1(n), w2(n), w3(n);
-    std::vector<double> stage(states), next(states), point(states), estimate(count, 0.0);
+    StepScratch scratch;
+    auto& f0 = scratch.zeros(count);
+    auto& derivative = scratch.zeros(count);
+    auto& dT = scratch.zeros(n);
+    auto& jacobian = scratch.zeros(system.rowStart[n]);
+    // The stages' increments, each n zeros from the scratch, indexed as a vector of them.
+    struct Stages {
+        std::array<std::vector<double>*, S> at{};
+        std::vector<double>& operator[](std::size_t index) const { return *at[index]; }
+    } k;
+    for (std::size_t index = 0; index < S; ++index) k.at[index] = &scratch.zeros(n);
+    auto& rhs = scratch.zeros(n);
+    auto& w1 = scratch.zeros(n);
+    auto& w2 = scratch.zeros(n);
+    auto& w3 = scratch.zeros(n);
+    auto& stage = scratch.copy(states);
+    auto& next = scratch.copy(states);
+    auto& point = scratch.copy(states);
+    auto& estimate = scratch.zeros(count);
     std::size_t evaluation = 0;
     const auto call = [&](double time, const std::vector<double>& values, std::vector<double>& derivatives) {
         evaluate(evaluation, time, values, derivatives);
@@ -298,7 +315,7 @@ void rodas5pGlobalStepWithEvents(double startTime, double endTime, std::vector<d
         statistics.largestStep = std::max(statistics.largestStep, step);
         if constexpr (ObservesRosenbrockStages<Events>) {
             std::vector<const std::vector<double>*> stages;
-            for (const auto& stageK : k) stages.push_back(&stageK);
+            for (std::size_t index = 0; index < S; ++index) stages.push_back(k.at[index]);
             events.acceptedRosenbrock(time, step, endStage, states, stages);
         }
         while (nextSample < sampleTimes.size() && sampleTimes[nextSample] <= end) {

@@ -12,6 +12,7 @@
 // Konjugate's own): the engine includes it, and C++ code export pastes it into the program it writes.
 
 #include "stiffSystem.hpp"
+#include "stepScratch.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -179,9 +180,22 @@ void rodas4GlobalStepWithEvents(double startTime, double endTime, std::vector<do
     const auto& integratedStates = system.integratedStates;
     const double globalStep = endTime - startTime;
     const double stateCount = static_cast<double>(std::max<std::size_t>(1, n));
-    std::vector<double> f0(count, 0.0), derivative(count, 0.0), dT(n, 0.0), jacobian(system.rowStart[n], 0.0);
-    std::vector<double> k1(n), k2(n), k3(n), k4(n), k5(n), k6(n), rhs(n);
-    std::vector<double> stage(states), next(states), point(states), estimate(count, 0.0);
+    StepScratch scratch;
+    auto& f0 = scratch.zeros(count);
+    auto& derivative = scratch.zeros(count);
+    auto& dT = scratch.zeros(n);
+    auto& jacobian = scratch.zeros(system.rowStart[n]);
+    auto& k1 = scratch.zeros(n);
+    auto& k2 = scratch.zeros(n);
+    auto& k3 = scratch.zeros(n);
+    auto& k4 = scratch.zeros(n);
+    auto& k5 = scratch.zeros(n);
+    auto& k6 = scratch.zeros(n);
+    auto& rhs = scratch.zeros(n);
+    auto& stage = scratch.copy(states);
+    auto& next = scratch.copy(states);
+    auto& point = scratch.copy(states);
+    auto& estimate = scratch.zeros(count);
     std::size_t evaluation = 0;
     const auto call = [&](double time, const std::vector<double>& values, std::vector<double>& derivatives) {
         evaluate(evaluation, time, values, derivatives);

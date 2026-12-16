@@ -1026,11 +1026,10 @@ public:
 
     const std::vector<NodeStageResult>& evaluateStage(const Values& stageStates, const RunControl& control, const StageRequest& request,
         ProviderRuntime* providers) override {
-        // The nodes are evaluated one after another, so the stage is timed once and its time shared among them (shareStageTime):
-        // timing every node cost about a quarter of a large model's run.
-        const auto startedAt = computeClockNanoseconds();
+        // The nodes are evaluated one after another and not timed here: the run times the whole global step and shares its time among
+        // them by the terms each evaluated (timesItsNodes). Timing every node cost about a quarter of a large model's run, and timing every
+        // stage a sixth of a small model's with short global steps.
         stageResults_.resize(plan_.nodes.size());
-        evaluatedNodes_.assign(plan_.nodes.size(), false);
         auto& scratch = threadStageScratch();
         const auto* summed = request.summedNodes ? request.summedNodes->data() : nullptr;
         for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
@@ -1039,14 +1038,11 @@ public:
             evaluateNodeStageInto(plan_.nodes[index], wholeNode, stageStates, control.parameterValues, control.activeSchedules,
                 request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, request.held->at(index), providers, request.latches,
                 stageResults_[index], false, request.sharedTermValues, &scratch);
-            evaluatedNodes_[index] = true;
         }
-        shareStageTime(stageResults_, evaluatedNodes_, computeClockSince(startedAt));
         return stageResults_;
     }
 
 private:
-    std::vector<bool> evaluatedNodes_;
     std::vector<std::uint64_t> nodeWeights_;
     std::vector<bool> allNodes_;
 };
@@ -1923,6 +1919,12 @@ private:
     std::uint64_t summedStages = 0;
     std::uint64_t summedNanoseconds = 0;
     void settleSummedMetrics();
+    // Under an executor that does not time its nodes (the serial one), the terms each node evaluated in the current whole-model global
+    // step, its summed stages counted apart: the step's time is shared among the nodes by these at its end.
+    std::vector<std::uint64_t> stepTermWeights;
+    std::vector<bool> stepTermIncluded;
+    std::vector<std::uint64_t> stepTermShares;
+    std::uint64_t stepSummedStages = 0;
     std::uint64_t synchronizationComputeNanoseconds = 0;
     std::vector<Sample> samples;
     // The parts recorded with each sample (recordedParts), and their values from the states as they stand at `time`, with the
@@ -4452,12 +4454,18 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     const bool batchTerms = !wholeModel.termBatches.empty() && stepExecutor->nodesReadStageStates();
     // And the nodes whose every term then has a slot, summed from the slots in one pass (sumSharedTerms) rather than node by node.
     const bool sumShared = batchTerms && !wholeModel.sharedSums.empty();
+    // Whether the executor times its nodes; when not, the whole step's time is shared among them at its end, by the terms each evaluated.
+    const bool timesNodes = stepExecutor->timesItsNodes();
+    if (!timesNodes) {
+        stepTermWeights.assign(executionPlan.nodes.size(), 0);
+        stepSummedStages = 0;
+    }
     const auto evaluateAt = [&](bool atStart, double time, const Values& stageStates, Values& derivatives) {
         request.stageTime = time;
         request.evaluateHeld = atStart;
         request.summedNodes = nullptr;
         if (!wholeModel.sharedArrayTerms.empty() || batchTerms) {
-            const auto startedAt = sumShared ? computeClockNanoseconds() : std::uint64_t{0};
+            const auto startedAt = sumShared && timesNodes ? computeClockNanoseconds() : std::uint64_t{0};
             evaluateSharedArrayTerms(wholeModel, stageStates, runControl.parameterValues, runControl.activeSchedules, time, request.latches, sharedTermValues);
             if (batchTerms) evaluateTermBatches(wholeModel, stageStates, runControl.parameterValues, runControl.activeSchedules, time, sharedTermValues);
             request.sharedTermValues = &sharedTermValues;
@@ -4466,7 +4474,8 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             if (sumShared && sumSharedTerms(wholeModel, sharedTermValues, derivatives)) {
                 request.summedNodes = &wholeModel.summedNodes;
                 ++summedStages;
-                summedNanoseconds += computeClockSince(startedAt);
+                if (timesNodes) summedNanoseconds += computeClockSince(startedAt);
+                else ++stepSummedStages;
             }
         } else {
             request.sharedTermValues = nullptr;
@@ -4482,7 +4491,8 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             for (const auto& [local, value] : results[index].derivatives) derivatives[node.stateIndexes[local]] = value;
             auto& metrics = nodeMetrics[index];
             metrics.evaluatedContributions += results[index].evaluatedContributions;
-            metrics.computeNanoseconds += results[index].computeNanoseconds;
+            if (timesNodes) metrics.computeNanoseconds += results[index].computeNanoseconds;
+            else stepTermWeights[index] += results[index].evaluatedContributions;
         }
     };
     // The steps taken inside this global step, for each node's substep count.
@@ -4861,7 +4871,22 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         ++nodeMetrics[index].invocations;
         if (!wholeModel.nodes[index].stepped) nodeMetrics[index].executedSubsteps += takenSteps;
     }
-    synchronizationComputeNanoseconds += computeClockSince(synchronizationStartedAt);
+    const auto stepNanoseconds = computeClockSince(synchronizationStartedAt);
+    synchronizationComputeNanoseconds += stepNanoseconds;
+    if (!timesNodes) {
+        // The step's time less what its stepped nodes measured themselves, shared among the nodes that take part in stages by the terms
+        // each evaluated; the shares add up to it exactly.
+        std::uint64_t steppedNanoseconds = 0;
+        for (const auto& result : stepped) steppedNanoseconds += result.computeNanoseconds;
+        for (std::size_t position = 0; position < wholeModel.summedNodeList.size(); ++position) {
+            stepTermWeights[wholeModel.summedNodeList[position]] += stepSummedStages * wholeModel.summedTerms[position];
+        }
+        stepTermIncluded.assign(executionPlan.nodes.size(), true);
+        for (const auto index : wholeModel.steppedNodes) stepTermIncluded[index] = false;
+        stepTermShares.assign(executionPlan.nodes.size(), 0);
+        shareMeasuredTime(stepTermWeights, stepTermIncluded, stepNanoseconds > steppedNanoseconds ? stepNanoseconds - steppedNanoseconds : 0, stepTermShares);
+        for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) nodeMetrics[index].computeNanoseconds += stepTermShares[index];
+    }
     states = std::move(reached);
     currentTime = elapsed;
     afterGlobalStep(currentTime, synchronizationStep);

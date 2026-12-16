@@ -8,6 +8,7 @@
 // retaken to end exactly on it, and the latch flipped there. Plain C++ with no dependency beyond the standard library: the engine
 // includes it, and C++ code export pastes it into the program it writes, so the exported program locates the same events.
 
+#include "stepScratch.hpp"
 #include <algorithm>
 #include <cmath>
 #include <concepts>
@@ -308,7 +309,14 @@ template <typename Evaluate, typename SwitchingType>
 void rungeKutta4GlobalStepWithEvents(double startTime, double globalStep, std::size_t steps, std::vector<double>& states,
                                      const std::vector<unsigned char>& integrated, SwitchingType& switching, Evaluate&& evaluate) {
     const std::size_t count = states.size();
-    std::vector<double> k1(count, 0.0), k2(count, 0.0), k3(count, 0.0), k4(count, 0.0), stage(states), next(states), endRates(count, 0.0);
+    StepScratch scratch;
+    auto& k1 = scratch.zeros(count);
+    auto& k2 = scratch.zeros(count);
+    auto& k3 = scratch.zeros(count);
+    auto& k4 = scratch.zeros(count);
+    auto& stage = scratch.copy(states);
+    auto& next = scratch.copy(states);
+    auto& endRates = scratch.zeros(count);
     const double h = globalStep / static_cast<double>(steps);
     // One step of the method from (time, states) of length `length` into `next`; `first` numbers its stages 0 to 3, otherwise 4 to 7.
     const auto take = [&](std::size_t step, bool first, double time, double length) {

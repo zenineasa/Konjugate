@@ -209,6 +209,94 @@ void stageKernelMatchesTheGeneralPath() {
     require(!konjugate::compileNodeStageKernel(outOfRange, stage.size()), "A binding out of range must leave the node to the general path.");
 }
 
+// A kernel runs each term's program with its reads typed and the commonest pairs fused (KernelInstruction), and gives the general
+// path's derivatives to the bit: every fused form (a literal, a state and a parameter, each added, subtracted, multiplied and divided by),
+// the time, and conditions whose jumps land on a pair that would otherwise be fused. A case no branch of which holds fails as it did.
+void kernelInstructionsGiveTheGeneralPathsValues() {
+    using Op = konjugate::ExpressionOperation;
+    const auto op = [](Op code, std::vector<konjugate::CompiledExpression> arguments) {
+        konjugate::CompiledExpression expression;
+        expression.operation = code;
+        expression.arguments = std::move(arguments);
+        return expression;
+    };
+    const auto sum = [&](std::vector<konjugate::CompiledExpression> arguments) { return op(Op::add, std::move(arguments)); };
+    const auto minus = [&](konjugate::CompiledExpression argument) { return op(Op::negate, {std::move(argument)}); };
+    konjugate::NodeExecutionPlan node;
+    node.nodeId = 1;
+    node.stateIndexes = {2, 0};
+    const auto term = [&](std::size_t sequence, std::size_t output, konjugate::CompiledExpression expression) {
+        konjugate::ContributionTask task;
+        task.sequence = sequence;
+        task.outputStateIndex = output;
+        task.bindings = {
+            {"own", konjugate::BindingSource::localState, 0},
+            {"far", konjugate::BindingSource::synchronizationSnapshot, 0},
+            {"gain", konjugate::BindingSource::parameter, 0},
+            {"t", konjugate::BindingSource::simulationTime, 0}
+        };
+        task.bindings[0].valueIndex = 0;
+        task.bindings[1].valueIndex = 1;
+        task.bindings[2].parameterIndex = 0;
+        konjugate::CompiledParameter gain;
+        gain.id = 40;
+        gain.value = 1.75;
+        task.parameters = {gain};
+        task.expression = std::move(expression);
+        task.program = konjugate::compileExpressionProgram(task.expression);
+        return task;
+    };
+    const auto own = [] { return symbol("own", 0); };
+    const auto far = [] { return symbol("far", 1); };
+    const auto gain = [] { return symbol("gain", 2); };
+    // Each read added, subtracted, multiplied and divided by, as the nested sums compile them: a read, then the operation.
+    node.contributions.push_back(term(0, 0, sum({own(), literal(0.5), far(), gain(), minus(literal(3)), minus(far()), minus(gain()), symbol("t", 3)})));
+    node.contributions.push_back(term(1, 0, op(Op::multiply, {own(), literal(-2.5), far(), gain()})));
+    node.contributions.push_back(term(2, 1, op(Op::divide, {op(Op::divide, {op(Op::divide, {own(), literal(7)}), far()}), gain()})));
+    // Branches whose first instructions are a read and an operation, where the condition's jumps land.
+    node.contributions.push_back(term(3, 1, op(Op::conditional, {
+        op(Op::greater, {own(), literal(1)}), sum({literal(4), far()}),
+        op(Op::less, {literal(-1), own(), far()}), op(Op::multiply, {gain(), own()}),
+        literal(1), sum({minus(own()), literal(2)})
+    })));
+    auto cases = term(4, 0, op(Op::conditional, {op(Op::greater, {own(), literal(100)}), literal(1)}));
+    const auto kernel = konjugate::compileNodeStageKernel(node, 3);
+    require(kernel.has_value(), "A node of equations must get a kernel.");
+    std::size_t fused = 0, compiled = 0;
+    for (const auto& step : kernel->steps) fused += step.code >= konjugate::KernelCode::addLiteral && step.code <= konjugate::KernelCode::divideParameter;
+    for (const auto& term : kernel->terms) compiled += term.stepCount;
+    require(fused >= 12 && compiled < kernel->instructions.size(), "The kernel must fuse its reads with the operations after them.");
+    const konjugate::EntityValues overrides = {{40, -0.375}};
+    const auto parameters = konjugate::resolveParameterValues(node, overrides);
+    for (const double value : {2.0, 0.25, -0.5, -3.0, 1.0, -1.0}) {
+        const konjugate::StateValues stage = {value * 1.5 + 0.1, 9, value};
+        const konjugate::StateValues local = {stage[2], stage[0]};
+        const auto expected = konjugate::reduceContributions(konjugate::evaluateContributionTasks(node, local, stage, parameters, 0.625));
+        std::vector<std::pair<std::size_t, double>> derivatives;
+        konjugate::evaluateNodeStageKernel(*kernel, node, stage, parameters, 0.625, nullptr, derivatives);
+        require(derivatives.size() == expected.size(), "The kernel must give one derivative per state.");
+        for (std::size_t index = 0; index < expected.size(); ++index) {
+            require(derivatives[index].first == expected[index].first &&
+                std::bit_cast<std::uint64_t>(derivatives[index].second) == std::bit_cast<std::uint64_t>(expected[index].second),
+                "The kernel's derivative must equal the general path's to the bit.");
+        }
+    }
+    node.contributions.push_back(std::move(cases));
+    const auto failing = konjugate::compileNodeStageKernel(node, 3);
+    require(failing.has_value(), "A node with a case of no otherwise must still get a kernel.");
+    const auto failingParameters = konjugate::resolveParameterValues(node, overrides);
+    const konjugate::StateValues stage = {1, 9, 1};
+    const konjugate::StateValues local = {stage[2], stage[0]};
+    const auto message = [](auto&& run) {
+        try { run(); } catch (const std::exception& error) { return std::string(error.what()); }
+        return std::string();
+    };
+    std::vector<std::pair<std::size_t, double>> derivatives;
+    const auto kernelMessage = message([&] { konjugate::evaluateNodeStageKernel(*failing, node, stage, failingParameters, 0, nullptr, derivatives); });
+    const auto generalMessage = message([&] { konjugate::evaluateContributionTasks(node, local, stage, failingParameters, 0); });
+    require(!kernelMessage.empty() && kernelMessage == generalMessage, "A case no branch of which holds must fail as the general path fails.");
+}
+
 // Terms many nodes share a program with are batched (TermBatch), and every node's derivatives with the batches' values are its kernel's
 // without them, to the bit: every instruction a batch runs, a parameter plain, linked to a stored schedule, overridden live and under a
 // recorded schedule, the time, a far end's sign, and a number each member has its own of. The same program over a state and over a
@@ -1462,6 +1550,7 @@ int main() {
         reusedBuffersGiveTheSameReductionAndParameters();
         stageTimeIsSharedByContributions();
         stageKernelMatchesTheGeneralPath();
+        kernelInstructionsGiveTheGeneralPathsValues();
         termBatchesGiveTheKernelsValues();
         conditionalExpressionsPickTheFirstMatchingBranch();
         evaluationSeparatesLocalSnapshotAndLiveParameterInputs();

@@ -898,6 +898,28 @@ void evaluateContributionTasksInto(
 // every state, a parameter from its resolved values, the time, a latch -- and the values are summed per state in the order
 // reduceContributions sums them, the first setting the sum and the rest adding to it, so the derivatives are the same to the bit.
 // Compiled only for a node whose stage terms are all equations with programs (no program terms, no node provider).
+
+// What a kernel runs of a term's program: its instructions with each symbol read as what it is (a state of the plan, one of the term's
+// parameters, the time or a latch), and the commonest pairs of a read and an operation made one instruction, so a value is found and
+// used with one dispatch rather than three. Each does the operations its instructions did, with the same operands in the same order:
+// `addState i` is stack top + states[i], as `state i; add` was, and `subtractState i` is stack top + (-states[i]), as `state i; negate;
+// add` was, so the value is the same to the bit.
+enum class KernelCode : std::uint8_t {
+    literal, state, parameter, time, latch,
+    addLiteral, addState, addParameter, subtractLiteral, subtractState, subtractParameter,
+    multiplyLiteral, multiplyState, multiplyParameter, divideLiteral, divideState, divideParameter,
+    add, multiply, negate, divide, power, squareRoot, absolute, exponential, logarithm, sine, cosine, tangent, arcsine, arccosine,
+    arctangent, arctangent2, hyperbolicTangent, hyperbolicSine, hyperbolicCosine, inverseHyperbolicSine, inverseHyperbolicCosine,
+    inverseHyperbolicTangent, sign, floor, ceiling, errorFunction, minimum, maximum, compare, logicalNot, jump, jumpIfZero, jumpIfNonzero,
+    pop, fail
+};
+
+struct KernelInstruction {
+    KernelCode code = KernelCode::literal;
+    std::uint32_t index = 0;
+    double value = 0;
+};
+
 struct NodeStageKernel {
     enum class Source : std::uint8_t { state, parameter, time, latch };
     // Where one symbol of a term is read: the plan's index of a state, the term's parameter index, or the latch slot.
@@ -926,9 +948,14 @@ struct NodeStageKernel {
         std::uint32_t instructionCount = 0;
         std::uint32_t depth = 0;
         bool negate = false;
+        // The term's program as the kernel runs it (KernelInstruction): from firstStep, stepCount of them in `steps`.
+        std::uint32_t firstStep = 0;
+        std::uint32_t stepCount = 0;
     };
     std::vector<Term> terms;
+    // The terms' programs as compiled (batching groups terms by them), and as the kernel runs them.
     std::vector<ExpressionInstruction> instructions;
+    std::vector<KernelInstruction> steps;
     bool hasParameters = false;
     bool readsLatches = false;
     bool readsSharedTerms = false;

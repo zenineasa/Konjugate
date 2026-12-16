@@ -14,6 +14,7 @@
 // dependency beyond the standard library and stiffSystem.hpp: the engine includes it, and C++ code export pastes it in.
 
 #include "stiffSystem.hpp"
+#include "stepScratch.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -254,8 +255,19 @@ void bdfGlobalStepWithEvents(double startTime, double endTime, std::vector<doubl
         for (const auto index : group) if (position[index] != std::numeric_limits<std::size_t>::max()) groups.back().push_back(position[index]);
     }
 
-    std::vector<double> f0(count, 0.0), derivative(count, 0.0), dT(n, 0.0), jacobian(system.rowStart[n], 0.0);
-    std::vector<double> stage(states), predicted(n), corrected(n), correction(n), psi(n), delta(n), scale(n), point(states);
+    StepScratch scratch;
+    auto& f0 = scratch.zeros(count);
+    auto& derivative = scratch.zeros(count);
+    auto& dT = scratch.zeros(n);
+    auto& jacobian = scratch.zeros(system.rowStart[n]);
+    auto& stage = scratch.copy(states);
+    auto& predicted = scratch.zeros(n);
+    auto& corrected = scratch.zeros(n);
+    auto& correction = scratch.zeros(n);
+    auto& psi = scratch.zeros(n);
+    auto& delta = scratch.zeros(n);
+    auto& scale = scratch.zeros(n);
+    auto& point = scratch.copy(states);
     std::size_t evaluation = 0;
     const auto call = [&](double time, const std::vector<double>& values, std::vector<double>& derivatives) {
         evaluate(evaluation, time, values, derivatives);

@@ -148,12 +148,18 @@ struct WholeModelPlan {
     std::vector<HeldTerm> heldTerms;
     // One-ended relationship-array equation terms evaluated once per distinct node per stage, before the nodes (recommendation 20).
     std::vector<ContributionTask> sharedArrayTerms;
+    // Kernel terms of many nodes with the same program, evaluated together per stage, before the nodes (TermBatch): their values follow
+    // sharedArrayTerms' in the stage's shared values, termBatchSlots of them.
+    std::vector<TermBatch> termBatches;
+    std::size_t termBatchSlots = 0;
 };
 
 // `providers` says which programs are known to be pure (ProviderEvaluator::declaredPure); with none, no program is.
 WholeModelPlan buildWholeModelPlan(const ExecutionPlan& plan, const ProviderEvaluator* providers);
 // Each node's stage kernel (WholeModelNode::kernel), for a node with no held program whose stage terms allow one. Called once the
-// stage terms are final: after compileEventPlan, which rewrites their conditions to read latches.
+// stage terms are final: after compileEventPlan, which rewrites their conditions to read latches. Then the kernels' terms whose program at
+// least termBatchMinimumMembers terms share are batched (WholeModelPlan::termBatches).
+constexpr std::size_t termBatchMinimumMembers = 32;
 void compileStageKernels(const ExecutionPlan& plan, WholeModelPlan& whole);
 
 // Under Rodas4, per state of the plan, the states its derivative reads at a stage (docs/proposals/integrators.md, Jacobians for
@@ -204,6 +210,10 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
 void evaluateSharedArrayTerms(const WholeModelPlan& whole, const StateValues& stageStates,
                               const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules,
                               double stageTime, const std::vector<double>* latches, std::vector<double>& values);
+// Evaluates `whole.termBatches` at a stage, into `values` after the shared array terms' values (which it leaves as they are). Only for
+// a stage whose nodes all read `stageStates` itself: a node given other states (a partition's own copy) evaluates its terms itself.
+void evaluateTermBatches(const WholeModelPlan& whole, const StateValues& stageStates, const EntityValues& liveParameterValues,
+                         const std::vector<ParameterSchedule>& activeSchedules, double stageTime, std::vector<double>& values);
 // A stage's measured time, `stageNanoseconds`, shared among the nodes evaluated in it (`evaluated[index]`) in proportion to the
 // contributions each evaluated, equally when none did, into each one's computeNanoseconds. The shares sum to the stage's time
 // exactly, so the run's total node computation stays a measurement; each node's own figure is an estimate.

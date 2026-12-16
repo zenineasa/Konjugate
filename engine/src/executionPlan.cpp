@@ -1002,6 +1002,127 @@ std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExe
 }
 
 namespace {
+double resolveParameterValue(const CompiledParameter& parameter, const EntityValues& liveParameterValues,
+                              const std::vector<ParameterSchedule>& activeSchedules, double simulationTime);
+}
+
+bool batchableProgram(const ExpressionInstruction* instructions, std::size_t count, std::size_t inputs) {
+    if (count == 0) return false;
+    for (std::size_t at = 0; at < count; ++at) {
+        switch (instructions[at].code) {
+            case InstructionCode::symbol: if (instructions[at].index >= inputs) return false; break;
+            case InstructionCode::state: case InstructionCode::resolved: case InstructionCode::definition:
+            case InstructionCode::jump: case InstructionCode::jumpIfZero: case InstructionCode::jumpIfNonzero:
+            case InstructionCode::pop: case InstructionCode::fail:
+            // Comparisons and Not are only ever compiled with the jumps of a condition.
+            case InstructionCode::compare: case InstructionCode::logicalNot:
+                return false;
+            default: break;
+        }
+    }
+    return true;
+}
+
+void evaluateTermBatch(const TermBatch& batch, const StateValues& stageStates, const EntityValues& liveParameterValues,
+                       const std::vector<ParameterSchedule>& activeSchedules, double stageTime, double* values) {
+    // The members a chunk at a time, so its stack stays in the processor's nearest cache; each instruction is one loop over the chunk,
+    // every loop the scalar operation runInstructions does, each result stored before the next instruction reads it.
+    constexpr std::size_t chunk = 256;
+    thread_local std::vector<double> threadStack;
+    auto& stackStorage = threadStack;  // found once: on macOS each reach for a thread_local is a call of its own
+    stackStorage.resize(std::max<std::size_t>(1, batch.depth) * chunk);
+    const auto* states = stageStates.data();
+    const bool plainParameters = activeSchedules.empty() && liveParameterValues.empty();
+    for (std::size_t start = 0; start < batch.members; start += chunk) {
+        const auto count = std::min(chunk, batch.members - start);
+        double* stack = stackStorage.data();
+        std::size_t top = 0;
+        const auto level = [&](std::size_t index) { return stack + index * chunk; };
+        for (const auto& instruction : batch.instructions) {
+            switch (instruction.code) {
+                case InstructionCode::literal: {
+                    auto* out = level(top++);
+                    if (instruction.index == std::numeric_limits<std::uint32_t>::max()) {
+                        for (std::size_t m = 0; m < count; ++m) out[m] = instruction.value;
+                    } else {
+                        const auto* constants = batch.constants.data() + static_cast<std::size_t>(instruction.index) * batch.members + start;
+                        for (std::size_t m = 0; m < count; ++m) out[m] = constants[m];
+                    }
+                    break;
+                }
+                case InstructionCode::symbol: {
+                    auto* out = level(top++);
+                    const auto input = instruction.index;
+                    const auto offset = static_cast<std::size_t>(batch.column[input]) * batch.members + start;
+                    switch (batch.sources[input]) {
+                        case NodeStageKernel::Source::state: {
+                            const auto* indexes = batch.states.data() + offset;
+                            for (std::size_t m = 0; m < count; ++m) out[m] = states[indexes[m]];
+                            break;
+                        }
+                        case NodeStageKernel::Source::parameter: {
+                            // As resolveParameterValuesInto resolves them, its shortcut included.
+                            const auto* parameters = batch.parameters.data() + offset;
+                            for (std::size_t m = 0; m < count; ++m) {
+                                const auto& parameter = parameters[m];
+                                out[m] = plainParameters
+                                    ? (parameter.schedule ? evaluateParameterSchedule(*parameter.schedule, stageTime) : parameter.value)
+                                    : resolveParameterValue(parameter, liveParameterValues, activeSchedules, stageTime);
+                            }
+                            break;
+                        }
+                        case NodeStageKernel::Source::time:
+                            for (std::size_t m = 0; m < count; ++m) out[m] = stageTime;
+                            break;
+                        case NodeStageKernel::Source::latch:
+                            throw std::runtime_error("A batched term reads a latch.");
+                    }
+                    break;
+                }
+                case InstructionCode::add: { --top; auto* a = level(top - 1); const auto* b = level(top); for (std::size_t m = 0; m < count; ++m) a[m] += b[m]; break; }
+                case InstructionCode::multiply: { --top; auto* a = level(top - 1); const auto* b = level(top); for (std::size_t m = 0; m < count; ++m) a[m] *= b[m]; break; }
+                case InstructionCode::divide: { --top; auto* a = level(top - 1); const auto* b = level(top); for (std::size_t m = 0; m < count; ++m) a[m] = a[m] / b[m]; break; }
+                case InstructionCode::power: { --top; auto* a = level(top - 1); const auto* b = level(top); for (std::size_t m = 0; m < count; ++m) a[m] = std::pow(a[m], b[m]); break; }
+                case InstructionCode::arctangent2: { --top; auto* a = level(top - 1); const auto* b = level(top); for (std::size_t m = 0; m < count; ++m) a[m] = std::atan2(a[m], b[m]); break; }
+                case InstructionCode::minimum: { --top; auto* a = level(top - 1); const auto* b = level(top); for (std::size_t m = 0; m < count; ++m) a[m] = std::min(a[m], b[m]); break; }
+                case InstructionCode::maximum: { --top; auto* a = level(top - 1); const auto* b = level(top); for (std::size_t m = 0; m < count; ++m) a[m] = std::max(a[m], b[m]); break; }
+                default: {
+                    auto* a = level(top - 1);
+                    const auto unary = [&](auto operation) { for (std::size_t m = 0; m < count; ++m) a[m] = operation(a[m]); };
+                    switch (instruction.code) {
+                        case InstructionCode::negate: unary([](double x) { return -x; }); break;
+                        case InstructionCode::squareRoot: unary([](double x) { return std::sqrt(x); }); break;
+                        case InstructionCode::absolute: unary([](double x) { return std::abs(x); }); break;
+                        case InstructionCode::exponential: unary([](double x) { return std::exp(x); }); break;
+                        case InstructionCode::logarithm: unary([](double x) { return std::log(x); }); break;
+                        case InstructionCode::sine: unary([](double x) { return std::sin(x); }); break;
+                        case InstructionCode::cosine: unary([](double x) { return std::cos(x); }); break;
+                        case InstructionCode::tangent: unary([](double x) { return std::tan(x); }); break;
+                        case InstructionCode::arcsine: unary([](double x) { return std::asin(x); }); break;
+                        case InstructionCode::arccosine: unary([](double x) { return std::acos(x); }); break;
+                        case InstructionCode::arctangent: unary([](double x) { return std::atan(x); }); break;
+                        case InstructionCode::hyperbolicTangent: unary([](double x) { return std::tanh(x); }); break;
+                        case InstructionCode::hyperbolicSine: unary([](double x) { return std::sinh(x); }); break;
+                        case InstructionCode::hyperbolicCosine: unary([](double x) { return std::cosh(x); }); break;
+                        case InstructionCode::inverseHyperbolicSine: unary([](double x) { return std::asinh(x); }); break;
+                        case InstructionCode::inverseHyperbolicCosine: unary([](double x) { return std::acosh(x); }); break;
+                        case InstructionCode::inverseHyperbolicTangent: unary([](double x) { return std::atanh(x); }); break;
+                        case InstructionCode::sign: unary([](double x) { return signOf(x); }); break;
+                        case InstructionCode::floor: unary([](double x) { return std::floor(x); }); break;
+                        case InstructionCode::ceiling: unary([](double x) { return std::ceil(x); }); break;
+                        case InstructionCode::errorFunction: unary([](double x) { return std::erf(x); }); break;
+                        default: throw std::runtime_error("A batched term's program has an instruction a batch does not run.");
+                    }
+                    break;
+                }
+            }
+        }
+        const auto* result = level(0);
+        for (std::size_t m = 0; m < count; ++m) values[start + m] = result[m];
+    }
+}
+
+namespace {
 
 void compileAlgebraicRelationship(ExecutionPlan& plan, const boost::property_tree::ptree& edge, const boost::property_tree::ptree& outputs,
                                   const SharedParameters& sharedParameters,

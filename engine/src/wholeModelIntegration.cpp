@@ -4,6 +4,7 @@
 #include "computeClock.hpp"
 #include "messageArguments.hpp"
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -472,6 +473,147 @@ WholeModelPlan buildWholeModelPlan(const ExecutionPlan& plan, const ProviderEval
     return whole;
 }
 
+namespace {
+
+// The kernels' terms batched by program (TermBatch): two terms go together when their instructions are the same but for the numbers
+// they push, each symbol numbered by the order the program first reads it, and each input so numbered is of the same kind (a state, a
+// parameter or the time): `c (a - b)` with another c on every edge is one batch, each member pushing its own. A term
+// already shared (a relationship array's), reading a latch, or with a program that branches stays its kernel's. A program fewer than
+// termBatchMinimumMembers terms share is left as it is. Groups and their members are in node order, so the batches are the same every run.
+void batchKernelTerms(WholeModelPlan& whole) {
+    whole.termBatches.clear();
+    whole.termBatchSlots = 0;
+    constexpr auto most = std::numeric_limits<std::uint32_t>::max();
+    struct Group {
+        TermBatch batch;
+        // Per member: its node, its term, the kernel input positions it reads, in the batch's input order, and the numbers it pushes.
+        std::vector<std::uint32_t> nodes, terms, positions;
+        std::vector<double> numbers;
+    };
+    std::unordered_map<std::string, std::size_t> found;
+    std::vector<Group> groups;
+    std::string key;
+    std::vector<std::uint32_t> positions;
+    std::vector<double> numbers;
+    const auto append = [&](const auto& value) { key.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+    for (std::size_t nodeIndex = 0; nodeIndex < whole.nodes.size(); ++nodeIndex) {
+        const auto& wholeNode = whole.nodes[nodeIndex];
+        if (!wholeNode.kernel) continue;
+        const auto& kernel = *wholeNode.kernel;
+        for (std::size_t term = 0; term < kernel.terms.size(); ++term) {
+            if (kernel.sharedTermSlots[term] != most) continue;
+            const auto& compiled = kernel.terms[term];
+            const auto* instructions = kernel.instructions.data() + compiled.firstInstruction;
+            const auto firstInput = kernel.firstInput[term];
+            const auto inputCount = (term + 1 < kernel.firstInput.size() ? kernel.firstInput[term + 1] : kernel.inputs.size()) - firstInput;
+            if (!batchableProgram(instructions, compiled.instructionCount, inputCount)) continue;
+            key.clear();
+            positions.clear();
+            numbers.clear();
+            append(compiled.depth);
+            bool latched = false;
+            for (std::size_t at = 0; at < compiled.instructionCount; ++at) {
+                const auto& instruction = instructions[at];
+                append(instruction.code);
+                if (instruction.code == InstructionCode::literal) {
+                    numbers.push_back(instruction.value);
+                    continue;
+                }
+                if (instruction.code != InstructionCode::symbol) {
+                    append(instruction.index);
+                    append(instruction.value);
+                    continue;
+                }
+                const auto known = std::find(positions.begin(), positions.end(), instruction.index);
+                const auto input = static_cast<std::uint32_t>(std::distance(positions.begin(), known));
+                if (known == positions.end()) positions.push_back(instruction.index);
+                const auto source = kernel.inputs[firstInput + instruction.index].source;
+                if (source == NodeStageKernel::Source::latch) latched = true;
+                append(input);
+                append(source);
+            }
+            if (latched) continue;
+            const auto [entry, added] = found.emplace(key, groups.size());
+            if (added) {
+                auto& batch = groups.emplace_back().batch;
+                batch.depth = compiled.depth;
+                batch.instructions.assign(instructions, instructions + compiled.instructionCount);
+                std::uint32_t number = 0;
+                for (auto& instruction : batch.instructions) {
+                    if (instruction.code == InstructionCode::literal) instruction.index = number++;
+                    if (instruction.code != InstructionCode::symbol) continue;
+                    instruction.index = static_cast<std::uint32_t>(std::distance(positions.begin(), std::find(positions.begin(), positions.end(), instruction.index)));
+                }
+                for (const auto position : positions) batch.sources.push_back(kernel.inputs[firstInput + position].source);
+            }
+            auto& group = groups[entry->second];
+            group.nodes.push_back(static_cast<std::uint32_t>(nodeIndex));
+            group.terms.push_back(static_cast<std::uint32_t>(term));
+            group.positions.insert(group.positions.end(), positions.begin(), positions.end());
+            group.numbers.insert(group.numbers.end(), numbers.begin(), numbers.end());
+        }
+    }
+    for (auto& group : groups) {
+        const auto members = group.nodes.size();
+        if (members < termBatchMinimumMembers) continue;
+        const auto firstSlot = whole.sharedArrayTerms.size() + whole.termBatchSlots;
+        if (firstSlot + members >= most) break;
+        auto& batch = group.batch;
+        batch.members = members;
+        batch.firstSlot = static_cast<std::uint32_t>(firstSlot);
+        const auto inputs = batch.sources.size();
+        std::uint32_t stateColumns = 0, parameterColumns = 0;
+        batch.column.assign(inputs, 0);
+        for (std::size_t input = 0; input < inputs; ++input) {
+            if (batch.sources[input] == NodeStageKernel::Source::state) batch.column[input] = stateColumns++;
+            else if (batch.sources[input] == NodeStageKernel::Source::parameter) batch.column[input] = parameterColumns++;
+        }
+        batch.states.assign(static_cast<std::size_t>(stateColumns) * members, 0);
+        batch.parameters.assign(static_cast<std::size_t>(parameterColumns) * members, CompiledParameter{});
+        for (std::size_t member = 0; member < members; ++member) {
+            auto& wholeNode = whole.nodes[group.nodes[member]];
+            auto& kernel = *wholeNode.kernel;
+            const auto term = group.terms[member];
+            const auto& task = wholeNode.stageNode.contributions[term];
+            for (std::size_t input = 0; input < inputs; ++input) {
+                const auto& read = kernel.inputs[kernel.firstInput[term] + group.positions[member * inputs + input]];
+                const auto cell = static_cast<std::size_t>(batch.column[input]) * members + member;
+                if (batch.sources[input] == NodeStageKernel::Source::state) batch.states[cell] = read.index;
+                else if (batch.sources[input] == NodeStageKernel::Source::parameter) batch.parameters[cell] = task.parameters.at(read.index);
+            }
+            kernel.sharedTermSlots[term] = static_cast<std::uint32_t>(firstSlot + member);
+            kernel.readsSharedTerms = true;
+        }
+        // Each number: its value when every member pushes the same (to the bit), else a column of the members' own.
+        std::size_t numberCount = 0;
+        for (const auto& instruction : batch.instructions) numberCount += instruction.code == InstructionCode::literal;
+        std::uint32_t columns = 0;
+        for (auto& instruction : batch.instructions) {
+            if (instruction.code != InstructionCode::literal) continue;
+            const auto number = instruction.index;
+            const auto first = std::bit_cast<std::uint64_t>(group.numbers[number]);
+            bool same = true;
+            for (std::size_t member = 1; member < members && same; ++member) {
+                same = std::bit_cast<std::uint64_t>(group.numbers[member * numberCount + number]) == first;
+            }
+            if (same) {
+                instruction.index = most;
+                instruction.value = group.numbers[number];
+                continue;
+            }
+            instruction.index = columns++;
+            batch.constants.resize(static_cast<std::size_t>(columns) * members);
+            for (std::size_t member = 0; member < members; ++member) {
+                batch.constants[static_cast<std::size_t>(instruction.index) * members + member] = group.numbers[member * numberCount + number];
+            }
+        }
+        whole.termBatchSlots += members;
+        whole.termBatches.push_back(std::move(batch));
+    }
+}
+
+}
+
 void compileStageKernels(const ExecutionPlan& plan, WholeModelPlan& whole) {
     whole.sharedArrayTerms.clear();
     if (!plan.relationshipArrays.empty()) {
@@ -522,6 +664,15 @@ void compileStageKernels(const ExecutionPlan& plan, WholeModelPlan& whole) {
         node.kernel.reset();
         if (node.stepped || !node.heldNode.contributions.empty()) continue;
         node.kernel = compileNodeStageKernel(node.stageNode, plan.initialStates.size());
+    }
+    batchKernelTerms(whole);
+}
+
+void evaluateTermBatches(const WholeModelPlan& whole, const StateValues& stageStates, const EntityValues& liveParameterValues,
+                         const std::vector<ParameterSchedule>& activeSchedules, double stageTime, std::vector<double>& values) {
+    values.resize(whole.sharedArrayTerms.size() + whole.termBatchSlots);
+    for (const auto& batch : whole.termBatches) {
+        evaluateTermBatch(batch, stageStates, liveParameterValues, activeSchedules, stageTime, values.data() + batch.firstSlot);
     }
 }
 

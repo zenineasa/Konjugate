@@ -983,6 +983,9 @@ public:
     // derivatives keep their storage from one stage to the next.
     virtual const std::vector<NodeStageResult>& evaluateStage(const Values& stageStates, const RunControl& control, const StageRequest& request,
         ProviderRuntime* providers) = 0;
+    // Whether every node of a stage reads `stageStates` itself, so terms evaluated before the nodes from those states (the whole model's
+    // term batches) give each node what it would have worked out. A partition works from its own copy of the states instead.
+    virtual bool nodesReadStageStates() const { return true; }
 
 protected:
     explicit StepExecutor(const ExecutionPlan& plan) : plan_(plan) {}
@@ -1233,6 +1236,9 @@ public:
         for (std::size_t at = 0; at < indexes.size(); ++at) message.values[at] = states.at(indexes[at]);
         return message;
     }
+
+    // Each partition evaluates its nodes from its own copy of the states, filled from its boundary message, so its terms are its own.
+    bool nodesReadStageStates() const override { return false; }
 
     // As integrate(), a stage at a time: each partition is sent its nodes' and their neighbours' stage values, one boundary message
     // a stage, on a transport of its own so the stages' messages never meet the node-by-node steps'.
@@ -3102,6 +3108,10 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
     if (switching && eventPlan.shared) json << ",\"evaluatedSwitchingFunctions\":" << eventPlan.functionCount();
     const auto sharedTerms = integration.method == IntegrationMethod::nodeByNode ? executionPlan.stepSharedTerms.size() : wholeModel.sharedArrayTerms.size();
     if (sharedTerms) json << ",\"sharedArrayTerms\":" << sharedTerms;
+    // The stage terms evaluated in batches of the same program (TermBatch), when a whole-model method's stages read them.
+    if (integration.method != IntegrationMethod::nodeByNode && wholeModel.termBatchSlots && stepExecutor && stepExecutor->nodesReadStageStates()) {
+        json << ",\"batchedTerms\":" << wholeModel.termBatchSlots;
+    }
     // And the terms that read another of their node's equal to them in its evaluation instead of working themselves out.
     std::size_t readFromNode = 0;
     for (const auto& node : executionPlan.nodes) {
@@ -4415,11 +4425,15 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         : integration.method == IntegrationMethod::tsit5 ? "Adaptive, Tsit5" : "Adaptive, Dormand–Prince 5(4)", 0,
         integrationMethodStages(integration.method)};
     std::vector<double> sharedTermValues;
+    // Terms many nodes share a program with, evaluated together before the nodes (TermBatch), on a backend whose nodes read the stage's
+    // states; on any other each node's kernel evaluates them.
+    const bool batchTerms = !wholeModel.termBatches.empty() && stepExecutor->nodesReadStageStates();
     const auto evaluateAt = [&](bool atStart, double time, const Values& stageStates, Values& derivatives) {
         request.stageTime = time;
         request.evaluateHeld = atStart;
-        if (!wholeModel.sharedArrayTerms.empty()) {
+        if (!wholeModel.sharedArrayTerms.empty() || batchTerms) {
             evaluateSharedArrayTerms(wholeModel, stageStates, runControl.parameterValues, runControl.activeSchedules, time, request.latches, sharedTermValues);
+            if (batchTerms) evaluateTermBatches(wholeModel, stageStates, runControl.parameterValues, runControl.activeSchedules, time, sharedTermValues);
             request.sharedTermValues = &sharedTermValues;
         } else {
             request.sharedTermValues = nullptr;

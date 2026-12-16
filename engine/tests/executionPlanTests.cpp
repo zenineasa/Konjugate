@@ -209,6 +209,169 @@ void stageKernelMatchesTheGeneralPath() {
     require(!konjugate::compileNodeStageKernel(outOfRange, stage.size()), "A binding out of range must leave the node to the general path.");
 }
 
+// Terms many nodes share a program with are batched (TermBatch), and every node's derivatives with the batches' values are its kernel's
+// without them, to the bit: every instruction a batch runs, a parameter plain, linked to a stored schedule, overridden live and under a
+// recorded schedule, the time, a far end's sign, and a number each member has its own of. The same program over a state and over a
+// parameter makes two batches; a program too
+// few terms share, and one that branches, stay their kernels'; a value that is not finite is refused with the same message either way.
+void termBatchesGiveTheKernelsValues() {
+    using konjugate::CompiledExpression;
+    using konjugate::ExpressionOperation;
+    const auto operation = [&](ExpressionOperation code, std::vector<CompiledExpression> arguments) {
+        CompiledExpression expression;
+        expression.operation = code;
+        expression.arguments = std::move(arguments);
+        return expression;
+    };
+    const auto unary = [&](ExpressionOperation code, CompiledExpression argument) { return operation(code, {std::move(argument)}); };
+    const auto sum = [&](std::vector<CompiledExpression> arguments) { return operation(ExpressionOperation::add, std::move(arguments)); };
+    const auto x = [&] { return operation(ExpressionOperation::multiply, {literal(0.01), symbol("own", 0)}); };
+    const auto bounded = [&] { return unary(ExpressionOperation::hyperbolicTangent, x()); };
+    const auto everyOperation = sum({
+        unary(ExpressionOperation::squareRoot, unary(ExpressionOperation::absolute, x())),
+        unary(ExpressionOperation::exponential, x()),
+        unary(ExpressionOperation::logarithm, sum({unary(ExpressionOperation::absolute, x()), literal(1)})),
+        unary(ExpressionOperation::sine, x()), unary(ExpressionOperation::cosine, x()), unary(ExpressionOperation::tangent, x()),
+        unary(ExpressionOperation::arcsine, bounded()), unary(ExpressionOperation::arccosine, bounded()), unary(ExpressionOperation::arctangent, x()),
+        operation(ExpressionOperation::arctangent2, {symbol("own", 0), symbol("far", 1)}),
+        unary(ExpressionOperation::hyperbolicSine, x()), unary(ExpressionOperation::hyperbolicCosine, x()),
+        unary(ExpressionOperation::inverseHyperbolicSine, x()),
+        unary(ExpressionOperation::inverseHyperbolicCosine, sum({unary(ExpressionOperation::absolute, x()), literal(1)})),
+        unary(ExpressionOperation::inverseHyperbolicTangent, operation(ExpressionOperation::multiply, {literal(0.5), bounded()})),
+        unary(ExpressionOperation::sign, x()), unary(ExpressionOperation::floor, x()), unary(ExpressionOperation::ceiling, x()),
+        unary(ExpressionOperation::errorFunction, x()),
+        operation(ExpressionOperation::minimum, {symbol("own", 0), symbol("far", 1)}),
+        operation(ExpressionOperation::maximum, {symbol("own", 0), symbol("far", 1)}),
+        operation(ExpressionOperation::power, {sum({unary(ExpressionOperation::absolute, x()), literal(1)}), literal(1.5)}),
+        operation(ExpressionOperation::divide, {symbol("far", 1), sum({unary(ExpressionOperation::absolute, symbol("own", 0)), literal(2)})}),
+        unary(ExpressionOperation::negate, symbol("t", 3)),
+        literal(-0.0)
+    });
+    const auto difference = [&] { return sum({symbol("far", 1), unary(ExpressionOperation::negate, symbol("own", 0))}); };
+
+    // Ramp from 1 to 3 over [0, 2], the stored schedule some gains follow; a recorded one moves gain 107 to 11 from t = 0.
+    auto stored = std::make_shared<konjugate::ParameterSchedule>();
+    stored->mode = konjugate::ParameterSchedule::Mode::ramp;
+    stored->baseValue = 1;
+    stored->targetValue = 3;
+    stored->duration = 2;
+    konjugate::ParameterSchedule recorded;
+    recorded.parameterId = 107;
+    recorded.mode = konjugate::ParameterSchedule::Mode::step;
+    recorded.targetValue = 11;
+
+    constexpr std::size_t nodes = 72;
+    konjugate::ExecutionPlan plan;
+    plan.initialStates.assign(nodes, 0);
+    konjugate::WholeModelPlan whole;
+    whole.nodes.resize(nodes);
+    for (std::size_t index = 0; index < nodes; ++index) {
+        auto& node = whole.nodes[index].stageNode;
+        node.nodeId = index + 1;
+        node.stateIndexes = {index};
+        // Half the nodes read the gain as a parameter, the other half as the state two along: the same instructions, two batches.
+        const bool gainIsState = index >= nodes / 2;
+        const auto term = [&](std::size_t sequence, CompiledExpression expression) {
+            konjugate::ContributionTask task;
+            task.sequence = sequence;
+            task.outputStateIndex = 0;
+            task.bindings = {
+                {"own", konjugate::BindingSource::localState, 0},
+                {"far", konjugate::BindingSource::synchronizationSnapshot, 0},
+                {"gain", gainIsState ? konjugate::BindingSource::synchronizationSnapshot : konjugate::BindingSource::parameter, 0},
+                {"t", konjugate::BindingSource::simulationTime, 0}
+            };
+            task.bindings[0].valueIndex = 0;
+            task.bindings[1].valueIndex = (index + 1) % nodes;
+            task.bindings[2].valueIndex = (index + 2) % nodes;
+            task.bindings[2].parameterIndex = 0;
+            konjugate::CompiledParameter gain;
+            gain.id = gain.controlId = 100 + index;
+            gain.value = 0.5 + 0.25 * static_cast<double>(index);
+            gain.live = true;
+            if (index % 3 == 0) gain.schedule = stored;
+            task.parameters = {gain};
+            task.expression = std::move(expression);
+            task.program = konjugate::compileExpressionProgram(task.expression);
+            return task;
+        };
+        node.contributions.push_back(term(0, difference()));
+        node.contributions.push_back(term(1, operation(ExpressionOperation::multiply, {symbol("gain", 2), difference()})));
+        auto farEnd = term(2, everyOperation);
+        farEnd.negateOutput = index % 2 == 1;
+        node.contributions.push_back(farEnd);
+        // The same program with another number on every node: one batch, each member pushing its own.
+        node.contributions.push_back(term(4, operation(ExpressionOperation::multiply, {literal(0.125 + static_cast<double>(index)), difference()})));
+        // A program only five nodes have: left to their kernels.
+        if (index < 5) node.contributions.push_back(term(3, literal(7)));
+    }
+    konjugate::compileStageKernels(plan, whole);
+    require(whole.termBatches.size() == 5, "The shared programs must make five batches (the gain as a parameter and as a state apart).");
+    require(whole.termBatchSlots == 4 * nodes, "Every term of the four shared programs must have a slot.");
+    require(std::any_of(whole.termBatches.begin(), whole.termBatches.end(), [&](const auto& batch) { return batch.constants.size() == nodes; }),
+        "A number the members differ in must be a column of their own numbers.");
+    for (std::size_t index = 0; index < 5; ++index) {
+        require(whole.nodes[index].kernel && whole.nodes[index].kernel->sharedTermSlots[4] == std::numeric_limits<std::uint32_t>::max(),
+            "A program too few terms share must stay its kernel's.");
+    }
+
+    const auto states = [&](double offset) {
+        konjugate::StateValues values(nodes);
+        for (std::size_t index = 0; index < nodes; ++index) values[index] = offset + std::sin(static_cast<double>(index) * 1.7) * 40;
+        return values;
+    };
+    const auto check = [&](const konjugate::StateValues& stage, const konjugate::EntityValues& live, const std::vector<konjugate::ParameterSchedule>& schedules,
+                           double time) {
+        std::vector<double> shared;
+        konjugate::evaluateTermBatches(whole, stage, live, schedules, time, shared);
+        require(shared.size() == whole.termBatchSlots, "The batches must fill every slot.");
+        std::vector<konjugate::EvaluatedContribution> held;
+        for (std::size_t index = 0; index < nodes; ++index) {
+            const auto& wholeNode = whole.nodes[index];
+            konjugate::NodeStageResult batched, own;
+            konjugate::evaluateNodeStageInto(wholeNode.stageNode, wholeNode, stage, live, schedules, time, 0.1, false, 0.1, held, nullptr, nullptr,
+                batched, false, &shared);
+            konjugate::evaluateNodeStageInto(wholeNode.stageNode, wholeNode, stage, live, schedules, time, 0.1, false, 0.1, held, nullptr, nullptr,
+                own, false, nullptr);
+            require(batched.derivatives.size() == own.derivatives.size() && batched.evaluatedContributions == own.evaluatedContributions,
+                "A node's derivatives with the batches must list what its kernel lists.");
+            for (std::size_t at = 0; at < own.derivatives.size(); ++at) {
+                require(batched.derivatives[at].first == own.derivatives[at].first &&
+                    std::bit_cast<std::uint64_t>(batched.derivatives[at].second) == std::bit_cast<std::uint64_t>(own.derivatives[at].second),
+                    "A node's derivative with the batches must be its kernel's to the bit.");
+            }
+        }
+    };
+    check(states(0), {}, {}, 0.75);
+    check(states(3), {{104, -2.5}, {141, 9}}, {}, 1.25);
+    check(states(-1), {}, {recorded}, 0.5);
+
+    // A value that is not finite: refused, naming the same term, with the batches or without.
+    auto broken = states(0);
+    broken[7] = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> shared;
+    konjugate::evaluateTermBatches(whole, broken, {}, {}, 0, shared);
+    std::vector<konjugate::EvaluatedContribution> held;
+    const auto failure = [&](const std::vector<double>* values) {
+        konjugate::NodeStageResult result;
+        try {
+            konjugate::evaluateNodeStageInto(whole.nodes[7].stageNode, whole.nodes[7], broken, {}, {}, 0, 0.1, false, 0.1, held, nullptr, nullptr,
+                result, false, values);
+        } catch (const std::exception& error) {
+            return std::string(error.what());
+        }
+        return std::string();
+    };
+    const auto withBatches = failure(&shared);
+    require(!withBatches.empty() && withBatches == failure(nullptr), "A value that is not finite must be refused as the kernel refuses it.");
+
+    const std::vector<konjugate::ExpressionInstruction> branching = {
+        {konjugate::InstructionCode::symbol, 0, 0}, {konjugate::InstructionCode::jumpIfZero, 3, 0}, {konjugate::InstructionCode::literal, 0, 1}};
+    require(!konjugate::batchableProgram(branching.data(), branching.size(), 1), "A program that branches must not be batched.");
+    const std::vector<konjugate::ExpressionInstruction> outOfRange = {{konjugate::InstructionCode::symbol, 2, 0}};
+    require(!konjugate::batchableProgram(outOfRange.data(), outOfRange.size(), 2), "A program reading past its inputs must not be batched.");
+}
+
 // A stage timed as a whole is shared among the nodes it evaluated, by their contributions: the shares add up to the stage's time
 // exactly, follow the weights, and a node the stage did not evaluate (a stepped one) gets none.
 void stageTimeIsSharedByContributions() {
@@ -1280,6 +1443,7 @@ int main() {
         reusedBuffersGiveTheSameReductionAndParameters();
         stageTimeIsSharedByContributions();
         stageKernelMatchesTheGeneralPath();
+        termBatchesGiveTheKernelsValues();
         conditionalExpressionsPickTheFirstMatchingBranch();
         evaluationSeparatesLocalSnapshotAndLiveParameterInputs();
         timeBindingReadsSubstepStartForDerivativesAndTheEvaluationTimeForAlgebraicStates();

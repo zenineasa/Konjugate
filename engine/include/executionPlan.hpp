@@ -946,6 +946,33 @@ std::size_t evaluateNodeStageKernel(const NodeStageKernel& kernel, const NodeExe
                                     const std::vector<double>* sharedTermValues = nullptr,
                                     std::vector<double>* termValues = nullptr);
 
+// Stage terms of many nodes whose programs are the same, evaluated together: each instruction is dispatched once for all the members
+// rather than once a term, and each member's value comes from the same operations in the same order as runInstructions gives it, so
+// it is the same value to the last bit. A member's value is its term's contribution before its sign and its check, which the node's
+// kernel applies as it does to any term it is given (its sharedTermSlots). Only a straight-line program qualifies (no jumps, no
+// failures) reading states, parameters or the time, never latches.
+struct TermBatch {
+    // The program, its symbols numbered by input: input k is `sources[k]`, read for member m from `states[column[k] * members + m]`
+    // (a plan state index), `parameters[column[k] * members + m]`, or the stage's time. A number the members' programs differ in is
+    // read from `constants[index * members + m]`, its literal's index; one they all have is its literal's value (index most).
+    std::vector<ExpressionInstruction> instructions;
+    std::size_t depth = 0;
+    std::vector<NodeStageKernel::Source> sources;
+    std::vector<std::uint32_t> column;
+    std::vector<std::uint32_t> states;
+    std::vector<CompiledParameter> parameters;
+    std::vector<double> constants;
+    std::size_t members = 0;
+    // Where member m's value goes in the stage's shared values: firstSlot + m.
+    std::uint32_t firstSlot = 0;
+};
+// Whether a term's program can be evaluated in a batch: straight-line, with every symbol one of its inputs.
+bool batchableProgram(const ExpressionInstruction* instructions, std::size_t count, std::size_t inputs);
+// Every member's value at a stage into `values[0, batch.members)`: states from `stageStates`, parameters resolved as
+// resolveParameterValuesInto resolves them.
+void evaluateTermBatch(const TermBatch& batch, const StateValues& stageStates, const EntityValues& liveParameterValues,
+                       const std::vector<ParameterSchedule>& activeSchedules, double stageTime, double* values);
+
 // Canonical key for one-ended array tasks (one task, or a switching function's left and right sides) reading states of at most one
 // distinct node; empty optional when states from two or more distinct nodes are read. `stateSlotForBinding` returns the plan state
 // index for a state binding at `(taskIndex, bindingIndex)`.

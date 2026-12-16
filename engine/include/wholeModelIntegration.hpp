@@ -209,8 +209,8 @@ NodeStageResult evaluateNodeStage(const NodeExecutionPlan& node, const WholeMode
                                   const std::vector<double>* sharedTermValues = nullptr);
 // evaluateNodeStage into `result`, reusing its derivatives' storage: the same values, for the stage loop that calls it for every node
 // at every stage. Without `timeNode` the node is not timed (computeNanoseconds 0): reading the clock twice for every node at every
-// stage cost about a quarter of a large model's run, so a caller evaluating the nodes one after another times the stage once instead
-// (shareStageTime).
+// stage cost about a quarter of a large model's run, so a caller evaluating the nodes one after another times the whole global step once
+// instead and shares it among them (shareMeasuredTime).
 // What a node's stage works in, kept per thread (wholeModelIntegration.cpp). A caller evaluating many nodes on one thread reaches the
 // thread's once and passes it in: on macOS each reach for a thread_local is a call of its own, and a stage evaluates every node.
 struct StageScratch;
@@ -233,9 +233,5 @@ bool sumSharedTerms(const WholeModelPlan& whole, const std::vector<double>& shar
 // a stage whose nodes all read `stageStates` itself: a node given other states (a partition's own copy) evaluates its terms itself.
 void evaluateTermBatches(const WholeModelPlan& whole, const StateValues& stageStates, const EntityValues& liveParameterValues,
                          const std::vector<ParameterSchedule>& activeSchedules, double stageTime, std::vector<double>& values);
-// A stage's measured time, `stageNanoseconds`, shared among the nodes evaluated in it (`evaluated[index]`) in proportion to the
-// contributions each evaluated, equally when none did, into each one's computeNanoseconds. The shares sum to the stage's time
-// exactly, so the run's total node computation stays a measurement; each node's own figure is an estimate.
-void shareStageTime(std::vector<NodeStageResult>& results, const std::vector<bool>& evaluated, std::uint64_t stageNanoseconds);
 
 }

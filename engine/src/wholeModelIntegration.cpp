@@ -835,20 +835,6 @@ NodeStageResult evaluateNodeStage(const NodeExecutionPlan& node, const WholeMode
     return result;
 }
 
-void shareStageTime(std::vector<NodeStageResult>& results, const std::vector<bool>& evaluated, std::uint64_t stageNanoseconds) {
-    thread_local std::vector<std::uint64_t> threadWeights, threadShares;
-    auto& weights = threadWeights;  // found once each: on macOS each reach for a thread_local is a call of its own
-    auto& shares = threadShares;
-    weights.resize(results.size());
-    shares.resize(results.size());
-    for (std::size_t index = 0; index < results.size(); ++index) {
-        weights[index] = results[index].evaluatedContributions;
-        shares[index] = results[index].computeNanoseconds;
-    }
-    shareMeasuredTime(weights, evaluated, stageNanoseconds, shares);
-    for (std::size_t index = 0; index < results.size(); ++index) results[index].computeNanoseconds = shares[index];
-}
-
 // What one stage of one node needs in passing, kept per thread so a stage allocates nothing once each buffer has grown to the
 // largest node's size. Every buffer is overwritten before it is read.
 struct StageScratch {

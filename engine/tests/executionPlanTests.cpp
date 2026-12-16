@@ -252,13 +252,38 @@ void kernelInstructionsGiveTheGeneralPathsValues() {
     // Each read added, subtracted, multiplied and divided by, as the nested sums compile them: a read, then the operation.
     node.contributions.push_back(term(0, 0, sum({own(), literal(0.5), far(), gain(), minus(literal(3)), minus(far()), minus(gain()), symbol("t", 3)})));
     node.contributions.push_back(term(1, 0, op(Op::multiply, {own(), literal(-2.5), far(), gain()})));
-    node.contributions.push_back(term(2, 1, op(Op::divide, {op(Op::divide, {op(Op::divide, {own(), literal(7)}), far()}), gain()})));
+    node.contributions.push_back(term(2, 1, op(Op::divide, {op(Op::divide, {op(Op::divide, {far(), literal(7)}), own()}), gain()})));
     // Branches whose first instructions are a read and an operation, where the condition's jumps land.
     node.contributions.push_back(term(3, 1, op(Op::conditional, {
         op(Op::greater, {own(), literal(1)}), sum({literal(4), far()}),
         op(Op::less, {literal(-1), own(), far()}), op(Op::multiply, {gain(), own()}),
         literal(1), sum({minus(own()), literal(2)})
     })));
+    // A condition inside arithmetic: its join lands on the add after it (own + Which) or on the negate of a subtraction (own - Which),
+    // right after a branch that ends in a read, so neither pair may be fused across the jump's landing; and one inside another's branch.
+    const auto which = [&] { return op(Op::conditional, {op(Op::greater, {own(), literal(0.5)}), far(), literal(1), gain()}); };
+    node.contributions.push_back(term(5, 0, sum({own(), which()})));
+    node.contributions.push_back(term(6, 1, sum({own(), minus(which())})));
+    node.contributions.push_back(term(7, 1, op(Op::multiply, {far(), op(Op::conditional, {
+        op(Op::less, {own(), literal(0)}), sum({op(Op::conditional, {op(Op::greater, {far(), literal(8)}), own(), literal(1), literal(-2)}), gain()}),
+        literal(1), minus(op(Op::divide, {own(), gain()}))
+    })})));
+    // Programs written out where a jump lands right after a read: on the add after it, and on the negate and the add of a subtraction
+    // after it. The compiler puts a jump or a failure before every landing, so only a program written so reaches these; a pair fused
+    // across a landing would add 20 to the 10 the jump brought.
+    using Code = konjugate::InstructionCode;
+    const auto written = [&](std::size_t sequence, std::vector<konjugate::ExpressionInstruction> instructions) {
+        auto task = term(sequence, 1, literal(0));
+        task.program.instructions = std::move(instructions);
+        task.program.depth = 3;
+        return task;
+    };
+    node.contributions.push_back(written(8, {{Code::symbol, 0, 0}, {Code::symbol, 1, 0}, {Code::jumpIfZero, 5, 0}, {Code::literal, 0, 10},
+        {Code::jump, 6, 0}, {Code::literal, 0, 20}, {Code::add, 0, 0}}));
+    node.contributions.push_back(written(9, {{Code::symbol, 0, 0}, {Code::symbol, 1, 0}, {Code::jumpIfZero, 5, 0}, {Code::literal, 0, 10},
+        {Code::jump, 6, 0}, {Code::symbol, 2, 0}, {Code::negate, 0, 0}, {Code::add, 0, 0}}));
+    node.contributions.push_back(written(10, {{Code::symbol, 0, 0}, {Code::symbol, 1, 0}, {Code::jumpIfZero, 5, 0}, {Code::literal, 0, 10},
+        {Code::jump, 7, 0}, {Code::symbol, 0, 0}, {Code::negate, 0, 0}, {Code::add, 0, 0}}));
     auto cases = term(4, 0, op(Op::conditional, {op(Op::greater, {own(), literal(100)}), literal(1)}));
     const auto kernel = konjugate::compileNodeStageKernel(node, 3);
     require(kernel.has_value(), "A node of equations must get a kernel.");
@@ -270,15 +295,19 @@ void kernelInstructionsGiveTheGeneralPathsValues() {
     const auto parameters = konjugate::resolveParameterValues(node, overrides);
     for (const double value : {2.0, 0.25, -0.5, -3.0, 1.0, -1.0}) {
         const konjugate::StateValues stage = {value * 1.5 + 0.1, 9, value};
-        const konjugate::StateValues local = {stage[2], stage[0]};
-        const auto expected = konjugate::reduceContributions(konjugate::evaluateContributionTasks(node, local, stage, parameters, 0.625));
+        for (const double farValue : {9.0, 0.0}) {
+        auto withFar = stage;
+        withFar[1] = farValue;
+        const konjugate::StateValues local = {withFar[2], withFar[0]};
+        const auto expected = konjugate::reduceContributions(konjugate::evaluateContributionTasks(node, local, withFar, parameters, 0.625));
         std::vector<std::pair<std::size_t, double>> derivatives;
-        konjugate::evaluateNodeStageKernel(*kernel, node, stage, parameters, 0.625, nullptr, derivatives);
+        konjugate::evaluateNodeStageKernel(*kernel, node, withFar, parameters, 0.625, nullptr, derivatives);
         require(derivatives.size() == expected.size(), "The kernel must give one derivative per state.");
         for (std::size_t index = 0; index < expected.size(); ++index) {
             require(derivatives[index].first == expected[index].first &&
                 std::bit_cast<std::uint64_t>(derivatives[index].second) == std::bit_cast<std::uint64_t>(expected[index].second),
                 "The kernel's derivative must equal the general path's to the bit.");
+        }
         }
     }
     node.contributions.push_back(std::move(cases));
@@ -348,7 +377,8 @@ void termBatchesGiveTheKernelsValues() {
     recorded.mode = konjugate::ParameterSchedule::Mode::step;
     recorded.targetValue = 11;
 
-    constexpr std::size_t nodes = 72;
+    // 72 nodes, within one of a batch's chunks of 256 members, and 600, across two of its chunks' ends.
+    for (const std::size_t nodes : {std::size_t{72}, std::size_t{600}}) {
     konjugate::ExecutionPlan plan;
     plan.initialStates.assign(nodes, 0);
     konjugate::WholeModelPlan whole;
@@ -376,6 +406,8 @@ void termBatchesGiveTheKernelsValues() {
             task.bindings[2].parameterIndex = 0;
             konjugate::CompiledParameter gain;
             gain.id = gain.controlId = 100 + index;
+            // Every fourth node's gain linked to one shared parameter (its controlId), which a live value overrides below.
+            if (index % 4 == 1) gain.controlId = 999;
             gain.value = 0.5 + 0.25 * static_cast<double>(index);
             gain.live = true;
             if (index % 3 == 0) gain.schedule = stored;
@@ -448,7 +480,7 @@ void termBatchesGiveTheKernelsValues() {
         }
     };
     check(states(0), {}, {}, 0.75);
-    check(states(3), {{104, -2.5}, {141, 9}}, {}, 1.25);
+    check(states(3), {{104, -2.5}, {141, 9}, {999, 4.5}}, {}, 1.25);
     check(states(-1), {}, {recorded}, 0.5);
 
     // A value that is not finite: refused, naming the same term, with the batches or without.
@@ -471,6 +503,7 @@ void termBatchesGiveTheKernelsValues() {
     require(!konjugate::sumSharedTerms(whole, shared, summed), "A value that is not finite must leave the stage to the nodes.");
     const auto withBatches = failure(&shared);
     require(!withBatches.empty() && withBatches == failure(nullptr), "A value that is not finite must be refused as the kernel refuses it.");
+    }
 
     const std::vector<konjugate::ExpressionInstruction> branching = {
         {konjugate::InstructionCode::symbol, 0, 0}, {konjugate::InstructionCode::jumpIfZero, 3, 0}, {konjugate::InstructionCode::literal, 0, 1}};
@@ -479,34 +512,24 @@ void termBatchesGiveTheKernelsValues() {
     require(!konjugate::batchableProgram(outOfRange.data(), outOfRange.size(), 2), "A program reading past its inputs must not be batched.");
 }
 
-// A stage timed as a whole is shared among the nodes it evaluated, by their contributions: the shares add up to the stage's time
-// exactly, follow the weights, and a node the stage did not evaluate (a stepped one) gets none.
-void stageTimeIsSharedByContributions() {
-    std::vector<konjugate::NodeStageResult> results(4);
-    results[0].evaluatedContributions = 1;
-    results[1].evaluatedContributions = 99;
-    results[2].evaluatedContributions = 1000;
-    results[3].evaluatedContributions = 2;
-    results[2].computeNanoseconds = 17;
-    const std::vector<bool> evaluated = {true, true, false, true};
-    konjugate::shareStageTime(results, evaluated, 1000003);
-    require(results[2].computeNanoseconds == 17, "A node the stage did not evaluate must keep what it had.");
-    require(results[0].computeNanoseconds + results[1].computeNanoseconds + results[3].computeNanoseconds == 1000003,
-        "The shares must add up to the stage's time exactly.");
-    require(results[1].computeNanoseconds > 90 * results[0].computeNanoseconds, "Shares must follow the contributions evaluated.");
-    require(results[3].computeNanoseconds >= results[0].computeNanoseconds, "Twice the contributions must not get less time.");
+// A step timed as a whole is shared among the nodes that took part, by the terms each evaluated (shareMeasuredTime): the shares add up
+// to the step's time exactly, follow the weights, and a node left out (a stepped one) gets none.
+void measuredTimeIsSharedByWeight() {
+    std::vector<std::uint64_t> shares(4, 0);
+    shares[2] = 17;
+    konjugate::shareMeasuredTime({1, 99, 1000, 2}, {true, true, false, true}, 1000003, shares);
+    require(shares[2] == 17, "A node left out must keep what it had.");
+    require(shares[0] + shares[1] + shares[3] == 1000003, "The shares must add up to the step's time exactly.");
+    require(shares[1] > 90 * shares[0], "Shares must follow the terms evaluated.");
+    require(shares[3] >= shares[0], "Twice the terms must not get less time.");
 
-    std::vector<konjugate::NodeStageResult> idle(3);
-    konjugate::shareStageTime(idle, {true, true, true}, 10);
-    require(idle[0].computeNanoseconds + idle[1].computeNanoseconds + idle[2].computeNanoseconds == 10 &&
-        idle[0].computeNanoseconds >= 3 && idle[2].computeNanoseconds <= 4, "Nodes that evaluated nothing share the time equally.");
+    std::vector<std::uint64_t> idle(3, 0);
+    konjugate::shareMeasuredTime({0, 0, 0}, {true, true, true}, 10, idle);
+    require(idle[0] + idle[1] + idle[2] == 10 && idle[0] >= 3 && idle[2] <= 4, "Nodes that evaluated nothing share the time equally.");
 
-    std::vector<konjugate::NodeStageResult> many(1000);
-    for (auto& result : many) result.evaluatedContributions = 1;
-    konjugate::shareStageTime(many, std::vector<bool>(1000, true), 999);
-    std::uint64_t largest = 0;
-    for (const auto& result : many) largest = std::max(largest, result.computeNanoseconds);
-    require(largest <= 2, "Rounding must spread over the nodes, not pile onto the last one.");
+    std::vector<std::uint64_t> many(1000, 0);
+    konjugate::shareMeasuredTime(std::vector<std::uint64_t>(1000, 1), std::vector<bool>(1000, true), 999, many);
+    require(*std::max_element(many.begin(), many.end()) <= 2, "Rounding must spread over the nodes, not pile onto the last one.");
 }
 
 void evaluationSeparatesLocalSnapshotAndLiveParameterInputs() {
@@ -1548,7 +1571,7 @@ int main() {
     try {
         deterministicReductionUsesTaskSequence();
         reusedBuffersGiveTheSameReductionAndParameters();
-        stageTimeIsSharedByContributions();
+        measuredTimeIsSharedByWeight();
         stageKernelMatchesTheGeneralPath();
         kernelInstructionsGiveTheGeneralPathsValues();
         termBatchesGiveTheKernelsValues();

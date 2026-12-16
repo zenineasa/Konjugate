@@ -1184,15 +1184,20 @@ double resolveParameterValue(const CompiledParameter& parameter, const EntityVal
 bool batchableProgram(const ExpressionInstruction* instructions, std::size_t count, std::size_t inputs) {
     if (count == 0) return false;
     for (std::size_t at = 0; at < count; ++at) {
+        // Exactly the instructions evaluateTermBatch runs; any other (a jump, a comparison or Not, which only conditions have, or one
+        // added later) leaves the term to its kernel.
         switch (instructions[at].code) {
             case InstructionCode::symbol: if (instructions[at].index >= inputs) return false; break;
-            case InstructionCode::state: case InstructionCode::resolved: case InstructionCode::definition:
-            case InstructionCode::jump: case InstructionCode::jumpIfZero: case InstructionCode::jumpIfNonzero:
-            case InstructionCode::pop: case InstructionCode::fail:
-            // Comparisons and Not are only ever compiled with the jumps of a condition.
-            case InstructionCode::compare: case InstructionCode::logicalNot:
-                return false;
-            default: break;
+            case InstructionCode::literal: case InstructionCode::add: case InstructionCode::multiply: case InstructionCode::divide:
+            case InstructionCode::power: case InstructionCode::arctangent2: case InstructionCode::minimum: case InstructionCode::maximum:
+            case InstructionCode::negate: case InstructionCode::squareRoot: case InstructionCode::absolute: case InstructionCode::exponential:
+            case InstructionCode::logarithm: case InstructionCode::sine: case InstructionCode::cosine: case InstructionCode::tangent:
+            case InstructionCode::arcsine: case InstructionCode::arccosine: case InstructionCode::arctangent: case InstructionCode::hyperbolicTangent:
+            case InstructionCode::hyperbolicSine: case InstructionCode::hyperbolicCosine: case InstructionCode::inverseHyperbolicSine:
+            case InstructionCode::inverseHyperbolicCosine: case InstructionCode::inverseHyperbolicTangent: case InstructionCode::sign:
+            case InstructionCode::floor: case InstructionCode::ceiling: case InstructionCode::errorFunction:
+                break;
+            default: return false;
         }
     }
     return true;

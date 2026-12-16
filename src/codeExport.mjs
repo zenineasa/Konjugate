@@ -29,7 +29,7 @@ import { integrationMethod, methodOf, stepsPerGlobalStepOf, toleranceOf } from '
 import { differentiateNode } from './expressionDerivative.mjs';
 import { resetsCpp, resetsPython } from './integratorSources.mjs';
 import { relationshipResetsOnly, resetKickTerm, splitResetCrossing } from './resets.mjs';
-import { bdfCpp, bdfPython, dormandPrince54Cpp, dormandPrince54Python, tsit5Cpp, tsit5Python, eventsCpp, eventsPython, linearSolveCpp, rodas4Cpp, rodas4Python, rodas5pCpp, rodas5pPython, rungeKutta4Cpp,
+import { bdfCpp, bdfPython, stepScratchCpp, dormandPrince54Cpp, dormandPrince54Python, tsit5Cpp, tsit5Python, eventsCpp, eventsPython, linearSolveCpp, rodas4Cpp, rodas4Python, rodas5pCpp, rodas5pPython, rungeKutta4Cpp,
     rungeKutta4Python, stiffSystemCpp, stiffSystemPython } from './integratorSources.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 import { programSdkCpp, programSdkPython } from './programSdkSources.mjs';
@@ -3490,12 +3490,14 @@ export function cppStiffFmuPieces(model, providers, providerInfo, runConfigurati
     const programs = programEntries(model).length > 0;
     const events = programs ? 'programEvents' : located ? 'switching' : null;
     const headers = [
+        // Every method's step vectors, which each method's header includes (stepScratch.hpp).
+        `${stepScratchCpp.replace(/^#pragma once\n/m, '')}\n`,
         `${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n`,
         `${stiffSystemCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n`,
-        `${(bdf ? bdfCpp : rodas4Cpp).replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')}\n`,
+        `${(bdf ? bdfCpp : rodas4Cpp).replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')}\n`,
         // Rodas5P builds on Rodas4's header, pasted just above.
-        method === 'rodas5p' ? `${rodas5pCpp.replace(/^#pragma once\n/m, '').replace(/^#include "rodas4\.hpp"\n/m, '')}\n` : '',
-        located ? `${eventsCpp.replace(/^#pragma once\n/m, '')}\n` : ''
+        method === 'rodas5p' ? `${rodas5pCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "rodas4\.hpp"\n/m, '')}\n` : '',
+        located ? `${eventsCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : ''
     ].join('');
     const members = [
         `    // ${bdf ? 'BDF' : 'Stiff'}: the solver's memory, carried from one global step to the next as the engine carries it.`,
@@ -3643,11 +3645,13 @@ export function cppExplicitFmuPieces(model, providers, providerInfo, runConfigur
     const programs = programEntries(model).length > 0;
     const events = programs ? 'programEvents' : located ? 'switching' : null;
     const headers = [
-        method === 'rungeKutta4' ? `${rungeKutta4Cpp.replace(/^#pragma once\n/m, '')}\n` : '',
-        adaptive ? `${dormandPrince54Cpp.replace(/^#pragma once\n/m, '')}\n` : '',
+        // Every method's step vectors, which each method's header includes (stepScratch.hpp).
+        method === 'rungeKutta4' || adaptive || located ? `${stepScratchCpp.replace(/^#pragma once\n/m, '')}\n` : '',
+        method === 'rungeKutta4' ? `${rungeKutta4Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : '',
+        adaptive ? `${dormandPrince54Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : '',
         // Tsit5 builds on Dormand–Prince 5(4)'s header, pasted just above.
-        method === 'tsit5' ? `${tsit5Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "dormandPrince54\.hpp"\n/m, '')}\n` : '',
-        located ? `${eventsCpp.replace(/^#pragma once\n/m, '')}\n` : ''
+        method === 'tsit5' ? `${tsit5Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "dormandPrince54\.hpp"\n/m, '')}\n` : '',
+        located ? `${eventsCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : ''
     ].join('');
     const members = [
         ...(adaptive ? [
@@ -4053,19 +4057,22 @@ function generateCpp(model, providers, meta, document) {
         providers.some((provider) => provider.program) ? `${programSdkCpp.replace(/^#pragma once\n/m, '')}\n\n${programRuntimeCpp}` : '',
         providerBlocks.join('\n'),
         cppScheduleLines(model),
-        meta.method === 'rungeKutta4' ? `${rungeKutta4Cpp.replace(/^#pragma once\n/m, '')}\n` : null,
-        isExplicitPair(meta.method) ? `${dormandPrince54Cpp.replace(/^#pragma once\n/m, '')}\n` : null,
+        // Every method's step vectors, which each method's header includes (stepScratch.hpp).
+        meta.method === 'rungeKutta4' || isExplicitPair(meta.method) || isRosenbrock(meta.method) || meta.method === 'bdf' || switchingCount(meta.switching) > 0
+            ? `${stepScratchCpp.replace(/^#pragma once\n/m, '')}\n` : null,
+        meta.method === 'rungeKutta4' ? `${rungeKutta4Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : null,
+        isExplicitPair(meta.method) ? `${dormandPrince54Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : null,
         // Tsit5 builds on Dormand–Prince 5(4)'s header, pasted just above.
-        meta.method === 'tsit5' ? `${tsit5Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "dormandPrince54\.hpp"\n/m, '')}\n` : null,
+        meta.method === 'tsit5' ? `${tsit5Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "dormandPrince54\.hpp"\n/m, '')}\n` : null,
         // Stiff: Konjugate's own linear algebra, then the method, which includes it.
         // The stiff methods: Konjugate's own linear algebra and their shared machinery, then the method, each less its own includes.
         isRosenbrock(meta.method) || meta.method === 'bdf' ? `${linearSolveCpp.replace(/^#pragma once\n/m, '')}\n` : null,
         isRosenbrock(meta.method) || meta.method === 'bdf' ? `${stiffSystemCpp.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')}\n` : null,
-        isRosenbrock(meta.method) ? `${rodas4Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')}\n` : null,
+        isRosenbrock(meta.method) ? `${rodas4Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')}\n` : null,
         // Rodas5P builds on Rodas4's header, pasted just above.
-        meta.method === 'rodas5p' ? `${rodas5pCpp.replace(/^#pragma once\n/m, '').replace(/^#include "rodas4\.hpp"\n/m, '')}\n` : null,
-        meta.method === 'bdf' ? `${bdfCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')}\n` : null,
-        switchingCount(meta.switching) > 0 ? `${eventsCpp.replace(/^#pragma once\n/m, '')}\n` : null,
+        meta.method === 'rodas5p' ? `${rodas5pCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "rodas4\.hpp"\n/m, '')}\n` : null,
+        meta.method === 'bdf' ? `${bdfCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')}\n` : null,
+        switchingCount(meta.switching) > 0 ? `${eventsCpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')}\n` : null,
         hasResets(model) ? `${resetsCpp.replace(/^#pragma once\n/m, '')}\n` : null,
         hasWholeResets(meta.switching) ? resettingEventsCpp : null,
         'int main(int argc, char** argv) {',

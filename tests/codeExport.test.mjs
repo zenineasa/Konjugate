@@ -547,6 +547,23 @@ test('code export writes atan2 and the other inverse functions, and refuses what
     assert.equal(generateStandaloneProgram(settledConstant, 'python'), generateStandaloneProgram(legacy, 'python'), 'A settling Update exports as a setsValue term does.');
 });
 
+// Every method's step vectors (engine/include/konjugate/integrators/stepScratch.hpp), which each method's header includes: carried byte
+// for byte, pasted once ahead of the methods, and no exported program is left with an include of a file only the engine has.
+test('the C++ export pastes the engine\'s step vectors header once, and no program includes a file of its own', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { stepScratchCpp } = await import('../src/integratorSources.mjs');
+    const header = await readFile(new URL('../engine/include/konjugate/integrators/stepScratch.hpp', import.meta.url), 'utf8');
+    assert.equal(stepScratchCpp, header, 'src/integratorSources.mjs must carry the header exactly as engine/include/konjugate/integrators/stepScratch.hpp has it.');
+    const pasted = header.replace(/^#pragma once\n/m, '');
+    for (const method of ['nodeByNode', 'rungeKutta4', 'dormandPrince54', 'tsit5', 'rodas4', 'rodas5p', 'bdf']) {
+        const document = singleNodeSourceTermModel();
+        document.runConfigurations[0].method = method;
+        const source = generateStandaloneProgram(document, 'cpp');
+        assert.deepEqual(source.split('\n').filter((line) => /^#include "/.test(line)), [], `A program exported under ${method} must include only the standard library's headers.`);
+        assert.equal(source.split(pasted).length - 1, method === 'nodeByNode' ? 0 : 1, `Under ${method} the step vectors header must be pasted ${method === 'nodeByNode' ? 'not at all' : 'once'}.`);
+    }
+});
+
 // Runge–Kutta 4 (docs/proposals/integrators.md): the run configuration's method decides how the exported program steps.
 test('the C++ export pastes the engine\'s own Runge–Kutta 4 header, byte for byte', async () => {
     const { readFile } = await import('node:fs/promises');
@@ -557,7 +574,7 @@ test('the C++ export pastes the engine\'s own Runge–Kutta 4 header, byte for b
     document.runConfigurations[0].method = 'rungeKutta4';
     document.runConfigurations[0].stepsPerGlobalStep = 3;
     const source = generateStandaloneProgram(document, 'cpp');
-    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '')), 'The header must be pasted in, less its #pragma once.');
+    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')), 'The header must be pasted in, less its #pragma once.');
     assert.match(source, /Reproduces one Runge–Kutta 4 run/);
     assert.match(source, /constexpr std::size_t stepsPerGlobalStep = 3;/);
     assert.match(source, /rungeKutta4GlobalStep\(currentTime, globalTimeStep, stepsPerGlobalStep, globalState, integrated, evaluateStage\)/);
@@ -595,7 +612,7 @@ test('the C++ export pastes the engine\'s own Dormand–Prince 5(4) header, byte
     document.runConfigurations[0].tolerance = { relative: 1e-8 };
     document.nodes[0].states[0].numerics = { absoluteTolerance: 0.001 };
     const source = generateStandaloneProgram(document, 'cpp');
-    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '')), 'The header must be pasted in, less its #pragma once.');
+    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')), 'The header must be pasted in, less its #pragma once.');
     assert.match(source, /Reproduces one Adaptive run/);
     assert.match(source, /DormandPrince54Tolerance tolerance\{ 1e-8, \{ 0\.001 \} \}/);
     assert.match(source, /constexpr std::size_t fixedSteps = 0;/);
@@ -648,7 +665,7 @@ test('the C++ export pastes the engine\'s own BDF and shared stiff headers, byte
     document.runConfigurations[0].tolerance = { relative: 1e-8 };
     const source = generateStandaloneProgram(document, 'cpp');
     assert.ok(source.includes(shared.replace(/^#pragma once\n/m, '').replace(/^#include "linearSolve\.hpp"\n/m, '')), 'The shared stiff header must be pasted in.');
-    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')), 'The BDF header must be pasted in.');
+    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')), 'The BDF header must be pasted in.');
     assert.match(source, /Reproduces one Stiff \(BDF\) run/);
     assert.match(source, /BdfTolerance tolerance\{ 1e-8, \{ 1e-9 \} \}/);
     assert.match(source, /bdfGlobalStep\(currentTime, endTime, globalState, system, tolerance, breakpointsWithin\(currentTime, endTime\), \{\}, restart,/);
@@ -674,7 +691,7 @@ test('the C++ export pastes the engine\'s own Rodas4 and linear algebra headers,
     document.nodes[0].states[0].numerics = { absoluteTolerance: 0.001 };
     const source = generateStandaloneProgram(document, 'cpp');
     assert.ok(source.includes(linear.replace(/^#pragma once\n/m, '')), 'The linear algebra header must be pasted in, less its #pragma once.');
-    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')), 'The Rodas4 header must be pasted in, less its #pragma once and include.');
+    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, '')), 'The Rodas4 header must be pasted in, less its #pragma once and include.');
     assert.match(source, /Reproduces one Stiff run/);
     assert.match(source, /Rodas4Tolerance tolerance\{ 1e-8, \{ 0\.001 \} \}/);
     assert.match(source, /stageReads = \{ \{ 0 \} \}/);
@@ -697,8 +714,8 @@ test('the C++ export pastes the engine\'s own Rodas5P header after Rodas4\'s, by
     document.runConfigurations[0].method = 'rodas5p';
     document.runConfigurations[0].tolerance = { relative: 1e-8 };
     const source = generateStandaloneProgram(document, 'cpp');
-    const fourth = source.indexOf(rodas4Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, ''));
-    const fifth = source.indexOf(header.replace(/^#pragma once\n/m, '').replace(/^#include "rodas4\.hpp"\n/m, ''));
+    const fourth = source.indexOf(rodas4Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "stiffSystem\.hpp"\n/m, ''));
+    const fifth = source.indexOf(header.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "rodas4\.hpp"\n/m, ''));
     assert.ok(fourth >= 0 && fifth > fourth, 'Rodas4\'s header, then Rodas5P\'s, each less its #pragma once and include.');
     assert.match(source, /rodas5pGlobalStep\(currentTime, endTime, globalState, system, tolerance,/);
     assert.doesNotMatch(source, /rodas4GlobalStep\(currentTime/);
@@ -718,8 +735,8 @@ test('the C++ export pastes the engine\'s own Tsit5 header after Dormand–Princ
     document.runConfigurations[0].method = 'tsit5';
     document.runConfigurations[0].tolerance = { relative: 1e-8 };
     const source = generateStandaloneProgram(document, 'cpp');
-    const pair = source.indexOf(dormandPrince54Cpp.replace(/^#pragma once\n/m, ''));
-    const tsit5 = source.indexOf(header.replace(/^#pragma once\n/m, '').replace(/^#include "dormandPrince54\.hpp"\n/m, ''));
+    const pair = source.indexOf(dormandPrince54Cpp.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, ''));
+    const tsit5 = source.indexOf(header.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '').replace(/^#include "dormandPrince54\.hpp"\n/m, ''));
     assert.ok(pair >= 0 && tsit5 > pair, 'Dormand–Prince 5(4)\'s header, then Tsit5\'s, each less its #pragma once and include.');
     assert.match(source, /Reproduces one Adaptive \(Tsit5\) run/);
     assert.match(source, /tsit5GlobalStep\(currentTime, endTime, globalState, integrated, errorGroups, tolerance,/);
@@ -747,7 +764,7 @@ test('under Runge–Kutta 4, Adaptive and Stiff a switching condition is latched
     const rungeKutta4 = switched();
     rungeKutta4.runConfigurations[0].method = 'rungeKutta4';
     const source = generateStandaloneProgram(rungeKutta4, 'cpp');
-    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '')), 'The events header must be pasted in, less its #pragma once.');
+    assert.ok(source.includes(header.replace(/^#pragma once\n/m, '').replace(/^#include "stepScratch\.hpp"\n/m, '')), 'The events header must be pasted in, less its #pragma once.');
     // A chain is a switching function per pair, read as both latches.
     assert.match(source, /\(\(switching\.latches\[0\] && switching\.latches\[1\]\) \? \(-0\.1 \* state\[0\]\) : 0\.0\)/);
     assert.match(source, /values\[0\] = 0\.0 - state\[0\];/);

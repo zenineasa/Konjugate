@@ -269,6 +269,7 @@ void termBatchesGiveTheKernelsValues() {
         auto& node = whole.nodes[index].stageNode;
         node.nodeId = index + 1;
         node.stateIndexes = {index};
+        whole.nodes[index].integratedStates = {index};
         // Half the nodes read the gain as a parameter, the other half as the state two along: the same instructions, two batches.
         const bool gainIsState = index >= nodes / 2;
         const auto term = [&](std::size_t sequence, CompiledExpression expression) {
@@ -310,6 +311,8 @@ void termBatchesGiveTheKernelsValues() {
     require(whole.termBatchSlots == 4 * nodes, "Every term of the four shared programs must have a slot.");
     require(std::any_of(whole.termBatches.begin(), whole.termBatches.end(), [&](const auto& batch) { return batch.constants.size() == nodes; }),
         "A number the members differ in must be a column of their own numbers.");
+    require(whole.summedNodeList.size() == nodes - 5 && !whole.everyNodeSummed && !whole.summedNodes[0] && whole.summedNodes[5],
+        "The nodes whose every term is batched, and only those, must be summed in one pass.");
     for (std::size_t index = 0; index < 5; ++index) {
         require(whole.nodes[index].kernel && whole.nodes[index].kernel->sharedTermSlots[4] == std::numeric_limits<std::uint32_t>::max(),
             "A program too few terms share must stay its kernel's.");
@@ -326,6 +329,20 @@ void termBatchesGiveTheKernelsValues() {
         konjugate::evaluateTermBatches(whole, stage, live, schedules, time, shared);
         require(shared.size() == whole.termBatchSlots, "The batches must fill every slot.");
         std::vector<konjugate::EvaluatedContribution> held;
+        // The nodes whose every term is batched, summed in one pass, give each state what its kernel gives it.
+        std::vector<double> summed(nodes, std::numeric_limits<double>::quiet_NaN());
+        require(konjugate::sumSharedTerms(whole, shared, summed), "Finite terms must be summed.");
+        for (std::size_t index = 0; index < nodes; ++index) {
+            const auto& wholeNode = whole.nodes[index];
+            if (!whole.summedNodes[index]) continue;
+            konjugate::NodeStageResult own;
+            konjugate::evaluateNodeStageInto(wholeNode.stageNode, wholeNode, stage, live, schedules, time, 0.1, false, 0.1, held, nullptr, nullptr,
+                own, false, nullptr);
+            for (const auto& [local, value] : own.derivatives) {
+                require(std::bit_cast<std::uint64_t>(summed[wholeNode.stageNode.stateIndexes[local]]) == std::bit_cast<std::uint64_t>(value),
+                    "A summed node's derivative must be its kernel's to the bit.");
+            }
+        }
         for (std::size_t index = 0; index < nodes; ++index) {
             const auto& wholeNode = whole.nodes[index];
             konjugate::NodeStageResult batched, own;
@@ -362,6 +379,8 @@ void termBatchesGiveTheKernelsValues() {
         }
         return std::string();
     };
+    std::vector<double> summed(nodes, 0);
+    require(!konjugate::sumSharedTerms(whole, shared, summed), "A value that is not finite must leave the stage to the nodes.");
     const auto withBatches = failure(&shared);
     require(!withBatches.empty() && withBatches == failure(nullptr), "A value that is not finite must be refused as the kernel refuses it.");
 

@@ -614,6 +614,50 @@ void batchKernelTerms(WholeModelPlan& whole) {
 
 }
 
+namespace {
+
+// The nodes whose kernels read every term from a slot (shared array terms and batches), with their sums laid out in node order for
+// sumSharedTerms: each sum's state as the plan numbers it, its slot, whether it starts its state's derivative, and its sign. A node's
+// integrated states are exactly the states its terms add to (it has no program and holds nothing), so the sums set them all.
+void planSharedSums(WholeModelPlan& whole) {
+    constexpr auto most = std::numeric_limits<std::uint32_t>::max();
+    whole.sharedSums.clear();
+    whole.summedNodes.assign(whole.nodes.size(), 0);
+    whole.summedNodeList.clear();
+    whole.summedTerms.clear();
+    bool everyNode = true;
+    for (std::size_t index = 0; index < whole.nodes.size(); ++index) {
+        const auto& wholeNode = whole.nodes[index];
+        if (wholeNode.stepped) continue;
+        const auto summable = [&] {
+            if (!wholeNode.kernel || wholeNode.kernel->terms.empty()) return false;
+            const auto& kernel = *wholeNode.kernel;
+            if (std::any_of(kernel.sharedTermSlots.begin(), kernel.sharedTermSlots.end(), [&](std::uint32_t slot) { return slot == most; })) return false;
+            if (kernel.outputStates.size() != wholeNode.integratedStates.size()) return false;
+            for (const auto state : kernel.outputStates) {
+                const auto global = wholeNode.stageNode.stateIndexes.at(state);
+                if (global >= most || std::find(wholeNode.integratedStates.begin(), wholeNode.integratedStates.end(), global) == wholeNode.integratedStates.end()) return false;
+            }
+            return true;
+        };
+        if (!summable()) {
+            everyNode = false;
+            continue;
+        }
+        const auto& kernel = *wholeNode.kernel;
+        for (const auto& sum : kernel.sums) {
+            whole.sharedSums.push_back({static_cast<std::uint32_t>(wholeNode.stageNode.stateIndexes.at(kernel.outputStates[sum.slot])),
+                kernel.sharedTermSlots[sum.term], sum.first, kernel.terms[sum.term].negate});
+        }
+        whole.summedNodes[index] = 1;
+        whole.summedNodeList.push_back(static_cast<std::uint32_t>(index));
+        whole.summedTerms.push_back(kernel.terms.size());
+    }
+    whole.everyNodeSummed = everyNode && !whole.summedNodeList.empty();
+}
+
+}
+
 void compileStageKernels(const ExecutionPlan& plan, WholeModelPlan& whole) {
     whole.sharedArrayTerms.clear();
     if (!plan.relationshipArrays.empty()) {
@@ -666,6 +710,21 @@ void compileStageKernels(const ExecutionPlan& plan, WholeModelPlan& whole) {
         node.kernel = compileNodeStageKernel(node.stageNode, plan.initialStates.size());
     }
     batchKernelTerms(whole);
+    planSharedSums(whole);
+}
+
+bool sumSharedTerms(const WholeModelPlan& whole, const std::vector<double>& sharedTermValues, std::vector<double>& derivatives) {
+    const auto* values = sharedTermValues.data();
+    auto* out = derivatives.data();
+    for (const auto& sum : whole.sharedSums) {
+        // As the kernel's finalize gives a term's value: its sign, then refused when not finite.
+        const double raw = values[sum.slot];
+        const double value = sum.negate ? -raw : raw;
+        if (!std::isfinite(value)) return false;
+        if (sum.first) out[sum.state] = value;
+        else out[sum.state] += value;
+    }
+    return true;
 }
 
 void evaluateTermBatches(const WholeModelPlan& whole, const StateValues& stageStates, const EntityValues& liveParameterValues,

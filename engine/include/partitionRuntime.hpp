@@ -69,6 +69,9 @@ struct StageRequest {
     const std::vector<double>* latches = nullptr;
     // One-ended relationship-array stage terms evaluated once per distinct node; null when none.
     const std::vector<double>* sharedTermValues = nullptr;
+    // Per node, 1 when its derivatives were already summed from the shared values (WholeModelPlan::summedNodes), so the executor leaves
+    // it out; null when every node is the executor's.
+    const std::vector<unsigned char>* summedNodes = nullptr;
 };
 
 class PartitionTransport {

@@ -152,6 +152,21 @@ struct WholeModelPlan {
     // sharedArrayTerms' in the stage's shared values, termBatchSlots of them.
     std::vector<TermBatch> termBatches;
     std::size_t termBatchSlots = 0;
+    // The nodes whose every stage term has a slot in the stage's shared values (summedNodes[index] and summedNodeList, in node order):
+    // their derivatives are summed straight from those values in one pass over sharedSums (sumSharedTerms), each node's in its kernel's
+    // order, with its sign and check, rather than node by node. summedTerms: each listed node's number of terms, its kernel's count.
+    // everyNodeSummed: no node that takes part in stages is left to the step executor.
+    struct SharedSum {
+        std::uint32_t state = 0;
+        std::uint32_t slot = 0;
+        bool first = false;
+        bool negate = false;
+    };
+    std::vector<SharedSum> sharedSums;
+    std::vector<unsigned char> summedNodes;
+    std::vector<std::uint32_t> summedNodeList;
+    std::vector<std::uint64_t> summedTerms;
+    bool everyNodeSummed = false;
 };
 
 // `providers` says which programs are known to be pure (ProviderEvaluator::declaredPure); with none, no program is.
@@ -210,6 +225,10 @@ void evaluateNodeStageInto(const NodeExecutionPlan& node, const WholeModelNode& 
 void evaluateSharedArrayTerms(const WholeModelPlan& whole, const StateValues& stageStates,
                               const EntityValues& liveParameterValues, const std::vector<ParameterSchedule>& activeSchedules,
                               double stageTime, const std::vector<double>* latches, std::vector<double>& values);
+// The summed nodes' derivatives at a stage from `sharedTermValues` (filled by evaluateSharedArrayTerms and evaluateTermBatches), into the
+// plan's `derivatives`: each the sum its kernel makes, in the same order. False, with nothing to rely on written, when a term's value is
+// not finite: the stage is then to be evaluated node by node, which refuses that term as it always has.
+bool sumSharedTerms(const WholeModelPlan& whole, const std::vector<double>& sharedTermValues, std::vector<double>& derivatives);
 // Evaluates `whole.termBatches` at a stage, into `values` after the shared array terms' values (which it leaves as they are). Only for
 // a stage whose nodes all read `stageStates` itself: a node given other states (a partition's own copy) evaluates its terms itself.
 void evaluateTermBatches(const WholeModelPlan& whole, const StateValues& stageStates, const EntityValues& liveParameterValues,

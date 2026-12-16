@@ -1032,9 +1032,10 @@ public:
         stageResults_.resize(plan_.nodes.size());
         evaluatedNodes_.assign(plan_.nodes.size(), false);
         auto& scratch = threadStageScratch();
+        const auto* summed = request.summedNodes ? request.summedNodes->data() : nullptr;
         for (std::size_t index = 0; index < plan_.nodes.size(); ++index) {
             const auto& wholeNode = request.wholeModel->nodes[index];
-            if (wholeNode.stepped) continue;
+            if (wholeNode.stepped || (summed && summed[index])) continue;
             evaluateNodeStageInto(plan_.nodes[index], wholeNode, stageStates, control.parameterValues, control.activeSchedules,
                 request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, request.held->at(index), providers, request.latches,
                 stageResults_[index], false, request.sharedTermValues, &scratch);
@@ -1070,9 +1071,10 @@ public:
     const std::vector<NodeStageResult>& evaluateStage(const Values& stageStates, const RunControl& control, const StageRequest& request,
         ProviderRuntime* providers) override {
         stageResults_.resize(plan_.nodes.size());
+        const auto* summed = request.summedNodes ? request.summedNodes->data() : nullptr;
         forEachNode([&](std::size_t index) {
             const auto& wholeNode = request.wholeModel->nodes[index];
-            if (wholeNode.stepped) return;
+            if (wholeNode.stepped || (summed && summed[index])) return;
             // Each node writes its own entry only, so the workers never share one.
             evaluateNodeStageInto(plan_.nodes[index], wholeNode, stageStates, control.parameterValues, control.activeSchedules,
                 request.stageTime, request.stepSize, request.evaluateHeld, request.heldStepSize, request.held->at(index), providers, request.latches,
@@ -1916,6 +1918,11 @@ private:
     std::unordered_map<EntityId, std::size_t> nodeSubsteps;
     std::vector<EntityId> nodeIds;
     std::vector<NodeRuntimeMetrics> nodeMetrics;
+    // The stages whose summed nodes (WholeModelPlan::summedNodes) were summed in one pass, and the time their shared values and sums
+    // took: added to those nodes' metrics when the metrics are written (settleSummedMetrics), each node's share by its terms.
+    std::uint64_t summedStages = 0;
+    std::uint64_t summedNanoseconds = 0;
+    void settleSummedMetrics();
     std::uint64_t synchronizationComputeNanoseconds = 0;
     std::vector<Sample> samples;
     // The parts recorded with each sample (recordedParts), and their values from the states as they stand at `time`, with the
@@ -2930,7 +2937,22 @@ void Simulation::endFailed() {
 }
 
 // What a result says besides its samples and checkpoints.
+void Simulation::settleSummedMetrics() {
+    if (!summedStages && !summedNanoseconds) return;
+    const auto& list = wholeModel.summedNodeList;
+    std::vector<std::uint64_t> shares(list.size(), 0);
+    shareMeasuredTime(wholeModel.summedTerms, std::vector<bool>(list.size(), true), summedNanoseconds, shares);
+    for (std::size_t position = 0; position < list.size(); ++position) {
+        auto& metrics = nodeMetrics[list[position]];
+        metrics.evaluatedContributions += summedStages * wholeModel.summedTerms[position];
+        metrics.computeNanoseconds += shares[position];
+    }
+    summedStages = 0;
+    summedNanoseconds = 0;
+}
+
 protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, double simulationTime, bool completeSnapshot, int version) {
+    settleSummedMetrics();
     const auto& stateIds = executionPlan.stateIds;
     const auto& stateNodes = executionPlan.stateNodes;
     const auto communication = stepExecutor->communication();
@@ -4428,20 +4450,33 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     // Terms many nodes share a program with, evaluated together before the nodes (TermBatch), on a backend whose nodes read the stage's
     // states; on any other each node's kernel evaluates them.
     const bool batchTerms = !wholeModel.termBatches.empty() && stepExecutor->nodesReadStageStates();
+    // And the nodes whose every term then has a slot, summed from the slots in one pass (sumSharedTerms) rather than node by node.
+    const bool sumShared = batchTerms && !wholeModel.sharedSums.empty();
     const auto evaluateAt = [&](bool atStart, double time, const Values& stageStates, Values& derivatives) {
         request.stageTime = time;
         request.evaluateHeld = atStart;
+        request.summedNodes = nullptr;
         if (!wholeModel.sharedArrayTerms.empty() || batchTerms) {
+            const auto startedAt = sumShared ? computeClockNanoseconds() : std::uint64_t{0};
             evaluateSharedArrayTerms(wholeModel, stageStates, runControl.parameterValues, runControl.activeSchedules, time, request.latches, sharedTermValues);
             if (batchTerms) evaluateTermBatches(wholeModel, stageStates, runControl.parameterValues, runControl.activeSchedules, time, sharedTermValues);
             request.sharedTermValues = &sharedTermValues;
+            // The nodes whose every term now has its value: summed here in one pass. A value that is not finite leaves the whole stage to
+            // the nodes, which refuse it as they always have.
+            if (sumShared && sumSharedTerms(wholeModel, sharedTermValues, derivatives)) {
+                request.summedNodes = &wholeModel.summedNodes;
+                ++summedStages;
+                summedNanoseconds += computeClockSince(startedAt);
+            }
         } else {
             request.sharedTermValues = nullptr;
         }
+        if (request.summedNodes && wholeModel.everyNodeSummed) return;
         const auto& results = stepExecutor->evaluateStage(stageStates, runControl, request, providerRuntime.get());
+        const auto* summed = request.summedNodes ? request.summedNodes->data() : nullptr;
         for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
             const auto& wholeNode = wholeModel.nodes[index];
-            if (wholeNode.stepped) continue;
+            if (wholeNode.stepped || (summed && summed[index])) continue;
             const auto& node = executionPlan.nodes[index];
             for (const auto state : wholeNode.integratedStates) derivatives[state] = 0;
             for (const auto& [local, value] : results[index].derivatives) derivatives[node.stateIndexes[local]] = value;

@@ -83,7 +83,8 @@ Each kind of source is an adapter, and every adapter produces the same `Observat
 | MQTT | Microcontrollers, Raspberry Pi, Node-RED, and any lab that already runs a broker | Subscribes to the lab's broker |
 | OPC UA | PLCs and the gateways in front of instruments | Client of the lab's server |
 | Database and HTTP | A logger that stores to SQLite, InfluxDB or a web service | Queries it |
-| Modbus and serial | Older instruments and meters, with registers or fields entered by hand since they carry no names | Polls the device |
+| BACnet/IP | Building management systems, cooling plant, controllers: devices list their objects with names and units | Client of the device, polling or change-of-value ([BACnet and Modbus](bacnetAndModbus.md)) |
+| Modbus and serial | Older instruments and meters, with registers or fields entered by hand since they carry no names | Polls the device ([BACnet and Modbus](bacnetAndModbus.md)) |
 
 A CSV offers its column headings, an OPC UA server its tag tree, MQTT the topics heard in a few seconds of listening, and a source that cannot list its fields (Modbus) is filled in by hand. The person drags a field onto a model state or parameter, chooses its role, and sets its unit, scale and offset, and its time zone or clock offset, since lab loggers often record local time with no zone, or seconds since the start. Matching by name, as the tuning card does with CSV columns, makes the first guess.
 

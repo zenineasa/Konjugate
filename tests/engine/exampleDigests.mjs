@@ -1,12 +1,17 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // Contract: every bundled example gives the same numbers, to the bit, as the engine of the release the digests were recorded
-// from (docs/proposals/unifiedEntityEditors.md, Compatibility tests). Each example is validated and run with one fixed
-// configuration; the times and state values of every sample, as recorded, are hashed in order, and the hash must equal the
-// one in expected/exampleDigests.json. A tolerance would let a change in arithmetic through unnoticed; a hash does not.
+// from (docs/proposals/unifiedEntityEditors.md, Compatibility tests). Each example is validated and run for one fixed span (5 s, its
+// global step 0.01 s, a sample every 0.05 s) with its own method: the method, tolerance, steps per global step and Jacobian of its
+// active run configuration, Euler node by node when it names none, so a stiff example runs with the method it was written for. The
+// times and state values of every sample, as recorded, are hashed in order, and the hash must equal the one in
+// expected/exampleDigests.json. A tolerance would let a change in arithmetic through unnoticed; a hash does not.
 //
 //   node tests/engine/exampleDigests.mjs <konjugateEngine>            compares
-//   node tests/engine/exampleDigests.mjs <konjugateEngine> --write    records them from that engine (a released one)
+//   node tests/engine/exampleDigests.mjs <konjugateEngine> --write    records them all from that engine (a released one)
+//   node tests/engine/exampleDigests.mjs <konjugateEngine> --record papers/a.kjt [...] --with "<which engine>"
+//                                                                    records those examples only, from that engine (a released one,
+//                                                                    or one that can run them, said in --with), as recordedLater
 //
 // Each digest says which engine it came from: `recordedWith` for all of them, except the examples listed under `recordedLater`, each
 // list with the engine it was recorded with (an example the released engine cannot run, added after it). --write records every digest
@@ -32,6 +37,14 @@ import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const expectedPath = fileURLToPath(new URL('./expected/exampleDigests.json', import.meta.url));
 const configuration = { targetTime: 5, globalTimeStep: 0.01, outputInterval: 0.05 };
+
+// An example's own method from its active run configuration, added to the fixed span (none for one that names no method).
+async function ownMethod(path) {
+    const document = JSON.parse((await decodeProjectBundle(await readFile(path))).content);
+    const runs = document.runConfigurations ?? [];
+    const active = runs.find((run) => run.id === document.activeRunConfigurationId) ?? runs[0] ?? {};
+    return Object.fromEntries(['method', 'tolerance', 'stepsPerGlobalStep', 'jacobian'].filter((key) => active[key] !== undefined).map((key) => [key, active[key]]));
+}
 
 function execute(executable, args) {
     return new Promise((resolve, reject) => {
@@ -108,33 +121,56 @@ function digest(bytes) {
 const executable = process.argv[2];
 if (!executable) throw new Error('Pass the konjugateEngine executable path.');
 const write = process.argv.includes('--write');
+const recordAt = process.argv.indexOf('--record');
+const withAt = process.argv.indexOf('--with');
+const recording = recordAt === -1 ? null : process.argv.slice(recordAt + 1, withAt > recordAt ? withAt : undefined).filter((arg) => !arg.startsWith('--'));
+if (recording && (!recording.length || withAt === -1 || !process.argv[withAt + 1])) {
+    throw new Error('--record names the examples to record and --with says which engine records them, as "the engine of Konjugate 3.0.0".');
+}
 const directory = await mkdtemp(join(tmpdir(), 'konjugateExampleDigests-'));
 const digests = {};
 try {
     for (const path of await examples(join(root, 'examples'))) {
         const name = relative(join(root, 'examples'), path);
+        if (recording && !recording.includes(name)) continue;
         const safe = name.replace(/\W+/g, '_');
         const inputPath = join(directory, `${safe}.kjt`);
         const configurationPath = join(directory, `${safe}.json`);
         const outputPath = join(directory, `${safe}.kjr`);
+        const run = { name: safe, ...configuration, ...(await ownMethod(path)) };
         await writeFile(inputPath, await readFile(path));
-        await writeFile(configurationPath, JSON.stringify({ name: safe, ...configuration }));
-        const withAttachments = await runWithAttachments(path, { name: safe, ...configuration }, outputPath);
+        await writeFile(configurationPath, JSON.stringify(run));
+        const withAttachments = await runWithAttachments(path, run, outputPath);
         const code = withAttachments ?? await execute(executable, ['run', inputPath, '--configuration', configurationPath, '--output', outputPath]);
         // An example that needs a live source (a data log, a broker) does not run alone: that it does not is recorded too.
         digests[name] = code === 0 ? digest(await readFile(outputPath)) : typeof code === 'string' ? code : `does not run alone (exit ${code})`;
     }
-    if (write) {
+    if (recording) {
+        const missing = recording.filter((name) => !(name in digests));
+        if (missing.length) throw new Error(`No such example: ${missing.join(', ')}.`);
+        const expected = JSON.parse(await readFile(expectedPath, 'utf8'));
+        // Each named example leaves the list it was recorded with before, and joins one of its own.
+        const later = (expected.recordedLater ?? []).map((entry) => ({ ...entry, examples: entry.examples.filter((name) => !recording.includes(name)) }))
+            .filter((entry) => entry.examples.length);
+        later.push({ recordedWith: process.argv[withAt + 1], examples: recording });
+        const merged = { ...expected.digests, ...Object.fromEntries(recording.map((name) => [name, digests[name]])) };
+        await writeFile(expectedPath, `${JSON.stringify({
+            ...expected, recordedLater: later, digests: Object.fromEntries(Object.keys(merged).sort().map((name) => [name, merged[name]]))
+        }, null, 4)}\n`);
+        for (const name of recording) console.log(`Recorded ${name}: ${digests[name]}`);
+    } else if (write) {
         await writeFile(expectedPath, `${JSON.stringify({
             copyright: 'Copyright © 2026 Zenin Easa Panthakkalakath',
             recordedWith: process.argv[process.argv.indexOf('--write') + 1] ?? 'a released engine',
             configuration,
+            ownMethod: true,
             digests
         }, null, 4)}\n`);
         console.log(`Recorded the digests of ${Object.keys(digests).length} examples.`);
     } else {
         const expected = JSON.parse(await readFile(expectedPath, 'utf8'));
         assert.deepEqual(expected.configuration, configuration, 'The digests were recorded with another configuration.');
+        assert.equal(expected.ownMethod, true, 'The digests were recorded with every example under Euler, not with its own method.');
         const unrecorded = (expected.recordedLater ?? []).flatMap((entry) => entry.examples).filter((name) => !(name in expected.digests));
         assert.deepEqual(unrecorded, [], 'recordedLater names examples with no digest.');
         // The engine each example's digest came from.
@@ -143,7 +179,9 @@ try {
         const elsewhere = new Set((expected.recordedLater ?? []).filter((entry) => entry.platform && entry.platform !== here).flatMap((entry) => entry.examples));
         for (const name of elsewhere) console.log(`Skipped ${name}: its digest was recorded on ${(expected.recordedLater.find((entry) => entry.examples.includes(name))).platform}, where its FMU's binary runs; this is ${here}.`);
         const differing = Object.keys({ ...expected.digests, ...digests }).filter((name) => !elsewhere.has(name) && expected.digests[name] !== digests[name]);
-        assert.deepEqual(differing, [], `These examples no longer give the numbers they were recorded with, to the bit: ${differing.map((name) => `${name} (${name in expected.digests ? recordedWith(name) : 'not recorded'})`).join(', ')}`);
+        const unrecordedHere = differing.filter((name) => !(name in expected.digests));
+        assert.deepEqual(differing, [], `These examples no longer give the numbers they were recorded with, to the bit: ${differing.map((name) => `${name} (${name in expected.digests ? recordedWith(name) : 'not recorded'})`).join(', ')}${
+            unrecordedHere.length ? `. Record a new example from a released engine: node tests/engine/exampleDigests.mjs <released konjugateEngine> --record ${unrecordedHere.join(' ')} --with "the engine of Konjugate <version>"` : ''}`);
         const bySource = new Map();
         const compared = Object.keys(digests).filter((name) => !elsewhere.has(name));
         for (const name of compared) bySource.set(recordedWith(name), (bySource.get(recordedWith(name)) ?? 0) + 1);

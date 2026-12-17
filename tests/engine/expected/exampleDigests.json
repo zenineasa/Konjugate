@@ -16,41 +16,9 @@
             "platform": "darwin-arm64"
         },
         {
-            "recordedWith": "the engine built from de575056 (its engine last changed in 53f9ab45), not a release: the v1.4.15 engine cannot read tanh in a relationship (accepted since dba3ccfe)",
-            "examples": [
-                "papers/phantomTrafficJam.kjt"
-            ]
-        },
-        {
-            "recordedWith": "the engine built from fae0600c (its engine last changed in bdc65a9a), not a release: the v1.4.15 engine has no Adaptive method (Dormand–Prince, added in 66afcf5c)",
-            "examples": [
-                "papers/climateTippingCascade.kjt"
-            ]
-        },
-        {
-            "recordedWith": "the engine built from d03e1a95 (its engine last changed in bdc65a9a), not a release: the v1.4.15 engine has no Adaptive method (Dormand–Prince, added in 66afcf5c)",
-            "examples": [
-                "papers/quadrupleTank.kjt",
-                "papers/lorenz96Ring.kjt"
-            ]
-        },
-        {
-            "recordedWith": "the engine built from f64f89a5 (its engine last changed in bdc65a9a), not a release: the v1.4.15 engine has no Adaptive method (Dormand–Prince, added in 66afcf5c)",
-            "examples": [
-                "papers/braessPowerGrid.kjt"
-            ]
-        },
-        {
             "recordedWith": "the engine built from ddf121ea (its engine last changed in bdc65a9a), not a release: the v1.4.15 engine has no Rates and Updates (added in 70d40e1e)",
             "examples": [
                 "papers/quarterCarCoSimulation.kjt"
-            ]
-        },
-        {
-            "recordedWith": "the engine of resets at events (docs/proposals/resetAtEvent.md), not a release: no released engine knows resets, and each refuses the file by name (requires: [\"resets\"])",
-            "examples": [
-                "bouncingBall.kjt",
-                "papers/simplestWalker.kjt"
             ]
         },
         {
@@ -60,15 +28,23 @@
             ]
         },
         {
-            "recordedWith": "the engine of crossings in reset conditions (docs/proposals/resetAtEvent.md, Addendum: crossing operators, built at 48d5c409), not a release: no released engine knows crossings, and each refuses the file by name (requires: [\"resets\", \"resetCrossings\"])",
-            "examples": [
-                "papers/fireflySynchrony.kjt"
-            ]
-        },
-        {
             "recordedWith": "the engine that reads a relationship array's members' own values from their column (docs/relationshipArrays.md, Compiled once), not a release: no released engine knows relationship arrays, and each refuses the file by name (requires: [\"resets\", \"resetCrossings\", \"relationshipArrays\"])",
             "examples": [
                 "papers/spikingNeuronNetwork.kjt"
+            ]
+        },
+        {
+            "recordedWith": "the engine of Konjugate 3.0.0 (built from db47d534; its engine last changed in 4f6ed9e8), each example with its own method",
+            "examples": [
+                "bouncingBall.kjt",
+                "papers/phantomTrafficJam.kjt",
+                "papers/braessPowerGrid.kjt",
+                "papers/climateTippingCascade.kjt",
+                "papers/fireflySynchrony.kjt",
+                "papers/lorenz96Ring.kjt",
+                "papers/quadrupleTank.kjt",
+                "papers/simplestWalker.kjt",
+                "papers/maglevCascade.kjt"
             ]
         }
     ],
@@ -77,10 +53,11 @@
         "globalTimeStep": 0.01,
         "outputInterval": 0.05
     },
+    "ownMethod": true,
     "digests": {
         "articulatedRoboticArm.kjt": "f8942c863a15989b426f8c599164c281d59de3a7a639ee80afa02e6f13aacddc",
         "batteryPoweredJoint.kjt": "50506529b8cfc04f79c3bc83320c2e8540a79e5fb4455ecd210a32000ddb8092",
-        "bouncingBall.kjt": "f913c4aa341023190800199dd5ec9317c84ff525cb7442c1f98e325f1da31f6c",
+        "bouncingBall.kjt": "04c6d2d20210e589be886ea4b01163d330aa0497ac5afb05de937a9000c078c7",
         "dataSources/dcMotor.kjt": "f874fd453f9081c6310b4870ac19285c00c258ae1e3e8eba978ca47ba95b6e4b",
         "dataSources/labVessel.kjt": "35603e988c124af7085695d5fb715791316f686fc32ebdad9f123f72a4b92410",
         "dataSources/simulatedTankRig.kjt": "1ecb227f9d5bbe66109510ca999a27ce45e96a80d3028b48afe36825cdca68d9",
@@ -88,14 +65,15 @@
         "excavator.kjt": "f8f38e26f85b8f17b990b8becc37efedaba78ebe62de5a13370db072beb4c339",
         "fourBarLinkage.kjt": "3c79049bf0422af39c99543988657050d24435a0b17a3e2e7de1751d16860e83",
         "heatedWaterTank.kjt": "06ede4a50042916dcf8cdf0573f9ba33d6c21c8cd0a80b67e394c5c9f9c283a5",
-        "papers/braessPowerGrid.kjt": "79a3c881016fb6db653b9d666253f456b9950d57ba0eb604cf5ba98e784dae68",
-        "papers/climateTippingCascade.kjt": "4e3ace5320a620452ebf29e5abf50260a9aacc474af885f2abb17789af75c7d7",
-        "papers/fireflySynchrony.kjt": "17cbd98e0bdde1e51c7cfc29d757c145736b7c1cc15a4f60d5fcf5d4a51c84a7",
-        "papers/lorenz96Ring.kjt": "a986b0e43be89e23cace19c1d9c85033d87865cd700b2c5f4bc1ea266ebfa9ae",
-        "papers/phantomTrafficJam.kjt": "38a281b7888902465bee9b97147eda77e1093fbafcd3be7faa1ce9138ecef6aa",
-        "papers/quadrupleTank.kjt": "81106e4c7aeaf35a587c87b593015650c392e24d1cf951aca3664acabbf27038",
+        "papers/braessPowerGrid.kjt": "bd392b4cac60d23dd7ff0834258fe1b529c5c8f090be2ed3938738533efebb6f",
+        "papers/climateTippingCascade.kjt": "29cd4ac62ea2f48c329dd72e3456a5cc73a758ba16a9369a9b3bd52ee53e4a2e",
+        "papers/fireflySynchrony.kjt": "17acf7c69bdf03f38ffa033bfc48666fda95c541f53ee8f20189e853caeba8c3",
+        "papers/lorenz96Ring.kjt": "887a43505fd0524baa41c15062fdf59964b9eb93f33cd17fd9e554656f268d17",
+        "papers/maglevCascade.kjt": "b5eeabd401f977fe36eca2e001f77a5d0143c103f31324966399fe087e2eb615",
+        "papers/phantomTrafficJam.kjt": "31f892f9dbc5798b0b1ae6aff1e377f34389934c1ec1101868e8214e76372440",
+        "papers/quadrupleTank.kjt": "53b503b4b7d8785562c0eac9468663a465ec5648971e14919a089e5b9e8f388b",
         "papers/quarterCarCoSimulation.kjt": "7e819f73948640975e4584e99ed828a17203110368c158e50c32c6339843f839",
-        "papers/simplestWalker.kjt": "b042c98802812873ff71cf6481acff252fe6536edbb1d773d598baa76122a2ba",
+        "papers/simplestWalker.kjt": "288e5c87ab07408c9a64fb724374b0b1956d79361c252ef23b7befdde4b09cf5",
         "papers/spikingNeuronGallery.kjt": "b0938fab52cab11f94f3410472c7f75b5ebe1a6fd275e2f77eddad4415c5ea6c",
         "papers/spikingNeuronNetwork.kjt": "525bebfa8c9a3e76ae5144bb8470a92c8347b833a400cf7dd0e98c512ef11b69",
         "pidController/HeatedRoom.kjt": "4f14393dad9c1033390275dd61570b0253ecb69b8f778daef0aea393b4e9c9b2",

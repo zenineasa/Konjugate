@@ -1,9 +1,9 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// The problems Konjugate is compared on with SciPy, Julia's DifferentialEquations.jl and OpenModelica (benchmarks/README.md, Comparisons
+// The problems Konjugate is compared on with Julia's DifferentialEquations.jl and OpenModelica (benchmarks/README.md, Comparisons
 // with established tools). Each is a committed benchmark's own model, or the scaling benchmark's generated grid, so the equations are the
 // ones the accuracy benchmarks check; beside the model, each problem states the same equations in a form the other tools are given
-// (`kind` and `parameters`, written out again in scipyRunner.py, juliaRunner.jl and the Modelica models), the samples every tool reports
+// (`kind` and `parameters`, written out again in juliaRunner.jl and the Modelica models), the samples every tool reports
 // at, the states compared, the absolute tolerance of each state relative to the relative tolerance, and the reference the error is
 // measured against.
 //
@@ -17,7 +17,7 @@
 // The error of a run is the suite's relative error (lib/metrics.mjs): for each compared state, its largest difference from the reference
 // over the samples divided by the reference's range over them; the largest over the states.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildOneNode as robertsonModel, rates as robertsonRates, absoluteTolerances as robertsonAbsolute } from '../chemistry/robertson/problem.mjs';
 import { build as vanDerPolModel } from '../oscillators/vanDerPol/problem.mjs';
@@ -29,6 +29,8 @@ import { sampleTimes } from '../lib/engine.mjs';
 
 const benchmarks = join(import.meta.dirname, '..');
 const committedReference = (path) => JSON.parse(readFileSync(join(benchmarks, path, 'reference.json'), 'utf8'));
+// Robertson's samples for the comparisons, made once by robertsonReference.mjs and committed.
+export const robertsonReferencePath = join(import.meta.dirname, 'references', 'robertson.json');
 
 // Relative tolerances of every work–precision study, each absolute tolerance this times the state's own scale.
 export const tolerances = [1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10];
@@ -36,9 +38,9 @@ export const tolerances = [1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10];
 // Konjugate's methods and their counterparts (README, Comparisons): explicit Runge–Kutta pairs, Rosenbrock and other one-step implicit
 // methods, and multistep BDF.
 export const families = {
-    explicit: { title: 'Explicit Runge–Kutta pairs', konjugate: ['dormandPrince54', 'tsit5'], scipy: ['RK45', 'DOP853'], julia: ['Tsit5', 'DP5'], openmodelica: ['dopri45', 'tsit5'] },
-    oneStepImplicit: { title: 'Rosenbrock and implicit Runge–Kutta', konjugate: ['rodas4', 'rodas5p'], scipy: ['Radau'], julia: ['Rodas4', 'Rodas5P'], openmodelica: ['radauIIA5', 'esdirk4'] },
-    multistep: { title: 'Multistep (BDF) and automatic switching', konjugate: ['bdf'], scipy: ['BDF', 'LSODA'], julia: ['FBDF', 'QNDF'], openmodelica: ['ida', 'cvode'] }
+    explicit: { title: 'Explicit Runge–Kutta pairs', konjugate: ['dormandPrince54', 'tsit5'], julia: ['Tsit5', 'DP5'], openmodelica: ['dopri45', 'tsit5'] },
+    oneStepImplicit: { title: 'Rosenbrock and implicit Runge–Kutta', konjugate: ['rodas4', 'rodas5p'], julia: ['Rodas4', 'Rodas5P'], openmodelica: ['radauIIA5', 'esdirk4'] },
+    multistep: { title: 'Multistep (BDF) and automatic switching', konjugate: ['bdf'], julia: ['FBDF', 'QNDF'], openmodelica: ['ida', 'cvode'] }
 };
 
 function stateIdOf(document, nodeName, symbol) {
@@ -52,6 +54,12 @@ function every(samples, stride, count) {
     return Array.from({ length: count }, (_unused, index) => samples[index * stride]);
 }
 
+function robertsonSamples() {
+    if (!existsSync(robertsonReferencePath)) return { missing: robertsonReferencePath };
+    const { samples, source, checkAgreement, largestRelativeDifferenceFromCommittedCheckpoints, checkpointsCompared } = JSON.parse(readFileSync(robertsonReferencePath, 'utf8'));
+    return { samples, source: `comparisons/references/robertson.json: ${source}`, checkAgreement, largestRelativeDifferenceFromCommittedCheckpoints, checkpointsCompared };
+}
+
 function robertson() {
     const { document, ids } = robertsonModel();
     const run = { targetTime: 1e11, outputInterval: 1e9 };
@@ -61,9 +69,10 @@ function robertson() {
         // A and C 1e-4, B 1e-10 of the relative tolerance: at 1e-8, the benchmark's own 1e-12 and 1e-18 (chemistry/robertson).
         absoluteScale: [robertsonAbsolute.a / 1e-8, robertsonAbsolute.b / 1e-8, robertsonAbsolute.c / 1e-8],
         run, times: sampleTimes(run.targetTime, run.outputInterval),
-        // No closed form, and the committed reference holds only the checkpoints: computed by scipyRunner.py --reference (Radau with the
-        // exact Jacobian at rtol 1e-12, restarted at every sample) and checked against the committed checkpoints it shares.
-        reference: { computed: 'radau', checkpoints: committedReference('chemistry/robertson') },
+        // No closed form, and chemistry/robertson's committed reference holds only checkpoints: the samples are references/robertson.json,
+        // made by robertsonReference.mjs (Julia's Radau IIA of adaptive order with the exact Jacobian at rtol 1e-14, restarted at every
+        // sample) and checked there against Radau IIA of order 9 and the committed checkpoints it shares.
+        reference: { ...robertsonSamples(), checkpoints: committedReference('chemistry/robertson') },
         skipped: { explicit: 'An explicit method\'s step is held by stability below about 1e-3 s here, so crossing 1e11 s would take on the order of 1e14 steps.' }
     };
 }
@@ -151,8 +160,8 @@ function buck() {
         parameters: { ...p }, initial: [0, 0, 0, 0, 0], document, stateIds, compared: [0, 1], absoluteScale: [1e-3, 1e-3, 1e-3, 1e-3, 1e-3],
         run, times,
         reference: { samples: buckSwitchedReference(times).map((sample) => sample.slice(0, 2)), source: 'the exact solution (matrix exponential across every switching interval, electrical/switchedCircuits)' },
-        // Konjugate locates each switch from the condition in its equation; SciPy and Julia are run both with the switch as written in
-        // the right-hand side and given the switching instants, which a modeller of a PWM would give them.
+        // Konjugate locates each switch from the condition in its equation; Julia is run both with the switch as written in the
+        // right-hand side and given the switching instants, which a modeller of a PWM would give it.
         switchingInstants: true, skipped: {}
     };
 }

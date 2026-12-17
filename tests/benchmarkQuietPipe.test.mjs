@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// The comparisons' runners (benchmarks/comparisons/scipyRunner.py, julia/juliaRunner.jl) speak JSON lines to compare.mjs on their stdout
+// The comparisons' runner (benchmarks/comparisons/julia/juliaRunner.jl) speaks JSON lines to compare.mjs on its stdout
 // and run the quiet check (benchmarks/lib/quiet.mjs --wait) as a child before every timed run. A timed session once stopped when that
 // child printed "[quiet] not quiet ..." onto the protocol pipe. These check, without the engine or the tools, that nothing the quiet check
 // says reaches stdout, that a wait is not a failure, that the runner keeps a child's output off its stdout, and that compare.mjs's side
@@ -70,43 +70,6 @@ if (summary.quickFailures !== 1 || summary.fullGates !== 1) throw new Error(JSON
     assert.equal(result.stdout, '');
     assert.match(result.stderr, /\[quiet\] not quiet before a timed run \(SciPy BDF robertson rtol 1e-07\)/);
     assert.match(result.stderr, /\[quiet\] ready for SciPy BDF robertson rtol 1e-07/);
-});
-
-test('the SciPy runner keeps its quiet command off the protocol pipe and fails a timed run only on a refusal', (t) => {
-    const python = ['python3', 'python'].find((name) => spawnSync(name, ['--version']).status === 0);
-    if (!python) return t.skip('no Python on this computer');
-    const directory = scratch(t);
-    const noisy = join(directory, 'noisyQuiet.mjs');
-    writeFileSync(noisy, noisyQuietCommand);
-    const refusing = join(directory, 'refusingQuiet.mjs');
-    writeFileSync(refusing, `console.log('[quiet] refused'); process.exitCode = 2;`);
-    // The runner's own quiet() and QuietCheckFailed, taken from scipyRunner.py without its NumPy and SciPy imports.
-    const harness = join(directory, 'harness.py');
-    writeFileSync(harness, `import ast, json, os, shlex, subprocess, sys
-source = open(sys.argv[1]).read()
-tree = ast.parse(source)
-wanted = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in ('quiet', 'QuietCheckFailed')]
-exec(compile(ast.Module(body=wanted, type_ignores=[]), sys.argv[1], 'exec'))
-print(json.dumps({'ready': True}), flush=True)
-quiet(sys.argv[2])
-print(json.dumps({'records': [{'ok': True}]}), flush=True)
-try:
-    quiet(sys.argv[3])
-    print(json.dumps({'refused': False}), flush=True)
-except QuietCheckFailed as error:
-    print(json.dumps({'refused': True, 'error': str(error)}), flush=True)
-`);
-    const quote = (path) => `'${path.replaceAll("'", "'\\''")}'`;
-    const result = spawnSync(python, ['-I', harness, join(root, 'benchmarks', 'comparisons', 'scipyRunner.py'),
-        `${quote(process.execPath)} ${quote(noisy)}`, `${quote(process.execPath)} ${quote(refusing)}`], { encoding: 'utf8', stdin: 'ignore' });
-    assert.equal(result.status, 0, result.stderr);
-    const lines = result.stdout.trim().split('\n');
-    for (const line of lines) assert.ok(protocolMessage(line), `not a protocol line: ${line}`);
-    assert.deepEqual(lines.map((line) => JSON.parse(line)).slice(0, 2), [{ ready: true }, { records: [{ ok: true }] }]);
-    const refusal = JSON.parse(lines[2]);
-    assert.equal(refusal.refused, true);
-    assert.match(refusal.error, /quiet check before the timed run failed \(exit 2\)/);
-    assert.match(result.stderr, /\[quiet\] not quiet before a timed run/);
 });
 
 test('the Julia runner sends its quiet command\'s output to stderr', () => {

@@ -2,15 +2,13 @@
 
 // npm run benchmark:setup: everything the performance benchmarks need, in one step, with nothing installed by hand and no administrator
 // rights (benchmarks/README.md, Reproduce these results). Into KONJUGATE_BENCHMARK_TOOLS (default ~/.konjugate-benchmarks), at the versions
-// pinned in comparisons/tools.mjs, comparisons/requirements.lock and comparisons/julia/Manifest.toml:
+// pinned in comparisons/tools.mjs and comparisons/julia/Manifest.toml:
 //
 //   1. the engine the app ships, the development preset's RelWithDebInfo build (-O2) in out/engine, as npm run build:engine builds it, with
 //      a bounded number of compilers at once (needs npm run setup's development dependencies);
-//   2. uv, downloaded and checked against its SHA-256, which downloads the pinned standalone Python into the tool home and makes a virtual
-//      environment with exactly the packages of requirements.lock, every one checked against its hash;
-//   3. Julia, the official build, downloaded and checked against its SHA-256, with julia/Manifest.toml's packages instantiated and
+//   2. Julia, the official build, downloaded and checked against its SHA-256, with julia/Manifest.toml's packages instantiated and
 //      precompiled in the tool home's own depot;
-//   4. OpenModelica, its command-line build for this computer from its build server, checked against its SHA-256 and proven by
+//   3. OpenModelica, its command-line build for this computer from its build server, checked against its SHA-256 and proven by
 //      translating a small model and running it with every method the comparisons use, its symbolic Jacobian in use.
 //
 // Run again, it checks each and repairs what is missing or not as pinned. --check only reports what is installed and its versions.
@@ -24,8 +22,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import os from 'node:os';
 import { join } from 'node:path';
 import {
-    downloads, juliaEnvironment, juliaExecutable, juliaProject, juliaVersion, omcExecutable, openModelica, openModelicaHome, openModelicaMethods, pythonExecutable, pythonVersion, requirementsLock, toolHome, uvEnvironment,
-    uvExecutable, uvVersion
+    downloads, juliaEnvironment, juliaExecutable, juliaProject, juliaVersion, omcExecutable, openModelica, openModelicaHome, openModelicaMethods, toolHome
 } from './comparisons/tools.mjs';
 import { engineDirectory, engineExecutable, repositoryRoot, shippedBuildType } from './lib/shippedEngine.mjs';
 import { describeEngineBuild, engineBuild } from './lib/machine.mjs';
@@ -115,39 +112,6 @@ function engine() {
     return `${describeEngineBuild(engineBuild(engineExecutable))} (${engineExecutable})`;
 }
 
-function lockedVersions() {
-    return Object.fromEntries([...readFileSync(requirementsLock, 'utf8').matchAll(/^([A-Za-z0-9_.-]+)==(\S+)/gm)].map(([, name, version]) => [name.toLowerCase(), version]));
-}
-
-function pythonState() {
-    const text = capture(pythonExecutable, ['-I', '-c', 'import json, platform, numpy, scipy; print(json.dumps({"python": platform.python_version(), "numpy": numpy.__version__, "scipy": scipy.__version__}))']);
-    return text ? JSON.parse(text) : null;
-}
-
-async function python() {
-    const wanted = { python: pythonVersion, ...lockedVersions() };
-    const asPinned = (state) => state && Object.entries(wanted).every(([name, version]) => state[name] === version);
-    let state = pythonState();
-    if (checkOnly) return state ? `${Object.entries(state).map(([name, version]) => `${name} ${version}`).join(', ')}${asPinned(state) ? ', as pinned' : ', NOT as pinned'}` : 'not installed';
-    if (asPinned(state)) return `${Object.entries(state).map(([name, version]) => `${name} ${version}`).join(', ')}, as pinned`;
-    if (capture(uvExecutable, ['--version']) !== `uv ${uvVersion}`) {
-        const { uv } = downloads();
-        const directory = join(toolHome, 'uv-download');
-        await fetchAndUnpack(uv, directory);
-        rmSync(join(toolHome, 'uv'), { recursive: true, force: true });
-        renameSync(join(directory, uv.directory), join(toolHome, 'uv'));
-        rmSync(directory, { recursive: true, force: true });
-    }
-    const env = uvEnvironment();
-    run(uvExecutable, ['python', 'install', pythonVersion], { env });
-    if (state?.python !== pythonVersion) rmSync(join(toolHome, 'python'), { recursive: true, force: true });
-    if (!existsSync(pythonExecutable)) run(uvExecutable, ['venv', '-q', '--python', pythonVersion, join(toolHome, 'python')], { env });
-    run(uvExecutable, ['pip', 'sync', '-q', '--require-hashes', '--python', pythonExecutable, requirementsLock], { env });
-    state = pythonState();
-    if (!asPinned(state)) throw new Error(`Python is not as pinned after installing: ${JSON.stringify(state)}, wanted ${JSON.stringify(wanted)}.`);
-    return `${Object.entries(state).map(([name, version]) => `${name} ${version}`).join(', ')}, as pinned`;
-}
-
 function juliaReady() {
     const result = spawnSync(juliaExecutable, [`--project=${juliaProject}`, '--startup-file=no', '-e', `using ${juliaPackages}; print(VERSION)`], { encoding: 'utf8', env: juliaEnvironment() });
     return result.status === 0 && result.stdout.trim() === juliaVersion;
@@ -225,7 +189,6 @@ async function main() {
     console.log(`Konjugate performance benchmarks: ${checkOnly ? 'checking' : 'setting up'} the tools in ${toolHome}${process.env.KONJUGATE_BENCHMARK_TOOLS ? ' (KONJUGATE_BENCHMARK_TOOLS)' : ''}`);
     const steps = [
         [`Engine (${shippedBuildType}, the shipped build)`, skip('engine') ? null : engine],
-        [`Python ${pythonVersion} with SciPy`, python],
         [`Julia ${juliaVersion} with DifferentialEquations.jl`, julia],
         [`OpenModelica ${openModelica.version}${openModelica.beta ? ' (beta)' : ''}`, skip('openmodelica') ? null : openModelicaNative]
     ];

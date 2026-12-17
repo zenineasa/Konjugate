@@ -1,19 +1,19 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // Konjugate evaluated against established tools, reproducibly (benchmarks/README.md, Comparisons with established tools): the problems of
-// problems.mjs under Konjugate's engine, its exported C++ (code export, its compiled path), SciPy's solve_ivp, Julia's
+// problems.mjs under Konjugate's engine, its exported C++ (code export, its compiled path), Julia's
 // DifferentialEquations.jl and OpenModelica, at relative tolerances from 1e-3 to 1e-10, each with the same equations, absolute tolerances
 // and output samples. For every method and tolerance: the error against the problem's reference and the time to solve, kept apart from
 // starting the process, loading or compiling (Konjugate's planning, the C++ compiler, Julia's packages and its first, compiling solve,
 // OpenModelica's translation and C compilation).
 //
-//   node benchmarks/comparisons/compare.mjs [--only <problem id text>] [--tools konjugate,export,scipy,julia,openmodelica] [--rounds 5]
-//        [--output <dir>] [--wait-for-quiet] [--python <venv python>] [--julia <julia>]
+//   node benchmarks/comparisons/compare.mjs [--only <problem id text>] [--tools konjugate,export,julia,openmodelica] [--rounds 5]
+//        [--output <dir>] [--wait-for-quiet] [--julia <julia>]
 //
 // The tools are interleaved so that drift (heat, background work) falls on all of them alike: for each problem, after an untimed setup,
-// each round runs every tool in turn, Konjugate, its C++ export, SciPy, Julia, OpenModelica, and each tool runs every one of its
-// configurations once untimed (warm-up) and once timed; the rounds repeat. SciPy and Julia stay running between rounds (each serves
-// commands on its standard input), so Julia compiles each method once. A configuration whose timed run took longer than 20 s is timed in
+// each round runs every tool in turn, Konjugate, its C++ export, Julia, OpenModelica, and each tool runs every one of its
+// configurations once untimed (warm-up) and once timed; the rounds repeat. Julia stays running between rounds (it serves commands on its
+// standard input), so it compiles each method once. A configuration whose timed run took longer than 20 s is timed in
 // three rounds only, one longer than 120 s in the first only, and tighter tolerances of its method are not run. With --wait-for-quiet every
 // timed run is preceded by the quiet check of lib/quiet.mjs, and each problem by its full gate. OpenModelica runs natively, its
 // executables started for each run, its model translated and compiled once per problem in the untimed setup. The computer's state (load,
@@ -35,16 +35,15 @@ import { createQuietGate } from '../lib/quiet.mjs';
 import { createOpenModelica } from './openmodelica/openmodelica.mjs';
 import { comparisonProblems, families, tolerances, toolSpecification } from './problems.mjs';
 import { startServer } from './runnerServer.mjs';
-import { juliaArguments, juliaEnvironment, juliaLauncher, openModelica as openModelicaBuild, pythonExecutable } from './tools.mjs';
+import { juliaArguments, juliaEnvironment, juliaLauncher, openModelica as openModelicaBuild } from './tools.mjs';
 
 const { values: options } = parseArgs({
     options: {
         only: { type: 'string' },
-        tools: { type: 'string', default: 'konjugate,export,scipy,julia,openmodelica' },
+        tools: { type: 'string', default: 'konjugate,export,julia,openmodelica' },
         rounds: { type: 'string', default: '5' },
         output: { type: 'string' },
         engine: { type: 'string' },
-        python: { type: 'string', default: pythonExecutable },
         julia: { type: 'string', default: juliaLauncher() },
         cxx: { type: 'string', default: 'c++' },
         'wait-for-quiet': { type: 'boolean', default: false }
@@ -85,7 +84,7 @@ const keyOf = (record) => [record.problem, record.tool, record.method, record.sw
 const seriesOf = (record) => [record.problem, record.tool, record.method, record.switching ?? ''].join('|');
 
 function familyOf(tool, method) {
-    const property = { Konjugate: 'konjugate', 'Konjugate C++ export': 'konjugate', SciPy: 'scipy', Julia: 'julia', OpenModelica: 'openmodelica' }[tool];
+    const property = { Konjugate: 'konjugate', 'Konjugate C++ export': 'konjugate', Julia: 'julia', OpenModelica: 'openmodelica' }[tool];
     return Object.entries(families).find(([, family]) => family[property].includes(method))?.[0] ?? null;
 }
 
@@ -123,19 +122,12 @@ function exportedColumns(document, ids, columns) {
 }
 
 async function prepareReference(problem, work) {
-    let reference = problem.reference;
-    if (reference.computed) {
-        const specPath = join(work, `${problem.id}-reference-spec.json`);
-        await writeFile(specPath, JSON.stringify(toolSpecification(problem, reference)));
-        const output = join(work, `${problem.id}-reference.json`);
-        const { code, diagnostics } = await execute(options.python, ['-I', join(here, 'scipyRunner.py'), '--spec', specPath, '--reference', '--output', output]);
-        if (code !== 0) throw new Error(`The reference for ${problem.id} could not be computed: ${diagnostics.slice(-300)}`);
-        reference = JSON.parse(await readFile(output, 'utf8'));
-    }
+    const reference = problem.reference;
+    if (reference.missing) throw new Error(`${problem.id} has no reference: ${reference.missing} is missing (node benchmarks/comparisons/robertsonReference.mjs makes it).`);
     // A reference carries either the compared states only or every state of the tools' vector.
     const samples = reference.samples[0].length === problem.compared.length ? reference.samples : reference.samples.map((sample) => problem.compared.map((index) => sample[index]));
-    return { samples, description: { source: reference.source, ...(reference.radauBdfAgreement !== undefined ? {
-        radauBdfAgreement: reference.radauBdfAgreement, largestRelativeDifferenceFromCommittedCheckpoints: reference.largestRelativeDifferenceFromCommittedCheckpoints, checkpointsCompared: reference.checkpointsCompared
+    return { samples, description: { source: reference.source, ...(reference.checkAgreement ? {
+        checkAgreement: reference.checkAgreement, largestRelativeDifferenceFromCommittedCheckpoints: reference.largestRelativeDifferenceFromCommittedCheckpoints, checkpointsCompared: reference.checkpointsCompared
     } : {}) } };
 }
 
@@ -171,9 +163,7 @@ async function main() {
     if (quiet) await quiet.full('comparisons');
     const startConditions = conditions();
     console.log(`Start: load ${startConditions.loadAverage.join(' ')}; ${startConditions.power}; ${startConditions.thermal}`);
-    const python = tools.has('scipy') ? await startServer(options.python, ['-I', join(here, 'scipyRunner.py'), '--serve', '--quiet-command', quietCommand], { env: oneThread }) : null;
     const julia = tools.has('julia') ? await startServer(options.julia, juliaArguments(`--project=${join(here, 'julia')}`, '--startup-file=no', join(here, 'julia', 'juliaRunner.jl'), '--quiet-command', quietCommand), { env: oneThread }) : null;
-    if (python) versions.scipy = python.hello.versions;
     if (julia) versions.julia = julia.hello.versions;
     const openModelica = tools.has('openmodelica') ? createOpenModelica(work) : null;
     if (openModelica) { await openModelica.start(); versions.openmodelica = openModelica.version; }
@@ -317,7 +307,7 @@ async function main() {
                         }
                     }
                 }
-                for (const [server, tool, methods] of [[python, 'SciPy', familiesHere.flatMap((family) => family.scipy)], [julia, 'Julia', familiesHere.flatMap((family) => family.julia)]]) {
+                for (const [server, tool, methods] of [[julia, 'Julia', familiesHere.flatMap((family) => family.julia)]]) {
                     if (!server) continue;
                     for (const method of methods) {
                         for (const switching of switchings) {
@@ -369,13 +359,12 @@ async function main() {
             }
         }
     } finally {
-        python?.stop();
         julia?.stop();
         await openModelica?.stop();
     }
     const endConditions = conditions();
     console.log(`End: load ${endConditions.loadAverage.join(' ')}; ${endConditions.power}; ${endConditions.thermal}`);
-    // Starting each tool apart from any solve, measured after the rounds: Python with its imports, Julia bare and with its packages.
+    // Starting each tool apart from any solve, measured after the rounds: Julia bare and with its packages.
     const startup = { ...(previous?.startup ?? {}) };
     const timedStart = async (file, args) => {
         await execute(file, args, { env: oneThread });
@@ -388,7 +377,6 @@ async function main() {
         }
         return spread(times);
     };
-    if (python) startup.scipy = { interpreterAndImport: await timedStart(options.python, ['-I', '-c', 'import numpy, scipy.integrate']) };
     if (julia) {
         startup.julia = {
             bareStart: await timedStart(options.julia, juliaArguments('--startup-file=no', '-e', '0')),

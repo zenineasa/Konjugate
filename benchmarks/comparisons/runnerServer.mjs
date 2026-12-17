@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { createInterface } from 'node:readline';
 
-// A runner that serves commands, one JSON line each way (scipyRunner.py --serve, julia/juliaRunner.jl). Its progress goes to our stderr.
+// A runner that serves commands, one JSON line each way (julia/juliaRunner.jl). Its progress goes to our stderr.
 // A line on its stdout that is not a JSON object (something a child of the runner printed there) is passed to our stderr and skipped.
 export function protocolMessage(line) {
     if (!line.trimStart().startsWith('{')) return null;

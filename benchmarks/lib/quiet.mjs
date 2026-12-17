@@ -202,7 +202,7 @@ export function createQuietGate({ log = console.error, check = obstacles, holdSe
         const entry = { at: new Date().toISOString(), label, load1: Number(os.loadavg()[0].toFixed(2)), docker: dockerRunning(), waitedAgain: reasons.length > 0 };
         stats.loadAtTimedRuns.push(entry.load1);
         stats.timedRuns.push(entry);
-        // A runner in another process (the comparisons' SciPy and Julia) logs to the file its driver names.
+        // A runner in another process (the comparisons' Julia) logs to the file its driver names.
         if (process.env.KONJUGATE_QUIET_LOG) appendFileSync(process.env.KONJUGATE_QUIET_LOG, `${JSON.stringify(entry)}\n`);
     }
 
@@ -224,8 +224,8 @@ export function createQuietGate({ log = console.error, check = obstacles, holdSe
 }
 
 // node benchmarks/lib/quiet.mjs [--quick]: says what stands in the way of timing now (exit 1), or that nothing does (exit 0).
-// node benchmarks/lib/quiet.mjs --wait: the check before a timed run, waiting for the full gate when it fails (the comparisons' SciPy and
-// Julia runners call it before each of theirs; its own process tree includes the runner that called it).
+// node benchmarks/lib/quiet.mjs --wait: the check before a timed run, waiting for the full gate when it fails (the comparisons' Julia
+// runner calls it before each of its own; its own process tree includes the runner that called it).
 // node benchmarks/lib/quiet.mjs --baseline <seconds>: the computer's idle background, sampled every 10 s with nothing timed: the median
 // one-minute load average and the median processor time of every other process, in cores, as JSON.
 if (import.meta.url === `file://${process.argv[1]}` && process.argv.includes('--baseline')) {

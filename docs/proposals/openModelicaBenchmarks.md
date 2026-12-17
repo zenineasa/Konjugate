@@ -3,7 +3,7 @@ type: Proposal
 title: "OpenModelica as a timed peer in the benchmarks"
 description: Design for timing OpenModelica natively beside Konjugate, its exported C++ and Julia, in place of SciPy, from OpenModelica 1.28, its first macOS build since 1.16.1; the next results are published once 1.28.0 is released, or against the latest beta and saying so; OpenModelica in Docker and its results are removed.
 tags: [proposals, benchmarks, openmodelica, reproducibility]
-status: accepted
+status: draft
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
@@ -127,7 +127,7 @@ Settled by the user, 17 December 2026:
 2. **Native runner.** `comparisons/openmodelica/openmodelica.mjs` runs natively, with the wider methods. Built 17 December 2026. Its CVODE errors on Robertson agree in magnitude with the last Docker session's (1.27.1; both diverge at 1e-3, as before), and 1.28's CVODE no longer fails from 1e-7. Its solve time is OpenModelica's timers' total (which leaves out reading its XML files) less pre-initialisation, initialisation and writing its result: the Docker runner had taken the "simulation" timer, which is only what is left of the total once the other timers are taken away (the time in the model's code, without the solver's work), and so understated OpenModelica several times over.
 3. **The rounds.**
    - `compare.mjs` drives OpenModelica in its interleaved rounds, with Konjugate, its C++ export and Julia. Built 17 December 2026.
-   - SciPy leaves the rounds, setup and the reports.
+   - SciPy leaves the rounds, setup and the reports. Built 17 December 2026, with uv, Python and their pins: nothing else in a session used them. Robertson's reference, which SciPy computed at every session, is committed instead (`comparisons/references/robertson.json`), made once by `comparisons/robertsonReference.mjs` with Julia's Radau IIA of adaptive order at rtol 1e-14 (Radau IIA of order 5 at 1e-12 was 3.6e-9 from the committed checkpoints; this is 6.5e-13 from them and 1.1e-13 from SciPy's). Konjugate's and Julia's errors against it match those against SciPy's to four figures.
    - OpenModelica in Docker leaves: the command, the image, its sessions and the combine exception. Built 17 December 2026; the PID controller example's generator, which makes its FMU's Linux binaries in OpenModelica's image, keeps its own pin of the image.
    - A beta build is named as a beta in every report that shows it. Built 17 December 2026.
 4. **Published run and READMEs.** When 1.28.0 is out (its build pinned, setup proven from an empty tools directory), or earlier against the latest beta, the user runs the full session with everything else closed. The benchmarks README, the main README's table (Konjugate, Julia, OpenModelica) and its translations are updated from it.

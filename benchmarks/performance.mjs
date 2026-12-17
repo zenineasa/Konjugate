@@ -5,7 +5,7 @@
 //
 //   problems      every problem's timing cases (node benchmarks/run.mjs --full --no-scaling), after the accuracy checks
 //   scaling       graph scalability (node benchmarks/run.mjs --full --only scaling/graphScalability)
-//   comparisons   Konjugate, its exported C++, SciPy, Julia and OpenModelica, interleaved (node benchmarks/comparisons/compare.mjs)
+//   comparisons   Konjugate, its exported C++, Julia and OpenModelica, interleaved (node benchmarks/comparisons/compare.mjs)
 //
 // First the engine the app ships (out/engine, RelWithDebInfo, -O2) and the tools are brought up to date (benchmarks/setup.mjs), before
 // anything is timed. Then, before each part: a preflight that refuses to go on, saying why, unless the computer is on mains power, Docker
@@ -203,7 +203,7 @@ async function main() {
             const compared = comparisonProblems().filter(({ id }) => !dryRun || dryRunProblems.includes(id));
             await step({
                 title: part, env, unit: /: round \d+ of \d+$/, total: compared.length * rounds, estimateMinutes: expectedMinutes[part],
-                args: [join(repositoryRoot, 'benchmarks', 'comparisons', 'compare.mjs'), '--engine', engine, '--tools', 'konjugate,export,scipy,julia,openmodelica', '--rounds', String(rounds),
+                args: [join(repositoryRoot, 'benchmarks', 'comparisons', 'compare.mjs'), '--engine', engine, '--tools', 'konjugate,export,julia,openmodelica', '--rounds', String(rounds),
                     '--output', output, ...quiet, ...(dryRun ? ['--only', dryRunProblems.join(',')] : [])]
             });
             await writeComparisonReport(output);

@@ -98,6 +98,7 @@
     "results.execution.reason.partitionCommunicationCutTooHigh": "Se eligió el grupo de hilos compartido para evitar un corte de comunicación costoso entre particiones.",
     "results.execution.reason.partitionCutWithinLimit": "Se eligió la ejecución particionada porque el corte de comunicación se mantiene dentro del límite configurado.",
     "results.execution.reason.singleNode": "Se eligió la ejecución en serie porque el modelo solo tiene un nodo.",
+    "results.execution.reason.stageTermsBatched": "Se eligió la ejecución en serie porque la mayoría de los términos del modelo se evalúan juntos por lotes, lo que es más rápido en un solo hilo.",
     "results.execution.reason.stateHandoverOutweighsWork": "Se eligió la ejecución en serie porque pasar los estados a los hilos de trabajo en cada paso llevaría más tiempo que el trabajo que reparte.",
     "results.execution.resets": "{count, plural, one {# reinicio aplicado} many {# reinicios aplicados} other {# reinicios aplicados}}, cada uno en el instante en que su condición se volvió verdadera.",
     "results.execution.resetsAtGlobalSteps": "{count, plural, one {# reinicio aplicado} many {# reinicios aplicados} other {# reinicios aplicados}}, los de un nodo al final de sus subpasos y los de una relación al final de su paso de tiempo global, con hasta {late} de retraso; con Runge–Kutta 4, Adaptativo o Rígido se localizan exactamente.",

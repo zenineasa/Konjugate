@@ -98,6 +98,7 @@
     "results.execution.reason.partitionCommunicationCutTooHigh": "O pool de threads compartilhado foi escolhido para evitar um corte de comunicação caro entre partições.",
     "results.execution.reason.partitionCutWithinLimit": "A execução particionada foi escolhida porque o corte de comunicação fica dentro do limite configurado.",
     "results.execution.reason.singleNode": "A execução serial foi escolhida porque o modelo tem só um nó.",
+    "results.execution.reason.stageTermsBatched": "A execução serial foi escolhida porque a maioria dos termos do modelo é avaliada em conjunto, em lotes, o que é mais rápido em uma única thread.",
     "results.execution.reason.stateHandoverOutweighsWork": "A execução serial foi escolhida porque passar os estados aos workers a cada passo levaria mais tempo do que o trabalho que ela distribui.",
     "results.execution.resets": "{count, plural, one {# reinicialização aplicada} many {# reinicializações aplicadas} other {# reinicializações aplicadas}}, cada uma no instante em que sua condição se tornou verdadeira.",
     "results.execution.resetsAtGlobalSteps": "{count, plural, one {# reinicialização aplicada} many {# reinicializações aplicadas} other {# reinicializações aplicadas}}, as de um nó no fim de seus subpassos e as de uma relação no fim de seu passo de tempo global, com até {late} de atraso; com Runge–Kutta 4, Adaptativo ou Rígido elas são localizadas exatamente.",

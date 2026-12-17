@@ -2279,10 +2279,18 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         dependencyGraph.dependencies.begin(), dependencyGraph.dependencies.end(), std::size_t{0},
         [](std::size_t total, const auto& dependency) { return total + dependency.communicationWeight; });
     maximumPartitionCutFraction = configuration.get<double>("execution.automaticMaximumPartitionCutFraction", 0.25);
+    // Under a whole-model method, whether at least half of the stage terms are evaluated in batches (TermBatch), which serial runs fastest.
+    bool stageTermsBatched = false;
+    if (integration.method != IntegrationMethod::nodeByNode && wholeModel.termBatchSlots) {
+        std::size_t stageTerms = 0;
+        for (const auto& node : wholeModel.nodes) if (!node.stepped) stageTerms += node.stageNode.contributions.size();
+        stageTermsBatched = 2 * wholeModel.termBatchSlots >= stageTerms;
+    }
     backendDecision = selectExecutionBackend(
         executionSettings.requestedBackend, executionPlan.nodes.size(),
         executionSettings.estimatedOperationsPerSynchronization, executionSettings.automaticParallelThreshold,
-        partitionPlan.selected.communicationCutWeight, totalCommunicationWeight, maximumPartitionCutFraction, executionPlan.stateIds.size());
+        partitionPlan.selected.communicationCutWeight, totalCommunicationWeight, maximumPartitionCutFraction, executionPlan.stateIds.size(),
+        stageTermsBatched);
     executionSettings.backend = backendDecision.backend;
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
     // The default web build (docs/proposals/webEdition.md's "web" preset) has no pthread

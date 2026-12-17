@@ -98,6 +98,7 @@
     "results.execution.reason.partitionCommunicationCutTooHigh": "为避免代价高昂的分区通信切分，选择了共享线程池。",
     "results.execution.reason.partitionCutWithinLimit": "由于通信切分保持在配置的限制之内，选择了分区执行。",
     "results.execution.reason.singleNode": "由于模型只有一个节点，选择了串行执行。",
+    "results.execution.reason.stageTermsBatched": "由于模型的大部分项是分批一起求值的，在单个线程上运行最快，选择了串行执行。",
     "results.execution.reason.stateHandoverOutweighsWork": "由于每步把状态交给工作线程所需的时间比分摊的工作还长，选择了串行执行。",
     "results.execution.resets": "{count, plural, other {已应用 # 个重置，每个都在其条件变为真的瞬间}}。",
     "results.execution.resetsAtGlobalSteps": "{count, plural, other {已应用 # 个重置}}：节点的在其子步结束时，关系的在其全局时间步结束时，最多晚 {late}；在 Runge–Kutta 4、自适应或刚性方法下，它们被精确定位。",

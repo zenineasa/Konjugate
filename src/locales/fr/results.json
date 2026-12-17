@@ -98,6 +98,7 @@
     "results.execution.reason.partitionCommunicationCutTooHigh": "Le pool de threads partagé a été choisi pour éviter une coupe de communication coûteuse entre partitions.",
     "results.execution.reason.partitionCutWithinLimit": "L’exécution partitionnée a été choisie car la coupe de communication reste dans la limite configurée.",
     "results.execution.reason.singleNode": "L’exécution séquentielle a été choisie car le modèle n’a qu’un seul nœud.",
+    "results.execution.reason.stageTermsBatched": "L’exécution séquentielle a été choisie car la plupart des termes du modèle sont évalués ensemble par lots, ce qui est le plus rapide sur un seul thread.",
     "results.execution.reason.stateHandoverOutweighsWork": "L’exécution séquentielle a été choisie car transmettre les états aux workers à chaque pas prendrait plus de temps que le travail réparti.",
     "results.execution.resets": "{count, plural, one {# réinitialisation appliquée} many {# réinitialisations appliquées} other {# réinitialisations appliquées}}, chacune à l’instant où sa condition est devenue vraie.",
     "results.execution.resetsAtGlobalSteps": "{count, plural, one {# réinitialisation appliquée} many {# réinitialisations appliquées} other {# réinitialisations appliquées}}, celles d’un nœud à la fin de ses sous-pas et celles d’une relation à la fin de son pas de temps global, avec jusqu’à {late} de retard ; avec Runge–Kutta 4, Adaptatif ou Raide, elles sont localisées exactement.",

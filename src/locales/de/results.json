@@ -98,6 +98,7 @@
     "results.execution.reason.partitionCommunicationCutTooHigh": "Der gemeinsame Thread-Pool wurde gewählt, um einen teuren Kommunikationsschnitt zwischen Partitionen zu vermeiden.",
     "results.execution.reason.partitionCutWithinLimit": "Die partitionierte Ausführung wurde gewählt, weil der Kommunikationsschnitt innerhalb der eingestellten Grenze bleibt.",
     "results.execution.reason.singleNode": "Die serielle Ausführung wurde gewählt, weil das Modell nur einen Knoten hat.",
+    "results.execution.reason.stageTermsBatched": "Die serielle Ausführung wurde gewählt, weil die meisten Terme des Modells gemeinsam in Stapeln ausgewertet werden, was auf einem einzigen Thread am schnellsten ist.",
     "results.execution.reason.stateHandoverOutweighsWork": "Die serielle Ausführung wurde gewählt, weil die Übergabe der Zustände an die Worker in jedem Schritt länger dauern würde als die Arbeit, die sie verteilt.",
     "results.execution.resets": "{count, plural, one {# Rücksetzung} other {# Rücksetzungen}} angewendet, jede zu dem Zeitpunkt, zu dem ihre Bedingung wahr wurde.",
     "results.execution.resetsAtGlobalSteps": "{count, plural, one {# Rücksetzung} other {# Rücksetzungen}} angewendet, die eines Knotens am Ende seiner Teilschritte und die einer Beziehung am Ende ihres globalen Zeitschritts, bis zu {late} zu spät; mit Runge–Kutta 4, Adaptiv oder Steif werden sie genau bestimmt.",

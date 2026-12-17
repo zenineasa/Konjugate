@@ -33,6 +33,7 @@ std::string_view backendSelectionReasonName(BackendSelectionReason value) noexce
         case BackendSelectionReason::partitionCommunicationCutTooHigh: return "partitionCommunicationCutTooHigh";
         case BackendSelectionReason::partitionCutWithinLimit: return "partitionCutWithinLimit";
         case BackendSelectionReason::independentParallelWork: return "independentParallelWork";
+        case BackendSelectionReason::stageTermsBatched: return "stageTermsBatched";
     }
     return "explicitSelection";
 }
@@ -44,7 +45,8 @@ ExecutionBackendDecision selectExecutionBackend(ExecutionBackend requestedBacken
                                                 std::size_t communicationCutWeight,
                                                 std::size_t totalCommunicationWeight,
                                                 double maximumPartitionCutFraction,
-                                                std::size_t statesPerSynchronization) {
+                                                std::size_t statesPerSynchronization,
+                                                bool stageTermsBatched) {
     if (!(maximumPartitionCutFraction >= 0 && maximumPartitionCutFraction <= 1) ||
         !std::isfinite(maximumPartitionCutFraction)) {
         throw std::runtime_error("execution.automaticMaximumPartitionCutFraction must be between 0 and 1.");
@@ -61,6 +63,9 @@ ExecutionBackendDecision selectExecutionBackend(ExecutionBackend requestedBacken
     if (estimatedOperationsPerSynchronization < statesPerSynchronization) {
         return {ExecutionBackend::serial, BackendSelectionReason::stateHandoverOutweighsWork, cutFraction};
     }
+    // Most of a whole-model method's stage terms evaluated in batches: faster on one thread than shared out (measured on the scaling
+    // benchmark's graphs under Runge–Kutta 4, December 2026: serial 4 to 33 times the partitioned backend's speed, about the thread pool's).
+    if (stageTermsBatched) return {ExecutionBackend::serial, BackendSelectionReason::stageTermsBatched, cutFraction};
     if (cutFraction > maximumPartitionCutFraction) {
         return {ExecutionBackend::threadPool, BackendSelectionReason::partitionCommunicationCutTooHigh, cutFraction};
     }

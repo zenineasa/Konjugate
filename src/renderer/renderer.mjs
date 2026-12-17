@@ -9601,7 +9601,8 @@ function renderExecutionSummary() {
         return;
     }
     const backendNames = { serial: t('run.serial'), threadPool: t('run.threadPool'), partitioned: t('run.partitioned') };
-    const reasons = ['explicitSelection', 'singleNode', 'belowParallelWorkThreshold', 'stateHandoverOutweighsWork', 'independentParallelWork', 'partitionCutWithinLimit', 'partitionCommunicationCutTooHigh'];
+    const reasons = ['explicitSelection', 'singleNode', 'belowParallelWorkThreshold', 'stateHandoverOutweighsWork', 'independentParallelWork', 'partitionCutWithinLimit', 'partitionCommunicationCutTooHigh',
+        'stageTermsBatched'];
     const backendName = backendNames[execution.backend] ?? execution.backend;
     $('#executionSummaryBackend').textContent = backendName;
     $('#executionSummaryTitle').textContent = t('results.execution.title', { backend: backendName, workers: execution.workerThreads });

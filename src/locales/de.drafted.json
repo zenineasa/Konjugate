@@ -432,6 +432,7 @@
     "results.execution.arrayPartsOmitted": "f480dcaa43d0df1773f30e3f060322c1",
     "results.execution.checkpoints": "d42a3b04b9465672f710b9c954b6ab6f",
     "results.execution.kicksSummed": "ba71484c27f21a4384c5027810e2171b",
+    "results.execution.reason.stageTermsBatched": "3da348c4adb2ca897994ec3a0127d553",
     "results.execution.resets": "0aa8f797272045e23301e86ebdb1e3c1",
     "results.execution.resetsAtGlobalSteps": "1ac51417e2a73a31d7a1693db09abc7e",
     "results.execution.resetsAtSubsteps": "8d55969c6d509357dc82f8170eaafbb0",

@@ -16,7 +16,11 @@ enum class BackendSelectionReason {
     stateHandoverOutweighsWork,
     partitionCommunicationCutTooHigh,
     partitionCutWithinLimit,
-    independentParallelWork
+    independentParallelWork,
+    // A whole-model method evaluates most of the stage terms in batches (TermBatch), which run on one thread: serial does them all at
+    // the batches' speed, where the partitioned backend evaluates each partition's terms one by one and the thread pool has little left
+    // to share out.
+    stageTermsBatched
 };
 
 ExecutionBackend executionBackendFromString(std::string_view value);
@@ -36,6 +40,7 @@ ExecutionBackendDecision selectExecutionBackend(ExecutionBackend requestedBacken
                                                 std::size_t communicationCutWeight,
                                                 std::size_t totalCommunicationWeight,
                                                 double maximumPartitionCutFraction,
-                                                std::size_t statesPerSynchronization = 0);
+                                                std::size_t statesPerSynchronization = 0,
+                                                bool stageTermsBatched = false);
 
 }

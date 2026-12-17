@@ -97,6 +97,7 @@
     "results.execution.reason.partitionCommunicationCutTooHigh": "The shared thread pool was selected to avoid an expensive partition communication cut.",
     "results.execution.reason.partitionCutWithinLimit": "Partitioned execution was selected because the communication cut remains within the configured limit.",
     "results.execution.reason.singleNode": "Serial execution was selected because the model has only one node.",
+    "results.execution.reason.stageTermsBatched": "Serial execution was selected because most of the model's terms are evaluated together in batches, which is fastest on one thread.",
     "results.execution.reason.stateHandoverOutweighsWork": "Serial execution was selected because handing the states to workers each step would take longer than the work it spreads.",
     "results.execution.resets": "{count, plural, one {# reset} other {# resets}} applied, each at the instant its condition became true.",
     "results.execution.kicksSummed": "{count} kicks added at once to {state} at {time}{instants, plural, one {} other {; kicks were added together # times in all}}.",

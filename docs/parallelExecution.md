@@ -134,6 +134,7 @@ Selection reasons recorded in results are:
 | `singleNode` | There is no node-level parallel work |
 | `belowParallelWorkThreshold` | Estimated work is too small to justify parallel overhead |
 | `stateHandoverOutweighsWork` | Estimated work is smaller than the number of states handed to workers each step |
+| `stageTermsBatched` | A whole-model method evaluates at least half of the stage terms in batches, which run on one thread: serial does them at the batches' speed, where the thread pool has little left to share out and the partitioned backend evaluates each partition's terms one by one |
 | `partitionCommunicationCutTooHigh` | Parallel work is worthwhile, but the proposed partition boundary is too communication-heavy |
 | `partitionCutWithinLimit` | The proposed communication cut is acceptable |
 | `independentParallelWork` | Substantial node work exists without inter-node communication |

@@ -1141,6 +1141,13 @@ void automaticBackendSelectionAccountsForWorkAndCommunication() {
     const auto light = konjugate::selectExecutionBackend(ExecutionBackend::automatic, 8, 800, 128, 0, 0, 0.25);
     require(light.backend == ExecutionBackend::serial && light.reason == BackendSelectionReason::belowParallelWorkThreshold,
         "A light model was parallelized automatically.");
+    // Heavy work whose stage terms are mostly batched stays on one thread, unless a backend is asked for.
+    const auto batched = konjugate::selectExecutionBackend(ExecutionBackend::automatic, 8, 8192, 128, 0, 0, 0.25, 0, true);
+    require(batched.backend == ExecutionBackend::serial && batched.reason == BackendSelectionReason::stageTermsBatched,
+        "Heavy work evaluated in batches was parallelized automatically.");
+    const auto askedFor = konjugate::selectExecutionBackend(ExecutionBackend::partitioned, 8, 8192, 128, 0, 0, 0.25, 0, true);
+    require(askedFor.backend == ExecutionBackend::partitioned && askedFor.reason == BackendSelectionReason::explicitSelection,
+        "A backend asked for was not used for a model whose terms are batched.");
     const auto independent = konjugate::selectExecutionBackend(ExecutionBackend::automatic, 8, 8192, 128, 0, 0, 0.25);
     require(independent.backend == ExecutionBackend::partitioned && independent.reason == BackendSelectionReason::independentParallelWork,
         "Independent heavy work did not select partitioned execution.");

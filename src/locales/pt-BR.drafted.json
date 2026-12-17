@@ -4088,6 +4088,7 @@
     "results.execution.reason.partitionCommunicationCutTooHigh": "f31bae7a32f05f9780cd6a2a7a988e15",
     "results.execution.reason.partitionCutWithinLimit": "fcaf0b52f217bf4b9821577d9bc880ae",
     "results.execution.reason.singleNode": "a4b46d771f0109bee6b8566ad254b6e3",
+    "results.execution.reason.stageTermsBatched": "3da348c4adb2ca897994ec3a0127d553",
     "results.execution.reason.stateHandoverOutweighsWork": "27c9fff427ad433bf1398a43a5e9c00e",
     "results.execution.resets": "0aa8f797272045e23301e86ebdb1e3c1",
     "results.execution.resetsAtGlobalSteps": "1ac51417e2a73a31d7a1693db09abc7e",

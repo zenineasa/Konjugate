@@ -98,6 +98,7 @@
     "results.execution.reason.partitionCommunicationCutTooHigh": "コストの高いパーティション間の通信カットを避けるため、共有スレッドプールが選ばれました。",
     "results.execution.reason.partitionCutWithinLimit": "通信カットが設定した上限内に収まるため、パーティション分割実行が選ばれました。",
     "results.execution.reason.singleNode": "モデルにノードが 1 つしかないため、シリアル実行が選ばれました。",
+    "results.execution.reason.stageTermsBatched": "モデルの項の大半がバッチでまとめて評価され、1つのスレッドで実行するのが最も速いため、シリアル実行が選ばれました。",
     "results.execution.reason.stateHandoverOutweighsWork": "ステップごとに状態をワーカーに渡す時間が、分散される処理より長くかかるため、シリアル実行が選ばれました。",
     "results.execution.resets": "{count, plural, other {リセット # 件を、それぞれ条件が真になった瞬間に適用しました}}。",
     "results.execution.resetsAtGlobalSteps": "{count, plural, other {リセット # 件を適用しました}}。ノードのものはサブステップの終わりに、関係のものはグローバルタイムステップの終わりに適用し、最大 {late} 遅れます。Runge–Kutta 4、適応型、スティッフでは正確な時刻に特定されます。",

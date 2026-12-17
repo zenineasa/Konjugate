@@ -98,6 +98,7 @@
     "results.execution.reason.partitionCommunicationCutTooHigh": "È stato scelto il pool di thread condiviso per evitare un taglio di comunicazione costoso tra le partizioni.",
     "results.execution.reason.partitionCutWithinLimit": "È stata scelta l’esecuzione partizionata perché il taglio di comunicazione resta entro il limite configurato.",
     "results.execution.reason.singleNode": "È stata scelta l’esecuzione seriale perché il modello ha un solo nodo.",
+    "results.execution.reason.stageTermsBatched": "È stata scelta l’esecuzione seriale perché la maggior parte dei termini del modello viene valutata insieme a blocchi, il che è più veloce su un solo thread.",
     "results.execution.reason.stateHandoverOutweighsWork": "È stata scelta l’esecuzione seriale perché passare gli stati ai worker a ogni passo richiederebbe più tempo del lavoro distribuito.",
     "results.execution.resets": "{count, plural, one {# reset applicato} many {# reset applicati} other {# reset applicati}}, ciascuno nell’istante in cui la sua condizione è diventata vera.",
     "results.execution.resetsAtGlobalSteps": "{count, plural, one {# reset applicato} many {# reset applicati} other {# reset applicati}}, quelli di un nodo alla fine dei suoi sottopassi e quelli di una relazione alla fine del suo passo globale, con fino a {late} di ritardo; con Runge–Kutta 4, Adattivo o Stiff vengono localizzati esattamente.",

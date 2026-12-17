@@ -74,7 +74,7 @@ import { describeRefit } from './twinOutline.mjs';
 import { twinDemonstrations, twinDemonstrationVariants } from './twinDemonstrations.mjs';
 import { eventText } from './twinEventText.mjs';
 import { browseBacnet, findBacnetDevices } from './bacnetSource.mjs';
-import { readModbusRegisters } from './modbusSource.mjs';
+import { listSerialPorts, readModbusRegisters } from './modbusSource.mjs';
 import { listenToBroker } from './mqttSource.mjs';
 import { PushServiceHost } from './pushServiceHost.mjs';
 import { pushCliUsage, runPushCli } from './pushCli.mjs';
@@ -5366,7 +5366,7 @@ const liveTwinFor = (event) => {
 async function recordingPathFor(source, projectPath) {
     const folder = projectPath ? join(dirname(projectPath), 'recordings') : join(app.getPath('userData'), 'recordings');
     await mkdir(folder, { recursive: true });
-    const host = source.kind === 'push' ? 'pushed' : source.kind === 'modbus' ? `modbus ${source.device?.host ?? 'device'}` : source.kind === 'bacnet' ? `bacnet ${String(source.device?.address ?? 'device').split(':')[0]}` : (() => { try { return new URL(source.url).hostname || 'broker'; } catch { return 'broker'; } })();
+    const host = source.kind === 'push' ? 'pushed' : source.kind === 'modbus' ? `modbus ${source.device?.host ?? basename(String(source.device?.path ?? 'device'))}` : source.kind === 'bacnet' ? `bacnet ${String(source.device?.address ?? 'device').split(':')[0]}` : (() => { try { return new URL(source.url).hostname || 'broker'; } catch { return 'broker'; } })();
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const path = join(folder, `${host.replace(/[^A-Za-z0-9-]/g, '-')} ${stamp}.csv`);
     madeRecordings.add(path);
@@ -5408,6 +5408,19 @@ ipcMain.handle('liveTwinDemo', async (_event, variant = 'steady') => {
 // "Read the registers" (src/modbusSource.mjs): a Modbus device's rows read once from the register map the person chose, so a wrong
 // address or word order is seen before anything is mapped.
 ipcMain.handle('liveTwinReadModbus', async (_event, device, map) => readModbusRegisters(device, map));
+// Modbus on a serial line: offered where the app may open a serial port. A Snap on a desktop has no serial-port slot to connect (they come
+// from gadget snaps, on Ubuntu Core), the Flatpak is granted no devices, and a Mac App Store build would need an entitlement for them:
+// there it is not offered, and the card says why (docs/proposals/bacnetAndModbus.md, open decision 3).
+const serialUnavailable = () => (process.env.SNAP ? 'snap' : process.env.FLATPAK_ID || existsSync('/.flatpak-info') ? 'flatpak' : process.mas ? 'appStore' : null);
+ipcMain.handle('liveTwinSerialPorts', async () => {
+    const unavailable = serialUnavailable();
+    if (unavailable) return { available: false, reason: unavailable, ports: [] };
+    try {
+        return { available: true, ports: await listSerialPorts() };
+    } catch (error) {
+        return { available: true, ports: [], error: error.message };
+    }
+});
 // "Browse the objects" (src/bacnetSource.mjs): a BACnet device's own description and its objects with their names, units and values.
 ipcMain.handle('liveTwinBrowseBacnet', async (_event, device) => browseBacnet(device));
 // "Find devices": a Who-Is, sent only when the person presses the button, Konjugate listening on the BACnet port for three seconds. The

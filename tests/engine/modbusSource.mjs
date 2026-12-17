@@ -5,7 +5,9 @@
 // (docs/proposals/bacnetAndModbus.md, "How it will be tested"). Each thing found to go wrong with a real device is a test of its own:
 // a device that restarts and drops the connection, a request never answered, an exception, "no sensor" as 65535, a float in each word
 // order, an address counted from one, a block with an unimplemented register in it, one connection only, forty devices with one much
-// slower than the rest. Across them all, the device was sent nothing but the four reads.
+// slower than the rest. And on a serial line (RTU), against modbus-serial's own RTU server on one of serialport's mock ports: reads and
+// polls with the unit address and the CRC, a garbled answer, a device gone silent, a port that is not there. Across them all, the
+// devices were sent nothing but the four reads.
 //
 // Run manually (it needs no engine; scripts/testEngine.mjs runs it with the other long checks):
 //   node tests/engine/modbusSource.mjs
@@ -14,6 +16,8 @@ import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
 import { followModbus, readModbusRegisters } from '../../src/modbusSource.mjs';
 import { startModbusDevice } from '../fixtures/modbusDevice.mjs';
+import { startModbusSerialDevice } from '../fixtures/modbusSerialDevice.mjs';
+import { modbusCrc } from '../../src/modbusSource.mjs';
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 async function waitUntil(condition, what, timeout = 15000) {
@@ -29,6 +33,12 @@ const map = (...rows) => [header, ...rows].join('\n');
 // Every function code any simulated device was sent, over the whole file.
 const everyCodeSent = [];
 const devices = [];
+const serialDevices = [];
+async function serialDevice(options) {
+    const started = await startModbusSerialDevice(options);
+    serialDevices.push(started);
+    return started;
+}
 async function device(options) {
     const started = await startModbusDevice(options);
     devices.push(started);
@@ -36,8 +46,9 @@ async function device(options) {
 }
 // After every test: nothing but the four reads ever reached a device.
 after(async () => {
-    for (const started of devices) everyCodeSent.push(...started.received);
-    await Promise.all(devices.map((started) => started.close()));
+    for (const started of [...devices, ...serialDevices]) everyCodeSent.push(...started.received);
+    await Promise.all([...devices, ...serialDevices].map((started) => started.close()));
+    if (!devices.length) return;
     assert.ok(everyCodeSent.length > 100, `The devices were asked often enough to mean something: ${everyCodeSent.length} requests.`);
     assert.deepEqual([...new Set(everyCodeSent)].filter((code) => ![1, 2, 3, 4].includes(code)), [], 'Read-only: no function code but the four reads was ever sent.');
     console.log(`Read-only: ${everyCodeSent.length} requests, function codes ${[...new Set(everyCodeSent)].sort().join(', ')}.`);
@@ -185,6 +196,68 @@ describe('the Modbus source against a simulated device', { concurrency: false },
 
     test('a device that is not there is said in words', async () => {
         await assert.rejects(readModbusRegisters({ host: '127.0.0.1', port: 1, timeout: 500 }, map('A,holding,0,,,,,,,,')), /No Modbus device is answering at 127\.0\.0\.1:1/);
+    });
+});
+
+describe('the Modbus source on a serial line (RTU)', { concurrency: false }, () => {
+    test('the CRC is Modbus\'s own: the reference frame\'s check', () => {
+        // Read holding registers 0 and 1 of unit 1: 01 03 00 00 00 02, whose CRC is C4 0B (sent 0B C4... low byte first: C4 then 0B).
+        assert.equal(modbusCrc(Buffer.from([0x01, 0x03, 0x00, 0x00, 0x00, 0x02])), 0x0bc4);
+    });
+
+    test('Read the registers and follow them on a serial line, framed with the unit address and the CRC', async () => {
+        const line = await serialDevice({ holding: { 0: 215, 1: 0x42f6, 2: 0xe979 }, coils: { 0: 1 }, unitId: 3, baudRate: 19200 });
+        const rtu = { transport: 'rtu', path: line.path, baudRate: 19200, unitId: 3, timeout: 500 };
+        const answer = await readModbusRegisters(rtu, map('Supply,holding,0,int16,,,0.1,,,,degC', 'Power,holding,1,float32,ABCD,,,,,,kW', 'Pump,coil,0,,,,,,,,'), { openPort: line.openPort });
+        assert.deepEqual(answer.rows.map((row) => row.problem), [null, null, null]);
+        assert.ok(Math.abs(answer.rows[0].value - 21.5) < 1e-9);
+        assert.ok(Math.abs(answer.rows[1].value - 123.456) < 1e-4);
+        assert.equal(answer.rows[2].value, 1);
+        const batches = [];
+        const notes = [];
+        const follower = followModbus(rtu, { map: map('Supply,holding,0,int16,,,0.1,,,,degC'), signals: [{ register: 'Supply', name: 'supply', role: 'output' }], interval: 50, openPort: line.openPort,
+            onObservations: (batch) => batches.push(batch), onNote: (note) => notes.push(note), onError: (error) => { throw error; } });
+        await waitUntil(() => batches.flat().length >= 3, 'readings on the line');
+        line.set('holding', 0, 230);
+        await waitUntil(() => batches.flat().some((reading) => Math.abs(reading.value - 23) < 1e-9), 'the new value');
+        // A garbled answer: no reading from it, said, and the next poll reads on.
+        line.garbleNext();
+        const count = batches.flat().length;
+        await waitUntil(() => notes.some((note) => /garbled on the line/.test(note)) && batches.flat().length > count + 1, 'reading on after a garbled frame');
+        await follower.stop();
+        assert.ok(batches.flat().every((reading) => Number.isFinite(reading.value)));
+    });
+
+    test('a device on the line that does not answer: said in words that fit a serial line, and asked again', async () => {
+        const line = await serialDevice({ holding: { 0: 7 }, unitId: 5 });
+        line.silence(true);
+        const notes = [];
+        const follower = followModbus({ transport: 'rtu', path: line.path, unitId: 5, timeout: 200 }, { map: map('A,holding,0,,,,,,,,'), signals: [{ register: 'A', name: 'a', role: 'output' }], interval: 50, openPort: line.openPort,
+            onObservations: () => {}, onNote: (note) => notes.push(note), onError: (error) => { throw error; } });
+        await waitUntil(() => notes.some((note) => /speed, parity and unit/.test(note)), 'the silence said');
+        line.silence(false);
+        await waitUntil(() => notes.some((note) => /answering again/.test(note)), 'answering again', 30000);
+        await follower.stop();
+    });
+
+    test('a serial port that is not there is said in words', async () => {
+        const line = await serialDevice({ holding: { 0: 7 } });
+        await assert.rejects(readModbusRegisters({ transport: 'rtu', path: '/dev/nothingHere', timeout: 200 }, map('A,holding,0,,,,,,,,'), { openPort: line.openPort }), /There is no serial port \/dev\/nothingHere/);
+    });
+
+    test('frames on the line are three and a half characters apart', async () => {
+        const line = await serialDevice({ holding: { 0: 1, 10: 2 }, unitId: 1, baudRate: 9600 });
+        const times = [];
+        const openPort = async (target) => {
+            const port = await line.openPort(target);
+            const write = port.port.write.bind(port.port);
+            port.port.write = async (buffer) => { times.push(performance.now()); return write(buffer); };
+            return port;
+        };
+        // Two blocks a poll (registers 0 and 10 are not neighbours): two frames back to back.
+        await readModbusRegisters({ transport: 'rtu', path: line.path, baudRate: 9600, timeout: 500 }, map('A,holding,0,,,,,,,,', 'B,holding,10,,,,,,,,'), { openPort });
+        assert.equal(times.length, 2);
+        assert.ok(times[1] - times[0] >= 3.5 * 11 * 1000 / 9600, `${times[1] - times[0]} ms apart at 9600 baud.`);
     });
 });
 

@@ -919,5 +919,22 @@
     "twin.setup.source.findingDevices": "Finding BACnet devices: Konjugate listens on the BACnet port for three seconds…",
     "twin.setup.source.foundDevices": "{count, plural, =0 {No device answered. Is this computer on the building's network, or is a BBMD needed?} one {# device answered: it is chosen below.} other {# devices answered: choose one below.}}",
     "liveTwin.bacnet.noInstance": "The device at {address} did not say its instance number: it answers neither a read through the wildcard nor a Who-Is sent to it. Find devices, or type its instance.",
-    "twin.setup.bacnetInstance": "Instance"
+    "twin.setup.bacnetInstance": "Instance",
+    "liveTwin.source.modbusNoPort": "There is no serial port {path} on this computer. Is the adapter plugged in? Choose the port again.",
+    "liveTwin.source.modbusPortDenied": "Konjugate may not open {path}. On Linux, a serial port belongs to the dialout group: add yourself to it (sudo usermod -aG dialout $USER) and sign in again.",
+    "liveTwin.source.modbusPortBusy": "Another program has {path} open. A serial line carries one conversation at a time: close the other program first.",
+    "liveTwin.source.modbusRtuTimeout": "The device at {address} did not answer in time. Are the speed, parity and unit right, and is the line wired A to A and B to B?",
+    "liveTwin.modbus.badCrc": "the answer was garbled on the line (its CRC did not match): check the wiring, the line's termination and the speed",
+    "liveTwin.modbus.otherUnit": "unit {unit} answered: two devices on the line may share an address",
+    "twin.setup.modbusConnection": "Connection",
+    "twin.setup.modbusTcp": "Network (TCP)",
+    "twin.setup.modbusRtu": "Serial line (RTU)",
+    "twin.setup.modbusSerialPort": "Serial port",
+    "twin.setup.modbusRefreshPorts": "Look again",
+    "twin.setup.modbusSpeed": "Speed",
+    "twin.setup.modbusFormat": "Format",
+    "twin.setup.noSerialPorts": "No serial port is on this computer: plug in the USB adapter for the line, then Look again.",
+    "twin.setup.serialUnavailable.snap": "The Snap cannot open a serial port: on a desktop, snapd offers no serial-port slot to connect it to. Read the device through a Modbus TCP gateway, or install Konjugate's .deb or AppImage for a serial line.",
+    "twin.setup.serialUnavailable.flatpak": "The Flatpak is not given serial ports. Read the device through a Modbus TCP gateway, or install Konjugate's .deb or AppImage for a serial line.",
+    "twin.setup.serialUnavailable.appStore": "The App Store's Konjugate cannot open a serial port. Read the device through a Modbus TCP gateway, or use Konjugate from konjugate.com for a serial line."
 }

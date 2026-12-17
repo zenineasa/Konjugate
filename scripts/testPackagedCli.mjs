@@ -8,9 +8,9 @@
 // scripts/testPackagedEngine.mjs does: `make verifyPackagedCli` builds one first.
 
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { rootDirectory, run } from './developmentEnvironment.mjs';
-import { packagedAppExecutable } from './packagedPaths.mjs';
+import { packagedAppExecutable, packagedEngineExecutable } from './packagedPaths.mjs';
 
 const executable = packagedAppExecutable(rootDirectory);
 if (!existsSync(executable)) {
@@ -21,3 +21,12 @@ const environment = { ...process.env, KONJUGATE_CLI_APP: executable };
 // The packaged app finds its own engine; a development override would test that engine instead.
 delete environment.KONJUGATE_ENGINE_PATH;
 await run(process.execPath, ['--test', join(rootDirectory, 'tests', 'cliMode.e2e.mjs')], { cwd: rootDirectory, env: environment });
+
+// The serial port's native module (serialport, for Modbus on a serial line, docs/proposals/bacnetAndModbus.md stage 4), loaded inside the
+// package as the app loads it: from app.asar, its binary unpacked beside it, the prebuild for this platform kept by the packager. The
+// packaged executable runs as Node for this (ELECTRON_RUN_AS_NODE), and lists the computer's serial ports, which needs the binary.
+const resources = dirname(dirname(packagedEngineExecutable(rootDirectory)));
+const app = existsSync(join(resources, 'app.asar')) ? join(resources, 'app.asar') : join(resources, 'app');
+const probe = `const { SerialPort } = require(${JSON.stringify(join(app, 'node_modules', 'serialport'))}); SerialPort.list().then((ports) => console.log('The packaged serial port module loads: ' + ports.length + ' serial ports here.')).catch((error) => { console.error(error.stack); process.exit(1); });`;
+await run(executable, ['-e', probe], { cwd: rootDirectory, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+

@@ -94,8 +94,13 @@ const ignoredTopLevelFiles = new Set([
 const ignoredDependencyFilePattern = /\.(?:map|ts|mts|cts|md|markdown)$|^(?:changelog|history)(?:\.|$)/i;
 const keptDependencyFilePattern = /^(?:licen[cs]e|notice|copying|authors)(?:[.-]|$)/i;
 
-// Native prebuilds for other platforms (bufferutil ships one per platform).
+// Native prebuilds for other platforms (bufferutil ships one per platform). A folder may name several architectures, as a universal
+// macOS binary's does (serialport's darwin-x64+arm64): kept when one of them is this build's.
 const prebuildPattern = /^node_modules\/(?:.+\/)?prebuilds\/([^/]+)(?:\/|$)/;
+const prebuildFor = (folder, platform, arch) => {
+    const [folderPlatform, architectures = ''] = folder.split(/-(.*)/s);
+    return folderPlatform === platform && architectures.split('+').includes(arch);
+};
 
 export function shouldIgnorePackagePath(filePath, { platform, arch } = {}) {
     const normalized = filePath.replaceAll('\\', '/').replace(/^\/+/, '');
@@ -106,7 +111,7 @@ export function shouldIgnorePackagePath(filePath, { platform, arch } = {}) {
         const fileName = normalized.slice(normalized.lastIndexOf('/') + 1);
         if (ignoredDependencyFilePattern.test(fileName) && !keptDependencyFilePattern.test(fileName)) return true;
         const prebuild = prebuildPattern.exec(normalized);
-        if (prebuild && platform && arch && prebuild[1] !== `${platform}-${arch}`) return true;
+        if (prebuild && platform && arch && !prebuildFor(prebuild[1], platform, arch)) return true;
     }
     const [topLevelDirectory] = normalized.split('/').filter(Boolean);
     return ignoredTopLevelDirectories.has(topLevelDirectory);

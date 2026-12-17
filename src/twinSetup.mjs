@@ -5,7 +5,8 @@
 // which keeps what is usable and drops what is not, so a file written by hand or by another version never breaks the twin's window.
 //
 //   source    { kind: 'file', fileName } | { kind: 'mqtt', url } | { kind: 'opcua', url, security } | { kind: 'push' }
-//             | { kind: 'modbus', host, port, unitId, interval (ms), maxRegisters, map (the register map's CSV), mapName }
+//             | { kind: 'modbus', transport: 'tcp', host, port, … } or { kind: 'modbus', transport: 'rtu', path, baudRate, dataBits, parity, stopBits, … },
+//               each with unitId, interval (ms), maxRegisters, map (the register map's CSV), mapName
 //             | { kind: 'bacnet', address, network, mac (behind a router), instance, interval (ms), cov (follow by change of value) }
 //   mapping   [{ source, name, role, target: { kind, id } | null, unit, conversion: { scale, offset } | null }]: `source` is what the
 //             source calls the signal (a column, a topic, a tag's node id, a pushed signal), `name` the identifier the twin uses
@@ -45,11 +46,17 @@ function normalizeSource(raw) {
     if (raw.kind === 'file' && text(raw.fileName)) return { kind: 'file', fileName: raw.fileName };
     if (raw.kind === 'mqtt' && text(raw.url)) return { kind: 'mqtt', url: raw.url };
     if (raw.kind === 'opcua' && text(raw.url)) return { kind: 'opcua', url: raw.url, security: ['none', 'sign', 'signAndEncrypt'].includes(raw.security) ? raw.security : 'none' };
-    if (raw.kind === 'modbus' && text(raw.host)) {
+    const rtu = raw.kind === 'modbus' && raw.transport === 'rtu';
+    if (raw.kind === 'modbus' && (rtu ? text(raw.path) : text(raw.host))) {
         // The register map travels with the project: it is the one thing a Modbus device cannot tell us, and was written by hand.
         const whole = (value, low, high, fallback) => (Number.isInteger(value) && value >= low && value <= high ? value : fallback);
         return {
-            kind: 'modbus', host: raw.host, port: whole(raw.port, 1, 65535, 502), unitId: whole(raw.unitId, 0, 255, 1),
+            kind: 'modbus', transport: rtu ? 'rtu' : 'tcp',
+            ...(rtu ? {
+                path: raw.path, baudRate: [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(raw.baudRate) ? raw.baudRate : 9600,
+                dataBits: [7, 8].includes(raw.dataBits) ? raw.dataBits : 8, parity: ['none', 'even', 'odd'].includes(raw.parity) ? raw.parity : 'none', stopBits: [1, 2].includes(raw.stopBits) ? raw.stopBits : 1
+            } : { host: raw.host, port: whole(raw.port, 1, 65535, 502) }),
+            unitId: whole(raw.unitId, 0, 255, 1),
             interval: whole(raw.interval, 1000, 3600000, 1000), maxRegisters: whole(raw.maxRegisters, 1, 125, 125),
             map: typeof raw.map === 'string' && raw.map.length <= 200000 ? raw.map : '', mapName: text(raw.mapName) ? raw.mapName : ''
         };

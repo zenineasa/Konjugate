@@ -108,6 +108,9 @@ test('Electron Packager options retain resources and macOS bundle ID', () => {
     ]);
     assert.equal(options.ignore('/node_modules/bufferutil/prebuilds/darwin-arm64/bufferutil.node'), false);
     assert.equal(options.ignore('/node_modules/bufferutil/prebuilds/win32-x64/bufferutil.node'), true);
+    // A universal macOS binary's folder names both architectures; the serial port's is kept on either Mac, and Linux's left out.
+    assert.equal(options.ignore('/node_modules/@serialport/bindings-cpp/prebuilds/darwin-x64+arm64/@serialport+bindings-cpp.node'), false);
+    assert.equal(options.ignore('/node_modules/@serialport/bindings-cpp/prebuilds/linux-arm64/@serialport+bindings-cpp.armv8.glibc.node'), true);
     assert.equal(options.ignore('/src/main.mjs'), false);
 });
 

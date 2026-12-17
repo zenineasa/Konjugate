@@ -157,6 +157,7 @@
         "pyodide": "^314.0.8",
         "reflect-metadata": "^0.2.2",
         "scrypt-js": "^3.0.1",
+        "serialport": "^13.0.0",
         "three": "^0.187.0",
         "ws": "^8.23.1"
     },

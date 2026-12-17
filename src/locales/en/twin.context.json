@@ -341,5 +341,7 @@
     "twin.setup.bacnetBbmd": "BACnet broadcast management device: an abbreviation the trade uses as it is.",
     "twin.setup.bacnetHighLimit": "Between two number fields: \"Instances from [ ] to [ ]\".",
     "twin.setup.bacnetFoundDevice": "One entry in the list of devices found: the device's name, its instance number, and its address.",
-    "twin.setup.bacnetInstance": "The BACnet device's instance number (its device identifier), filled in by Find devices; optional."
+    "twin.setup.bacnetInstance": "The BACnet device's instance number (its device identifier), filled in by Find devices; optional.",
+    "twin.setup.modbusFormat": "A serial line's character format, chosen from codes the trade writes as they are: 8N1 is 8 data bits, no parity, 1 stop bit.",
+    "twin.setup.modbusRefreshPorts": "Lists the computer's serial ports again, after an adapter is plugged in."
 }

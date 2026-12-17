@@ -193,10 +193,10 @@ test('what else a twin follows: all up to the threshold, none past it, and a cho
 test('a Modbus source keeps its device, its interval and its register map, and refuses what is out of range', () => {
     const map = 'name,kind,address\nSupply,holding,0\n';
     const setup = normalizeTwinSetup({ source: { kind: 'modbus', host: '10.0.0.5', port: 1502, unitId: 3, interval: 5000, maxRegisters: 60, map, mapName: 'meter.csv' } });
-    assert.deepEqual(setup.source, { kind: 'modbus', host: '10.0.0.5', port: 1502, unitId: 3, interval: 5000, maxRegisters: 60, map, mapName: 'meter.csv' });
+    assert.deepEqual(setup.source, { kind: 'modbus', transport: 'tcp', host: '10.0.0.5', port: 1502, unitId: 3, interval: 5000, maxRegisters: 60, map, mapName: 'meter.csv' });
     // Faster than once a second is refused for a device on a control network: the default comes back, as for any value out of range.
     const odd = normalizeTwinSetup({ source: { kind: 'modbus', host: 'meter', port: 0, unitId: 300, interval: 10, maxRegisters: 500, map: 7 } });
-    assert.deepEqual(odd.source, { kind: 'modbus', host: 'meter', port: 502, unitId: 1, interval: 1000, maxRegisters: 125, map: '', mapName: '' });
+    assert.deepEqual(odd.source, { kind: 'modbus', transport: 'tcp', host: 'meter', port: 502, unitId: 1, interval: 1000, maxRegisters: 125, map: '', mapName: '' });
     assert.equal(normalizeTwinSetup({ source: { kind: 'modbus' } }), null, 'No device, no setup, as for any source that is not one.');
 });
 
@@ -207,4 +207,14 @@ test('a BACnet source keeps its address, its route behind a router and its inter
     assert.equal(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.1', instance: 2601 } }).source.instance, 2601, 'The device\'s instance is kept.');
     assert.equal(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.1', cov: true } }).source.cov, true, 'Change of value is kept when asked for.');
     assert.equal(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.1', network: 70000, mac: '3' } }).source.network, null, 'Not a network number: no route.');
+});
+
+test('a Modbus device on a serial line keeps its port, speed and format, and refuses settings no line has', () => {
+    const setup = normalizeTwinSetup({ source: { kind: 'modbus', transport: 'rtu', path: '/dev/ttyUSB0', baudRate: 19200, dataBits: 8, parity: 'even', stopBits: 1, unitId: 4, map: 'name,kind,address\nA,holding,0\n' } });
+    assert.deepEqual(setup.source, { kind: 'modbus', transport: 'rtu', path: '/dev/ttyUSB0', baudRate: 19200, dataBits: 8, parity: 'even', stopBits: 1, unitId: 4, interval: 1000, maxRegisters: 125, map: 'name,kind,address\nA,holding,0\n', mapName: '' });
+    const odd = normalizeTwinSetup({ source: { kind: 'modbus', transport: 'rtu', path: 'COM3', baudRate: 12345, dataBits: 9, parity: 'mark', stopBits: 3 } }).source;
+    assert.deepEqual([odd.baudRate, odd.dataBits, odd.parity, odd.stopBits], [9600, 8, 'none', 1]);
+    assert.equal(normalizeTwinSetup({ source: { kind: 'modbus', transport: 'rtu' } }), null, 'No port, no source.');
+    // A setup from before serial lines is a TCP one.
+    assert.equal(normalizeTwinSetup({ source: { kind: 'modbus', host: 'meter' } }).source.transport, 'tcp');
 });

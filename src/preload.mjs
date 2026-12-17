@@ -405,6 +405,7 @@ contextBridge.exposeInMainWorld('engine', {
         browseOpcUa: (url, security, trustServer) => ipcRenderer.invoke('liveTwinBrowseOpcUa', url, security, trustServer),
         // A Modbus device's register map read once: { rows: [{ name, unit, value, quality, raw, problem }], problems, notes }.
         readModbus: (device, map) => ipcRenderer.invoke('liveTwinReadModbus', device, map),
+        serialPorts: () => ipcRenderer.invoke('liveTwinSerialPorts'),
         // A BACnet device's description and its objects: { device: { instance, name, vendor, … }, objects: [{ id, name, unit, value, … }] }.
         browseBacnet: (device) => ipcRenderer.invoke('liveTwinBrowseBacnet', device),
         // "Find devices": [{ instance, name, vendor, address, network, mac }] of each BACnet device that answered a Who-Is.

@@ -10582,6 +10582,12 @@ export async function runInteractionTests(driver) {
             // The same steps as MQTT and OPC UA: the tile, where the device is, find its signals; here by the register map.
             await evaluate(twin, `document.querySelector('[data-source="modbus"]').click()`);
             assert.equal(await evaluate(twin, `document.querySelector('[data-form="modbus"]').hidden`), false, 'The Modbus device\'s form is shown.');
+            // A serial line: its port, speed and format in place of an address, the computer's ports listed (or why none can be).
+            await setField(twin, '#modbusTransport', 'rtu');
+            await waitFor(twin, `document.querySelector('#modbusHost').closest('label').hidden && !document.querySelector('#modbusSerialPort').closest('label').hidden && !document.querySelector('#modbusFormat').closest('label').hidden`, 'Choosing a serial line did not show its fields.');
+            await waitFor(twin, `document.querySelector('#modbusSerialPort').options.length > 0 || !document.querySelector('#modbusSerialNote').hidden`, 'The serial ports were neither listed nor said to be missing.');
+            await setField(twin, '#modbusTransport', 'tcp');
+            await waitFor(twin, `!document.querySelector('#modbusHost').closest('label').hidden && document.querySelector('#modbusSerialPort').closest('label').hidden`, 'Choosing the network again did not bring its fields back.');
             await setField(twin, '#modbusHost', device.host);
             await setField(twin, '#modbusPort', String(device.port));
             await evaluate(twin, `document.querySelector('#modbusRead').click()`);

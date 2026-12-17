@@ -405,8 +405,37 @@ $('#bacnetFound').addEventListener('change', () => chooseFoundBacnet(Number($('#
 // manual, since the device cannot say what it has. "Read the registers" is then what MQTT's "Listen" and OPC UA's "Browse" are: every
 // row read once, each signal offered with the number the device returns now, so a wrong address or word order is seen before mapping.
 const modbusMap = { text: '', name: '' };
-const modbusDevice = () => ({ host: $('#modbusHost').value.trim(), port: Number($('#modbusPort').value) || 502, unitId: Number($('#modbusUnit').value) || 0, maxRegisters: 125 });
-const modbusAddress = (device) => `${device.host}:${device.port}`; // i18n-ignore: an address
+// Over the network (TCP), or on a serial line (RTU): its port, speed and format as the trade writes it (8N1: 8 data bits, no parity, 1
+// stop bit). A serial line is offered where the app may open a serial port; where it may not (a Snap, the Flatpak), the card says why.
+const rtuChosen = () => $('#modbusTransport').value === 'rtu';
+const modbusDevice = () => {
+    const unitId = Number($('#modbusUnit').value) || 0;
+    if (!rtuChosen()) return { host: $('#modbusHost').value.trim(), port: Number($('#modbusPort').value) || 502, unitId, maxRegisters: 125 };
+    const [dataBits, parity, stopBits] = $('#modbusFormat').value.split('');
+    return { transport: 'rtu', path: $('#modbusSerialPort').value, baudRate: Number($('#modbusBaud').value), dataBits: Number(dataBits), parity: { N: 'none', E: 'even', O: 'odd' }[parity], stopBits: Number(stopBits), unitId, maxRegisters: 125 };
+};
+const modbusAddress = (device) => (device.transport === 'rtu' ? device.path : `${device.host}:${device.port}`); // i18n-ignore: an address
+let serialLoaded = null;
+async function loadSerialPorts(chosen = $('#modbusSerialPort').value) {
+    const answer = await api.liveTwin.serialPorts();
+    const note = $('#modbusSerialNote');
+    const list = $('#modbusSerialPort');
+    list.replaceChildren(...answer.ports.map((port) => new Option(port.manufacturer ? `${port.path} (${port.manufacturer})` : port.path, port.path))); // i18n-ignore: a device's path and its maker's name
+    if (chosen && !answer.ports.some((port) => port.path === chosen)) list.prepend(new Option(chosen, chosen));
+    if (chosen) list.value = chosen;
+    note.textContent = !answer.available ? t(`twin.setup.serialUnavailable.${answer.reason}`) : answer.ports.length ? '' : t('twin.setup.noSerialPorts');
+    note.hidden = rtuChosen() ? !note.textContent : true;
+    $('#modbusRead').disabled = rtuChosen() && !answer.available;
+    serialLoaded = answer;
+}
+function showModbusTransport() {
+    for (const element of $$('.modbusTcp')) element.hidden = rtuChosen();
+    for (const element of $$('.modbusRtu')) element.hidden = !rtuChosen();
+    if (rtuChosen()) loadSerialPorts();
+    else { $('#modbusSerialNote').hidden = true; $('#modbusRead').disabled = false; }
+}
+$('#modbusTransport').addEventListener('change', showModbusTransport);
+$('#modbusRefreshPorts').addEventListener('click', () => loadSerialPorts());
 function showModbusMap(text, name) {
     modbusMap.text = text;
     modbusMap.name = name;
@@ -435,7 +464,7 @@ async function readModbus({ keep = false } = {}) {
     try {
         const answer = await api.liveTwin.readModbus(device, modbusMap.text);
         const interval = Number($('#modbusInterval').value);
-        state.source = { kind: 'modbus', host: device.host, port: device.port, unitId: device.unitId, interval, maxRegisters: device.maxRegisters, map: modbusMap.text, mapName: modbusMap.name };
+        state.source = { kind: 'modbus', transport: device.transport ?? 'tcp', ...device, interval, map: modbusMap.text, mapName: modbusMap.name };
         state.log = null;
         state.modbusRead = new Map(answer.rows.map((row) => [row.name, row]));
         offerSignals(answer.rows.map((row) => ({ id: row.name, name: row.name, unit: row.unit, values: row.value === null ? [] : [row.value] })), { keep });
@@ -449,7 +478,7 @@ async function readModbus({ keep = false } = {}) {
         ].filter(Boolean).join(' ');
         sourceStatus(text, failed || doubts.length ? 'warning' : 'good');
     } catch (error) {
-        sourceStatus(cleanError(error).includes(device.host) ? cleanError(error) : t('twin.setup.source.readFailed', { address, error: cleanError(error) }), 'warning');
+        sourceStatus(cleanError(error).includes(device.host ?? device.path) ? cleanError(error) : t('twin.setup.source.readFailed', { address, error: cleanError(error) }), 'warning');
     }
 }
 $('#modbusRead').addEventListener('click', () => readModbus());
@@ -959,8 +988,9 @@ function twinSource() {
         return { kind: 'bacnet', device: { address, ...(network ? { network, mac } : {}), ...(Number.isInteger(instance) ? { instance } : {}) }, interval, ...(cov ? { cov: { limit: 8 } } : {}), signals: mapped.map((row) => signal(row, 'object')) };
     }
     if (state.source.kind === 'modbus') {
-        const { host, port, unitId, maxRegisters, map, interval } = state.source;
-        return { kind: 'modbus', device: { host, port, unitId, maxRegisters }, map, interval, signals: mapped.map((row) => signal(row, 'register')) };
+        const { transport, host, port, path, baudRate, dataBits, parity, stopBits, unitId, maxRegisters, map, interval } = state.source;
+        const device = transport === 'rtu' ? { transport, path, baudRate, dataBits, parity, stopBits, unitId, maxRegisters } : { host, port, unitId, maxRegisters };
+        return { kind: 'modbus', device, map, interval, signals: mapped.map((row) => signal(row, 'register')) };
     }
     return { kind: 'push', url: t('twin.setup.source.pushService'), signals: mapped.map((row) => signal(row, 'signal')) };
 }
@@ -1368,8 +1398,16 @@ api.onContext(async (context) => {
             if ([...$('#bacnetInterval').options].some((option) => Number(option.value) === saved.source.interval)) { $('#bacnetInterval').value = String(saved.source.interval); bacnetIntervalChosen = true; }
         }
         if (saved.source.kind === 'modbus') {
-            $('#modbusHost').value = saved.source.host;
-            $('#modbusPort').value = String(saved.source.port);
+            $('#modbusTransport').value = saved.source.transport === 'rtu' ? 'rtu' : 'tcp';
+            if (saved.source.transport === 'rtu') {
+                $('#modbusBaud').value = String(saved.source.baudRate);
+                $('#modbusFormat').value = `${saved.source.dataBits}${{ none: 'N', even: 'E', odd: 'O' }[saved.source.parity]}${saved.source.stopBits}`;
+                showModbusTransport();
+                loadSerialPorts(saved.source.path);
+            } else {
+                $('#modbusHost').value = saved.source.host;
+                $('#modbusPort').value = String(saved.source.port);
+            }
             $('#modbusUnit').value = String(saved.source.unitId);
             if ([...$('#modbusInterval').options].some((option) => Number(option.value) === saved.source.interval)) $('#modbusInterval').value = String(saved.source.interval);
             if (saved.source.map) showModbusMap(saved.source.map, saved.source.mapName);

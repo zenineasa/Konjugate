@@ -8,7 +8,10 @@
 //   followModbus(device, { map, signals })    polls the rows chosen as signals and hands on observations, as followOpcUa does
 //   requestsPerMinute(map, names, interval)   the traffic a twin will cause, shown before it runs
 //
-// A device here is { host, port = 502, unitId = 1, timeout = 2000, maxRegisters = 125 }.
+// A device here is { host, port = 502, unitId = 1, timeout = 2000, maxRegisters = 125 } over TCP, or { transport: 'rtu', path, baudRate =
+// 9600, dataBits = 8, parity = 'none', stopBits = 1, unitId = 1, timeout = 1000 } on a serial line (RTU): the same reads, framed with a
+// unit address and a CRC instead of TCP's header, one request at a time and a silence of three and a half characters between them, as
+// the line needs. The serial module (serialport, native) is loaded only when a serial line is used.
 //
 // What a Modbus device gives, and does not: numbered registers and nothing else. No names, no units, no clock, no list of what it
 // has. So the person writes a register map from the maker's manual, each reading is timed by when it was asked for (the middle of
@@ -48,12 +51,23 @@ export class ModbusTimeout extends Error {
     }
 }
 
-export const deviceLabel = ({ host, port = 502, unitId = 1 }) => `${host}:${port} (unit ${unitId})`; // i18n-ignore: an address
+// How a device is named in messages and recordings: an address, or a serial port with its settings as the trade writes them (9600 8N1).
+export function deviceLabel(device) {
+    const unit = device.unitId ?? 1;
+    if (device.transport === 'rtu') return `${device.path} (unit ${unit}, ${device.baudRate ?? 9600} ${device.dataBits ?? 8}${(device.parity ?? 'none')[0].toUpperCase()}${device.stopBits ?? 1})`; // i18n-ignore: a port and its settings
+    return `${device.host}:${device.port ?? 502} (unit ${unit})`; // i18n-ignore: an address
+}
 
 // Why a device could not be reached, in words, as the other sources say it.
 export function unreachableDevice(device, error) {
     const address = deviceLabel(device);
     const message = String(error?.message ?? error);
+    if (device.transport === 'rtu') {
+        if (/ENOENT|No such file|not found|cannot open/i.test(message)) return t('liveTwin.source.modbusNoPort', { path: device.path });
+        if (/EACCES|Permission denied|Access denied/i.test(message)) return t('liveTwin.source.modbusPortDenied', { path: device.path });
+        if (/EBUSY|busy|Cannot lock|in use/i.test(message)) return t('liveTwin.source.modbusPortBusy', { path: device.path });
+        if (error?.timeout) return t('liveTwin.source.modbusRtuTimeout', { address });
+    }
     if (/ECONNREFUSED|ECONNRESET|EPIPE/i.test(message)) return t('liveTwin.source.modbusNotAnswering', { address });
     if (/ENOTFOUND|EAI_AGAIN/i.test(message)) return t('liveTwin.source.modbusNoComputer', { address });
     if (/ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/i.test(message) || error?.timeout) return t('liveTwin.source.modbusTimeout', { address });
@@ -139,6 +153,115 @@ export function openModbusTcp(device, { connectTimeout = device.timeout ?? 2000 
     };
 }
 
+// A Modbus CRC (CRC-16, polynomial 0xA001 reflected, starting at 0xFFFF), sent low byte first.
+export function modbusCrc(bytes) {
+    let crc = 0xffff;
+    for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? (crc >>> 1) ^ 0xa001 : crc >>> 1;
+    }
+    return crc;
+}
+
+async function openSerialPort({ path, baudRate = 9600, dataBits = 8, parity = 'none', stopBits = 1 }) {
+    const { SerialPort } = await import('serialport');
+    return new Promise((resolve, reject) => {
+        const port = new SerialPort({ path, baudRate, dataBits, parity, stopBits, autoOpen: false });
+        port.open((error) => (error ? reject(error) : resolve(port)));
+    });
+}
+
+// The serial ports this computer has, for the person to choose one: [{ path, manufacturer, serialNumber }].
+export async function listSerialPorts() {
+    const { SerialPort } = await import('serialport');
+    return (await SerialPort.list()).map(({ path, manufacturer = '', serialNumber = '' }) => ({ path, manufacturer, serialNumber }));
+}
+
+// One Modbus RTU conversation on a serial line, with the same interface as openModbusTcp: the four reads and nothing else, one at a
+// time, three and a half characters of silence between frames. `openPort` opens the port (serialport's own, or the tests').
+export function openModbusRtu(device, { openPort = openSerialPort } = {}) {
+    const { unitId = 1, timeout = 1000, baudRate = 9600 } = device;
+    // Three and a half characters of eleven bits; at least 1.75 ms above 19,200 baud, as the specification sets it.
+    const silence = baudRate > 19200 ? 1.75 : (3.5 * 11 * 1000) / baudRate;
+    let port = null;
+    let received = Buffer.alloc(0);
+    let pending = null;
+    let queue = Promise.resolve();
+    let closed = null;
+    let lastFrame = 0;
+    const fail = (error) => {
+        closed ??= error;
+        if (pending) { clearTimeout(pending.timer); pending.reject(error); pending = null; }
+    };
+    const onData = (chunk) => {
+        received = Buffer.concat([received, chunk]);
+        if (!pending) { received = Buffer.alloc(0); return; }
+        if (received.length < 5) return;
+        const exception = (received[1] & 0x80) !== 0;
+        const length = exception ? 5 : received[1] <= 4 ? 5 + received[2] : 8;
+        if (received.length < length) return;
+        const frame = received.subarray(0, length);
+        received = Buffer.alloc(0);
+        const { resolve, reject, functionCode, count, timer } = pending;
+        pending = null;
+        clearTimeout(timer);
+        lastFrame = Date.now();
+        if (frame.readUInt16LE(length - 2) !== modbusCrc(frame.subarray(0, length - 2))) return reject(new Error(t('liveTwin.modbus.badCrc')));
+        if (frame[0] !== unitId) return reject(new Error(t('liveTwin.modbus.otherUnit', { unit: String(frame[0]) })));
+        if (exception) return reject(new ModbusException(frame[2], functionCode));
+        if (frame[1] !== functionCode) return reject(new Error(`Answer to function ${frame[1]}, not ${functionCode}`)); // i18n-ignore: a device's fault, shown as it is
+        const data = frame.subarray(3, 3 + frame[2]);
+        resolve(functionCode <= 2
+            ? Array.from({ length: count }, (_unused, index) => (data[index >> 3] >> (index & 7)) & 1)
+            : Array.from({ length: count }, (_unused, index) => data.readUInt16BE(2 * index)));
+    };
+    const opened = (async () => {
+        port = await openPort(device);
+        port.on('data', onData);
+        port.on('error', fail);
+        port.on('close', () => fail(Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' }))); // i18n-ignore: said in words by unreachableDevice
+    })();
+    opened.catch(() => {});
+    function request(kind, start, count) {
+        const functionCode = kinds[kind];
+        // Read-only: only the read function codes are built, here and nowhere else.
+        if (![1, 2, 3, 4].includes(functionCode)) throw new Error(`Not a read: ${kind}`); // i18n-ignore: cannot happen; a guard
+        const run = async () => {
+            await opened;
+            if (closed) throw closed;
+            const wait = lastFrame + silence - Date.now();
+            if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+            const frame = Buffer.alloc(8);
+            frame.writeUInt8(unitId, 0);
+            frame.writeUInt8(functionCode, 1);
+            frame.writeUInt16BE(start, 2);
+            frame.writeUInt16BE(count, 4);
+            frame.writeUInt16LE(modbusCrc(frame.subarray(0, 6)), 6);
+            return new Promise((resolve, reject) => {
+                const timer = setTimeout(() => { if (pending?.timer === timer) { pending = null; received = Buffer.alloc(0); lastFrame = Date.now(); reject(new ModbusTimeout(device)); } }, timeout);
+                pending = { functionCode, count, resolve, reject, timer };
+                received = Buffer.alloc(0);
+                port.write(frame);
+            });
+        };
+        const result = queue.then(run, run);
+        queue = result.catch(() => {});
+        return result;
+    }
+    return {
+        opened,
+        read: request,
+        get closed() { return Boolean(closed); },
+        close() {
+            closed ??= new Error('closed'); // i18n-ignore: never shown; ends what is pending after stop
+            if (port?.isOpen !== false) port?.close?.(() => {});
+        }
+    };
+}
+
+// The conversation a device needs: TCP, or RTU on a serial line.
+const connectTo = (device, options) => (device.transport === 'rtu' ? openModbusRtu(device, options) : openModbusTcp(device));
+
 // Reads blocks of rows: [{ row, raw, time }] for each row read, and [{ row, error }] for each that was not. A block that fails with
 // an illegal address (exception 2) is read again row by row, and the rows that fail alone are added to `alone`, so the next poll
 // reads them on their own and the rest together again.
@@ -180,9 +303,9 @@ async function readBlocks(connection, rows, { maxRegisters, alone, now }) {
 // "Read the registers": connects, reads every row of the map once and closes. Returns { rows: [{ name, unit, value, quality, raw,
 // problem }], problems, notes }: each row with the number the device returns now, so a wrong address or word order is seen before
 // anything is mapped. A device that cannot be reached throws, in words.
-export async function readModbusRegisters(device, mapText, { now = () => Date.now(), maxRegisters = device.maxRegisters ?? 125 } = {}) {
+export async function readModbusRegisters(device, mapText, { now = () => Date.now(), maxRegisters = device.maxRegisters ?? 125, openPort } = {}) {
     const { rows, problems, notes } = parseRegisterMap(mapText);
-    const connection = openModbusTcp(device);
+    const connection = connectTo(device, openPort ? { openPort } : {});
     try {
         try {
             await connection.opened;
@@ -218,7 +341,7 @@ export async function readModbusRegisters(device, mapText, { now = () => Date.no
 // default) on one connection; a reading is timed at the middle of its request and answer, counted from when following began. A
 // counter that wraps carries on counting. A device that stops answering is said once (`onNote`) and asked again after a growing wait,
 // up to half a minute; when it answers again that is said too. onError is called only for a map that cannot be followed at all.
-export function followModbus(device, { map, signals, interval = 1000, now = () => Date.now(), onHeader = () => {}, onObservations = () => {}, onNote = () => {}, onError = () => {}, connect = openModbusTcp, maxRegisters = device.maxRegisters ?? 125 }) {
+export function followModbus(device, { map, signals, interval = 1000, now = () => Date.now(), onHeader = () => {}, onObservations = () => {}, onNote = () => {}, onError = () => {}, openPort, connect = (target) => connectTo(target, openPort ? { openPort } : {}), maxRegisters = device.maxRegisters ?? 125 }) {
     const epoch = Math.floor(now() / 1000) * 1000;
     const header = Object.freeze({ version: 1, source: `Modbus ${deviceLabel(device)}`, epoch, signals: Object.freeze(signals.map(({ name, unit = '', role }) => ({ name, unit, role }))) }); // i18n-ignore: a protocol's name and its address
     onHeader(header);

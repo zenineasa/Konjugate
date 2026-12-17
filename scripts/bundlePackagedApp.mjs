@@ -33,8 +33,9 @@ const rootDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mainEntries = ['src/mainEntry.mjs', 'src/main.mjs', 'src/importerWorker.mjs', 'src/pushServiceProcess.mjs'];
 // Loaded by Electron, never bundled: preloads only import 'electron', and are just minified.
 const preloadPattern = /(?:^|\/)(?:preload|\w+Preload)\.(?:mjs|cjs)$/;
-// Native modules (and optional ones that may be missing) are left for Node to load at run time.
-const externalPackages = ['electron', 'bufferutil', 'utf-8-validate', 'proper-lockfile'];
+// Native modules (and optional ones that may be missing) are left for Node to load at run time: serialport (a Modbus serial line) finds its
+// binary beside itself, which a bundle cannot carry.
+const externalPackages = ['electron', 'bufferutil', 'utf-8-validate', 'proper-lockfile', 'serialport'];
 // Dependencies the renderer pages load anyway and whose Node entry is that same file, so the main
 // process shares the one copy rather than carrying another inside its bundle (5 MB for the compute engine).
 const sharedPackages = ['@cortex-js/compute-engine'];

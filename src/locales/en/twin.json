@@ -936,5 +936,10 @@
     "twin.setup.noSerialPorts": "No serial port is on this computer: plug in the USB adapter for the line, then Look again.",
     "twin.setup.serialUnavailable.snap": "The Snap cannot open a serial port: on a desktop, snapd offers no serial-port slot to connect it to. Read the device through a Modbus TCP gateway, or install Konjugate's .deb or AppImage for a serial line.",
     "twin.setup.serialUnavailable.flatpak": "The Flatpak is not given serial ports. Read the device through a Modbus TCP gateway, or install Konjugate's .deb or AppImage for a serial line.",
-    "twin.setup.serialUnavailable.appStore": "The App Store's Konjugate cannot open a serial port. Read the device through a Modbus TCP gateway, or use Konjugate from konjugate.com for a serial line."
+    "twin.setup.serialUnavailable.appStore": "The App Store's Konjugate cannot open a serial port. Read the device through a Modbus TCP gateway, or use Konjugate from konjugate.com for a serial line.",
+    "liveTwin.demoClock": "A demonstration: its simulated device plays its recording {speed} times faster than real time, and Konjugate times the readings by the same clock.",
+    "twin.demos.aHouseOnBacnet": "A house, on BACnet",
+    "twin.demos.theHouseSController": "The house's controller as a BACnet device, started on this computer: its objects browsed with their names and units, as on a building's network, then followed. Plays at 1200×.",
+    "twin.demos.aMotorDriveOnModbus": "A motor drive, on Modbus",
+    "twin.demos.theMotorReadFrom": "The motor read from its drive over Modbus TCP, a device started on this computer, with the register map that describes it: its registers read, matched to the model, followed. Plays in real time."
 }

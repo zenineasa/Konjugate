@@ -72,6 +72,7 @@ import { APPIMAGE_LINK_DESKTOP_FILE, appImageLinkDesktopEntry, LINK_SCHEME, link
 import { LiveTwin } from './liveTwinHost.mjs';
 import { describeRefit } from './twinOutline.mjs';
 import { twinDemonstrations, twinDemonstrationVariants } from './twinDemonstrations.mjs';
+import { startDemoDevice } from './twinDemoDevices.mjs';
 import { eventText } from './twinEventText.mjs';
 import { browseBacnet, findBacnetDevices } from './bacnetSource.mjs';
 import { listSerialPorts, readModbusRegisters } from './modbusSource.mjs';
@@ -1282,7 +1283,8 @@ function openTwinWindow(projectWindow, payload) {
     });
     createdWindow.on('closed', () => {
         if (state.twinWindow === createdWindow) state.twinWindow = null;
-        // Its twin ends with it: the project window's chip is told, and that the window has gone.
+        // Its twin ends with it, and a demonstration's simulated device. The project window's chip is told, and that the window has gone.
+        stopDemoDevice();
         if (!projectWindow.isDestroyed()) projectWindow.webContents.send('twinStatusChanged', { running: false, closed: true });
     });
     const loaded = new Promise((resolve) => {
@@ -1769,7 +1771,7 @@ function beginApplicationShutdown() {
     if (applicationShutdownPromise) return applicationShutdownPromise;
     abortAIOperations();
     applicationShutdownPromise = (async () => {
-        await Promise.all([shutdownEngineJobs(), shutdownValidationOperations(), shutdownInferenceOperations(), shutdownFittingOperations(), pushServiceHostInstance?.stop(), agentLinkInstance?.stop()]);
+        await Promise.all([shutdownEngineJobs(), shutdownValidationOperations(), shutdownInferenceOperations(), shutdownFittingOperations(), pushServiceHostInstance?.stop(), agentLinkInstance?.stop(), stopDemoDevice()]);
         await closeCompletedEngineResults();
     })();
     return applicationShutdownPromise;
@@ -5438,6 +5440,24 @@ ipcMain.handle('liveTwinSaveRegisterMap', async (event, map, fileName) => {
     await writeFile(filePath, map);
     return basename(filePath);
 });
+// A device demonstration's simulated device (src/twinDemoDevices.mjs), one at a time, on this computer only: started for the
+// demonstration chosen, at its pace, and stopped when another starts, when the twin window asks, or when the app quits.
+let demoDevice = null;
+async function stopDemoDevice() {
+    const running = demoDevice;
+    demoDevice = null;
+    await running?.stop().catch(() => {});
+}
+ipcMain.handle('liveTwinStartDemoDevice', async (_event, variant, pace) => {
+    const demo = twinDemonstrations[variant];
+    if (!demo?.device) return null;
+    await stopDemoDevice();
+    const speed = Number(pace) > 0 && Number.isFinite(Number(pace)) ? Number(pace) : Number(demo.speed);
+    demoDevice = await startDemoDevice(demo, { examplesDirectory: examplesDir, speed });
+    const { stop: _stop, ...described } = demoDevice;
+    return described;
+});
+ipcMain.handle('liveTwinStopDemoDevice', async () => { await stopDemoDevice(); return true; });
 // Konjugate's own OPC UA certificate, and the servers it has been told to trust, in the app's own folder.
 const opcUaPkiFolder = () => join(app.getPath('userData'), 'opcua-pki');
 ipcMain.handle('liveTwinBrowseOpcUa', async (_event, url, security, trustServer) => {

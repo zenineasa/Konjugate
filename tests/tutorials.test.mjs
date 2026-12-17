@@ -614,7 +614,7 @@ test('a step asking for an online run points at what is left to set, one thing a
 });
 
 test('a twin tutorial\'s "Open the live twin" is done by the window brought up for it, and the plan step by the forecast turning with a plan in UTC', () => {
-    for (const id of ['liveTwin', 'matchSignals', 'refitTwin']) {
+    for (const id of ['liveTwin', 'matchSignals', 'followDevice', 'refitTwin']) {
         const open = tutorialById(id).steps.find((step) => step.id === 'openTwin');
         // A twin window left open from before (minimized, or behind the project window) is not one the person has in front of them.
         assert.equal(Boolean(open.done({ document: { nodes: [] }, ui: { twinWindowOpen: true, twinWindowShown: false, twinSawRunning: true } })), false, `${id}: a window from before is not it.`);

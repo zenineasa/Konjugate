@@ -254,6 +254,35 @@ $('#moreMenu').addEventListener('click', (event) => {
 });
 $('#openDemos').addEventListener('click', () => $('#demosDialog').showModal());
 
+// A device demonstration (src/twinDemoDevices.mjs): the app starts a simulated device on this computer (the house's controller on
+// BACnet, the motor's drive on Modbus TCP), and the card fills in its address as a person would, then browses its objects or reads its
+// registers with the drive's register map. The device plays its recording at the demonstration's pace, so the twin times its readings
+// by the device's clock (`clock`), and polls as often as the recording has readings. Says whether the device's signals were offered.
+async function followDemoDevice(variant, speed) {
+    const device = await api.liveTwin.startDemoDevice(variant, speed);
+    if (device.kind === 'bacnet') {
+        chooseSourceTile('bacnet');
+        $('#bacnetAddress').value = device.address;
+        $('#bacnetNetwork').value = '';
+        $('#bacnetMac').value = '';
+        $('#bacnetInstance').value = String(device.instance);
+        $('#bacnetCov').checked = false;
+        await browseBacnet();
+    } else {
+        chooseSourceTile('modbus');
+        $('#modbusTransport').value = 'tcp';
+        showModbusTransport();
+        $('#modbusHost').value = device.host;
+        $('#modbusPort').value = String(device.port);
+        $('#modbusUnit').value = String(device.unitId);
+        showModbusMap(device.map, device.mapName);
+        await readModbus();
+    }
+    if (state.source?.kind !== device.kind) return false;
+    Object.assign(state.source, { interval: device.interval, clock: device.clock });
+    return true;
+}
+
 for (const button of $$('[data-demo]')) {
     button.addEventListener('click', async () => {
         if ($('#demosDialog').open) $('#demosDialog').close();
@@ -264,13 +293,21 @@ for (const button of $$('[data-demo]')) {
         try {
             const variant = button.dataset.demo;
             const demo = await api.liveTwin.demo(variant);
-            chooseSourceTile('file');
             // The pace chosen in the dialog, or the demonstration's own: real time for the motor, fast for the slow systems.
             const pace = $('#demoPace').value;
             const speed = pace === 'own' ? (demo.speed ?? '600') : pace;
-            if ([...$('#fileSpeed').options].some((option) => option.value === speed)) $('#fileSpeed').value = speed;
             state.demoPending = variant;
-            offerLog(demo.log.content, { fileName: demo.log.fileName, speed, demo: true });
+            if (twinDemonstrations[variant]?.device) {
+                // A device demonstration: its simulated device started here, and followed with the real steps.
+                if (!(await followDemoDevice(variant, speed))) {
+                    state.demoPending = null;
+                    return;
+                }
+            } else {
+                chooseSourceTile('file');
+                if ([...$('#fileSpeed').options].some((option) => option.value === speed)) $('#fileSpeed').value = speed;
+                offerLog(demo.log.content, { fileName: demo.log.fileName, speed, demo: true });
+            }
             // The person's own project with the demonstration's model (saved as theirs): the readings are matched to it, as it is.
             if (demoModelOpen(variant) && !state.context?.demonstration) {
                 continueDemo();
@@ -984,13 +1021,13 @@ function twinSource() {
     if (state.source.kind === 'mqtt') return { kind: 'mqtt', url: state.source.url, signals: mapped.map((row) => signal(row, 'topic')) };
     if (state.source.kind === 'opcua') return { kind: 'opcua', url: state.source.url, security: state.source.security, trustServer: state.source.trustServer, signals: mapped.map((row) => signal(row, 'nodeId')) };
     if (state.source.kind === 'bacnet') {
-        const { address, network, mac, instance, interval, cov } = state.source;
-        return { kind: 'bacnet', device: { address, ...(network ? { network, mac } : {}), ...(Number.isInteger(instance) ? { instance } : {}) }, interval, ...(cov ? { cov: { limit: 8 } } : {}), signals: mapped.map((row) => signal(row, 'object')) };
+        const { address, network, mac, instance, interval, cov, clock } = state.source;
+        return { kind: 'bacnet', device: { address, ...(network ? { network, mac } : {}), ...(Number.isInteger(instance) ? { instance } : {}) }, interval, ...(cov ? { cov: { limit: 8 } } : {}), ...(clock ? { clock } : {}), signals: mapped.map((row) => signal(row, 'object')) };
     }
     if (state.source.kind === 'modbus') {
-        const { transport, host, port, path, baudRate, dataBits, parity, stopBits, unitId, maxRegisters, map, interval } = state.source;
+        const { transport, host, port, path, baudRate, dataBits, parity, stopBits, unitId, maxRegisters, map, interval, clock } = state.source;
         const device = transport === 'rtu' ? { transport, path, baudRate, dataBits, parity, stopBits, unitId, maxRegisters } : { host, port, unitId, maxRegisters };
-        return { kind: 'modbus', device, map, interval, signals: mapped.map((row) => signal(row, 'register')) };
+        return { kind: 'modbus', device, map, interval, ...(clock ? { clock } : {}), signals: mapped.map((row) => signal(row, 'register')) };
     }
     return { kind: 'push', url: t('twin.setup.source.pushService'), signals: mapped.map((row) => signal(row, 'signal')) };
 }

@@ -368,7 +368,7 @@ export function followModbus(device, { map, signals, interval = 1000, now = () =
     async function pollOnce() {
         timer = null;
         if (stopped) return;
-        const started = now();
+        const started = Date.now(); // The wait between polls is the computer's, whatever clock times the readings (a demonstration's runs faster)
         try {
             if (!connection || connection.closed) {
                 connection = connect(device);
@@ -393,7 +393,7 @@ export function followModbus(device, { map, signals, interval = 1000, now = () =
             outage = false;
             failures = 0;
             if (batch.length) onObservations(batch.sort((a, b) => a.time - b.time), now());
-            schedule(Math.max(0, interval - (now() - started)));
+            schedule(Math.max(0, interval - (Date.now() - started)));
         } catch (error) {
             connection?.close();
             connection = null;

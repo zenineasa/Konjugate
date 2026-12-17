@@ -1,0 +1,5 @@
+# The motor demonstration's drive, read over Modbus TCP (src/twinDemoDevices.mjs, docs/connectingADataSource.md): a register map as a
+# person writes one from a drive's manual. Each value is a 32 bit float in two registers, most significant word first (ABCD).
+name,kind,address,type,order,bit,scale,offset,invalid,counter,unit
+motorVoltage,holding,0,float32,ABCD,,,,,,V
+motorSpeed,input,0,float32,ABCD,,,,,,rad/s

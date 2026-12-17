@@ -110,7 +110,6 @@
         "clean": "make clean"
     },
     "devDependencies": {
-        "@bacnet-js/device": "^0.8.0",
         "@electron/osx-sign": "^2.7.2",
         "@electron/packager": "^20.3.1",
         "@modelcontextprotocol/sdk": "^1.32.2",
@@ -131,6 +130,7 @@
     "dependencies": {
         "@anthropic-ai/sdk": "^1.16.0",
         "@bacnet-js/client": "^3.3.2",
+        "@bacnet-js/device": "^0.8.0",
         "@codemirror/autocomplete": "^6.20.4",
         "@codemirror/lang-cpp": "^6.0.3",
         "@codemirror/lang-python": "^6.2.1",

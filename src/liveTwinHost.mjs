@@ -243,8 +243,11 @@ export class LiveTwin {
                 bacnet: (_url, options) => followBacnet(source.device, { ...options, ...(source.interval ? { interval: source.interval } : {}), ...(source.cov ? { cov: source.cov } : {}) })
             }[source.kind];
             const label = { mqtt: `MQTT ${source.url}`, opcua: `OPC UA ${source.url}`, modbus: source.device ? `Modbus ${deviceLabel(source.device)}` : '', bacnet: source.device ? `BACnet ${bacnetLabel(source.device)}` : '', push: t('liveTwin.source.pushService') }[source.kind]; // i18n-ignore: a protocol's name and its address
+            // A device demonstration's clock (src/twinDemoDevices.mjs): its readings timed as its device plays them, at its pace.
+            const clock = source.clock && Number.isFinite(source.clock.speed) ? source.clock : null;
             this.#source = follow(source.url, {
                 signals: source.signals, options: source.options, security: source.security, pkiFolder: source.pkiFolder, trustServer: source.trustServer,
+                ...(clock ? { now: () => clock.start + (Date.now() - clock.realStart) * clock.speed } : {}),
                 // What a polled source has to say while it runs (a device stopped answering, and answers again): the twin's events.
                 onNote: (message) => { if (!this.#stopped) this.#onEvent({ type: 'note', message }); },
                 onHeader: (header) => {
@@ -261,11 +264,13 @@ export class LiveTwin {
                 onError: (error) => this.#fail(error)
             });
             this.recordedTo = source.recordTo ?? null;
-            // A polled device keeps no clock: its readings are timed when they were asked for, which the twin says, with the traffic.
+            // A polled device keeps no clock: its readings are timed when they were asked for, which the twin says, with the traffic. A
+            // demonstration's interval is said in its own clock's time.
             if (source.kind === 'modbus' && Number.isFinite(this.#source.requestsPerMinute)) {
-                this.#onEvent({ type: 'note', message: t('liveTwin.modbusTiming', { seconds: String((source.interval ?? 1000) / 1000), requests: this.#source.requestsPerMinute }) });
+                this.#onEvent({ type: 'note', message: t('liveTwin.modbusTiming', { seconds: String(Math.round((source.interval ?? 1000) * (clock?.speed ?? 1)) / 1000), requests: this.#source.requestsPerMinute }) });
             }
-            if (source.kind === 'bacnet') this.#onEvent({ type: 'note', message: t('liveTwin.bacnetTiming', { seconds: String(this.#source.interval / 1000) }) });
+            if (source.kind === 'bacnet') this.#onEvent({ type: 'note', message: t('liveTwin.bacnetTiming', { seconds: String(Math.round(this.#source.interval * (clock?.speed ?? 1)) / 1000) }) });
+            if (clock && clock.speed !== 1) this.#onEvent({ type: 'note', message: t('liveTwin.demoClock', { speed: String(clock.speed) }) });
             // What an OPC UA server granted: the limit on how fast a change can be seen, said once the server has answered.
             this.#source.sampling?.then((intervals) => {
                 const slowest = Math.max(...Object.values(intervals).filter((interval) => interval > 0));

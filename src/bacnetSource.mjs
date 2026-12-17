@@ -467,11 +467,11 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
     async function pollOnce() {
         timer = null;
         if (stopped) return;
-        const started = now();
+        const started = Date.now(); // The wait between polls is the computer's, whatever clock times the readings (a demonstration's runs faster)
         try {
             if (!client) await openSession();
-            const slowDue = now() - lastSlowPoll >= slowPoll;
-            if (slowDue) lastSlowPoll = now();
+            const slowDue = Date.now() - lastSlowPoll >= slowPoll;
+            if (slowDue) lastSlowPoll = Date.now();
             const objects = uniqueObjects.filter((objectId) => slowDue || !subscribed.has(objectKey(objectId)));
             const asked = now();
             const values = objects.length ? await reader.readMany(objects.map((objectId) => ({ objectId, properties: wanted }))) : new Map();
@@ -481,7 +481,7 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
             outage = false;
             failures = 0;
             if (batch.length) onObservations(batch, now());
-            schedule(Math.max(0, interval - (now() - started)));
+            schedule(Math.max(0, interval - (Date.now() - started)));
         } catch (error) {
             client?.close();
             client = null;

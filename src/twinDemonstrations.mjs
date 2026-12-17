@@ -21,7 +21,10 @@ export const twinDemonstrations = Object.freeze({
     // Lorenz's chaotic ring of forty sites (examples/papers/lorenz96Ring.md), every site read with noise, followed by the estimator with
     // the setup the example keeps: forty copies of the model, a move at every reading. Each move takes longer than the 0.05 of data it
     // covers, so it plays as fast as the twin can follow rather than skip moves to keep up.
-    ring: { project: 'papers/lorenz96Ring.kjt', log: 'lorenz96Readings.csv', speed: 'Infinity', marker: 'Site 1 · Value', whose: 'ring' }
+    ring: { project: 'papers/lorenz96Ring.kjt', log: 'lorenz96Readings.csv', speed: 'Infinity', marker: 'Site 1 · Value', whose: 'ring' },
+    // Through a simulated device (src/twinDemoDevices.mjs): the recording served by BACnet or Modbus, followed with the real steps.
+    houseBacnet: { project: 'dataSources/smartHouse.kjt', log: 'smartHouse.csv', speed: '1200', marker: 'Living room · Air temperature', whose: 'house', device: 'bacnet' },
+    motorModbus: { project: 'dataSources/dcMotor.kjt', log: 'dcMotor.csv', speed: '1', marker: 'Motor · Speed', whose: 'motor', device: 'modbus', registerMap: 'motorDriveRegisters.csv' }
 });
 
 export const twinDemonstrationVariants = Object.freeze(Object.keys(twinDemonstrations));

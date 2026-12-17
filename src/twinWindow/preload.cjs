@@ -52,6 +52,8 @@ contextBridge.exposeInMainWorld('twin', Object.freeze({
         browseOpcUa: (url, security, trustServer) => ipcRenderer.invoke('liveTwinBrowseOpcUa', url, security, trustServer),
         readModbus: (device, map) => ipcRenderer.invoke('liveTwinReadModbus', device, map),
         serialPorts: () => ipcRenderer.invoke('liveTwinSerialPorts'),
+        startDemoDevice: (variant, pace) => ipcRenderer.invoke('liveTwinStartDemoDevice', variant, pace),
+        stopDemoDevice: () => ipcRenderer.invoke('liveTwinStopDemoDevice'),
         browseBacnet: (device) => ipcRenderer.invoke('liveTwinBrowseBacnet', device),
         findBacnet: (options) => ipcRenderer.invoke('liveTwinFindBacnet', options),
         saveRegisterMap: (map, fileName) => ipcRenderer.invoke('liveTwinSaveRegisterMap', map, fileName),

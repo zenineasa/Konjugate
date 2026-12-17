@@ -10664,7 +10664,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `${demonstrations}.click()`);
         await waitFor(twin, `document.querySelector('#demosDialog').open`, 'The demonstrations did not open.');
         assert.match(await evaluate(twin, `document.querySelector('#demosDialog .hint').textContent`), trPattern('twin.demos.hint', {}, { within: true, parts: { 0: ANY } }));
-        assert.equal(await evaluate(twin, `document.querySelectorAll('#demosDialog [data-demo]').length`), 6);
+        assert.equal(await evaluate(twin, `document.querySelectorAll('#demosDialog [data-demo]').length`), 8);
         // At 1200× rather than its own 600×: the drift comes about eight seconds in, with the log still playing, so the twin is live when
         // its warning, its red edge, its event and the project window's chip are looked at.
         await setField(twin, '#demoPace', '1200');
@@ -11467,6 +11467,59 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(opened, `document.querySelector('#saveButton')?.disabled ?? false`), false, 'The project has a change to save.');
         await evaluate(twin, `document.querySelector('#roomStop').click()`);
         await waitFor(twin, `${inPage(new RegExp(`${trAnyCount('twin.room.stoppedAfter', {}, 'moves', { within: true }).source}|${trPattern('twin.room.event.played', {}, { within: true }).source}`))}.test(document.querySelector('#healthTwin').textContent)`, 'The twin did not stop.', 15000);
+        await twin.close();
+        await evaluate(opened, `window.confirm = () => true; undefined`);
+        await closeWhenValidated(opened);
+    }, { skip: !driver.capabilities.multiWindow && 'opens its own windows; no web-edition equivalent' });
+
+    // The device demonstrations (src/twinDemoDevices.mjs): a simulated device started by the app on this computer, followed with the real
+    // steps. The house's controller on BACnet: its address filled in, its objects browsed and matched to the house's model, the twin
+    // running with the demonstration's clock (said among its events, with how often it is read in that clock's time). The motor's drive
+    // on Modbus TCP: its address and register map filled in, its registers read and matched, the twin following it in real time. Closing
+    // the twin's window stops the device.
+    await run('the device demonstrations follow a simulated BACnet controller and a simulated Modbus drive with the real steps, into the control room', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-devices-'));
+        const projectPath = join(directory, 'rig.kjt');
+        await writeFile(projectPath, await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRig.kjt')));
+        const before = driver.allHandles();
+        await driver.simulateOsFileOpen(projectPath);
+        const opened = await driver.waitForNewHandle(before);
+        await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
+        const twin = await openTwinWindow(opened);
+
+        await evaluate(twin, `document.querySelector('#openDemos').click()`);
+        await waitFor(twin, `document.querySelector('#demosDialog').open`, 'The demonstrations did not open.');
+        await evaluate(twin, `document.querySelector('[data-demo="houseBacnet"]').click()`);
+        await waitFor(twin, `document.querySelector('[data-source="bacnet"]').getAttribute('aria-pressed') === 'true'`, 'The BACnet card was not chosen.');
+        await waitFor(twin, `/^127\\.0\\.0\\.1:\\d+$/.test(document.querySelector('#bacnetAddress').value)`, 'The controller\'s address was not filled in.');
+        assert.equal(await evaluate(twin, `document.querySelector('#bacnetInstance').value`), '1709');
+        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'smartHouse'`, 'The house\'s model did not open in the project window.', 15000);
+        await waitFor(twin, `!document.querySelector('#room').hidden`, 'The house did not go into the control room.', 20000);
+        assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('#tiles .tile strong')].map((name) => name.textContent)`), ['Living room · Air temperature', 'Bedroom · Air temperature', 'Kitchen · Air temperature']);
+        await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 3`, 'The house\'s twin made no moves.', 60000);
+        const houseEvents = await twinEvents(twin);
+        assert.ok(houseEvents.some((text) => trPattern('liveTwin.demoClock', { speed: '1200' }, { within: true }).test(text)), `The demonstration's clock is said: ${houseEvents.join(' | ')}`);
+        assert.ok(houseEvents.some((text) => trPattern('liveTwin.bacnetTiming', { seconds: '60' }, { within: true }).test(text)), 'Read once a recorded minute.');
+        await evaluate(twin, `document.querySelector('#roomStop').click()`);
+        await waitFor(twin, `${inPage(new RegExp(trAnyCount('twin.room.stoppedAfter', {}, 'moves', { within: true }).source))}.test(document.querySelector('#healthTwin').textContent)`, 'The house\'s twin did not stop.', 15000);
+        await evaluate(twin, `document.querySelector('#roomSetup')?.click()`);
+        await waitFor(twin, `document.querySelector('#room').hidden`, 'The setup did not come back.', 15000);
+
+        await evaluate(twin, `document.querySelector('#openDemos').click()`);
+        await waitFor(twin, `document.querySelector('#demosDialog').open`, 'The demonstrations did not open again.');
+        await evaluate(twin, `document.querySelector('[data-demo="motorModbus"]').click()`);
+        await waitFor(twin, `document.querySelector('[data-source="modbus"]').getAttribute('aria-pressed') === 'true'`, 'The Modbus card was not chosen.');
+        assert.equal(await evaluate(twin, `document.querySelector('#modbusMapName').textContent`), 'motorDriveRegisters.csv');
+        assert.equal(await evaluate(twin, `document.querySelector('#modbusHost').value`), '127.0.0.1');
+        await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'dcMotor'`, 'The motor\'s model did not open in the project window.', 15000);
+        await waitFor(twin, `!document.querySelector('#room').hidden`, 'The motor did not go into the control room.', 20000);
+        await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 3`, 'The motor\'s twin made no moves.', 30000);
+        const { last } = await evaluate(twin, `window.__debugTwinWindow.summary()`);
+        assert.ok(Math.abs(last.jumps.motorSpeed.jump) < 0.67, `In step with the motor read from its drive (jump ${last.jumps.motorSpeed.jump}).`);
+        const motorEvents = await twinEvents(twin);
+        assert.ok(!motorEvents.some((text) => trPattern('liveTwin.demoClock', { speed: ANY }, { within: true }).test(text)), 'In real time, no clock of its own is said.');
+        await evaluate(twin, `document.querySelector('#roomStop').click()`);
+        await waitFor(twin, `${inPage(new RegExp(trAnyCount('twin.room.stoppedAfter', {}, 'moves', { within: true }).source))}.test(document.querySelector('#healthTwin').textContent)`, 'The motor\'s twin did not stop.', 15000);
         await twin.close();
         await evaluate(opened, `window.confirm = () => true; undefined`);
         await closeWhenValidated(opened);
@@ -18776,7 +18829,7 @@ class Heater(Node):
         };
         // KONJUGATE_INTERACTION_TUTORIALS=refitTwin,liveTwin skips through only those, to check one tutorial without the rest.
         const onlyTutorials = process.env.KONJUGATE_INTERACTION_TUTORIALS?.split(',').map((entry) => entry.trim()).filter(Boolean) ?? null;
-        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'chooseMethod', 'ballThatBounces', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
+        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'chooseMethod', 'ballThatBounces', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'followDevice', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
             await clean();
             // The assistant's model is the person's to set up; here, the fake Ollama's, in use (as an earlier test may have left it).
             if (id === 'askAssistant') {
@@ -18885,6 +18938,8 @@ class Heater(Node):
                     'The operator\'s plan for the heater was kept with the twin.');
             } else if (id === 'liveTwin' || id === 'matchSignals') {
                 assert.ok(saved.nodes.some((node) => node.name === 'Water tank'), 'The skipped demonstration opened the rig\'s model.');
+            } else if (id === 'followDevice') {
+                assert.ok(saved.nodes.some((node) => node.name === 'Living room'), 'The skipped demonstration opened the house\'s model.');
             } else if (id === 'replayLog') {
                 const capacitance = saved.sharedParameters.find((parameter) => parameter.id === 43).value;
                 assert.ok(Math.abs(capacitance / 501600 - 1) < 0.03, `The skipped calibration found the capacitance: ${capacitance}.`);
@@ -18930,7 +18985,7 @@ class Heater(Node):
                 await evaluate(window, `document.querySelector('#simulationStop')?.click()`);
                 await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The run did not stop.', 15000).catch(() => {});
             }
-            if (['liveTwin', 'matchSignals', 'refitTwin'].includes(id)) await closeTutorialTwin();
+            if (['liveTwin', 'matchSignals', 'followDevice', 'refitTwin'].includes(id)) await closeTutorialTwin();
             // The FMUs the round trip and the controller tutorial put in the library are taken out again, for the tests after.
             if (id === 'fmuRoundTrip' || id === 'controllerFromAnotherTool') {
                 await evaluate(window, `document.querySelector('#closeCompareOriginal')?.click()`);

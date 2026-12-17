@@ -343,5 +343,8 @@
     "twin.setup.bacnetFoundDevice": "One entry in the list of devices found: the device's name, its instance number, and its address.",
     "twin.setup.bacnetInstance": "The BACnet device's instance number (its device identifier), filled in by Find devices; optional.",
     "twin.setup.modbusFormat": "A serial line's character format, chosen from codes the trade writes as they are: 8N1 is 8 data bits, no parity, 1 stop bit.",
-    "twin.setup.modbusRefreshPorts": "Lists the computer's serial ports again, after an adapter is plugged in."
+    "twin.setup.modbusRefreshPorts": "Lists the computer's serial ports again, after an adapter is plugged in.",
+    "twin.demos.aHouseOnBacnet": "A demonstration's title: the house demonstration read from a simulated BACnet device (a building controller) the app starts on this computer. BACnet is a protocol's name; keep it.",
+    "twin.demos.aMotorDriveOnModbus": "A demonstration's title: the motor demonstration read from a simulated Modbus drive (the electronics that power a motor) the app starts on this computer. Modbus is a protocol's name; keep it.",
+    "liveTwin.demoClock": "An event in the control room during a device demonstration: the simulated device plays a recording faster than real time, so the readings' times come from the same faster clock. {speed} is a number such as 1200."
 }

@@ -21,6 +21,7 @@ import { resultsDirectory } from '../benchmarks/lib/results.mjs';
 import { checkTimedSources, engineSourcesChangedBetween, harnessImports, parsePorcelain, uncommittedTimedSources } from '../benchmarks/lib/sourceGuard.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { largestSupersededPage, partReports, relativeLinks, writeSite } from '../benchmarks/pages.mjs';
+import { downloads, omcExecutable, openModelica, openModelicaMethods } from '../benchmarks/comparisons/tools.mjs';
 
 test('the matrix exponential matches closed forms', () => {
     const t = 37.3;
@@ -391,4 +392,30 @@ test('the published reports are the index and only the committed files the repor
         assert.ok(html.includes('<meta property="og:image" content="https://web.konjugate.com/benchmarks/socialCard.png">'), page);
         assert.ok(html.includes(`<meta property="og:url" content="https://web.konjugate.com/benchmarks/${page === 'index.html' ? '' : page}">`), page);
     }
+});
+
+test('OpenModelica is pinned to one build, its download for this computer checked by its SHA-256, with every family of methods and no DASSL', () => {
+    // The build's name in its file and what its omc --version prints say the same version and commit.
+    const [, release, count, commit] = /^v(.+)-(\d+)-g([0-9a-f]+)$/.exec(openModelica.version) ?? [];
+    assert.ok(commit, openModelica.version);
+    assert.ok(openModelica.omcVersion.startsWith(`v${release}.${count}+g${commit}`), openModelica.omcVersion);
+    // A beta or development build is marked as one, so that every report showing it can say so.
+    assert.equal(openModelica.beta, /dev|beta/.test(openModelica.version));
+    if (!['win32'].includes(process.platform)) {
+        const { url, sha256 } = downloads().openModelica;
+        assert.match(sha256, /^[0-9a-f]{64}$/);
+        assert.ok(url.startsWith(`https://build.openmodelica.org/omc/builds/${process.platform === 'darwin' ? 'mac/binaries' : 'linux/openmodelicaup'}/${openModelica.channel}/OpenModelica-CLI-${openModelica.version}-`), url);
+        assert.ok(url.endsWith('.zip'), url);
+    }
+    assert.deepEqual(Object.keys(openModelicaMethods).sort(), ['adaptive', 'bdf', 'stiff']);
+    for (const [family, methods] of Object.entries(openModelicaMethods)) {
+        assert.ok(methods.length > 0, family);
+        for (const [name, flags] of methods) assert.ok(flags.some((flag) => flag.startsWith('-s=')), name);
+    }
+    assert.ok(!Object.values(openModelicaMethods).flat().some(([name]) => name === 'dassl'));
+});
+
+test('the installed OpenModelica, when there is one, is the pinned build', (t) => {
+    if (!existsSync(omcExecutable)) return t.skip('OpenModelica is not installed (npm run benchmark:setup installs it)');
+    assert.equal(execFileSync(omcExecutable, ['--version'], { encoding: 'utf8' }).trim(), openModelica.omcVersion);
 });

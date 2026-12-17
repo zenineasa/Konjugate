@@ -39,7 +39,7 @@ The pin is the 1.28.0 release, once it is out. Until then the pin is the latest 
 
 **Publishing.** The next benchmark results are published only once OpenModelica 1.28.0 is released, or, if that waits too long, against the latest beta, saying so in the report and in both READMEs.
 
-On Linux, OpenModelica publishes its releases as Debian packages. Setup downloads the pinned version's packages, checks them against their SHA-256 and unpacks them into the tools directory without installing them, so no administrator rights are needed; stage 1 checks that `omc` runs from there. If it cannot, Linux runs the comparisons without OpenModelica and says so.
+On Linux, OpenModelica's build server has the same command-line builds as zips, for x64 and arm64 (`linux/openmodelicaup/rust-1.28/OpenModelica-CLI-<version>-aarch64-linux.zip`), so setup installs them the same way, with no administrator rights; it needs `unzip`, and says so when it is missing.
 
 ### OpenModelica in the rounds
 
@@ -57,11 +57,11 @@ The runner that drives the container today (`comparisons/openmodelica/openmodeli
 
 OpenModelica's methods widen so that it appears in every family, not only BDF:
 
-- **BDF:** DASSL, IDA and CVODE.
-- **Adaptive:** `gbode` with Dormand–Prince 4(5), the same method as Konjugate's Adaptive.
-- **Stiff:** `gbode` with an implicit Runge–Kutta method (Radau IIA or an ESDIRK).
+- **BDF:** IDA and CVODE. DASSL is left out: 1.28 deprecates it ("will be removed in OpenModelica 2.0.0. Use ida instead").
+- **Adaptive:** `gbode` with Dormand–Prince 4(5) (`dopri45`) and Tsit5 (`tsit5`), the methods of Konjugate's Adaptive.
+- **Stiff:** `gbode` with Radau IIA of order 5 (`radauIIA5`) and ESDIRK of order 4 (`esdirk4`). `gbode` has no Rosenbrock method (`rodas4` is refused as unknown), so OpenModelica's stiff family is its implicit Runge–Kutta methods, beside Konjugate's and Julia's Rodas4 and Rodas5P.
 
-Exactly which `gbode` methods 1.28 offers is checked in stage 1, before anything depends on it. Failures stay results: DASSL on Robertson at 1e-9 and 1e-10, for example, is listed with its message.
+Stage 1 found these in the 1.28 beta: each name is checked by the executable, which refuses an unknown one, and setup runs every method once on a small model with the symbolic Jacobian in use. Failures stay results: a method that stops at a tolerance is listed with its message.
 
 ### When the pinned build is gone
 
@@ -119,14 +119,11 @@ Settled by the user, 17 December 2026:
 - OpenModelica runs natively, from 1.28; OpenModelica in Docker and its results are removed as the native route lands.
 - SciPy leaves the comparisons and every future report.
 - The next results are published once 1.28.0 is released, or against the latest beta, stated as such.
-
-Open:
-
-1. **OpenModelica's methods widened to `gbode`'s Dormand–Prince and an implicit Runge–Kutta method?** Recommended: yes, if 1.28 has them, so that OpenModelica appears in every family and not only BDF.
+- OpenModelica's methods widened to every family: `gbode`'s Dormand–Prince 4(5) and Tsit5, Radau IIA 5 and ESDIRK 4, beside IDA and CVODE.
 
 ## Order of work
 
-1. **Native install.** Setup downloads the pinned 1.28 beta's command-line build on macOS, and its Debian packages on Linux, checks their SHA-256, unpacks them and proves `omc` runs on Apple silicon, Intel and Linux. The `gbode` methods 1.28 offers are listed.
+1. **Native install.** Setup downloads the pinned 1.28 beta's command-line build, on macOS and on Linux, checks its SHA-256, unpacks it and proves `omc` translates a model and runs it with every method. Built 17 December 2026 and proven on Apple silicon; Linux and Intel Macs are still to be run (on an Apple-silicon Mac, Rosetta cannot stand in for an Intel Mac: `omc` running as x86_64 passes `-mfpmath=sse` to a clang running as arm64).
 2. **Native runner.** `comparisons/openmodelica/openmodelica.mjs` runs natively, with the wider methods. Before the Docker code goes, it is checked against it on every problem: the same errors, to the solver's rounding.
 3. **The rounds.**
    - `compare.mjs` drives OpenModelica in its interleaved rounds, with Konjugate, its C++ export and Julia.

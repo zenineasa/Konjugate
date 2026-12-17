@@ -40,7 +40,7 @@ import { packedFileName, platformKey, zigPin } from '../src/toolchainPins.mjs';
 import { createPackageArchive } from '../src/packageArchive.mjs';
 import { startRigServer } from './fixtures/opcuaRigServer.mjs';
 import { startModbusDevice } from './fixtures/modbusDevice.mjs';
-import { startBacnetDevice } from './fixtures/bacnetDevice.mjs';
+import { freeUdpPort, startBacnetDevice } from './fixtures/bacnetDevice.mjs';
 import { groupTutorials } from '../src/tutorials/index.mjs';
 import { olderProviderSource } from '../src/providerTemplate.mjs';
 import { labVesselProject } from '../scripts/generateLabVesselModel.mjs';
@@ -10505,9 +10505,11 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
 
-    await run('a live twin follows a BACnet device with the steps of OPC UA: its objects browsed with their names and units, the twin\'s timing said, and the setup back next time', async () => {
+    await run('a live twin follows a BACnet device with the steps of OPC UA: the device found, its objects browsed with their names and units, followed by change of value and the subscription cancelled on stop, and the setup back next time', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'konjugate-bacnet-'));
-        const device = await startBacnetDevice({ instance: 2601, name: 'Rig controller', objects: [
+        // Find devices listens where the simulated device sends its I-Am, and asks it directly: only an interaction test can say so.
+        const listenPort = await freeUdpPort();
+        const device = await startBacnetDevice({ instance: 2601, name: 'Rig controller', iAmTo: `127.0.0.1:${listenPort}`, objects: [
             { type: 'analogValue', instance: 1, name: 'HeaterPower', units: 47, value: 1000 },
             { type: 'analogInput', instance: 2, name: 'TankTemperature', units: 63, value: 293.15 }
         ] });
@@ -10522,8 +10524,13 @@ export async function runInteractionTests(driver) {
             await evaluate(twin, `document.querySelector('[data-source="bacnet"]').click()`);
             await evaluate(twin, `document.querySelector('#bacnetBrowse').click()`);
             await waitFor(twin, `document.querySelector('#sourceStatus').textContent === ${trIn('twin.setup.source.noAddress')}`, 'Browsing without an address did not ask for one.');
-            await setField(twin, '#bacnetAddress', device.address);
+            process.env.KONJUGATE_INTERACTION_BACNET_FIND = JSON.stringify({ listenPort, targets: [device.address], seconds: 1 });
+            await evaluate(twin, `document.querySelector('#bacnetFind').click()`);
+            await waitFor(twin, `document.querySelector('#sourceStatus').textContent === ${trIn('twin.setup.source.foundDevices', { count: 1 })}`, 'Find devices did not find the controller.', 15000);
+            assert.equal(await evaluate(twin, `document.querySelector('#bacnetAddress').value`), device.address, 'The device found fills in its address.');
+            assert.equal(await evaluate(twin, `document.querySelector('#bacnetFound option').textContent`), tr('twin.setup.bacnetFoundDevice', { name: 'Rig controller', instance: '2601', address: device.address }));
             await setField(twin, '#bacnetInterval', '5000');
+            await evaluate(twin, `document.querySelector('#bacnetCov').click()`);
             await evaluate(twin, `document.querySelector('#bacnetBrowse').click()`);
             await waitFor(twin, `document.querySelector('#sourceStatus').textContent === ${trIn('twin.setup.source.foundObjects', { count: 2, device: 'Rig controller' })}`, 'Browsing did not find the controller\'s two objects.');
             const row = (id) => `#mappingRows .mappingRow[data-signal="${id}"]`;
@@ -10531,20 +10538,26 @@ export async function runInteractionTests(driver) {
             await waitFor(twin, `document.querySelector('${row('0:2')}').classList.contains('confident') && document.querySelector('${row('2:1')}').classList.contains('confident')`, 'The objects were not matched to the rig by the suggestions.');
             await evaluate(twin, `document.querySelector('#openRoom').click()`);
             await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('liveTwin.bacnetTiming', { seconds: '5' }, { within: true })}.test(item.textContent))`, 'The twin did not say how a BACnet device\'s readings are timed.', 60000);
+            // Change of value was asked for: the device holds a subscription for each of the two objects while the twin runs.
+            for (let asked = 0; device.subscriptions.length < 2 && asked < 400; asked += 1) await waitFor(twin, `true`, '');
+            assert.equal(device.subscriptions.length, 2, 'Both objects followed by change of value.');
             await evaluate(twin, `document.querySelector('#roomStop').click()`);
             await waitFor(twin, `Boolean(window.__debugTwinWindow.summary()?.recordedTo)`, 'Stopping did not say where the readings were recorded.', 15000);
+            assert.equal(device.subscriptions.length, 0, 'Stopping cancelled the subscriptions.');
             await twin.close();
             twin = await openTwinWindow(opened);
             await waitFor(twin, `document.querySelector('[data-source="bacnet"]').getAttribute('aria-pressed') === 'true'`, 'The BACnet source was not chosen again.');
             assert.equal(await evaluate(twin, `document.querySelector('#bacnetAddress').value`), device.address);
             assert.equal(await evaluate(twin, `document.querySelector('#bacnetInterval').value`), '5000');
+            assert.equal(await evaluate(twin, `document.querySelector('#bacnetCov').checked`), true, 'Change of value is kept with the setup.');
             await evaluate(twin, `document.querySelector('#bacnetBrowse').click()`);
             await waitFor(twin, `document.querySelector('${row('0:2')}')?.classList.contains('confident')`, 'Browsing again did not bring the mapping back.');
             await twin.close();
-            assert.deepEqual([...new Set(device.received)].filter((name) => !['readProperty', 'readPropertyMultiple'].includes(name)), [], 'Read-only: the window sent nothing but reads.');
+            assert.deepEqual([...new Set(device.received)].filter((name) => !['readProperty', 'readPropertyMultiple', 'whoIs', 'subscribeCov'].includes(name)), [], 'Read-only: the window sent nothing but reads, a Who-Is and subscriptions.');
             await evaluate(opened, `window.confirm = () => true; undefined`);
             await closeWhenValidated(opened);
         } finally {
+            delete process.env.KONJUGATE_INTERACTION_BACNET_FIND;
             await device.close();
         }
     }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });

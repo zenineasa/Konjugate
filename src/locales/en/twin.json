@@ -901,7 +901,21 @@
     "twin.setup.bacnetNetwork": "Network number",
     "twin.setup.bacnetMac": "Address on that network",
     "twin.setup.bacnetBrowse": "Browse the objects",
-    "twin.setup.bacnetHint": "Konjugate only reads: every ten seconds by default, every thirty behind a router, where the network is slow.",
+    "twin.setup.bacnetHint": "Konjugate only reads: every ten seconds by default, every thirty behind a router, where the network is slow. Find devices listens on the BACnet port (47808) for three seconds; change of value takes places in the device's subscription table, which the building's own system shares.",
     "twin.setup.source.foundObjects": "Found {count, plural, one {# object} other {# objects}} on {device}.",
-    "twin.setup.source.noAddress": "Type the device's address first: its IP address, or, behind a router, the router's."
+    "twin.setup.source.noAddress": "Type the device's address first: its IP address, or, behind a router, the router's.",
+    "liveTwin.bacnet.portTaken": "Another program on this computer holds the BACnet port ({port}), so Konjugate cannot hear the devices answer. Quit it (a BMS workstation or a commissioning tool) and find devices again, or type the device's address.",
+    "liveTwin.bacnet.bbmdRefused": "The BBMD at {address} did not register Konjugate: {reason}.",
+    "liveTwin.bacnet.covRefused": "The device would not send {name} by change of value ({reason}): it is polled instead.",
+    "liveTwin.bacnet.covCapped": "{limit} of the {count} objects are followed by change of value and the rest polled, to leave the device's subscription table to the building's own system.",
+    "twin.setup.bacnetFind": "Find devices",
+    "twin.setup.bacnetFound": "Devices found",
+    "twin.setup.bacnetFindOptions": "Finding on a large site, or another network",
+    "twin.setup.bacnetLowLimit": "Instances from",
+    "twin.setup.bacnetHighLimit": "to",
+    "twin.setup.bacnetBbmd": "BBMD",
+    "twin.setup.bacnetCov": "Follow changes as they happen (change of value), up to eight objects",
+    "twin.setup.bacnetFoundDevice": "{name} ({instance}) at {address}",
+    "twin.setup.source.findingDevices": "Finding BACnet devices: Konjugate listens on the BACnet port for three seconds…",
+    "twin.setup.source.foundDevices": "{count, plural, =0 {No device answered. Is this computer on the building's network, or is a BBMD needed?} one {# device answered: it is chosen below.} other {# devices answered: choose one below.}}"
 }

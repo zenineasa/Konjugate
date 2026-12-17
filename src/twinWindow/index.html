@@ -164,6 +164,15 @@
                     <button id="opcuaBrowse" type="button" data-i18n="twin.setup.opcuaBrowse">Browse the tags</button>
                 </div>
                 <div data-form="bacnet" hidden>
+                    <div class="bacnetFind">
+                        <button id="bacnetFind" type="button" data-i18n="twin.setup.bacnetFind">Find devices</button>
+                        <select id="bacnetFound" aria-label="Devices found" data-i18n-attr="aria-label:twin.setup.bacnetFound" hidden></select>
+                        <details class="bacnetRoute"><summary data-i18n="twin.setup.bacnetFindOptions">Finding on a large site, or another network</summary>
+                            <label class="field"><span data-i18n="twin.setup.bacnetLowLimit">Instances from</span><input id="bacnetLowLimit" class="narrow" type="number" min="0" max="4194303"></label>
+                            <label class="field"><span data-i18n="twin.setup.bacnetHighLimit">to</span><input id="bacnetHighLimit" class="narrow" type="number" min="0" max="4194303"></label>
+                            <label class="field"><span data-i18n="twin.setup.bacnetBbmd">BBMD</span><input id="bacnetBbmd" type="text" spellcheck="false" placeholder="10.1.0.1"></label>
+                        </details>
+                    </div>
                     <label class="field"><span data-i18n="twin.setup.bacnetAddress">Device</span><input id="bacnetAddress" type="text" spellcheck="false" placeholder="192.168.1.20"></label>
                     <details class="bacnetRoute"><summary data-i18n="twin.setup.bacnetBehindRouter">Behind a BACnet router</summary>
                         <label class="field"><span data-i18n="twin.setup.bacnetNetwork">Network number</span><input id="bacnetNetwork" class="narrow" type="number" min="1" max="65534"></label>
@@ -171,7 +180,8 @@
                     </details>
                     <label class="field"><span data-i18n="twin.setup.modbusInterval">Read every</span><select id="bacnetInterval"><option value="5000">5 s</option><option value="10000" selected>10 s</option><option value="30000">30 s</option><option value="60000">60 s</option></select></label>
                     <button id="bacnetBrowse" type="button" data-i18n="twin.setup.bacnetBrowse">Browse the objects</button>
-                    <p class="hint modbusHint" data-i18n="twin.setup.bacnetHint">Konjugate only reads: every ten seconds by default, every thirty behind a router, where the network is slow.</p>
+                    <label class="checkField"><input id="bacnetCov" type="checkbox"><span data-i18n="twin.setup.bacnetCov">Follow changes as they happen (change of value), up to eight objects</span></label>
+                    <p class="hint modbusHint" data-i18n="twin.setup.bacnetHint">Konjugate only reads: every ten seconds by default, every thirty behind a router, where the network is slow. Find devices listens on the BACnet port (47808) for three seconds; change of value takes places in the device's subscription table, which the building's own system shares.</p>
                 </div>
                 <div data-form="modbus" hidden>
                     <label class="field"><span data-i18n="twin.setup.modbusDevice">Device</span><input id="modbusHost" type="text" spellcheck="false" value="localhost"></label>

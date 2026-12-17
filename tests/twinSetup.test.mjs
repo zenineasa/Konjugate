@@ -201,8 +201,9 @@ test('a Modbus source keeps its device, its interval and its register map, and r
 });
 
 test('a BACnet source keeps its address, its route behind a router and its interval', () => {
-    assert.deepEqual(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.20', interval: 5000 } }).source, { kind: 'bacnet', address: '10.0.0.20', network: null, mac: '', interval: 5000 });
+    assert.deepEqual(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.20', interval: 5000 } }).source, { kind: 'bacnet', address: '10.0.0.20', network: null, mac: '', interval: 5000, cov: false });
     // Behind a router: thirty seconds by default, for a slow network.
-    assert.deepEqual(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.1', network: 5, mac: '3' } }).source, { kind: 'bacnet', address: '10.0.0.1', network: 5, mac: '3', interval: 30000 });
+    assert.deepEqual(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.1', network: 5, mac: '3' } }).source, { kind: 'bacnet', address: '10.0.0.1', network: 5, mac: '3', interval: 30000, cov: false });
+    assert.equal(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.1', cov: true } }).source.cov, true, 'Change of value is kept when asked for.');
     assert.equal(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.1', network: 70000, mac: '3' } }).source.network, null, 'Not a network number: no route.');
 });

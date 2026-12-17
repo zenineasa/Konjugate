@@ -48,12 +48,15 @@ export async function startBacnetRouter({ network, devices }) {
         let offset = 5 + length;
         if (control & 0x08) offset += 3 + npdu[offset + 2];
         offset += 1; // the hop count
-        const endpoint = destinationNetwork === network ? behind.get(mac) : null;
-        if (!endpoint) return;
-        askedBy.set(mac, { address: sender.address, port: sender.port });
+        // A global broadcast (network 65535, as a Who-Is to every network is) goes to every device behind; else to the one named.
+        const targets = destinationNetwork === 0xffff ? [...behind.keys()] : destinationNetwork === network && behind.has(mac) ? [mac] : [];
         const stripped = Buffer.concat([Buffer.from([npdu[0], control & ~0x20 & ~0x08]), npdu.subarray(offset)]);
-        forwarded += 1;
-        socket.send(bvlc(stripped, 0x0a), endpoint.port, endpoint.host);
+        for (const target of targets) {
+            const endpoint = behind.get(target);
+            askedBy.set(target, { address: sender.address, port: sender.port });
+            forwarded += 1;
+            socket.send(bvlc(stripped, 0x0a), endpoint.port, endpoint.host);
+        }
     });
     await new Promise((resolve) => socket.bind(0, '127.0.0.1', resolve));
     return {

@@ -6,7 +6,7 @@
 //
 //   source    { kind: 'file', fileName } | { kind: 'mqtt', url } | { kind: 'opcua', url, security } | { kind: 'push' }
 //             | { kind: 'modbus', host, port, unitId, interval (ms), maxRegisters, map (the register map's CSV), mapName }
-//             | { kind: 'bacnet', address, network, mac (behind a router), interval (ms) }
+//             | { kind: 'bacnet', address, network, mac (behind a router), interval (ms), cov (follow by change of value) }
 //   mapping   [{ source, name, role, target: { kind, id } | null, unit, conversion: { scale, offset } | null }]: `source` is what the
 //             source calls the signal (a column, a topic, a tag's node id, a pushed signal), `name` the identifier the twin uses
 //   live      { window, stride, horizon, trendSpan, speed, alertRate, timeStep, corrections, members, untracked }: the twin's settings,
@@ -57,7 +57,7 @@ function normalizeSource(raw) {
     if (raw.kind === 'bacnet' && text(raw.address)) {
         const whole = (value, low, high, fallback) => (Number.isInteger(value) && value >= low && value <= high ? value : fallback);
         const network = whole(raw.network, 1, 65534, null);
-        return { kind: 'bacnet', address: raw.address, network, mac: network !== null && text(String(raw.mac ?? '')) ? String(raw.mac) : '', interval: whole(raw.interval, 1000, 3600000, network !== null ? 30000 : 10000) };
+        return { kind: 'bacnet', address: raw.address, network, mac: network !== null && text(String(raw.mac ?? '')) ? String(raw.mac) : '', interval: whole(raw.interval, 1000, 3600000, network !== null ? 30000 : 10000), cov: raw.cov === true };
     }
     if (raw.kind === 'push') return { kind: 'push' };
     return null;

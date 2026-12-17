@@ -407,6 +407,8 @@ contextBridge.exposeInMainWorld('engine', {
         readModbus: (device, map) => ipcRenderer.invoke('liveTwinReadModbus', device, map),
         // A BACnet device's description and its objects: { device: { instance, name, vendor, … }, objects: [{ id, name, unit, value, … }] }.
         browseBacnet: (device) => ipcRenderer.invoke('liveTwinBrowseBacnet', device),
+        // "Find devices": [{ instance, name, vendor, address, network, mac }] of each BACnet device that answered a Who-Is.
+        findBacnet: (options) => ipcRenderer.invoke('liveTwinFindBacnet', options),
         saveRegisterMap: (map, fileName) => ipcRenderer.invoke('liveTwinSaveRegisterMap', map, fileName),
         stop: () => ipcRenderer.invoke('liveTwinStop'),
         // The demonstration: the simulated rig's model and a recording of it ('steady' or 'drifting'), shipped with the app.

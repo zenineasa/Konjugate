@@ -11,15 +11,28 @@
 //   device.received                    every confirmed and unconfirmed service it was sent, by name, in order
 //   device.largestReadMultiple         the most properties asked for in one ReadPropertyMultiple; readMultipleSizes, each one's
 //   device.silence(true), device.delay = 200, await device.close()
+//   device.subscriptions               the change-of-value subscriptions it holds now; device.restart() forgets them, as a restart does
+//
+// It answers Who-Is with I-Am (to `iAmTo` when given, as a device broadcasts it to the BACnet port, else to whoever asked), within an
+// instance range, and takes change-of-value subscriptions up to `covPlaces` (its table, shared with every client), each lapsing after its
+// lifetime, sending an unconfirmed notification to each subscriber when a subscribed object's value or flags change.
 //
 // The library skips a request whose sender is "127.0.0.1" exactly, its own broadcast; a client on another port is "127.0.0.1:<port>"
 // and is answered.
 
 import dgram from 'node:dgram';
+import { createRequire } from 'node:module';
 import Bacnet from '@bacnet-js/client';
 
 const { ApplicationTag: tag, ErrorClass, ErrorCode, ObjectType, PropertyIdentifier: property, ConfirmedServiceChoice: service, Segmentation } = Bacnet;
 const Client = Bacnet.default ?? Bacnet;
+// The library receives change-of-value notifications but has no call to send one: a device's is built from its own encoders.
+const require = createRequire(import.meta.url);
+const libraryPart = (name) => require(`@bacnet-js/client/dist/lib/${name}`);
+const npdu = libraryPart('npdu.js');
+const apdu = libraryPart('apdu.js');
+const { CovNotify } = libraryPart('services/index.js');
+const { PduType, UnconfirmedServiceChoice } = Bacnet;
 
 export const freeUdpPort = () => new Promise((resolve) => {
     const probe = dgram.createSocket('udp4');
@@ -31,14 +44,14 @@ const keyOf = (objectId) => `${objectId.type}:${objectId.instance}`;
 const isBinary = (type) => [ObjectType.BINARY_INPUT, ObjectType.BINARY_OUTPUT, ObjectType.BINARY_VALUE].includes(type);
 const isMultiState = (type) => [ObjectType.MULTI_STATE_INPUT, ObjectType.MULTI_STATE_OUTPUT, ObjectType.MULTI_STATE_VALUE].includes(type);
 
-export async function startBacnetDevice({ instance = 1201, name = 'Simulated controller', vendorId = 999, maxApdu = 1476, segmentation = true, readMultiple = true, objects = [] } = {}) {
+export async function startBacnetDevice({ instance = 1201, name = 'Simulated controller', vendorId = 999, maxApdu = 1476, segmentation = true, readMultiple = true, objects = [], iAmTo = null, cov = true, covPlaces = 16 } = {}) {
     const port = await freeUdpPort();
     const client = new Client({ port, interface: '127.0.0.1', broadcastAddress: '127.0.0.255', apduTimeout: 2000 });
     const table = new Map(objects.map((object) => {
         const type = typeNumber(object.type);
         return [`${type}:${object.instance}`, { type, instance: object.instance, name: object.name, description: object.description ?? '', units: object.units ?? 95, value: object.value ?? 0, statusFlags: { inAlarm: false, fault: false, overridden: false, outOfService: false }, reliability: 0 }];
     }));
-    const state = { received: [], silent: false, delay: 0, largestReadMultiple: 0, readMultipleSizes: [] };
+    const state = { received: [], silent: false, delay: 0, largestReadMultiple: 0, readMultipleSizes: [], subscriptions: [], notified: 0, iAmTo };
     // Every service any client sends, decoded or not, by its name.
     const original = client._processServiceRequest.bind(client);
     client._processServiceRequest = (serviceMap, content, ...rest) => {
@@ -95,6 +108,43 @@ export async function startBacnetDevice({ instance = 1201, name = 'Simulated con
         if (tooLong(values)) return client.errorResponse(request.header.sender, service.READ_PROPERTY, request.invokeId, ErrorClass.SERVICES, ErrorCode.ABORT_SEGMENTATION_NOT_SUPPORTED);
         client.readPropertyResponse(request.header.sender, request.invokeId, known, request.payload.property, values);
     }));
+    client.on('whoIs', (request) => answer(() => {
+        const { lowLimit, highLimit } = request.payload ?? {};
+        if (Number.isInteger(lowLimit) && Number.isInteger(highLimit) && (instance < lowLimit || instance > highLimit)) return;
+        client.iAmResponse(state.iAmTo ? { address: state.iAmTo } : request.header.sender, instance, segmentation ? Segmentation.SEGMENTED_BOTH : Segmentation.NO_SEGMENTATION, vendorId);
+    }));
+    const lapse = () => { const now = Date.now(); state.subscriptions = state.subscriptions.filter((entry) => entry.until > now); };
+    client.on('subscribeCov', (request) => answer(() => {
+        lapse();
+        const { subscriberProcessId, monitoredObjectId, lifetime, cancellationRequest } = request.payload;
+        const same = (entry) => entry.processId === subscriberProcessId && keyOf(entry.objectId) === keyOf(monitoredObjectId) && entry.subscriber.address === request.header.sender.address;
+        if (!cov) return client.errorResponse(request.header.sender, service.SUBSCRIBE_COV, request.invokeId, ErrorClass.SERVICES, ErrorCode.SERVICE_REQUEST_DENIED);
+        if (cancellationRequest || lifetime === undefined) {
+            state.subscriptions = state.subscriptions.filter((entry) => !same(entry));
+            return client.simpleAckResponse(request.header.sender, service.SUBSCRIBE_COV, request.invokeId);
+        }
+        if (!table.has(keyOf(monitoredObjectId))) return client.errorResponse(request.header.sender, service.SUBSCRIBE_COV, request.invokeId, ErrorClass.OBJECT, ErrorCode.UNKNOWN_OBJECT);
+        const existing = state.subscriptions.find(same);
+        if (!existing && state.subscriptions.length >= covPlaces) return client.errorResponse(request.header.sender, service.SUBSCRIBE_COV, request.invokeId, ErrorClass.RESOURCES, ErrorCode.NO_SPACE_TO_ADD_LIST_ELEMENT ?? 19);
+        const until = Date.now() + (lifetime || 3600) * 1000;
+        if (existing) existing.until = until;
+        else state.subscriptions.push({ processId: subscriberProcessId, objectId: monitoredObjectId, subscriber: request.header.sender, until });
+        client.simpleAckResponse(request.header.sender, service.SUBSCRIBE_COV, request.invokeId);
+    }));
+    const notify = (objectKey) => {
+        lapse();
+        for (const entry of state.subscriptions.filter((subscription) => keyOf(subscription.objectId) === objectKey)) {
+            const buffer = client._getApduBuffer(entry.subscriber);
+            npdu.encode(buffer, 0, entry.subscriber, null, 0xff, 0, 0);
+            apdu.encodeUnconfirmedServiceRequest(buffer, PduType.UNCONFIRMED_REQUEST, UnconfirmedServiceChoice.UNCONFIRMED_COV_NOTIFICATION);
+            CovNotify.encode(buffer, entry.processId, instance, entry.objectId, Math.max(0, Math.round((entry.until - Date.now()) / 1000)), [
+                { property: { id: property.PRESENT_VALUE }, value: valueOf(entry.objectId, property.PRESENT_VALUE) },
+                { property: { id: property.STATUS_FLAGS }, value: valueOf(entry.objectId, property.STATUS_FLAGS) }
+            ]);
+            client.sendBvlc(entry.subscriber, buffer);
+            state.notified += 1;
+        }
+    };
     client.on('readPropertyMultiple', (request) => answer(() => {
         if (!readMultiple) return client.errorResponse(request.header.sender, service.READ_PROPERTY_MULTIPLE, request.invokeId, ErrorClass.SERVICES, ErrorCode.REJECT_UNRECOGNIZED_SERVICE);
         const asked = request.payload.properties;
@@ -123,6 +173,11 @@ export async function startBacnetDevice({ instance = 1201, name = 'Simulated con
         get received() { return state.received; },
         get largestReadMultiple() { return state.largestReadMultiple; },
         get readMultipleSizes() { return state.readMultipleSizes; },
+        get subscriptions() { lapse(); return state.subscriptions.map((entry) => ({ ...entry })); },
+        get notified() { return state.notified; },
+        get iAmTo() { return state.iAmTo; },
+        set iAmTo(address) { state.iAmTo = address; },
+        restart() { state.subscriptions = []; },
         get delay() { return state.delay; },
         set delay(milliseconds) { state.delay = milliseconds; },
         silence(on) { state.silent = on; },
@@ -132,6 +187,7 @@ export async function startBacnetDevice({ instance = 1201, name = 'Simulated con
             if ('value' in change) object.value = change.value;
             if (change.statusFlags) object.statusFlags = { ...object.statusFlags, ...change.statusFlags };
             if ('reliability' in change) object.reliability = change.reliability;
+            notify(`${object.type}:${object.instance}`);
         },
         async close() { client.close(); }
     };

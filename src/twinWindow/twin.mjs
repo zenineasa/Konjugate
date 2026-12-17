@@ -358,7 +358,7 @@ async function browseBacnet({ keep = false } = {}) {
     sourceStatus(t('twin.setup.source.browsing', { url: device.address }));
     try {
         const answer = await api.liveTwin.browseBacnet(device);
-        state.source = { kind: 'bacnet', address: device.address, network: device.network, mac: device.network ? device.mac : '', interval: Number($('#bacnetInterval').value) };
+        state.source = { kind: 'bacnet', address: device.address, network: device.network, mac: device.network ? device.mac : '', interval: Number($('#bacnetInterval').value), cov: $('#bacnetCov').checked };
         state.log = null;
         offerSignals(answer.objects.filter((object) => object.numeric).map((object) => ({ id: object.id, name: object.name, unit: object.unit, values: object.value === null ? [] : [object.value] })), { keep });
         sourceStatus(t('twin.setup.source.foundObjects', { count: answer.objects.length, device: answer.device.name || device.address }), 'good');
@@ -367,6 +367,35 @@ async function browseBacnet({ keep = false } = {}) {
     }
 }
 $('#bacnetBrowse').addEventListener('click', () => browseBacnet());
+$('#bacnetCov').addEventListener('change', () => { if (state.source?.kind === 'bacnet') state.source.cov = $('#bacnetCov').checked; });
+
+// "Find devices": a Who-Is only when pressed, and each device that answers offered to choose, which fills in its address and route.
+let bacnetFound = [];
+$('#bacnetFind').addEventListener('click', async () => {
+    const number = (selector) => { const value = Number($(selector).value); return $(selector).value !== '' && Number.isInteger(value) ? value : undefined; };
+    const options = { lowLimit: number('#bacnetLowLimit'), highLimit: number('#bacnetHighLimit'), bbmd: $('#bacnetBbmd').value.trim() };
+    sourceStatus(t('twin.setup.source.findingDevices'));
+    try {
+        bacnetFound = await api.liveTwin.findBacnet(options);
+        const list = $('#bacnetFound');
+        list.replaceChildren(...bacnetFound.map((device, index) => new Option(t('twin.setup.bacnetFoundDevice', { name: device.name || String(device.instance), instance: String(device.instance), address: device.network ? `${device.address} · ${device.network}/${device.mac}` : device.address }), String(index)))); // i18n-ignore: an address and a route
+        list.hidden = bacnetFound.length === 0;
+        if (bacnetFound.length) chooseFoundBacnet(0);
+        sourceStatus(t('twin.setup.source.foundDevices', { count: bacnetFound.length }), bacnetFound.length ? 'good' : 'warning');
+    } catch (error) {
+        sourceStatus(cleanError(error), 'warning');
+    }
+});
+function chooseFoundBacnet(index) {
+    const device = bacnetFound[index];
+    if (!device) return;
+    $('#bacnetAddress').value = device.address;
+    $('#bacnetNetwork').value = device.network ? String(device.network) : '';
+    $('#bacnetMac').value = device.mac ?? '';
+    if (device.network) $('[data-form="bacnet"] > .bacnetRoute').open = true;
+    if (!bacnetIntervalChosen) $('#bacnetInterval').value = device.network ? '30000' : '10000';
+}
+$('#bacnetFound').addEventListener('change', () => chooseFoundBacnet(Number($('#bacnetFound').value)));
 
 // A Modbus device (docs/proposals/bacnetAndModbus.md): its one step of its own is the register map, a CSV written from the device's
 // manual, since the device cannot say what it has. "Read the registers" is then what MQTT's "Listen" and OPC UA's "Browse" are: every
@@ -922,8 +951,8 @@ function twinSource() {
     if (state.source.kind === 'mqtt') return { kind: 'mqtt', url: state.source.url, signals: mapped.map((row) => signal(row, 'topic')) };
     if (state.source.kind === 'opcua') return { kind: 'opcua', url: state.source.url, security: state.source.security, trustServer: state.source.trustServer, signals: mapped.map((row) => signal(row, 'nodeId')) };
     if (state.source.kind === 'bacnet') {
-        const { address, network, mac, interval } = state.source;
-        return { kind: 'bacnet', device: { address, ...(network ? { network, mac } : {}) }, interval, signals: mapped.map((row) => signal(row, 'object')) };
+        const { address, network, mac, interval, cov } = state.source;
+        return { kind: 'bacnet', device: { address, ...(network ? { network, mac } : {}) }, interval, ...(cov ? { cov: { limit: 8 } } : {}), signals: mapped.map((row) => signal(row, 'object')) };
     }
     if (state.source.kind === 'modbus') {
         const { host, port, unitId, maxRegisters, map, interval } = state.source;
@@ -1329,7 +1358,8 @@ api.onContext(async (context) => {
             $('#bacnetAddress').value = saved.source.address;
             $('#bacnetNetwork').value = saved.source.network ? String(saved.source.network) : '';
             $('#bacnetMac').value = saved.source.mac ?? '';
-            if (saved.source.network) $('.bacnetRoute').open = true;
+            if (saved.source.network) $('[data-form="bacnet"] > .bacnetRoute').open = true;
+            $('#bacnetCov').checked = saved.source.cov === true;
             if ([...$('#bacnetInterval').options].some((option) => Number(option.value) === saved.source.interval)) { $('#bacnetInterval').value = String(saved.source.interval); bacnetIntervalChosen = true; }
         }
         if (saved.source.kind === 'modbus') {

@@ -240,7 +240,7 @@ export class LiveTwin {
             const follow = {
                 mqtt: followMqtt, opcua: followOpcUa, push: (_url, options) => followPush(source.hub, options),
                 modbus: (_url, options) => followModbus(source.device, { ...options, map: source.map, interval: source.interval }),
-                bacnet: (_url, options) => followBacnet(source.device, { ...options, ...(source.interval ? { interval: source.interval } : {}) })
+                bacnet: (_url, options) => followBacnet(source.device, { ...options, ...(source.interval ? { interval: source.interval } : {}), ...(source.cov ? { cov: source.cov } : {}) })
             }[source.kind];
             const label = { mqtt: `MQTT ${source.url}`, opcua: `OPC UA ${source.url}`, modbus: source.device ? `Modbus ${deviceLabel(source.device)}` : '', bacnet: source.device ? `BACnet ${bacnetLabel(source.device)}` : '', push: t('liveTwin.source.pushService') }[source.kind]; // i18n-ignore: a protocol's name and its address
             this.#source = follow(source.url, {

@@ -3,8 +3,10 @@
 // A BACnet/IP device as a source for a live twin (docs/proposals/bacnetAndModbus.md, "The BACnet adapter"): Konjugate is a client, as a
 // building's own workstation is, reading the device's objects through @bacnet-js/client.
 //
+//   findBacnetDevices(options)          "Find devices": a Who-Is, and each device that answers with its instance, name, vendor and route
 //   browseBacnet(device, options)       the device's description and its objects with name, description, unit, present value
-//   followBacnet(device, { signals })   polls the objects chosen as signals and hands on observations, as followOpcUa does
+//   followBacnet(device, { signals })   polls the objects chosen as signals (and, when asked, follows a few by change of value) and hands
+//                                       on observations, as followOpcUa does
 //
 // A device is { address: 'host' or 'host:port', network, mac }: on IP, its address (port 47808 unless said); behind a BACnet router
 // (most field controllers are on MS/TP, a slow serial network), the router's address with the device's network number and its address
@@ -17,8 +19,14 @@
 // read element by element when it is long or the device cannot segment, a ReadPropertyMultiple split into requests it can answer, and
 // one ReadProperty at a time for a device that has no ReadPropertyMultiple.
 //
-// Read-only: only ReadProperty and ReadPropertyMultiple are sent from here. The simulated devices in the tests record every service they
-// receive, and a test fails on any other (tests/engine/bacnetSource.mjs).
+// Finding devices is the one thing that listens on 47808: a device broadcasts its I-Am to the BACnet port, so the client is bound there
+// while it finds devices, and says so in words when another program holds the port. Change of value does not need it: a device sends its
+// notifications to the address the subscription came from, port and all.
+//
+// Read-only: only Who-Is, ReadProperty, ReadPropertyMultiple and SubscribeCOV (with its cancellation) are sent from here, and a BBMD is
+// only registered with. The simulated devices in the tests record every service they receive, and a test fails on any other
+// (tests/engine/bacnetSource.mjs). A subscription is not quite reading: it takes a place in the device's table, which its own BMS
+// shares, so it is asked for per device, capped, and cancelled when the twin stops.
 
 import dgram from 'node:dgram';
 import Bacnet from '@bacnet-js/client';
@@ -85,17 +93,90 @@ const freeUdpPort = () => new Promise((resolve, reject) => {
     probe.bind(0, () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
 });
 
-// The client, through which only the reads below are sent.
-async function openClient({ timeout = 3000 } = {}) {
-    const port = await freeUdpPort();
-    const client = new Client({ port, apduTimeout: timeout });
+// The client, through which only the services below are sent. `port` binds it there (47808 to find devices); else a port the system
+// lends.
+async function openClient({ timeout = 3000, port = null, broadcastAddress } = {}) {
+    const bound = port ?? await freeUdpPort();
+    const client = new Client({ port: bound, apduTimeout: timeout, ...(broadcastAddress ? { broadcastAddress } : {}) });
+    await new Promise((resolve, reject) => {
+        client.once('listening', resolve);
+        client.once('error', reject);
+    });
     client.on('error', () => {});
-    await new Promise((resolve) => { client.once('listening', resolve); setTimeout(resolve, 1000); });
     return {
+        port: bound,
         readProperty: (target, objectId, id, options) => client.readProperty(target, objectId, id, options),
         readPropertyMultiple: (target, specification) => client.readPropertyMultiple(target, specification),
+        whoIs: (receiver, range) => client.whoIs(receiver, range),
+        registerForeignDevice: (bbmd, ttl) => client.registerForeignDevice(bbmd, ttl),
+        // Unconfirmed notifications only: a confirmed one would need Konjugate to answer each.
+        subscribeCov: (target, objectId, processId, cancel, lifetime) => client.subscribeCov(target, objectId, processId, cancel, false, lifetime),
+        onIAm: (listener) => client.on('iAm', listener),
+        onNotification: (listener) => client.on('covNotifyUnconfirmed', listener),
         close: () => client.close()
     };
+}
+
+// A device as found: its sender, with its route when it answered through a router.
+function deviceFrom(sender) {
+    const address = String(sender?.forwardedFrom ?? sender?.address ?? '');
+    if (Number.isInteger(sender?.net) && sender.net > 0 && sender.net < 65535 && Array.isArray(sender.adr) && sender.adr.length) {
+        return { address, network: sender.net, mac: sender.adr.length === 1 ? String(sender.adr[0]) : sender.adr.map((byte) => byte.toString(16).padStart(2, '0')).join(':') };
+    }
+    return { address };
+}
+const withPort = (address) => (String(address).includes(':') ? String(address) : `${address}:47808`);
+
+// "Find devices": a Who-Is (to the network, a range of instances when given, or through a BBMD for a network of its own behind an IP
+// router), and each device that answers within `seconds`, with its instance, its route and what it says of itself. Sent only when the
+// person asks: a broadcast reaches every device on the network. `targets` sends the Who-Is to these addresses instead (the tests).
+export async function findBacnetDevices({ seconds = 3, lowLimit, highLimit, bbmd = '', listenPort = 47808, targets = null, broadcastAddress, timeout = 3000, connect = openClient } = {}) {
+    let client;
+    try {
+        client = await connect({ timeout, port: listenPort, broadcastAddress });
+    } catch (error) {
+        if (/EADDRINUSE|EACCES/.test(`${error?.code ?? ''} ${error?.message ?? ''}`)) throw new Error(t('liveTwin.bacnet.portTaken', { port: String(listenPort) }));
+        throw error;
+    }
+    let renewal = null;
+    try {
+        const found = new Map();
+        client.onIAm((message) => {
+            const instance = message.payload?.deviceId;
+            if (Number.isInteger(instance) && !found.has(instance)) found.set(instance, { instance, sender: message.header?.sender, vendorId: message.payload.vendorId });
+        });
+        const range = Number.isInteger(lowLimit) && Number.isInteger(highLimit) ? { lowLimit, highLimit } : {};
+        if (bbmd) {
+            // Registered as a foreign device, renewed before the registration lapses for as long as Konjugate listens.
+            const register = () => client.registerForeignDevice({ address: withPort(bbmd) }, 60);
+            try {
+                await register();
+            } catch (error) {
+                throw new Error(t('liveTwin.bacnet.bbmdRefused', { address: bbmd, reason: String(error?.message ?? error) }));
+            }
+            renewal = setInterval(() => { register().catch(() => {}); }, 30000);
+            client.whoIs({ address: withPort(bbmd), distributeBroadcastToNetwork: true }, range);
+        }
+        // To every network (65535), so a router passes it on to the controllers behind it; a router does not pass on a local broadcast.
+        if (targets) for (const target of targets) client.whoIs({ address: target, net: 0xffff }, range);
+        else if (!bbmd) client.whoIs({ net: 0xffff }, range);
+        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+        const devices = [];
+        for (const entry of [...found.values()].sort((a, b) => a.instance - b.instance)) {
+            const device = deviceFrom(entry.sender);
+            let description = null;
+            try {
+                description = await deviceReader(client, device).describe();
+            } catch {
+                // A device that answered I-Am but not a read is still listed, by its instance.
+            }
+            devices.push({ ...device, instance: entry.instance, name: description?.name ?? '', vendor: description?.vendor ?? '' });
+        }
+        return devices;
+    } finally {
+        if (renewal) clearInterval(renewal);
+        client.close();
+    }
 }
 
 const errorCode = (error) => Number(/Code:(\d+)/.exec(String(error?.message ?? error))?.[1] ?? NaN);
@@ -245,13 +326,24 @@ export async function browseBacnet(device, { maxObjects = 500, timeout = 3000, c
 // for a routed device on a slow network); a reading is timed at the middle of its request and answer, counted from when following began.
 // An object that goes into alarm or is overridden, and comes back, is said (`onNote`); a device that stops answering is said once and
 // asked again after a growing wait, up to a minute; when it answers again that is said too.
-export function followBacnet(device, { signals, interval = routed(device) ? 30000 : 10000, timeout = 3000, now = () => Date.now(), onHeader = () => {}, onObservations = () => {}, onNote = () => {}, onError = () => {}, connect = openClient }) {
+// `cov` follows up to `cov.limit` objects (eight by default) by change of value, renewed every half `cov.lifetime` (seconds) and cancelled
+// on stop, the rest polled; a followed object is still read on a slow poll (`cov.slowPoll`, a minute), so a sensor that holds still is
+// told from one that has stopped. A reading by change of value is timed when it arrives.
+export function followBacnet(device, { signals, interval = routed(device) ? 30000 : 10000, timeout = 3000, cov = null, now = () => Date.now(), onHeader = () => {}, onObservations = () => {}, onNote = () => {}, onError = () => {}, connect = openClient }) {
     const epoch = Math.floor(now() / 1000) * 1000;
     const header = Object.freeze({ version: 1, source: `BACnet ${deviceLabel(device)}`, epoch, signals: Object.freeze(signals.map(({ name, unit = '', role }) => ({ name, unit, role }))) }); // i18n-ignore: a protocol's name and its address
     onHeader(header);
     const followed = signals.map((signal) => ({ signal, objectId: objectIdOf(signal.object) }));
     const wanted = [property.PRESENT_VALUE, property.STATUS_FLAGS, property.RELIABILITY];
     const said = new Map();
+    const covLimit = cov ? (cov.limit ?? 8) : 0;
+    const lifetime = cov?.lifetime ?? 300;
+    const slowPoll = cov?.slowPoll ?? 60000;
+    const processId = 1 + ((process.pid * 7919 + Date.now()) % 4194302);
+    const subscribed = new Set();
+    const refused = new Set();
+    let lastSlowPoll = 0;
+    let renewal = null;
     let client = null;
     let reader = null;
     let stopped = false;
@@ -259,6 +351,70 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
     let running = null;
     let failures = 0;
     let outage = false;
+    const reliabilities = new Map();
+    // Readings from what was read or notified: Map(objectKey → Map(property → values)), at one time.
+    const readingsFrom = (values, time) => {
+        const batch = [];
+        for (const { signal, objectId } of followed) {
+            const of = values.get(objectKey(objectId));
+            if (!of) continue;
+            const raw = firstValue(of.get(property.PRESENT_VALUE));
+            const value = typeof raw === 'number' ? raw : typeof raw === 'boolean' ? (raw ? 1 : 0) : NaN;
+            if (!Number.isFinite(value)) continue;
+            // A notification carries no reliability: the last one read stands.
+            const reliability = of.has(property.RELIABILITY) ? firstValue(of.get(property.RELIABILITY)) : reliabilities.get(objectKey(objectId)) ?? 0;
+            reliabilities.set(objectKey(objectId), reliability);
+            const state = qualityOf(objectId.type, firstValue(of.get(property.STATUS_FLAGS)), reliability);
+            // An alarm or an override, said when it starts and when it ends.
+            const flags = `${state.inAlarm}|${state.overridden}`;
+            if (said.has(signal.name) && said.get(signal.name) !== flags) {
+                const [wasAlarm, wasOverridden] = said.get(signal.name).split('|').map((text) => text === 'true');
+                if (state.inAlarm !== wasAlarm) onNote(t(state.inAlarm ? 'liveTwin.bacnet.inAlarm' : 'liveTwin.bacnet.alarmCleared', { name: signal.name }));
+                if (state.overridden !== wasOverridden) onNote(t(state.overridden ? 'liveTwin.bacnet.overridden' : 'liveTwin.bacnet.overrideCleared', { name: signal.name }));
+            } else if (!said.has(signal.name)) {
+                if (state.inAlarm) onNote(t('liveTwin.bacnet.inAlarm', { name: signal.name }));
+                if (state.overridden) onNote(t('liveTwin.bacnet.overridden', { name: signal.name }));
+            }
+            said.set(signal.name, flags);
+            batch.push({ time, signal: signal.name, value: value * (signal.scale ?? 1) + (signal.offset ?? 0), quality: state.quality, revision: 0 });
+        }
+        return batch;
+    };
+    const target = bacnetAddress(device);
+    const uniqueObjects = [...new Map(followed.map((entry) => [objectKey(entry.objectId), entry.objectId])).values()];
+    // Subscriptions, made (or made again) for up to covLimit objects; an object the device refuses is polled, and said once.
+    async function subscribe() {
+        const wantedObjects = uniqueObjects.filter((objectId) => !refused.has(objectKey(objectId))).slice(0, covLimit);
+        for (const objectId of wantedObjects) {
+            try {
+                await client.subscribeCov(target, objectId, processId, false, lifetime);
+                subscribed.add(objectKey(objectId));
+            } catch (error) {
+                if (timedOut(error)) throw error;
+                refused.add(objectKey(objectId));
+                subscribed.delete(objectKey(objectId));
+                const names = followed.filter((entry) => objectKey(entry.objectId) === objectKey(objectId)).map((entry) => entry.signal.name).join(', ');
+                onNote(t('liveTwin.bacnet.covRefused', { name: names, reason: String(error?.message ?? error) }));
+            }
+        }
+    }
+    async function openSession() {
+        client = await connect({ timeout });
+        reader = deviceReader(client, device);
+        await reader.describe();
+        if (!covLimit) return;
+        const session = client;
+        client.onNotification((message) => {
+            const payload = message.payload;
+            if (session !== client || payload?.subscriberProcessId !== processId || !subscribed.has(objectKey(payload.monitoredObjectId ?? {}))) return;
+            const values = new Map([[objectKey(payload.monitoredObjectId), new Map((payload.values ?? []).map((entry) => [entry.property?.id, entry.value]))]]);
+            const batch = readingsFrom(values, (now() - epoch) / 1000);
+            if (batch.length) onObservations(batch, now());
+        });
+        await subscribe();
+        if (uniqueObjects.length > covLimit) onNote(t('liveTwin.bacnet.covCapped', { limit: covLimit, count: uniqueObjects.length }));
+        if (!renewal) renewal = setInterval(() => { if (client && !stopped) subscribe().catch(() => {}); }, Math.max(1000, lifetime * 500));
+    }
     const schedule = (delay) => { if (!stopped) timer = setTimeout(poll, delay); };
     const poll = () => (running ??= pollOnce().finally(() => { running = null; }));
     async function pollOnce() {
@@ -266,35 +422,14 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
         if (stopped) return;
         const started = now();
         try {
-            if (!client) {
-                client = await connect({ timeout });
-                reader = deviceReader(client, device);
-                await reader.describe();
-            }
-            const objects = [...new Map(followed.map((entry) => [objectKey(entry.objectId), entry.objectId])).values()];
+            if (!client) await openSession();
+            const slowDue = now() - lastSlowPoll >= slowPoll;
+            if (slowDue) lastSlowPoll = now();
+            const objects = uniqueObjects.filter((objectId) => slowDue || !subscribed.has(objectKey(objectId)));
             const asked = now();
-            const values = await reader.readMany(objects.map((objectId) => ({ objectId, properties: wanted })));
+            const values = objects.length ? await reader.readMany(objects.map((objectId) => ({ objectId, properties: wanted }))) : new Map();
             const time = ((asked + now()) / 2 - epoch) / 1000;
-            const batch = [];
-            for (const { signal, objectId } of followed) {
-                const of = values.get(objectKey(objectId));
-                const raw = firstValue(of?.get(property.PRESENT_VALUE));
-                const value = typeof raw === 'number' ? raw : typeof raw === 'boolean' ? (raw ? 1 : 0) : NaN;
-                if (!Number.isFinite(value)) continue;
-                const state = qualityOf(objectId.type, firstValue(of.get(property.STATUS_FLAGS)), firstValue(of.get(property.RELIABILITY)));
-                // An alarm or an override, said when it starts and when it ends.
-                const flags = `${state.inAlarm}|${state.overridden}`;
-                if (said.has(signal.name) && said.get(signal.name) !== flags) {
-                    const [wasAlarm, wasOverridden] = said.get(signal.name).split('|').map((text) => text === 'true');
-                    if (state.inAlarm !== wasAlarm) onNote(t(state.inAlarm ? 'liveTwin.bacnet.inAlarm' : 'liveTwin.bacnet.alarmCleared', { name: signal.name }));
-                    if (state.overridden !== wasOverridden) onNote(t(state.overridden ? 'liveTwin.bacnet.overridden' : 'liveTwin.bacnet.overrideCleared', { name: signal.name }));
-                } else if (!said.has(signal.name)) {
-                    if (state.inAlarm) onNote(t('liveTwin.bacnet.inAlarm', { name: signal.name }));
-                    if (state.overridden) onNote(t('liveTwin.bacnet.overridden', { name: signal.name }));
-                }
-                said.set(signal.name, flags);
-                batch.push({ time, signal: signal.name, value: value * (signal.scale ?? 1) + (signal.offset ?? 0), quality: state.quality, revision: 0 });
-            }
+            const batch = readingsFrom(values, time);
             if (outage) onNote(t('liveTwin.bacnet.answeringAgain', { address: deviceLabel(device) }));
             outage = false;
             failures = 0;
@@ -304,6 +439,7 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
             client?.close();
             client = null;
             reader = null;
+            subscribed.clear();
             failures += 1;
             const wait = Math.min(60000, Math.max(interval, 1000) * 2 ** Math.min(failures - 1, 3));
             if (!outage) onNote(t('liveTwin.bacnet.notAnswering', { reason: unreachableBacnet(device, error), seconds: String(Math.round(wait / 1000)) }));
@@ -324,10 +460,16 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
             timer = null;
             return poll();
         },
+        // Whether an object is followed by change of value now (the tests, and the card).
+        subscribedTo: (object) => subscribed.has(String(object)),
         async stop() {
             stopped = true;
             if (timer) clearTimeout(timer);
+            if (renewal) clearInterval(renewal);
             await running?.catch(() => {});
+            // Subscriptions are cancelled, not left to lapse: their places in the device's table are the building's too.
+            for (const key of subscribed) await client?.subscribeCov(target, objectIdOf(key), processId, true, 0).catch(() => {});
+            subscribed.clear();
             client?.close();
             client = null;
         }

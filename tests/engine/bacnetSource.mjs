@@ -5,15 +5,19 @@
 // names, units and values; a routed device reached by its network and address; a device that cannot segment and takes short answers,
 // whose object list is read element by element and whose reads are split; a device with no ReadPropertyMultiple; each status flag and a
 // reliability turned into the quality the proposal says, with its event; a device that stops answering; readings timed at the middle of
-// their request and answer. Across them all, nothing but ReadProperty and ReadPropertyMultiple reached a device.
+// their request and answer; finding devices, on IP and behind a router, within a range of instances, through a BBMD, and the BACnet port
+// held by another program; change of value capped, renewed, made again after a restart, cancelled on stop, and refused by a device
+// that has none. Across them all, nothing but Who-Is, ReadProperty, ReadPropertyMultiple and SubscribeCOV reached a device.
 //
 // Run manually (it needs no engine; scripts/testEngine.mjs runs it with the other long checks):
 //   node tests/engine/bacnetSource.mjs
 
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
-import { browseBacnet, followBacnet } from '../../src/bacnetSource.mjs';
-import { startBacnetDevice } from '../fixtures/bacnetDevice.mjs';
+import dgram from 'node:dgram';
+import { browseBacnet, findBacnetDevices, followBacnet } from '../../src/bacnetSource.mjs';
+import { freeUdpPort, startBacnetDevice } from '../fixtures/bacnetDevice.mjs';
+import { startBacnetBbmd } from '../fixtures/bacnetBbmd.mjs';
 import { startBacnetRouter } from '../fixtures/bacnetRouter.mjs';
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -37,7 +41,7 @@ after(async () => {
     for (const started of devices) everyServiceSent.push(...started.received);
     await Promise.all([...devices.map((started) => started.close()), ...closers.map((close) => close())]);
     assert.ok(everyServiceSent.length > 50, `The devices were asked often enough to mean something: ${everyServiceSent.length} requests.`);
-    assert.deepEqual([...new Set(everyServiceSent)].filter((name) => !['readProperty', 'readPropertyMultiple'].includes(name)), [], 'Read-only: nothing but ReadProperty and ReadPropertyMultiple was sent.');
+    assert.deepEqual([...new Set(everyServiceSent)].filter((name) => !['readProperty', 'readPropertyMultiple', 'whoIs', 'subscribeCov'].includes(name)), [], 'Read-only: nothing but Who-Is, ReadProperty, ReadPropertyMultiple and SubscribeCOV was sent.');
     console.log(`Read-only: ${everyServiceSent.length} requests, ${[...new Set(everyServiceSent)].join(', ')}.`);
 });
 
@@ -169,6 +173,91 @@ describe('the BACnet source against simulated devices', { concurrency: false }, 
         const times = watched.readings('supply').map((reading) => reading.time * 1000 + watched.follower.header.epoch - started);
         assert.ok(times.every((time, index) => index === 0 || time > times[index - 1]), 'In order.');
         assert.ok(times[0] > 100, `The first reading is timed after its device was described and asked, near the middle of its round trip: ${times[0]} ms.`);
+    });
+
+    test('finding devices: on IP and behind a router, each with its instance, name and route; a range of instances finds only those', async () => {
+        const listenPort = await freeUdpPort();
+        const listener = `127.0.0.1:${listenPort}`;
+        const first = await device({ instance: 101, name: 'AHU-1', objects: room.slice(0, 1), iAmTo: listener });
+        const second = await device({ instance: 202, name: 'Chiller plant', objects: room.slice(0, 1), iAmTo: listener });
+        // Behind a router: its I-Am goes to the router, which stamps its network and address on it.
+        const routedDevice = await device({ instance: 303, name: 'VAV-3', objects: room.slice(0, 1) });
+        const viaRouter = await startBacnetRouter({ network: 7, devices: { 4: routedDevice } });
+        closers.push(viaRouter.close);
+        routedDevice.iAmTo = viaRouter.address;
+        const found = await findBacnetDevices({ seconds: 1, listenPort, targets: [first.address, second.address, viaRouter.address], timeout: 1000 });
+        assert.deepEqual(found.map((entry) => [entry.instance, entry.name]), [[101, 'AHU-1'], [202, 'Chiller plant'], [303, 'VAV-3']]);
+        const routedEntry = found.find((entry) => entry.instance === 303);
+        assert.deepEqual([routedEntry.address, routedEntry.network, routedEntry.mac], [viaRouter.address, 7, '4'], 'The routed device is found with its network and its address on it.');
+        const inRange = await findBacnetDevices({ seconds: 1, listenPort, targets: [first.address, second.address, viaRouter.address], lowLimit: 150, highLimit: 400, timeout: 1000 });
+        assert.deepEqual(inRange.map((entry) => entry.instance), [202, 303], 'Only the devices in the range answer.');
+        // A device found is a device to browse.
+        assert.equal((await browseBacnet(routedEntry)).device.name, 'VAV-3');
+    });
+
+    test('the BACnet port held by another program is said, in words, with what to do', async () => {
+        const holder = dgram.createSocket('udp4');
+        await new Promise((resolve) => holder.bind(0, resolve));
+        try {
+            await assert.rejects(findBacnetDevices({ seconds: 1, listenPort: holder.address().port }), /Another program on this computer holds the BACnet port/);
+        } finally {
+            holder.close();
+        }
+    });
+
+    test('through a BBMD: registered as a foreign device, the Who-Is distributed, and the devices behind it found', async () => {
+        const listenPort = await freeUdpPort();
+        const behind = [await device({ instance: 401, name: 'Boiler house', objects: room.slice(0, 1) }), await device({ instance: 402, name: 'Pump room', objects: room.slice(0, 1) })];
+        const bbmd = await startBacnetBbmd({ devices: behind });
+        closers.push(bbmd.close);
+        // The devices broadcast their I-Am on their own network, which the BBMD hears.
+        for (const started of behind) started.iAmTo = bbmd.address;
+        const found = await findBacnetDevices({ seconds: 1, listenPort, bbmd: bbmd.address, timeout: 1000 });
+        assert.equal(bbmd.registrations.length, 1, 'Konjugate registered once as a foreign device.');
+        assert.equal(bbmd.registrations[0].ttl, 60);
+        assert.deepEqual(found.map((entry) => [entry.instance, entry.name]), [[401, 'Boiler house'], [402, 'Pump room']]);
+    });
+
+    test('change of value: capped, renewed before it lapses, made again after a restart, and cancelled on stop', async () => {
+        const many = Array.from({ length: 10 }, (_unused, index) => ({ type: 'analogInput', instance: index + 1, name: `Zone ${index + 1}`, units: 62, value: 20 }));
+        const target = await device({ instance: 501, objects: many });
+        const batches = [];
+        const notes = [];
+        const follower = followBacnet({ address: target.address }, {
+            signals: many.map((object) => ({ object: `0:${object.instance}`, name: `zone${object.instance}`, role: 'output', unit: '°C' })),
+            interval: 600000, timeout: 1000, cov: { limit: 8, lifetime: 2, slowPoll: 600000 },
+            onObservations: (batch) => batches.push(batch), onNote: (note) => notes.push(note), onError: (error) => { throw error; }
+        });
+        const readings = (name) => batches.flat().filter((reading) => reading.signal === name);
+        await waitUntil(() => target.subscriptions.length === 8, 'eight subscriptions');
+        assert.ok(notes.some((note) => /8 of the 10 objects are followed by change of value/.test(note)), 'The cap is said.');
+        assert.ok(follower.subscribedTo('0:1') && !follower.subscribedTo('0:10'));
+        // A change arrives at once, between polls ten minutes apart.
+        target.set('analogInput:1', { value: 23.5 });
+        await waitUntil(() => readings('zone1').some((reading) => reading.value === 23.5), 'the change of value');
+        // Lifetimes of two seconds: still subscribed after three, so renewed.
+        await pause(3000);
+        assert.equal(target.subscriptions.length, 8, 'Renewed before each subscription lapsed.');
+        target.set('analogInput:2', { value: 24 });
+        await waitUntil(() => readings('zone2').some((reading) => reading.value === 24), 'a change after renewing');
+        // A restart forgets every subscription; the next renewal makes them again.
+        target.restart();
+        await waitUntil(() => target.subscriptions.length === 8, 'subscriptions made again after a restart', 5000);
+        await follower.stop();
+        assert.equal(target.subscriptions.length, 0, 'Every subscription cancelled on stop.');
+    });
+
+    test('a device that has no change of value is polled, and that is said', async () => {
+        const target = await device({ instance: 502, cov: false, objects: room.slice(0, 1) });
+        const notes = [];
+        const batches = [];
+        const follower = followBacnet({ address: target.address }, {
+            signals: [{ object: '0:1', name: 'supply', role: 'output' }], interval: 80, timeout: 1000, cov: { limit: 8 },
+            onObservations: (batch) => batches.push(batch), onNote: (note) => notes.push(note), onError: (error) => { throw error; }
+        });
+        await waitUntil(() => batches.flat().length >= 3, 'polled readings');
+        await follower.stop();
+        assert.ok(notes.some((note) => /would not send supply by change of value/.test(note)), notes.join(' | '));
     });
 
     test('a device that is not there is said in words', async () => {

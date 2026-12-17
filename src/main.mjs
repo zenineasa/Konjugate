@@ -73,7 +73,7 @@ import { LiveTwin } from './liveTwinHost.mjs';
 import { describeRefit } from './twinOutline.mjs';
 import { twinDemonstrations, twinDemonstrationVariants } from './twinDemonstrations.mjs';
 import { eventText } from './twinEventText.mjs';
-import { browseBacnet } from './bacnetSource.mjs';
+import { browseBacnet, findBacnetDevices } from './bacnetSource.mjs';
 import { readModbusRegisters } from './modbusSource.mjs';
 import { listenToBroker } from './mqttSource.mjs';
 import { PushServiceHost } from './pushServiceHost.mjs';
@@ -5410,6 +5410,12 @@ ipcMain.handle('liveTwinDemo', async (_event, variant = 'steady') => {
 ipcMain.handle('liveTwinReadModbus', async (_event, device, map) => readModbusRegisters(device, map));
 // "Browse the objects" (src/bacnetSource.mjs): a BACnet device's own description and its objects with their names, units and values.
 ipcMain.handle('liveTwinBrowseBacnet', async (_event, device) => browseBacnet(device));
+// "Find devices": a Who-Is, sent only when the person presses the button, Konjugate listening on the BACnet port for three seconds. The
+// interaction tests point it at their simulated devices (KONJUGATE_INTERACTION_BACNET_FIND: { listenPort, targets }), and only they can.
+ipcMain.handle('liveTwinFindBacnet', async (_event, { lowLimit, highLimit, bbmd } = {}) => {
+    const testing = process.argv.includes('--interaction-test') && process.env.KONJUGATE_INTERACTION_BACNET_FIND ? JSON.parse(process.env.KONJUGATE_INTERACTION_BACNET_FIND) : {};
+    return findBacnetDevices({ seconds: testing.seconds ?? 3, lowLimit, highLimit, bbmd, ...testing });
+});
 // A register map edited in the twin's window, saved where the person chooses, to keep beside the project or share.
 ipcMain.handle('liveTwinSaveRegisterMap', async (event, map, fileName) => {
     const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {

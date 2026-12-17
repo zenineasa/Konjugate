@@ -10,6 +10,7 @@
 #include "wholeModelIntegration.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,17 @@ struct ArrayEvents {
 
 struct EventPlan {
     std::vector<SwitchingFunction> functions;
+    // The functions node by node, as evaluateSwitchingFunctions evaluates them: each run of one node's functions [first, last), their
+    // two sides as one node's tasks (left then right, function by function) and, when they allow one, that node's stage kernel. Made
+    // once, by compileEventPlan, so a call evaluates them without building them again (it had copied every side's task at every call).
+    struct NodeSides {
+        std::size_t node = 0;
+        std::size_t first = 0;
+        std::size_t last = 0;
+        NodeExecutionPlan sides;
+        std::optional<NodeStageKernel> kernel;
+    };
+    std::vector<NodeSides> nodeSides;
     // Every reset of every node that takes part in stages, in plan order, node by node; then every relationship's, in plan order.
     std::vector<ResetCondition> resets;
     std::vector<ArrayEvents> arrays;

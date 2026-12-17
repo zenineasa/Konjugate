@@ -400,6 +400,28 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
         std::vector<std::uint32_t> next(events.plainFlatStart.begin(), events.plainFlatStart.end() - 1);
         for (std::size_t flat = 0; flat < events.plainFlat.size(); ++flat) events.plainFlatOf[next[events.plainFlat[flat].function]++] = static_cast<std::uint32_t>(flat);
     }
+    // Each node's functions' sides as one node's tasks, with their kernel when they allow one (evaluateSwitchingFunctions).
+    for (std::size_t first = 0; first < events.functions.size();) {
+        const auto node = events.functions[first].node;
+        std::size_t last = first;
+        while (last < events.functions.size() && events.functions[last].node == node) ++last;
+        const auto& compiled = plan.nodes.at(node);
+        auto& group = events.nodeSides.emplace_back();
+        group.node = node;
+        group.first = first;
+        group.last = last;
+        group.sides.nodeId = compiled.nodeId;
+        group.sides.stateIds = compiled.stateIds;
+        group.sides.stateIndexes = compiled.stateIndexes;
+        for (std::size_t index = first; index < last; ++index) {
+            group.sides.contributions.push_back(events.functions[index].left);
+            group.sides.contributions.push_back(events.functions[index].right);
+        }
+        // A side reading a latch is evaluated as before, with no latches given, so it fails as it did.
+        group.kernel = compileNodeStageKernel(group.sides, plan.initialStates.size());
+        if (group.kernel && group.kernel->readsLatches) group.kernel.reset();
+        first = last;
+    }
     return events;
 }
 
@@ -639,30 +661,33 @@ void evaluateSwitchingFunctions(const ExecutionPlan& plan, const EventPlan& even
                                 std::vector<double>& values) {
     values.assign(events.functionCount(), 0.0);
     // Node by node, in plan order, each node's functions evaluated together from its states as a stage reads them: the same values on
-    // every backend, worked out here on one thread.
-    std::size_t first = 0;
-    while (first < events.functions.size()) {
-        const auto node = events.functions[first].node;
-        std::size_t last = first;
-        while (last < events.functions.size() && events.functions[last].node == node) ++last;
-        const auto& compiled = plan.nodes.at(node);
-        NodeExecutionPlan sides;
-        sides.nodeId = compiled.nodeId;
-        sides.stateIds = compiled.stateIds;
-        sides.stateIndexes = compiled.stateIndexes;
-        for (std::size_t index = first; index < last; ++index) {
-            sides.contributions.push_back(events.functions[index].left);
-            sides.contributions.push_back(events.functions[index].right);
+    // every backend, worked out here on one thread. A node's sides run as its kernel when they have one: its term values are each side's
+    // value in task order, as the tasks' own evaluation gives them, to the bit and with the same refusal of one that is not finite.
+    thread_local NodeParameterValues threadParameters;
+    thread_local std::vector<double> threadTermValues;
+    thread_local std::vector<std::pair<std::size_t, double>> threadSums;
+    auto& resolved = threadParameters;  // found once each: on macOS each reach for a thread_local is a call of its own
+    auto& termValues = threadTermValues;
+    auto& sums = threadSums;
+    for (const auto& group : events.nodeSides) {
+        if (group.kernel) {
+            if (group.kernel->hasParameters) resolveParameterValuesInto(group.sides.contributions, liveParameterValues, activeSchedules, time, resolved);
+            evaluateNodeStageKernel(*group.kernel, group.sides, states, resolved, time, nullptr, sums, nullptr, &termValues);
+            for (std::size_t index = group.first; index < group.last; ++index) {
+                const auto position = 2 * (index - group.first);
+                values[index] = termValues[position] - termValues[position + 1];
+            }
+            continue;
         }
+        const auto& compiled = plan.nodes.at(group.node);
         StateValues local(compiled.stateIndexes.size());
         for (std::size_t index = 0; index < local.size(); ++index) local[index] = states[compiled.stateIndexes[index]];
-        const auto parameters = resolveParameterValues(sides.contributions, liveParameterValues, activeSchedules, time);
-        const auto evaluated = evaluateContributionTasks(sides, local, states, parameters, time);
-        for (std::size_t index = first; index < last; ++index) {
-            const auto position = 2 * (index - first);
+        const auto parameters = resolveParameterValues(group.sides.contributions, liveParameterValues, activeSchedules, time);
+        const auto evaluated = evaluateContributionTasks(group.sides, local, states, parameters, time);
+        for (std::size_t index = group.first; index < group.last; ++index) {
+            const auto position = 2 * (index - group.first);
             values[index] = evaluated.at(position).value - evaluated.at(position + 1).value;
         }
-        first = last;
     }
     // The relationship arrays' (recommendation 20): each deduplicated switching function instance evaluated once from its sample member's slots.
     std::vector<double> parameters;

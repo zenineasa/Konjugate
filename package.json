@@ -110,6 +110,7 @@
         "clean": "make clean"
     },
     "devDependencies": {
+        "@bacnet-js/device": "^0.8.0",
         "@electron/osx-sign": "^2.7.2",
         "@electron/packager": "^20.3.1",
         "@modelcontextprotocol/sdk": "^1.32.2",

@@ -917,5 +917,7 @@
     "twin.setup.bacnetCov": "Follow changes as they happen (change of value), up to eight objects",
     "twin.setup.bacnetFoundDevice": "{name} ({instance}) at {address}",
     "twin.setup.source.findingDevices": "Finding BACnet devices: Konjugate listens on the BACnet port for three seconds…",
-    "twin.setup.source.foundDevices": "{count, plural, =0 {No device answered. Is this computer on the building's network, or is a BBMD needed?} one {# device answered: it is chosen below.} other {# devices answered: choose one below.}}"
+    "twin.setup.source.foundDevices": "{count, plural, =0 {No device answered. Is this computer on the building's network, or is a BBMD needed?} one {# device answered: it is chosen below.} other {# devices answered: choose one below.}}",
+    "liveTwin.bacnet.noInstance": "The device at {address} did not say its instance number: it answers neither a read through the wildcard nor a Who-Is sent to it. Find devices, or type its instance.",
+    "twin.setup.bacnetInstance": "Instance"
 }

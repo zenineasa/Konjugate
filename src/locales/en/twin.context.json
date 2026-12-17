@@ -340,5 +340,6 @@
     "twin.setup.source.foundObjects": "{device} is the device's own name, as it reports it.",
     "twin.setup.bacnetBbmd": "BACnet broadcast management device: an abbreviation the trade uses as it is.",
     "twin.setup.bacnetHighLimit": "Between two number fields: \"Instances from [ ] to [ ]\".",
-    "twin.setup.bacnetFoundDevice": "One entry in the list of devices found: the device's name, its instance number, and its address."
+    "twin.setup.bacnetFoundDevice": "One entry in the list of devices found: the device's name, its instance number, and its address.",
+    "twin.setup.bacnetInstance": "The BACnet device's instance number (its device identifier), filled in by Find devices; optional."
 }

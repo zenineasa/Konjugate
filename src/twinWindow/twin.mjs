@@ -341,7 +341,8 @@ $('#opcuaBrowse').addEventListener('click', () => browseOpcUa(false));
 // and read every thirty seconds by default, since that network is slow.
 const bacnetDevice = () => {
     const network = Number($('#bacnetNetwork').value);
-    return { address: $('#bacnetAddress').value.trim(), network: Number.isInteger(network) && network > 0 ? network : null, mac: $('#bacnetMac').value.trim() };
+    const instance = Number($('#bacnetInstance').value);
+    return { address: $('#bacnetAddress').value.trim(), network: Number.isInteger(network) && network > 0 ? network : null, mac: $('#bacnetMac').value.trim(), ...($('#bacnetInstance').value !== '' && Number.isInteger(instance) ? { instance } : {}) };
 };
 let bacnetIntervalChosen = false;
 $('#bacnetInterval').addEventListener('change', () => {
@@ -358,7 +359,9 @@ async function browseBacnet({ keep = false } = {}) {
     sourceStatus(t('twin.setup.source.browsing', { url: device.address }));
     try {
         const answer = await api.liveTwin.browseBacnet(device);
-        state.source = { kind: 'bacnet', address: device.address, network: device.network, mac: device.network ? device.mac : '', interval: Number($('#bacnetInterval').value), cov: $('#bacnetCov').checked };
+        // The instance the device gave, kept so the twin need not ask again.
+        if (Number.isInteger(answer.device.instance)) $('#bacnetInstance').value = String(answer.device.instance);
+        state.source = { kind: 'bacnet', address: device.address, network: device.network, mac: device.network ? device.mac : '', instance: answer.device.instance ?? null, interval: Number($('#bacnetInterval').value), cov: $('#bacnetCov').checked };
         state.log = null;
         offerSignals(answer.objects.filter((object) => object.numeric).map((object) => ({ id: object.id, name: object.name, unit: object.unit, values: object.value === null ? [] : [object.value] })), { keep });
         sourceStatus(t('twin.setup.source.foundObjects', { count: answer.objects.length, device: answer.device.name || device.address }), 'good');
@@ -392,6 +395,7 @@ function chooseFoundBacnet(index) {
     $('#bacnetAddress').value = device.address;
     $('#bacnetNetwork').value = device.network ? String(device.network) : '';
     $('#bacnetMac').value = device.mac ?? '';
+    $('#bacnetInstance').value = String(device.instance);
     if (device.network) $('[data-form="bacnet"] > .bacnetRoute').open = true;
     if (!bacnetIntervalChosen) $('#bacnetInterval').value = device.network ? '30000' : '10000';
 }
@@ -951,8 +955,8 @@ function twinSource() {
     if (state.source.kind === 'mqtt') return { kind: 'mqtt', url: state.source.url, signals: mapped.map((row) => signal(row, 'topic')) };
     if (state.source.kind === 'opcua') return { kind: 'opcua', url: state.source.url, security: state.source.security, trustServer: state.source.trustServer, signals: mapped.map((row) => signal(row, 'nodeId')) };
     if (state.source.kind === 'bacnet') {
-        const { address, network, mac, interval, cov } = state.source;
-        return { kind: 'bacnet', device: { address, ...(network ? { network, mac } : {}) }, interval, ...(cov ? { cov: { limit: 8 } } : {}), signals: mapped.map((row) => signal(row, 'object')) };
+        const { address, network, mac, instance, interval, cov } = state.source;
+        return { kind: 'bacnet', device: { address, ...(network ? { network, mac } : {}), ...(Number.isInteger(instance) ? { instance } : {}) }, interval, ...(cov ? { cov: { limit: 8 } } : {}), signals: mapped.map((row) => signal(row, 'object')) };
     }
     if (state.source.kind === 'modbus') {
         const { host, port, unitId, maxRegisters, map, interval } = state.source;
@@ -1358,6 +1362,7 @@ api.onContext(async (context) => {
             $('#bacnetAddress').value = saved.source.address;
             $('#bacnetNetwork').value = saved.source.network ? String(saved.source.network) : '';
             $('#bacnetMac').value = saved.source.mac ?? '';
+            $('#bacnetInstance').value = Number.isInteger(saved.source.instance) ? String(saved.source.instance) : '';
             if (saved.source.network) $('[data-form="bacnet"] > .bacnetRoute').open = true;
             $('#bacnetCov').checked = saved.source.cov === true;
             if ([...$('#bacnetInterval').options].some((option) => Number(option.value) === saved.source.interval)) { $('#bacnetInterval').value = String(saved.source.interval); bacnetIntervalChosen = true; }

@@ -8,11 +8,12 @@
 //   followBacnet(device, { signals })   polls the objects chosen as signals (and, when asked, follows a few by change of value) and hands
 //                                       on observations, as followOpcUa does
 //
-// A device is { address: 'host' or 'host:port', network, mac }: on IP, its address (port 47808 unless said); behind a BACnet router
+// A device is { address: 'host' or 'host:port', network, mac, instance }: on IP, its address (port 47808 unless said); behind a BACnet router
 // (most field controllers are on MS/TP, a slow serial network), the router's address with the device's network number and its address
-// on that network. A device is reached through the wildcard instance (4194303), which the standard lets any device answer for itself,
-// so no Who-Is is needed and nothing listens on 47808: the answers come back to a port the system lends (docs/proposals/
-// bacnetAndModbus.md, "The port").
+// on that network. A device's instance is used when it is known (found, or typed); else it is asked for through the wildcard instance
+// (4194303), which a device of a recent revision answers for itself, and else, as an older device does not (an independently written
+// one in the tests did not), by a Who-Is to its address alone. None of this listens on 47808: the answers come back to a port the system
+// lends (docs/proposals/bacnetAndModbus.md, "The port").
 //
 // What a device gives: names, descriptions, units and a quality for every reading (status flags and reliability), but no timestamp:
 // a polled reading is timed at the middle of its request and answer. Long answers are split to what the device can send: an object list
@@ -112,6 +113,7 @@ async function openClient({ timeout = 3000, port = null, broadcastAddress } = {}
         // Unconfirmed notifications only: a confirmed one would need Konjugate to answer each.
         subscribeCov: (target, objectId, processId, cancel, lifetime) => client.subscribeCov(target, objectId, processId, cancel, false, lifetime),
         onIAm: (listener) => client.on('iAm', listener),
+        offIAm: (listener) => client.removeListener('iAm', listener),
         onNotification: (listener) => client.on('covNotifyUnconfirmed', listener),
         close: () => client.close()
     };
@@ -166,7 +168,7 @@ export async function findBacnetDevices({ seconds = 3, lowLimit, highLimit, bbmd
             const device = deviceFrom(entry.sender);
             let description = null;
             try {
-                description = await deviceReader(client, device).describe();
+                description = await deviceReader(client, device).describe(entry.instance);
             } catch {
                 // A device that answered I-Am but not a read is still listed, by its instance.
             }
@@ -201,8 +203,23 @@ const failed = (entry) => entry?.value?.[0]?.type === 105;
 // A device's session: what it is (its instance, name, the longest answer it takes and whether it segments) and the reads, split to fit.
 function deviceReader(client, device, { perRequest = 20 } = {}) {
     const target = bacnetAddress(device);
-    const known = { readMultiple: true, perRequest, segmentation: true, maxApdu: 1476 };
+    // `absent`: properties an object turned out not to have ("objectKey|property"), left out of later requests, since some devices refuse
+    // a whole ReadPropertyMultiple for one property they lack rather than answering it with an error inline, as the standard has it.
+    const known = { readMultiple: true, perRequest, segmentation: true, maxApdu: 1476, absent: new Set() };
     const readOne = async (objectId, id, options) => client.readProperty(target, objectId, id, options);
+    // A Who-Is to the device alone, and the instance in its I-Am, within two seconds; null if it says nothing back to this port.
+    const askInstance = () => new Promise((resolve) => {
+        const host = String(target.address).split(':')[0];
+        const listener = (message) => {
+            const sender = message.header?.sender ?? {};
+            const from = String(sender.forwardedFrom ?? sender.address ?? '').split(':')[0];
+            if (from === host && (!target.net || sender.net === target.net)) { finish(message.payload?.deviceId); }
+        };
+        const finish = (instance) => { clearTimeout(timer); client.offIAm(listener); resolve(Number.isInteger(instance) ? instance : null); };
+        const timer = setTimeout(() => finish(null), 2000);
+        client.onIAm(listener);
+        client.whoIs(target, {});
+    });
     // Properties of objects: [{ objectId, properties: [ids] }] → Map(objectKey → Map(property id → value list, or null when refused)).
     async function readMany(specification) {
         const result = new Map();
@@ -210,8 +227,10 @@ function deviceReader(client, device, { perRequest = 20 } = {}) {
             if (!result.has(objectKey(objectId))) result.set(objectKey(objectId), new Map());
             result.get(objectKey(objectId)).set(id, values);
         };
+        const missing = (objectId, id) => known.absent.has(`${objectKey(objectId)}|${id}`);
+        for (const entry of specification) for (const id of entry.properties) if (missing(entry.objectId, id)) keep(entry.objectId, id, null);
         if (known.readMultiple) {
-            const flat = specification.flatMap((entry) => entry.properties.map((id) => ({ objectId: entry.objectId, id })));
+            const flat = specification.flatMap((entry) => entry.properties.filter((id) => !missing(entry.objectId, id)).map((id) => ({ objectId: entry.objectId, id })));
             let start = 0;
             while (start < flat.length) {
                 const chunk = flat.slice(start, start + known.perRequest);
@@ -229,18 +248,30 @@ function deviceReader(client, device, { perRequest = 20 } = {}) {
                     if (timedOut(error)) throw error;
                     if (tooLong(error) && known.perRequest > 1) { known.perRequest = Math.max(1, Math.floor(known.perRequest / 2)); continue; }
                     if (noReadMultiple(error) || tooLong(error)) { known.readMultiple = false; break; }
-                    throw error;
+                    // Refused whole for a property or an object it lacks: this request read one property at a time, and what is not
+                    // there remembered.
+                    for (const { objectId, id } of chunk) {
+                        try {
+                            keep(objectId, id, (await readOne(objectId, id)).values);
+                        } catch (single) {
+                            if (timedOut(single)) throw single;
+                            keep(objectId, id, null);
+                            known.absent.add(`${objectKey(objectId)}|${id}`);
+                        }
+                    }
+                    start += chunk.length;
                 }
             }
             if (known.readMultiple) return result;
         }
         for (const entry of specification) {
-            for (const id of entry.properties) {
+            for (const id of entry.properties.filter((wanted) => !missing(entry.objectId, wanted))) {
                 try {
                     keep(entry.objectId, id, (await readOne(entry.objectId, id)).values);
                 } catch (error) {
                     if (timedOut(error)) throw error;
                     keep(entry.objectId, id, null);
+                    known.absent.add(`${objectKey(entry.objectId)}|${id}`);
                 }
             }
         }
@@ -249,14 +280,30 @@ function deviceReader(client, device, { perRequest = 20 } = {}) {
     return {
         target, known, readOne, readMany,
         // The device itself, through the wildcard instance: its instance, name, vendor, the longest answer it takes and whether it segments.
-        async describe() {
+        // The device itself: its instance, name, vendor, the longest answer it takes and whether it segments. Its instance is the one given
+        // (found, or typed); else the device is asked for it through the wildcard instance (4194303), which a device of a recent revision
+        // answers for itself; else, as an older device will not, by a Who-Is sent to its address alone.
+        async describe(givenInstance = device.instance) {
             const wanted = [property.OBJECT_IDENTIFIER, property.OBJECT_NAME, property.VENDOR_NAME, property.MAX_APDU_LENGTH_ACCEPTED, property.SEGMENTATION_SUPPORTED];
-            // A device answers for the wildcard under its own identifier: its one answer, whatever it is keyed by.
-            const values = [...(await readMany([{ objectId: wildcard, properties: wanted }])).values()][0] ?? new Map();
+            let deviceId = Number.isInteger(givenInstance) ? { type: ObjectType.DEVICE, instance: givenInstance } : wildcard;
+            let values;
+            try {
+                values = [...(await readMany([{ objectId: deviceId, properties: wanted }])).values()][0] ?? new Map();
+            } catch (error) {
+                // Refused (an unknown object, as an older device calls the wildcard): asked for its instance instead.
+                if (deviceId !== wildcard || timedOut(error)) throw error;
+                values = new Map();
+            }
+            if (deviceId === wildcard && !firstValue(values.get(property.OBJECT_IDENTIFIER))) {
+                const instance = await askInstance();
+                if (!Number.isInteger(instance)) throw new Error(t('liveTwin.bacnet.noInstance', { address: deviceLabel(device) }));
+                deviceId = { type: ObjectType.DEVICE, instance };
+                values = [...(await readMany([{ objectId: deviceId, properties: wanted }])).values()][0] ?? new Map();
+            }
             const identifier = firstValue(values.get(property.OBJECT_IDENTIFIER));
-            const read = async (id) => values.get(id) ?? (await readOne(wildcard, id).then((answer) => answer.values).catch(() => null));
+            const read = async (id) => values.get(id) ?? (await readOne(deviceId, id).then((answer) => answer.values).catch(() => null));
             const description = {
-                instance: identifier?.instance ?? null,
+                instance: identifier?.instance ?? (deviceId === wildcard ? null : deviceId.instance),
                 name: String(firstValue(await read(property.OBJECT_NAME)) ?? ''),
                 vendor: String(firstValue(await read(property.VENDOR_NAME)) ?? ''),
                 maxApdu: Number(firstValue(await read(property.MAX_APDU_LENGTH_ACCEPTED)) ?? 1476),

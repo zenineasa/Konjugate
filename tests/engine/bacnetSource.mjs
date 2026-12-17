@@ -7,7 +7,9 @@
 // reliability turned into the quality the proposal says, with its event; a device that stops answering; readings timed at the middle of
 // their request and answer; finding devices, on IP and behind a router, within a range of instances, through a BBMD, and the BACnet port
 // held by another program; change of value capped, renewed, made again after a restart, cancelled on stop, and refused by a device
-// that has none. Across them all, nothing but Who-Is, ReadProperty, ReadPropertyMultiple and SubscribeCOV reached a device.
+// that has none. Across them all, nothing but Who-Is, ReadProperty, ReadPropertyMultiple and SubscribeCOV reached a device. And the same
+// path, found, browsed, polled and followed by change of value, against a device Konjugate did not write (@bacnet-js/device), so a mistake
+// made alike in the source and in the simulated device above does not pass unseen.
 //
 // Run manually (it needs no engine; scripts/testEngine.mjs runs it with the other long checks):
 //   node tests/engine/bacnetSource.mjs
@@ -18,6 +20,7 @@ import dgram from 'node:dgram';
 import { browseBacnet, findBacnetDevices, followBacnet } from '../../src/bacnetSource.mjs';
 import { freeUdpPort, startBacnetDevice } from '../fixtures/bacnetDevice.mjs';
 import { startBacnetBbmd } from '../fixtures/bacnetBbmd.mjs';
+import { BDAnalogInput, BDAnalogOutput, BDBinaryValue, BDDevice, BDMultiStateValue } from '@bacnet-js/device';
 import { startBacnetRouter } from '../fixtures/bacnetRouter.mjs';
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -40,6 +43,7 @@ async function device(options) {
 after(async () => {
     for (const started of devices) everyServiceSent.push(...started.received);
     await Promise.all([...devices.map((started) => started.close()), ...closers.map((close) => close())]);
+    if (!devices.length) return;
     assert.ok(everyServiceSent.length > 50, `The devices were asked often enough to mean something: ${everyServiceSent.length} requests.`);
     assert.deepEqual([...new Set(everyServiceSent)].filter((name) => !['readProperty', 'readPropertyMultiple', 'whoIs', 'subscribeCov'].includes(name)), [], 'Read-only: nothing but Who-Is, ReadProperty, ReadPropertyMultiple and SubscribeCOV was sent.');
     console.log(`Read-only: ${everyServiceSent.length} requests, ${[...new Set(everyServiceSent)].join(', ')}.`);
@@ -272,3 +276,57 @@ describe('the BACnet source against simulated devices', { concurrency: false }, 
         assert.match(errors[0].message, /8:1/);
     });
 });
+
+// A device written apart from Konjugate and from the fixture above: @bacnet-js/device models a device's objects, its Who-Is, its reads
+// and its change-of-value subscriptions itself.
+describe('the BACnet source against @bacnet-js/device', { concurrency: false }, () => {
+    let device;
+    let supply;
+    let valve;
+    // Destroyed whether the test passed or not: an open device keeps the file from ending.
+    after(() => device?.destroy());
+
+    test('found, browsed with names, units and values, polled, and followed by change of value until stopped', async () => {
+        const port = await freeUdpPort();
+        device = new BDDevice(4401, { name: 'Library AHU', port, interface: '127.0.0.1', broadcastAddress: '127.0.0.255', apduTimeout: 2000 });
+        await new Promise((resolve) => device.once('listening', resolve));
+        supply = device.addObject(new BDAnalogInput({ name: 'Supply air temperature', unit: 62, presentValue: 18.5, minPresentValue: -50, maxPresentValue: 100, covIncrement: 0.1 }));
+        valve = device.addObject(new BDAnalogOutput({ name: 'Chilled water valve', unit: 98, presentValue: 35, minPresentValue: 0, maxPresentValue: 100, covIncrement: 1 }));
+        device.addObject(new BDBinaryValue({ name: 'Supply fan', writable: false, presentValue: 1 }));
+        device.addObject(new BDMultiStateValue({ name: 'Occupancy mode', presentValue: 2, states: ['Unoccupied', 'Standby', 'Occupied'] }));
+        const address = `127.0.0.1:${port}`;
+
+        const listenPort = await freeUdpPort();
+        const found = await findBacnetDevices({ seconds: 1, listenPort, targets: [address], timeout: 2000 });
+        assert.deepEqual(found.map((entry) => [entry.instance, entry.name, entry.address]), [[4401, 'Library AHU', address]]);
+
+        const browsed = await browseBacnet({ address });
+        const byName = Object.fromEntries(browsed.objects.map((object) => [object.name, object]));
+        assert.deepEqual([byName['Supply air temperature'].unit, byName['Supply air temperature'].value], ['°C', 18.5]);
+        assert.deepEqual([byName['Chilled water valve'].unit, byName['Chilled water valve'].value], ['%', 35]);
+        assert.equal(byName['Supply fan'].value, 1);
+        assert.equal(byName['Occupancy mode'].value, 2);
+
+        const batches = [];
+        const follower = followBacnet({ address }, {
+            signals: [{ object: byName['Supply air temperature'].id, name: 'supply', role: 'output' }, { object: byName['Chilled water valve'].id, name: 'valve', role: 'input' }],
+            interval: 600000, timeout: 2000, cov: { limit: 8, lifetime: 60, slowPoll: 600000 },
+            onObservations: (batch) => batches.push(batch), onError: (error) => { throw error; }
+        });
+        const readings = (name) => batches.flat().filter((reading) => reading.signal === name);
+        await waitUntil(() => follower.subscribedTo(byName['Supply air temperature'].id) && follower.subscribedTo(byName['Chilled water valve'].id), 'both subscribed');
+        await waitUntil(() => readings('supply').length >= 1, 'the first reading');
+        // A change beyond the object's own increment, sent by the device, between polls ten minutes apart.
+        await supply.presentValue.setValue(21.25);
+        await waitUntil(() => readings('supply').some((reading) => reading.value === 21.25), 'the change of value from the device');
+        await valve.presentValue.setValue(80);
+        await waitUntil(() => readings('valve').some((reading) => reading.value === 80), 'the valve\'s change');
+        await follower.stop();
+        // Cancelled: a change after stopping reaches nobody.
+        const count = batches.flat().length;
+        await supply.presentValue.setValue(25);
+        await pause(300);
+        assert.equal(batches.flat().length, count, 'Nothing arrives after the twin stops.');
+    });
+});
+

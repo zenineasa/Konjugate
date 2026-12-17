@@ -10528,6 +10528,7 @@ export async function runInteractionTests(driver) {
             await evaluate(twin, `document.querySelector('#bacnetFind').click()`);
             await waitFor(twin, `document.querySelector('#sourceStatus').textContent === ${trIn('twin.setup.source.foundDevices', { count: 1 })}`, 'Find devices did not find the controller.', 15000);
             assert.equal(await evaluate(twin, `document.querySelector('#bacnetAddress').value`), device.address, 'The device found fills in its address.');
+            assert.equal(await evaluate(twin, `document.querySelector('#bacnetInstance').value`), '2601', 'And its instance.');
             assert.equal(await evaluate(twin, `document.querySelector('#bacnetFound option').textContent`), tr('twin.setup.bacnetFoundDevice', { name: 'Rig controller', instance: '2601', address: device.address }));
             await setField(twin, '#bacnetInterval', '5000');
             await evaluate(twin, `document.querySelector('#bacnetCov').click()`);

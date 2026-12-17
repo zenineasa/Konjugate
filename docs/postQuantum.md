@@ -36,6 +36,7 @@ Konjugate's own prefixes in `registry/` still list only their Ed25519 keys. For 
 These follow standards or tools Konjugate does not define, and move when they do:
 
 - **OPC UA** (`src/opcuaSource.mjs`): the security policies are RSA-based by the OPC UA specification (Basic256Sha256 here); no post-quantum policy is specified yet.
+- **BACnet/IP and Modbus** (`src/bacnetSource.mjs`, `src/modbusSource.mjs`): neither has any security to speak of, classical or post-quantum; both are read-only in Konjugate and kept on the building's or the plant's own network. BACnet Secure Connect (BACnet/SC, TLS over WebSockets) is where new sites are moving, and moves when its TLS does.
 - **Zig's signature** (`src/packedToolchains.mjs`): Zig's releases are signed with minisign (Ed25519), which Konjugate checks, together with the file's SHA-256, before packing the compiler.
 - **The apt repository** (`scripts/createAptRepository.mjs`): signed with OpenPGP, the only signature apt checks.
 - **Code signing** for macOS, Windows and the Microsoft Store: the platforms' own schemes.

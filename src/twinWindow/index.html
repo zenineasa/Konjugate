@@ -136,6 +136,7 @@
                 <button type="button" data-source="file"><strong data-i18n="twin.setup.aLogFile">A log file</strong><small data-i18n="twin.setup.oneALoggerIs">one a logger is writing, or a finished recording</small></button>
                 <button type="button" data-source="mqtt"><strong data-i18n="twin.setup.anMqttBroker">An MQTT broker</strong><small data-i18n="twin.setup.topicsYourInstrumentsPublish">topics your instruments publish to</small></button>
                 <button type="button" data-source="opcua"><strong data-i18n="twin.setup.anOpcUaServer">An OPC UA server</strong><small data-i18n="twin.setup.aPlcOrThe">a PLC, or the gateway in front of your instruments</small></button>
+                <button type="button" data-source="bacnet"><strong data-i18n="twin.setup.aBacnetDevice">A BACnet device</strong><small data-i18n="twin.setup.anAirHandlerA">an air handler, a chiller or a building's controllers</small></button>
                 <button type="button" data-source="modbus"><strong data-i18n="twin.setup.aModbusDevice">A Modbus device</strong><small data-i18n="twin.setup.aMeterADrive">a meter, a drive or a PLC, by its register map</small></button>
                 <button type="button" data-source="push"><strong data-i18n="twin.setup.aScriptSendingReadings">A script sending readings</strong><small data-i18n="twin.setup.toKonjugateSPush">to Konjugate's push service</small></button>
             </div>
@@ -161,6 +162,16 @@
                     <label class="field"><span data-i18n="twin.setup.server">Server</span><input id="opcuaUrl" type="text" spellcheck="false" value="opc.tcp://localhost:4840"></label>
                     <label class="field"><span data-i18n="twin.setup.security">Security</span><select id="opcuaSecurity"><option value="none" data-i18n="twin.setup.none">None</option><option value="sign" data-i18n="twin.setup.sign">Sign</option><option value="signAndEncrypt" data-i18n="twin.setup.signAndEncrypt">Sign and encrypt</option></select></label>
                     <button id="opcuaBrowse" type="button" data-i18n="twin.setup.opcuaBrowse">Browse the tags</button>
+                </div>
+                <div data-form="bacnet" hidden>
+                    <label class="field"><span data-i18n="twin.setup.bacnetAddress">Device</span><input id="bacnetAddress" type="text" spellcheck="false" placeholder="192.168.1.20"></label>
+                    <details class="bacnetRoute"><summary data-i18n="twin.setup.bacnetBehindRouter">Behind a BACnet router</summary>
+                        <label class="field"><span data-i18n="twin.setup.bacnetNetwork">Network number</span><input id="bacnetNetwork" class="narrow" type="number" min="1" max="65534"></label>
+                        <label class="field"><span data-i18n="twin.setup.bacnetMac">Address on that network</span><input id="bacnetMac" class="narrow" type="text" spellcheck="false"></label>
+                    </details>
+                    <label class="field"><span data-i18n="twin.setup.modbusInterval">Read every</span><select id="bacnetInterval"><option value="5000">5 s</option><option value="10000" selected>10 s</option><option value="30000">30 s</option><option value="60000">60 s</option></select></label>
+                    <button id="bacnetBrowse" type="button" data-i18n="twin.setup.bacnetBrowse">Browse the objects</button>
+                    <p class="hint modbusHint" data-i18n="twin.setup.bacnetHint">Konjugate only reads: every ten seconds by default, every thirty behind a router, where the network is slow.</p>
                 </div>
                 <div data-form="modbus" hidden>
                     <label class="field"><span data-i18n="twin.setup.modbusDevice">Device</span><input id="modbusHost" type="text" spellcheck="false" value="localhost"></label>

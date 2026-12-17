@@ -40,6 +40,7 @@ import { packedFileName, platformKey, zigPin } from '../src/toolchainPins.mjs';
 import { createPackageArchive } from '../src/packageArchive.mjs';
 import { startRigServer } from './fixtures/opcuaRigServer.mjs';
 import { startModbusDevice } from './fixtures/modbusDevice.mjs';
+import { startBacnetDevice } from './fixtures/bacnetDevice.mjs';
 import { groupTutorials } from '../src/tutorials/index.mjs';
 import { olderProviderSource } from '../src/providerTemplate.mjs';
 import { labVesselProject } from '../scripts/generateLabVesselModel.mjs';
@@ -10504,6 +10505,50 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
 
+    await run('a live twin follows a BACnet device with the steps of OPC UA: its objects browsed with their names and units, the twin\'s timing said, and the setup back next time', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-bacnet-'));
+        const device = await startBacnetDevice({ instance: 2601, name: 'Rig controller', objects: [
+            { type: 'analogValue', instance: 1, name: 'HeaterPower', units: 47, value: 1000 },
+            { type: 'analogInput', instance: 2, name: 'TankTemperature', units: 63, value: 293.15 }
+        ] });
+        try {
+            const projectPath = join(directory, 'rig.kjt');
+            await writeFile(projectPath, await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRig.kjt')));
+            const before = driver.allHandles();
+            await driver.simulateOsFileOpen(projectPath);
+            const opened = await driver.waitForNewHandle(before);
+            await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
+            let twin = await openTwinWindow(opened);
+            await evaluate(twin, `document.querySelector('[data-source="bacnet"]').click()`);
+            await evaluate(twin, `document.querySelector('#bacnetBrowse').click()`);
+            await waitFor(twin, `document.querySelector('#sourceStatus').textContent === ${trIn('twin.setup.source.noAddress')}`, 'Browsing without an address did not ask for one.');
+            await setField(twin, '#bacnetAddress', device.address);
+            await setField(twin, '#bacnetInterval', '5000');
+            await evaluate(twin, `document.querySelector('#bacnetBrowse').click()`);
+            await waitFor(twin, `document.querySelector('#sourceStatus').textContent === ${trIn('twin.setup.source.foundObjects', { count: 2, device: 'Rig controller' })}`, 'Browsing did not find the controller\'s two objects.');
+            const row = (id) => `#mappingRows .mappingRow[data-signal="${id}"]`;
+            assert.match(await evaluate(twin, `document.querySelector('${row('0:2')} .signal small').textContent`), /\bK\b/, 'The unit is the one the device gives.');
+            await waitFor(twin, `document.querySelector('${row('0:2')}').classList.contains('confident') && document.querySelector('${row('2:1')}').classList.contains('confident')`, 'The objects were not matched to the rig by the suggestions.');
+            await evaluate(twin, `document.querySelector('#openRoom').click()`);
+            await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('liveTwin.bacnetTiming', { seconds: '5' }, { within: true })}.test(item.textContent))`, 'The twin did not say how a BACnet device\'s readings are timed.', 60000);
+            await evaluate(twin, `document.querySelector('#roomStop').click()`);
+            await waitFor(twin, `Boolean(window.__debugTwinWindow.summary()?.recordedTo)`, 'Stopping did not say where the readings were recorded.', 15000);
+            await twin.close();
+            twin = await openTwinWindow(opened);
+            await waitFor(twin, `document.querySelector('[data-source="bacnet"]').getAttribute('aria-pressed') === 'true'`, 'The BACnet source was not chosen again.');
+            assert.equal(await evaluate(twin, `document.querySelector('#bacnetAddress').value`), device.address);
+            assert.equal(await evaluate(twin, `document.querySelector('#bacnetInterval').value`), '5000');
+            await evaluate(twin, `document.querySelector('#bacnetBrowse').click()`);
+            await waitFor(twin, `document.querySelector('${row('0:2')}')?.classList.contains('confident')`, 'Browsing again did not bring the mapping back.');
+            await twin.close();
+            assert.deepEqual([...new Set(device.received)].filter((name) => !['readProperty', 'readPropertyMultiple'].includes(name)), [], 'Read-only: the window sent nothing but reads.');
+            await evaluate(opened, `window.confirm = () => true; undefined`);
+            await closeWhenValidated(opened);
+        } finally {
+            await device.close();
+        }
+    }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
+
     await run('a live twin follows a Modbus device with the steps of MQTT and OPC UA: its register map read, a row read once in the map\'s table, what arrives recorded, and the setup back next time', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'konjugate-modbus-'));
         // The rig's meter: the heater's power and the tank's temperature as 32 bit floats, the temperature rising a little each second.
@@ -10587,7 +10632,7 @@ export async function runInteractionTests(driver) {
         await twinWindowLoaded(twin);
         await waitFor(twin, `document.querySelector('#modelSummary').textContent.length > 0`, 'The twin window did not show the model.');
         await twinWindowSettled(twin);
-        assert.equal(await evaluate(twin, `document.querySelectorAll('.sourceTiles [data-source]').length`), 5, 'Five places the readings can come from.');
+        assert.equal(await evaluate(twin, `document.querySelectorAll('.sourceTiles [data-source]').length`), 6, 'Six places the readings can come from.');
 
         // The drifting rig's readings against the vessel's model match nothing: one click opens the rig's model in the project window,
         // matches the readings to it, and goes into the control room.

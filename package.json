@@ -129,6 +129,7 @@
     },
     "dependencies": {
         "@anthropic-ai/sdk": "^1.16.0",
+        "@bacnet-js/client": "^3.3.2",
         "@codemirror/autocomplete": "^6.20.4",
         "@codemirror/lang-cpp": "^6.0.3",
         "@codemirror/lang-python": "^6.2.1",

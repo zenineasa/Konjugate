@@ -333,5 +333,9 @@
     "liveTwin.modbus.map.badOrder": "{orders} is a list of codes written in the map file (ABCD, CDAB, …); they are not translated.",
     "liveTwin.modbus.map.unknownColumns": "{columns} and {known} are column names written in the map file; they are not translated.",
     "liveTwin.modbus.notAnswering": "{reason} is a whole sentence saying why the device did not answer.",
-    "twin.setup.mapEditor.now": "Column heading: the value the device returns now."
+    "twin.setup.mapEditor.now": "Column heading: the value the device returns now.",
+    "twin.setup.anAirHandlerA": "Describes \"A BACnet device\", lower case after it. The controllers are a building's automation controllers (the devices that run its heating and cooling), not game controllers; \"building\" is a house or office, not software being built.",
+    "twin.setup.bacnetMac": "The device's address on the network behind the router (its MS/TP address, a number such as 3). Not a postal address.",
+    "twin.setup.bacnetNetwork": "A BACnet network number, 1 to 65534, set on the router.",
+    "twin.setup.source.foundObjects": "{device} is the device's own name, as it reports it."
 }

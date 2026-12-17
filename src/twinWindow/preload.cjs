@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('twin', Object.freeze({
         listen: (url, seconds) => ipcRenderer.invoke('liveTwinListen', url, seconds),
         browseOpcUa: (url, security, trustServer) => ipcRenderer.invoke('liveTwinBrowseOpcUa', url, security, trustServer),
         readModbus: (device, map) => ipcRenderer.invoke('liveTwinReadModbus', device, map),
+        browseBacnet: (device) => ipcRenderer.invoke('liveTwinBrowseBacnet', device),
         saveRegisterMap: (map, fileName) => ipcRenderer.invoke('liveTwinSaveRegisterMap', map, fileName),
         demo: (variant) => ipcRenderer.invoke('liveTwinDemo', variant),
         // The project window's model, as it is now, applied to the twin from its latest move.

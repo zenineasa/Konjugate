@@ -405,6 +405,8 @@ contextBridge.exposeInMainWorld('engine', {
         browseOpcUa: (url, security, trustServer) => ipcRenderer.invoke('liveTwinBrowseOpcUa', url, security, trustServer),
         // A Modbus device's register map read once: { rows: [{ name, unit, value, quality, raw, problem }], problems, notes }.
         readModbus: (device, map) => ipcRenderer.invoke('liveTwinReadModbus', device, map),
+        // A BACnet device's description and its objects: { device: { instance, name, vendor, … }, objects: [{ id, name, unit, value, … }] }.
+        browseBacnet: (device) => ipcRenderer.invoke('liveTwinBrowseBacnet', device),
         saveRegisterMap: (map, fileName) => ipcRenderer.invoke('liveTwinSaveRegisterMap', map, fileName),
         stop: () => ipcRenderer.invoke('liveTwinStop'),
         // The demonstration: the simulated rig's model and a recording of it ('steady' or 'drifting'), shipped with the app.

@@ -616,3 +616,8 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .mapTable td.name input { min-width: 140px; }
 .mapTable td.now { min-width: 120px; color: var(--text); white-space: nowrap; }
 .mapTable td.now.bad { color: var(--lean); white-space: normal; }
+
+/* A BACnet device behind a router: its network and its address on it, folded away until asked for. */
+.bacnetRoute { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.bacnetRoute summary { flex-basis: 100%; color: var(--muted); font-size: 12px; cursor: pointer; }
+.bacnetRoute[open] { padding-bottom: 2px; }

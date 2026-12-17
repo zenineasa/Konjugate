@@ -336,6 +336,38 @@ async function browseOpcUa(trustServer = false) {
 }
 $('#opcuaBrowse').addEventListener('click', () => browseOpcUa(false));
 
+// A BACnet device (docs/proposals/bacnetAndModbus.md): "Browse the objects" is OPC UA's "Browse the tags", the objects offered with the
+// names, units and values the device gives. A device behind a router is reached by its network number and its address on that network,
+// and read every thirty seconds by default, since that network is slow.
+const bacnetDevice = () => {
+    const network = Number($('#bacnetNetwork').value);
+    return { address: $('#bacnetAddress').value.trim(), network: Number.isInteger(network) && network > 0 ? network : null, mac: $('#bacnetMac').value.trim() };
+};
+let bacnetIntervalChosen = false;
+$('#bacnetInterval').addEventListener('change', () => {
+    bacnetIntervalChosen = true;
+    if (state.source?.kind === 'bacnet') state.source.interval = Number($('#bacnetInterval').value);
+});
+$('#bacnetNetwork').addEventListener('input', () => { if (!bacnetIntervalChosen) $('#bacnetInterval').value = bacnetDevice().network ? '30000' : '10000'; });
+async function browseBacnet({ keep = false } = {}) {
+    const device = bacnetDevice();
+    if (!device.address) {
+        sourceStatus(t('twin.setup.source.noAddress'), 'warning');
+        return;
+    }
+    sourceStatus(t('twin.setup.source.browsing', { url: device.address }));
+    try {
+        const answer = await api.liveTwin.browseBacnet(device);
+        state.source = { kind: 'bacnet', address: device.address, network: device.network, mac: device.network ? device.mac : '', interval: Number($('#bacnetInterval').value) };
+        state.log = null;
+        offerSignals(answer.objects.filter((object) => object.numeric).map((object) => ({ id: object.id, name: object.name, unit: object.unit, values: object.value === null ? [] : [object.value] })), { keep });
+        sourceStatus(t('twin.setup.source.foundObjects', { count: answer.objects.length, device: answer.device.name || device.address }), 'good');
+    } catch (error) {
+        sourceStatus(cleanError(error).includes(device.address) ? cleanError(error) : t('twin.setup.source.browseFailed', { url: device.address, error: cleanError(error) }), 'warning');
+    }
+}
+$('#bacnetBrowse').addEventListener('click', () => browseBacnet());
+
 // A Modbus device (docs/proposals/bacnetAndModbus.md): its one step of its own is the register map, a CSV written from the device's
 // manual, since the device cannot say what it has. "Read the registers" is then what MQTT's "Listen" and OPC UA's "Browse" are: every
 // row read once, each signal offered with the number the device returns now, so a wrong address or word order is seen before mapping.
@@ -889,6 +921,10 @@ function twinSource() {
     }
     if (state.source.kind === 'mqtt') return { kind: 'mqtt', url: state.source.url, signals: mapped.map((row) => signal(row, 'topic')) };
     if (state.source.kind === 'opcua') return { kind: 'opcua', url: state.source.url, security: state.source.security, trustServer: state.source.trustServer, signals: mapped.map((row) => signal(row, 'nodeId')) };
+    if (state.source.kind === 'bacnet') {
+        const { address, network, mac, interval } = state.source;
+        return { kind: 'bacnet', device: { address, ...(network ? { network, mac } : {}) }, interval, signals: mapped.map((row) => signal(row, 'object')) };
+    }
     if (state.source.kind === 'modbus') {
         const { host, port, unitId, maxRegisters, map, interval } = state.source;
         return { kind: 'modbus', device: { host, port, unitId, maxRegisters }, map, interval, signals: mapped.map((row) => signal(row, 'register')) };
@@ -1288,6 +1324,13 @@ api.onContext(async (context) => {
         if (saved.source.kind === 'opcua') {
             $('#opcuaUrl').value = saved.source.url;
             $('#opcuaSecurity').value = saved.source.security;
+        }
+        if (saved.source.kind === 'bacnet') {
+            $('#bacnetAddress').value = saved.source.address;
+            $('#bacnetNetwork').value = saved.source.network ? String(saved.source.network) : '';
+            $('#bacnetMac').value = saved.source.mac ?? '';
+            if (saved.source.network) $('.bacnetRoute').open = true;
+            if ([...$('#bacnetInterval').options].some((option) => Number(option.value) === saved.source.interval)) { $('#bacnetInterval').value = String(saved.source.interval); bacnetIntervalChosen = true; }
         }
         if (saved.source.kind === 'modbus') {
             $('#modbusHost').value = saved.source.host;

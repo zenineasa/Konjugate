@@ -199,3 +199,10 @@ test('a Modbus source keeps its device, its interval and its register map, and r
     assert.deepEqual(odd.source, { kind: 'modbus', host: 'meter', port: 502, unitId: 1, interval: 1000, maxRegisters: 125, map: '', mapName: '' });
     assert.equal(normalizeTwinSetup({ source: { kind: 'modbus' } }), null, 'No device, no setup, as for any source that is not one.');
 });
+
+test('a BACnet source keeps its address, its route behind a router and its interval', () => {
+    assert.deepEqual(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.20', interval: 5000 } }).source, { kind: 'bacnet', address: '10.0.0.20', network: null, mac: '', interval: 5000 });
+    // Behind a router: thirty seconds by default, for a slow network.
+    assert.deepEqual(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.1', network: 5, mac: '3' } }).source, { kind: 'bacnet', address: '10.0.0.1', network: 5, mac: '3', interval: 30000 });
+    assert.equal(normalizeTwinSetup({ source: { kind: 'bacnet', address: '10.0.0.1', network: 70000, mac: '3' } }).source.network, null, 'Not a network number: no route.');
+});

@@ -73,6 +73,7 @@ import { LiveTwin } from './liveTwinHost.mjs';
 import { describeRefit } from './twinOutline.mjs';
 import { twinDemonstrations, twinDemonstrationVariants } from './twinDemonstrations.mjs';
 import { eventText } from './twinEventText.mjs';
+import { browseBacnet } from './bacnetSource.mjs';
 import { readModbusRegisters } from './modbusSource.mjs';
 import { listenToBroker } from './mqttSource.mjs';
 import { PushServiceHost } from './pushServiceHost.mjs';
@@ -5365,7 +5366,7 @@ const liveTwinFor = (event) => {
 async function recordingPathFor(source, projectPath) {
     const folder = projectPath ? join(dirname(projectPath), 'recordings') : join(app.getPath('userData'), 'recordings');
     await mkdir(folder, { recursive: true });
-    const host = source.kind === 'push' ? 'pushed' : source.kind === 'modbus' ? `modbus ${source.device?.host ?? 'device'}` : (() => { try { return new URL(source.url).hostname || 'broker'; } catch { return 'broker'; } })();
+    const host = source.kind === 'push' ? 'pushed' : source.kind === 'modbus' ? `modbus ${source.device?.host ?? 'device'}` : source.kind === 'bacnet' ? `bacnet ${String(source.device?.address ?? 'device').split(':')[0]}` : (() => { try { return new URL(source.url).hostname || 'broker'; } catch { return 'broker'; } })();
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const path = join(folder, `${host.replace(/[^A-Za-z0-9-]/g, '-')} ${stamp}.csv`);
     madeRecordings.add(path);
@@ -5407,6 +5408,8 @@ ipcMain.handle('liveTwinDemo', async (_event, variant = 'steady') => {
 // "Read the registers" (src/modbusSource.mjs): a Modbus device's rows read once from the register map the person chose, so a wrong
 // address or word order is seen before anything is mapped.
 ipcMain.handle('liveTwinReadModbus', async (_event, device, map) => readModbusRegisters(device, map));
+// "Browse the objects" (src/bacnetSource.mjs): a BACnet device's own description and its objects with their names, units and values.
+ipcMain.handle('liveTwinBrowseBacnet', async (_event, device) => browseBacnet(device));
 // A register map edited in the twin's window, saved where the person chooses, to keep beside the project or share.
 ipcMain.handle('liveTwinSaveRegisterMap', async (event, map, fileName) => {
     const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
@@ -5496,7 +5499,7 @@ ipcMain.handle('liveTwinStart', async (event, settings, source, projectPath = nu
     await closeTwinRecord(owner.id);
     if (source.kind === 'push' && !pushServiceHost().state().listening) throw new LocalizedError('main.error.pushNotListening');
     if (source.kind === 'push') source = { kind: 'push', signals: source.signals, hub: pushServiceHost().hub, recordTo: await recordingPathFor(source, projectPath) };
-    if (['mqtt', 'opcua', 'modbus'].includes(source.kind)) source = { ...source, recordTo: await recordingPathFor(source, projectPath), ...(source.kind === 'opcua' ? { pkiFolder: opcUaPkiFolder() } : {}) };
+    if (['mqtt', 'opcua', 'modbus', 'bacnet'].includes(source.kind)) source = { ...source, recordTo: await recordingPathFor(source, projectPath), ...(source.kind === 'opcua' ? { pkiFolder: opcUaPkiFolder() } : {}) };
     const recordFolder = source.recordTo ? null : await mkdtemp(join(tmpdir(), 'konjugateTwin-'));
     // The twin is named before it is made, so an event can never find it unassigned (a LiveTwin sends none while it is being made).
     let twin = null;

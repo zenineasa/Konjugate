@@ -61,13 +61,13 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 
 | 问题 | Konjugate | Julia | SciPy |
 | :--- | :---: | :---: | :---: |
-| **Robertson 动力学**<br><sub>三种化学物质，速率常数从 0.04 到 3·10⁷，经典的刚性测试</sub> | ★&nbsp;**0.78&nbsp;ms**<br><sub>Rodas4</sub> | 1.15&nbsp;ms<br><sub>Rodas5P</sub> | 74.6&nbsp;ms<br><sub>Radau</sub> |
-| **降压变换器**<br><sub>经历 156 个开关周期的开关电源变换器</sub> | ★&nbsp;**26.0&nbsp;ms**<br><sub>Rodas4</sub> | 37.1&nbsp;ms<br><sub>Rodas4</sub> | 1.48&nbsp;s<br><sub>Radau</sub> |
-| **Van der Pol，μ = 1000**<br><sub>张弛振荡器，刚性</sub> | 2.16&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.46&nbsp;ms**<br><sub>Rodas5P</sub> | 152&nbsp;ms<br><sub>Radau</sub> |
-| **Lorenz 系统**<br><sub>混沌，前 10 秒，使用自适应显式方法</sub> | ★&nbsp;**0.53&nbsp;ms**<br><sub>Tsit5</sub> | 0.55&nbsp;ms<br><sub>Tsit5</sub> | 10.9&nbsp;ms<br><sub>DOP853</sub> |
-| **热网格，1,024 个节点**<br><sub>32 × 32 热质量网格上的热传导，刚性</sub> | ★&nbsp;**14.1&nbsp;ms**<br><sub>Rodas5P</sub> | 15.0&nbsp;ms<br><sub>Rodas5P</sub> | 105&nbsp;ms<br><sub>Radau</sub> |
+| **Robertson 动力学**<br><sub>三种化学物质，速率常数从 0.04 到 3·10⁷，经典的刚性测试</sub> | ★&nbsp;**0.78&nbsp;ms**<br><sub>Rodas4</sub> | 1.17&nbsp;ms<br><sub>Rodas5P</sub> | 74.2&nbsp;ms<br><sub>Radau</sub> |
+| **降压变换器**<br><sub>经历 156 个开关周期的开关电源变换器</sub> | ★&nbsp;**6.56&nbsp;ms**<br><sub>Rodas4</sub> | 37.0&nbsp;ms<br><sub>Rodas4</sub> | 1.45&nbsp;s<br><sub>Radau</sub> |
+| **Van der Pol，μ = 1000**<br><sub>张弛振荡器，刚性</sub> | 2.15&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.38&nbsp;ms**<br><sub>Rodas5P</sub> | 151&nbsp;ms<br><sub>Radau</sub> |
+| **Lorenz 系统**<br><sub>混沌，前 10 秒，使用自适应显式方法</sub> | ★&nbsp;**0.54&nbsp;ms**<br><sub>Tsit5</sub> | 0.56&nbsp;ms<br><sub>Tsit5</sub> | 10.9&nbsp;ms<br><sub>DOP853</sub> |
+| **热网格，1,024 个节点**<br><sub>32 × 32 热质量网格上的热传导，刚性</sub> | ★&nbsp;**13.9&nbsp;ms**<br><sub>Rodas5P</sub> | 15.1&nbsp;ms<br><sub>Rodas5P</sub> | 104&nbsp;ms<br><sub>Radau</sub> |
 
-<sub>一台 MacBook Air（M1），Konjugate 3.0.0 对比 Julia 的 DifferentialEquations.jl 和 SciPy 的 `solve_ivp`。这是报告中的 5 行：完整比较还包括 Konjugate 导出的 C++，共 7 个问题、8 种容差，并展示了 Konjugate 落后最多之处（1,024 节点网格上的自适应方法，10.4 ms 对 Julia 的 6.2 ms）。在降压变换器中，每个工具都从方程中找出切换；若告知精确的切换时刻，Julia 用时 1.6 ms。每个单元格是该工具最快的方法；两者都提供 Rodas4 和 Rodas5P。按方法对比，Konjugate 的 Rodas4 求解 Robertson 动力学用时 0.78 ms，Julia 为 2.21 ms；Rodas5P 为 0.92 ms，Julia 为 1.15 ms。</sub>
+<sub>一台 MacBook Air（M1），Konjugate 3.0.0 对比 Julia 的 DifferentialEquations.jl 和 SciPy 的 `solve_ivp`。这是报告中的 5 行：完整比较还包括 Konjugate 导出的 C++，共 7 个问题、8 种容差，并展示了 Konjugate 落后最多之处（1,024 节点网格上的自适应方法，10.4 ms 对 Julia 的 6.3 ms）。在降压变换器中，每个工具都从方程中找出切换；若告知精确的切换时刻，Julia 用时 1.6 ms。每个单元格是该工具最快的方法；两者都提供 Rodas4 和 Rodas5P。按方法对比，Konjugate 的 Rodas4 求解 Robertson 动力学用时 0.78 ms，Julia 为 2.24 ms；Rodas5P 为 0.92 ms，Julia 为 1.17 ms。</sub>
 
 所有数字、图表和原始数据都在[基准测试报告](https://web.konjugate.com/benchmarks/)中；如何测量、结论适用到哪里，见 [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) 测试套件本身在 [benchmarks/](../benchmarks/README.md)。
 

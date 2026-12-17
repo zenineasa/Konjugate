@@ -5,7 +5,7 @@
 //
 //   problems      every problem's timing cases (node benchmarks/run.mjs --full --no-scaling), after the accuracy checks
 //   scaling       graph scalability (node benchmarks/run.mjs --full --only scaling/graphScalability)
-//   comparisons   Konjugate, its exported C++, SciPy and Julia, interleaved (node benchmarks/comparisons/compare.mjs)
+//   comparisons   Konjugate, its exported C++, SciPy, Julia and OpenModelica, interleaved (node benchmarks/comparisons/compare.mjs)
 //
 // First the engine the app ships (out/engine, RelWithDebInfo, -O2) and the tools are brought up to date (benchmarks/setup.mjs), before
 // anything is timed. Then, before each part: a preflight that refuses to go on, saying why, unless the computer is on mains power, Docker
@@ -28,8 +28,6 @@
 //   --allow-uncommitted  time even though files the engine or the harness is built from have uncommitted changes (lib/sourceGuard.mjs);
 //                      without it the session refuses to start, and refuses each part, naming them. The session is then marked as
 //                      timed with uncommitted changes, in its results and at the top of its report
-//
-// OpenModelica, which runs here only in Docker, is a separate command afterwards: npm run benchmark:openmodelica.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -172,7 +170,7 @@ async function main() {
     if (!sourcesCommittedOrRefuse('the timing session')) return 2;
 
     say('Bringing the shipped engine (out/engine, RelWithDebInfo) and the tools up to date (benchmarks/setup.mjs)');
-    const setup = spawnSync(process.execPath, [join(repositoryRoot, 'benchmarks', 'setup.mjs'), '--skip-openmodelica', ...(allowUncommitted ? ['--allow-uncommitted'] : [])], { stdio: 'inherit' });
+    const setup = spawnSync(process.execPath, [join(repositoryRoot, 'benchmarks', 'setup.mjs'), ...(allowUncommitted ? ['--allow-uncommitted'] : [])], { stdio: 'inherit' });
     if (setup.status !== 0) throw new Error('Setup did not complete; see above.');
 
     const machineDirectory = dryRun ? join(repositoryRoot, 'out', 'benchmarks', 'performance-dry-run') : resultsDirectory();
@@ -205,7 +203,7 @@ async function main() {
             const compared = comparisonProblems().filter(({ id }) => !dryRun || dryRunProblems.includes(id));
             await step({
                 title: part, env, unit: /: round \d+ of \d+$/, total: compared.length * rounds, estimateMinutes: expectedMinutes[part],
-                args: [join(repositoryRoot, 'benchmarks', 'comparisons', 'compare.mjs'), '--engine', engine, '--tools', 'konjugate,export,scipy,julia', '--rounds', String(rounds),
+                args: [join(repositoryRoot, 'benchmarks', 'comparisons', 'compare.mjs'), '--engine', engine, '--tools', 'konjugate,export,scipy,julia,openmodelica', '--rounds', String(rounds),
                     '--output', output, ...quiet, ...(dryRun ? ['--only', dryRunProblems.join(',')] : [])]
             });
             await writeComparisonReport(output);
@@ -216,6 +214,5 @@ async function main() {
     say('Combining the sessions (benchmarks/combine.mjs)');
     const report = await combineSessions(machineDirectory);
     say(`Done in ${clock(Date.now() - started)}. Report: ${report}`);
-    if (!dryRun) console.log('Optionally, afterwards: OpenModelica in Docker, not timing-comparable: start Docker Desktop, run npm run benchmark:openmodelica, then quit Docker Desktop.');
     return 0;
 }

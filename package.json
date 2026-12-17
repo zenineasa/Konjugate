@@ -93,7 +93,6 @@
         "benchmark:models": "node benchmarks/generateModels.mjs",
         "benchmark:setup": "node benchmarks/setup.mjs",
         "benchmark:performance": "node benchmarks/performance.mjs",
-        "benchmark:openmodelica": "node benchmarks/openModelica.mjs",
         "benchmark:combine": "node benchmarks/combine.mjs",
         "benchmark:largeModels": "node benchmarks/largeModels/harness.mjs",
         "benchmark:extrapolatedCoupling": "node benchmarks/coupling/graphSplit/extrapolatedCoupling.mjs",

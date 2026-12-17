@@ -2,35 +2,28 @@
 
 // OpenModelica on the comparison problems (problems.mjs), as compare.mjs drives it, a round at a time beside the other tools.
 //
-// OpenModelica has no macOS installer or Homebrew formula; it runs here in its own arm64 Linux image (openmodelica/openmodelica, pinned
-// by tag and digest in ../tools.mjs) under Docker, so on a Mac its timings include Docker's Linux virtual machine on the
-// same processor. Each problem is written as a Modelica model whose states carry the problem's absolute-tolerance scale as their `nominal`,
-// since OpenModelica's solvers take each state's absolute tolerance as the tolerance times its nominal value (DASSL's log confirms it; CVODE's does not print them, and is taken to
-// follow the same rule), and is translated and compiled
-// once (simulate(), with a symbolic Jacobian), its frontend, backend, code generation and C compilation timed by OpenModelica itself. The
-// executable is then run for each solver (DASSL, CVODE) and tolerance: its solve time is OpenModelica's own timer for the simulation (LOG_STATS), and
-// its wall time is measured inside the container around the executable alone. Output is at
-// the problem's samples (numberOfIntervals); at an event OpenModelica writes extra rows, and the row at each sample time is used.
+// OpenModelica runs natively, the command-line build npm run benchmark:setup installs and checks (pinned in ../tools.mjs: until 1.28.0
+// is released a 1.28 beta, which the reports name as one). Each problem is written as a Modelica model whose states carry the problem's
+// absolute-tolerance scale as their `nominal`, since OpenModelica's solvers take each state's absolute tolerance as the tolerance times
+// its nominal value, and is translated and compiled once (with a symbolic Jacobian), its frontend, backend, code generation and C
+// compilation timed by OpenModelica itself. The executable is then run for each method (../tools.mjs, openModelicaMethods) and
+// tolerance: its solve time is its total from OpenModelica's own timers less the parts that are not solving (solveSeconds below), its
+// wall time the executable's whole run. Output
+// is at the problem's samples (numberOfIntervals); at an event OpenModelica writes extra rows, and the row at each sample time is used.
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorMetrics } from '../../lib/metrics.mjs';
+import { omcExecutable, openModelica, openModelicaMethods } from '../tools.mjs';
 
-import { openModelicaImage } from '../tools.mjs';
-
-export const image = openModelicaImage;
-// The image's native platform on this computer: no emulation.
-export const dockerPlatform = process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64';
-export const solvers = ['dassl', 'cvode'];
-
-function execute(command, args, { capture = true } = {}) {
+function execute(command, args, { cwd } = {}) {
     return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { stdio: ['ignore', capture ? 'pipe' : 'inherit', 'pipe'] });
+        const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
         let output = '';
         let diagnostics = '';
-        child.stdout?.on('data', (chunk) => { output += chunk; });
+        child.stdout.on('data', (chunk) => { output += chunk; });
         child.stderr.on('data', (chunk) => { diagnostics += chunk; });
         child.once('error', reject);
         child.once('exit', (code) => resolve({ code, output, diagnostics }));
@@ -95,34 +88,40 @@ function atSamples({ columns, rows }, times, names, compared) {
     });
 }
 
+// The integration, from OpenModelica's own timers (LOG_STATS): its total less pre-initialization, initialization and writing the result
+// file, the parts of it that are not solving. Reading its XML files is printed without a percentage and is not in the total. What remains
+// is the solver's own work ("solver (excl. callbacks)"), the model's equations and Jacobian it called ("simulation", which OpenModelica
+// gives as what is left of the total), steps, events and its overhead. "simulation" alone is not the solve: it leaves out the solver's
+// work, and as a remainder it can even be negative on a cold first run.
+const notSolving = ['pre-initialization', 'initialization', 'creating output-file'];
+export function solveSeconds(log) {
+    const timer = (name) => Number(new RegExp(`(-?[0-9.]+(?:e[-+]?[0-9]+)?)s\\s+(?:\\[\\s*-?[0-9.]+%\\]\\s+)?${name.replace(/[().]/g, '\\$&')}\\s*$`, 'm').exec(log)?.[1]);
+    const total = timer('total');
+    const excluded = notSolving.map(timer);
+    if (!Number.isFinite(total) || excluded.some((value) => !Number.isFinite(value))) throw new Error('OpenModelica printed no timers (LOG_STATS) to take its solve time from');
+    return total - excluded.reduce((sum, value) => sum + value, 0);
+}
+
 function statistics(log) {
     const number = (pattern) => Number(pattern.exec(log)?.[1] ?? NaN);
     const value = (pattern) => (Number.isFinite(number(pattern)) ? number(pattern) : null);
     return { steps: value(/(\d+)\s+steps taken/), nfev: value(/(\d+)\s+calls of functionODE/), njev: value(/(\d+)\s+evaluations of jacobian/), rejected: value(/(\d+)\s+error test failures/), events: value(/(\d+)\s+state events/) };
 }
 
-// work: a host directory the container mounts as /work. Returns the session: start(), build(problem), run(problem, solver, relative,
+// work: a directory for the models and their results. Returns the session: start(), build(problem), run(problem, method, relative,
 // referenceSamples) and stop().
 export function createOpenModelica(work) {
-    const container = `konjugate-openmodelica-${process.pid}`;
-    const inside = (script) => execute('docker', ['exec', container, 'bash', '-c', script]);
     const built = new Map();
     const session = {
         version: '',
+        beta: openModelica.beta,
         async start() {
-            const docker = await execute('docker', ['info', '--format', '{{.ServerVersion}} {{.OSType}}/{{.Architecture}}']);
-            if (docker.code !== 0) throw new Error('Docker is not running: start Docker (Docker Desktop on a Mac) for OpenModelica.');
-            const pulled = await execute('docker', ['pull', '--platform', dockerPlatform, image]);
-            if (pulled.code !== 0) throw new Error(`docker pull ${image} failed: ${pulled.diagnostics}`);
-            const digest = (await execute('docker', ['image', 'inspect', '--format', '{{index .RepoDigests 0}}', image])).output.trim();
-            const label = process.env.AO_SESSION_ID ? ['--label', `ao.session=${process.env.AO_SESSION_ID}`] : [];
-            const started = await execute('docker', ['run', '-d', '--rm', '--name', container, ...label, '--platform', dockerPlatform, '-v', `${work}:/work`, image, 'sleep', 'infinity']);
-            if (started.code !== 0) throw new Error(`The OpenModelica container did not start: ${started.diagnostics}`);
-            session.version = `${(await inside('omc --version')).output.trim()}, image ${digest || image} (${dockerPlatform} under Docker ${docker.output.trim()}); executables run with -jacobian=coloredSymbolical`;
+            if (!existsSync(omcExecutable)) throw new Error(`OpenModelica is not installed (${omcExecutable}): run npm run benchmark:setup.`);
+            const installed = (await execute(omcExecutable, ['--version'])).output.trim();
+            if (installed !== openModelica.omcVersion) throw new Error(`OpenModelica ${installed || '(it did not run)'} is not the pinned ${openModelica.omcVersion}: run npm run benchmark:setup.`);
+            session.version = `${installed}${openModelica.beta ? ', a beta' : ''} (build ${openModelica.version}), native; models translated with a symbolic Jacobian, executables run with -jacobian=coloredSymbolical`;
         },
-        async stop() {
-            await execute('docker', ['rm', '-f', container]);
-        },
+        async stop() {},
         // Translates and compiles the problem's model; returns OpenModelica's own times for each phase, in seconds.
         async build(problem) {
             const name = `Konjugate_${problem.id}`;
@@ -133,10 +132,10 @@ export function createOpenModelica(work) {
             await writeFile(join(directory, 'build.mos'), [
                 'setCommandLineOptions("--generateDynamicJacobian=symbolic"); getErrorString();',
                 `loadFile("${name}.mo"); getErrorString();`,
-                `res := simulate(${name}, startTime = 0.0, stopTime = ${real(problem.run.targetTime)}, numberOfIntervals = ${intervals}, tolerance = 1e-6, method = "dassl", outputFormat = "csv", simflags = "-jacobian=coloredSymbolical");`,
+                `res := simulate(${name}, startTime = 0.0, stopTime = ${real(problem.run.targetTime)}, numberOfIntervals = ${intervals}, tolerance = 1e-6, method = "ida", outputFormat = "csv", simflags = "-jacobian=coloredSymbolical");`,
                 'getErrorString();'
             ].join('\n'));
-            const result = await inside(`cd /work/${problem.id} && omc build.mos`);
+            const result = await execute(omcExecutable, ['build.mos'], { cwd: directory });
             // OpenModelica prints simulate()'s record: its own time for each phase.
             const time = (field) => Number(new RegExp(`${field} = ([0-9.eE+-]+)`).exec(result.output)?.[1]);
             if (!existsSync(join(directory, name)) || !Number.isFinite(time('timeCompile'))) throw new Error(`translation failed: ${(result.output + result.diagnostics).slice(-300)}`);
@@ -144,20 +143,18 @@ export function createOpenModelica(work) {
             built.set(problem.id, { name, intervals, directory });
             return { frontend, backend, simCode, templates, compile, translation: frontend + backend + simCode + templates };
         },
-        // One run of the built executable: its time inside the container (the executable alone), and when referenceSamples are given, the
-        // error and the work OpenModelica reports.
-        async run(problem, solver, relative, referenceSamples = null) {
-            const { name, intervals, directory } = built.get(problem.id);
-            const command = `cd /work/${problem.id} && s=$(date +%s%N) && ./${name} -s=${solver} -jacobian=coloredSymbolical -tolerance=${relative} -r=result.csv -lv=LOG_STATS > log.txt 2>&1; code=$?; e=$(date +%s%N); echo $((e - s)) $code`;
-            const [nanoseconds, code] = (await inside(command)).output.trim().split(/\s+/).map(Number);
-            if (code !== 0) {
-                const log = await readFile(join(directory, 'log.txt'), 'utf8');
-                throw new Error(log.split('\n').filter((line) => /error|fail/i.test(line)).slice(0, 3).join(' ').slice(0, 300) || `exit ${code}`);
-            }
-            // OpenModelica's own timer for the simulation (integration and output), apart from starting and reading its XML files.
-            const log = await readFile(join(directory, 'log.txt'), 'utf8');
-            const simulation = Number(/([0-9.eE+-]+)s\s+\[\s*[0-9.]+%\]\s+simulation/.exec(log)?.[1]);
-            const timing = { seconds: Number.isFinite(simulation) ? simulation : nanoseconds / 1e9, wallSeconds: nanoseconds / 1e9 };
+        // One run of the built executable with a method: its wall time (the executable's whole run), and when referenceSamples are given,
+        // the error and the work OpenModelica reports.
+        async run(problem, method, relative, referenceSamples = null) {
+            const { name, directory } = built.get(problem.id);
+            const flags = openModelicaMethods[method];
+            if (!flags) throw new Error(`OpenModelica has no method ${method} here (tools.mjs, openModelicaMethods).`);
+            const started = process.hrtime.bigint();
+            const ran = await execute(join(directory, name), [...flags, '-jacobian=coloredSymbolical', `-tolerance=${relative}`, '-r=result.csv', '-lv=LOG_STATS'], { cwd: directory });
+            const nanoseconds = Number(process.hrtime.bigint() - started);
+            const log = `${ran.output}${ran.diagnostics}`;
+            if (ran.code !== 0) throw new Error(log.split('\n').filter((line) => /error|fail/i.test(line)).slice(0, 3).join(' ').slice(0, 300) || `exit ${ran.code}`);
+            const timing = { seconds: solveSeconds(log), wallSeconds: nanoseconds / 1e9 };
             if (!referenceSamples) return timing;
             const samples = atSamples(parseCsv(await readFile(join(directory, 'result.csv'), 'utf8')), problem.times, stateNames(problem), problem.compared);
             return { ...timing, relativeError: errorMetrics(samples, referenceSamples).relativeError, work: statistics(log) };

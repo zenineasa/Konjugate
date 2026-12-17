@@ -22,6 +22,7 @@ import { checkTimedSources, engineSourcesChangedBetween, harnessImports, parsePo
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { largestSupersededPage, partReports, relativeLinks, writeSite } from '../benchmarks/pages.mjs';
 import { downloads, omcExecutable, openModelica, openModelicaMethods } from '../benchmarks/comparisons/tools.mjs';
+import { families } from '../benchmarks/comparisons/problems.mjs';
 
 test('the matrix exponential matches closed forms', () => {
     const t = 37.3;
@@ -147,8 +148,8 @@ test('only the sessions timed from the newest source are combined; the others ar
     write('2026-01-03T00-00-00', 'problems', 'summary.json', run('ccccccc'));
     write('2026-01-03T00-00-00', 'comparisons', 'comparisons.json', comparisons('ccccccc', ['Konjugate', 'Julia']));
     write('2026-01-04T00-00-00', 'scaling', 'summary.json', run('unknown'));
-    // OpenModelica alone, from a later commit: it times no Konjugate, so it does not decide which source is newest.
-    write('2026-01-05T00-00-00-openmodelica', 'openmodelica', 'comparisons.json', comparisons('ddddddd', ['OpenModelica']));
+    // The comparisons of other tools only, from a later commit: they time no Konjugate, so they do not decide which source is newest.
+    write('2026-01-05T00-00-00', 'comparisons', 'comparisons.json', comparisons('ddddddd', ['Julia', 'OpenModelica']));
     mkdirSync(join(machineDirectory, 'sessions', '2026-01-06T00-00-00'), { recursive: true });
 
     const { sessions, source, superseded } = selectSessions(machineDirectory);
@@ -158,7 +159,7 @@ test('only the sessions timed from the newest source are combined; the others ar
     assert.deepEqual(sessions.map((session) => [session.name, [...session.parts]]), [['2026-01-03T00-00-00', ['problems', 'comparisons']]]);
     assert.deepEqual(superseded.map((entry) => `${entry.session} ${entry.part} ${entry.gitCommit}`), [
         '2026-01-01T00-00-00 problems aaaaaaa', '2026-01-01T00-00-00 scaling aaaaaaa', '2026-01-02T00-00-00 comparisons bbbbbbb',
-        '2026-01-04T00-00-00 scaling unknown', '2026-01-05T00-00-00-openmodelica openmodelica ddddddd'
+        '2026-01-04T00-00-00 scaling unknown', '2026-01-05T00-00-00 comparisons ddddddd'
     ]);
     assert.deepEqual(selectSessions(machineDirectory, ['2026-01-01T00-00-00']).sessions.map((session) => [...session.parts]), [['problems', 'scaling']]);
 
@@ -278,25 +279,19 @@ test('a report names the version it is released as when nothing the engine is bu
         writeFileSync(join(machineDirectory, 'sessions', session, part, file), JSON.stringify(content));
     };
     write('2026-01-01T00-00-00', 'problems', 'summary.json', { run: { konjugateVersion: '2.0.0', gitCommit: 'aaaaaaa', workingTreeChanges: false } });
-    // OpenModelica alone, run after a commit that changed only documentation, and another after the engine changed.
-    const openModelica = (commit) => ({ versions: { konjugate: { version: '2.0.0', commit } }, records: [{ tool: 'OpenModelica' }] });
-    write('2026-01-02T00-00-00-openmodelica', 'openmodelica', 'comparisons.json', openModelica('bbbbbbb'));
-    write('2026-01-03T00-00-00-openmodelica', 'openmodelica', 'comparisons.json', openModelica('ccccccc'));
     const changedSince = (from, to = null) => (to === 'ccccccc' ? ['engine/src/main.cpp'] : []);
 
     const released = selectSessions(machineDirectory, null, { packageVersion: '3.0.0', changedSince });
     assert.equal(released.source.konjugateVersion, '2.0.0');
     assert.equal(released.source.currentVersion, '3.0.0');
-    assert.deepEqual(released.sessions.map((session) => session.name), ['2026-01-01T00-00-00', '2026-01-02T00-00-00-openmodelica']);
-    assert.deepEqual(released.superseded.map((entry) => entry.session), ['2026-01-03T00-00-00-openmodelica']);
+    assert.deepEqual(released.sessions.map((session) => session.name), ['2026-01-01T00-00-00']);
 
     // The same version as timed, or an engine changed since: the version it was timed as.
     assert.equal(selectSessions(machineDirectory, null, { packageVersion: '2.0.0', changedSince }).source.currentVersion, undefined);
     assert.equal(selectSessions(machineDirectory, null, { packageVersion: '3.0.0', changedSince: () => ['engine/src/main.cpp'] }).source.currentVersion, undefined);
     assert.equal(selectSessions(machineDirectory, null, { packageVersion: '3.0.0', changedSince: () => null }).source.currentVersion, undefined);
 
-    // The report's header (the OpenModelica stand-ins above have no results to draw, so they are left out of it).
-    for (const session of ['2026-01-02T00-00-00-openmodelica', '2026-01-03T00-00-00-openmodelica']) rmSync(join(machineDirectory, 'sessions', session), { recursive: true });
+    // The report's header.
     const report = readFileSync(await combineSessions(machineDirectory, { packageVersion: '3.0.0', changedSince }), 'utf8');
     assert.match(report, /Timed for Konjugate 3\.0\.0: the engine built from commit .*aaaaaaa.*, timed when package\.json said 2\.0\.0, and nothing the engine is built from has changed since/);
     assert.match(report, /Konjugate 3\.0\.0 benchmarked/);
@@ -407,15 +402,38 @@ test('OpenModelica is pinned to one build, its download for this computer checke
         assert.ok(url.startsWith(`https://build.openmodelica.org/omc/builds/${process.platform === 'darwin' ? 'mac/binaries' : 'linux/openmodelicaup'}/${openModelica.channel}/OpenModelica-CLI-${openModelica.version}-`), url);
         assert.ok(url.endsWith('.zip'), url);
     }
-    assert.deepEqual(Object.keys(openModelicaMethods).sort(), ['adaptive', 'bdf', 'stiff']);
-    for (const [family, methods] of Object.entries(openModelicaMethods)) {
-        assert.ok(methods.length > 0, family);
-        for (const [name, flags] of methods) assert.ok(flags.some((flag) => flag.startsWith('-s=')), name);
+    // Every family has OpenModelica methods, each with its flags; DASSL, deprecated in 1.28, is not among them.
+    for (const [key, family] of Object.entries(families)) {
+        assert.ok(family.openmodelica.length > 0, key);
+        for (const name of family.openmodelica) assert.ok(openModelicaMethods[name]?.some((flag) => flag.startsWith('-s=')), name);
     }
-    assert.ok(!Object.values(openModelicaMethods).flat().some(([name]) => name === 'dassl'));
+    assert.deepEqual(Object.values(families).flatMap((family) => family.openmodelica).sort(), Object.keys(openModelicaMethods).sort());
+    assert.ok(!('dassl' in openModelicaMethods));
 });
 
 test('the installed OpenModelica, when there is one, is the pinned build', (t) => {
     if (!existsSync(omcExecutable)) return t.skip('OpenModelica is not installed (npm run benchmark:setup installs it)');
     assert.equal(execFileSync(omcExecutable, ['--version'], { encoding: 'utf8' }).trim(), openModelica.omcVersion);
+});
+
+test('OpenModelica\'s solve time is its timers\' total less initialising and writing its result, not its file reading or its "simulation" alone', async () => {
+    const { solveSeconds } = await import('../benchmarks/comparisons/openmodelica/openmodelica.mjs');
+    // The 256-node grid under IDA, as OpenModelica 1.28 printed it: reading its XML files is outside the total (no percentage), and
+    // larger than the solve here, so taking it away again would give a negative time.
+    const log = [
+        '|                 | |       | | timer',
+        '|                 | |       | | |   0.00342375s          reading init.xml',
+        '|                 | |       | | |  0.000650383s          reading info.xml',
+        '|                 | |       | | |  0.000204508s [  5.4%] pre-initialization',
+        '|                 | |       | | |  0.000232716s [  6.1%] initialization',
+        '|                 | |       | | |   1.0086e-05s [  0.3%] steps',
+        '|                 | |       | | |   0.00300419s [ 78.8%] solver (excl. callbacks)',
+        '|                 | |       | | |  0.000213241s [  5.6%] creating output-file',
+        '|                 | |       | | |     6.97e-07s [  0.0%] event-handling',
+        '|                 | |       | | |   1.6646e-05s [  0.4%] overhead',
+        '|                 | |       | | |  0.000129273s [  3.4%] simulation',
+        '|                 | |       | | |   0.00381136s [100.0%] total'
+    ].join('\n');
+    assert.ok(Math.abs(solveSeconds(log) - (0.00381136 - 0.000204508 - 0.000232716 - 0.000213241)) < 1e-12);
+    assert.throws(() => solveSeconds('no timers'), /no timers/);
 });

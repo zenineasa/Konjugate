@@ -277,17 +277,6 @@
    "uncommittedSources": []
   },
   {
-   "session": "2026-12-01T23-32-13-openmodelica",
-   "part": "openmodelica",
-   "startedAt": "2026-12-01T23:32:13.718Z",
-   "konjugateVersion": "2.1.8",
-   "gitCommit": "0705b42a",
-   "fullCommit": "0705b42a529dd38f02de01f6bac6245b6c014bb2",
-   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/0705b42a529dd38f02de01f6bac6245b6c014bb2",
-   "workingTreeChanges": false,
-   "uncommittedSources": []
-  },
-  {
    "session": "2026-12-11T23-39-19",
    "part": "problems",
    "startedAt": "2026-12-11T23:42:20.582Z",
@@ -313,17 +302,6 @@
    "session": "2026-12-11T23-39-19",
    "part": "comparisons",
    "startedAt": "2026-12-12T00:38:39.105Z",
-   "konjugateVersion": "2.3.5",
-   "gitCommit": "5883b77d",
-   "fullCommit": "5883b77d272960943e72ecf738148fcc58e01469",
-   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/5883b77d272960943e72ecf738148fcc58e01469",
-   "workingTreeChanges": false,
-   "uncommittedSources": []
-  },
-  {
-   "session": "2026-12-12T02-43-30-openmodelica",
-   "part": "openmodelica",
-   "startedAt": "2026-12-12T02:43:31.382Z",
    "konjugateVersion": "2.3.5",
    "gitCommit": "5883b77d",
    "fullCommit": "5883b77d272960943e72ecf738148fcc58e01469",
@@ -427,17 +405,6 @@
    "gitCommit": "4f6ed9e8",
    "fullCommit": "4f6ed9e83dabc62b3b2524afba41414e13ce0244",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/4f6ed9e83dabc62b3b2524afba41414e13ce0244",
-   "workingTreeChanges": false,
-   "uncommittedSources": []
-  },
-  {
-   "session": "2026-12-12T14-26-53-openmodelica",
-   "part": "openmodelica",
-   "startedAt": "2026-12-12T14:26:53.554Z",
-   "konjugateVersion": "2.3.5",
-   "gitCommit": "b0573fb0",
-   "fullCommit": "b0573fb071e2f663131560c04b4d221ec42acfea",
-   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/b0573fb071e2f663131560c04b4d221ec42acfea",
    "workingTreeChanges": false,
    "uncommittedSources": []
   },

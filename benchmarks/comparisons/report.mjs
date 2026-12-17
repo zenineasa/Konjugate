@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// Draws the comparisons (compare.mjs, openmodelica/runOpenModelica.mjs) as work–precision diagrams and writes the Performance section:
+// Draws the comparisons (compare.mjs) as work–precision diagrams and writes the Performance section:
 //
 //   node benchmarks/comparisons/report.mjs <directory>        a directory holding comparisons.json, or a results directory holding comparisons/
 //
@@ -22,10 +22,12 @@ const tools = [
     { name: 'Konjugate C++ export', colour: 'var(--series-2)' },
     { name: 'SciPy', colour: 'var(--series-3)' },
     { name: 'Julia', colour: 'var(--series-4)' },
-    { name: 'OpenModelica', colour: 'var(--series-7)', caveat: ' (Linux container, background services running, not timing-comparable)' }
+    { name: 'OpenModelica', colour: 'var(--series-7)' }
 ];
 const extraTheme = { light: '--series-7: #6250d6;', dark: '--series-7: #9085e9;' };
 const methodNames = { dormandPrince54: 'Adaptive (Dormand–Prince 5(4))', tsit5: 'Adaptive (Tsit5)', rodas4: 'Stiff (Rodas4)', rodas5p: 'Stiff (Rodas5P)', bdf: 'BDF' };
+// OpenModelica's methods by their names in OpenModelica (tsit5 is also one of Konjugate's, named above as Konjugate names it).
+const openModelicaNames = { dopri45: 'gbode Dormand–Prince 4(5)', tsit5: 'gbode Tsit5', radauIIA5: 'gbode Radau IIA 5', esdirk4: 'gbode ESDIRK 4', ida: 'IDA', cvode: 'CVODE', dassl: 'DASSL' };
 const shapes = ['circle', 'square', 'triangle', 'diamond', 'cross'];
 
 const escapeXml = (text) => String(text).replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]);
@@ -47,9 +49,9 @@ const percent = (value) => (value === null || value === undefined ? '–' : `${(
 const seconds = (value) => (value >= 1 ? `${formatNumber(value)} s` : value >= 1e-3 ? `${formatNumber(value * 1e3)} ms` : `${formatNumber(value * 1e6)} µs`);
 
 function seriesKey(record) {
-    const method = methodNames[record.method] ?? record.method;
-    const caveat = tools.find((tool) => tool.name === record.tool)?.caveat ?? '';
-    return `${record.tool} · ${method}${record.switching === 'given' ? ' (switching instants given)' : ''}${caveat}`;
+    const method = (record.tool === 'OpenModelica' ? openModelicaNames : methodNames)[record.method] ?? record.method;
+    // A beta OpenModelica is named as one in every series, legend and table.
+    return `${record.tool}${record.beta ? ' (beta)' : ''} · ${method}${record.switching === 'given' ? ' (switching instants given)' : ''}`;
 }
 
 function marker(shape, x, y, colour) {
@@ -112,7 +114,7 @@ function panelSeries(records) {
     for (const record of records) {
         if (!record.ok) continue;
         const key = seriesKey(record);
-        if (!byKey.has(key)) byKey.set(key, { key, tool: record.tool, method: record.method, dashed: record.switching === 'given' || record.tool === 'OpenModelica', points: [] });
+        if (!byKey.has(key)) byKey.set(key, { key, tool: record.tool, method: record.method, dashed: record.switching === 'given', points: [] });
         byKey.get(key).points.push({ error: Number(record.relativeError), time: minimum(record.solveSeconds), tolerance: record.tolerance, record });
     }
     const series = [...byKey.values()].sort((left, right) => tools.findIndex((tool) => tool.name === left.tool) - tools.findIndex((tool) => tool.name === right.tool) || left.key.localeCompare(right.key));
@@ -184,7 +186,7 @@ function startupTable(summary) {
             .map((record) => record.firstSolveSeconds - minimum(record.solveSeconds));
         if (firsts.length) rows.push(['Julia', `First solve of ${method} on a problem: compiling it (JIT), less a warm solve; median over problems`, seconds(median(firsts))]);
     }
-    for (const [label, entry] of Object.entries(summary.startup?.openmodelica ?? {})) rows.push(['OpenModelica (Linux container, background services running, not timing-comparable)', label, seconds(entry)]);
+    for (const [label, entry] of Object.entries(summary.startup?.openmodelica ?? {})) rows.push([`OpenModelica${summary.openModelica?.beta ? ' (beta)' : ''}`, label, seconds(entry)]);
     return `<div class="scroll"><table><thead><tr><th>Tool</th><th>What</th><th class="number">Time</th></tr></thead><tbody>${rows.map(([tool, what, time]) => `<tr><td>${escapeXml(tool)}</td><td>${escapeXml(what)}</td><td class="number">${time}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -207,7 +209,7 @@ export function performanceSection(summary, plotsDirectoryName = 'comparisons/pl
         const records = summary.records.filter((record) => record.problem === problem.id);
         const panels = [];
         for (const [familyKey, family] of Object.entries(summary.families)) {
-            const series = panelSeries(records.filter((record) => record.family === familyKey || (record.tool === 'OpenModelica' && familyKey === 'multistep')));
+            const series = panelSeries(records.filter((record) => record.family === familyKey));
             if (!series.length) continue;
             const id = `${problem.id}-${familyKey}`;
             const svg = workPrecisionSvg({ title: `${problem.title}: ${family.title}`, series });
@@ -218,8 +220,10 @@ export function performanceSection(summary, plotsDirectoryName = 'comparisons/pl
         const reference = summary.references?.[problem.id];
         blocks.push(`<section id="performance-${escapeXml(problem.id)}"><h3>${escapeXml(problem.title)}</h3><p>${problem.states} states, ${problem.compared} compared at ${Math.round(problem.run.targetTime / problem.run.outputInterval) + 1} samples to t = ${formatNumber(problem.run.targetTime)}. Reference: ${escapeXml(reference?.source ?? '')}${reference?.radauBdfAgreement !== undefined ? ` (Radau and BDF agree to ${Number(reference.radauBdfAgreement).toExponential(1)} of each state's range; ${reference.checkpointsCompared} committed checkpoints within ${Number(reference.largestRelativeDifferenceFromCommittedCheckpoints).toExponential(1)})` : ''}.</p>${skipped}<div class="charts">${panels.join('')}</div>${failures(records)}</section>`);
     }
+    const beta = summary.openModelica?.beta && summary.records.some((record) => record.tool === 'OpenModelica')
+        ? `<p class="notice"><strong>OpenModelica here is a beta.</strong> Build ${escapeXml(summary.openModelica.build)} is a beta, not a release of OpenModelica; its results are marked (beta) throughout.</p>\n` : '';
     const html = `<section id="performance"><h2>Performance</h2>
-<p class="lede">Konjugate evaluated against established tools, reproducibly: the same equations, absolute tolerances and output samples under Konjugate's engine and its exported C++, SciPy's <code>solve_ivp</code>, Julia's DifferentialEquations.jl${summary.records.some((record) => record.tool === 'OpenModelica') ? ' and OpenModelica' : ''}, at relative tolerances from 1e-3 to 1e-10. Each point is one tolerance: the error it reached against the minimum of its timed solves (after a warm-up), on this computer only; the minimum is the headline for every tool, since noise on a computer only adds time, and each table gives the median, interquartile range and minimum over median beside it, the spread between sessions when several were combined, and flags a measurement whose runs spread more than 5 % (interquartile range over median). Solve time is the integration alone: for Konjugate the engine's own integration time, for the exported C++ the whole program's run (it has no timer of its own, so its few milliseconds of starting and writing its CSV are included), for SciPy and Julia the call to the solver; starting, loading and compiling are in the table below. Konjugate, its C++ export, SciPy and Julia were timed natively in one session, interleaved: each round ran every tool's configurations in turn, once untimed and once timed, and the rounds repeated, with Docker quit. ${summary.records.some((record) => record.tool === 'OpenModelica') ? 'OpenModelica has no macOS build, so it ran afterwards, on its own, in its arm64 Linux image under Docker, whose virtual machine and any background services Docker starts run beside it: its errors are comparable with the rest, its times (its own simulation timer, drawn dashed) are not.' : ''} The scripts are in <code>benchmarks/comparisons/</code>; the method is in <code>benchmarks/README.md</code>.</p>
+${beta}<p class="lede">Konjugate evaluated against established tools, reproducibly: the same equations, absolute tolerances and output samples under Konjugate's engine and its exported C++, SciPy's <code>solve_ivp</code>, Julia's DifferentialEquations.jl${summary.records.some((record) => record.tool === 'OpenModelica') ? ' and OpenModelica' : ''}, at relative tolerances from 1e-3 to 1e-10. Each point is one tolerance: the error it reached against the minimum of its timed solves (after a warm-up), on this computer only; the minimum is the headline for every tool, since noise on a computer only adds time, and each table gives the median, interquartile range and minimum over median beside it, the spread between sessions when several were combined, and flags a measurement whose runs spread more than 5 % (interquartile range over median). Solve time is the integration alone: for Konjugate the engine's own integration time, for the exported C++ the whole program's run (it has no timer of its own, so its few milliseconds of starting and writing its CSV are included), for SciPy and Julia the call to the solver${summary.records.some((record) => record.tool === 'OpenModelica') ? ', for OpenModelica its own timers\' total less initialising and writing its result' : ''}; starting, loading and compiling are in the table below. Every tool was timed natively in one session, interleaved: each round ran every tool's configurations in turn, once untimed and once timed, and the rounds repeated. The scripts are in <code>benchmarks/comparisons/</code>; the method is in <code>benchmarks/README.md</code>.</p>
 <h3>Starting, loading and compiling, apart from solving</h3>${startupTable(summary)}
 <h3>Versions</h3>${versionsList(summary)}
 ${blocks.join('\n')}
@@ -231,6 +235,7 @@ const styles = `
 .viz-root { color-scheme: light; ${lightTheme} ${extraTheme.light} }
 @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .viz-root { color-scheme: dark; ${darkTheme} ${extraTheme.dark} } }
 :root[data-theme="dark"] .viz-root { color-scheme: dark; ${darkTheme} ${extraTheme.dark} }
+.notice { background: var(--surface-1); border-left: 4px solid var(--series-4); padding: 8px 12px; }
 #performance .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 16px; }
 #performance figure { margin: 0; background: var(--surface-1); padding: 8px; border: 1px solid var(--grid); border-radius: 6px; }
 #performance figure svg { max-width: 100%; height: auto; }

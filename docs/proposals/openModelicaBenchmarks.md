@@ -3,7 +3,7 @@ type: Proposal
 title: "OpenModelica as a timed peer in the benchmarks"
 description: Design for timing OpenModelica natively beside Konjugate, its exported C++ and Julia, in place of SciPy, from OpenModelica 1.28, its first macOS build since 1.16.1; the next results are published once 1.28.0 is released, or against the latest beta and saying so; OpenModelica in Docker and its results are removed.
 tags: [proposals, benchmarks, openmodelica, reproducibility]
-status: draft
+status: accepted
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
@@ -116,7 +116,7 @@ The first draft of this proposal ran the whole timed suite in one Linux image un
 
 Settled by the user, 17 December 2026:
 
-- OpenModelica runs natively, from 1.28; OpenModelica in Docker and its results are removed as the native route lands.
+- OpenModelica runs natively, from 1.28; Docker is removed from the benchmarks entirely, with OpenModelica's sessions in it (17 December 2026, later the same day: no cross-check against the Docker runner; the native runner's errors were compared with the last Docker session's instead).
 - SciPy leaves the comparisons and every future report.
 - The next results are published once 1.28.0 is released, or against the latest beta, stated as such.
 - OpenModelica's methods widened to every family: `gbode`'s Dormand–Prince 4(5) and Tsit5, Radau IIA 5 and ESDIRK 4, beside IDA and CVODE.
@@ -124,12 +124,12 @@ Settled by the user, 17 December 2026:
 ## Order of work
 
 1. **Native install.** Setup downloads the pinned 1.28 beta's command-line build, on macOS and on Linux, checks its SHA-256, unpacks it and proves `omc` translates a model and runs it with every method. Built 17 December 2026 and proven on Apple silicon; Linux and Intel Macs are still to be run (on an Apple-silicon Mac, Rosetta cannot stand in for an Intel Mac: `omc` running as x86_64 passes `-mfpmath=sse` to a clang running as arm64).
-2. **Native runner.** `comparisons/openmodelica/openmodelica.mjs` runs natively, with the wider methods. Before the Docker code goes, it is checked against it on every problem: the same errors, to the solver's rounding.
+2. **Native runner.** `comparisons/openmodelica/openmodelica.mjs` runs natively, with the wider methods. Built 17 December 2026. Its CVODE errors on Robertson agree in magnitude with the last Docker session's (1.27.1; both diverge at 1e-3, as before), and 1.28's CVODE no longer fails from 1e-7. Its solve time is OpenModelica's timers' total (which leaves out reading its XML files) less pre-initialisation, initialisation and writing its result: the Docker runner had taken the "simulation" timer, which is only what is left of the total once the other timers are taken away (the time in the model's code, without the solver's work), and so understated OpenModelica several times over.
 3. **The rounds.**
-   - `compare.mjs` drives OpenModelica in its interleaved rounds, with Konjugate, its C++ export and Julia.
+   - `compare.mjs` drives OpenModelica in its interleaved rounds, with Konjugate, its C++ export and Julia. Built 17 December 2026.
    - SciPy leaves the rounds, setup and the reports.
-   - OpenModelica in Docker leaves: the command, the image, its sessions and the combine exception.
-   - A beta build is named as a beta in every report that shows it.
+   - OpenModelica in Docker leaves: the command, the image, its sessions and the combine exception. Built 17 December 2026; the PID controller example's generator, which makes its FMU's Linux binaries in OpenModelica's image, keeps its own pin of the image.
+   - A beta build is named as a beta in every report that shows it. Built 17 December 2026.
 4. **Published run and READMEs.** When 1.28.0 is out (its build pinned, setup proven from an empty tools directory), or earlier against the latest beta, the user runs the full session with everything else closed. The benchmarks README, the main README's table (Konjugate, Julia, OpenModelica) and its translations are updated from it.
 
 Each stage keeps `npm test` and the benchmark harness's own tests passing. Each also adds tests that run without OpenModelica installed (the command lines, the pins, the beta's labels), and one that translates and runs a small problem, skipped where OpenModelica is not installed.

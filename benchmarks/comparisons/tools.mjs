@@ -13,8 +13,7 @@
 //
 // OpenModelica's builds are kept on its build server for only about ten days and it publishes no checksums of them, so the SHA-256s
 // below are our own, taken when the pin was moved; a build no longer there is moved to a newer one by a commit, as any pin is. Until
-// 1.28.0 is released the pin is a 1.28 beta (openModelica.beta), and every report that shows it says so. OpenModelica in Docker, the
-// image below, is what npm run benchmark:openmodelica still runs; it goes once the comparisons run OpenModelica natively.
+// 1.28.0 is released the pin is a 1.28 beta (openModelica.beta), and every report that shows it says so.
 // Supported: macOS (arm64, x64) and Linux (x64, arm64). Windows is not supported by these scripts.
 
 import { homedir } from 'node:os';
@@ -33,15 +32,18 @@ export const openModelica = {
     beta: true,
     channel: 'rust-1.28'
 };
-// The methods the comparisons run OpenModelica with, by family, as its executables' flags; setup runs each once to prove it. DASSL is
-// left out: 1.28 deprecates it for IDA and 2.0 removes it. gbode offers no Rosenbrock method (rodas4 is refused), so the stiff family
-// has its implicit Runge-Kutta methods, Radau IIA of order 5 and ESDIRK of order 4.
+// The methods the comparisons run OpenModelica with (problems.mjs, families, says which family each is in), as its executables' flags;
+// setup runs each once to prove it. DASSL is left out: 1.28 deprecates it for IDA and 2.0 removes it. gbode offers no Rosenbrock method
+// (rodas4 is refused), so OpenModelica's one-step implicit methods are its implicit Runge-Kutta ones, Radau IIA of order 5 and ESDIRK of
+// order 4.
 export const openModelicaMethods = {
-    adaptive: [['dopri45', ['-s=gbode', '-gbm=dopri45']], ['tsit5', ['-s=gbode', '-gbm=tsit5']]],
-    stiff: [['radauIIA5', ['-s=gbode', '-gbm=radauIIA5']], ['esdirk4', ['-s=gbode', '-gbm=esdirk4']]],
-    bdf: [['ida', ['-s=ida']], ['cvode', ['-s=cvode']]]
+    dopri45: ['-s=gbode', '-gbm=dopri45'],
+    tsit5: ['-s=gbode', '-gbm=tsit5'],
+    radauIIA5: ['-s=gbode', '-gbm=radauIIA5'],
+    esdirk4: ['-s=gbode', '-gbm=esdirk4'],
+    ida: ['-s=ida'],
+    cvode: ['-s=cvode']
 };
-export const openModelicaImage = 'openmodelica/openmodelica:v1.27.1-minimal@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824';
 
 const platforms = {
     'darwin-arm64': { uv: ['aarch64-apple-darwin', 'cfe454573412ff7380d15fc7dae5997ab53ffce72fce0a78e91ddbc84001acd2'], julia: ['mac/aarch64', 'macaarch64', '8e58a1993ecbadb9a762a987eefa4e484b364a8560349609cc05e93287b9a8fe'], openModelica: ['mac/binaries', 'macos-universal', '73a2c6bf0cb2fe0003fd00f5de1d63c1195c1c48550a9f25a6758e1582a19c94'] },

@@ -6,7 +6,7 @@
 //   node benchmarks/combine.mjs [<results directory>] [--sessions <name,name>]
 //
 // The results directory is benchmarks/results/<machine>/ (by default this computer's), holding sessions/<name>/ with the parts each session
-// ran (problems/, scaling/, comparisons/, and openmodelica/ from npm run benchmark:openmodelica). Each part records the source it timed: the
+// ran (problems/, scaling/, comparisons/). Each part records the source it timed: the
 // Konjugate version, the commit and whether the checkout had uncommitted changes (lib/results.mjs). Only the parts timed from the newest
 // source are combined, the commit of the latest part that timed Konjugate; the others are kept in sessions/ and listed in the report as
 // superseded, never mixed into the numbers. A part that recorded no commit counts as the newest source's only if its session started after
@@ -52,9 +52,9 @@ function combineRuns(perSession) {
 
 // A session folder counts only if a part in it wrote its results: a session stopped before any part finished (its preflight refused, or it was
 // interrupted) leaves an empty folder, which is not a session.
-const sessionParts = { problems: 'summary.json', scaling: 'summary.json', comparisons: 'comparisons.json', openmodelica: 'comparisons.json' };
+const sessionParts = { problems: 'summary.json', scaling: 'summary.json', comparisons: 'comparisons.json' };
 
-// The source a part timed, as it recorded it, and whether it timed Konjugate at all (an OpenModelica session times only OpenModelica).
+// The source a part timed, as it recorded it, and whether it timed Konjugate at all (comparisons run for other tools only do not).
 function partSource(directory, part) {
     const summary = readJson(join(directory, part, sessionParts[part]));
     if (!summary) return null;
@@ -69,7 +69,7 @@ function partSource(directory, part) {
 
 const known = (commit) => Boolean(commit) && commit !== 'unknown';
 
-// Session folders are named by when they started, in UTC: 2026-11-24T14-56-45, or with a suffix such as -openmodelica.
+// Session folders are named by when they started, in UTC: 2026-11-24T14-56-45.
 function sessionStart(name) {
     const match = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})/.exec(name);
     return match ? Date.parse(`${match[1]}T${match[2]}:${match[3]}:${match[4]}Z`) : null;
@@ -136,9 +136,8 @@ function describeProvenance(session, note, source) {
 
 // Every session with results, each part marked as timed from the newest source (combined) or not (superseded). A session folder counts only
 // if a part in it wrote its results: a session stopped before any part finished (its preflight refused, or it was interrupted) leaves an
-// empty folder, which is not a session. A part that times Konjugate is the newest source's only if it recorded the same commit; a part that
-// does not (OpenModelica alone) also if no engine source changed between its commit and the newest (lib/sourceGuard.mjs), as when it ran
-// after a commit that only touched documentation. The source names the version package.json now has (currentVersion) when that differs
+// empty folder, which is not a session. A part is the newest source's only if it recorded the same commit; only a part that times Konjugate
+// decides which source is newest. The source names the version package.json now has (currentVersion) when that differs
 // from the one recorded but nothing the engine is built from has changed since, as after a version bump for a release: the timing stands
 // for that version.
 export function selectSessions(machineDirectory, chosen = null, { packageVersion = currentPackageVersion(), changedSince = engineSourcesChangedBetween } = {}) {
@@ -151,7 +150,7 @@ export function selectSessions(machineDirectory, chosen = null, { packageVersion
     const newestEntry = all.flatMap((session) => session.parts.map((entry) => ({ ...entry, session }))).filter((entry) => entry.source.timesKonjugate && known(entry.source.gitCommit)).at(-1) ?? null;
     const newest = newestEntry?.source ?? null;
     const newestTime = newest ? commitTime(newest.gitCommit) : null;
-    const sameEngine = (source) => source.gitCommit === newest.gitCommit || (!source.timesKonjugate && changedSince(newest.gitCommit, source.gitCommit)?.length === 0);
+    const sameEngine = (source) => source.gitCommit === newest.gitCommit;
     const current = (session, source) => !newest || (known(source.gitCommit) ? sameEngine(source) : newestTime !== null && sessionStart(session.name) !== null && sessionStart(session.name) > newestTime);
     const superseded = [];
     const sessions = all.map((session) => {
@@ -218,7 +217,7 @@ function combineComparisons(sessions) {
     let latest = null;
     const included = [];
     for (const session of sessions) {
-        for (const part of ['comparisons', 'openmodelica']) {
+        for (const part of ['comparisons']) {
             if (!session.parts.has(part)) continue;
             const summary = readJson(join(session.directory, part, 'comparisons.json'));
             if (!summary) continue;
@@ -364,7 +363,7 @@ ${brandBar()}
 <h1>Konjugate performance report</h1>
 ${taglineHtml}
 <p>${escapeXml(machineText)}</p>
-${source ? `<p>${source.currentVersion ? `Timed for Konjugate ${escapeXml(source.currentVersion)}: the engine ${sourceHtml(source)}, timed when package.json said ${escapeXml(source.konjugateVersion ?? 'no version')}, and nothing the engine is built from has changed since` : `Timed from Konjugate ${escapeXml(source.konjugateVersion ?? 'version not recorded')}, the engine ${sourceHtml(source)}`}: ${combinedParts.map((entry) => `${escapeXml(entry.part)} started ${escapeXml(utc(entry.startedAt))}${timedUncommitted(entry) && !entry.provenance ? ' (dirty: uncommitted changes)' : ''}`).join('; ')}.</p>\n` : ''}${uncommittedNotice(combinedParts)}<p class="lede">Konjugate evaluated against established tools, reproducibly, on this computer: ${sessions.length} timing session${sessions.length === 1 ? '' : 's'} combined${superseded.length ? `, all timed from that commit; ${supersededSessions.length} earlier session${supersededSessions.length === 1 ? '' : 's'}, timed from an older source, ${supersededSessions.length === 1 ? 'is' : 'are'} kept but not combined (<a href="#superseded">Superseded sessions</a>)` : ''}. Every timing's headline is its minimum over all runs of the combined sessions, since noise on a computer only adds time; beside it are the median and interquartile range over all runs, the spread between the sessions' minimums, and a flag where a session's runs spread more than 5 %. The accuracy checks are in each session's own report${latestProblems ? ` (<a href="sessions/${latestProblems.name}/problems/report.html">the latest</a>)` : ''}; the methods are in benchmarks/README.md.</p>
+${source ? `<p>${source.currentVersion ? `Timed for Konjugate ${escapeXml(source.currentVersion)}: the engine ${sourceHtml(source)}, timed when package.json said ${escapeXml(source.konjugateVersion ?? 'no version')}, and nothing the engine is built from has changed since` : `Timed from Konjugate ${escapeXml(source.konjugateVersion ?? 'version not recorded')}, the engine ${sourceHtml(source)}`}: ${combinedParts.map((entry) => `${escapeXml(entry.part)} started ${escapeXml(utc(entry.startedAt))}${timedUncommitted(entry) && !entry.provenance ? ' (dirty: uncommitted changes)' : ''}`).join('; ')}.</p>\n` : ''}${uncommittedNotice(combinedParts)}${comparisons?.openModelica?.beta && comparisons.records.some((record) => record.tool === 'OpenModelica') ? `<p class="notice"><strong>OpenModelica here is a beta.</strong> Build ${escapeXml(comparisons.openModelica.build)} is a beta, not a release of OpenModelica; its results are marked (beta) throughout.</p>\n` : ''}<p class="lede">Konjugate evaluated against established tools, reproducibly, on this computer: ${sessions.length} timing session${sessions.length === 1 ? '' : 's'} combined${superseded.length ? `, all timed from that commit; ${supersededSessions.length} earlier session${supersededSessions.length === 1 ? '' : 's'}, timed from an older source, ${supersededSessions.length === 1 ? 'is' : 'are'} kept but not combined (<a href="#superseded">Superseded sessions</a>)` : ''}. Every timing's headline is its minimum over all runs of the combined sessions, since noise on a computer only adds time; beside it are the median and interquartile range over all runs, the spread between the sessions' minimums, and a flag where a session's runs spread more than 5 %. The accuracy checks are in each session's own report${latestProblems ? ` (<a href="sessions/${latestProblems.name}/problems/report.html">the latest</a>)` : ''}; the methods are in benchmarks/README.md.</p>
 <nav><p><a href="#sessions">Sessions</a> · <a href="#problems">Problem timings</a> · <a href="#scaling">Graph scalability</a>${superseded.length ? ' · <a href="#superseded">Superseded sessions</a>' : ''}</p></nav>
 <section id="sessions"><h2>Sessions and their conditions</h2>${sessionsTable(sessionEntries)}</section>
 <section id="problems"><h2>Problem timings</h2><p>Each problem's timing cases: the engine process's wall time and its own integration time.</p>${problems.rows.length ? suiteTable(problems.rows, { scaling: false }) : '<p>Not run in these sessions.</p>'}</section>

@@ -11,14 +11,12 @@
 //   3. Julia, the official build, downloaded and checked against its SHA-256, with julia/Manifest.toml's packages instantiated and
 //      precompiled in the tool home's own depot;
 //   4. OpenModelica, its command-line build for this computer from its build server, checked against its SHA-256 and proven by
-//      translating a small model and running it with every method the comparisons use, its symbolic Jacobian in use;
-//   5. optionally, OpenModelica's Docker image, pinned by digest, when Docker is running (skipped, and said, when it is not), for
-//      npm run benchmark:openmodelica until the comparisons run OpenModelica natively.
+//      translating a small model and running it with every method the comparisons use, its symbolic Jacobian in use.
 //
 // Run again, it checks each and repairs what is missing or not as pinned. --check only reports what is installed and its versions.
 // Building the engine is refused, naming the files, while any the timed engine or the benchmark harness is built from has uncommitted changes
 // (lib/sourceGuard.mjs): the engine built is the one a session times. --allow-uncommitted builds it regardless; --skip-engine skips it.
-// Other options: --skip-engine, --skip-openmodelica (both OpenModelica steps). macOS (arm64, x64) and Linux (x64, arm64); Windows is not supported.
+// Other options: --skip-engine, --skip-openmodelica. macOS (arm64, x64) and Linux (x64, arm64); Windows is not supported.
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -26,7 +24,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import os from 'node:os';
 import { join } from 'node:path';
 import {
-    downloads, juliaEnvironment, juliaExecutable, juliaProject, juliaVersion, omcExecutable, openModelica, openModelicaHome, openModelicaImage, openModelicaMethods, pythonExecutable, pythonVersion, requirementsLock, toolHome, uvEnvironment,
+    downloads, juliaEnvironment, juliaExecutable, juliaProject, juliaVersion, omcExecutable, openModelica, openModelicaHome, openModelicaMethods, pythonExecutable, pythonVersion, requirementsLock, toolHome, uvEnvironment,
     uvExecutable, uvVersion
 } from './comparisons/tools.mjs';
 import { engineDirectory, engineExecutable, repositoryRoot, shippedBuildType } from './lib/shippedEngine.mjs';
@@ -197,7 +195,7 @@ function proveOpenModelica() {
     ].join('\n'));
     const built = spawnSync(omcExecutable, ['build.mos'], { cwd: directory, encoding: 'utf8' });
     if (!existsSync(join(directory, 'KonjugateSetupCheck'))) throw new Error(`OpenModelica could not translate and compile a small model: ${`${built.stdout}${built.stderr}`.trim().slice(-600)}`);
-    const methods = Object.values(openModelicaMethods).flat();
+    const methods = Object.entries(openModelicaMethods);
     for (const [name, flags] of methods) {
         const ran = spawnSync('./KonjugateSetupCheck', [...flags, '-jacobian=coloredSymbolical', '-tolerance=1e-6', '-r=result.csv'], { cwd: directory, encoding: 'utf8' });
         const log = `${ran.stdout}${ran.stderr}`;
@@ -221,15 +219,6 @@ async function openModelicaNative() {
     return `${label}, as pinned; translated and ran a model with ${proveOpenModelica()}, the symbolic Jacobian in use`;
 }
 
-function openModelicaDocker() {
-    if (!capture('/usr/bin/env', ['which', 'docker'])) return 'skipped: Docker is not installed (OpenModelica is optional)';
-    if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) return 'skipped: Docker is not running (OpenModelica is optional; npm run benchmark:openmodelica pulls the image when it runs)';
-    const present = spawnSync('docker', ['image', 'inspect', openModelicaImage], { stdio: 'ignore' }).status === 0;
-    if (checkOnly) return present ? `image present (${openModelicaImage})` : 'image not pulled';
-    if (!present) run('docker', ['pull', '--platform', process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64', openModelicaImage]);
-    return `image present (${openModelicaImage})`;
-}
-
 async function main() {
     downloads();
     if (!checkOnly) mkdirSync(toolHome, { recursive: true });
@@ -238,8 +227,7 @@ async function main() {
         [`Engine (${shippedBuildType}, the shipped build)`, skip('engine') ? null : engine],
         [`Python ${pythonVersion} with SciPy`, python],
         [`Julia ${juliaVersion} with DifferentialEquations.jl`, julia],
-        [`OpenModelica ${openModelica.version}${openModelica.beta ? ' (beta)' : ''}, native`, skip('openmodelica') ? null : openModelicaNative],
-        ['OpenModelica (optional, Docker)', skip('openmodelica') ? null : openModelicaDocker]
+        [`OpenModelica ${openModelica.version}${openModelica.beta ? ' (beta)' : ''}`, skip('openmodelica') ? null : openModelicaNative]
     ];
     let failed = false;
     for (const [title, step] of steps) {
@@ -248,7 +236,7 @@ async function main() {
         try {
             const outcome = await step();
             console.log(`    ${outcome}`);
-            if (checkOnly && /not installed|NOT|not built|not pulled/.test(outcome) && !title.includes('Docker')) failed = true;
+            if (checkOnly && /not installed|NOT|not built/.test(outcome)) failed = true;
         } catch (error) {
             failed = true;
             console.error(`    ✕ ${error.message}`);

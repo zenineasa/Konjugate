@@ -64,7 +64,7 @@ function ownTree(table) {
 }
 
 // Docker Desktop's virtual machine, or Docker itself, running: it takes processor time and memory in the background. Timing waits for it to
-// be quit, except where KONJUGATE_QUIET_ALLOW_DOCKER=1 says the run is the one that needs it (OpenModelica, timed apart).
+// be quit; no benchmark uses it.
 const dockerPattern = /^\/Applications\/Docker\.app\/|^\S*com\.apple\.Virtualization\.VirtualMachine|^\S*\/(dockerd|colima|limactl|podman)(\s|$)/;
 export function dockerRunning(table = processTable()) {
     const own = ownTree(table);
@@ -131,7 +131,7 @@ export function obstacles({ quick }) {
     const own = ownTree(table);
     const compilers = table.filter((entry) => !own.has(entry.pid) && compilerPattern.test(entry.command.split(/\s+/)[0].split('/').at(-1)));
     if (compilers.length) reasons.push(`compiler or build tool running: ${[...new Set(compilers.map((entry) => entry.command.split(/\s+/)[0].split('/').at(-1)))].join(', ')}`);
-    if (process.env.KONJUGATE_QUIET_ALLOW_DOCKER !== '1' && dockerRunning(table)) reasons.push('Docker is running');
+    if (dockerRunning(table)) reasons.push('Docker is running');
     if (process.env.KONJUGATE_QUIET_STRICT === '1') {
         const { applications, leftovers } = electronProcesses(table, own);
         if (applications.length) reasons.push(`Electron applications running: ${applications.join(', ')}`);

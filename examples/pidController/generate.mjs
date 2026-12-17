@@ -4,7 +4,7 @@
 // app. A PI controller drawn from the Modelica Standard Library's blocks, exported by OpenModelica as an FMI 2.0 Co-Simulation FMU with
 // forward Euler inside, its binaries built from the FMU's own C sources for each platform this machine can reach:
 //
-//   1. OpenModelica in its Docker image pinned by digest (the one the benchmarks use, benchmarks/comparisons/tools.mjs), arm64: the
+//   1. OpenModelica in its Docker image pinned by digest (below; the image the benchmarks used until they ran OpenModelica natively), arm64: the
 //      Modelica Standard Library installed at a pinned version, the model checked, buildModelFMU with --fmiFlags=s:euler (a source FMU
 //      with an aarch64 Linux binary, which goes under binaries/aarch64-linux), and OpenModelica's own simulation of the model against
 //      the input series below, for comparison;
@@ -26,7 +26,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync } from 'fflate';
-import { openModelicaImage } from '../../benchmarks/comparisons/tools.mjs';
+// OpenModelica 1.27.1's image, pinned by digest: the FMU committed here was made with it.
+const openModelicaImage = 'openmodelica/openmodelica:v1.27.1-minimal@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const modelicaVersion = '4.1.0+maint.om';

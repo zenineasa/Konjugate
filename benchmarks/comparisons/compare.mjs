@@ -7,19 +7,17 @@
 // starting the process, loading or compiling (Konjugate's planning, the C++ compiler, Julia's packages and its first, compiling solve,
 // OpenModelica's translation and C compilation).
 //
-//   node benchmarks/comparisons/compare.mjs [--only <problem id text>] [--tools konjugate,export,scipy,julia] [--rounds 5]
+//   node benchmarks/comparisons/compare.mjs [--only <problem id text>] [--tools konjugate,export,scipy,julia,openmodelica] [--rounds 5]
 //        [--output <dir>] [--wait-for-quiet] [--python <venv python>] [--julia <julia>]
-//   node benchmarks/comparisons/compare.mjs --tools openmodelica ...      phase 2, with Docker running (and quit for phase 1)
 //
 // The tools are interleaved so that drift (heat, background work) falls on all of them alike: for each problem, after an untimed setup,
-// each round runs every tool in turn, Konjugate, its C++ export, SciPy, Julia, and each tool runs every one of its
+// each round runs every tool in turn, Konjugate, its C++ export, SciPy, Julia, OpenModelica, and each tool runs every one of its
 // configurations once untimed (warm-up) and once timed; the rounds repeat. SciPy and Julia stay running between rounds (each serves
 // commands on its standard input), so Julia compiles each method once. A configuration whose timed run took longer than 20 s is timed in
 // three rounds only, one longer than 120 s in the first only, and tighter tolerances of its method are not run. With --wait-for-quiet every
-// timed run is preceded by the quiet check of lib/quiet.mjs, and each problem by its full gate. OpenModelica runs only in a Linux container
-// under Docker here, whose virtual machine would disturb the native tools: it is a second phase of its own (--tools openmodelica), its
-// errors comparable with the rest and its times not, as the report says. The computer's state (load, power, thermal
-// state) is recorded at the start and the end. Timing is local: run it on a quiet computer on mains power (the README's Timing).
+// timed run is preceded by the quiet check of lib/quiet.mjs, and each problem by its full gate. OpenModelica runs natively, its
+// executables started for each run, its model translated and compiled once per problem in the untimed setup. The computer's state (load,
+// power, thermal state) is recorded at the start and the end. Timing is local: run it on a quiet computer on mains power (the README's Timing).
 
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -34,15 +32,15 @@ import { conditions, engineBuild, machineDetails } from '../lib/machine.mjs';
 import { resultsDirectory, sourceIdentity } from '../lib/results.mjs';
 import { errorMetrics, spread } from '../lib/metrics.mjs';
 import { createQuietGate } from '../lib/quiet.mjs';
-import { createOpenModelica, solvers as openModelicaSolvers } from './openmodelica/openmodelica.mjs';
+import { createOpenModelica } from './openmodelica/openmodelica.mjs';
 import { comparisonProblems, families, tolerances, toolSpecification } from './problems.mjs';
 import { startServer } from './runnerServer.mjs';
-import { juliaArguments, juliaEnvironment, juliaLauncher, pythonExecutable } from './tools.mjs';
+import { juliaArguments, juliaEnvironment, juliaLauncher, openModelica as openModelicaBuild, pythonExecutable } from './tools.mjs';
 
 const { values: options } = parseArgs({
     options: {
         only: { type: 'string' },
-        tools: { type: 'string', default: 'konjugate,export,scipy,julia' },
+        tools: { type: 'string', default: 'konjugate,export,scipy,julia,openmodelica' },
         rounds: { type: 'string', default: '5' },
         output: { type: 'string' },
         engine: { type: 'string' },
@@ -57,9 +55,8 @@ const tools = new Set(options.tools.split(','));
 const here = import.meta.dirname;
 const quietCommand = options['wait-for-quiet'] ? `${process.execPath} ${join(repositoryRoot, 'benchmarks', 'lib', 'quiet.mjs')} --wait` : '';
 const quiet = options['wait-for-quiet'] ? createQuietGate() : null;
-// Phase 1 times the native tools together; OpenModelica, in a Linux container under Docker, runs as phase 2, apart (README, Comparisons).
-const phase = tools.size === 1 && tools.has('openmodelica') ? 'openmodelicaInDocker' : 'native';
-if (phase === 'native' && tools.has('openmodelica')) console.warn('OpenModelica runs in Docker, whose virtual machine disturbs the native tools: run it on its own, --tools openmodelica, with Docker quit for the rest.');
+// Every tool is timed natively, together, in one phase (earlier sessions also had one of OpenModelica in Docker, apart).
+const phase = 'native';
 // As the exported file's own header tells its user to compile it, the optimisation the shipped engine is built with too.
 const compileFlags = ['-std=c++20', '-O2', '-DNDEBUG'];
 const longRun = 20;
@@ -88,8 +85,7 @@ const keyOf = (record) => [record.problem, record.tool, record.method, record.sw
 const seriesOf = (record) => [record.problem, record.tool, record.method, record.switching ?? ''].join('|');
 
 function familyOf(tool, method) {
-    if (tool === 'OpenModelica') return 'multistep';
-    const property = { Konjugate: 'konjugate', 'Konjugate C++ export': 'konjugate', SciPy: 'scipy', Julia: 'julia' }[tool];
+    const property = { Konjugate: 'konjugate', 'Konjugate C++ export': 'konjugate', SciPy: 'scipy', Julia: 'julia', OpenModelica: 'openmodelica' }[tool];
     return Object.entries(families).find(([, family]) => family[property].includes(method))?.[0] ?? null;
 }
 
@@ -245,7 +241,7 @@ async function main() {
                     openModelicaTranslation[problem.id] = await openModelica.build(problem);
                     console.log(`  OpenModelica: translated in ${openModelicaTranslation[problem.id].translation.toFixed(2)} s, C compiled in ${openModelicaTranslation[problem.id].compile.toFixed(2)} s`);
                 } catch (error) {
-                    add({ problem: problem.id, tool: 'OpenModelica', method: 'dassl', tolerance: null, ok: false, error: error.message.slice(0, 300) });
+                    add({ problem: problem.id, tool: 'OpenModelica', method: familiesHere.flatMap((family) => family.openmodelica)[0], tolerance: null, ok: false, error: error.message.slice(0, 300) });
                 }
             }
             // Which rounds each configuration is timed in, decided from its first: all, three, or the first only; and the tolerances not
@@ -339,11 +335,11 @@ async function main() {
                     }
                 }
                 if (openModelica && openModelicaTranslation[problem.id]) {
-                    for (const solver of openModelicaSolvers) {
+                    for (const solver of familiesHere.flatMap((family) => family.openmodelica)) {
                         const series = [problem.id, 'OpenModelica', solver, ''].join('|');
                         for (const relative of tolerances) {
                             if (!allowed(series, relative, round)) continue;
-                            const record = { problem: problem.id, tool: 'OpenModelica', method: solver, tolerance: relative };
+                            const record = { problem: problem.id, tool: 'OpenModelica', method: solver, tolerance: relative, ...(openModelica.beta ? { beta: true } : {}) };
                             try {
                                 const warm = await openModelica.run(problem, solver, relative, round === 1 ? reference.samples : null);
                                 if (quiet) await quiet.beforeTimedRun(`OpenModelica ${solver} ${problem.id}`);
@@ -414,7 +410,7 @@ async function main() {
     const kept = (previous?.records ?? []).filter((record) => !ran.has(`${record.problem}|${record.tool}`));
     const summary = {
         description: 'Konjugate evaluated against established tools, reproducibly: benchmarks/comparisons/ (README, Comparisons with established tools)',
-        updatedAt: new Date().toISOString(), machine, conditions: { ...(previous?.conditions ?? {}), [phase]: { start: startConditions, end: endConditions } }, rounds, versions, startup, references, openModelicaTranslation, tolerances, families,
+        updatedAt: new Date().toISOString(), machine, ...(openModelica ? { openModelica: { build: openModelicaBuild.version, beta: openModelicaBuild.beta } } : {}), conditions: { ...(previous?.conditions ?? {}), [phase]: { start: startConditions, end: endConditions } }, rounds, versions, startup, references, openModelicaTranslation, tolerances, families,
         problems: comparisonProblems().map(({ id, title, kind, stiff, run, compared, skipped, initial }) => ({ id, title, kind, stiff, run, states: initial.length, compared: compared.length, skipped })),
         quietGate: { ...(previous?.quietGate ?? {}), [phase]: quiet?.summary() ?? null },
         records: [...kept, ...records]

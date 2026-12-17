@@ -20,6 +20,7 @@ import { readDataLog } from './dataLog.mjs';
 import { LoggerCsvReader, readLoggerCsv } from './loggerCsv.mjs';
 import { followDataLog } from './dataLogFollower.mjs';
 import { DataLogWriter } from './dataLogWriter.mjs';
+import { deviceLabel, followModbus } from './modbusSource.mjs';
 import { followMqtt } from './mqttSource.mjs';
 import { followOpcUa } from './opcuaSource.mjs';
 import { followPush } from './pushSource.mjs';
@@ -205,10 +206,10 @@ export class LiveTwin {
                 this.#fail(error);
             }
         };
-        if (!['file', 'recording', 'mqtt', 'opcua', 'push'].includes(source.kind)) {
+        if (!['file', 'recording', 'mqtt', 'opcua', 'modbus', 'push'].includes(source.kind)) {
             throw new LocalizedError('liveTwin.sourceKinds');
         }
-        if (['mqtt', 'opcua', 'push'].includes(source.kind)) this.recordedTo = source.recordTo ?? null;
+        if (['mqtt', 'opcua', 'modbus', 'push'].includes(source.kind)) this.recordedTo = source.recordTo ?? null;
         this.#startSource(source, { onHeader, onObservations });
         // Stopped while its source was starting (its header refused, read before the source was handed back): that source is stopped too.
         if (this.#stopped) Promise.resolve(this.#source?.stop()).catch(() => {});
@@ -231,14 +232,19 @@ export class LiveTwin {
                         .catch((error) => this.#fail(error));
                 }
             });
-        } else if (source.kind === 'mqtt' || source.kind === 'opcua' || source.kind === 'push') {
-            // A broker, an OPC UA server and the push service keep no history: what arrives is also written to a data log, to replay
-            // later.
+        } else if (['mqtt', 'opcua', 'modbus', 'push'].includes(source.kind)) {
+            // A broker, an OPC UA server, a Modbus device and the push service keep no history: what arrives is also written to a data
+            // log, to replay later.
             let recording = null;
-            const follow = { mqtt: followMqtt, opcua: followOpcUa, push: (_url, options) => followPush(source.hub, options) }[source.kind];
-            const label = { mqtt: `MQTT ${source.url}`, opcua: `OPC UA ${source.url}`, push: t('liveTwin.source.pushService') }[source.kind]; // i18n-ignore: a protocol's name and its address
+            const follow = {
+                mqtt: followMqtt, opcua: followOpcUa, push: (_url, options) => followPush(source.hub, options),
+                modbus: (_url, options) => followModbus(source.device, { ...options, map: source.map, interval: source.interval })
+            }[source.kind];
+            const label = { mqtt: `MQTT ${source.url}`, opcua: `OPC UA ${source.url}`, modbus: source.device ? `Modbus ${deviceLabel(source.device)}` : '', push: t('liveTwin.source.pushService') }[source.kind]; // i18n-ignore: a protocol's name and its address
             this.#source = follow(source.url, {
                 signals: source.signals, options: source.options, security: source.security, pkiFolder: source.pkiFolder, trustServer: source.trustServer,
+                // What a polled source has to say while it runs (a device stopped answering, and answers again): the twin's events.
+                onNote: (message) => { if (!this.#stopped) this.#onEvent({ type: 'note', message }); },
                 onHeader: (header) => {
                     onHeader(header);
                     if (source.recordTo) {
@@ -253,6 +259,10 @@ export class LiveTwin {
                 onError: (error) => this.#fail(error)
             });
             this.recordedTo = source.recordTo ?? null;
+            // A polled device keeps no clock: its readings are timed when they were asked for, which the twin says, with the traffic.
+            if (source.kind === 'modbus' && Number.isFinite(this.#source.requestsPerMinute)) {
+                this.#onEvent({ type: 'note', message: t('liveTwin.modbusTiming', { seconds: String((source.interval ?? 1000) / 1000), requests: this.#source.requestsPerMinute }) });
+            }
             // What an OPC UA server granted: the limit on how fast a change can be seen, said once the server has answered.
             this.#source.sampling?.then((intervals) => {
                 const slowest = Math.max(...Object.values(intervals).filter((interval) => interval > 0));

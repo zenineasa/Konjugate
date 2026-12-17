@@ -76,6 +76,22 @@
         </form>
     </dialog>
 
+    <!-- A Modbus register map, edited row by row, each row read once against the device (src/twinWindow/twin.mjs). -->
+    <dialog id="mapDialog" class="demosDialog mapDialog" aria-labelledby="mapDialogTitle">
+        <form method="dialog">
+            <h2 id="mapDialogTitle" data-i18n="twin.setup.mapEditor.title">Register map</h2>
+            <div class="mapTableScroll"><table id="mapTable" class="mapTable"></table></div>
+            <p id="mapStatus" class="status" role="status"></p>
+            <footer>
+                <button id="mapAddRow" type="button" data-i18n="twin.setup.mapEditor.addRow">Add a row</button>
+                <button id="mapSaveAs" type="button" data-i18n="twin.setup.mapEditor.saveAs">Save as CSV…</button>
+                <span class="spacer"></span>
+                <button type="submit" value="cancel" data-i18n="common.cancel">Cancel</button>
+                <button type="submit" value="done" class="primary" id="mapDone" data-i18n="twin.setup.mapEditor.done">Done</button>
+            </footer>
+        </form>
+    </dialog>
+
     <!-- What the twin follows, changed while it runs (src/twinWindow/follow.mjs). -->
     <dialog id="followDialog" class="demosDialog followDialog" aria-labelledby="followDialogTitle">
         <form method="dialog">
@@ -120,6 +136,7 @@
                 <button type="button" data-source="file"><strong data-i18n="twin.setup.aLogFile">A log file</strong><small data-i18n="twin.setup.oneALoggerIs">one a logger is writing, or a finished recording</small></button>
                 <button type="button" data-source="mqtt"><strong data-i18n="twin.setup.anMqttBroker">An MQTT broker</strong><small data-i18n="twin.setup.topicsYourInstrumentsPublish">topics your instruments publish to</small></button>
                 <button type="button" data-source="opcua"><strong data-i18n="twin.setup.anOpcUaServer">An OPC UA server</strong><small data-i18n="twin.setup.aPlcOrThe">a PLC, or the gateway in front of your instruments</small></button>
+                <button type="button" data-source="modbus"><strong data-i18n="twin.setup.aModbusDevice">A Modbus device</strong><small data-i18n="twin.setup.aMeterADrive">a meter, a drive or a PLC, by its register map</small></button>
                 <button type="button" data-source="push"><strong data-i18n="twin.setup.aScriptSendingReadings">A script sending readings</strong><small data-i18n="twin.setup.toKonjugateSPush">to Konjugate's push service</small></button>
             </div>
             <p class="demoLink" data-i18n="twin.setup.noEquipmentAtHand">No equipment at hand? <button id="openDemos" type="button" class="linkButton" data-i18n="twin.setup.openDemos">See a demonstration</button></p>
@@ -144,6 +161,15 @@
                     <label class="field"><span data-i18n="twin.setup.server">Server</span><input id="opcuaUrl" type="text" spellcheck="false" value="opc.tcp://localhost:4840"></label>
                     <label class="field"><span data-i18n="twin.setup.security">Security</span><select id="opcuaSecurity"><option value="none" data-i18n="twin.setup.none">None</option><option value="sign" data-i18n="twin.setup.sign">Sign</option><option value="signAndEncrypt" data-i18n="twin.setup.signAndEncrypt">Sign and encrypt</option></select></label>
                     <button id="opcuaBrowse" type="button" data-i18n="twin.setup.opcuaBrowse">Browse the tags</button>
+                </div>
+                <div data-form="modbus" hidden>
+                    <label class="field"><span data-i18n="twin.setup.modbusDevice">Device</span><input id="modbusHost" type="text" spellcheck="false" value="localhost"></label>
+                    <label class="field"><span data-i18n="twin.setup.modbusPort">Port</span><input id="modbusPort" class="narrow" type="number" min="1" max="65535" value="502"></label>
+                    <label class="field"><span data-i18n="twin.setup.modbusUnit">Unit ID</span><input id="modbusUnit" class="narrow" type="number" min="0" max="255" value="1"></label>
+                    <div class="field"><span data-i18n="twin.setup.modbusMap">Register map</span><div class="fileChoice"><button id="modbusChooseMap" type="button" data-i18n="twin.setup.modbusChooseMap">Choose a register map…</button><span id="modbusMapName" data-i18n="twin.setup.modbusNoMap">none chosen</span><button id="modbusEditMap" type="button" class="linkButton" data-i18n="twin.setup.modbusEditMap" hidden>Edit the map</button><input id="modbusMapInput" type="file" accept=".csv,text/csv" hidden></div></div>
+                    <label class="field"><span data-i18n="twin.setup.modbusInterval">Read every</span><select id="modbusInterval"><option value="1000">1 s</option><option value="2000">2 s</option><option value="5000">5 s</option><option value="10000">10 s</option><option value="60000">60 s</option></select></label>
+                    <button id="modbusRead" type="button" data-i18n="twin.setup.modbusRead">Read the registers</button>
+                    <p class="hint modbusHint" data-i18n="twin.setup.modbusOneConnection">Konjugate keeps one connection to the device while the twin runs, and reads only. Many devices accept only a few connections: tell the site's operator first.</p>
                 </div>
                 <div data-form="push" hidden>
                     <p id="pushState" class="hint"></p>

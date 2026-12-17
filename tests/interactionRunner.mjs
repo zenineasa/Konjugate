@@ -39,6 +39,7 @@ import { existsSync } from 'node:fs';
 import { packedFileName, platformKey, zigPin } from '../src/toolchainPins.mjs';
 import { createPackageArchive } from '../src/packageArchive.mjs';
 import { startRigServer } from './fixtures/opcuaRigServer.mjs';
+import { startModbusDevice } from './fixtures/modbusDevice.mjs';
 import { groupTutorials } from '../src/tutorials/index.mjs';
 import { olderProviderSource } from '../src/providerTemplate.mjs';
 import { labVesselProject } from '../scripts/generateLabVesselModel.mjs';
@@ -10503,6 +10504,73 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
 
+    await run('a live twin follows a Modbus device with the steps of MQTT and OPC UA: its register map read, a row read once in the map\'s table, what arrives recorded, and the setup back next time', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-modbus-'));
+        // The rig's meter: the heater's power and the tank's temperature as 32 bit floats, the temperature rising a little each second.
+        const float = (value) => { const view = new DataView(new ArrayBuffer(4)); view.setFloat32(0, value); return [view.getUint16(0), view.getUint16(2)]; };
+        const device = await startModbusDevice({ holding: { 0: float(1000)[0], 1: float(1000)[1], 2: float(293.15)[0], 3: float(293.15)[1] } });
+        let temperature = 293.15;
+        const warming = setInterval(() => { temperature += 0.05; const [high, low] = float(temperature); device.set('holding', 2, high); device.set('holding', 3, low); }, 1000);
+        const map = 'name,kind,address,type,order,bit,scale,offset,invalid,counter,unit\nHeaterPower,holding,0,float32,ABCD,,,,,,W\nTankTemperature,holding,2,float32,ABCD,,,,,,K\n';
+        try {
+            const projectPath = join(directory, 'rig.kjt');
+            await writeFile(projectPath, await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRig.kjt')));
+            const before = driver.allHandles();
+            await driver.simulateOsFileOpen(projectPath);
+            const opened = await driver.waitForNewHandle(before);
+            await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
+            let twin = await openTwinWindow(opened);
+            // The same steps as MQTT and OPC UA: the tile, where the device is, find its signals; here by the register map.
+            await evaluate(twin, `document.querySelector('[data-source="modbus"]').click()`);
+            assert.equal(await evaluate(twin, `document.querySelector('[data-form="modbus"]').hidden`), false, 'The Modbus device\'s form is shown.');
+            await setField(twin, '#modbusHost', device.host);
+            await setField(twin, '#modbusPort', String(device.port));
+            await evaluate(twin, `document.querySelector('#modbusRead').click()`);
+            await waitFor(twin, `document.querySelector('#sourceStatus').textContent === ${trIn('twin.setup.source.noMap')}`, 'Reading without a map did not ask for one.');
+            await evaluate(twin, `(() => { const transfer = new DataTransfer(); transfer.items.add(new File([${JSON.stringify(map)}], 'rigMeter.csv', { type: 'text/csv' })); const input = document.querySelector('#modbusMapInput'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await waitFor(twin, `document.querySelector('#modbusMapName').textContent === 'rigMeter.csv' && !document.querySelector('#modbusEditMap').hidden`, 'The register map was not taken.');
+            await evaluate(twin, `document.querySelector('#modbusRead').click()`);
+            await waitFor(twin, `document.querySelector('#sourceStatus').textContent.startsWith(${trIn('twin.setup.source.readRegisters', { count: 2, failed: 0 })})`, 'Reading the registers did not find the map\'s two signals.');
+            assert.ok((await evaluate(twin, `document.querySelector('#sourceStatus').textContent`)).includes(tr('twin.setup.source.traffic', { requests: 60 })), 'The traffic the twin will cause is said before it runs.');
+            const row = (name) => `#mappingRows .mappingRow[data-signal="${name}"]`;
+            await waitFor(twin, `document.querySelector('${row('TankTemperature')}').classList.contains('confident') && document.querySelector('${row('HeaterPower')}').classList.contains('confident')`, 'The registers were not matched to the rig by the suggestions.');
+            // The map's table: a row read once against the device shows the number it returns now.
+            await evaluate(twin, `document.querySelector('#modbusEditMap').click()`);
+            await waitFor(twin, `document.querySelector('#mapDialog').open && document.querySelectorAll('#mapTable tr').length === 3`, 'The map\'s table did not open with its two rows.');
+            await evaluate(twin, `document.querySelectorAll('#mapTable tr')[1].querySelector('td:last-child button').click()`);
+            await waitFor(twin, `/^1000 W$/.test(document.querySelectorAll('#mapTable tr')[1].querySelector('td.now').textContent)`, 'Read once did not show the heater\'s 1000 W.');
+            await evaluate(twin, `document.querySelector('#mapDone').click()`);
+            await waitFor(twin, `!document.querySelector('#mapDialog').open && document.querySelector('${row('TankTemperature')}').classList.contains('confident')`, 'Done lost the mapping.');
+            await evaluate(twin, `document.querySelector('#openRoom').click()`);
+            await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('liveTwin.modbusTiming', { seconds: '1', requests: 60 }, { within: true })}.test(item.textContent))`, 'The twin did not say how a Modbus device\'s readings are timed.', 60000);
+            const events = await twinEvents(twin);
+            assert.ok(events.some((text) => trPattern('liveTwin.modbusTiming', { seconds: '1', requests: 60 }, { within: true }).test(text)), `The twin says its readings are timed when asked for: ${events.join(' | ')}`);
+            // Readings have come once the twin has learnt their pace from them.
+            await waitFor(twin, `document.querySelector('#healthTwin').textContent !== ${trIn('twin.room.startingReadingPace')}`, 'The twin did not learn the readings\' pace from the device.', 60000);
+            await evaluate(twin, `document.querySelector('#roomStop').click()`);
+            await waitFor(twin, `Boolean(window.__debugTwinWindow.summary()?.recordedTo)`, 'Stopping did not say where the readings were recorded.', 15000);
+            const recorded = readDataLog(await readFile((await evaluate(twin, `window.__debugTwinWindow.summary()`)).recordedTo, 'utf8'));
+            assert.ok(recorded.observations.length >= 2, `What arrived is recorded: ${recorded.observations.length} readings.`);
+            assert.ok(recorded.header.source.startsWith('Modbus '), recorded.header.source);
+            await twin.close();
+            // Next time: the device, the map and its name come back, and reading the registers brings the mapping back.
+            twin = await openTwinWindow(opened);
+            await waitFor(twin, `document.querySelector('[data-source="modbus"]').getAttribute('aria-pressed') === 'true'`, 'The Modbus source was not chosen again.');
+            assert.equal(await evaluate(twin, `document.querySelector('#modbusHost').value`), device.host);
+            assert.equal(await evaluate(twin, `document.querySelector('#modbusPort').value`), String(device.port));
+            assert.equal(await evaluate(twin, `document.querySelector('#modbusMapName').textContent`), 'rigMeter.csv', 'The register map came back with the project.');
+            await evaluate(twin, `document.querySelector('#modbusRead').click()`);
+            await waitFor(twin, `document.querySelector('${row('TankTemperature')}')?.classList.contains('confident')`, 'Reading the registers again did not bring the mapping back.');
+            await twin.close();
+            assert.deepEqual([...new Set(device.received)].filter((code) => ![1, 2, 3, 4].includes(code)), [], 'Read-only: the window sent nothing but reads.');
+            await evaluate(opened, `window.confirm = () => true; undefined`);
+            await closeWhenValidated(opened);
+        } finally {
+            clearInterval(warming);
+            await device.close();
+        }
+    }, { skip: !driver.capabilities.multiWindow && 'opens its own project window through an OS-style file open; no web-edition equivalent' });
+
     await run('the Live twin button opens the twin\'s window: with another model open, one click on the drifting rig opens its model and its control room, which warns of the drift', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'konjugate-twin-'));
         const projectPath = join(directory, 'vessel.kjt');
@@ -10519,7 +10587,7 @@ export async function runInteractionTests(driver) {
         await twinWindowLoaded(twin);
         await waitFor(twin, `document.querySelector('#modelSummary').textContent.length > 0`, 'The twin window did not show the model.');
         await twinWindowSettled(twin);
-        assert.equal(await evaluate(twin, `document.querySelectorAll('.sourceTiles [data-source]').length`), 4, 'Four places the readings can come from.');
+        assert.equal(await evaluate(twin, `document.querySelectorAll('.sourceTiles [data-source]').length`), 5, 'Five places the readings can come from.');
 
         // The drifting rig's readings against the vessel's model match nothing: one click opens the rig's model in the project window,
         // matches the readings to it, and goes into the control room.

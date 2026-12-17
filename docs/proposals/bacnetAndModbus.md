@@ -98,7 +98,7 @@ The map is a CSV, so it can be written from a manual's table, kept beside the pr
 
 [Digital twin connections](digitalTwinConnections.md) says nothing in the twin writes to a device. Here that is enforced in the adapter and not left to care:
 
-- **Modbus** uses only function codes 1 to 4 (read coils, discrete inputs, holding registers, input registers). The libraries can write, so the adapter reaches them through a thin wrapper that offers only those four reads; nothing else in Konjugate imports the library.
+- **Modbus** uses only function codes 1 to 4 (read coils, discrete inputs, holding registers, input registers). Konjugate's own client builds those four requests and no other, so no write can be sent by a bug or a project file.
 - **BACnet** uses Who-Is, ReadProperty, ReadPropertyMultiple and SubscribeCOV, and its cancellation, through the same kind of wrapper. It has no WriteProperty, and no services that reinitialise a device or change its time. A subscription is not quite reading: it adds an entry to the device's subscription table, which is why it is chosen per device, capped and cancelled (above).
 - **Proved by the devices, not by reading the code.** The simulated devices record every Modbus function code and BACnet service they receive, across the whole test suite, and a test fails if any is outside those lists, whatever the adapter or the library would have sent.
 - Advising and commanding stay under "Later" in [Digital twin connections](digitalTwinConnections.md), and would come as a new authority with its own limits, never as a setting here.
@@ -151,7 +151,7 @@ Neither protocol should be written from scratch. Compared on 17 December 2026:
 
 | Library | Licence | Last release | Verdict |
 | --- | --- | --- | --- |
-| `modbus-serial` 8.0.25 | ISC | March 2026 | **Chosen for Modbus.** About 49,000 downloads a week; `serialport` is an optional dependency, so TCP ships with no native module and serial can come later; it has a TCP server, the simulated device the tests need |
+| `modbus-serial` 8.0.25 | ISC | March 2026 | **The simulated device in the tests, not the client.** About 49,000 downloads a week; its TCP server, written independently of Konjugate's client, is what the tests read. As a development dependency it is left out of every package |
 | `jsmodbus` 5.0.0 | MIT | September 2026 | As widely used, but carries a command-line library the adapter would not use |
 | `@bacnet-js/client` 3.3.2 | MIT | May 2026 | **Chosen for BACnet.** The maintained successor of `bacstack`; reaches routed devices (a network number and address), segments long answers, can share a port (`reuseAddr`), and answers ReadProperty, ReadPropertyMultiple, I-Am and change of value, so it is the simulated device too |
 | `node-bacnet` 0.2.4 | MIT | June 2020 | Not maintained for six years |
@@ -163,7 +163,7 @@ What still decides them, when each step starts:
 - **Packaging**: serial ports need a native module (`serialport`), built for each platform and for Electron's version, and signed with the app. That is the biggest risk, and the reason serial (RTU) comes after TCP.
 - **The real device** (below): a library that fails against one is replaced before the step is called built.
 
-If a library is not good enough, the fallback for Modbus is small: its frames are a few dozen lines to build and to read, and the TCP form needs nothing but a socket. BACnet is not small, and the fallback there is a narrower adapter (ReadProperty over polling only, no COV, no discovery) over the library's lowest layer.
+**Modbus TCP is Konjugate's own client** (decided when stage 1 was built, 17 December 2026): a socket and the four read requests, about a hundred lines in `src/modbusSource.mjs`. It ships no dependency and no native module, and it is read-only by construction, since it builds no other request; a library would carry every write the protocol has. If a library is not good enough, the fallback for Modbus is small: its frames are a few dozen lines to build and to read, and the TCP form needs nothing but a socket. BACnet is not small, and the fallback there is a narrower adapter (ReadProperty over polling only, no COV, no discovery) over the library's lowest layer.
 
 ## How it will be tested
 
@@ -201,7 +201,7 @@ The reason to build this is that a lab or a plant that has a BMS can point Konju
 
 Each step proved on a simulated device first, and on a real one before it is called built.
 
-1. **Modbus TCP**, the register map, **Read the registers**, polling in blocks, one connection, quality, the read-only test, the test through the rig and the same steps as MQTT. It is the smallest, the most widely met, and it forces the timing and recording decisions that BACnet then reuses.
+1. **Modbus TCP**, the register map, **Read the registers**, polling in blocks, one connection, quality, the read-only test, the test through the rig and the same steps as MQTT. Built 17 December 2026, on simulated devices: `src/modbusSource.mjs` (the client and the follower), `src/registerMap.mjs` (the map's rules, shared with the twin's window and its map editor), `tests/modbusSource.test.mjs`, `tests/engine/modbusSource.mjs` (each fault, and the read-only check across them all), `tests/engine/liveTwinModbus.mjs` (the rig's six hours through a device's registers, 31 moves, the same to the bit as from its own log) and an interaction scenario through the twin's window. Waits on a real device before it is called built. It is the smallest, the most widely met, and it forces the timing and recording decisions that BACnet then reuses.
 2. **BACnet/IP** with the device given: devices on IP and routed devices, browse the object list, poll with ReadPropertyMultiple split to the device's answer size, units, quality from status flags, the same tests.
 3. **BACnet discovery** (Who-Is, with an instance range) and listening on 47808, the BBMD option, and change of value, opt-in and capped, with its renewals, its cancellation and the slow poll beside it.
 4. **Modbus over a serial line**, after the packaging of the serial module has been shown to work in every build.

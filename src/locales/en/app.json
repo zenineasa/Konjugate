@@ -469,5 +469,6 @@
     "dialog.changedOnDisk.reloadDetail": "Another program saved it, perhaps an AI agent or a sync service. Open it as it is now?",
     "dialog.changedOnDisk.reloadDetailUnsaved": "Another program saved it, perhaps an AI agent or a sync service. Opening it as it is now loses the changes you have not saved here.",
     "dialog.changedOnDisk.keep": "Keep this window’s",
-    "dialog.changedOnDisk.reload": "Open the new version"
+    "dialog.changedOnDisk.reload": "Open the new version",
+    "dialog.saveRegisterMap": "Save the register map"
 }

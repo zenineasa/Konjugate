@@ -73,6 +73,7 @@ import { LiveTwin } from './liveTwinHost.mjs';
 import { describeRefit } from './twinOutline.mjs';
 import { twinDemonstrations, twinDemonstrationVariants } from './twinDemonstrations.mjs';
 import { eventText } from './twinEventText.mjs';
+import { readModbusRegisters } from './modbusSource.mjs';
 import { listenToBroker } from './mqttSource.mjs';
 import { PushServiceHost } from './pushServiceHost.mjs';
 import { pushCliUsage, runPushCli } from './pushCli.mjs';
@@ -5364,7 +5365,7 @@ const liveTwinFor = (event) => {
 async function recordingPathFor(source, projectPath) {
     const folder = projectPath ? join(dirname(projectPath), 'recordings') : join(app.getPath('userData'), 'recordings');
     await mkdir(folder, { recursive: true });
-    const host = source.kind === 'push' ? 'pushed' : (() => { try { return new URL(source.url).hostname || 'broker'; } catch { return 'broker'; } })();
+    const host = source.kind === 'push' ? 'pushed' : source.kind === 'modbus' ? `modbus ${source.device?.host ?? 'device'}` : (() => { try { return new URL(source.url).hostname || 'broker'; } catch { return 'broker'; } })();
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const path = join(folder, `${host.replace(/[^A-Za-z0-9-]/g, '-')} ${stamp}.csv`);
     madeRecordings.add(path);
@@ -5402,6 +5403,18 @@ ipcMain.handle('liveTwinDemo', async (_event, variant = 'steady') => {
         log: { content: await readFile(join(examplesDir, 'dataSources', demo.log), 'utf8'), fileName: demo.log },
         speed: demo.speed
     };
+});
+// "Read the registers" (src/modbusSource.mjs): a Modbus device's rows read once from the register map the person chose, so a wrong
+// address or word order is seen before anything is mapped.
+ipcMain.handle('liveTwinReadModbus', async (_event, device, map) => readModbusRegisters(device, map));
+// A register map edited in the twin's window, saved where the person chooses, to keep beside the project or share.
+ipcMain.handle('liveTwinSaveRegisterMap', async (event, map, fileName) => {
+    const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+        title: t('dialog.saveRegisterMap'), defaultPath: fileName || 'registers.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] // i18n-ignore: a file type's name
+    });
+    if (canceled || !filePath) return null;
+    await writeFile(filePath, map);
+    return basename(filePath);
 });
 // Konjugate's own OPC UA certificate, and the servers it has been told to trust, in the app's own folder.
 const opcUaPkiFolder = () => join(app.getPath('userData'), 'opcua-pki');
@@ -5483,7 +5496,7 @@ ipcMain.handle('liveTwinStart', async (event, settings, source, projectPath = nu
     await closeTwinRecord(owner.id);
     if (source.kind === 'push' && !pushServiceHost().state().listening) throw new LocalizedError('main.error.pushNotListening');
     if (source.kind === 'push') source = { kind: 'push', signals: source.signals, hub: pushServiceHost().hub, recordTo: await recordingPathFor(source, projectPath) };
-    if (source.kind === 'mqtt' || source.kind === 'opcua') source = { ...source, recordTo: await recordingPathFor(source, projectPath), ...(source.kind === 'opcua' ? { pkiFolder: opcUaPkiFolder() } : {}) };
+    if (['mqtt', 'opcua', 'modbus'].includes(source.kind)) source = { ...source, recordTo: await recordingPathFor(source, projectPath), ...(source.kind === 'opcua' ? { pkiFolder: opcUaPkiFolder() } : {}) };
     const recordFolder = source.recordTo ? null : await mkdtemp(join(tmpdir(), 'konjugateTwin-'));
     // The twin is named before it is made, so an event can never find it unassigned (a LiveTwin sends none while it is being made).
     let twin = null;

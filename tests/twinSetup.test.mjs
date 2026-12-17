@@ -189,3 +189,13 @@ test('what else a twin follows: all up to the threshold, none past it, and a cho
     assert.deepEqual(statesWithoutSensor(document, { outputs: [2], inputs: [50] }), [4]);
     assert.deepEqual(statesWithoutSensor(document, { outputs: [2] }), [4, 6]);
 });
+
+test('a Modbus source keeps its device, its interval and its register map, and refuses what is out of range', () => {
+    const map = 'name,kind,address\nSupply,holding,0\n';
+    const setup = normalizeTwinSetup({ source: { kind: 'modbus', host: '10.0.0.5', port: 1502, unitId: 3, interval: 5000, maxRegisters: 60, map, mapName: 'meter.csv' } });
+    assert.deepEqual(setup.source, { kind: 'modbus', host: '10.0.0.5', port: 1502, unitId: 3, interval: 5000, maxRegisters: 60, map, mapName: 'meter.csv' });
+    // Faster than once a second is refused for a device on a control network: the default comes back, as for any value out of range.
+    const odd = normalizeTwinSetup({ source: { kind: 'modbus', host: 'meter', port: 0, unitId: 300, interval: 10, maxRegisters: 500, map: 7 } });
+    assert.deepEqual(odd.source, { kind: 'modbus', host: 'meter', port: 502, unitId: 1, interval: 1000, maxRegisters: 125, map: '', mapName: '' });
+    assert.equal(normalizeTwinSetup({ source: { kind: 'modbus' } }), null, 'No device, no setup, as for any source that is not one.');
+});

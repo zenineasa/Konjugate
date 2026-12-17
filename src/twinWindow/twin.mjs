@@ -18,6 +18,7 @@ import { forecastLabels } from '../inputForecast.mjs';
 import { alertRateOf, defaultTiming, defaultTrendSpan, medianGap, normalizeTwinSetup, timingProblem, twinSessionMapping } from '../twinSetup.mjs';
 import { twinDemonstrations } from '../twinDemonstrations.mjs';
 import { unitConversion } from '../units.mjs';
+import { registerKinds, registerMapCells, registerMapColumns, registerMapCsv, registerOrders, registerTypes, parseRegisterMap, requestsPerMinute } from '../registerMap.mjs';
 import { $, $$, cleanError, formatSpan, labelInSentence, reasonInSentence, shown, spanText, sparkline, timingText } from './common.mjs';
 import { abandonRoom, addEvent, addPast, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
 import { initEngineer } from './engineer.mjs';
@@ -334,6 +335,124 @@ async function browseOpcUa(trustServer = false) {
     }
 }
 $('#opcuaBrowse').addEventListener('click', () => browseOpcUa(false));
+
+// A Modbus device (docs/proposals/bacnetAndModbus.md): its one step of its own is the register map, a CSV written from the device's
+// manual, since the device cannot say what it has. "Read the registers" is then what MQTT's "Listen" and OPC UA's "Browse" are: every
+// row read once, each signal offered with the number the device returns now, so a wrong address or word order is seen before mapping.
+const modbusMap = { text: '', name: '' };
+const modbusDevice = () => ({ host: $('#modbusHost').value.trim(), port: Number($('#modbusPort').value) || 502, unitId: Number($('#modbusUnit').value) || 0, maxRegisters: 125 });
+const modbusAddress = (device) => `${device.host}:${device.port}`; // i18n-ignore: an address
+function showModbusMap(text, name) {
+    modbusMap.text = text;
+    modbusMap.name = name;
+    $('#modbusMapName').textContent = name || t('twin.setup.modbusNoMap');
+    $('#modbusEditMap').hidden = false;
+}
+$('#modbusChooseMap').addEventListener('click', () => $('#modbusMapInput').click());
+$('#modbusMapInput').addEventListener('change', async () => {
+    const file = $('#modbusMapInput').files[0];
+    if (!file) return;
+    showModbusMap(await file.text(), file.name);
+    $('#modbusMapInput').value = '';
+    const { problems, notes } = parseRegisterMap(modbusMap.text);
+    if (problems.length || notes.length) sourceStatus(t('twin.setup.source.mapProblems', { count: problems.length + notes.length, first: (problems[0] ?? notes[0]).message }), 'warning');
+});
+$('#modbusInterval').addEventListener('change', () => { if (state.source?.kind === 'modbus') state.source.interval = Number($('#modbusInterval').value); });
+
+async function readModbus({ keep = false } = {}) {
+    const device = modbusDevice();
+    if (!modbusMap.text.trim()) {
+        sourceStatus(t('twin.setup.source.noMap'), 'warning');
+        return;
+    }
+    const address = modbusAddress(device);
+    sourceStatus(t('twin.setup.source.readingRegisters', { address }));
+    try {
+        const answer = await api.liveTwin.readModbus(device, modbusMap.text);
+        const interval = Number($('#modbusInterval').value);
+        state.source = { kind: 'modbus', host: device.host, port: device.port, unitId: device.unitId, interval, maxRegisters: device.maxRegisters, map: modbusMap.text, mapName: modbusMap.name };
+        state.log = null;
+        state.modbusRead = new Map(answer.rows.map((row) => [row.name, row]));
+        offerSignals(answer.rows.map((row) => ({ id: row.name, name: row.name, unit: row.unit, values: row.value === null ? [] : [row.value] })), { keep });
+        const failed = answer.rows.filter((row) => row.problem).length;
+        const doubts = [...answer.problems, ...answer.notes];
+        const parsed = parseRegisterMap(modbusMap.text).rows;
+        const text = [
+            t('twin.setup.source.readRegisters', { count: answer.rows.length, failed }),
+            doubts.length ? t('twin.setup.source.mapProblems', { count: doubts.length, first: doubts[0].message }) : '',
+            t('twin.setup.source.traffic', { requests: requestsPerMinute(parsed, interval) })
+        ].filter(Boolean).join(' ');
+        sourceStatus(text, failed || doubts.length ? 'warning' : 'good');
+    } catch (error) {
+        sourceStatus(cleanError(error).includes(device.host) ? cleanError(error) : t('twin.setup.source.readFailed', { address, error: cleanError(error) }), 'warning');
+    }
+}
+$('#modbusRead').addEventListener('click', () => readModbus());
+
+// The map as a table, a row a register: each cell editable, each row read once against the device ("Now"), rows added and removed.
+// Done keeps the map with the setup and reads the registers again, keeping what was mapped; Save as CSV writes it where chosen.
+const mapChoices = { kind: registerKinds, type: ['', ...registerTypes], order: ['', ...registerOrders], counter: ['', 'yes', 'no'] };
+function mapRowElement(cells) {
+    const tr = document.createElement('tr');
+    for (const column of registerMapColumns) {
+        const td = Object.assign(document.createElement('td'), { className: column });
+        const input = mapChoices[column] ? document.createElement('select') : Object.assign(document.createElement('input'), { type: 'text', spellcheck: false });
+        if (mapChoices[column]) for (const value of new Set([...mapChoices[column], cells[column] ?? ''])) input.append(new Option(value, value));
+        input.value = cells[column] ?? '';
+        input.dataset.column = column;
+        td.append(input);
+        tr.append(td);
+    }
+    const now = Object.assign(document.createElement('td'), { className: 'now', textContent: t('twin.setup.mapEditor.notRead') });
+    const read = Object.assign(document.createElement('button'), { type: 'button', textContent: t('twin.setup.mapEditor.readOnce') });
+    const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'linkButton', textContent: t('twin.setup.mapEditor.remove') });
+    read.addEventListener('click', async () => {
+        const row = mapRowCells(tr);
+        const one = registerMapCsv([row]);
+        const { problems, notes } = parseRegisterMap(one);
+        now.classList.remove('bad');
+        if (problems.length) { now.textContent = problems[0].message; now.classList.add('bad'); return; }
+        now.textContent = '…';
+        try {
+            const answer = await api.liveTwin.readModbus(modbusDevice(), one);
+            const result = answer.rows[0];
+            now.textContent = result.problem ?? `${shown(result.value)}${result.unit ? ` ${result.unit}` : ''}${result.quality === 'bad' ? ` (${result.raw})` : ''}${notes.length ? ` · ${notes[0].message}` : ''}`;
+            now.classList.toggle('bad', Boolean(result.problem) || result.quality === 'bad' || notes.length > 0);
+        } catch (error) {
+            now.textContent = cleanError(error);
+            now.classList.add('bad');
+        }
+    });
+    remove.addEventListener('click', () => tr.remove());
+    const actions = document.createElement('td');
+    actions.append(read, ' ', remove);
+    tr.append(now, actions);
+    const known = state.modbusRead?.get(cells.name);
+    if (known) now.textContent = known.problem ?? `${shown(known.value)}${known.unit ? ` ${known.unit}` : ''}`;
+    return tr;
+}
+const mapRowCells = (tr) => Object.fromEntries([...tr.querySelectorAll('[data-column]')].map((input) => [input.dataset.column, input.value.trim()]));
+function openMapEditor() {
+    const table = $('#mapTable');
+    table.replaceChildren();
+    const head = document.createElement('tr');
+    for (const column of [...registerMapColumns, 'now', '']) head.append(Object.assign(document.createElement('th'), { textContent: column === 'now' ? t('twin.setup.mapEditor.now') : column }));
+    table.append(head, ...registerMapCells(modbusMap.text).map(mapRowElement));
+    $('#mapStatus').textContent = '';
+    $('#mapDialog').showModal();
+}
+const editedMap = () => registerMapCsv([...$('#mapTable').querySelectorAll('tr')].slice(1).map(mapRowCells));
+$('#modbusEditMap').addEventListener('click', openMapEditor);
+$('#mapAddRow').addEventListener('click', () => $('#mapTable').append(mapRowElement({ kind: 'holding' })));
+$('#mapSaveAs').addEventListener('click', async () => {
+    const name = await api.liveTwin.saveRegisterMap(editedMap(), modbusMap.name);
+    if (name) { modbusMap.name = name; $('#modbusMapName').textContent = name; }
+});
+$('#mapDialog').addEventListener('close', () => {
+    if ($('#mapDialog').returnValue !== 'done') return;
+    showModbusMap(editedMap(), modbusMap.name);
+    if (state.source?.kind === 'modbus') readModbus({ keep: true });
+});
 
 async function refreshPushState() {
     const service = await api.pushService.state();
@@ -770,6 +889,10 @@ function twinSource() {
     }
     if (state.source.kind === 'mqtt') return { kind: 'mqtt', url: state.source.url, signals: mapped.map((row) => signal(row, 'topic')) };
     if (state.source.kind === 'opcua') return { kind: 'opcua', url: state.source.url, security: state.source.security, trustServer: state.source.trustServer, signals: mapped.map((row) => signal(row, 'nodeId')) };
+    if (state.source.kind === 'modbus') {
+        const { host, port, unitId, maxRegisters, map, interval } = state.source;
+        return { kind: 'modbus', device: { host, port, unitId, maxRegisters }, map, interval, signals: mapped.map((row) => signal(row, 'register')) };
+    }
     return { kind: 'push', url: t('twin.setup.source.pushService'), signals: mapped.map((row) => signal(row, 'signal')) };
 }
 
@@ -1165,6 +1288,13 @@ api.onContext(async (context) => {
         if (saved.source.kind === 'opcua') {
             $('#opcuaUrl').value = saved.source.url;
             $('#opcuaSecurity').value = saved.source.security;
+        }
+        if (saved.source.kind === 'modbus') {
+            $('#modbusHost').value = saved.source.host;
+            $('#modbusPort').value = String(saved.source.port);
+            $('#modbusUnit').value = String(saved.source.unitId);
+            if ([...$('#modbusInterval').options].some((option) => Number(option.value) === saved.source.interval)) $('#modbusInterval').value = String(saved.source.interval);
+            if (saved.source.map) showModbusMap(saved.source.map, saved.source.mapName);
         }
         sourceStatus(saved.source.kind === 'file' ? t('twin.setup.source.lastFile', { fileName: saved.source.fileName }) : t('twin.setup.source.setUpBefore'));
     }

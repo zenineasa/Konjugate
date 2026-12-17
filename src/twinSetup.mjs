@@ -5,6 +5,7 @@
 // which keeps what is usable and drops what is not, so a file written by hand or by another version never breaks the twin's window.
 //
 //   source    { kind: 'file', fileName } | { kind: 'mqtt', url } | { kind: 'opcua', url, security } | { kind: 'push' }
+//             | { kind: 'modbus', host, port, unitId, interval (ms), maxRegisters, map (the register map's CSV), mapName }
 //   mapping   [{ source, name, role, target: { kind, id } | null, unit, conversion: { scale, offset } | null }]: `source` is what the
 //             source calls the signal (a column, a topic, a tag's node id, a pushed signal), `name` the identifier the twin uses
 //   live      { window, stride, horizon, trendSpan, speed, alertRate, timeStep, corrections, members, untracked }: the twin's settings,
@@ -43,6 +44,15 @@ function normalizeSource(raw) {
     if (raw.kind === 'file' && text(raw.fileName)) return { kind: 'file', fileName: raw.fileName };
     if (raw.kind === 'mqtt' && text(raw.url)) return { kind: 'mqtt', url: raw.url };
     if (raw.kind === 'opcua' && text(raw.url)) return { kind: 'opcua', url: raw.url, security: ['none', 'sign', 'signAndEncrypt'].includes(raw.security) ? raw.security : 'none' };
+    if (raw.kind === 'modbus' && text(raw.host)) {
+        // The register map travels with the project: it is the one thing a Modbus device cannot tell us, and was written by hand.
+        const whole = (value, low, high, fallback) => (Number.isInteger(value) && value >= low && value <= high ? value : fallback);
+        return {
+            kind: 'modbus', host: raw.host, port: whole(raw.port, 1, 65535, 502), unitId: whole(raw.unitId, 0, 255, 1),
+            interval: whole(raw.interval, 1000, 3600000, 1000), maxRegisters: whole(raw.maxRegisters, 1, 125, 125),
+            map: typeof raw.map === 'string' && raw.map.length <= 200000 ? raw.map : '', mapName: text(raw.mapName) ? raw.mapName : ''
+        };
+    }
     if (raw.kind === 'push') return { kind: 'push' };
     return null;
 }

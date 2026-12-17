@@ -603,3 +603,16 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .correctionRow[hidden], .forecastRow[hidden] { display: none; }
 .engineerAll { margin-left: 8px; height: 20px; padding: 0 8px; font-size: 11px; font-weight: 500; vertical-align: 2px; }
 .engineerAll[hidden] { display: none; }
+
+/* A Modbus device: the port and unit are short numbers; the map editor is wide, a row a register, each read once against the device. */
+.field input.narrow { width: 80px; }
+.modbusHint { flex-basis: 100%; margin: 0; font-size: 12px; }
+.mapDialog { width: min(1180px, calc(100vw - 32px)); }
+.mapTableScroll { max-height: min(60vh, 520px); overflow: auto; }
+.mapTable { border-collapse: collapse; font-size: 12px; }
+.mapTable th { position: sticky; top: 0; padding: 4px 6px; color: var(--muted); font-weight: 500; text-align: left; background: var(--panel); }
+.mapTable td { padding: 2px 3px; }
+.mapTable input, .mapTable select { width: 100%; min-width: 52px; height: 26px; font-size: 12px; }
+.mapTable td.name input { min-width: 140px; }
+.mapTable td.now { min-width: 120px; color: var(--text); white-space: nowrap; }
+.mapTable td.now.bad { color: var(--lean); white-space: normal; }

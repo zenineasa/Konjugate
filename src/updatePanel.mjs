@@ -23,6 +23,28 @@ export function describeUpdateStatus(status, say) {
     return { canCheck: status.state !== 'managedByStore', compact, ...model };
 }
 
+// Why an update could not be put in place (src/appImageUpdater.mjs, UpdateInstallError's codes).
+const failureWords = {
+    notWritable: 'welcome.updates.installFailed.notWritable',
+    notVouched: 'welcome.updates.installFailed.notVouched',
+    noFile: 'welcome.updates.installFailed.noFile',
+    failed: 'welcome.updates.installFailed.failed'
+};
+
+// What an update being put in place is doing, in words: checking the signature, comparing with this copy, downloading what changed,
+// putting the file together.
+function describeProgress(install, say) {
+    const percent = install.total > 0 ? String(Math.floor((100 * install.done) / install.total)) : '0';
+    const megabytes = (bytes) => (bytes / 1e6).toFixed(1);
+    switch (install.phase) {
+        case 'checking': return say('welcome.updates.progress.checking');
+        case 'matching': return say('welcome.updates.progress.matching', { percent });
+        case 'downloading': return say('welcome.updates.progress.downloading', { done: megabytes(install.done), total: megabytes(install.total) });
+        case 'writing': return say('welcome.updates.progress.writing', { percent });
+        default: return say('welcome.updates.progress.starting');
+    }
+}
+
 const storeWords = {
     store: ['welcome.updates.store.headline', 'welcome.updates.store.detail'],
     macAppStore: ['welcome.updates.macAppStore.headline', 'welcome.updates.macAppStore.detail'],
@@ -48,9 +70,29 @@ function describeState(status, say) {
         case 'upToDate':
             return { headline: say('welcome.updates.upToDate', { version: status.running }), detail: null, hint: null, notice, actions: [], links };
         case 'available': {
+            // The update this copy is putting in place, when it is the newest (docs/proposals/autoUpdates.md).
+            const install = status.install?.version === status.latest.version ? status.install : null;
+            if (install?.state === 'ready') {
+                return {
+                    headline: say('welcome.updates.ready', { version: install.version }), detail: say('welcome.updates.readyDetail'),
+                    hint: null, notice: null, actions: [{ kind: 'restart', label: say('welcome.updates.restartNow') }], links
+                };
+            }
+            if (install?.state === 'downloading') {
+                return {
+                    headline: say('welcome.updates.installing', { version: install.version }), detail: describeProgress(install, say),
+                    progress: install.total > 0 ? Math.min(1, install.done / install.total) : null,
+                    hint: null, notice: null, actions: [], links
+                };
+            }
             const actions = [];
             let hint = null;
-            if (status.source === 'homebrew' || status.source === 'apt') {
+            const failed = install?.state === 'failed' ? say(failureWords[install.code] ?? failureWords.failed, { reason: install.error ?? '', folder: install.error ?? '' }) : null;
+            if (status.canInstall) {
+                // Put in place by Konjugate: the download stays as the way out, and nothing else is needed.
+                actions.push({ kind: 'install', label: say(failed ? 'welcome.updates.tryAgain' : 'welcome.updates.install', { version: status.latest.version }) });
+                actions.push({ kind: 'link', label: say(status.source === 'appimage' ? 'welcome.updates.downloadAppImage' : 'welcome.updates.download', { version: status.latest.version }), url: status.latest.url, secondary: true });
+            } else if (status.source === 'homebrew' || status.source === 'apt') {
                 actions.push({ kind: 'copy', label: say('welcome.updates.copyCommand'), command: status.command }, { kind: 'link', label: say('welcome.updates.whatsNew'), url: status.latest.url, secondary: true });
                 hint = say(status.source === 'apt' ? 'welcome.updates.aptLag' : 'welcome.updates.homebrewLag');
             } else if (status.source === 'appimage') {
@@ -65,11 +107,13 @@ function describeState(status, say) {
             return {
                 headline: say('welcome.updates.available', { version: status.latest.version }),
                 detail: say(status.skipped ? 'welcome.updates.runningSkipped' : 'welcome.updates.running', { version: status.running }),
-                command: status.command ?? null,
-                hint, notice, actions, links
+                command: status.canInstall ? null : status.command ?? null,
+                hint, notice: failed ?? notice, actions, links
             };
         }
         default:
+            // Settings › General › Updates turned the checks off: nothing was asked, and the button still asks.
+            if (status.mode === 'off' && !status.error) return { headline: say('welcome.updates.checksOff'), detail: null, hint: null, notice: null, actions: [], links };
             return {
                 headline: say(status.error ? 'welcome.updates.couldNotCheck' : 'welcome.updates.notChecked'),
                 detail: status.error ?? say('welcome.updates.checkNow'),

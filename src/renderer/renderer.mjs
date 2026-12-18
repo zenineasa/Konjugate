@@ -13376,6 +13376,26 @@ async function refreshGeneralSettings() {
         $('#settingsVersion').textContent = t('settings.general.versionUnknown');
     }
 }
+// Settings › General › Updates (docs/proposals/autoUpdates.md, "The setting"): the choices that mean something for this install, from the
+// update status; none where a store delivers the updates, which the hint says instead. Absent in the web edition, which has no app to update.
+const updateModeHints = { automatic: 'settings.general.updatesAutomaticHint', notify: 'settings.general.updatesNotifyHint', off: 'settings.general.updatesOffHint' };
+const storeUpdateWords = { store: 'welcome.updates.store.headline', macAppStore: 'welcome.updates.macAppStore.headline', snap: 'welcome.updates.snap.headline', flatpak: 'welcome.updates.flatpak.headline' };
+function refreshUpdateSetting(status) {
+    const item = $('#settingsUpdatesItem');
+    item.hidden = !window.appUpdate?.setMode || !status;
+    if (item.hidden) return;
+    const select = $('#settingsUpdateMode');
+    select.hidden = status.modes.length === 0;
+    for (const option of select.options) option.hidden = !status.modes.includes(option.value);
+    if (status.modes.includes(status.mode)) select.value = status.mode;
+    $('#settingsUpdatesHint').textContent = status.modes.length === 0 ? t(storeUpdateWords[status.source] ?? storeUpdateWords.store) : t(updateModeHints[select.value]);
+}
+$('#settingsUpdateMode').addEventListener('change', async () => {
+    $('#settingsUpdatesHint').textContent = t(updateModeHints[$('#settingsUpdateMode').value]);
+    refreshUpdateSetting(await window.appUpdate.setMode($('#settingsUpdateMode').value).catch(() => null));
+});
+window.appUpdate?.status().then(refreshUpdateSetting).catch(() => {});
+window.appUpdate?.onChange(refreshUpdateSetting);
 // Settings › General › Language (docs/proposals/i18n.md): the picker.
 $('#settingsLanguageControl').append(createLanguagePicker(document, { id: 'settingsLanguage' }).element);
 $('#settingsAssistantOnLaunch').addEventListener('change', () => {

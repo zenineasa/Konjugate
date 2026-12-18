@@ -8,9 +8,15 @@ import { deliveredByStore, fetchLatestRelease, hasInstallerFor, isCheckDue, isNe
 // changes (docs/updates.md, "The experience we are building"). Nothing here touches Electron, the
 // network or the disk directly: the release fetch, the clock, the skip store and the change callback
 // are all passed in, so the schedule is tested with a fake clock.
+//
+// mode and installer (docs/proposals/autoUpdates.md, "The setting"): 'automatic' downloads and puts a newer, not-skipped version in place
+// by itself when a check finds it, 'notify' offers it (status().canInstall, installNow()), 'off' asks GitHub only when the person presses
+// Check for updates. installer is what puts an update in place for this install (src/appImageUpdater.mjs), or null where something else
+// does (a store, a package manager) or nothing yet does (the Windows installer): there 'automatic' is 'notify'.
 export function createUpdateCoordinator({
     source, running, platform = process.platform, appImagePath,
-    fetchLatest = fetchLatestRelease, skipStore, now = Date.now, onChange = () => {}
+    fetchLatest = fetchLatestRelease, skipStore, now = Date.now, onChange = () => {},
+    mode: initialMode = 'automatic', installer = null
 }) {
     if (!skipStore) throw new Error('The update coordinator requires a skip store.'); // i18n-ignore: for the code calling it (misuse of an API), not for a person
     const command = updateCommand(source, { appImagePath });
@@ -21,6 +27,14 @@ export function createUpdateCoordinator({
     let skipped = null;
     let inflight = null;
     let lastAnnounced = null;
+    let mode = initialMode;
+    // The update being put in place, or the last one: { state: 'downloading' | 'ready' | 'failed', version, phase, done, total, code, error }.
+    let install = null;
+    let installing = null;
+
+    // The choices that mean something for this install, and the one in force.
+    const modes = () => (deliveredByStore(source) ? [] : installer ? ['automatic', 'notify', 'off'] : ['notify', 'off']);
+    const effectiveMode = () => (mode === 'automatic' && !installer ? 'notify' : mode);
 
     function status() {
         const available = !deliveredByStore(source) && latest !== null && isNewerVersion(latest.version, running);
@@ -36,6 +50,9 @@ export function createUpdateCoordinator({
             skipped: available && latest.version === skipped,
             badge: available && shouldShowBadge({ latest, running, skipped }),
             command: available ? command : null,
+            mode: effectiveMode(), modes: modes(),
+            canInstall: available && Boolean(installer) && install?.state !== 'downloading' && !(install?.state === 'ready' && install.version === latest.version),
+            install: install ? { ...install } : null,
             checkedAt: lastSuccess,
             // The most recent attempt failed. The state above is still what was last known, so a
             // background failure never makes a known update or "up to date" vanish; the window says so.
@@ -67,13 +84,59 @@ export function createUpdateCoordinator({
                 inflight = null;
             }
             announceIfChanged();
+            installIfAutomatic();
             return status();
         })();
         return inflight;
     }
 
+    function startInstall(version) {
+        if (!installer || installing) return;
+        install = { state: 'downloading', version, phase: null, done: 0, total: 0 };
+        announceIfChanged();
+        installing = installer.install(version, {
+            onProgress: ({ phase, done = 0, total = 0 }) => {
+                install = { ...install, phase, done, total };
+                announceIfChanged();
+            }
+        }).then(() => {
+            install = { state: 'ready', version };
+        }, (error) => {
+            install = { state: 'failed', version, code: error?.code ?? 'failed', error: error?.message ?? String(error) };
+        }).finally(() => {
+            installing = null;
+            announceIfChanged();
+        });
+    }
+
+    // A newer version that is not skipped, found while the choice is automatic, and not already being (or been) put in place.
+    function installIfAutomatic() {
+        const current = status();
+        if (effectiveMode() !== 'automatic' || !current.latest || current.skipped || install?.version === current.latest.version) return;
+        startInstall(current.latest.version);
+    }
+
     return {
         status,
+
+        // Download and install, from the Updates section: also after a failure, to try again.
+        installNow() {
+            const current = status();
+            if (current.latest && installer && (install?.state !== 'ready' || install.version !== current.latest.version)) startInstall(current.latest.version);
+            return status();
+        },
+
+        // Settings › General › Updates. The caller keeps the choice; this applies it (turning it to automatic installs what is waiting).
+        setMode(next) {
+            if (!['automatic', 'notify', 'off'].includes(next)) return status();
+            mode = next;
+            announceIfChanged();
+            installIfAutomatic();
+            return status();
+        },
+
+        // The update in progress, for a test or for quitting to wait on.
+        installing: () => installing,
 
         // The skipped version is the only thing read from disk, once, at start.
         async init() {
@@ -85,7 +148,7 @@ export function createUpdateCoordinator({
         // For launch and for a window regaining focus: asks GitHub only if the schedule says it is
         // time (isCheckDue), and never for a Store install, which the Store updates.
         async maybeCheck() {
-            if (!shouldCheckForUpdates(source)) return status();
+            if (!shouldCheckForUpdates(source) || effectiveMode() === 'off') return status();
             if (!isCheckDue({ now: now(), lastSuccess, lastAttempt })) return status();
             return runCheck();
         },

@@ -2914,6 +2914,31 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
     });
 
+    // Settings › General › Updates (docs/proposals/autoUpdates.md, "The setting"): the choices that mean something for this install. A run
+    // from a checkout has nothing that puts an update in place, so it offers Tell me and Don't check, and the default, automatic, is Tell me.
+    await run('Settings › General › Updates offers the choices this install has, and a choice reaches the app and says what it does', async () => {
+        await evaluate(window, `document.querySelector('#settingsButton').click()`);
+        await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
+        await evaluate(window, `document.querySelector('[data-settings-target="general"]').click()`);
+        await waitFor(window, `!document.querySelector('[data-settings-page="general"]').hidden`, 'General did not open.');
+        if (!await evaluate(window, `Boolean(window.appUpdate)`)) {
+            assert.equal(await evaluate(window, `document.querySelector('#settingsUpdatesItem').hidden`), true, 'The web edition has no app to update.');
+        } else {
+            await waitFor(window, `!document.querySelector('#settingsUpdatesItem').hidden`, 'Updates was not shown.');
+            const offered = () => evaluate(window, `[...document.querySelectorAll('#settingsUpdateMode option')].filter((option) => !option.hidden).map((option) => option.value)`);
+            assert.deepEqual(await offered(), ['notify', 'off']);
+            assert.equal(await evaluate(window, `document.querySelector('#settingsUpdateMode').value`), 'notify');
+            assert.equal(await evaluate(window, `document.querySelector('#settingsUpdatesHint').textContent`), tr('settings.general.updatesNotifyHint'));
+            await evaluate(window, `(() => { const select = document.querySelector('#settingsUpdateMode'); select.value = 'off'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await waitFor(window, `window.appUpdate.status().then((status) => status.mode === 'off')`, 'The choice did not reach the app.');
+            assert.equal(await evaluate(window, `document.querySelector('#settingsUpdatesHint').textContent`), tr('settings.general.updatesOffHint'));
+            // Back to the default, for the scenarios after.
+            await evaluate(window, `window.appUpdate.setMode('automatic').then(() => true)`);
+        }
+        await evaluate(window, `document.querySelector('#settingsClose').click()`);
+        await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
+    });
+
     await run('an update to an installed extension is shown on both Extensions buttons, the rail\'s and the titlebar\'s, and goes when there is none', async () => {
         // The registry's answer, replaced for this test: one installed package with a newer release. Opening the Explorer asks again.
         const answer = (updates) => evaluate(window, `(() => { window.__realCheckUpdates ??= window.extensions.checkUpdates; window.extensions.checkUpdates = async () => (${JSON.stringify(updates)}); })()`);

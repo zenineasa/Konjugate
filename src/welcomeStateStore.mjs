@@ -9,7 +9,7 @@ const maxOpenedEpisodes = 100;
 const maxShownEntries = 200;
 const maxTutorials = 200;
 
-export const emptyWelcomeState = () => ({ version: welcomeStateVersion, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [], assistantOpensOnLaunch: true, language: null });
+export const emptyWelcomeState = () => ({ version: welcomeStateVersion, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [], assistantOpensOnLaunch: true, language: null, updateMode: 'automatic' });
 
 const strings = (value, max) => (Array.isArray(value) ? [...new Set(value.filter((entry) => typeof entry === 'string' && entry !== ''))].slice(-max) : []);
 
@@ -34,6 +34,9 @@ export function normalizeWelcomeState(raw) {
     state.assistantOpensOnLaunch = raw.assistantOpensOnLaunch !== false;
     // The language picked in the picker (docs/proposals/i18n.md), or null to follow the system's.
     if (typeof raw.language === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]+)*$/.test(raw.language)) state.language = raw.language;
+    // Settings › General › Updates (docs/proposals/autoUpdates.md, "The setting"): download and install by itself, tell and let the
+    // person choose, or not check. A file from before the choice existed is 'automatic', the default.
+    if (updateModes.includes(raw.updateMode)) state.updateMode = raw.updateMode;
     // Finished before tutorials were kept by name: the tour is the first-model tutorial.
     if (state.tourCompleted && !state.tutorialsCompleted.includes('firstModel')) state.tutorialsCompleted = [...state.tutorialsCompleted, 'firstModel'];
     return state;
@@ -48,6 +51,8 @@ export const withLastSeenVersion = (state, version) => ({ ...state, lastSeenVers
 export const withTourOffered = (state) => ({ ...state, tourOffered: true });
 // The model assistant opening by itself on a launch with no project: on, or turned off in Settings › General.
 export const withAssistantOpensOnLaunch = (state, on) => ({ ...state, assistantOpensOnLaunch: on === true });
+export const updateModes = Object.freeze(['automatic', 'notify', 'off']);
+export const withUpdateMode = (state, mode) => ({ ...state, updateMode: updateModes.includes(mode) ? mode : state.updateMode });
 // The language picked, or null to follow the system's again.
 export const withLanguage = (state, code) => ({ ...state, language: typeof code === 'string' ? code : null });
 export const withTourCompleted = (state) => withTutorialCompleted({ ...state, tourOffered: true, tourCompleted: true }, 'firstModel');

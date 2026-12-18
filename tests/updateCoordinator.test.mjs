@@ -9,7 +9,7 @@ const minute = 60 * 1000;
 
 // A clock the test moves by hand, a GitHub that answers whatever the test last told it to (and counts
 // how often it was asked), and a skip store that keeps its value in memory.
-function harness({ source = 'other', running = '1.1.8', platform = 'darwin', skipped = null, appImagePath } = {}) {
+function harness({ source = 'other', running = '1.1.8', platform = 'darwin', skipped = null, appImagePath, mode, installer } = {}) {
     const state = {
         time: 1_000_000_000, requests: 0, announcements: [],
         release: { version: running, url: 'https://example.test/release', assetNames: ['Konjugate-x.dmg', 'Konjugate-x-setup.exe', 'Konjugate-x.AppImage'] },
@@ -22,7 +22,7 @@ function harness({ source = 'other', running = '1.1.8', platform = 'darwin', ski
     };
     const skipStore = { get: async () => state.skipped, set: async (version) => { state.skipped = version; state.persisted.push(version); } };
     const coordinator = createUpdateCoordinator({
-        source, running, platform, appImagePath, fetchLatest, skipStore,
+        source, running, platform, appImagePath, fetchLatest, skipStore, ...(mode ? { mode } : {}), ...(installer ? { installer } : {}),
         now: () => state.time, onChange: (snapshot) => state.announcements.push(snapshot)
     });
     return { state, coordinator, advance: (ms) => { state.time += ms; }, publish: (version) => { state.release = { ...state.release, version }; } };
@@ -251,3 +251,97 @@ test('skip needs a version, and a coordinator needs a skip store', async () => {
     for (const bad of [undefined, null, '', 42]) await assert.rejects(() => coordinator.skip(bad), /version to skip/, String(bad));
     assert.throws(() => createUpdateCoordinator({ source: 'other', running: '1.1.8' }), /skip store/);
 });
+
+// ---- Putting an update in place (docs/proposals/autoUpdates.md, "The setting")
+
+// An installer the test finishes by hand: each install waits until the test says how it ends, and its progress is reported as the test asks.
+function stubInstaller() {
+    const installs = [];
+    return {
+        installs,
+        install(version, { onProgress }) {
+            return new Promise((resolve, reject) => installs.push({ version, onProgress, succeed: () => resolve({ version }), fail: (code) => reject(Object.assign(new Error(`${code} happened`), { code })) }));
+        }
+    };
+}
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('automatic: a newer version found is downloaded and put in place by itself, its progress said, then ready to restart', async () => {
+    const installer = stubInstaller();
+    const { coordinator, publish, state } = harness({ source: 'appimage', platform: 'linux', installer });
+    await coordinator.init();
+    publish('1.2.0');
+    await coordinator.maybeCheck();
+    assert.equal(installer.installs.length, 1);
+    assert.equal(installer.installs[0].version, '1.2.0');
+    assert.equal(coordinator.status().install.state, 'downloading');
+    assert.equal(coordinator.status().canInstall, false, 'not twice at once');
+    installer.installs[0].onProgress({ phase: 'downloading', done: 10, total: 40 });
+    assert.deepEqual((({ phase, done, total }) => ({ phase, done, total }))(coordinator.status().install), { phase: 'downloading', done: 10, total: 40 });
+    installer.installs[0].succeed();
+    await coordinator.installing();
+    await settle();
+    assert.deepEqual(coordinator.status().install, { state: 'ready', version: '1.2.0' });
+    assert.equal(coordinator.status().canInstall, false);
+    assert.equal(state.announcements.at(-1).install.state, 'ready', 'the windows are told');
+    // Found again, it is not downloaded again.
+    await coordinator.checkNow();
+    assert.equal(installer.installs.length, 1);
+});
+
+test('automatic: a skipped version is not downloaded, and a newer one after it is', async () => {
+    const installer = stubInstaller();
+    const { coordinator, publish } = harness({ source: 'appimage', platform: 'linux', installer, skipped: '1.2.0' });
+    await coordinator.init();
+    publish('1.2.0');
+    await coordinator.maybeCheck();
+    assert.equal(installer.installs.length, 0);
+    publish('1.3.0');
+    await coordinator.checkNow();
+    assert.deepEqual(installer.installs.map((entry) => entry.version), ['1.3.0']);
+});
+
+test('notify: nothing is downloaded until Download and install; a failure says why, and can be tried again', async () => {
+    const installer = stubInstaller();
+    const { coordinator, publish } = harness({ source: 'appimage', platform: 'linux', installer, mode: 'notify' });
+    await coordinator.init();
+    publish('1.2.0');
+    await coordinator.maybeCheck();
+    assert.equal(installer.installs.length, 0);
+    assert.equal(coordinator.status().canInstall, true);
+    coordinator.installNow();
+    installer.installs[0].fail('notWritable');
+    await coordinator.installing();
+    await settle();
+    assert.deepEqual((({ state, code }) => ({ state, code }))(coordinator.status().install), { state: 'failed', code: 'notWritable' });
+    assert.equal(coordinator.status().canInstall, true, 'it can be tried again');
+    coordinator.installNow();
+    assert.equal(installer.installs.length, 2);
+});
+
+test('off: no request on launch or on focus, but Check for updates still asks; turning it to automatic installs what is waiting', async () => {
+    const installer = stubInstaller();
+    const { coordinator, publish, state, advance } = harness({ source: 'appimage', platform: 'linux', installer, mode: 'off' });
+    await coordinator.init();
+    publish('1.2.0');
+    await coordinator.maybeCheck();
+    advance(48 * hour);
+    await coordinator.maybeCheck();
+    assert.equal(state.requests, 0);
+    await coordinator.checkNow();
+    assert.equal(state.requests, 1);
+    assert.equal(installer.installs.length, 0, 'off downloads nothing');
+    coordinator.setMode('automatic');
+    assert.deepEqual(installer.installs.map((entry) => entry.version), ['1.2.0']);
+});
+
+test('the choices offered are the ones that mean something for this install', async () => {
+    const withInstaller = harness({ source: 'appimage', platform: 'linux', installer: stubInstaller() });
+    assert.deepEqual((await withInstaller.coordinator.init()).modes, ['automatic', 'notify', 'off']);
+    const without = harness({ source: 'other', platform: 'win32' });
+    const status = await without.coordinator.init();
+    assert.deepEqual(status.modes, ['notify', 'off']);
+    assert.equal(status.mode, 'notify', 'automatic, the default, is notify where nothing can be put in place');
+    assert.deepEqual((await harness({ source: 'snap', platform: 'linux' }).coordinator.init()).modes, []);
+});
+

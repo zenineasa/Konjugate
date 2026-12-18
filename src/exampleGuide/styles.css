@@ -52,6 +52,7 @@ main { flex: 1 1 auto; overflow-y: auto; padding: 34px max(22px, calc((100% - 76
 .updatesNotice { color: #e2b46c; }
 .updatesCommand { margin: 10px 0 0; padding: 9px 12px; color: #83d7cf; font-size: 11.5px; user-select: text; }
 .updatesActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.updatesProgress { display: block; width: 100%; height: 6px; margin-top: 10px; accent-color: #42c9bc; }
 .updatesSection button { height: 28px; padding: 0 13px; color: #09201e; background: #42c9bc; border: 0; border-radius: 5px; font-size: 11px; font-weight: 600; cursor: pointer; }
 .updatesSection button:hover { background: #59d6ca; }
 .updatesSection button.updatesSecondary { color: #b8ced2; background: transparent; border: 1px solid #2c4350; font-weight: 500; }

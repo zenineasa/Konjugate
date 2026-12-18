@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { applyZsyncUpdate, md4Fallback, parseZsyncControl, rsumBlock } from '../src/zsyncUpdate.mjs';
-import { zsyncVersions } from './fixtures/zsyncData.mjs';
+import { control062, zsyncVersions } from './fixtures/zsyncData.mjs';
 
 // The AppImage's zsync update (src/zsyncUpdate.mjs, docs/proposals/autoUpdates.md): a file brought to a new version from the blocks it
 // already has and ranges fetched from a server, against a control file made by zsync's own zsyncmake (tests/fixtures/zsync/new.zsync) and
@@ -32,24 +32,6 @@ test('a control file made by zsyncmake is read: its header, and the first block\
     assert.deepEqual([control.weakA[0], control.weakB[0]], [a, b]);
     assert.equal(hex(control.strong.subarray(0, 16)), hex(md4Fallback(newer.subarray(0, 1024))));
 });
-
-// zsync 0.6.2's layout, as make.c writes it, for a test of the AppImage's case: the last `rsumBytes` of [a, b] and the first
-// `checksumBytes` of the MD4 of each block, the last one zero-padded, and the whole file's SHA-1.
-function control062(data, { blocksize, seqMatches, rsumBytes, checksumBytes, url = 'new.bin' }) {
-    const header = `zsync: 0.6.2\nFilename: new.bin\nBlocksize: ${blocksize}\nLength: ${data.length}\nHash-Lengths: ${seqMatches},${rsumBytes},${checksumBytes}\nURL: ${url}\nSHA-1: ${createHash('sha1').update(data).digest('hex')}\n\n`;
-    const blocks = Math.ceil(data.length / blocksize);
-    const table = new Uint8Array(blocks * (rsumBytes + checksumBytes));
-    for (let block = 0; block < blocks; block += 1) {
-        const padded = new Uint8Array(blocksize);
-        padded.set(data.subarray(block * blocksize, (block + 1) * blocksize));
-        const { a, b } = rsumBlock(padded, 0, blocksize);
-        const sum = [a >> 8, a & 0xff, b >> 8, b & 0xff];
-        const at = block * (rsumBytes + checksumBytes);
-        table.set(sum.slice(4 - rsumBytes), at);
-        table.set(md4Fallback(padded).subarray(0, checksumBytes), at + rsumBytes);
-    }
-    return Buffer.concat([Buffer.from(header), table]);
-}
 
 // A server for the new file and its control file, which answers a range request as GitHub's release assets do (206 and the bytes), and
 // counts the bytes of the file it sent.

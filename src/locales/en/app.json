@@ -477,5 +477,21 @@
     "welcome.updates.snap.detail": "snapd installs new versions automatically, usually within a day of a release reaching your channel.",
     "welcome.updates.flatpak.headline": "Updates are delivered through Flatpak.",
     "welcome.updates.flatpak.detail": "Your software centre or flatpak update installs new versions.",
-    "welcome.updates.aptLag": "Konjugate's apt repository offers each release a few minutes after it is published."
+    "welcome.updates.aptLag": "Konjugate's apt repository offers each release a few minutes after it is published.",
+    "welcome.updates.install": "Download and install {version}",
+    "welcome.updates.tryAgain": "Try again",
+    "welcome.updates.installing": "Installing Konjugate {version}…",
+    "welcome.updates.ready": "Konjugate {version} is ready.",
+    "welcome.updates.readyDetail": "It takes effect the next time Konjugate starts.",
+    "welcome.updates.restartNow": "Restart now",
+    "welcome.updates.checksOff": "Konjugate does not check for updates by itself. Settings › General › Updates turns it back on.",
+    "welcome.updates.progress.starting": "Starting…",
+    "welcome.updates.progress.checking": "Checking that it is Konjugate's…",
+    "welcome.updates.progress.matching": "Comparing with this copy: {percent}%",
+    "welcome.updates.progress.downloading": "Downloading what changed: {done} of {total} MB",
+    "welcome.updates.progress.writing": "Putting it together: {percent}%",
+    "welcome.updates.installFailed.notWritable": "Konjugate cannot write to {folder}, where this AppImage is, so the update was not installed. Move the AppImage to a folder of yours, or download the new one.",
+    "welcome.updates.installFailed.notVouched": "The update could not be shown to be Konjugate's, so it was not installed: {reason}",
+    "welcome.updates.installFailed.noFile": "This release has no AppImage for this computer, so the update was not installed.",
+    "welcome.updates.installFailed.failed": "The update could not be installed: {reason}"
 }

@@ -392,3 +392,41 @@ test('installSource: a run that is not packaged is a development run, whatever e
     assert.equal(installSource({ platform: 'darwin', homebrew: true, packaged: true }), 'homebrew');
     assert.equal(installSource({ platform: 'darwin', homebrew: false }), 'other', 'Packaged unless said otherwise.');
 });
+
+// ---- An update Konjugate puts in place itself (docs/proposals/autoUpdates.md)
+
+test('an update that can be put in place is offered as Download and install, with the download as the way out, and no command', () => {
+    const model = describeUpdateStatus(availableStatus({ source: 'appimage', command: "appimageupdatetool '/x.AppImage'", canInstall: true }));
+    assert.deepEqual(model.actions.map((action) => action.kind), ['install', 'link', 'skip']);
+    assert.equal(model.actions[0].label, 'Download and install 1.2.0');
+    assert.equal(model.command, null);
+});
+
+test('while it is installed, what it is doing is said, with how far along it is; once ready, Restart now', () => {
+    const downloading = describeUpdateStatus(availableStatus({ source: 'appimage', canInstall: false, install: { state: 'downloading', version: '1.2.0', phase: 'downloading', done: 33_000_000, total: 66_000_000 } }));
+    assert.equal(downloading.headline, 'Installing Konjugate 1.2.0…');
+    assert.equal(downloading.detail, 'Downloading what changed: 33.0 of 66.0 MB');
+    assert.equal(downloading.progress, 0.5);
+    assert.deepEqual(downloading.actions, []);
+    const checking = describeUpdateStatus(availableStatus({ install: { state: 'downloading', version: '1.2.0', phase: 'checking', done: 0, total: 0 } }));
+    assert.equal(checking.detail, "Checking that it is Konjugate's…");
+    assert.equal(checking.progress, null);
+    const ready = describeUpdateStatus(availableStatus({ source: 'appimage', install: { state: 'ready', version: '1.2.0' } }));
+    assert.equal(ready.headline, 'Konjugate 1.2.0 is ready.');
+    assert.deepEqual(ready.actions.map((action) => [action.kind, action.label]), [['restart', 'Restart now']]);
+});
+
+test('an update that was not installed says why, and offers to try again beside the download', () => {
+    const model = describeUpdateStatus(availableStatus({ source: 'appimage', canInstall: true, install: { state: 'failed', version: '1.2.0', code: 'notWritable', error: '/opt/apps' } }));
+    assert.match(model.notice, /cannot write to \/opt\/apps/);
+    assert.deepEqual(model.actions.map((action) => action.label), ['Try again', 'Download the new AppImage', 'Skip this version']);
+    const vouched = describeUpdateStatus(availableStatus({ canInstall: true, install: { state: 'failed', version: '1.2.0', code: 'notVouched', error: "The update's ml-dsa-87 signature is not Konjugate's." } }));
+    assert.match(vouched.notice, /could not be shown to be Konjugate's, so it was not installed/);
+});
+
+test('with the checks turned off, nothing asked, the section says so and still offers Check for updates', () => {
+    const model = describeUpdateStatus({ source: 'appimage', running: '1.1.8', state: 'unknown', mode: 'off', latest: null, lastAttemptFailed: false, error: null });
+    assert.match(model.headline, /does not check for updates by itself/);
+    assert.equal(model.canCheck, true);
+});
+

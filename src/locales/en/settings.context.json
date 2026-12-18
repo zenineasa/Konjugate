@@ -86,5 +86,12 @@
     "settings.agents.openProjectsNote": "Note under the section.",
     "settings.agents.connected": "{agents} is a list of agent names, such as Claude Code, joined by commas.",
     "settings.agents.noneConnected": "Status when no agent is connected.",
-    "settings.agents.copied": "Said after Copy put a command on the clipboard."
+    "settings.agents.copied": "Said after Copy put a command on the clipboard.",
+    "settings.general.updates": "Settings › General › Updates: how Konjugate updates itself.",
+    "settings.general.updatesAutomatic": "Settings › General › Updates: how Konjugate updates itself. One of three choices in a menu.",
+    "settings.general.updatesNotify": "Settings › General › Updates: how Konjugate updates itself. One of three choices in a menu.",
+    "settings.general.updatesOff": "Settings › General › Updates: how Konjugate updates itself. One of three choices in a menu.",
+    "settings.general.updatesAutomaticHint": "Settings › General › Updates: how Konjugate updates itself. Under the choice, saying what it does.",
+    "settings.general.updatesNotifyHint": "Settings › General › Updates: how Konjugate updates itself. Under the choice, saying what it does.",
+    "settings.general.updatesOffHint": "Settings › General › Updates: how Konjugate updates itself. Under the choice, saying what it does."
 }

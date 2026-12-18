@@ -36,7 +36,7 @@ test('each change does what it says', () => {
     state = withHighlightShown(withHighlightShown(withHighlightShown(state, 'a'), 'a'), 'b');
     assert.deepEqual(state.highlightShown, { a: 2, b: 1 });
     assert.equal(withLastSeenVersion(state, '1.3.0').lastSeenVersion, '1.3.0');
-    assert.deepEqual(emptyWelcomeState(), { version: 1, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [], assistantOpensOnLaunch: true, language: null }, 'the original is untouched');
+    assert.deepEqual(emptyWelcomeState(), { version: 1, highlightShown: {}, openedEpisodes: [], lastSeenVersion: null, tourOffered: false, tourCompleted: false, tutorialsCompleted: [], assistantOpensOnLaunch: true, language: null, updateMode: 'automatic' }, 'the original is untouched');
 });
 
 test('a damaged or wrong-version file means an empty state, never an error', async () => {
@@ -149,4 +149,13 @@ test('the language picked is kept, or null to follow the system', async () => {
         assert.equal(normalizeWelcomeState({ ...state, language }).language, null, JSON.stringify(language));
     }
     assert.equal(normalizeWelcomeState({ ...state, language: 'zh-Hans' }).language, 'zh-Hans');
+});
+
+test('the update choice is kept when it is one of the three, and is automatic for a file from before it existed', async () => {
+    const { normalizeWelcomeState, withUpdateMode } = await import('../src/welcomeStateStore.mjs');
+    const state = normalizeWelcomeState({ version: 1 });
+    assert.equal(state.updateMode, 'automatic');
+    for (const mode of ['automatic', 'notify', 'off']) assert.equal(normalizeWelcomeState(withUpdateMode(state, mode)).updateMode, mode);
+    assert.equal(normalizeWelcomeState({ version: 1, updateMode: 'sometimes' }).updateMode, 'automatic');
+    assert.equal(withUpdateMode({ ...state, updateMode: 'off' }, 'sometimes').updateMode, 'off', 'an unknown choice changes nothing');
 });

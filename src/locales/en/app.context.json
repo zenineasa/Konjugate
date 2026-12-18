@@ -195,5 +195,21 @@
     "welcome.updates.snap.detail": "In the Updates section of the Welcome window. snapd is the program that installs and refreshes snaps; keep its name.",
     "welcome.updates.flatpak.headline": "In the Updates section of the Welcome window.",
     "welcome.updates.flatpak.detail": "In the Updates section of the Welcome window.",
-    "welcome.updates.aptLag": "In the Updates section of the Welcome window."
+    "welcome.updates.aptLag": "In the Updates section of the Welcome window.",
+    "welcome.updates.install": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.tryAgain": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.installing": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.ready": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.readyDetail": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.restartNow": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.checksOff": "In the Updates section of the Welcome window. Settings › General › Updates names a page, a section and a setting: use their translations.",
+    "welcome.updates.progress.starting": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.progress.checking": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself. It checks the update's signature, to be sure it was published by Konjugate's maintainer.",
+    "welcome.updates.progress.matching": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.progress.downloading": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.progress.writing": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.installFailed.notWritable": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path.",
+    "welcome.updates.installFailed.notVouched": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path.",
+    "welcome.updates.installFailed.noFile": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path.",
+    "welcome.updates.installFailed.failed": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path."
 }

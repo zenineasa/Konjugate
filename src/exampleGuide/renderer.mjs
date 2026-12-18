@@ -244,9 +244,12 @@ function renderUpdatesSection() {
         container.innerHTML = `<div class="updatesLine"><span>${escapeHtml(model.headline)}</span>${checkButton}<span class="updatesMeta">${links}${checked ? ` · ${escapeHtml(checked)}` : ''}</span></div>`;
     } else {
         const buttons = model.actions.map((action, index) => `<button type="button" class="${action.kind === 'skip' || action.secondary ? 'updatesSecondary' : ''}" data-action-index="${index}">${escapeHtml(action.label)}</button>`).join('');
+        // How far an update being installed has got, when it can be said in a fraction.
+        const progress = model.progress === null || model.progress === undefined ? '' : `<progress class="updatesProgress" max="1" value="${model.progress}"></progress>`;
         container.innerHTML = `
             <div class="updatesHeadline">${escapeHtml(model.headline)}</div>
             ${model.detail ? `<p class="updatesDetail">${escapeHtml(model.detail)}</p>` : ''}
+            ${progress}
             ${model.notice ? `<p class="updatesNotice">${escapeHtml(model.notice)}</p>` : ''}
             ${model.command ? `<pre class="updatesCommand">${escapeHtml(model.command)}</pre>` : ''}
             ${buttons ? `<div class="updatesActions">${buttons}</div>` : ''}
@@ -260,6 +263,13 @@ function renderUpdatesSection() {
         } else if (action.kind === 'copy') {
             button.textContent = await window.appUpdate.copyCommand() ? t('welcome.updates.copied') : t('welcome.updates.copyFailed');
             setTimeout(renderUpdatesSection, 1500);
+        } else if (action.kind === 'install') {
+            updateStatus = (await window.appUpdate.install()) ?? updateStatus;
+            renderUpdatesSection();
+        } else if (action.kind === 'restart') {
+            button.disabled = true;
+            // Each project window asks about unsaved work first; one that says no leaves everything as it was.
+            if (!await window.appUpdate.restart()) button.disabled = false;
         } else if (action.kind === 'skip') {
             updateStatus = (await window.appUpdate.skip(action.version)) ?? updateStatus;
             renderUpdatesSection();

@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld('appUpdate', Object.freeze({
     checkNow: () => ipcRenderer.invoke('appUpdateCheckNow'),
     skip: (version) => ipcRenderer.invoke('appUpdateSkip', version),
     copyCommand: () => ipcRenderer.invoke('appUpdateCopyCommand'),
+    // Download and install, Restart now once it is in place, and Settings › General › Updates (docs/proposals/autoUpdates.md).
+    install: () => ipcRenderer.invoke('appUpdateInstall'),
+    restart: () => ipcRenderer.invoke('appUpdateRestart'),
+    setMode: (mode) => ipcRenderer.invoke('appUpdateSetMode', mode),
     onChange: (callback) => ipcRenderer.on('appUpdateStatus', (_event, status) => callback(status))
 }));
 

@@ -10,7 +10,7 @@ status: draft
 
 # Automatic app updates
 
-**Status: proposed, not started.** Rewritten on 18 December 2026. The first version (October 2026) was written while the macOS app was unsigned, which blocked macOS updates, and it proposed `electron-updater`. Since then the macOS app is signed and notarized, Konjugate is in the Snap Store and has an apt repository, and the AppImage's zsync delta has been measured. This version replaces it.
+**Status: the AppImage half built (18 December 2026), not yet tried end to end on Linux; the macOS half not started.** Rewritten on 18 December 2026. The first version (October 2026) was written while the macOS app was unsigned, which blocked macOS updates, and it proposed `electron-updater`. Since then the macOS app is signed and notarized, Konjugate is in the Snap Store and has an apt repository, and the AppImage's zsync delta has been measured. This version replaces it.
 
 ## Where things stand
 
@@ -104,6 +104,7 @@ Made on 18 December 2026: the macOS ZIPs (about 500 MB more on every release) ar
 ## Order of work
 
 1. The AppImage's zsync client (`src/zsyncUpdate.mjs`, built 18 December 2026: 3.0.0's aarch64 AppImage brought to 3.0.1's from GitHub in 15.5 s, 66.8 MB of 277 MB fetched in 61 ranges, the result the release's own to the byte), with the shared download, progress, ready-to-restart flow and the setting.
-1b. The signed update manifest: the release keys, the workflow's signing step, the app's check.
+1b. The signed update manifest: the release keys, the workflow's signing step, the app's check. Built 18 December 2026: `src/updateManifest.mjs`, `src/hybridSignature.mjs` (shared with extension packages), `scripts/signUpdateManifest.mjs` and the release job's step; the release keys' public halves are in the app, their private halves the secrets `UPDATE_SIGNING_ECDSA_PRIVATE_KEY` and `UPDATE_SIGNING_ML_DSA_PRIVATE_KEY`.
+1c. The setting, the Updates section's Download and install, progress, Restart now and the reasons a failure gives, and the AppImage installer (`src/appImageUpdater.mjs`): built 18 December 2026, with tests against a stand-in release (signed manifest, AppImage and its 0.6.2 `.zsync`) and an interaction test of the setting. Left: the end-to-end run on Linux between two AppImages built here, before the release that ships it.
 2. The macOS ZIP and feed in the release, and the macOS side in the app on the same flow.
 3. Both tested end to end locally, then shipped together.

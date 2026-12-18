@@ -53,12 +53,13 @@ import { createProviderToolchainStore, providerExecutionModes } from './provider
 import { createGpuCrashWatch, softwareRenderingArgument, softwareRenderingRelaunch, softwareRenderingSwitches } from './softwareRendering.mjs';
 import { installSource } from './updateCheck.mjs';
 import { createUpdateCoordinator } from './updateCoordinator.mjs';
+import { createAppImageInstaller } from './appImageUpdater.mjs';
 import { createUpdateSkipStore } from './updateSkipStore.mjs';
 import { bugReportUrl, formatBugReportEmail } from './bugReport.mjs';
 import { createLatestThrottle, createRequestWatchdog, maximumRequestSeconds } from './aiRequestTiming.mjs';
 import { fetchWelcomeFeed, highlightById, parseWelcomeFeed, selectHighlight, welcomeFeedUrl, welcomeImageUrl } from './welcomeFeed.mjs';
 import { suggestedTutorials, welcomeLinks, whatsNewFor } from './welcomeModel.mjs';
-import { createWelcomeStateStore, withAssistantOpensOnLaunch, withEpisodeOpened, withHighlightShown, withLanguage, withLastSeenVersion, withTourCompleted, withTourOffered, withTutorialCompleted } from './welcomeStateStore.mjs';
+import { createWelcomeStateStore, updateModes, withAssistantOpensOnLaunch, withEpisodeOpened, withHighlightShown, withLanguage, withLastSeenVersion, withTourCompleted, withTourOffered, withTutorialCompleted, withUpdateMode } from './welcomeStateStore.mjs';
 import { groupTutorials, tutorialById, tutorialDataFiles, tutorialFmuFiles, tutorialModelFiles, tutorialsForExample } from './tutorials/index.mjs';
 import { fetchRecentBlogPosts } from './welcomeContent.mjs';
 import { launchGreeting } from './firstLaunchTour.mjs';
@@ -651,13 +652,22 @@ function broadcastUpdateStatus(status) {
     }
 }
 
-async function startUpdateChecks() {
+// forTests: an interaction-test run, which reaches no network: GitHub is stood in for by an answer of the running version, so the Updates
+// section and Settings › General › Updates are there to test, and there is never anything to update to.
+async function startUpdateChecks({ forTests = false } = {}) {
+    const source = installSource({ packaged: app.isPackaged });
+    // What puts an update in place for this install (docs/proposals/autoUpdates.md): an AppImage updates itself from its zsync delta, checked
+    // against the release's signed manifest; everything else is updated by its store or package manager, or by hand.
+    const installer = source === 'appimage' && process.env.APPIMAGE ? createAppImageInstaller({ appImagePath: process.env.APPIMAGE }) : null;
     updateCoordinator = createUpdateCoordinator({
-        source: installSource({ packaged: app.isPackaged }),
+        source,
         running: app.getVersion(),
         appImagePath: process.env.APPIMAGE,
         skipStore: createUpdateSkipStore({ directory: app.getPath('userData') }),
-        onChange: broadcastUpdateStatus
+        onChange: broadcastUpdateStatus,
+        mode: (await welcomeState().get()).updateMode,
+        installer: forTests ? null : installer,
+        ...(forTests ? { fetchLatest: async () => ({ version: app.getVersion(), url: 'https://github.com/zenineasa/Konjugate/releases', assetNames: [] }) } : {})
     });
     await updateCoordinator.init();
     // The launch check. Later ones happen when a window regains focus and the last good answer is a
@@ -670,6 +680,23 @@ ipcMain.handle('appUpdateCheckNow', () => updateCoordinator?.checkNow() ?? null)
 ipcMain.handle('appUpdateSkip', (_event, version) => {
     if (typeof version !== 'string' || version === '') return updateCoordinator?.status() ?? null;
     return updateCoordinator.skip(version);
+});
+// Download and install, and Settings › General › Updates (docs/proposals/autoUpdates.md). The choice is kept with the Welcome state, beside
+// the language.
+ipcMain.handle('appUpdateInstall', () => updateCoordinator?.installNow() ?? null);
+ipcMain.handle('appUpdateSetMode', async (_event, mode) => {
+    if (!updateModes.includes(mode)) return updateCoordinator?.status() ?? null;
+    await welcomeState().update((state) => withUpdateMode(state, mode));
+    return updateCoordinator?.setMode(mode) ?? null;
+});
+// Restart now, once an update is in place: each project window is asked first, as for a new language. An AppImage starts again from its
+// file (APPIMAGE), not from the copy of its contents this run was started from, which is the old version's.
+ipcMain.handle('appUpdateRestart', async () => {
+    if (updateCoordinator?.status().install?.state !== 'ready') return false;
+    if (!await projectWindowsAgreeToRestart()) return false;
+    app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : {});
+    app.quit();
+    return true;
 });
 // The window never supplies the text: the command comes from the status the main process holds, so a
 // page cannot put anything it likes on the clipboard through this.
@@ -815,7 +842,8 @@ ipcMain.handle('languageChoose', async (_event, code) => {
 // says no stops the restart. The restart drops a --lang, so the language picked is the one it starts in.
 const languageRestartAnswers = new Map();
 ipcMain.on('languageRestartAnswer', (_event, { requestId, ok }) => languageRestartAnswers.get(requestId)?.(ok === true));
-ipcMain.handle('languageRestart', async () => {
+// Each project window asked whether Konjugate may restart, in turn; the first that says no stops it. For a new language and for an update.
+async function projectWindowsAgreeToRestart() {
     for (const projectWindow of [...projectWindows]) {
         if (projectWindow.isDestroyed()) continue;
         const requestId = randomUUID();
@@ -826,6 +854,10 @@ ipcMain.handle('languageRestart', async () => {
         languageRestartAnswers.delete(requestId);
         if (!ok) return false;
     }
+    return true;
+}
+ipcMain.handle('languageRestart', async () => {
+    if (!await projectWindowsAgreeToRestart()) return false;
     app.relaunch({ args: withoutLanguageArgument(process.argv.slice(1)) });
     app.quit();
     return true;
@@ -5844,6 +5876,7 @@ app.whenReady().then(async () => {
     // window a user opens via "New Window" (and every window the interaction-test suite itself
     // opens to exercise multi-window behavior), which must never recursively re-run the suite.
     if (process.argv.includes('--interaction-test')) {
+        startUpdateChecks({ forTests: true }).catch((error) => console.warn('Update checks could not start:', error.message));
         firstWindow.webContents.once('did-finish-load', async () => {
             try {
                 const { createElectronDriver } = await import('../tests/drivers/electronWindowDriver.mjs');

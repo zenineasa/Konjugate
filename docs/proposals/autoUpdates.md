@@ -37,7 +37,7 @@ What it takes:
 
 1. **A ZIP of the signed, notarized app**, for each architecture, built beside the DMG (`ditto -c -k --keepParent`), with the notarization ticket stapled to the app inside it, so it opens without a network check. About 250 MB each: roughly 500 MB more on every release.
 2. **A feed file on each release**, `update-mac-<arch>.json`, in Squirrel.Mac's JSON form (the release's version, name, notes, date and the ZIP's URL), written by a small `scripts/generateUpdateFeed.mjs` in the release workflow. The app asks for it at `releases/latest/download/update-mac-<arch>.json`, which GitHub redirects to the newest release.
-3. **In the app**, for a DMG install only (`installSource` 'other' on macOS; never Homebrew, whose `brew upgrade` must do it, nor the Mac App Store): the Updates section's **Download** becomes **Download and install**. It downloads in the background with progress, then offers **Restart to update**; quitting applies it too. It is never started without the person asking. Squirrel.Mac's own errors go to the Updates section in words, with the download link as the way out.
+3. **In the app**, for a DMG install only (`installSource` 'other' on macOS; never Homebrew, whose `brew upgrade` must do it, nor the Mac App Store): as the setting below says, the update downloads in the background when it is found, or the Updates section's **Download** becomes **Download and install**. Once it is downloaded, Squirrel.Mac applies it when Konjugate next quits, and the Updates section offers **Restart now**. Squirrel.Mac's own errors go to the Updates section in words, with the download link as the way out.
 4. **An app run from where it cannot be replaced** (from Downloads, translocated by Gatekeeper, or from the DMG itself; `app.isInApplicationsFolder()` says which): the section says to move Konjugate to Applications first, and offers to (`app.moveToApplicationsFolder()`), rather than failing silently on restart.
 
 The cost: the whole app every time. Squirrel.Mac has no deltas.
@@ -53,15 +53,27 @@ Konjugate can do what those tools do, in JavaScript, so that the person needs no
 3. Fetch the blocks that did not match, as HTTP range requests, grouped into as few as are reasonable.
 4. Write the new file beside the running one, check its SHA-1 against the control file's, copy the running file's mode, and rename it into place. The running copy is unaffected (its file system is already mounted from the old inode); the new version starts on the next launch, which **Restart to update** does at once.
 
-Its place in the Updates section is the same as macOS's: **Download and install**, progress, **Restart to update**. The `appimageupdatetool` command stays for those who prefer it. When the AppImage's folder cannot be written to, it says so and offers the plain download.
+Its place in the Updates section, and the setting that governs it, are the same as macOS's: downloaded in the background or on **Download and install**, with progress, then **Restart now**. The `appimageupdatetool` command stays for those who prefer it. When the AppImage's folder cannot be written to, it says so and offers the plain download.
 
 ## Windows: notify-only, for now
 
 The installer is unsigned and installs for every user, into Program Files, as administrator. An update applied by the app would mean the app running an unsigned installer silently with administrator rights, and a UAC prompt each time anyway. Windows users who want automatic updates already have them through the Microsoft Store, which the Updates section can say beside the download. A Windows code-signing certificate would change this; then the same design as macOS applies, with the installer's silent mode (it already has one, and CI checks it).
 
+## The setting
+
+Settings › General › **Updates**, one choice of three, kept with the app's other settings:
+
+| Choice | What happens |
+| --- | --- |
+| **Download and install automatically** (the default where the app can update itself) | A newer version is downloaded in the background when the check finds it and applied the next time Konjugate starts. The badge and the Updates section say it is ready, with **Restart now**. Konjugate never restarts by itself. |
+| **Tell me, and let me choose** | As today: the badge and the Updates section, with **Download and install** where the app can update itself. |
+| **Don't check for updates** | No request to GitHub unless **Check for updates** is pressed in the Updates section. No badge. |
+
+Where something else updates Konjugate (a store, snapd, Homebrew, apt, Chocolatey), the app cannot install anything, so the setting offers only **Tell me** and **Don't check**; a store install makes no request either way, and says so. A skipped version is never downloaded. On the Windows installer it is **Tell me** or **Don't check** until Windows updates in the app.
+
 ## Common to both
 
-- **Nothing happens without the person.** No background download, no restart. The badge and the Updates section stay what they are; only the action changes.
+- **Never a restart Konjugate did not ask for.** An update is applied when Konjugate next starts, or at once on **Restart now**; work is never interrupted for it.
 - **One download at a time, resumable within a run**, kept in the user data folder, deleted when applied or when a newer version replaces it.
 - **The release is the only source.** The feed and the `.zsync` file come from the same release as the files they describe, over HTTPS; each download is checked against them (Squirrel.Mac also checks the signature).
 - **Off for a store, a package manager, and a development run**, as the check already is (`storeSources`, Homebrew, apt, `development` in `src/updateCheck.mjs`).
@@ -70,13 +82,15 @@ The installer is unsigned and installs for every user, into Program Files, as ad
 
 - **The feed generator and the zsync client are pure functions** with unit tests: the feed's shape against Squirrel.Mac's, and the zsync client against a control file and data made in the test (including a block at the end shorter than the block size, a file that is entirely new, and one that is unchanged).
 - **The zsync client against real releases**: apply 3.0.0's AppImage to a later release's `.zsync`, compare with the published AppImage byte for byte, and record what was fetched.
-- **macOS end to end after a release**: install the previous version, check, download, restart, and see the new version running. This needs two signed releases with feeds, so it starts with the second release that has one. It runs after a release is published, as a check on what went out, not as a gate before it.
+- **End to end on this computer, before any release**: two versions built here (for macOS both signed and notarized with the Developer ID, which works locally), the newer one's ZIP and feed (or AppImage and `.zsync`) served by a small local web server, and the older one pointed at it by a feed address only a test run can change. The older one finds the update, downloads it, restarts, and the newer one is running. This is the whole path a person's copy takes, without publishing anything, so the updater ships in one release and works from the next one on. (A copy can only update itself if it already has the updater: everyone on a version before it updates by hand once more.)
+- **The setting**: each choice, on each install source, makes the requests and downloads it says and no others (a fake clock and a fake network, as the check's tests already use).
 
 ## Decisions
 
-1. Whether about 500 MB of macOS ZIPs on every release is acceptable.
-2. Which comes first, macOS or the AppImage.
+Made on 18 December 2026: the macOS ZIPs (about 500 MB more on every release) are acceptable; automatic download and install is the default, with the setting above to opt out; both platforms ship in one release, tested end to end on this computer first.
 
 ## Order of work
 
-Once the decisions are made: the chosen platform end to end (its release files, its part of the Updates section, its tests), then the other.
+1. The AppImage's zsync client, with the shared download, progress, ready-to-restart flow and the setting.
+2. The macOS ZIP and feed in the release, and the macOS side in the app on the same flow.
+3. Both tested end to end locally, then shipped together.

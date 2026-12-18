@@ -21,17 +21,17 @@
 // and is answered.
 
 import dgram from 'node:dgram';
-import { createRequire } from 'node:module';
 import Bacnet from '@bacnet-js/client';
+// Imported, not required by a path built at run time: the packaged app's interaction-test build bundles this fixture with the runner,
+// and leaves no node_modules copy of the library to find (a required path crashed that build at start, on every platform).
+import apdu from '@bacnet-js/client/dist/lib/apdu.js';
+import npdu from '@bacnet-js/client/dist/lib/npdu.js';
+import libraryServices from '@bacnet-js/client/dist/lib/services/index.js';
 
 const { ApplicationTag: tag, ErrorClass, ErrorCode, ObjectType, PropertyIdentifier: property, ConfirmedServiceChoice: service, Segmentation } = Bacnet;
 const Client = Bacnet.default ?? Bacnet;
 // The library receives change-of-value notifications but has no call to send one: a device's is built from its own encoders.
-const require = createRequire(import.meta.url);
-const libraryPart = (name) => require(`@bacnet-js/client/dist/lib/${name}`);
-const npdu = libraryPart('npdu.js');
-const apdu = libraryPart('apdu.js');
-const { CovNotify } = libraryPart('services/index.js');
+const { CovNotify } = libraryServices;
 const { PduType, UnconfirmedServiceChoice } = Bacnet;
 
 export const freeUdpPort = () => new Promise((resolve) => {

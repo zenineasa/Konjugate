@@ -30,8 +30,11 @@
 // shares, so it is asked for per device, capped, and cancelled when the twin stops.
 
 import dgram from 'node:dgram';
-import { createRequire } from 'node:module';
 import Bacnet from '@bacnet-js/client';
+// Imported, not required by path at run time, so that the packaged app's bundle carries them: it leaves no node_modules copy to find.
+import libraryApdu from '@bacnet-js/client/dist/lib/apdu.js';
+import libraryNpdu from '@bacnet-js/client/dist/lib/npdu.js';
+import libraryServices from '@bacnet-js/client/dist/lib/services/index.js';
 import { t } from './i18n.mjs';
 
 const Client = Bacnet.default ?? Bacnet;
@@ -125,10 +128,6 @@ async function openClient({ timeout = 3000, port = null, broadcastAddress } = {}
 // one never heard the subscription. Found against the BACnet Stack's own router (docs/proposals/bacnetAndModbus.md, "How it will be
 // tested", item 7); the simulated router in the tests now discards such a message too. Fixed upstream (bacnet-js/client#86, #87, merged
 // 1 October 2026) but in no release yet: once one has it, this goes and the library's own subscribeCov is called again.
-const libraryRequire = createRequire(import.meta.url);
-const libraryNpdu = libraryRequire('@bacnet-js/client/dist/lib/npdu');
-const libraryApdu = libraryRequire('@bacnet-js/client/dist/lib/apdu');
-const libraryServices = libraryRequire('@bacnet-js/client/dist/lib/services');
 const fullHopCount = 0xff;
 async function subscribeCov(client, receiver, objectId, processId, cancel, lifetime) {
     const invokeId = client._getInvokeId();

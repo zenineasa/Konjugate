@@ -119,7 +119,7 @@ function pythonMethod(source, name) {
 
 // `text` with every comment's characters (and a string's, when `strings`) made spaces, so a search finds code only and its positions
 // are the original's.
-function blankComments(text, language, strings = false) {
+export function blankComments(text, language, strings = false) {
     let result = '';
     for (let index = 0; index < text.length; index += 1) {
         const character = text[index];

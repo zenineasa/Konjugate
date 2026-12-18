@@ -46,6 +46,10 @@ jobs:
             - name: Install Linux Electron prerequisites
               run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libasound2t64
             - run: npm ci
+            # Ubuntu 24.04 (ubuntu-latest) keeps unprivileged programs from making the user namespaces Electron's sandbox uses, so
+            # Electron turns to its setuid helper, which aborts every launch unless it is root's and setuid.
+            - name: Let Electron's sandbox start
+              run: sudo chown root:root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
             - run: npm run setup
             # The interaction suite drives the app's windows, which need a display; a run that hangs is stopped by the suite's own
             # limits (KONJUGATE_INTERACTION_PASS_MINUTES) before this job's timeout.

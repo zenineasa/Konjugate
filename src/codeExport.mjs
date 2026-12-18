@@ -32,6 +32,7 @@ import { relationshipResetsOnly, resetKickTerm, splitResetCrossing } from './res
 import { bdfCpp, bdfPython, stepScratchCpp, dormandPrince54Cpp, dormandPrince54Python, tsit5Cpp, tsit5Python, eventsCpp, eventsPython, linearSolveCpp, rodas4Cpp, rodas4Python, rodas5pCpp, rodas5pPython, rungeKutta4Cpp,
     rungeKutta4Python, stiffSystemCpp, stiffSystemPython } from './integratorSources.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
+import { blankComments } from './programConversion.mjs';
 import { programSdkCpp, programSdkPython } from './programSdkSources.mjs';
 import { parseUnit } from './units.mjs';
 import { loopedLines, resetArrayLoopNames, oneEndedComparisonKey, patternExpressionEnds, canonicalPatternComparison, patternSymbolTexts, patternArraySetupLines, emitPatternContribution } from './arrayLoops.mjs';
@@ -5363,7 +5364,8 @@ class NodeProvider(ABC):
 const programKey = (attribute) => attribute.replace(/_([a-z0-9])/g, (_match, letter) => letter.toUpperCase());
 
 export function programDeclarations(kind, source) {
-    const text = String(source ?? '');
+    // Comments blanked first: the starter program's own comment shows how to declare an input, and is not one.
+    const text = blankComments(String(source ?? ''), kind);
     const declared = { inputs: [], outputs: [], node: false, keepsMemory: false, ownInitialize: false, ownJacobian: false };
     if (kind === 'cpp') {
         declared.node = /:\s*public\s+(?:k|konjugate::sdk::v2)::Node\b/.test(text);
@@ -5946,7 +5948,7 @@ export function cppProgramInstantLines(model, providerInfo, time, trackTicks = f
             `                ${info.instanceVariable}.evaluate(stepTime, programInputs, programOutputs, ${count});`,
             ...outputs.filter((output) => output.setsValue).flatMap((output) => [
                 `                const double output${output.index} = ${output.conversion ? `programOutputs[${output.index}] * ${output.conversion.scale} + ${output.conversion.offset}` : `programOutputs[${output.index}]`};`,
-                `                if (!std::isfinite(output${output.index})) throw std::runtime_error("The program of the ${task.entityLabel.replace(/"/g, '\\"')} gave a value for '${output.key}' that is not a finite number.");`,
+                `                if (!std::isfinite(output${output.index})) throw std::runtime_error("The program of the ${cppText(task.entityLabel)} gave a value for '${output.key}' that is not a finite number.");`,
                 `                ${states}[${output.globalIndex}] = output${output.index};`
             ]),
             '            }'

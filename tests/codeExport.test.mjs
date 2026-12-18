@@ -814,6 +814,30 @@ test('under Stiff code export writes the Jacobian exactly, from the equations\' 
     assert.doesNotMatch(generateStandaloneProgram(document, 'python'), /exact_jacobian/);
 });
 
+// The C++ starter node program's comment shows how to declare an input, k::Input name{this, "name", "unit"}; reading it as one, the
+// export refused a program made from it as having an input "name" left unbound. And a node's name goes into the exported C++ as a
+// string, its backslashes escaped as its quotes are, or a name ending in one ends the string early.
+test('a C++ node program from the starter exports, its comments not read as ports and its node\'s name escaped', async () => {
+    const { defaultNodeProviderSource } = await import('../src/providerTemplate.mjs');
+    const { programDeclarations } = await import('../src/codeExport.mjs');
+    const source = defaultNodeProviderSource('cpp', [], [{ key: 'power', stateId: 11 }], 'Heater');
+    assert.match(source, /\/\/.*k::Input name\{this, "name", "unit"\}/, 'The starter still shows how to declare an input in a comment.');
+    assert.deepEqual(programDeclarations('cpp', source).inputs, []);
+    assert.deepEqual(programDeclarations('cpp', `${source}\n/* k::Input hidden{this, "hidden"}; */`).inputs, []);
+    const document = {
+        format: 'konjugate', version: 1, metadata: { units: 'SI' }, edges: [],
+        nodes: [{
+            id: 1, name: 'Heater \\ "B"\\', position: [0, 0, 0], sourceTerms: [],
+            states: [{ id: 11, name: 'Power', symbol: 'power', initialValue: 0, unit: 'W', kind: 'update' }],
+            implementation: { kind: 'cpp', providerApiVersion: 2, source, bindings: [], outputs: [{ key: 'power', stateId: 11, setsValue: true }] }
+        }]
+    };
+    const cpp = generateStandaloneProgram(document, 'cpp');
+    const message = cpp.split('\n').find((line) => line.includes('that is not a finite number'));
+    assert.ok(message, 'The export checks the program\'s value is finite.');
+    assert.ok(message.includes('node \\"Heater \\\\ \\"B\\"\\\\\\" gave'), message);
+});
+
 // docs/proposals/updateTiming.md, change 1: a node program whose values settle within the step is not written yet; code export and
 // FMU export (which builds the same model) refuse it by name and say how to proceed.
 test('a node program that settles its values is refused by name, by code export and FMU export', async () => {

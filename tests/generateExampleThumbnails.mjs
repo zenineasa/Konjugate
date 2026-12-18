@@ -20,7 +20,7 @@ async function waitFor(window, expression, message, timeout = 5000) {
 // Regenerates the Examples Explorer's per-example preview screenshots by actually driving the
 // running app: opening each bundled example, fitting the camera, and capturing the canvas --
 // rather than hand-authoring images that would silently drift from the real model over time.
-// Run via `npm run generate:example-thumbnails` whenever an example's layout or content changes,
+// Run via `npm run generate:exampleThumbnails` whenever an example's layout or content changes,
 // or a new example is added.
 export async function generateExampleThumbnails(window) {
     const examplesDir = join(process.cwd(), 'examples');

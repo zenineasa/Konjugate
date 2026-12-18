@@ -104,7 +104,7 @@ node scripts/readmeTranslations.mjs --drafted fr    # records fr as translated f
 node scripts/readmeTranslations.mjs --check         # says what is out of date, writing nothing
 ```
 
-When `ReadMe.md` changes, run the script: every translation whose section has changed shows the notice that it may be behind, linking to the English, and a section it lacks is shown in English, until it is translated again and recorded with `--drafted`. `npm test` fails while a README version is not as the script makes it, and `checkTranslations.mjs` lists, per language, the sections behind. The tour GIF is `assets/ForReadme/konjugateTour.<code>.gif`, recorded with the app in that language and the captions from `tour`: `npm run readme:tour -- --lang fr` (or `--lang all`), which drives the app off the screen.
+When `ReadMe.md` changes, run the script: every translation whose section has changed shows the notice that it may be behind, linking to the English, and a section it lacks is shown in English, until it is translated again and recorded with `--drafted`. `npm test` fails while a README version is not as the script makes it, and `checkTranslations.mjs` lists, per language, the sections behind. The tour GIF is `assets/ForReadme/konjugateTour.<code>.gif`, recorded with the app in that language and the captions from `tour`: `npm run generate:readmeTour -- --lang fr` (or `--lang all`), which drives the app off the screen.
 
 ## Keeping in step
 

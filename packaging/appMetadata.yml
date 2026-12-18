@@ -5,7 +5,7 @@
 # separately into packaging/linux/com.konjugate.Konjugate.metainfo.xml and
 # distribution/snap/snapcraft.yaml, where it silently drifted -- the two description fields had
 # already diverged by one punctuation mark before this file existed. Edit this file, then run
-# `npm run generate:app-metainfo` (scripts/generateAppMetainfo.mjs) to regenerate the AppStream
+# `npm run generate:appMetainfo` (scripts/generateAppMetainfo.mjs) to regenerate the AppStream
 # metainfo.xml from it.
 #
 # distribution/snap/snapcraft.yaml is not generated from this yet -- it isn't wired into release.yml

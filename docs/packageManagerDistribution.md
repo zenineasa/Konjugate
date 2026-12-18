@@ -19,7 +19,7 @@ Two decisions shape everything below, both made deliberately: Konjugate's macOS 
 
 ## Shared app metadata
 
-`packaging/appMetadata.yml` is the one source for the descriptive text (name, summary, description, homepage, bugtracker, license, categories, screenshot) that more than one packaging format needs. It exists because that text was previously hand-copied separately into `packaging/linux/com.konjugate.Konjugate.metainfo.xml` and `distribution/snap/snapcraft.yaml`, and had already drifted — the two `description` fields differed by one punctuation mark before anyone noticed. Run `npm run generate:app-metainfo` (`scripts/generateAppMetainfo.mjs`) after editing it to regenerate the AppStream file; `appstreamcli validate` should still pass cleanly afterward.
+`packaging/appMetadata.yml` is the one source for the descriptive text (name, summary, description, homepage, bugtracker, license, categories, screenshot) that more than one packaging format needs. It exists because that text was previously hand-copied separately into `packaging/linux/com.konjugate.Konjugate.metainfo.xml` and `distribution/snap/snapcraft.yaml`, and had already drifted — the two `description` fields differed by one punctuation mark before anyone noticed. Run `npm run generate:appMetainfo` (`scripts/generateAppMetainfo.mjs`) after editing it to regenerate the AppStream file; `appstreamcli validate` should still pass cleanly afterward.
 
 `distribution/snap/snapcraft.yaml` is not generated from this yet — it isn't wired into `release.yml` today (see its own section below), so that's a real but lower-priority follow-up rather than something worth the risk of editing an unverified manifest alongside this change. Update it by hand to match if `appMetadata.yml` changes in the meantime.
 
@@ -27,14 +27,14 @@ The generated file's own `<releases>` entry and screenshot URL version tag are s
 
 ## Homebrew tap
 
-**Automated:** the `homebrewTapRelease` job in `release.yml` runs after the GitHub Release is published. It runs `scripts/generateHomebrewCask.mjs --tap` (also `npm run homebrew:generate-tap-cask`), which downloads the just-published DMGs and AppImage, hashes them, and writes `Casks/konjugate.rb`, then commits that file to the tap repository `zenineasa/homebrew-konjugate`. It only runs its real step when the `HOMEBREW_TAP_TOKEN` secret is set. Users install with `brew install --cask zenineasa/konjugate/konjugate` (Homebrew adds the tap automatically) and update with `brew upgrade --cask konjugate`; the app lands in `/Applications` like any other, so nothing needs running afterwards.
+**Automated:** the `homebrewTapRelease` job in `release.yml` runs after the GitHub Release is published. It runs `scripts/generateHomebrewCask.mjs --tap` (also `npm run generate:homebrewTapCask`), which downloads the just-published DMGs and AppImage, hashes them, and writes `Casks/konjugate.rb`, then commits that file to the tap repository `zenineasa/homebrew-konjugate`. It only runs its real step when the `HOMEBREW_TAP_TOKEN` secret is set. Users install with `brew install --cask zenineasa/konjugate/konjugate` (Homebrew adds the tap automatically) and update with `brew upgrade --cask konjugate`; the app lands in `/Applications` like any other, so nothing needs running afterwards.
 
 **Why a tap and not the official cask:** the official `Homebrew/homebrew-cask` repository has the notarization and notability blockers described in the next section. A personal tap isn't held to those rules. Up to 2.3.5, when the app was only ad-hoc signed, its cask removed macOS's quarantine flag in a `postflight` step so the app would open at all; from 3.0.0 the DMGs are signed and notarized, Gatekeeper accepts them, and the cask no longer touches the flag.
 
 **One-time setup, in order:**
 1. Create an empty public repository named `homebrew-konjugate` under the `zenineasa` account (Homebrew requires the `homebrew-` prefix for `brew tap zenineasa/konjugate` to find it). A short README is optional.
 2. Create a fine-grained personal access token that can write contents to that one repository only, and store it as this repo's `HOMEBREW_TAP_TOKEN` secret.
-3. Either wait for the next `v*` tag (the job generates and commits the cask), or commit `distribution/homebrew/tap/Casks/konjugate.rb` (from `npm run homebrew:generate-tap-cask`) to the tap's `Casks/` directory by hand.
+3. Either wait for the next `v*` tag (the job generates and commits the cask), or commit `distribution/homebrew/tap/Casks/konjugate.rb` (from `npm run generate:homebrewTapCask`) to the tap's `Casks/` directory by hand.
 
 **Caveats:** the tap is not discoverable through `brew search`, so the install command belongs in the ReadMe (it is there). The generated cask also covers the Linux AppImage; that part is untested.
 
@@ -48,7 +48,7 @@ The generated file's own `<releases>` entry and screenshot URL version tag are s
 Neither is a one-time setup step the way Snap's credentials are — both take real time (getting an Apple Developer ID and notarizing builds, growing the project's traction) rather than an afternoon of account setup. That's why, unlike winget and Snap, **there is no `homebrewCaskBump` job in `release.yml`** — a job that can only ever fail until both of these are true would just be permanent CI noise. Revisit this section once both are met.
 
 What's kept, ready for when that's true:
-- `scripts/generateHomebrewCask.mjs` (`npm run homebrew:generate-cask`) generates `distribution/homebrew/konjugate.rb` (gitignored) from the latest published release — both macOS DMGs and the Linux AppImage, via the same `on_macos`/`on_linux` + `app_image` pattern real casks like `cursor.rb`/`warp.rb` use (confirmed Homebrew Cask has real Linux support, not just macOS).
+- `scripts/generateHomebrewCask.mjs` (`npm run generate:homebrewCask`) generates `distribution/homebrew/konjugate.rb` (gitignored) from the latest published release — both macOS DMGs and the Linux AppImage, via the same `on_macos`/`on_linux` + `app_image` pattern real casks like `cursor.rb`/`warp.rb` use (confirmed Homebrew Cask has real Linux support, not just macOS).
 - Once notarization + notability are both true, the submission flow is: run the generator, fork `Homebrew/homebrew-cask`, copy the output to `Casks/k/konjugate.rb`, and follow their real PR checklist (`brew audit --cask --new`, `brew style --fix`, a real local install/uninstall cycle, plus their mandatory AI-usage disclosure if a tool helped draft it — see `docs.brew.sh/Responsible-AI-Usage`). Re-add a `homebrewCaskBump` job to `release.yml` (mirroring `wingetRelease`'s shape, using `eugenesvk/action-homebrew-bump-cask`) once that first PR is merged.
 
 ## winget (paused)
@@ -146,7 +146,7 @@ From the next tag on, the job opens the bump PR automatically. Microsoft's bots 
 
 The genuinely unsolved piece is the `konjugate` engine module: `engine/CMakePresets.json` always points `CMAKE_TOOLCHAIN_FILE` at vcpkg's own toolchain script, which would try to fetch every dependency over the network again inside the sandbox. This needs either a new CMake preset that skips the vcpkg toolchain file and resolves `find_package(...)` against the Flatpak module prefix (`CMAKE_PREFIX_PATH=/app`), or an additive `KONJUGATE_SKIP_VCPKG`-style CMake option. Neither exists yet — it's real engine-build-system work, scoped as its own task.
 
-The npm/Electron half is more standard: `npm run flatpak:generate-sources` (`scripts/generateFlatpakNodeSources.mjs`) runs `flatpak-node-generator` against `package-lock.json` to produce an offline-installable `distribution/flatpak/generatedSources.json` (gitignored, regenerated on demand — mirrors `scripts/generateReportProtocol.mjs`'s codegen convention). `flatpak-node-generator` is a Python tool, installed via `pipx install git+https://github.com/flatpak/flatpak-builder-tools.git#subdirectory=node`, not an npm package.
+The npm/Electron half is more standard: `npm run generate:flatpakSources` (`scripts/generateFlatpakNodeSources.mjs`) runs `flatpak-node-generator` against `package-lock.json` to produce an offline-installable `distribution/flatpak/generatedSources.json` (gitignored, regenerated on demand — mirrors `scripts/generateReportProtocol.mjs`'s codegen convention). `flatpak-node-generator` is a Python tool, installed via `pipx install git+https://github.com/flatpak/flatpak-builder-tools.git#subdirectory=node`, not an npm package.
 
 **One-time setup, once the manifest actually builds:**
 1. `flatpak-builder --user --install` locally against the manifest, iterating on the TODOs above until it's green — this is the real verification loop, not a one-shot check.

@@ -224,7 +224,7 @@ npm run dev     # build the engine, start the app
 
 ## 社区与贡献
 
-欢迎在 [WhatsApp 社区](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)提问、分享想法和模型。如需贡献代码，请阅读 [CONTRIBUTING.md](../CONTRIBUTING.md)：拉取请求会请你在拉取请求中签署一份简短的版权转让协议。
+欢迎在 [WhatsApp 社区](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)提问、分享想法和模型。请在 [GitHub issues](https://github.com/zenineasa/Konjugate/issues) 中报告缺陷和提出功能建议，并按 [SECURITY.md](../SECURITY.md) 所述私下报告安全漏洞。如需贡献代码，请阅读 [CONTRIBUTING.md](../CONTRIBUTING.md)：拉取请求会请你在拉取请求中签署一份简短的版权转让协议。
 
 <p align="center">
 <picture>

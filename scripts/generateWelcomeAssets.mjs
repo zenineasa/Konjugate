@@ -3,7 +3,7 @@
 // Downloads the hqdefault.jpg thumbnail for every video in assets/welcome/videos.json (the same
 // file src/main.mjs reads at runtime to build the Welcome window's video cards) and writes each to
 // assets/welcome/<id>.jpg. Run manually whenever a developer edits videos.json -- not wired into
-// build:engine or CI, matching how generate:example-thumbnails is invoked. Output is committed to
+// build:engine or CI, matching how generate:exampleThumbnails is invoked. Output is committed to
 // git, like examples/*.png, since it's small, curated, and only changes on a deliberate edit.
 //
 // hqdefault.jpg (480x360) is used rather than maxresdefault.jpg because YouTube doesn't guarantee

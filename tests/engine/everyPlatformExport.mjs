@@ -56,7 +56,7 @@ async function findZig() {
 try {
     const zig = await findZig();
     if (!zig) {
-        console.log('  (skipping the Every platform export check: set KONJUGATE_ZIG or pack the toolchain with npm run toolchains:pack)');
+        console.log('  (skipping the Every platform export check: set KONJUGATE_ZIG or pack the toolchain with npm run package:toolchains)');
         process.exit(0);
     }
     const program = await readFile(join(root, 'examples', 'providers', 'conduction.cpp'), 'utf8');

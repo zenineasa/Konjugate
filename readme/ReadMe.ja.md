@@ -224,7 +224,7 @@ Konjugate が研究の一部であれば、引用をお願いします。[CITATI
 
 ## コミュニティと貢献
 
-質問、アイデア、モデルは [WhatsApp コミュニティ](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)で歓迎しています。コードで貢献するには [CONTRIBUTING.md](../CONTRIBUTING.md) をお読みください。プルリクエストでは、プルリクエストの中で短い著作権譲渡契約に署名していただきます。
+質問、アイデア、モデルは [WhatsApp コミュニティ](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)で歓迎しています。バグの報告や機能の要望は [GitHub の Issues](https://github.com/zenineasa/Konjugate/issues) へ、セキュリティ上の脆弱性は [SECURITY.md](../SECURITY.md) の手順に従って非公開でご報告ください。コードで貢献するには [CONTRIBUTING.md](../CONTRIBUTING.md) をお読みください。プルリクエストでは、プルリクエストの中で短い著作権譲渡契約に署名していただきます。
 
 <p align="center">
 <picture>

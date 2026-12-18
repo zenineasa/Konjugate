@@ -140,7 +140,7 @@ const firstDifference = (left, right) => {
 try {
     const zig = await findZig();
     if (!zig) {
-        console.log('  (skipping the Zig comparison: set KONJUGATE_ZIG or pack the toolchain with npm run toolchains:pack)');
+        console.log('  (skipping the Zig comparison: set KONJUGATE_ZIG or pack the toolchain with npm run package:toolchains)');
         process.exit(0);
     }
     // Measured equal on macOS (docs/proposals/oneCompilerEveryPlatform.md, Measured): failed there if not. Linux (gcc's contraction is

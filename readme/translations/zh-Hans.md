@@ -14,6 +14,11 @@
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="OpenSSF 最佳实践徽章"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="列于 FMI 工具列表：FMI 2.0 和 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
 	<img src="assets/ForReadme/konjugateTour.gif" alt="用真实画面导览 Konjugate：画成图的气候临界要素网络、用 LaTeX 写的一个关系的方程、它的运行曲线、运行中途更改的设定值、分叉并对比的运行、用测量数据拟合的两个参数、从 CSV 提出的结构，以及导出为 C++、Python 或 FMU" width="880">
@@ -225,7 +230,7 @@ npm run dev     # build the engine, start the app
 <!-- section: community-and-contributing -->
 ## 社区与贡献
 
-欢迎在 [WhatsApp 社区](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)提问、分享想法和模型。如需贡献代码，请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)：拉取请求会请你在拉取请求中签署一份简短的版权转让协议。
+欢迎在 [WhatsApp 社区](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)提问、分享想法和模型。请在 [GitHub issues](https://github.com/zenineasa/Konjugate/issues) 中报告缺陷和提出功能建议，并按 [SECURITY.md](SECURITY.md) 所述私下报告安全漏洞。如需贡献代码，请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)：拉取请求会请你在拉取请求中签署一份简短的版权转让协议。
 
 <p align="center">
 <picture>

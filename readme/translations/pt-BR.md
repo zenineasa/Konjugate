@@ -14,6 +14,11 @@ Desenhe um sistema como componentes ligados por relações, escreva as equaçõe
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="Selo OpenSSF Best Practices"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="Na lista de ferramentas do FMI: FMI 2.0 e 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
 	<img src="assets/ForReadme/konjugateTour.gif" alt="Um tour pelo Konjugate em imagens reais: uma rede de pontos de virada climáticos desenhada como grafo, a equação de uma relação em LaTeX, sua execução em gráfico, um setpoint alterado no meio da execução, uma execução ramificada e comparada, dois parâmetros ajustados a dados medidos, uma estrutura proposta a partir de um CSV e a exportação para C++, Python ou FMU" width="880">
@@ -225,7 +230,7 @@ Se o Konjugate faz parte da sua pesquisa, por favor cite-o. [CITATION.cff](CITAT
 <!-- section: community-and-contributing -->
 ## Comunidade e contribuições
 
-Perguntas, ideias e modelos são bem-vindos na [comunidade do WhatsApp](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). Para contribuir com código, leia [CONTRIBUTING.md](CONTRIBUTING.md): os pull requests pedem que você assine um breve acordo de cessão de direitos autorais no próprio pull request.
+Perguntas, ideias e modelos são bem-vindos na [comunidade do WhatsApp](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). Relate bugs e peça recursos nas [issues do GitHub](https://github.com/zenineasa/Konjugate/issues), e relate uma vulnerabilidade de segurança em particular como o [SECURITY.md](SECURITY.md) descreve. Para contribuir com código, leia [CONTRIBUTING.md](CONTRIBUTING.md): os pull requests pedem que você assine um breve acordo de cessão de direitos autorais no próprio pull request.
 
 <p align="center">
 <picture>

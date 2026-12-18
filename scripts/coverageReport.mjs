@@ -4,9 +4,12 @@
 // main process and every window, the command line, and the web edition's pages), and the lines neither does. It is a map for deciding what to test next and what is
 // tested twice, not a target: no number here passes or fails anything.
 //
-//   npm run coverage            runs both suites with coverage on (the interaction suite takes several minutes), then reports
+//   npm run coverage:js         runs both suites with coverage on (the interaction suite takes several minutes), then reports
+//   npm run coverage:js -- --without-interaction   the unit tests only: quick, and a lower bound, as the windows' code reads as not run
 //   node scripts/coverageReport.mjs <folder>   reports from a folder that already holds the coverage
 //
+// Besides report.txt and notRun.json it writes summary.json, each file's counts and the totals, which scripts/coveragePage.mjs publishes
+// beside the engine's (scripts/engineCoverage.mjs, in out/coverage/engine/, which this run leaves as it is).
 // It reads V8's own coverage (NODE_V8_COVERAGE files, and the window's precise coverage written by
 // tests/drivers/electronWindowDriver.mjs), so it needs no coverage package. A line counts as run when any of its code ran;
 // a line with no code (blank, a comment, a lone brace) is left out. V8 reports blocks, not statements, so the counts are close
@@ -106,7 +109,7 @@ async function sourceFiles(folder = sourceRoot) {
 
 const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '—');
 
-async function report(folder) {
+async function report(folder, suites = {}) {
     const unit = await coverageBySource(await scriptsIn(join(folder, 'unit')));
     const interaction = await coverageBySource(await scriptsIn(join(folder, 'interaction')));
     const rows = [];
@@ -142,19 +145,39 @@ async function report(folder) {
     await writeFile(join(folder, 'report.txt'), `${text}\n`);
     // Every line run by neither, by file, for looking at what they are.
     await writeFile(join(folder, 'notRun.json'), JSON.stringify(Object.fromEntries(rows.filter((row) => row.neither.length).map((row) => [row.file, row.neither.map((index) => index + 1)])), null, 1));
+    // What scripts/coveragePage.mjs publishes: the counts of each file and in all, and which suites ran (a suite not run reads as 0%).
+    const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout?.trim() || null;
+    const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+    const counts = (row) => ({ lines: row.lines, unit: row.unit, interaction: row.interaction, either: row.either });
+    await writeFile(join(folder, 'summary.json'), `${JSON.stringify({
+        generatedAt: new Date().toISOString(), commit, version, platform: `${process.platform}-${process.arch}`,
+        suites: { unit: suites.unit ?? (existsSync(join(folder, 'unit')) ? 'ran' : 'notRun'), interaction: suites.interaction ?? (existsSync(join(folder, 'interaction')) ? 'ran' : 'notRun'), web: suites.web ?? 'notRun' },
+        totals: { lines: total('lines'), unit: total('unit'), interaction: total('interaction'), either: total('either') },
+        files: rows.map((row) => ({ file: row.file, ...counts(row) }))
+    }, null, 1)}\n`);
     console.log(text);
-    console.log(`\nWritten to ${relative(root, join(folder, 'report.txt'))}, and each line run by neither to notRun.json.`);
+    console.log(`\nWritten to ${relative(root, join(folder, 'report.txt'))}, each line run by neither to notRun.json, and the counts to summary.json.`);
 }
 
-const [folderArgument] = process.argv.slice(2);
+const withoutInteraction = process.argv.includes('--without-interaction');
+const [folderArgument] = process.argv.slice(2).filter((argument) => !argument.startsWith('--'));
+// A suite's outcome for summary.json: ran, failed (what ran is still counted) or notRun.
+const outcome = (result) => (result.status === 0 ? 'ran' : 'failed');
 if (folderArgument) {
     await report(resolve(folderArgument));
 } else {
     const folder = join(root, 'out', 'coverage');
-    await rm(folder, { recursive: true, force: true });
+    // Only this run's own files: the engine's coverage beside them (engine/) is another run's.
+    for (const name of ['unit', 'interaction', 'report.txt', 'notRun.json', 'summary.json']) await rm(join(folder, name), { recursive: true, force: true });
     await mkdir(folder, { recursive: true });
     console.log('Unit tests, with coverage…');
     const unit = spawnSync('node', ['--test'], { cwd: root, stdio: 'inherit', env: { ...process.env, NODE_V8_COVERAGE: join(folder, 'unit') } });
+    if (withoutInteraction) {
+        if (unit.status) console.log('\nSome unit tests failed; the coverage is of what ran.');
+        console.log('The interaction suite, the command line and the web edition are not measured (--without-interaction).');
+        await report(folder, { unit: outcome(unit), interaction: 'notRun', web: 'notRun' });
+        process.exit(0);
+    }
     console.log('Interaction tests, with coverage (several minutes)…');
     const interaction = spawnSync('node', [join(root, 'scripts', 'runInteractionTests.mjs')], { cwd: root, stdio: 'inherit', env: { ...process.env, KONJUGATE_INTERACTION_COVERAGE: join(folder, 'interaction') } });
     // The command line runs the app itself, so it is counted with the interaction tests.
@@ -178,5 +201,5 @@ if (folderArgument) {
         console.log(`The web edition is not measured: ${reason.trim()} (npm run build:web:threads builds the web engine.)`);
     }
     if (unit.status || interaction.status || cli.status || web.status) console.log('\nSome tests failed; the coverage is of what ran.');
-    await report(folder);
+    await report(folder, { unit: outcome(unit), interaction: interaction.status || cli.status ? 'failed' : 'ran', web: shell.status === 0 ? outcome(web) : 'notRun' });
 }

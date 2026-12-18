@@ -2,6 +2,7 @@
 
 #include "konjugate/relationshipProvider.hpp"
 #include "konjugate/providerSharedMemoryChannel.hpp"
+#include "processExit.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -479,7 +480,7 @@ void runSharedMemoryEvalLoop(konjugate::sdk::v1::RelationshipProvider& provider,
             // (see the outer try/catch in main()), so die immediately rather than risk
             // continuing to call evaluate() on a provider object that may be in an unknown
             // state after throwing mid-evaluation.
-            std::_Exit(1);
+            konjugate::exitImmediately(1);
         }
         ::sem_post(responseSemaphore);
     }

@@ -20,7 +20,7 @@
 // Never fails the caller: offline or rate-limited, it warns and leaves the committed files as they
 // were. Set GITHUB_TOKEN to lift the unauthenticated limit of 60 requests an hour.
 //
-// Usage: npm run generate:release-stats
+// Usage: npm run generate:releaseStats
 
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';

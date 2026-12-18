@@ -2,7 +2,7 @@
 
 // The command line (konjugate --cli, src/main.mjs's runCliMode), run as a person or a script runs it: the app itself, started
 // with --cli, its exit code and what it prints. It needs the native engine built (npm run build:engine), so it is not part of
-// `npm test`: `npm run test:cli` runs it, and so do `npm run test:all` and `npm run coverage`. Each
+// `npm test`: `npm run test:cli` runs it, and so do `npm run test:all` and `npm run coverage` (through `coverage:js`). Each
 // run has a profile folder of its own, so nothing here reads or writes the person's own.
 //
 // The app is the repository's, started as `electron .`, unless KONJUGATE_CLI_APP names a packaged app's executable: then that, as a

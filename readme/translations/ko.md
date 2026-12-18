@@ -14,6 +14,11 @@
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="OpenSSF Best Practices 배지"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="FMI 도구 목록에 등재: FMI 2.0 및 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
 	<img src="assets/ForReadme/konjugateTour.gif" alt="실제 화면으로 보는 Konjugate 둘러보기: 그래프로 그린 기후 티핑 요소 네트워크, LaTeX로 쓴 한 관계의 방정식, 그 실행 결과 플롯, 실행 중에 바꾼 설정값, 분기해 비교하는 실행, 측정 데이터에 맞춰 추정한 두 파라미터, CSV에서 제안된 구조, 그리고 C++, Python, FMU로 내보내기" width="880">
@@ -225,7 +230,7 @@ Konjugate가 연구의 일부라면 인용해 주세요. [CITATION.cff](CITATION
 <!-- section: community-and-contributing -->
 ## 커뮤니티와 기여
 
-질문, 아이디어, 모델은 [WhatsApp 커뮤니티](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)에서 환영합니다. 코드로 기여하려면 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요. 풀 리퀘스트에서는 풀 리퀘스트 안에서 짧은 저작권 양도 계약에 서명하도록 요청합니다.
+질문, 아이디어, 모델은 [WhatsApp 커뮤니티](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)에서 환영합니다. 버그 신고와 기능 요청은 [GitHub 이슈](https://github.com/zenineasa/Konjugate/issues)에 남겨 주시고, 보안 취약점은 [SECURITY.md](SECURITY.md)에 설명된 대로 비공개로 신고해 주세요. 코드로 기여하려면 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요. 풀 리퀘스트에서는 풀 리퀘스트 안에서 짧은 저작권 양도 계약에 서명하도록 요청합니다.
 
 <p align="center">
 <picture>

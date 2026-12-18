@@ -7,9 +7,12 @@ import { buildParallelArguments, configureEngine, pathExists, rootDirectory, run
 // --sanitize builds engine-sanitize/ with ASan+UBSan (Linux only -- see engine/CMakePresets.json)
 // for local reproduction of what the sanitize CI job runs; it is never combined with --install
 // since a sanitizer-instrumented binary is a diagnostic build, not something to package.
+// --coverage builds engine-coverage/ with Clang's source-based coverage (scripts/engineCoverage.mjs), a diagnostic build like
+// --sanitize's, never installed.
 const preset = process.argv.includes('--sanitize') ? 'sanitize' :
+    process.argv.includes('--coverage') ? 'coverage' :
     process.argv.includes('--no-metis') ? 'development-no-metis' : 'development';
-const presetBinaryDirName = { development: 'engine', 'development-no-metis': 'engine-no-metis', sanitize: 'engine-sanitize' }[preset];
+const presetBinaryDirName = { development: 'engine', 'development-no-metis': 'engine-no-metis', sanitize: 'engine-sanitize', coverage: 'engine-coverage' }[preset];
 if (!await pathExists(join(vcpkgDirectory, 'scripts', 'buildsystems', 'vcpkg.cmake'))) {
     throw new Error('The development dependencies are not configured. Run npm run setup first.');
 }

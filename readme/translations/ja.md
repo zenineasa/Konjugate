@@ -14,6 +14,11 @@
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="OpenSSF Best Practices バッジ"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="FMI ツール一覧に掲載: FMI 2.0 と 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
 	<img src="assets/ForReadme/konjugateTour.gif" alt="実際の画面で見る Konjugate のツアー：グラフとして描いた気候ティッピング要素のネットワーク、LaTeX で書いた一つの関係の方程式、その実行結果のプロット、実行中に変えた目標値、分岐させて比較する実行、測定データに合わせて同定する二つのパラメーター、CSV から提案される構造、そして C++、Python、FMU へのエクスポート" width="880">
@@ -225,7 +230,7 @@ Konjugate が研究の一部であれば、引用をお願いします。[CITATI
 <!-- section: community-and-contributing -->
 ## コミュニティと貢献
 
-質問、アイデア、モデルは [WhatsApp コミュニティ](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)で歓迎しています。コードで貢献するには [CONTRIBUTING.md](CONTRIBUTING.md) をお読みください。プルリクエストでは、プルリクエストの中で短い著作権譲渡契約に署名していただきます。
+質問、アイデア、モデルは [WhatsApp コミュニティ](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)で歓迎しています。バグの報告や機能の要望は [GitHub の Issues](https://github.com/zenineasa/Konjugate/issues) へ、セキュリティ上の脆弱性は [SECURITY.md](SECURITY.md) の手順に従って非公開でご報告ください。コードで貢献するには [CONTRIBUTING.md](CONTRIBUTING.md) をお読みください。プルリクエストでは、プルリクエストの中で短い著作権譲渡契約に署名していただきます。
 
 <p align="center">
 <picture>

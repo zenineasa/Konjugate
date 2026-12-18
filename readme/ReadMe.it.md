@@ -224,7 +224,7 @@ Se Konjugate fa parte della vostra ricerca, citatelo, per favore. [CITATION.cff]
 
 ## Comunità e contributi
 
-Domande, idee e modelli sono benvenuti nella [comunità WhatsApp](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). Per contribuire con del codice, leggete [CONTRIBUTING.md](../CONTRIBUTING.md): le pull request vi chiedono di firmare un breve accordo di cessione del diritto d’autore nella pull request stessa.
+Domande, idee e modelli sono benvenuti nella [comunità WhatsApp](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). Segnalate bug e chiedete funzionalità nelle [issue di GitHub](https://github.com/zenineasa/Konjugate/issues), e segnalate una vulnerabilità di sicurezza in privato come descrive [SECURITY.md](../SECURITY.md). Per contribuire con del codice, leggete [CONTRIBUTING.md](../CONTRIBUTING.md): le pull request vi chiedono di firmare un breve accordo di cessione del diritto d’autore nella pull request stessa.
 
 <p align="center">
 <picture>

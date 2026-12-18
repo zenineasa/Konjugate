@@ -38,11 +38,11 @@ jobs:
               with:
                   node-version: 24.19.0
             - run: npm install --no-save js-yaml
-            - run: npm run generate:app-metainfo
+            - run: npm run generate:appMetainfo
             - name: Fail if the committed file doesn't match what the generator produces
               run: |
                   if ! git diff --exit-code packaging/linux/com.konjugate.Konjugate.metainfo.xml; then
-                      echo "::error::packaging/linux/com.konjugate.Konjugate.metainfo.xml is out of date -- run 'npm run generate:app-metainfo' and commit the result."
+                      echo "::error::packaging/linux/com.konjugate.Konjugate.metainfo.xml is out of date -- run 'npm run generate:appMetainfo' and commit the result."
                       exit 1
                   fi
 
@@ -767,12 +767,19 @@ jobs:
     webBuild:
         uses: ./.github/workflows/webEdition.yml
 
+    # The test coverage page (coverage.yml), published with the web edition at web.konjugate.com/coverage/. It does not hold back the
+    # release or the web edition: when it fails, the site goes out without the page.
+    coverage:
+        uses: ./.github/workflows/coverage.yml
+
     # Deploys the web edition with release.json beside it (scripts/webReleaseJson.mjs): the release's installers, which the website's
     # Download panel reads instead of GitHub's API. Skipped with a notice for a tag older than the release the site already has.
     # GitHub Pages must be enabled once under Settings > Pages, with "GitHub Actions" as the source.
+    # It waits for the coverage page too, but needs only the release and the web build to have succeeded (always() lets it run whatever
+    # became of the coverage, which a plain needs would not).
     webDeploy:
-        needs: [release, webBuild]
-        if: startsWith(github.ref, 'refs/tags/v')
+        needs: [release, webBuild, coverage]
+        if: always() && startsWith(github.ref, 'refs/tags/v') && needs.release.result == 'success' && needs.webBuild.result == 'success'
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -790,6 +797,21 @@ jobs:
               with:
                   name: webShell
                   path: out/webShell
+            # Added after the build, like the benchmark reports, so it is not in the app's offline copy; the service worker leaves
+            # coverage/ to the network (scripts/webServiceWorker.js).
+            # Tried whenever the coverage workflow ran: when one of its measurements failed, the page is built from the other alone
+            # (and says so), and the workflow still reads as failed.
+            - name: Add the coverage page under coverage/
+              id: coveragePage
+              if: needs.coverage.result == 'success' || needs.coverage.result == 'failure'
+              continue-on-error: true
+              uses: actions/download-artifact@v4
+              with:
+                  name: coverageSite
+                  path: out/webShell/coverage
+            - name: Say that the coverage page is missing
+              if: steps.coveragePage.outcome != 'success'
+              run: echo "::warning title=No coverage page::The coverage workflow built no page, so web.konjugate.com/coverage/ is not in this deploy."
             - name: Write release.json
               id: releaseJson
               env:

@@ -114,7 +114,7 @@ What an importing tool should know about them:
 ### Regenerating and checking the examples
 
 ```sh
-npm run generate:fmi-examples    # builds the engine, exports the FMI 2.0 and FMI 3.0 FMUs and writes their files (scripts/generateFmiExamples.mjs)
+npm run generate:fmiExamples    # builds the engine, exports the FMI 2.0 and FMI 3.0 FMUs and writes their files (scripts/generateFmiExamples.mjs)
 npm test                         # includes tests/fmiExamples.test.mjs (no compiler or FMI tool needed)
 npm run test:fmiExamples         # builds the engine, then tests/engine/fmiExamples.mjs (needs a C++ compiler and FMPy)
 ```

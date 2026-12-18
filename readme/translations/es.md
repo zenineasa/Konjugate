@@ -14,6 +14,11 @@ Dibuje un sistema como componentes conectados por relaciones, escriba las ecuaci
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="Insignia de OpenSSF Best Practices"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="En la lista de herramientas de FMI: FMI 2.0 y 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
 	<img src="assets/ForReadme/konjugateTour.gif" alt="Un recorrido por Konjugate en imágenes reales: una red de puntos de inflexión climáticos dibujada como grafo, la ecuación de una relación en LaTeX, su ejecución en un gráfico, una consigna cambiada a mitad de la ejecución, una ejecución bifurcada y comparada, dos parámetros ajustados a datos medidos, una estructura propuesta a partir de un CSV y la exportación a C++, Python o una FMU" width="880">
@@ -225,7 +230,7 @@ Si Konjugate forma parte de su investigación, cítelo, por favor. [CITATION.cff
 <!-- section: community-and-contributing -->
 ## Comunidad y contribuciones
 
-Las preguntas, ideas y modelos son bienvenidos en la [comunidad de WhatsApp](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). Para contribuir con código, lea [CONTRIBUTING.md](CONTRIBUTING.md): las pull requests le piden firmar un breve acuerdo de cesión de derechos de autor en la propia pull request.
+Las preguntas, ideas y modelos son bienvenidos en la [comunidad de WhatsApp](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). Informe de errores y pida funciones en las [issues de GitHub](https://github.com/zenineasa/Konjugate/issues), y comunique una vulnerabilidad de seguridad en privado como describe [SECURITY.md](SECURITY.md). Para contribuir con código, lea [CONTRIBUTING.md](CONTRIBUTING.md): las pull requests le piden firmar un breve acuerdo de cesión de derechos de autor en la propia pull request.
 
 <p align="center">
 <picture>

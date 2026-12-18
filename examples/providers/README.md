@@ -69,7 +69,7 @@ capability: multiple named outputs and deterministic checkpoint/restore state.
 Run its cross-platform conformance check from the repository root:
 
 ```bash
-npm run test:node-provider
+npm run test:nodeProvider
 ```
 
 This verifies one evaluation, serializes the provider state, changes the live state, restores the checkpoint and confirms the original value is recovered, without the engine. The engine itself runs node programs from a project, as it runs the Tank of [piControlledTankProject.json](piControlledTankProject.json); in the current format a node program declares its memory instead, and the engine saves and restores it (see [Writing a program](../../docs/programs.md)).

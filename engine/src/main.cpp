@@ -8,6 +8,7 @@
 #include "nloptBackend.hpp"
 #include "levenbergMarquardt.hpp"
 #include "parameterFitting.hpp"
+#include "processExit.hpp"
 #include "parameterFittingReport.hpp"
 #include "partitionPlan.hpp"
 #include "projectContainer.hpp"
@@ -215,7 +216,8 @@ int main(int argc, char** argv) {
     // Linux CI. std::_Exit() bypasses that machinery entirely and is safe here: nothing in this
     // program relies on exit-time flushing for correctness -- every real write already flushes or
     // closes explicitly (atomicWrite()'s std::ofstream::close(), writeFramedMessage()'s explicit
-    // flush()).
+    // flush()). Each exit goes through konjugate::exitImmediately() (processExit.hpp), which is
+    // std::_Exit() but for a coverage build, where it writes the coverage counts first.
     // Every optimizer backend runParameterFit() will accept in this build.
     // The automatic choice first, the card's default, then Konjugate's own Levenberg–Marquardt, then NLopt's.
     auto optimizerBackendIds = konjugate::nloptAlgorithmIds();
@@ -241,7 +243,7 @@ int main(int argc, char** argv) {
             else escaped += character;
         }
         std::cout << (message.empty() ? std::string("{\"valid\":true}") : "{\"valid\":false,\"message\":\"" + escaped + "\"}") << std::endl;
-        std::_Exit(0);
+        konjugate::exitImmediately(0);
     }
     if (argc == 3 && std::string(argv[1]) == "capabilities" && std::string(argv[2]) == "--protobuf") {
         konjugate::protocol::EngineEvent event;
@@ -253,7 +255,7 @@ int main(int argc, char** argv) {
         for (const auto& mode : parameterScheduleModes) capabilities->add_parameter_schedule_modes(mode);
         capabilities->set_held_commands(true);
         writeFramedMessage(std::cout, event);
-        std::_Exit(0);
+        konjugate::exitImmediately(0);
     }
     if (argc == 2 && std::string(argv[1]) == "capabilities") {
         // std::cout is fully buffered (not line-buffered) once stdout isn't a terminal -- e.g.
@@ -279,7 +281,7 @@ int main(int argc, char** argv) {
                   << ",\"parameterScheduleModes\":[" << scheduleModesJson.str() << "]"
                   << ",\"heldCommands\":true}\n";
         std::cout.flush();
-        std::_Exit(0);
+        konjugate::exitImmediately(0);
     }
     // Generic native-build command, not specific to any one caller -- given an explicit source
     // file and glue file (two ordinary C++ translation units, compiled and linked together in one
@@ -294,7 +296,7 @@ int main(int argc, char** argv) {
         const auto outputOption = optionPath(argc, argv, "--output").string();
         if (outputOption.empty()) {
             std::cerr << "buildSharedLibrary requires --output <path>.\n";
-            std::_Exit(64);
+            konjugate::exitImmediately(64);
         }
         const auto sdkPathOption = optionPath(argc, argv, "--sdk-path").string();
         const auto compilerOption = optionPath(argc, argv, "--compiler").string();
@@ -304,7 +306,7 @@ int main(int argc, char** argv) {
             sdkPathOption.empty() ? std::filesystem::path() : std::filesystem::path(sdkPathOption) / "include",
             outputOption, /*sharedLibrary=*/true, compilerOption, "the shared library", /*needsDynamicLoaderLibrary=*/false,
             /*selfContained=*/true, targetOption);
-        std::_Exit(0);
+        konjugate::exitImmediately(0);
     }
     // A shared library built from an FMU's own C or C++ sources (docs/proposals/sourceFmuImport.md): `buildFmuSources <plan.json>
     // [--compiler <C compiler>] [--cxx-compiler <C++ compiler>] [--print-steps] [--progress]`. The plan (written by src/fmuSourceBuild.mjs) says
@@ -358,14 +360,14 @@ int main(int argc, char** argv) {
                 std::cout << "]}";
             }
             std::cout << "]\n" << std::flush;
-            std::_Exit(0);
+            konjugate::exitImmediately(0);
         }
         // --progress: a line before each step, "step <n> of <count>: <what>", for the app's progress.
         const bool progress = hasFlag(argc, argv, "--progress");
         konjugate::cppToolchain::buildSourceLibrary(plan, steps, [progress](std::size_t index, std::size_t count, const konjugate::cppToolchain::BuildStep& step) {
             if (progress) std::cout << "step " << (index + 1) << " of " << count << ": " << step.what << '\n' << std::flush;
         });
-        std::_Exit(0);
+        konjugate::exitImmediately(0);
     }
     // The complementary half of buildSharedLibrary/fmiGlue.cpp: loads a compiled FMI2
     // Co-Simulation shared library (e.g. extracted from a Konjugate-exported .fmu) and drives it
@@ -380,7 +382,7 @@ int main(int argc, char** argv) {
         const auto outputOption = optionPath(argc, argv, "--output").string();
         if (stateCountOption.empty() || configurationOption.empty() || outputOption.empty()) {
             std::cerr << "runFmu requires --state-count, --configuration and --output.\n";
-            std::_Exit(64);
+            konjugate::exitImmediately(64);
         }
         bool verifyRollback = false;
         for (int index = 3; index < argc; ++index) {
@@ -392,7 +394,7 @@ int main(int argc, char** argv) {
             runConfiguration.get<double>("targetTime"), runConfiguration.get<double>("globalTimeStep"),
             runConfiguration.get<double>("outputInterval"), outputOption, verifyRollback,
             optionPath(argc, argv, "--guid").string().empty() ? std::string("guid") : optionPath(argc, argv, "--guid").string());
-        std::_Exit(0);
+        konjugate::exitImmediately(0);
     }
     // Check program (docs/programs.md, "Testing a program"): a version 2 program's standard checks, run through the transport a run
     // uses. --configuration holds { kind, providers, inputs, time }; the answer is written to --report as JSON. testProgram is the code
@@ -402,7 +404,7 @@ int main(int argc, char** argv) {
         const auto reportOption = optionPath(argc, argv, "--report").string();
         if (configurationOption.empty() || reportOption.empty()) {
             std::cerr << argv[1] << " requires --configuration and --report.\n";
-            std::_Exit(64);
+            konjugate::exitImmediately(64);
         }
         boost::property_tree::ptree check;
         boost::property_tree::read_json(configurationOption, check);
@@ -423,7 +425,7 @@ int main(int argc, char** argv) {
         std::ofstream reportStream(reportOption, std::ios::trunc);
         reportStream << answer << '\n';
         reportStream.close();
-        std::_Exit(reportStream ? 0 : 1);
+        konjugate::exitImmediately(reportStream ? 0 : 1);
     }
     // Describe program (docs/engineCli.md): a version 2 program's ports, memory and clock, with lines and conversions, for the code
     // editor's Ports. --configuration holds { kind, providers, inputs, ports: { inputs: { key: unit }, outputs: { key: { unit, rate } } } }.
@@ -432,7 +434,7 @@ int main(int argc, char** argv) {
         const auto reportOption = optionPath(argc, argv, "--report").string();
         if (configurationOption.empty() || reportOption.empty()) {
             std::cerr << "describeProgram requires --configuration and --report.\n";
-            std::_Exit(64);
+            konjugate::exitImmediately(64);
         }
         boost::property_tree::ptree check;
         boost::property_tree::read_json(configurationOption, check);
@@ -453,7 +455,7 @@ int main(int argc, char** argv) {
         std::ofstream reportStream(reportOption, std::ios::trunc);
         reportStream << answer << '\n';
         reportStream.close();
-        std::_Exit(reportStream ? 0 : 1);
+        konjugate::exitImmediately(reportStream ? 0 : 1);
     }
     if (argc < 3) {
         std::cerr << "Usage: konjugateEngine capabilities | <inspect|validate|run> <project.kjt> [--report report.json] [--configuration run.json --output result.bin --control-stream protobuf]\n"
@@ -461,7 +463,7 @@ int main(int argc, char** argv) {
                       "       konjugateEngine convert <result> --output <result>   (a result written as it grew, as a project keeps it)\n"
                       "       konjugateEngine infer <series.csv> --report report.json [--skeleton-threshold X] [--coefficient-threshold X] [--validation-fraction X] [--lags 1] [--ridge-penalties 0.01,0.1,1.0,10.0] [--degrees 1,3]\n"
                       "       konjugateEngine fit <project.kjt> <measured.csv> --report report.json [--backend nlopt-bobyqa] [--max-iterations 200] [--max-seconds 600] [--stop-file path] [--progress-stream] [--objective-file objective.json]\n";
-        std::_Exit(64);
+        konjugate::exitImmediately(64);
     }
     const std::string command = argv[1];
     const auto report = optionPath(argc, argv, "--report");
@@ -474,31 +476,31 @@ int main(int argc, char** argv) {
         (command == "session" && configurationPath.empty()) ||
         (command == "fit" && argc < 4)) {
         std::cerr << "The selected command requires its report, configuration, and output paths.\n";
-        std::_Exit(64);
+        konjugate::exitImmediately(64);
     }
     // A result written as it grew, as the version a project keeps (docs/resultFileFormat.md).
     if (command == "convert") {
         konjugate::convertToVersion2(argv[2], outputPath);
-        std::_Exit(0);
+        konjugate::exitImmediately(0);
     }
     // infer takes a CSV, not a .kjt project -- every other command still requires the container
     // extension check below. fit takes both a .kjt project (argv[2]) and a measured CSV
     // (argv[3]) -- only the project half needs the extension check.
     if (command != "infer" && !hasKjtExtension(argv[2])) {
         std::cerr << "UNSUPPORTED_FILE_FORMAT: Only .kjt project files are supported.\n";
-        std::_Exit(3);
+        konjugate::exitImmediately(3);
     }
         if (command == "infer") {
             const auto series = konjugate::parseInferenceCsv(readTextFile(argv[2]));
             const auto config = inferenceConfigFromArgs(argc, argv);
             const auto inferenceResult = konjugate::inferGraph(series, config);
             konjugate::writeInferenceReport(report, inferenceResult);
-            std::_Exit(0);
+            konjugate::exitImmediately(0);
         }
         if (command == "inspect") {
             const auto inspection = konjugate::inspectProject(argv[2]);
             konjugate::writeInspectionReport(report, inspection.format, inspection.version, inspection.encrypted);
-            std::_Exit(0);
+            konjugate::exitImmediately(0);
         }
         const auto passwordValue = std::getenv("KONJUGATE_PASSWORD");
         auto opened = konjugate::openProject(argv[2], passwordValue ? passwordValue : "");
@@ -531,11 +533,11 @@ int main(int argc, char** argv) {
         }
         if (command == "validate") {
             konjugate::writeValidationReport(report, result);
-            std::_Exit(result.valid ? 0 : 2);
+            konjugate::exitImmediately(result.valid ? 0 : 2);
         }
         if (!result.valid) {
             std::cerr << "MODEL_INVALID: The model must pass validation before it can run.\n";
-            std::_Exit(2);
+            konjugate::exitImmediately(2);
         }
         if (command == "fit") {
             konjugate::FittingProblem problem;
@@ -630,7 +632,7 @@ int main(int argc, char** argv) {
                 }
                 out << "]}\n";
                 out.close();
-                std::_Exit(out ? 0 : 1);
+                konjugate::exitImmediately(out ? 0 : 1);
             }
             // The app asks a running fit to stop by creating this file (a file, not a signal or a message, so it works the same on
             // every platform and from any language); the best values found so far are then reported as usual.
@@ -665,7 +667,7 @@ int main(int argc, char** argv) {
             }
             const auto fittingReport = konjugate::runParameterFit(problem, nullptr, monitor);
             konjugate::writeFittingReport(report, fittingReport);
-            std::_Exit(fittingReport.converged ? 0 : 1);
+            konjugate::exitImmediately(fittingReport.converged ? 0 : 1);
         }
         boost::property_tree::ptree configuration;
         boost::property_tree::read_json(configurationPath.string(), configuration);
@@ -684,7 +686,7 @@ int main(int argc, char** argv) {
             opened.chunks.reset();
             konjugate::runSession(document, configuration, &std::cin, &std::cout, executionPlan);
             std::cout.flush();
-            std::_Exit(0);
+            konjugate::exitImmediately(0);
 #endif
         }
         const auto protobufEvents = optionPath(argc, argv, "--event-stream").string() == "protobuf";
@@ -712,13 +714,13 @@ int main(int argc, char** argv) {
         konjugate::runSimulation(document, configuration, outputPath, protobufControls ? &std::cin : nullptr,
             protobufEvents ? &std::cout : nullptr, executionPlan);
 #endif
-        std::_Exit(0);
+        konjugate::exitImmediately(0);
     } catch (const konjugate::ContainerError& error) {
         std::cerr << error.code << ": " << error.what() << '\n';
-        std::_Exit(error.code == "PASSWORD_REQUIRED" || error.code == "DECRYPTION_FAILED" || error.code == "UNSUPPORTED_ENCRYPTION" ? 4 : 3);
+        konjugate::exitImmediately(error.code == "PASSWORD_REQUIRED" || error.code == "DECRYPTION_FAILED" || error.code == "UNSUPPORTED_ENCRYPTION" ? 4 : 3);
     } catch (const std::exception& error) {
         sendRunFailure(failureEvents, error);
         std::cerr << "ENGINE_FAILURE: " << error.what() << '\n';
-        std::_Exit(5);
+        konjugate::exitImmediately(5);
     }
 }

@@ -100,7 +100,7 @@ jobs:
                   path: out/interactionArtifacts
                   if-no-files-found: ignore
                   retention-days: 14
-            - run: npm run build:engine:no-metis
+            - run: npm run build:engine:noMetis
             - name: Test dependency-free partitioner
               working-directory: engine
               run: ctest --preset development-no-metis

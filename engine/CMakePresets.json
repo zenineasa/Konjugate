@@ -70,6 +70,26 @@
                 "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
                 "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
             }
+        },
+        {
+            "name": "coverage",
+            "displayName": "Konjugate with Clang's source-based coverage (scripts/engineCoverage.mjs; Clang only, not on Windows)",
+            "inherits": "development",
+            "binaryDir": "${sourceDir}/../out/engine-coverage",
+            "condition": {
+                "type": "notEquals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++",
+                "CMAKE_CXX_FLAGS": "-fprofile-instr-generate -fcoverage-mapping -DKONJUGATE_COVERAGE",
+                "CMAKE_C_FLAGS": "-fprofile-instr-generate -fcoverage-mapping -DKONJUGATE_COVERAGE",
+                "CMAKE_EXE_LINKER_FLAGS": "-fprofile-instr-generate",
+                "CMAKE_SHARED_LINKER_FLAGS": "-fprofile-instr-generate",
+                "CMAKE_MODULE_LINKER_FLAGS": "-fprofile-instr-generate"
+            }
         }
     ],
     "buildPresets": [
@@ -97,6 +117,11 @@
             "name": "sanitize",
             "configurePreset": "sanitize",
             "configuration": "Debug"
+        },
+        {
+            "name": "coverage",
+            "configurePreset": "coverage",
+            "configuration": "RelWithDebInfo"
         }
     ],
     "testPresets": [

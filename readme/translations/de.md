@@ -14,6 +14,11 @@ Zeichnen Sie ein System als Komponenten, verbunden durch Beziehungen, schreiben 
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="OpenSSF-Best-Practices-Abzeichen"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="Auf der FMI-Werkzeugseite gelistet: FMI 2.0 und 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
 	<img src="assets/ForReadme/konjugateTour.gif" alt="Ein Rundgang durch Konjugate in echten Aufnahmen: ein Netz von Klima-Kippelementen als Graph, die Gleichung einer Beziehung in LaTeX, ihr Lauf als Diagramm, ein Sollwert mitten im Lauf geändert, ein Lauf verzweigt und verglichen, zwei Parameter an Messdaten angepasst, Struktur aus einer CSV vorgeschlagen und der Export nach C++, Python oder als FMU" width="880">
@@ -225,7 +230,7 @@ Wenn Konjugate Teil Ihrer Forschung ist, zitieren Sie es bitte. [CITATION.cff](C
 <!-- section: community-and-contributing -->
 ## Community und Mitwirken
 
-Fragen, Ideen und Modelle sind in der [WhatsApp-Community](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ) willkommen. Um Code beizutragen, lesen Sie [CONTRIBUTING.md](CONTRIBUTING.md): Pull Requests bitten Sie, im Pull Request selbst eine kurze Vereinbarung zur Übertragung des Urheberrechts zu unterzeichnen.
+Fragen, Ideen und Modelle sind in der [WhatsApp-Community](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ) willkommen. Melden Sie Fehler und wünschen Sie sich Funktionen in den [GitHub-Issues](https://github.com/zenineasa/Konjugate/issues), und melden Sie eine Sicherheitslücke vertraulich, wie [SECURITY.md](SECURITY.md) es beschreibt. Um Code beizutragen, lesen Sie [CONTRIBUTING.md](CONTRIBUTING.md): Pull Requests bitten Sie, im Pull Request selbst eine kurze Vereinbarung zur Übertragung des Urheberrechts zu unterzeichnen.
 
 <p align="center">
 <picture>

@@ -103,4 +103,4 @@ modules:
     sources:
       - type: dir
         path: ..
-      - generatedSources.json # produced by `npm run flatpak:generate-sources`, gitignored
+      - generatedSources.json # produced by `npm run generate:flatpakSources`, gitignored

@@ -4,9 +4,9 @@
 // the app off the screen (record.mjs, through scripts/exploreApp.mjs, so the engine in out/engine is used and nothing appears on the
 // screen), then composes and encodes it (compose.mjs). Needs ffmpeg and gifski on the PATH and Playwright's Chromium.
 //
-//     npm run readme:tour                      every scene
-//     npm run readme:tour -- --compose-only    the footage already in out/readmeTour/frames, composed again
-//     npm run readme:tour -- --lang de         the German tour, konjugateTour.de.gif, for readme/ReadMe.de.md: the app in German,
+//     npm run generate:readmeTour                      every scene
+//     npm run generate:readmeTour -- --compose-only    the footage already in out/readmeTour/frames, composed again
+//     npm run generate:readmeTour -- --lang de         the German tour, konjugateTour.de.gif, for readme/ReadMe.de.md: the app in German,
 //                                              the captions from readme/translations/de.json (--lang de,fr for several, --lang all
 //                                              for every language the README is translated into; their footage is kept in
 //                                              out/readmeTour/<code>/frames)

@@ -126,7 +126,25 @@ A watchdog keeps a leak from taking the computer with it: every process of the a
 npm run coverage
 ```
 
-Runs the unit tests and the interaction suite with V8's coverage on and writes `out/coverage/report.txt`: for each file under `src/`, the share of its lines of code the unit tests run, the interaction tests run, either runs, and how many neither runs (each such line is listed in `notRun.json`). `node scripts/coverageReport.mjs out/coverage` reports again from what is there. It is a map for deciding what to test next, not a target, and nothing passes or fails on it. It measures every window the scenarios open (each project window, the twin's, the example guide, the provider editor), the command line, and the web edition's suite in Chromium, whose shell it assembles again first so it serves today's `src/` (it is counted against a `src/` file only where the shell serves that file unchanged, so a shell left from before would read as code not run). That needs a web engine as new as the engine's sources (`npm run build:web:threads`, which takes minutes, so it is not built here); without one, the report says so and leaves the web edition out. What it does not see: the web engine's worker, the add-on launcher's own process, the push service's process, and the provider editor's renderer (its window is opened, but its code does not reach the report yet), so those read as not run even where a scenario exercises them.
+Measures what the tests run, the JavaScript and then the C++ engine, and writes the coverage page from both: `coverage:js`, `coverage:engine` and `coverage:page` below, one after the other. Each can be run alone. The whole run takes as long as all the suites together and needs the memory the interaction suite does, so while working on one side, run that side's step. On Windows the engine's step is skipped and the page shows the JavaScript alone.
+
+```bash
+npm run coverage:js
+```
+
+Runs the unit tests and the interaction suite with V8's coverage on and writes `out/coverage/report.txt`: for each file under `src/`, the share of its lines of code the unit tests run, the interaction tests run, either runs, and how many neither runs (each such line is listed in `notRun.json`). `node scripts/coverageReport.mjs out/coverage` reports again from what is there. It is a map for deciding what to test next, not a target, and nothing passes or fails on it. It measures every window the scenarios open (each project window, the twin's, the example guide, the provider editor), the command line, and the web edition's suite in Chromium, whose shell it assembles again first so it serves today's `src/` (it is counted against a `src/` file only where the shell serves that file unchanged, so a shell left from before would read as code not run). That needs a web engine as new as the engine's sources (`npm run build:web:threads`, which takes minutes, so it is not built here); without one, the report says so and leaves the web edition out. What it does not see: the web engine's worker, the add-on launcher's own process, the push service's process, and the provider editor's renderer (its window is opened, but its code does not reach the report yet), so those read as not run even where a scenario exercises them. `npm run coverage:js -- --without-interaction` runs the unit tests alone, which takes minutes and far less memory. Beside the report it writes `summary.json`, the totals and each file's counts that the coverage page reads.
+
+```bash
+npm run coverage:engine
+```
+
+Measures the C++ engine the same way, with Clang's source-based coverage (not on Windows, where it is skipped). It builds the engine with the `coverage` preset into `out/engine-coverage/` (Clang and `-fprofile-instr-generate -fcoverage-mapping`, plus `KONJUGATE_COVERAGE`, so the engine writes its profile before it leaves through `std::_Exit`; see `engine/include/processExit.hpp`), runs `ctest` and every engine test script (the list in `scripts/engineTestScripts.mjs`, which `npm run test:engine` also runs), merges the profiles with `llvm-profdata` and reports with `llvm-cov` into `out/coverage/engine/`: `report.txt` and `summary.json`, with lines, functions and branches for each file under `engine/src`, `engine/include` and `engine/sdk` (the FMI standard's headers left out). A test that fails is reported and the run carries on. Source files no executable the tests run has built in (those compiled when a model runs, or only for the web engine) are listed apart, not counted as not run. It takes as long as the engine suite, the fitting tests most of it. `node scripts/engineCoverage.mjs --report-only` reports again from the profiles there. `KONJUGATE_LLVM_PROFDATA` and `KONJUGATE_LLVM_COV` name the tools when they are not found beside the compiler (on macOS they come through `xcrun`).
+
+```bash
+npm run coverage:page
+```
+
+Turns both summaries, or whichever is there, into the coverage page in `out/coverageSite/`: `index.html`, with `javascript.json` and `engine.json` beside it. The coverage workflow (`.github/workflows/coverage.yml`) runs both reports on Ubuntu, weekly and by hand, and builds this page as its `coverageSite` artifact. The release workflow runs it too and publishes the page at [web.konjugate.com/coverage/](https://web.konjugate.com/coverage/) with the web edition. If coverage fails, the release still deploys, without the page, and warns. The web edition's service worker leaves `coverage/` to the network, so the page is always the one last published.
 
 ### Dead code
 
@@ -154,7 +172,7 @@ This packages the app for the host platform (as `npm run package` does), then ru
 
 To drive the app from a script of your own (to explore it, reproduce a bug, or take screenshots), use `node scripts/exploreApp.mjs <script.mjs>`: it launches the app as the interaction suite does, with every native dialog answered by the driver. [Driving the App from a Script](drivingTheApp.md) covers it, how a script answers the app's native dialogs, and the rules for a shared computer: one driven run at a time, and never while the screen is locked.
 
-The README's tour GIF (`assets/ForReadme/konjugateTour.gif`, and `konjugateTour.png`, its still for those who ask for reduced motion) is made the same way: `npm run readme:tour` records each scene by driving the app off the screen (`scripts/readmeTour/record.mjs`), then composes the slides and encodes them (`scripts/readmeTour/compose.mjs`, with Playwright's Chromium, ffmpeg and gifski). Re-run it when the interface has changed enough that the GIF no longer matches the app; `npm run readme:tour -- --compose-only` composes the footage already recorded in `out/readmeTour/frames` again, after a change to a caption or a crop.
+The README's tour GIF (`assets/ForReadme/konjugateTour.gif`, and `konjugateTour.png`, its still for those who ask for reduced motion) is made the same way: `npm run generate:readmeTour` records each scene by driving the app off the screen (`scripts/readmeTour/record.mjs`), then composes the slides and encodes them (`scripts/readmeTour/compose.mjs`, with Playwright's Chromium, ffmpeg and gifski). Re-run it when the interface has changed enough that the GIF no longer matches the app; `npm run generate:readmeTour -- --compose-only` composes the footage already recorded in `out/readmeTour/frames` again, after a change to a caption or a crop.
 
 ### Release checks
 
@@ -171,7 +189,7 @@ The release workflow runs these checks in a job of its own (`releaseChecks`) on 
 The dependency-free partitioner remains an intentionally separate test path:
 
 ```bash
-npm run build:engine:no-metis
+npm run build:engine:noMetis
 cd engine
 ctest --preset development-no-metis
 ```

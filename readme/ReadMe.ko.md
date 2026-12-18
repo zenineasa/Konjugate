@@ -224,7 +224,7 @@ Konjugate가 연구의 일부라면 인용해 주세요. [CITATION.cff](../CITAT
 
 ## 커뮤니티와 기여
 
-질문, 아이디어, 모델은 [WhatsApp 커뮤니티](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)에서 환영합니다. 코드로 기여하려면 [CONTRIBUTING.md](../CONTRIBUTING.md)를 읽어 주세요. 풀 리퀘스트에서는 풀 리퀘스트 안에서 짧은 저작권 양도 계약에 서명하도록 요청합니다.
+질문, 아이디어, 모델은 [WhatsApp 커뮤니티](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ)에서 환영합니다. 버그 신고와 기능 요청은 [GitHub 이슈](https://github.com/zenineasa/Konjugate/issues)에 남겨 주시고, 보안 취약점은 [SECURITY.md](../SECURITY.md)에 설명된 대로 비공개로 신고해 주세요. 코드로 기여하려면 [CONTRIBUTING.md](../CONTRIBUTING.md)를 읽어 주세요. 풀 리퀘스트에서는 풀 리퀘스트 안에서 짧은 저작권 양도 계약에 서명하도록 요청합니다.
 
 <p align="center">
 <picture>

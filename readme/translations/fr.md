@@ -14,6 +14,11 @@ Dessinez un système sous forme de composants reliés par des relations, écrive
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="Badge OpenSSF Best Practices"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="Dans la liste des outils FMI : FMI 2.0 et 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
 	<img src="assets/ForReadme/konjugateTour.gif" alt="Une visite de Konjugate en images réelles : un réseau de points de bascule climatiques dessiné comme un graphe, l’équation d’une relation en LaTeX, son exécution tracée, une consigne modifiée en cours d’exécution, une exécution bifurquée et comparée, deux paramètres ajustés à des données mesurées, une structure proposée à partir d’un CSV, et l’export en C++, en Python ou en FMU" width="880">
@@ -225,7 +230,7 @@ Si Konjugate fait partie de vos recherches, merci de le citer. [CITATION.cff](CI
 <!-- section: community-and-contributing -->
 ## Communauté et contributions
 
-Questions, idées et modèles sont les bienvenus dans la [communauté WhatsApp](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). Pour contribuer du code, lisez [CONTRIBUTING.md](CONTRIBUTING.md) : les pull requests vous demandent de signer un court accord de cession de droits d’auteur dans la pull request elle-même.
+Questions, idées et modèles sont les bienvenus dans la [communauté WhatsApp](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). Signalez les bugs et demandez des fonctionnalités dans les [issues GitHub](https://github.com/zenineasa/Konjugate/issues), et signalez une vulnérabilité de sécurité en privé comme le décrit [SECURITY.md](SECURITY.md). Pour contribuer du code, lisez [CONTRIBUTING.md](CONTRIBUTING.md) : les pull requests vous demandent de signer un court accord de cession de droits d’auteur dans la pull request elle-même.
 
 <p align="center">
 <picture>

@@ -428,7 +428,7 @@ function sharedParameterTestProject({ withSourceTerm = false } = {}) {
 }
 
 export async function runInteractionTests(driver) {
-    // Konjugate's own compiler packed for this computer (npm run toolchains:pack), which the compiler-choice scenario builds with.
+    // Konjugate's own compiler packed for this computer (npm run package:toolchains), which the compiler-choice scenario builds with.
     const packedZigHere = existsSync(join(import.meta.dirname, '..', 'out', 'packageResources', 'toolchains', `${packedFileName(zigPin, platformKey())}.json`));
     await driver.prepare?.();
     const window = driver.mainHandle;
@@ -942,7 +942,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#exportFmuNotice').hidden`, 'The export notice did not show.');
         assert.match(await evaluate(window, `document.querySelector('#exportFmuNoticeLines').textContent`), trPattern('notices.exportFmu.everyPlatform', { platforms: ANY }, { within: true }));
         await evaluate(window, `document.querySelector('#closeExportFmuNotice').click()`);
-    }, { skip: (!driver.capabilities.fmuExport && 'FMU export is not available in the web edition') || (!packedZigHere && 'no packed Zig in out/packageResources/toolchains (npm run toolchains:pack)') });
+    }, { skip: (!driver.capabilities.fmuExport && 'FMU export is not available in the web edition') || (!packedZigHere && 'no packed Zig in out/packageResources/toolchains (npm run package:toolchains)') });
 
     await run('a second project window opens independently and does not affect the first', async () => {
         const before = driver.allHandles();
@@ -3405,7 +3405,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `window.providerToolchains.get('cpp').then(({ choice }) => choice === '')`, 'The compiler choice was not reset.');
             await close();
         }
-    }, { skip: (!driver.capabilities.providerExecutionModeSelector && 'the web edition has no compiler to choose') || (!packedZigHere && 'no packed Zig in out/packageResources/toolchains (npm run toolchains:pack)') });
+    }, { skip: (!driver.capabilities.providerExecutionModeSelector && 'the web edition has no compiler to choose') || (!packedZigHere && 'no packed Zig in out/packageResources/toolchains (npm run package:toolchains)') });
 
     await run('Settings lists the controller bindings, binds a key before a run, makes two keys one control, and keeps the threshold', async () => {
         const project = {

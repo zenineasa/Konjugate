@@ -1,0 +1,134 @@
+# Copyright © 2026 Zenin Easa Panthakkalakath
+
+name: Test coverage
+
+# Measures how much of the code the tests run and builds the coverage page (scripts/coveragePage.mjs), uploaded as the coverageSite
+# artifact. It deploys nothing itself: release.yml calls it on a version tag, and its webDeploy job puts the page on the web edition's
+# site at web.konjugate.com/coverage/, beside the benchmark reports. A weekly run and a manual one build the same artifact, to see how
+# the coverage moves between releases.
+#
+# Two measurements, side by side, then the page:
+#   javascript: src/, by the unit tests, the interaction suite (under a virtual display) and the command line (npm run coverage:js);
+#   engine:     the C++ engine, by ctest and every script npm run test:engine runs, against a build with Clang's source-based coverage
+#               (npm run coverage:engine).
+# A failing test fails neither job: what ran is measured, and the page names what failed. A job that cannot measure at all (a build that
+# breaks) fails, and the page is then built from the other part alone, saying the missing part was not measured.
+on:
+    workflow_call:
+    workflow_dispatch:
+    schedule:
+        - cron: '41 4 * * 1'
+
+permissions:
+    contents: read
+
+concurrency:
+    group: coverage-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    javascript:
+        runs-on: ubuntu-latest
+        timeout-minutes: 150
+        env:
+            VCPKG_DISABLE_METRICS: 1
+            VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+                  cache: npm
+            - name: Export GitHub Actions cache environment variables
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+                      core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+            - name: Install Linux Electron prerequisites
+              run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libasound2t64
+            - run: npm ci
+            - run: npm run setup
+            # The interaction suite drives the app's windows, which need a display; a run that hangs is stopped by the suite's own
+            # limits (KONJUGATE_INTERACTION_PASS_MINUTES) before this job's timeout.
+            - name: Measure the JavaScript
+              run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run coverage:js
+            - name: Show the report in the job summary
+              if: always()
+              run: |
+                  if [ -f out/coverage/report.txt ]; then { echo '```'; sed -n '/^all of src/,$p' out/coverage/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: coverage-javascript
+                  path: |
+                      out/coverage/summary.json
+                      out/coverage/report.txt
+                      out/coverage/notRun.json
+                  if-no-files-found: error
+                  retention-days: 30
+
+    engine:
+        runs-on: ubuntu-latest
+        timeout-minutes: 150
+        env:
+            VCPKG_DISABLE_METRICS: 1
+            VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+                  cache: npm
+            - name: Export GitHub Actions cache environment variables
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+                      core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+            # The coverage preset builds with clang++; llvm-profdata and llvm-cov of the same version read what it counts.
+            - name: Install Clang and LLVM's tools
+              run: sudo apt-get update && sudo apt-get install -y clang llvm
+            - run: npm ci
+            - run: npm run setup
+            - name: Measure the C++ engine
+              run: npm run coverage:engine
+            - name: Show the report in the job summary
+              if: always()
+              run: |
+                  if [ -f out/coverage/engine/report.txt ]; then { echo '```'; sed -n '/^all of the engine/,$p' out/coverage/engine/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: coverage-engine
+                  path: |
+                      out/coverage/engine/summary.json
+                      out/coverage/engine/report.txt
+                  if-no-files-found: error
+                  retention-days: 30
+
+    page:
+        needs: [javascript, engine]
+        if: always() && (needs.javascript.result == 'success' || needs.engine.result == 'success')
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+            - uses: actions/download-artifact@v4
+              if: needs.javascript.result == 'success'
+              with:
+                  name: coverage-javascript
+                  path: out/coverage
+            - uses: actions/download-artifact@v4
+              if: needs.engine.result == 'success'
+              with:
+                  name: coverage-engine
+                  path: out/coverage/engine
+            # No npm packages needed.
+            - run: npm run coverage:page
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: coverageSite
+                  path: out/coverageSite
+                  if-no-files-found: error
+                  retention-days: 30

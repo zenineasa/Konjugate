@@ -59,6 +59,18 @@ Its place in the Updates section, and the setting that governs it, are the same 
 
 The installer is unsigned and installs for every user, into Program Files, as administrator. An update applied by the app would mean the app running an unsigned installer silently with administrator rights, and a UAC prompt each time anyway. Windows users who want automatic updates already have them through the Microsoft Store, which the Updates section can say beside the download. A Windows code-signing certificate would change this; then the same design as macOS applies, with the installer's silent mode (it already has one, and CI checks it).
 
+## Authenticity, and post-quantum signatures
+
+An updater decides what code runs on people's computers, so what it installs must be shown to be Konjugate's, not only intact. On its own the plan above rests on GitHub and on the connection to it: the feed, the `.zsync` file and the files they describe all come from the same release, and anyone who could change the release could change them all. zsync 0.6.2's whole-file check is SHA-1, which shows a file arrived intact but is no protection against someone who chooses what to send. Konjugate already signs extension packages with a hybrid post-quantum signature ([Post-quantum cryptography](../postQuantum.md)), and updates use the same scheme:
+
+- **A signed update manifest on every release**, `update-manifest.json`: the version, and for each file the app updates from (each AppImage, each macOS ZIP) its size and SHA-512. The release workflow signs it with **ECDSA P-521 and ML-DSA-87 together** (`update-manifest.sig`), as `src/packageArchive.mjs` signs packages, so a forger would have to break both: the classical signature until a quantum computer exists, ML-DSA (FIPS 204) after. The keys are new ones for releases, made with `scripts/generateSigningKeys.mjs`; the private keys are GitHub secrets, the public keys are in the app.
+- **The app refuses any update that does not verify**: the manifest's two signatures against the keys it carries, then the downloaded or rebuilt file's SHA-512 against the manifest, before the AppImage is renamed into place or the ZIP is handed to Squirrel.Mac. A refusal is said in the Updates section, with the download link.
+- **On macOS the app downloads and checks the ZIP itself**, then serves it to Squirrel.Mac from a local address (`127.0.0.1`, for that one request), so Squirrel.Mac never fetches anything unchecked. Apple's code signature is still checked by Squirrel.Mac on top, as a second, independent check.
+- **The connection** is already post-quantum where the server offers it: Chromium's and Node's TLS offer X25519MLKEM768 first, and GitHub's release servers are what it talks to.
+- ML-DSA-87 signs and verifies in Electron 45's own runtime (BoringSSL) as in Node 24, checked on 18 December 2026; it is what the app's check uses.
+
+A key's loss or compromise is answered as the registry's is: a new pair, the app's next version carrying both public keys while the old one is retired.
+
 ## The setting
 
 Settings › General › **Updates**, one choice of three, kept with the app's other settings:
@@ -75,7 +87,7 @@ Where something else updates Konjugate (a store, snapd, Homebrew, apt, Chocolate
 
 - **Never a restart Konjugate did not ask for.** An update is applied when Konjugate next starts, or at once on **Restart now**; work is never interrupted for it.
 - **One download at a time, resumable within a run**, kept in the user data folder, deleted when applied or when a newer version replaces it.
-- **The release is the only source.** The feed and the `.zsync` file come from the same release as the files they describe, over HTTPS; each download is checked against them (Squirrel.Mac also checks the signature).
+- **Nothing is installed that the signed manifest does not vouch for** (see "Authenticity" above); the feed and the `.zsync` file say where the bytes are, not whether they are Konjugate's.
 - **Off for a store, a package manager, and a development run**, as the check already is (`storeSources`, Homebrew, apt, `development` in `src/updateCheck.mjs`).
 
 ## Testing
@@ -91,6 +103,7 @@ Made on 18 December 2026: the macOS ZIPs (about 500 MB more on every release) ar
 
 ## Order of work
 
-1. The AppImage's zsync client, with the shared download, progress, ready-to-restart flow and the setting.
+1. The AppImage's zsync client (`src/zsyncUpdate.mjs`, built 18 December 2026: 3.0.0's aarch64 AppImage brought to 3.0.1's from GitHub in 15.5 s, 66.8 MB of 277 MB fetched in 61 ranges, the result the release's own to the byte), with the shared download, progress, ready-to-restart flow and the setting.
+1b. The signed update manifest: the release keys, the workflow's signing step, the app's check.
 2. The macOS ZIP and feed in the release, and the macOS side in the app on the same flow.
 3. Both tested end to end locally, then shipped together.

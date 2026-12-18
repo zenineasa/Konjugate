@@ -18,6 +18,11 @@ Zeichnen Sie ein System als Komponenten, verbunden durch Beziehungen, schreiben 
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="OpenSSF-Best-Practices-Abzeichen"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="Auf der FMI-Werkzeugseite gelistet: FMI 2.0 und 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.de.png">
 	<img src="../assets/ForReadme/konjugateTour.de.gif" alt="Ein Rundgang durch Konjugate in echten Aufnahmen: ein Netz von Klima-Kippelementen als Graph, die Gleichung einer Beziehung in LaTeX, ihr Lauf als Diagramm, ein Sollwert mitten im Lauf geändert, ein Lauf verzweigt und verglichen, zwei Parameter an Messdaten angepasst, Struktur aus einer CSV vorgeschlagen und der Export nach C++, Python oder als FMU" width="880">

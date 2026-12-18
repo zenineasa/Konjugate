@@ -18,6 +18,11 @@
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="OpenSSF Best Practices 배지"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="FMI 도구 목록에 등재: FMI 2.0 및 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.ko.png">
 	<img src="../assets/ForReadme/konjugateTour.ko.gif" alt="실제 화면으로 보는 Konjugate 둘러보기: 그래프로 그린 기후 티핑 요소 네트워크, LaTeX로 쓴 한 관계의 방정식, 그 실행 결과 플롯, 실행 중에 바꾼 설정값, 분기해 비교하는 실행, 측정 데이터에 맞춰 추정한 두 파라미터, CSV에서 제안된 구조, 그리고 C++, Python, FMU로 내보내기" width="880">

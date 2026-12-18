@@ -1,6 +1,18 @@
 # Contributing to Konjugate
 
-Ideas, discussions and contributions are welcome. This page explains the one formal step: the Contributor Copyright Assignment Agreement.
+Ideas, discussions and contributions are welcome. This page says how to report a problem, what a pull request needs and the one formal step: the Contributor Copyright Assignment Agreement.
+
+## Reporting bugs and asking for features
+
+Report a bug or ask for a feature in [GitHub issues](https://github.com/zenineasa/Konjugate/issues). For a bug, say which version and platform you use, what you did, what you expected and what happened instead; an example project that shows it helps most. Report a security vulnerability privately as [SECURITY.md](SECURITY.md) describes, not in an issue.
+
+## What a pull request needs
+
+- **Tests.** A change in behaviour comes with a test that shows it: a bug fix with a test that fails without the fix, a new feature with tests of what it does. JavaScript unit tests live in `tests/` and run with `npm test`; the engine's C++ tests run with `npm run test:engine`; changes to the windows are covered by the interaction suite (`npm run test:interaction`). [Development setup](docs/developmentSetup.md) describes each suite.
+- **Passing checks.** Run `npm test` and `npm run test:engine` before you open the pull request. A change to code export, FMU export or the engine's numerics also runs `npm run test:release`.
+- **No new warnings.** The engine builds with `-Wall -Wextra -Wpedantic` (or `/W4` with MSVC); a pull request adds no new compiler warnings, and none from CodeQL.
+- **Style.** Follow the style of the code around your change. Each source file starts with its copyright line. Documentation and interface text use plain English, without em dashes.
+- **Documentation.** A change that users or add-on developers would notice updates the matching page in `docs/`.
 
 ## The CLA
 

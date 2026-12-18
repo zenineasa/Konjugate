@@ -18,6 +18,11 @@
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="OpenSSF 最佳实践徽章"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="列于 FMI 工具列表：FMI 2.0 和 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.zh-Hans.png">
 	<img src="../assets/ForReadme/konjugateTour.zh-Hans.gif" alt="用真实画面导览 Konjugate：画成图的气候临界要素网络、用 LaTeX 写的一个关系的方程、它的运行曲线、运行中途更改的设定值、分叉并对比的运行、用测量数据拟合的两个参数、从 CSV 提出的结构，以及导出为 C++、Python 或 FMU" width="880">

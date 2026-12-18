@@ -1,0 +1,42 @@
+# Copyright © 2026 Zenin Easa Panthakkalakath
+
+name: CodeQL
+
+# Static analysis for common vulnerabilities in the JavaScript and the engine's C++. It needs no
+# build (build-mode none), so it runs on every push and pull request without the engine's
+# toolchain, and weekly so new CodeQL queries reach code that has not changed.
+on:
+    push:
+        branches: [master]
+        tags: ['v*']
+    pull_request:
+        branches: [master]
+    schedule:
+        - cron: '17 3 * * 1'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    analyze:
+        name: Analyze (${{ matrix.language }})
+        runs-on: ubuntu-latest
+        permissions:
+            security-events: write
+            contents: read
+            actions: read
+        strategy:
+            fail-fast: false
+            matrix:
+                language: [javascript-typescript, c-cpp]
+        steps:
+            - uses: actions/checkout@v4
+            - uses: github/codeql-action/init@v3
+              with:
+                  languages: ${{ matrix.language }}
+                  build-mode: none
+                  queries: security-and-quality
+            - uses: github/codeql-action/analyze@v3
+              with:
+                  category: /language:${{ matrix.language }}

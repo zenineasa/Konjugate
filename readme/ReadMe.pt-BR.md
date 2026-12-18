@@ -18,6 +18,11 @@ Desenhe um sistema como componentes ligados por relações, escreva as equaçõe
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="Selo OpenSSF Best Practices"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="Na lista de ferramentas do FMI: FMI 2.0 e 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.pt-BR.png">
 	<img src="../assets/ForReadme/konjugateTour.pt-BR.gif" alt="Um tour pelo Konjugate em imagens reais: uma rede de pontos de virada climáticos desenhada como grafo, a equação de uma relação em LaTeX, sua execução em gráfico, um setpoint alterado no meio da execução, uma execução ramificada e comparada, dois parâmetros ajustados a dados medidos, uma estrutura proposta a partir de um CSV e a exportação para C++, Python ou FMU" width="880">

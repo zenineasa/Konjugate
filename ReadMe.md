@@ -15,6 +15,11 @@ Draw a system as components connected by relationships, write each one's equatio
 </p>
 
 <p align="center">
+<a href="https://www.bestpractices.dev/projects/18341"><img src="https://www.bestpractices.dev/projects/18341/badge" alt="OpenSSF Best Practices badge"></a>
+<a href="https://fmi-standard.org/tools/#:~:text=Konjugate"><img src="https://img.shields.io/badge/FMI-2.0%20%7C%203.0-0b5394" alt="Listed on the FMI tools page: FMI 2.0 and 3.0"></a>
+</p>
+
+<p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
 	<img src="assets/ForReadme/konjugateTour.gif" alt="A tour of Konjugate in real footage: a climate tipping network drawn as a graph, one relationship's equation in LaTeX, its run plotted, a setpoint changed mid-run, a run forked and compared, two parameters fitted to measured data, structure proposed from a CSV, and the export to C++, Python or an FMU" width="880">
@@ -216,7 +221,7 @@ If Konjugate is part of your research, please cite it. [CITATION.cff](CITATION.c
 
 ## Community and contributing
 
-Questions, ideas and models are welcome in the [WhatsApp community](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). To contribute code, read [CONTRIBUTING.md](CONTRIBUTING.md): pull requests ask you to sign a short copyright assignment agreement in the pull request itself.
+Questions, ideas and models are welcome in the [WhatsApp community](https://chat.whatsapp.com/BhKOM82vYKYGi9UzXzzFXQ). Report bugs and ask for features in [GitHub issues](https://github.com/zenineasa/Konjugate/issues), and report a security vulnerability privately as [SECURITY.md](SECURITY.md) describes. To contribute code, read [CONTRIBUTING.md](CONTRIBUTING.md): pull requests ask you to sign a short copyright assignment agreement in the pull request itself.
 
 <p align="center">
 <picture>

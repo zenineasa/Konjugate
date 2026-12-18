@@ -284,6 +284,10 @@ endif
 toolchains:
 	node scripts/packToolchains.mjs --all $(if $(and $(filter Darwin,$(hostSystem)),$(strip $(macSignIdentity))),--mac-sign-identity "$(macSignIdentity)")
 
+# Staples a notarization ticket, tried again on failure (the ticket comes over the network): five tries, 20 s apart.
+# In a subshell, so a last failure only fails the command (and a fallback after || still runs), not the whole recipe line.
+staple = ( for attempt in 1 2 3 4 5; do xcrun stapler staple "$(1)" && exit 0; [ $$attempt = 5 ] || { echo "Stapling failed; trying again in 20 s."; sleep 20; }; done; exit 1 )
+
 distributableMacos: packageMacos $(iconDir)/app.icns $(dmgBackgroundPng)
 	@command -v create-dmg >/dev/null 2>&1 || { echo "create-dmg is required to create a DMG (brew install create-dmg)."; exit 1; }
 	@mkdir -p $(releaseDir)/dmg
@@ -335,15 +339,17 @@ ifneq ($(strip $(appleNotaryProfile)$(appleNotaryKey)),)
 		$(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg \
 		$(if $(strip $(appleNotaryKey)),--key "$(appleNotaryKey)" --key-id "$(appleNotaryKeyId)" --issuer "$(appleNotaryIssuer)",--keychain-profile "$(appleNotaryProfile)") \
 		--wait
-	xcrun stapler staple $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
+	# The stapler fetches the ticket from Apple's servers: a network fault on the build machine (the v3.0.4 release's Intel build could
+	# not resolve api.apple-cloudkit.com once, after notarization was accepted) is tried again, five times in all, 20 s apart.
+	$(call staple,$(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg)
 	xcrun stapler validate $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
 	spctl --assess --type open --context context:primary-signature --verbose=2 $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
 	# The ZIP a copy installed from the DMG updates itself from (docs/proposals/autoUpdates.md, macOS): the same app, its own ticket
 	# stapled so it opens without a network check. Notarizing the DMG recorded the app's code too; if Apple has no ticket for it alone,
 	# the ZIP is submitted by itself. ditto keeps the signature, extended attributes and symbolic links as codesign left them.
 	rm -f $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip
-	xcrun stapler staple $(releaseDir)/dmg/$(appName).app || { 		ditto -c -k --sequesterRsrc --keepParent $(releaseDir)/dmg/$(appName).app $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip && 		xcrun notarytool submit $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip \
-			$(if $(strip $(appleNotaryKey)),--key "$(appleNotaryKey)" --key-id "$(appleNotaryKeyId)" --issuer "$(appleNotaryIssuer)",--keychain-profile "$(appleNotaryProfile)") --wait && 		xcrun stapler staple $(releaseDir)/dmg/$(appName).app; }
+	$(call staple,$(releaseDir)/dmg/$(appName).app) || { 		ditto -c -k --sequesterRsrc --keepParent $(releaseDir)/dmg/$(appName).app $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip && 		xcrun notarytool submit $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip \
+			$(if $(strip $(appleNotaryKey)),--key "$(appleNotaryKey)" --key-id "$(appleNotaryKeyId)" --issuer "$(appleNotaryIssuer)",--keychain-profile "$(appleNotaryProfile)") --wait && 		$(call staple,$(releaseDir)/dmg/$(appName).app); }
 	xcrun stapler validate $(releaseDir)/dmg/$(appName).app
 	spctl --assess --type execute --verbose=2 $(releaseDir)/dmg/$(appName).app
 	rm -f $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip

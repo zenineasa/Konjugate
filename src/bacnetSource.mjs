@@ -123,7 +123,8 @@ async function openClient({ timeout = 3000, port = null, broadcastAddress } = {}
 // SubscribeCOV as the library sends it, but with the network layer's hop count set. @bacnet-js/client 3.3 sends it (and most of its
 // confirmed services other than the reads and WriteProperty) with a hop count of 0, which a router rightly discards, so a device behind
 // one never heard the subscription. Found against the BACnet Stack's own router (docs/proposals/bacnetAndModbus.md, "How it will be
-// tested", item 7); the simulated router in the tests now discards such a message too.
+// tested", item 7); the simulated router in the tests now discards such a message too. Fixed upstream (bacnet-js/client#86, #87, merged
+// 1 October 2026) but in no release yet: once one has it, this goes and the library's own subscribeCov is called again.
 const libraryRequire = createRequire(import.meta.url);
 const libraryNpdu = libraryRequire('@bacnet-js/client/dist/lib/npdu');
 const libraryApdu = libraryRequire('@bacnet-js/client/dist/lib/apdu');

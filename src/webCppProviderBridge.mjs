@@ -45,6 +45,7 @@ const sdkFiles = [
     ['providerWorker.cpp', 'providerWorker.cpp'],
     ['konjugate/relationshipProvider.hpp', 'include/konjugate/relationshipProvider.hpp'],
     ['konjugate/providerSharedMemoryChannel.hpp', 'include/konjugate/providerSharedMemoryChannel.hpp'],
+    ['konjugate/processExit.hpp', 'include/konjugate/processExit.hpp'],
     ['konjugate/sdk/v2/program.hpp', 'include/konjugate/sdk/v2/program.hpp']
 ];
 

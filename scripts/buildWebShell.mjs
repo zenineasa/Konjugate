@@ -328,7 +328,7 @@ await cp(
 // C++ provider worker glue (docs/proposals/webEdition.md, phase 5) -- fetched at runtime by
 // src/webCppProviderBridge.mjs, mounted into a @wasmer/sdk sandbox alongside a provider's own
 // inline source, and compiled to a WASI-exports module (see providerWorker.cpp's own
-// __wasi__-gated section). Only these three files ship; nothing here depends on the native
+// __wasi__-gated section). Only these files ship; nothing here depends on the native
 // engine/src or engine/include layout beyond them, mirroring the Python provider SDK copy above.
 await mkdir(join(outputDirectory, 'cppProviderSdk', 'konjugate'), { recursive: true });
 await cp(join(rootDirectory, 'engine', 'src', 'providerWorker.cpp'), join(outputDirectory, 'cppProviderSdk', 'providerWorker.cpp'));
@@ -336,6 +336,7 @@ await cp(join(rootDirectory, 'engine', 'include', 'konjugate', 'relationshipProv
     join(outputDirectory, 'cppProviderSdk', 'konjugate', 'relationshipProvider.hpp'));
 await cp(join(rootDirectory, 'engine', 'include', 'konjugate', 'providerSharedMemoryChannel.hpp'),
     join(outputDirectory, 'cppProviderSdk', 'konjugate', 'providerSharedMemoryChannel.hpp'));
+await cp(join(rootDirectory, 'engine', 'include', 'konjugate', 'processExit.hpp'), join(outputDirectory, 'cppProviderSdk', 'konjugate', 'processExit.hpp'));
 // Version 2 of the program SDK, so the code editor's in-browser C++ check finds the header a version 2 program includes.
 await mkdir(join(outputDirectory, 'cppProviderSdk', 'konjugate', 'sdk', 'v2'), { recursive: true });
 await cp(join(rootDirectory, 'engine', 'include', 'konjugate', 'sdk', 'v2', 'program.hpp'),

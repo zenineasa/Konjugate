@@ -2,7 +2,7 @@
 
 #include "konjugate/relationshipProvider.hpp"
 #include "konjugate/providerSharedMemoryChannel.hpp"
-#include "processExit.hpp"
+#include "konjugate/processExit.hpp"
 
 #include <algorithm>
 #include <cstdint>

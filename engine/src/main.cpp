@@ -8,7 +8,7 @@
 #include "nloptBackend.hpp"
 #include "levenbergMarquardt.hpp"
 #include "parameterFitting.hpp"
-#include "processExit.hpp"
+#include "konjugate/processExit.hpp"
 #include "parameterFittingReport.hpp"
 #include "partitionPlan.hpp"
 #include "projectContainer.hpp"
@@ -216,7 +216,7 @@ int main(int argc, char** argv) {
     // Linux CI. std::_Exit() bypasses that machinery entirely and is safe here: nothing in this
     // program relies on exit-time flushing for correctness -- every real write already flushes or
     // closes explicitly (atomicWrite()'s std::ofstream::close(), writeFramedMessage()'s explicit
-    // flush()). Each exit goes through konjugate::exitImmediately() (processExit.hpp), which is
+    // flush()). Each exit goes through konjugate::exitImmediately() (konjugate/processExit.hpp), which is
     // std::_Exit() but for a coverage build, where it writes the coverage counts first.
     // Every optimizer backend runParameterFit() will accept in this build.
     // The automatic choice first, the card's default, then Konjugate's own Levenberg–Marquardt, then NLopt's.

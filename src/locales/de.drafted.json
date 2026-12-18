@@ -856,5 +856,12 @@
     "web.openPage.get": "a3611cda8a8c3e2a263787749a272ce8",
     "web.openPage.here": "9206024d8eb1bb4c7c32159eb14cf837",
     "web.openPage.opening": "988646961fa0e504e56d165111958907",
-    "welcome.community.agents": "bbf341c491280f430f5ea181029cfa88"
+    "welcome.community.agents": "bbf341c491280f430f5ea181029cfa88",
+    "welcome.updates.aptLag": "445e7680004354cf86c3d841a77c0ae1",
+    "welcome.updates.flatpak.detail": "332beb4543d08b100087330f19a2929c",
+    "welcome.updates.flatpak.headline": "9c4c16175ca5a7fc4271fc5172b0cc11",
+    "welcome.updates.macAppStore.detail": "1de2285789cb6ad50745a8aa4d14bb1c",
+    "welcome.updates.macAppStore.headline": "e8831f60cb3f60912137accb63beb974",
+    "welcome.updates.snap.detail": "27bde700b25faae49089e979d4440da8",
+    "welcome.updates.snap.headline": "687f6b777c6e0d92e7059c1fb1687a6f"
 }

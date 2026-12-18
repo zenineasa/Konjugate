@@ -188,5 +188,12 @@
     "dialog.changedOnDisk.reloadDetail": "Below dialog.changedOnDisk.reloadMessage, when the window has no unsaved changes.",
     "dialog.changedOnDisk.reloadDetailUnsaved": "Below dialog.changedOnDisk.reloadMessage, when the window has unsaved changes, which opening the new version loses.",
     "dialog.changedOnDisk.keep": "Button: keep the model as this window has it, not opening the new version. Short.",
-    "dialog.changedOnDisk.reload": "Button: open the file as the other program saved it. Short."
+    "dialog.changedOnDisk.reload": "Button: open the file as the other program saved it. Short.",
+    "welcome.updates.macAppStore.headline": "In the Updates section of the Welcome window.",
+    "welcome.updates.macAppStore.detail": "In the Updates section of the Welcome window.",
+    "welcome.updates.snap.headline": "In the Updates section of the Welcome window. snapd is the program that installs and refreshes snaps; keep its name.",
+    "welcome.updates.snap.detail": "In the Updates section of the Welcome window. snapd is the program that installs and refreshes snaps; keep its name.",
+    "welcome.updates.flatpak.headline": "In the Updates section of the Welcome window.",
+    "welcome.updates.flatpak.detail": "In the Updates section of the Welcome window.",
+    "welcome.updates.aptLag": "In the Updates section of the Welcome window."
 }

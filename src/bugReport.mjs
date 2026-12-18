@@ -8,9 +8,13 @@
 
 const installLabels = {
     store: 'Microsoft Store',
+    macAppStore: 'Mac App Store',
+    snap: 'Snap Store',
+    flatpak: 'Flatpak',
     homebrew: 'Homebrew',
     appimage: 'AppImage',
-    other: 'an installer, a DMG, Chocolatey or a build from source',
+    apt: "Konjugate's apt repository",
+    other: 'an installer, a DMG, Chocolatey, a .deb downloaded by hand or a build from source',
     development: 'not installed: a development run from a checkout'
 };
 const platformNames = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };

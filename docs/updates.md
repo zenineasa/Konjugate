@@ -27,6 +27,10 @@ It asks GitHub's releases API for the latest release every launch, and again whe
 | Homebrew tap (macOS) | `brew upgrade --cask konjugate` | Minutes (the release workflow commits the new cask) | Shown with that command and a **Copy Command** button |
 | AppImage from GitHub | The user downloads the new AppImage, or updates it in place with AppImageUpdate (below) | None | Shown with the `appimageupdatetool` command for that file and a **Copy Command** button |
 | Homebrew on Linux (AppImage cask) | `brew upgrade --cask konjugate` | Minutes | Shown with the `brew` command, not the AppImage one |
+| Snap Store | snapd, automatically | Once the release reaches the installed channel, then within a day (snapd checks four times a day) | **Not shown**: "Updates are delivered by the Snap Store" |
+| Konjugate's apt repository | `sudo apt update && sudo apt install --only-upgrade konjugate`, or the system's own updates | Minutes (the release workflow publishes the repository) | Shown with that command and a **Copy Command** button |
+| A `.deb` downloaded by hand | The user downloads the new `.deb` | None | Shown |
+| Flatpak, Mac App Store (not yet published) | Flatpak's remote or the App Store | Their review | **Not shown**, each named |
 
 <!-- winget is paused (see packageManagerDistribution.md). Restore this row in the table above when it is back:
 | winget | `winget upgrade Konjugate.Konjugate` | The bump pull request has to be merged by Microsoft's moderators: hours to days | Shown |
@@ -41,6 +45,12 @@ A Store install is updated by the Store. Showing a Store user the GitHub downloa
 **How:** Electron sets `process.windowsStore` to `true` when the app runs as a Store/MSIX app. In that case the coordinator never makes a request, the badge never appears, and the Updates section says "Updates are delivered by the Microsoft Store" instead. The check is unchanged everywhere else. The decision lives in small pure functions in `src/updateCheck.mjs` — `installSource` (from the platform, `process.windowsStore` and the `APPIMAGE` environment variable) and `shouldCheckForUpdates` — so it is unit tested without Electron (`tests/updateCheck.test.mjs`, and `tests/updateCoordinator.test.mjs` checks that a Store install makes no request on launch, on focus or on the button). One thing not yet confirmed: that `process.windowsStore` really is `true` in a Store-installed build; check that no update notice appears on a Store copy after the next release.
 
 **The MSIX is not published on GitHub, deliberately.** The MSIX that CI builds is unsigned; Windows refuses to install an unsigned MSIX, and the Store only signs a package when it is submitted through Partner Center. Making it installable from GitHub would need a code-signing certificate, or asking users to trust a self-signed one, which is the warning the Store route exists to avoid. So the GitHub release keeps carrying only the NSIS installer, the DMGs and the AppImage, and the MSIX stays a workflow artifact (see the Microsoft Store section of [Package manager distribution](packageManagerDistribution.md)).
+
+## Decision 1b: a snap, a Flatpak and the Mac App Store are told who updates them; apt is shown its command
+
+The same reasoning as the Microsoft Store holds for every channel that updates its copy itself. snapd refreshes a snap automatically, and offering the GitHub download would point the person at a DMG or AppImage to install beside it. So a snap (snapd sets `SNAP`), a Flatpak (`FLATPAK_ID`, or `/.flatpak-info`) and a Mac App Store copy (`process.mas`) make no request and show no badge, and the Updates section names who delivers their updates. Flatpak and the Mac App Store are not published yet; they are recognised now so that they are right the day they are. These are `storeSources` in `src/updateCheck.mjs`.
+
+An install from Konjugate's apt repository is recognised by the `.deb`'s folder (`/usr/lib/konjugate`, the running executable's) together with the repository's source file (`/etc/apt/sources.list.d/konjugate.sources`, which the ReadMe's steps write). It is shown `sudo apt update && sudo apt install --only-upgrade konjugate`, as Homebrew is shown `brew`. A `.deb` downloaded by hand has no repository for apt to update it from, so it gets the download like any other installer. Until 3.0.3 a snap was taken for "other" and shown the download.
 
 ## Decision 2: the AppImage stays notify-only; zsync is for external tools
 
@@ -95,6 +105,8 @@ Konjugate first told people about updates with a native dialog shown at every la
 | No request and no badge for a Store install (`process.windowsStore`) | Built; to be confirmed on a Store-installed build |
 | The `appimageupdatetool` command with Copy Command (`APPIMAGE`) | Built; the command itself still to be tried on a real Linux machine |
 | Homebrew detection (Caskroom folder) and the `brew upgrade --cask konjugate` command with Copy Command | Built; to be tried once the public tap exists |
+| No request and no badge for a snap, a Flatpak or a Mac App Store copy, each told who delivers its updates | Built; to be confirmed in the published snap |
+| An install from the apt repository shown its `apt` command | Built; to be tried on a machine that installed from the repository |
 | Remove `auto_updates true` from the generated Homebrew cask | Built; reaches the tap with the next release |
-| Measure the AppImage zsync delta size | Not started |
+| Measure the AppImage zsync delta size | Measured 18 December 2026: 3.0.0 to 3.0.1 (aarch64) reused 211 MB of the local file and fetched 66 MB of 277 MB (24%), from GitHub's release assets by range requests |
 | In-app download-and-install | Proposal only, blocked on macOS signing ([proposal](proposals/autoUpdates.md)) |

@@ -23,26 +23,36 @@ export function describeUpdateStatus(status, say) {
     return { canCheck: status.state !== 'managedByStore', compact, ...model };
 }
 
+const storeWords = {
+    store: ['welcome.updates.store.headline', 'welcome.updates.store.detail'],
+    macAppStore: ['welcome.updates.macAppStore.headline', 'welcome.updates.macAppStore.detail'],
+    snap: ['welcome.updates.snap.headline', 'welcome.updates.snap.detail'],
+    flatpak: ['welcome.updates.flatpak.headline', 'welcome.updates.flatpak.detail']
+};
+
 function describeState(status, say) {
     const links = [{ label: say('welcome.updates.allReleases'), url: allReleasesUrl }];
     // A failed check after a good answer leaves that answer standing; this is how the window says so.
     const notice = status.lastAttemptFailed && status.state !== 'unknown' && status.state !== 'managedByStore'
         ? say('welcome.updates.lastFailed', { error: status.error }) : null;
     switch (status.state) {
-        case 'managedByStore':
+        // The store that delivers this copy's updates (src/updateCheck.mjs, storeSources): the Microsoft Store's words are under 'store'.
+        case 'managedByStore': {
+            const [headline, detail] = storeWords[status.source] ?? storeWords.store;
             return {
-                headline: say('welcome.updates.store.headline'),
-                detail: say('welcome.updates.store.detail'),
+                headline: say(headline),
+                detail: say(detail),
                 hint: null, notice: null, actions: [], links
             };
+        }
         case 'upToDate':
             return { headline: say('welcome.updates.upToDate', { version: status.running }), detail: null, hint: null, notice, actions: [], links };
         case 'available': {
             const actions = [];
             let hint = null;
-            if (status.source === 'homebrew') {
+            if (status.source === 'homebrew' || status.source === 'apt') {
                 actions.push({ kind: 'copy', label: say('welcome.updates.copyCommand'), command: status.command }, { kind: 'link', label: say('welcome.updates.whatsNew'), url: status.latest.url, secondary: true });
-                hint = say('welcome.updates.homebrewLag');
+                hint = say(status.source === 'apt' ? 'welcome.updates.aptLag' : 'welcome.updates.homebrewLag');
             } else if (status.source === 'appimage') {
                 if (status.command) actions.push({ kind: 'copy', label: say('welcome.updates.copyCommand'), command: status.command });
                 actions.push({ kind: 'link', label: say('welcome.updates.downloadAppImage'), url: status.latest.url, secondary: Boolean(status.command) });

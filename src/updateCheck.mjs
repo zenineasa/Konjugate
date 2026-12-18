@@ -67,28 +67,57 @@ export function isHomebrewCask({ platform = process.platform, home, env, exists 
     });
 }
 
+// Whether this machine's copy came from Konjugate's apt repository: the .deb installs the app in /usr/lib/konjugate, and the
+// ReadMe's steps add the repository as /etc/apt/sources.list.d/konjugate.sources. A .deb downloaded by hand has no source for apt
+// to update it from, so it is not counted (it is 'other', and gets the download).
+export const aptAppDirectory = '/usr/lib/konjugate';
+export const aptSourceFile = '/etc/apt/sources.list.d/konjugate.sources';
+export function isAptInstall({ platform = process.platform, execPath = process.execPath, exists = existsSync } = {}) {
+    if (platform !== 'linux' || !String(execPath).startsWith(`${aptAppDirectory}/`)) return false;
+    try {
+        return exists(aptSourceFile);
+    } catch {
+        return false;
+    }
+}
+
 // How this copy of Konjugate was installed, as far as the app can tell: 'store' (Microsoft Store /
-// MSIX), 'homebrew' (a Homebrew cask), 'appimage' (running from an AppImage), or 'other' (an
-// installer, a DMG, Chocolatey -- none of which leave anything the app can tell apart). Electron
-// sets process.windowsStore for a Store app, and the AppImage runtime sets APPIMAGE to the file it is
+// MSIX), 'macAppStore', 'snap', 'flatpak', 'homebrew' (a Homebrew cask), 'appimage' (running from an
+// AppImage), 'apt' (Konjugate's apt repository), or 'other' (an installer, a DMG, Chocolatey, a .deb
+// downloaded by hand -- none of which leave anything the app can tell apart). Electron sets
+// process.windowsStore for a Store app and process.mas for a Mac App Store one, snapd sets SNAP, a
+// Flatpak has FLATPAK_ID and /.flatpak-info, and the AppImage runtime sets APPIMAGE to the file it is
 // running. Homebrew is checked before the AppImage: a Linux cask install is an AppImage too, but
-// `brew upgrade` is the right way to update it.
+// `brew upgrade` is the right way to update it. A store or snapd updates its copy itself, so those come first.
 // 'development' is a run from a checkout (`packaged` false: Electron's app.isPackaged), never installed at all, whatever else this machine
 // has installed (a Homebrew cask beside it made a report say "Installed from: Homebrew").
-export function installSource({ platform = process.platform, windowsStore = process.windowsStore, appImagePath = process.env.APPIMAGE, homebrew = isHomebrewCask({ platform }), packaged = true } = {}) {
+export function installSource({
+    platform = process.platform, windowsStore = process.windowsStore, macAppStore = process.mas, snap = process.env.SNAP,
+    flatpak = Boolean(process.env.FLATPAK_ID) || (platform === 'linux' && existsSync('/.flatpak-info')), appImagePath = process.env.APPIMAGE,
+    homebrew = isHomebrewCask({ platform }), apt = isAptInstall({ platform }), packaged = true
+} = {}) {
     if (!packaged) return 'development';
     if (platform === 'win32' && Boolean(windowsStore)) return 'store';
+    if (platform === 'darwin' && Boolean(macAppStore)) return 'macAppStore';
+    if (platform === 'linux' && typeof snap === 'string' && snap !== '') return 'snap';
+    if (platform === 'linux' && Boolean(flatpak)) return 'flatpak';
     if (Boolean(homebrew) && (platform === 'darwin' || platform === 'linux')) return 'homebrew';
     if (platform === 'linux' && typeof appImagePath === 'string' && appImagePath !== '') return 'appimage';
+    if (platform === 'linux' && Boolean(apt)) return 'apt';
     return 'other';
 }
+
+// The install sources a store updates by itself (the Microsoft Store, the Mac App Store, snapd, Flatpak's remote): no request is made,
+// no badge is shown, and the Updates section says who delivers updates instead.
+export const storeSources = Object.freeze(['store', 'macAppStore', 'snap', 'flatpak']);
+export const deliveredByStore = (source) => storeSources.includes(source);
 
 // Whether the "Update available" notice should be shown at all. A Store install is updated by the
 // Store, and the GitHub release it would point at is both too early (the Store certifies for up to
 // three business days after the release exists) and the wrong thing to install (a second copy
 // alongside the Store one), so it gets no notice and the check does not even make its request.
 export function shouldCheckForUpdates(source) {
-    return source !== 'store';
+    return !deliveredByStore(source);
 }
 
 // POSIX single-quoting, so a path with spaces, quotes, $ or backticks is pasted into a terminal as
@@ -98,11 +127,12 @@ export function shellQuote(text) {
 }
 
 // The command worth putting in front of the person, or null when "View Release" is the right action.
-// Homebrew: the only correct way to update a cask. AppImage: AppImageUpdate's command-line tool,
+// Homebrew: the only correct way to update a cask. apt: the repository's own upgrade, of this package only. AppImage: AppImageUpdate's command-line tool,
 // which reads the update information built into the AppImage (the tool is a separate download, so
 // the notice says so).
 export function updateCommand(source, { appImagePath } = {}) {
     if (source === 'homebrew') return 'brew upgrade --cask konjugate';
+    if (source === 'apt') return 'sudo apt update && sudo apt install --only-upgrade konjugate'; // i18n-ignore: a shell command, typed as it is
     if (source === 'appimage' && typeof appImagePath === 'string' && appImagePath !== '') return `appimageupdatetool ${shellQuote(appImagePath)}`;
     return null;
 }

@@ -10,6 +10,7 @@ import {
     hasInstallerFor,
     homebrewCaskroomCandidates,
     installSource,
+    isAptInstall,
     isCheckDue,
     isHomebrewCask,
     isNewerVersion,
@@ -55,7 +56,7 @@ test('the check asks GitHub\'s latest-release endpoint and never anything else',
 // Every installSource call below passes `homebrew` explicitly: its default looks at the real
 // machine's Homebrew, and a test must not depend on whether the developer running it has the cask.
 
-const nothingElse = { windowsStore: undefined, appImagePath: undefined, homebrew: false };
+const nothingElse = { windowsStore: undefined, macAppStore: undefined, snap: undefined, flatpak: false, appImagePath: undefined, homebrew: false, apt: false };
 
 test('installSource: Microsoft Store builds are recognised, and only on Windows', () => {
     assert.equal(installSource({ ...nothingElse, platform: 'win32', windowsStore: true }), 'store');
@@ -86,13 +87,48 @@ test('installSource: a Store build wins over everything else that might be set',
     assert.equal(installSource({ platform: 'win32', windowsStore: true, appImagePath: '/x.AppImage', homebrew: true }), 'store');
 });
 
-test('installSource reads the real process by default and never throws', () => {
-    assert.ok(['store', 'homebrew', 'appimage', 'other'].includes(installSource()));
+// A store, snapd or Flatpak updates its copy itself (docs/updates.md): each is recognised where it can be, before anything else.
+test('installSource: the Mac App Store, a snap and a Flatpak are recognised, each only on its own platform, before Homebrew, an AppImage or apt', () => {
+    assert.equal(installSource({ ...nothingElse, platform: 'darwin', macAppStore: true }), 'macAppStore');
+    assert.equal(installSource({ ...nothingElse, platform: 'darwin', macAppStore: true, homebrew: true }), 'macAppStore');
+    assert.equal(installSource({ ...nothingElse, platform: 'win32', macAppStore: true }), 'other');
+    assert.equal(installSource({ ...nothingElse, platform: 'linux', snap: '/snap/konjugate/42' }), 'snap');
+    assert.equal(installSource({ ...nothingElse, platform: 'linux', snap: '/snap/konjugate/42', homebrew: true, apt: true }), 'snap');
+    assert.equal(installSource({ ...nothingElse, platform: 'linux', snap: '' }), 'other');
+    assert.equal(installSource({ ...nothingElse, platform: 'darwin', snap: '/snap/konjugate/42' }), 'other');
+    assert.equal(installSource({ ...nothingElse, platform: 'linux', flatpak: true }), 'flatpak');
+    assert.equal(installSource({ ...nothingElse, platform: 'linux', flatpak: true, appImagePath: '/x.AppImage' }), 'flatpak');
+    assert.equal(installSource({ ...nothingElse, platform: 'win32', flatpak: true }), 'other');
 });
 
-test('only Store installs skip the update check', () => {
-    assert.equal(shouldCheckForUpdates('store'), false);
-    for (const source of ['homebrew', 'appimage', 'other']) assert.equal(shouldCheckForUpdates(source), true, source);
+test('installSource: an install from Konjugate\'s apt repository is recognised on Linux, after an AppImage', () => {
+    assert.equal(installSource({ ...nothingElse, platform: 'linux', apt: true }), 'apt');
+    assert.equal(installSource({ ...nothingElse, platform: 'linux', apt: true, appImagePath: '/x.AppImage' }), 'appimage');
+    assert.equal(installSource({ ...nothingElse, platform: 'darwin', apt: true }), 'other');
+});
+
+test('an apt install is the .deb\'s app with the repository added: a .deb downloaded by hand has nothing for apt to update from', () => {
+    const exists = (files) => (path) => files.includes(path);
+    const execPath = '/usr/lib/konjugate/konjugate';
+    assert.equal(isAptInstall({ platform: 'linux', execPath, exists: exists(['/etc/apt/sources.list.d/konjugate.sources']) }), true);
+    assert.equal(isAptInstall({ platform: 'linux', execPath, exists: exists([]) }), false, 'a .deb downloaded by hand');
+    assert.equal(isAptInstall({ platform: 'linux', execPath: '/snap/konjugate/42/usr/lib/konjugate/konjugate', exists: exists(['/etc/apt/sources.list.d/konjugate.sources']) }), false, 'a snap carries the same folder under /snap');
+    assert.equal(isAptInstall({ platform: 'linux', execPath: '/usr/lib/konjugate-other/konjugate', exists: exists(['/etc/apt/sources.list.d/konjugate.sources']) }), false);
+    assert.equal(isAptInstall({ platform: 'darwin', execPath, exists: exists(['/etc/apt/sources.list.d/konjugate.sources']) }), false);
+    assert.equal(isAptInstall({ platform: 'linux', execPath, exists: () => { throw new Error('EACCES'); } }), false, 'never throws');
+});
+
+test('installSource reads the real process by default and never throws', () => {
+    assert.ok(['store', 'macAppStore', 'snap', 'flatpak', 'homebrew', 'appimage', 'apt', 'other'].includes(installSource()));
+});
+
+test('only installs a store updates skip the update check', () => {
+    for (const source of ['store', 'macAppStore', 'snap', 'flatpak']) assert.equal(shouldCheckForUpdates(source), false, source);
+    for (const source of ['homebrew', 'appimage', 'apt', 'other']) assert.equal(shouldCheckForUpdates(source), true, source);
+});
+
+test('an apt install is given the repository\'s upgrade of this one package', () => {
+    assert.equal(updateCommand('apt'), 'sudo apt update && sudo apt install --only-upgrade konjugate');
 });
 
 // ---- Finding Homebrew's cask folder
@@ -242,6 +278,23 @@ test('a Store install is told the Store handles updates, with no actions', () =>
     assert.deepEqual(model.actions, []);
     assert.equal(model.canCheck, false, 'a Store install makes no request, so the button would do nothing');
     assert.deepEqual(model.links, [{ label: 'All releases', url: allReleasesUrl }]);
+});
+
+test('a snap, a Flatpak and a Mac App Store install are each told who delivers their updates, with no actions', () => {
+    for (const [source, name] of [['snap', /Snap Store/], ['flatpak', /Flatpak/], ['macAppStore', /Mac App Store/]]) {
+        const model = describeUpdateStatus({ source, running: '1.1.8', state: 'managedByStore', latest: null, lastAttemptFailed: false, error: null });
+        assert.match(model.headline, name, source);
+        assert.deepEqual(model.actions, [], source);
+        assert.equal(model.canCheck, false, source);
+    }
+});
+
+test('an apt install with an update is given the command to copy and a link to what is new, as Homebrew is', () => {
+    const command = 'sudo apt update && sudo apt install --only-upgrade konjugate';
+    const model = describeUpdateStatus(availableStatus({ source: 'apt', command }));
+    assert.equal(model.command, command);
+    assert.deepEqual(model.actions.map((action) => action.kind), ['copy', 'link', 'skip']);
+    assert.match(model.hint, /apt repository/);
 });
 
 test('up to date names the running version', () => {

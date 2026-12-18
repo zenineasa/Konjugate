@@ -144,6 +144,17 @@ test('a Store install never asks GitHub, on launch, on focus or on the button, a
     assert.equal(state.announcements.length, 0);
 });
 
+test('a snap, a Flatpak and a Mac App Store install never ask GitHub either, and are told who delivers their updates', async () => {
+    for (const [source, platform] of [['snap', 'linux'], ['flatpak', 'linux'], ['macAppStore', 'darwin']]) {
+        const { coordinator, state, advance, publish } = harness({ source, platform });
+        await coordinator.init();
+        publish('9.9.9');
+        advance(48 * hour);
+        assert.equal((await coordinator.checkNow()).state, 'managedByStore', source);
+        assert.equal(state.requests, 0, source);
+    }
+});
+
 test('skipping hides the badge for that version, remembers it, and a newer version brings it back', async () => {
     const { coordinator, state, advance, publish } = harness();
     await coordinator.init();

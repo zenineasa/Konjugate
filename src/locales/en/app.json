@@ -470,5 +470,12 @@
     "dialog.changedOnDisk.reloadDetailUnsaved": "Another program saved it, perhaps an AI agent or a sync service. Opening it as it is now loses the changes you have not saved here.",
     "dialog.changedOnDisk.keep": "Keep this window’s",
     "dialog.changedOnDisk.reload": "Open the new version",
-    "dialog.saveRegisterMap": "Save the register map"
+    "dialog.saveRegisterMap": "Save the register map",
+    "welcome.updates.macAppStore.headline": "Updates are delivered by the Mac App Store.",
+    "welcome.updates.macAppStore.detail": "The App Store installs new versions, automatically if automatic updates are on in its settings.",
+    "welcome.updates.snap.headline": "Updates are delivered by the Snap Store.",
+    "welcome.updates.snap.detail": "snapd installs new versions automatically, usually within a day of a release reaching your channel.",
+    "welcome.updates.flatpak.headline": "Updates are delivered through Flatpak.",
+    "welcome.updates.flatpak.detail": "Your software centre or flatpak update installs new versions.",
+    "welcome.updates.aptLag": "Konjugate's apt repository offers each release a few minutes after it is published."
 }

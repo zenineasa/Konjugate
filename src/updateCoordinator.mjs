@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { fetchLatestRelease, hasInstallerFor, isCheckDue, isNewerVersion, shouldCheckForUpdates, shouldShowBadge, updateCommand } from './updateCheck.mjs';
+import { deliveredByStore, fetchLatestRelease, hasInstallerFor, isCheckDue, isNewerVersion, shouldCheckForUpdates, shouldShowBadge, updateCommand } from './updateCheck.mjs';
 
 // Holds what the app knows about updates -- the latest release GitHub reported, when it last asked,
 // and whether the person skipped that version -- and decides when to ask again. One of these exists
@@ -23,9 +23,9 @@ export function createUpdateCoordinator({
     let lastAnnounced = null;
 
     function status() {
-        const available = source !== 'store' && latest !== null && isNewerVersion(latest.version, running);
+        const available = !deliveredByStore(source) && latest !== null && isNewerVersion(latest.version, running);
         let state = 'unknown';
-        if (source === 'store') state = 'managedByStore';
+        if (deliveredByStore(source)) state = 'managedByStore';
         else if (available) state = 'available';
         else if (lastSuccess !== null) state = 'upToDate';
         return {

@@ -26,6 +26,7 @@
         { "id": "papers/spikingNeuronGallery", "domains": ["electrical"], "topics": ["papers", "driveItLive"] },
         { "id": "papers/spikingNeuronNetwork", "domains": ["electrical"], "topics": ["papers", "driveItLive", "programs"] },
         { "id": "papers/simplestWalker", "domains": ["mechanical", "robotics"], "topics": ["papers", "driveItLive"] },
-        { "id": "papers/fireflySynchrony", "domains": ["electrical"], "topics": ["papers", "driveItLive"] }
+        { "id": "papers/fireflySynchrony", "domains": ["electrical"], "topics": ["papers", "driveItLive"] },
+        { "id": "papers/maglevCascade", "domains": ["electrical", "control"], "topics": ["papers", "driveItLive"] }
     ]
 }

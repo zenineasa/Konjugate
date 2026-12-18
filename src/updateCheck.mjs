@@ -19,8 +19,13 @@ const platformAssetPatterns = {
 
 // GitHub's latest release, as { version, url, assetNames }, or a thrown error (no network, a rate
 // limit, a bad status). Says nothing about whether it is newer: that is isNewerVersion's job.
-export async function fetchLatestRelease({ fetchImpl = fetch } = {}) {
-    const response = await fetchImpl(releasesEndpoint, {
+// KONJUGATE_UPDATE_SERVER (for testing updates end to end, docs/proposals/autoUpdates.md): a stand-in for GitHub, asked for
+// <server>/releases/latest and for a release's files at <server>/v<version>/. It weakens nothing: an update is still put in place only
+// when its manifest is signed with the keys the app carries, and whoever can set this already runs code as the person.
+export const updateServer = () => (process.env.KONJUGATE_UPDATE_SERVER ? process.env.KONJUGATE_UPDATE_SERVER.replace(/\/$/, '') : null);
+
+export async function fetchLatestRelease({ fetchImpl = fetch, endpoint = updateServer() ? `${updateServer()}/releases/latest` : releasesEndpoint } = {}) {
+    const response = await fetchImpl(endpoint, {
         headers: { Accept: 'application/vnd.github+json' },
         signal: AbortSignal.timeout(8000)
     });

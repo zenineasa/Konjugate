@@ -51,7 +51,7 @@ import { readVisualizerSeries } from './visualizerSeries.mjs';
 import { defaultPlaybackSampleLimit, rendererResultProjection } from './resultSession.mjs';
 import { createProviderToolchainStore, providerExecutionModes } from './providerToolchainStore.mjs';
 import { createGpuCrashWatch, softwareRenderingArgument, softwareRenderingRelaunch, softwareRenderingSwitches } from './softwareRendering.mjs';
-import { installSource } from './updateCheck.mjs';
+import { installSource, updateServer } from './updateCheck.mjs';
 import { createUpdateCoordinator } from './updateCoordinator.mjs';
 import { createAppImageInstaller } from './appImageUpdater.mjs';
 import { createUpdateSkipStore } from './updateSkipStore.mjs';
@@ -658,7 +658,7 @@ async function startUpdateChecks({ forTests = false } = {}) {
     const source = installSource({ packaged: app.isPackaged });
     // What puts an update in place for this install (docs/proposals/autoUpdates.md): an AppImage updates itself from its zsync delta, checked
     // against the release's signed manifest; everything else is updated by its store or package manager, or by hand.
-    const installer = source === 'appimage' && process.env.APPIMAGE ? createAppImageInstaller({ appImagePath: process.env.APPIMAGE }) : null;
+    const installer = source === 'appimage' && process.env.APPIMAGE ? createAppImageInstaller({ appImagePath: process.env.APPIMAGE, ...(updateServer() ? { releaseBase: updateServer() } : {}) }) : null;
     updateCoordinator = createUpdateCoordinator({
         source,
         running: app.getVersion(),

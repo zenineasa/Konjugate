@@ -1,8 +1,8 @@
 ---
 type: Proposal
 title: Automatic app updates
-description: RFC for background application updates, delta updates, and user prompt mechanics.
-tags: [proposals, updates, electron]
+description: Downloading and applying Konjugate's updates in the app, for the channels nothing else updates — the signed macOS app through Electron's own updater and a static feed, the AppImage by applying its zsync delta itself — and why Windows stays notify-only.
+tags: [proposals, updates, electron, macos, appimage]
 status: draft
 ---
 
@@ -10,143 +10,73 @@ status: draft
 
 # Automatic app updates
 
-**Status: proposed, not started.** Grounded in a real, working implementation examined directly
-(a separate, unrelated Electron project's release pipeline — not Konjugate code, referenced here
-only for its design) rather than assumed from `electron-updater`'s docs alone. Nothing below has
-been built or tested against Konjugate's own packaging output yet.
+**Status: proposed, not started.** Rewritten on 18 December 2026. The first version (October 2026) was written while the macOS app was unsigned, which blocked macOS updates, and it proposed `electron-updater`. Since then the macOS app is signed and notarized, Konjugate is in the Snap Store and has an apt repository, and the AppImage's zsync delta has been measured. This version replaces it.
 
-## Problem
+## Where things stand
 
-**Update (October 2026):** Konjugate now has a notify-only check — at launch it asks GitHub's
-releases API and, if a newer release with an installer for this platform exists, shows an "Update
-available" dialog that opens the release page. How each install channel (Store, winget, Chocolatey,
-Homebrew, AppImage) is updated, and what that notice should and should not say, is recorded in
-[How Konjugate gets updated](../updates.md). This proposal is about what that notice still does
-not do: it never downloads or installs anything.
+The app already knows how it was installed and says how to update ([How Konjugate gets updated](../updates.md)): a check at launch and once a day, a badge, and an Updates section in the Welcome window that shows the action that works for that install. It never downloads or installs anything. For most channels that is right, because something else does the updating:
 
-Without in-app download-and-install, a user still has to repeat the install flow by hand: no
-background download, no one-click apply.
+| Installed from | Updated by | This proposal |
+| --- | --- | --- |
+| Microsoft Store, Snap Store (and Flatpak, the Mac App Store, when published) | The store, automatically; the app says so and makes no request | Unchanged |
+| Homebrew, apt repository | Its package manager; the app shows the command to copy | Unchanged |
+| Chocolatey | Its package manager; the app shows the download and a hint | Unchanged |
+| **The macOS DMG from GitHub** | The person, by downloading the new DMG | **Download and apply in the app** |
+| **The AppImage from GitHub** | The person, or AppImageUpdate with the command shown | **Apply the zsync delta in the app** |
+| The Windows installer from GitHub | The person, by downloading the new installer | Unchanged (see "Windows") |
 
-## The mechanism: `electron-updater` against GitHub Releases as a static feed
+What is left is the two channels nothing updates for the person: the signed DMG and the AppImage.
 
-The standard, well-trodden approach for an Electron app is
-[`electron-updater`](https://www.electron.build/auto-update) (from the `electron-builder` project,
-but usable independently of that packager). It doesn't need a custom update server: GitHub Releases
-itself serves as the "feed" — a small YAML manifest (`latest-mac.yml`, `latest.yml` for Windows,
-`latest-linux.yml`) uploaded as a release asset alongside the real installers tells a running app
-whether a newer version exists, where to download it, and its SHA-512 for integrity verification.
-This is confirmed as a real, production pattern (not just documented behavior) by direct inspection
-of another Electron project's actual release pipeline:
+## macOS: Electron's own updater and a static feed
 
-- A packaged app calls `electron-updater`'s `checkForUpdates()` periodically (a real example: hourly
-  on a stable channel, every 15 minutes on a nightly/beta channel, plus once at launch).
-- It fetches `<repo>/releases/latest/download/latest-mac.yml` (macOS), `latest.yml` (Windows), or
-  `latest-linux.yml` (Linux) — no custom endpoint, this resolves directly against GitHub's own
-  release-asset URLs.
-- If the manifest's version is newer, it downloads the matching installer asset, verifies its
-  SHA-512 against the manifest entry, and stages it.
-- `autoUpdater.quitAndInstall()` applies the update and relaunches. On macOS this hands off to
-  Squirrel.Mac's `ShipIt` helper, which swaps the `.app` bundle on disk; Windows uses the NSIS
-  installer's own silent-update mode; Linux (AppImage) replaces the file in place using a blockmap
-  embedded in the AppImage itself.
+Electron's built-in `autoUpdater` is Squirrel.Mac on macOS. It downloads a ZIP of the new app, checks that its code signature satisfies the running app's designated requirement (the same Developer ID), and swaps the bundle when the app quits. It reads a feed, which can be a static JSON file (`serverType: 'json'`), so no server is needed: GitHub's release assets are the feed.
 
-No server-side component is required — the feed is genuinely just static files on GitHub's CDN.
+`electron-updater`, which the first version proposed, is not needed: it is built around electron-builder's outputs (its NSIS installer, its blockmaps, its `latest*.yml`), none of which Konjugate makes, and on macOS it hands the work to this same Squirrel.Mac in the end.
 
-## The hard blocker: this needs the same macOS signing Konjugate has deliberately deferred
+What it takes:
 
-**Squirrel.Mac (the mechanism `electron-updater` uses to apply macOS updates) requires a signed,
-notarized app to function at all.** This is a *documented, incident-driven* requirement in the
-reference implementation, not a theoretical concern: their release pipeline runs a dedicated
-artifact-verification script before and after every update-mechanism test specifically because an
-unsigned or improperly-sealed build produces a **false "damaged/corrupted" failure that looks like
-a real bug but is actually just Gatekeeper rejecting an unsigned bundle**. Their own code comment on
-this: *"An unsigned or unstapled baseline cannot auto-update, so a failure here is a real signal,
-not harness noise."*
+1. **A ZIP of the signed, notarized app**, for each architecture, built beside the DMG (`ditto -c -k --keepParent`), with the notarization ticket stapled to the app inside it, so it opens without a network check. About 250 MB each: roughly 500 MB more on every release.
+2. **A feed file on each release**, `update-mac-<arch>.json`, in Squirrel.Mac's JSON form (the release's version, name, notes, date and the ZIP's URL), written by a small `scripts/generateUpdateFeed.mjs` in the release workflow. The app asks for it at `releases/latest/download/update-mac-<arch>.json`, which GitHub redirects to the newest release.
+3. **In the app**, for a DMG install only (`installSource` 'other' on macOS; never Homebrew, whose `brew upgrade` must do it, nor the Mac App Store): the Updates section's **Download** becomes **Download and install**. It downloads in the background with progress, then offers **Restart to update**; quitting applies it too. It is never started without the person asking. Squirrel.Mac's own errors go to the Updates section in words, with the download link as the way out.
+4. **An app run from where it cannot be replaced** (from Downloads, translocated by Gatekeeper, or from the DMG itself; `app.isInApplicationsFolder()` says which): the section says to move Konjugate to Applications first, and offers to (`app.moveToApplicationsFolder()`), rather than failing silently on restart.
 
-Concretely, this means auto-update on macOS is blocked by the exact same unresolved item already
-tracked in [Package manager distribution](../packageManagerDistribution.md): no Apple Developer ID,
-no notarized builds. Windows and Linux don't have this hard dependency — NSIS's own updater mode
-and the AppImage blockmap mechanism work against an unsigned build (with the same SmartScreen-style
-warning Konjugate's installers already show today) — so a phased rollout (Windows/Linux now, macOS
-once signing lands) is a real, viable option, not just a hedge.
+The cost: the whole app every time. Squirrel.Mac has no deltas.
 
-## What's different about Konjugate's build, versus the reference implementation
+## The AppImage: Konjugate applies the zsync delta itself
 
-The reference project uses Electron Forge, and its packaging pipeline still doesn't natively emit
-the `latest*.yml` feed manifests `electron-updater` expects (that's normally `electron-builder`'s
-job, and Forge isn't `electron-builder`) — so they hand-write a small script that generates the YAML
-itself, including the SHA-512 hash and file size per artifact. Konjugate is in the same position for
-a different reason: it uses `@electron/packager` directly (`scripts/packageElectron.mjs`), not
-`electron-builder` and not Forge — so this feed-generation step would need to be hand-written for
-Konjugate too, following the same manifest shape (`version`, `files: [{url, sha512, size}]`, `path`,
-`sha512`, `releaseDate`). There's no shortcut here specific to either packager; this is inherent to
-not using `electron-builder`.
+Every AppImage carries its update information (`gh-releases-zsync|zenineasa|Konjugate|latest|Konjugate-*-<arch>.AppImage.zsync`), and every release publishes the `.zsync` file beside each AppImage. AppImageUpdate, Gear Lever and AppImageLauncher use it today. Measured on 18 December 2026, from 3.0.0 to 3.0.1 on aarch64: of the 277 MB AppImage, 211 MB was reused from the local file and 66 MB (24%) fetched, by range requests against GitHub's release assets, and the result matched the release's checksum. Releases further apart will reuse less.
 
-Two more concrete gaps, found by comparing to Konjugate's actual `Makefile`/`release.yml`:
+Konjugate can do what those tools do, in JavaScript, so that the person needs nothing else:
 
-- **No ZIP artifact for macOS today.** `distributableMacos` produces only a `.dmg` (for manual
-  first-time installs). Squirrel.Mac's update mechanism needs a **ZIP of the `.app` bundle**, not a
-  DMG — the reference implementation's macOS update artifact is literally
-  `<app>-darwin-<arch>.zip`, built and signed the same way the `.app` itself is. This would be a new,
-  additional build output alongside the existing DMG, not a replacement for it.
-- **Artifact naming doesn't match `electron-updater`'s expectations.** Konjugate's current naming
-  (`Konjugate-<version>-<arch>.dmg`, `-<arch>-setup.exe`, `-<arch>.AppImage`,
-  all defined in `Makefile`) is a project-specific convention, not what `electron-updater` looks for
-  by default. Since the feed manifest is hand-written either way (previous point), this isn't a
-  blocker — the manifest just needs to point at whatever Konjugate actually names its files — but
-  it's a real detail to get right, not something to assume works unmodified.
+1. Fetch the newest release's `.zsync` control file (a header and, for each block, a weak rolling checksum and a strong one).
+2. Read the running AppImage (`APPIMAGE`), rolling the weak checksum over it and confirming matches with the strong one: zsync's is MD4, which Electron's Node offers (it is built on BoringSSL; plain Node's OpenSSL 3 does not, so the module's tests run under Electron, or carry a small MD4 of their own).
+3. Fetch the blocks that did not match, as HTTP range requests, grouped into as few as are reasonable.
+4. Write the new file beside the running one, check its SHA-1 against the control file's, copy the running file's mode, and rename it into place. The running copy is unaffected (its file system is already mounted from the old inode); the new version starts on the next launch, which **Restart to update** does at once.
 
-## A Konjugate-scoped version of this — deliberately smaller than the reference implementation
+Its place in the Updates section is the same as macOS's: **Download and install**, progress, **Restart to update**. The `appimageupdatetool` command stays for those who prefer it. When the AppImage's folder cannot be written to, it says so and offers the plain download.
 
-The reference project splits releases across two repositories (a public unsigned-build repo and a
-private signing "conductor" repo) and supports stable/nightly/per-PR-preview channels. That split
-exists for a team operating at a scale and security posture Konjugate doesn't need yet — a
-single-maintainer, single-repo project doesn't gain much from a second private repo just to hold
-signing credentials that could equally be GitHub Actions secrets in this one repo (the same model
-`release.yml` already uses, or would use, for winget/Snap credentials — see
-[Package manager distribution](../packageManagerDistribution.md)). A first version for Konjugate
-should stay single-repo and single-channel (stable only — no nightly/preview channel until there's
-a real reason for one):
+## Windows: notify-only, for now
 
-1. **Add a signed+notarized macOS ZIP build step** to `distributableMacos` (or a new Makefile
-   target) once signing exists — packaging the same `.app` the DMG already stages, as a ZIP instead.
-2. **Write a feed-manifest generator script** (`scripts/generateUpdateFeed.mjs`, following this
-   repo's existing `scripts/generate*.mjs` convention) that hashes the built release artifacts
-   (SHA-512, per `electron-updater`'s manifest format) and writes `latest-mac.yml`/`latest.yml`/
-   `latest-linux.yml`.
-3. **Add `electron-updater` as a dependency** and wire it into `src/main.mjs` — a `configureFeed`-
-   style setup (channel, allow-prerelease flags), the event listeners (`checking-for-update`,
-   `update-available`, `download-progress`, `update-downloaded`, `error`) forwarded to the renderer
-   over IPC so the UI can show progress, and a `quitAndInstallUpdate()` call wired to a menu item or
-   settings action. Konjugate doesn't yet have a Settings-style panel this would naturally live in —
-   that's a real, separate small UI task, not just backend wiring.
-4. **Extend `release.yml`** to run the feed-generator step and upload `latest*.yml` alongside the
-   existing DMG/EXE/AppImage release assets, right after the existing `release` job.
-5. **A macOS App Translocation check** is worth carrying over deliberately, not just as a nice-to-
-   have: if a user launches Konjugate straight from `~/Downloads` (Gatekeeper's randomized read-only
-   translocation mount) rather than `/Applications`, an update can silently fail to apply. The
-   reference implementation detects this specific case and disables auto-install with an explicit
-   message telling the user to move the app first, rather than let it silently no-op. That failure
-   mode isn't hypothetical — it's the natural way most users first run a downloaded macOS app.
+The installer is unsigned and installs for every user, into Program Files, as administrator. An update applied by the app would mean the app running an unsigned installer silently with administrator rights, and a UAC prompt each time anyway. Windows users who want automatic updates already have them through the Microsoft Store, which the Updates section can say beside the download. A Windows code-signing certificate would change this; then the same design as macOS applies, with the installer's silent mode (it already has one, and CI checks it).
+
+## Common to both
+
+- **Nothing happens without the person.** No background download, no restart. The badge and the Updates section stay what they are; only the action changes.
+- **One download at a time, resumable within a run**, kept in the user data folder, deleted when applied or when a newer version replaces it.
+- **The release is the only source.** The feed and the `.zsync` file come from the same release as the files they describe, over HTTPS; each download is checked against them (Squirrel.Mac also checks the signature).
+- **Off for a store, a package manager, and a development run**, as the check already is (`storeSources`, Homebrew, apt, `development` in `src/updateCheck.mjs`).
 
 ## Testing
 
-The reference implementation's own end-to-end update test is a useful model, and its framing is
-worth keeping deliberately: it runs **after** a release is published, against the real live GitHub
-feed (not a pre-release gate) — install the previous version, launch it, trigger a real update
-check against the real published manifest, wait for it to stage, quit (triggering the actual
-install swap), relaunch, and assert the version and a basic health check both come back correct. A
-failure means "something's wrong with the release that just went out," not "block the release about
-to go out" — those are different failure modes and the reference project is explicit that
-conflating them is a mistake. This would be a new, macOS-runner-only workflow for Konjugate
-(`.github/workflows/`), dispatched manually or right after `release.yml` completes — not attempted
-here, since it depends on the signing/ZIP/feed work above existing first.
+- **The feed generator and the zsync client are pure functions** with unit tests: the feed's shape against Squirrel.Mac's, and the zsync client against a control file and data made in the test (including a block at the end shorter than the block size, a file that is entirely new, and one that is unchanged).
+- **The zsync client against real releases**: apply 3.0.0's AppImage to a later release's `.zsync`, compare with the published AppImage byte for byte, and record what was fetched.
+- **macOS end to end after a release**: install the previous version, check, download, restart, and see the new version running. This needs two signed releases with feeds, so it starts with the second release that has one. It runs after a release is published, as a check on what went out, not as a gate before it.
 
-## Scope note
+## Decisions
 
-This whole proposal is downstream of the same signing decision already deferred in
-[Package manager distribution](../packageManagerDistribution.md). A reasonable incremental path,
-if this is picked up before signing happens: build the Windows/Linux half first (feed generator,
-`electron-updater` wiring, `release.yml` integration) since neither needs signing to function, and
-add the macOS ZIP/Squirrel half once notarized builds exist. Doing Windows/Linux alone is a real,
-shippable improvement on its own, not a stub waiting on macOS.
+1. Whether about 500 MB of macOS ZIPs on every release is acceptable.
+2. Which comes first, macOS or the AppImage.
+
+## Order of work
+
+Once the decisions are made: the chosen platform end to end (its release files, its part of the Updates section, its tests), then the other.

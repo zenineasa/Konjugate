@@ -19,7 +19,8 @@ export const releaseDownloadBase = 'https://github.com/zenineasa/Konjugate/relea
 const appImageArch = { x64: 'x86_64', arm64: 'aarch64' };
 
 // Why an update could not be put in place, with a code the Updates section words (updatePanel.mjs): 'notWritable' (the AppImage's folder),
-// 'notVouched' (the manifest or the file did not check out), 'noFile' (the release has no AppImage for this computer), 'failed' (the rest).
+// 'notVouched' (the manifest or the file did not check out), 'noFile' (the release has no file for this computer), 'notInApplications' (a
+// macOS app run from where it cannot be replaced), 'failed' (the rest).
 export class UpdateInstallError extends Error {
     constructor(code, message) {
         super(message);
@@ -27,10 +28,25 @@ export class UpdateInstallError extends Error {
     }
 }
 
-async function fetchBytes(fetchImpl, url, signal) {
+export async function fetchBytes(fetchImpl, url, signal) {
     const response = await fetchImpl(url, { signal, redirect: 'follow' });
     if (!response.ok) throw new UpdateInstallError('notVouched', `${basename(new URL(url).pathname)} could not be fetched (status ${response.status}).`); // i18n-ignore: shown inside updateFailed, which says what failed
     return new Uint8Array(await response.arrayBuffer());
+}
+
+// The release's update manifest, once both its signatures hold for the keys given and it is for `version`; else an UpdateInstallError
+// 'notVouched'. Shared by the AppImage and the macOS installer.
+export async function fetchVerifiedManifest({ fetchImpl, base, version, publicKeys, signal, onProgress = () => {} }) {
+    try {
+        onProgress({ phase: 'checking' });
+        const [manifestBytes, signatureBytes] = await Promise.all([
+            fetchBytes(fetchImpl, `${base}/${manifestFileName}`, signal), fetchBytes(fetchImpl, `${base}/${signatureFileName}`, signal)
+        ]);
+        return verifyUpdateManifest({ manifestBytes, signatureBytes, version, publicKeys });
+    } catch (error) {
+        if (error instanceof UpdateInstallError || signal?.aborted) throw error;
+        throw new UpdateInstallError('notVouched', error.message);
+    }
 }
 
 export function createAppImageInstaller({ appImagePath, arch = process.arch, fetchImpl = fetch, releaseBase = releaseDownloadBase, publicKeys = releaseSigningPublicKeys, retry } = {}) {
@@ -45,17 +61,7 @@ export function createAppImageInstaller({ appImagePath, arch = process.arch, fet
                 throw new UpdateInstallError('notWritable', folder);
             }
             const base = `${releaseBase}/v${version}`;
-            let manifest;
-            try {
-                onProgress({ phase: 'checking' });
-                const [manifestBytes, signatureBytes] = await Promise.all([
-                    fetchBytes(fetchImpl, `${base}/${manifestFileName}`, signal), fetchBytes(fetchImpl, `${base}/${signatureFileName}`, signal)
-                ]);
-                manifest = verifyUpdateManifest({ manifestBytes, signatureBytes, version, publicKeys });
-            } catch (error) {
-                if (error instanceof UpdateInstallError || signal?.aborted) throw error;
-                throw new UpdateInstallError('notVouched', error.message);
-            }
+            const manifest = await fetchVerifiedManifest({ fetchImpl, base, version, publicKeys, signal, onProgress });
             const name = Object.keys(manifest.files).find((file) => file.endsWith(`-${appImageArch[arch] ?? arch}.AppImage`));
             if (!name) throw new UpdateInstallError('noFile', `${version}, ${appImageArch[arch] ?? arch}`);
             try {

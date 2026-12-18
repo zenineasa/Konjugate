@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
+import { app, autoUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess, webContents } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -54,6 +54,7 @@ import { createGpuCrashWatch, softwareRenderingArgument, softwareRenderingRelaun
 import { installSource, updateServer } from './updateCheck.mjs';
 import { createUpdateCoordinator } from './updateCoordinator.mjs';
 import { createAppImageInstaller } from './appImageUpdater.mjs';
+import { createMacInstaller } from './macUpdater.mjs';
 import { createUpdateSkipStore } from './updateSkipStore.mjs';
 import { bugReportUrl, formatBugReportEmail } from './bugReport.mjs';
 import { createLatestThrottle, createRequestWatchdog, maximumRequestSeconds } from './aiRequestTiming.mjs';
@@ -129,8 +130,9 @@ import { languageArgument, resolveLanguage, withoutLanguageArgument } from './la
     });
 }
 
-// A test's own profile folder, so a test run never reads or writes the person's own (tests/cliMode.e2e.mjs runs --cli with it too).
-if (['--interaction-test', '--generate-example-thumbnails', '--cli'].some((flag) => process.argv.includes(flag)) && process.env.KONJUGATE_INTERACTION_USER_DATA) {
+// A test's own profile folder, so a test run never reads or writes the person's own (tests/cliMode.e2e.mjs runs --cli with it too; an update's
+// end-to-end run, pointed at a stand-in release server, uses it too).
+if ((['--interaction-test', '--generate-example-thumbnails', '--cli'].some((flag) => process.argv.includes(flag)) || process.env.KONJUGATE_UPDATE_SERVER) && process.env.KONJUGATE_INTERACTION_USER_DATA) {
     app.setPath('userData', process.env.KONJUGATE_INTERACTION_USER_DATA);
     // Whatever the app saves straight to Downloads (a tutorial's data file) lands beside the test's own data, not in the person's folder.
     app.setPath('downloads', join(process.env.KONJUGATE_INTERACTION_USER_DATA, 'Downloads'));
@@ -645,6 +647,7 @@ function registerLinkHandlerForDevelopment() {
 // docs/updates.md. There is no dialog: a quiet badge on the title bar's Konjugate button and the
 // Updates section of the Welcome window show the result, and the windows are told whenever it changes.
 let updateCoordinator = null;
+let updateInstaller = null;
 
 function broadcastUpdateStatus(status) {
     for (const window of BrowserWindow.getAllWindows()) {
@@ -658,7 +661,13 @@ async function startUpdateChecks({ forTests = false } = {}) {
     const source = installSource({ packaged: app.isPackaged });
     // What puts an update in place for this install (docs/proposals/autoUpdates.md): an AppImage updates itself from its zsync delta, checked
     // against the release's signed manifest; everything else is updated by its store or package manager, or by hand.
-    const installer = source === 'appimage' && process.env.APPIMAGE ? createAppImageInstaller({ appImagePath: process.env.APPIMAGE, ...(updateServer() ? { releaseBase: updateServer() } : {}) }) : null;
+    // A macOS app installed from the DMG updates itself through Squirrel.Mac, given only a ZIP checked against the same manifest.
+    const server = updateServer() ? { releaseBase: updateServer() } : {};
+    const installer = source === 'appimage' && process.env.APPIMAGE ? createAppImageInstaller({ appImagePath: process.env.APPIMAGE, ...server })
+        : source === 'other' && process.platform === 'darwin' && app.isPackaged
+            ? createMacInstaller({ autoUpdater, inApplications: () => app.isInApplicationsFolder(), downloadDirectory: join(app.getPath('userData'), 'updates'), ...server })
+            : null;
+    updateInstaller = forTests ? null : installer;
     updateCoordinator = createUpdateCoordinator({
         source,
         running: app.getVersion(),
@@ -694,9 +703,20 @@ ipcMain.handle('appUpdateSetMode', async (_event, mode) => {
 ipcMain.handle('appUpdateRestart', async () => {
     if (updateCoordinator?.status().install?.state !== 'ready') return false;
     if (!await projectWindowsAgreeToRestart()) return false;
+    // macOS: Squirrel.Mac puts the new app in place as Konjugate quits, and starts it.
+    if (updateInstaller?.kind === 'mac') {
+        updateInstaller.quitAndInstall();
+        return true;
+    }
     app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : {});
     app.quit();
     return true;
+});
+// A macOS app run from where it cannot be replaced (Downloads, the DMG, translocated by Gatekeeper): moved to Applications, which starts it
+// again from there, and the update can then be put in place.
+ipcMain.handle('appUpdateMoveToApplications', () => {
+    if (process.platform !== 'darwin' || app.isInApplicationsFolder()) return false;
+    return app.moveToApplicationsFolder();
 });
 // The window never supplies the text: the command comes from the status the main process holds, so a
 // page cannot put anything it likes on the clipboard through this.

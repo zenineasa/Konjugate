@@ -142,20 +142,46 @@ test('the Caskroom locations checked are the standard ones for each platform, pl
     assert.deepEqual(homebrewCaskroomCandidates({ platform: 'darwin', home: '/Users/me', env: { HOMEBREW_PREFIX: '/custom/brew' } })[0], '/custom/brew/Caskroom/konjugate');
 });
 
-test('isHomebrewCask is true only when one of those folders exists', () => {
-    const only = (path) => (candidate) => candidate === path;
-    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, exists: only('/opt/homebrew/Caskroom/konjugate') }), true);
-    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, exists: only('/usr/local/Caskroom/konjugate') }), true);
-    assert.equal(isHomebrewCask({ platform: 'linux', home: '/home/me', env: {}, exists: only('/home/me/.linuxbrew/Caskroom/konjugate') }), true);
-    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, exists: () => false }), false);
-    // A Caskroom for some other app, or Homebrew's own folder, is not Konjugate's.
-    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, exists: only('/opt/homebrew/Caskroom/other') }), false);
-    // Nothing is even looked at where there are no Homebrew casks.
-    assert.equal(isHomebrewCask({ platform: 'win32', exists: () => true }), false);
+// A file system with a Caskroom in it, for isHomebrewCask: `links` are entries that point elsewhere (Homebrew's link to the app it moved).
+function caskroomFileSystem({ caskroom = '/opt/homebrew/Caskroom/konjugate', versions = { '1.1.9': ['Konjugate.app'] }, links = {} } = {}) {
+    const folders = { [caskroom]: ['.metadata', ...Object.keys(versions)] };
+    for (const [version, entries] of Object.entries(versions)) folders[`${caskroom}/${version}`] = entries;
+    return {
+        exists: (path) => path === caskroom,
+        list: (path) => { if (!folders[path]) throw new Error('ENOENT'); return folders[path]; },
+        resolve: (path) => links[path] ?? path
+    };
+}
+
+test('isHomebrewCask is true only when Homebrew\'s entry for the cask is the copy that is running', () => {
+    const macCask = caskroomFileSystem({ links: { '/opt/homebrew/Caskroom/konjugate/1.1.9/Konjugate.app': '/Applications/Konjugate.app' } });
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', ...macCask }), true);
+    // A DMG copy run from elsewhere, beside a cask's (or after the cask's app was replaced): not Homebrew's.
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Users/me/Applications/Konjugate.app', ...macCask }), false);
+    // A Caskroom left behind when the app it linked to was replaced by a DMG's: the link points nowhere now.
+    const stale = caskroomFileSystem({ links: { '/opt/homebrew/Caskroom/konjugate/1.1.9/Konjugate.app': '/Applications/Konjugate-gone.app' } });
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', ...stale }), false);
+    // On Linux the cask's AppImage is inside the Caskroom.
+    const linuxCask = caskroomFileSystem({ caskroom: '/home/linuxbrew/.linuxbrew/Caskroom/konjugate', versions: { '3.0.3': ['Konjugate-3.0.3-x86_64.AppImage'] } });
+    assert.equal(isHomebrewCask({ platform: 'linux', home: '/home/me', env: {}, appPath: '/home/linuxbrew/.linuxbrew/Caskroom/konjugate/3.0.3/Konjugate-3.0.3-x86_64.AppImage', ...linuxCask }), true);
+    assert.equal(isHomebrewCask({ platform: 'linux', home: '/home/me', env: {}, appPath: '/home/me/Apps/Konjugate-3.0.3-x86_64.AppImage', ...linuxCask }), false);
+    // No Caskroom, no running copy to compare, or a platform without casks: never.
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', exists: () => false }), false);
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: null, ...macCask }), false);
+    assert.equal(isHomebrewCask({ platform: 'win32', appPath: 'C:\\Konjugate', exists: () => true }), false);
+});
+
+test('the running copy is the .app bundle on macOS and the AppImage on Linux', async () => {
+    const { runningAppPath } = await import('../src/updateCheck.mjs');
+    assert.equal(runningAppPath({ platform: 'darwin', execPath: '/Applications/Konjugate.app/Contents/MacOS/Konjugate' }), '/Applications/Konjugate.app');
+    assert.equal(runningAppPath({ platform: 'darwin', execPath: '/usr/local/bin/node' }), null);
+    assert.equal(runningAppPath({ platform: 'linux', appImagePath: '/home/me/K.AppImage' }), '/home/me/K.AppImage');
+    assert.equal(runningAppPath({ platform: 'linux', appImagePath: undefined }), null);
 });
 
 test('isHomebrewCask treats a filesystem error as "not Homebrew" instead of failing the update check', () => {
-    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, exists: () => { throw new Error('EACCES'); } }), false);
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', exists: () => { throw new Error('EACCES'); } }), false);
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', resolve: () => { throw new Error('EACCES'); } }), false);
     assert.doesNotThrow(() => isHomebrewCask());
 });
 
@@ -428,5 +454,12 @@ test('with the checks turned off, nothing asked, the section says so and still o
     const model = describeUpdateStatus({ source: 'appimage', running: '1.1.8', state: 'unknown', mode: 'off', latest: null, lastAttemptFailed: false, error: null });
     assert.match(model.headline, /does not check for updates by itself/);
     assert.equal(model.canCheck, true);
+});
+
+test('a Mac app run from where it cannot be replaced is told so, and offered the move to Applications', () => {
+    const model = describeUpdateStatus(availableStatus({ canInstall: true, install: { state: 'failed', version: '1.2.0', code: 'notInApplications', error: '' } }));
+    assert.match(model.notice, /cannot be replaced/);
+    assert.deepEqual(model.actions.map((action) => action.kind), ['moveToApplications', 'link', 'skip']);
+    assert.equal(model.actions[0].label, 'Move to Applications');
 });
 

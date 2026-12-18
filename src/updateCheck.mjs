@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isNewerVersion } from './versionCompare.mjs';
@@ -59,13 +59,41 @@ export function homebrewCaskroomCandidates({ platform = process.platform, home =
     return paths;
 }
 
-// Whether `brew install --cask konjugate` installed this machine's copy. Homebrew casks only exist
-// for macOS and Linux here, so nothing is checked on other platforms.
-export function isHomebrewCask({ platform = process.platform, home, env, exists = existsSync } = {}) {
-    if (platform !== 'darwin' && platform !== 'linux') return false;
-    return homebrewCaskroomCandidates({ platform, home, env }).some((path) => {
+// The copy that is running, as a cask would list it: the .app bundle on macOS (from the executable inside it), the AppImage file on Linux.
+export function runningAppPath({ platform = process.platform, execPath = process.execPath, appImagePath = process.env.APPIMAGE } = {}) {
+    if (platform === 'darwin') {
+        const bundle = /^(.*?\.app)\/Contents\/MacOS\//.exec(String(execPath));
+        return bundle ? bundle[1] : null;
+    }
+    if (platform === 'linux') return typeof appImagePath === 'string' && appImagePath !== '' ? appImagePath : null;
+    return null;
+}
+
+// Whether `brew install --cask konjugate` installed the copy that is running, not only some copy on this machine: Homebrew keeps, for each
+// version it installed, an entry in Caskroom/konjugate/<version>/, which on macOS links to where it put the app (/Applications/Konjugate.app,
+// or the --appdir given) and on Linux is the AppImage itself. A Caskroom left by an install since replaced by a DMG, or a copy run from
+// elsewhere beside one Homebrew installed, is not Homebrew's (it would be shown `brew upgrade` for another copy, and kept from updating
+// itself). Homebrew casks only exist for macOS and Linux here, so nothing is checked on other platforms.
+export function isHomebrewCask({ platform = process.platform, home, env, appPath = runningAppPath({ platform }), exists = existsSync, list = readdirSync, resolve = realpathSync } = {}) {
+    if ((platform !== 'darwin' && platform !== 'linux') || !appPath) return false;
+    let running;
+    try {
+        running = resolve(appPath);
+    } catch {
+        return false;
+    }
+    return homebrewCaskroomCandidates({ platform, home, env }).some((caskroom) => {
         try {
-            return exists(path);
+            if (!exists(caskroom)) return false;
+            const root = resolve(caskroom);
+            if (running.startsWith(`${root}/`)) return true;
+            return list(caskroom).filter((version) => !version.startsWith('.')).some((version) => list(join(caskroom, version)).some((entry) => {
+                try {
+                    return resolve(join(caskroom, version, entry)) === running;
+                } catch {
+                    return false;
+                }
+            }));
         } catch {
             return false;
         }

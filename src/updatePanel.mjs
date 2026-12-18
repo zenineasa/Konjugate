@@ -28,6 +28,7 @@ const failureWords = {
     notWritable: 'welcome.updates.installFailed.notWritable',
     notVouched: 'welcome.updates.installFailed.notVouched',
     noFile: 'welcome.updates.installFailed.noFile',
+    notInApplications: 'welcome.updates.installFailed.notInApplications',
     failed: 'welcome.updates.installFailed.failed'
 };
 
@@ -88,7 +89,11 @@ function describeState(status, say) {
             const actions = [];
             let hint = null;
             const failed = install?.state === 'failed' ? say(failureWords[install.code] ?? failureWords.failed, { reason: install.error ?? '', folder: install.error ?? '' }) : null;
-            if (status.canInstall) {
+            if (status.canInstall && install?.code === 'notInApplications') {
+                // A macOS app run from Downloads or the DMG: moved to Applications first, which starts it again from there.
+                actions.push({ kind: 'moveToApplications', label: say('welcome.updates.moveToApplications') });
+                actions.push({ kind: 'link', label: say('welcome.updates.download', { version: status.latest.version }), url: status.latest.url, secondary: true });
+            } else if (status.canInstall) {
                 // Put in place by Konjugate: the download stays as the way out, and nothing else is needed.
                 actions.push({ kind: 'install', label: say(failed ? 'welcome.updates.tryAgain' : 'welcome.updates.install', { version: status.latest.version }) });
                 actions.push({ kind: 'link', label: say(status.source === 'appimage' ? 'welcome.updates.downloadAppImage' : 'welcome.updates.download', { version: status.latest.version }), url: status.latest.url, secondary: true });

@@ -338,6 +338,17 @@ ifneq ($(strip $(appleNotaryProfile)$(appleNotaryKey)),)
 	xcrun stapler staple $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
 	xcrun stapler validate $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
 	spctl --assess --type open --context context:primary-signature --verbose=2 $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg
+	# The ZIP a copy installed from the DMG updates itself from (docs/proposals/autoUpdates.md, macOS): the same app, its own ticket
+	# stapled so it opens without a network check. Notarizing the DMG recorded the app's code too; if Apple has no ticket for it alone,
+	# the ZIP is submitted by itself. ditto keeps the signature, extended attributes and symbolic links as codesign left them.
+	rm -f $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip
+	xcrun stapler staple $(releaseDir)/dmg/$(appName).app || { 		ditto -c -k --sequesterRsrc --keepParent $(releaseDir)/dmg/$(appName).app $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip && 		xcrun notarytool submit $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip \
+			$(if $(strip $(appleNotaryKey)),--key "$(appleNotaryKey)" --key-id "$(appleNotaryKeyId)" --issuer "$(appleNotaryIssuer)",--keychain-profile "$(appleNotaryProfile)") --wait && 		xcrun stapler staple $(releaseDir)/dmg/$(appName).app; }
+	xcrun stapler validate $(releaseDir)/dmg/$(appName).app
+	spctl --assess --type execute --verbose=2 $(releaseDir)/dmg/$(appName).app
+	rm -f $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip
+	ditto -c -k --sequesterRsrc --keepParent $(releaseDir)/dmg/$(appName).app $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip
+	@echo "Created $(releaseDir)/$(appName)-$(appVersion)-macos-$(hostArch).zip"
 endif
 	rm -rf $(releaseDir)/dmg
 	@echo "Created $(releaseDir)/$(appName)-$(appVersion)-$(hostArch).dmg"

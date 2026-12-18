@@ -266,6 +266,9 @@ function renderUpdatesSection() {
         } else if (action.kind === 'install') {
             updateStatus = (await window.appUpdate.install()) ?? updateStatus;
             renderUpdatesSection();
+        } else if (action.kind === 'moveToApplications') {
+            button.disabled = true;
+            if (!await window.appUpdate.moveToApplications()) button.disabled = false;
         } else if (action.kind === 'restart') {
             button.disabled = true;
             // Each project window asks about unsaved work first; one that says no leaves everything as it was.

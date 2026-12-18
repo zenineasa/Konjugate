@@ -493,5 +493,7 @@
     "welcome.updates.installFailed.notWritable": "Konjugate cannot write to {folder}, where this AppImage is, so the update was not installed. Move the AppImage to a folder of yours, or download the new one.",
     "welcome.updates.installFailed.notVouched": "The update could not be shown to be Konjugate's, so it was not installed: {reason}",
     "welcome.updates.installFailed.noFile": "This release has no AppImage for this computer, so the update was not installed.",
-    "welcome.updates.installFailed.failed": "The update could not be installed: {reason}"
+    "welcome.updates.installFailed.failed": "The update could not be installed: {reason}",
+    "welcome.updates.installFailed.notInApplications": "Konjugate is running from where it cannot be replaced (Downloads, or the disk image), so the update was not installed. Move it to Applications, then it can update itself.",
+    "welcome.updates.moveToApplications": "Move to Applications"
 }

@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('appUpdate', Object.freeze({
     install: () => ipcRenderer.invoke('appUpdateInstall'),
     restart: () => ipcRenderer.invoke('appUpdateRestart'),
     setMode: (mode) => ipcRenderer.invoke('appUpdateSetMode', mode),
+    moveToApplications: () => ipcRenderer.invoke('appUpdateMoveToApplications'),
     onChange: (callback) => ipcRenderer.on('appUpdateStatus', (_event, status) => callback(status))
 }));
 

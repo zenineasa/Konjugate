@@ -211,5 +211,7 @@
     "welcome.updates.installFailed.notWritable": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path.",
     "welcome.updates.installFailed.notVouched": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path.",
     "welcome.updates.installFailed.noFile": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path.",
-    "welcome.updates.installFailed.failed": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path."
+    "welcome.updates.installFailed.failed": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path.",
+    "welcome.updates.installFailed.notInApplications": "In the Updates section of the Welcome window, on a Mac: the app was opened from the Downloads folder or the disk image, not from the Applications folder, so macOS cannot replace it. Applications is the Mac folder's name as Finder shows it in your language.",
+    "welcome.updates.moveToApplications": "A button in the Updates section, on a Mac: moves Konjugate into the Applications folder and starts it again from there."
 }

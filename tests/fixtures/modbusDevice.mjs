@@ -10,6 +10,7 @@
 //   device.requests                        how many requests arrived; device.connections and device.mostAtOnce
 //   device.limitConnections(1)             refuse a connection beyond this many open at once (closed at once)
 //   device.silence(true)                   take requests and answer nothing (a device that has hung)
+//   device.answerWith(11)                  answer every read with that exception, as a gateway does whose device is gone (null: stop)
 //   device.delay = 200                     answer each request after this many milliseconds
 //   device.dropConnections()               close every open connection (a restart)
 //   await device.close()
@@ -24,7 +25,11 @@ const unimplemented = () => { throw { modbusErrorCode: 2 }; }; // eslint-disable
 
 export async function startModbusDevice({ holding = {}, input = {}, coils = {}, discrete = {}, unitId = 1 } = {}) {
     const banks = { holding: new Map(Object.entries(holding).map(([key, value]) => [Number(key), value])), input: new Map(Object.entries(input).map(([key, value]) => [Number(key), value])), coil: new Map(Object.entries(coils).map(([key, value]) => [Number(key), value])), discrete: new Map(Object.entries(discrete).map(([key, value]) => [Number(key), value])) };
-    const get = (bank) => (address) => (banks[bank].has(address) ? banks[bank].get(address) : unimplemented());
+    let answerWith = null;
+    const get = (bank) => (address) => {
+        if (answerWith !== null) throw { modbusErrorCode: answerWith }; // eslint-disable-line no-throw-literal -- the server reads this shape
+        return banks[bank].has(address) ? banks[bank].get(address) : unimplemented();
+    };
     // The server treats port 0 as "the Modbus port, 502", so a free port is found first and handed to it.
     const freePort = await new Promise((resolve) => {
         const probe = net.createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
@@ -78,6 +83,7 @@ export async function startModbusDevice({ holding = {}, input = {}, coils = {}, 
         set(bank, address, value) { banks[bank].set(address, value); },
         limitConnections(count) { state.limit = count; },
         silence(on) { state.silent = on; },
+        answerWith(code) { answerWith = code; },
         dropConnections() { for (const socket of state.open) socket.destroy(); },
         async close() {
             for (const socket of state.open) socket.destroy();

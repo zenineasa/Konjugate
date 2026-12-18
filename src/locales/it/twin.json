@@ -134,6 +134,8 @@
     "liveTwin.source.bacnetNoComputer": "Non c’è nessun computer a {address} su questa rete. Verificare l’indirizzo del dispositivo.",
     "liveTwin.source.bacnetNotAnswering": "Nessun dispositivo BACnet risponde a {address}. È acceso, è questo il suo indirizzo (porta 47808 se non indicato) e, dietro un router, la sua rete e il suo indirizzo?",
     "liveTwin.source.couldNotConnect": "Impossibile connettersi a {url}: {reason}",
+    "liveTwin.source.modbusGateway10": "Il gateway a {address} non ha un percorso verso l’unità {unit} (eccezione 10). L’ID unità è quello che il gateway assegna a questo dispositivo?",
+    "liveTwin.source.modbusGateway11": "Il gateway a {address} non ha ricevuto risposta dall’unità {unit} dietro di esso (eccezione 11). L’ID unità è giusto, e il dispositivo è acceso e cablato al gateway?",
     "liveTwin.source.modbusNoComputer": "Non c’è nessun computer a {address} su questa rete. Verificare l’indirizzo del dispositivo.",
     "liveTwin.source.modbusNoPort": "Non c’è nessuna porta seriale {path} su questo computer. L’adattatore è collegato? Scegliere di nuovo la porta.",
     "liveTwin.source.modbusNotAnswering": "Nessun dispositivo Modbus risponde a {address}. È acceso, e sono questi il suo indirizzo e la sua porta (spesso 502)?",

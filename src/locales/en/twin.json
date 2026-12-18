@@ -941,5 +941,7 @@
     "twin.demos.aHouseOnBacnet": "A house, on BACnet",
     "twin.demos.theHouseSController": "The house's controller as a BACnet device, started on this computer: its objects browsed with their names and units, as on a building's network, then followed. Plays at 1200×.",
     "twin.demos.aMotorDriveOnModbus": "A motor drive, on Modbus",
-    "twin.demos.theMotorReadFrom": "The motor read from its drive over Modbus TCP, a device started on this computer, with the register map that describes it: its registers read, matched to the model, followed. Plays in real time."
+    "twin.demos.theMotorReadFrom": "The motor read from its drive over Modbus TCP, a device started on this computer, with the register map that describes it: its registers read, matched to the model, followed. Plays in real time.",
+    "liveTwin.source.modbusGateway10": "The gateway at {address} has no path to unit {unit} (exception 10). Is the unit ID the one the gateway gives this device?",
+    "liveTwin.source.modbusGateway11": "The gateway at {address} got no answer from unit {unit} behind it (exception 11). Is the unit ID right, and is the device on and wired to the gateway?"
 }

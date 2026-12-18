@@ -251,6 +251,27 @@ describe('the BACnet source against simulated devices', { concurrency: false }, 
         assert.equal(target.subscriptions.length, 0, 'Every subscription cancelled on stop.');
     });
 
+    // A router discards a message whose hop count has run out. @bacnet-js/client 3.3 sends SubscribeCOV with a hop count of 0, so a
+    // device behind a router never heard it, which the BACnet Stack's own router showed (docs/proposals/bacnetAndModbus.md, "How it
+    // will be tested", item 7); the simulated router discards such a message as it does.
+    test('change of value through a router: subscribed, a change arriving, and cancelled on stop, none of it discarded', async () => {
+        const target = await device({ instance: 3004, name: 'VAV-4 (MS/TP)', objects: room.slice(0, 2) });
+        const router = await startBacnetRouter({ network: 5, devices: { 4: target } });
+        closers.push(router.close);
+        const batches = [];
+        const follower = followBacnet({ address: router.address, network: 5, mac: '4' }, {
+            signals: [{ object: '0:1', name: 'supply', role: 'output', unit: '°C' }], interval: 600000, timeout: 1000, cov: { limit: 8, slowPoll: 600000 },
+            onObservations: (batch) => batches.push(batch), onError: (error) => { throw error; }
+        });
+        await waitUntil(() => target.subscriptions.length === 1, 'the subscription through the router');
+        assert.ok(follower.subscribedTo('0:1'));
+        target.set('analogInput:1', { value: 21.25 });
+        await waitUntil(() => batches.flat().some((reading) => reading.signal === 'supply' && reading.value === 21.25), 'the change through the router');
+        await follower.stop();
+        assert.equal(target.subscriptions.length, 0, 'Cancelled through the router on stop.');
+        assert.equal(router.discarded, 0, 'Nothing sent with its hop count run out.');
+    });
+
     test('a device that has no change of value is polled, and that is said', async () => {
         const target = await device({ instance: 502, cov: false, objects: room.slice(0, 1) });
         const notes = [];

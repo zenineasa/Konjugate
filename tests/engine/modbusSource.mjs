@@ -140,6 +140,21 @@ describe('the Modbus source against a simulated device', { concurrency: false },
         assert.ok(watched.readings('A').every((reading) => Number.isFinite(reading.value)), 'No reading without a value.');
     });
 
+    // pymodbus answers a unit it does not serve with exception 11, as a gateway does whose device is gone or whose unit is wrong
+    // (docs/proposals/bacnetAndModbus.md, "How it will be tested", item 7): the device is unreachable, said once in words, not each row.
+    test('a gateway that cannot reach its device (exception 10 or 11): the device unreachable, said once, and asked again', async () => {
+        const target = await device({ holding: { 0: 5, 1: 6 } });
+        target.answerWith(11);
+        await assert.rejects(readModbusRegisters({ host: '127.0.0.1', port: target.port, unitId: 1 }, map('A,holding,0,,,,,,,,')), /got no answer from unit 1 behind it \(exception 11\)/);
+        const watched = follow(target, map('A,holding,0,,,,,,,,', 'B,holding,1,,,,,,,,'), ['A', 'B']);
+        await waitUntil(() => watched.notes.some((note) => /exception 11/.test(note)), 'the gateway said');
+        target.answerWith(null);
+        await waitUntil(() => watched.readings('A').length >= 1 && watched.readings('B').length >= 1, 'readings once it reaches the device', 40000);
+        await watched.follower.stop();
+        assert.equal(watched.notes.filter((note) => /exception 11/.test(note)).length, 1, `Said once, for the device: ${watched.notes.join(' | ')}`);
+        assert.ok(!watched.notes.some((note) => /could not be read/.test(note)), 'No row is blamed.');
+    });
+
     test('one connection only: never a second, and closed on stop', async () => {
         const target = await device({ holding: { 0: 5, 1: 6 } });
         target.limitConnections(1);

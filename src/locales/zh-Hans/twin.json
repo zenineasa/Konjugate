@@ -134,6 +134,8 @@
     "liveTwin.source.bacnetNoComputer": "此网络上 {address} 处没有计算机。请检查设备的地址。",
     "liveTwin.source.bacnetNotAnswering": "{address} 上没有 BACnet 设备应答。设备是否已开启？这是否是它的地址（未注明时端口为 47808）？在路由器之后时，其网络和地址是否正确？",
     "liveTwin.source.couldNotConnect": "无法连接到 {url}：{reason}",
+    "liveTwin.source.modbusGateway10": "{address} 处的网关没有通往单元 {unit} 的路径（异常 10）。单元 ID 是网关分配给此设备的那个吗？",
+    "liveTwin.source.modbusGateway11": "{address} 处的网关没有收到其后单元 {unit} 的应答（异常 11）。单元 ID 是否正确？设备是否已通电并接到网关？",
     "liveTwin.source.modbusNoComputer": "此网络上 {address} 处没有计算机。请检查设备的地址。",
     "liveTwin.source.modbusNoPort": "此计算机上没有串口 {path}。适配器插好了吗？请重新选择端口。",
     "liveTwin.source.modbusNotAnswering": "{address} 上没有 Modbus 设备应答。设备是否已开启？这是否是它的地址和端口（通常为 502）？",

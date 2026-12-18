@@ -134,6 +134,8 @@
     "liveTwin.source.bacnetNoComputer": "Il n’y a aucun ordinateur à {address} sur ce réseau. Vérifiez l’adresse de l’appareil.",
     "liveTwin.source.bacnetNotAnswering": "Aucun appareil BACnet ne répond à {address}. Est-il allumé, est-ce bien son adresse (port 47808 sauf indication) et, derrière un routeur, son réseau et son adresse ?",
     "liveTwin.source.couldNotConnect": "Impossible de se connecter à {url} : {reason}",
+    "liveTwin.source.modbusGateway10": "La passerelle à {address} n’a pas de chemin vers l’unité {unit} (exception 10). L’ID d’unité est-il celui que la passerelle donne à cet appareil ?",
+    "liveTwin.source.modbusGateway11": "La passerelle à {address} n’a pas reçu de réponse de l’unité {unit} derrière elle (exception 11). L’ID d’unité est-il juste, et l’appareil est-il allumé et câblé à la passerelle ?",
     "liveTwin.source.modbusNoComputer": "Il n’y a aucun ordinateur à {address} sur ce réseau. Vérifiez l’adresse de l’appareil.",
     "liveTwin.source.modbusNoPort": "Il n’y a pas de port série {path} sur cet ordinateur. L’adaptateur est-il branché ? Choisissez de nouveau le port.",
     "liveTwin.source.modbusNotAnswering": "Aucun appareil Modbus ne répond à {address}. Est-il allumé, et est-ce bien son adresse et son port (souvent 502) ?",

@@ -3476,6 +3476,8 @@
     "liveTwin.source.bacnetNoComputer": "ba83505a116c76a9f3032c3e29e99e76",
     "liveTwin.source.bacnetNotAnswering": "8bee1c45d26fa53e7de6479097990361",
     "liveTwin.source.couldNotConnect": "2d65a4e2aa511d4d30083c7bfcfad231",
+    "liveTwin.source.modbusGateway10": "ecce4fdc9d6155b26ed33594961f5c23",
+    "liveTwin.source.modbusGateway11": "947c3f1156a37d9e60dab35c697c637d",
     "liveTwin.source.modbusNoComputer": "ba83505a116c76a9f3032c3e29e99e76",
     "liveTwin.source.modbusNoPort": "4566b5172afb8c016dc673d75a183a2c",
     "liveTwin.source.modbusNotAnswering": "a1a39776c8e0f4c831c1d77072a790fb",

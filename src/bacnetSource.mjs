@@ -30,6 +30,7 @@
 // shares, so it is asked for per device, capped, and cancelled when the twin stops.
 
 import dgram from 'node:dgram';
+import { createRequire } from 'node:module';
 import Bacnet from '@bacnet-js/client';
 import { t } from './i18n.mjs';
 
@@ -111,12 +112,31 @@ async function openClient({ timeout = 3000, port = null, broadcastAddress } = {}
         whoIs: (receiver, range) => client.whoIs(receiver, range),
         registerForeignDevice: (bbmd, ttl) => client.registerForeignDevice(bbmd, ttl),
         // Unconfirmed notifications only: a confirmed one would need Konjugate to answer each.
-        subscribeCov: (target, objectId, processId, cancel, lifetime) => client.subscribeCov(target, objectId, processId, cancel, false, lifetime),
+        subscribeCov: (target, objectId, processId, cancel, lifetime) => subscribeCov(client, target, objectId, processId, cancel, lifetime),
         onIAm: (listener) => client.on('iAm', listener),
         offIAm: (listener) => client.removeListener('iAm', listener),
         onNotification: (listener) => client.on('covNotifyUnconfirmed', listener),
         close: () => client.close()
     };
+}
+
+// SubscribeCOV as the library sends it, but with the network layer's hop count set. @bacnet-js/client 3.3 sends it (and most of its
+// confirmed services other than the reads and WriteProperty) with a hop count of 0, which a router rightly discards, so a device behind
+// one never heard the subscription. Found against the BACnet Stack's own router (docs/proposals/bacnetAndModbus.md, "How it will be
+// tested", item 7); the simulated router in the tests now discards such a message too.
+const libraryRequire = createRequire(import.meta.url);
+const libraryNpdu = libraryRequire('@bacnet-js/client/dist/lib/npdu');
+const libraryApdu = libraryRequire('@bacnet-js/client/dist/lib/apdu');
+const libraryServices = libraryRequire('@bacnet-js/client/dist/lib/services');
+const fullHopCount = 0xff;
+async function subscribeCov(client, receiver, objectId, processId, cancel, lifetime) {
+    const invokeId = client._getInvokeId();
+    const buffer = client._getApduBuffer(receiver);
+    libraryNpdu.encode(buffer, Bacnet.NpduControlPriority.NORMAL_MESSAGE | Bacnet.NpduControlBit.EXPECTING_REPLY, receiver, null, fullHopCount);
+    libraryApdu.encodeConfirmedServiceRequest(buffer, Bacnet.PduType.CONFIRMED_REQUEST, Bacnet.ConfirmedServiceChoice.SUBSCRIBE_COV, Bacnet.MaxSegmentsAccepted.SEGMENTS_65, Bacnet.MaxApduLengthAccepted.OCTETS_1476, invokeId, 0, 0);
+    libraryServices.SubscribeCov.encode(buffer, processId, objectId, cancel, false, lifetime);
+    client.sendBvlc(receiver, buffer);
+    await client._requestManager.add(invokeId);
 }
 
 // A device as found: its sender, with its route when it answered through a router.

@@ -134,6 +134,8 @@
     "liveTwin.source.bacnetNoComputer": "このネットワークの {address} にコンピューターがありません。機器のアドレスを確認してください。",
     "liveTwin.source.bacnetNotAnswering": "{address} で応答する BACnet 機器がありません。電源は入っていますか？ アドレス（指定がなければポート 47808）と、ルーターの向こうならネットワークとアドレスは正しいですか？",
     "liveTwin.source.couldNotConnect": "{url} に接続できませんでした：{reason}",
+    "liveTwin.source.modbusGateway10": "{address} のゲートウェイには、ユニット {unit} への経路がありません（例外 10）。ユニット ID は、ゲートウェイがこの機器に割り当てているものですか？",
+    "liveTwin.source.modbusGateway11": "{address} のゲートウェイは、その先のユニット {unit} から応答を得られませんでした（例外 11）。ユニット ID は正しいですか？ また、機器の電源が入っていて、ゲートウェイに配線されていますか？",
     "liveTwin.source.modbusNoComputer": "このネットワークの {address} にコンピューターがありません。機器のアドレスを確認してください。",
     "liveTwin.source.modbusNoPort": "このコンピューターにシリアルポート {path} はありません。アダプターは差し込まれていますか？ ポートを選び直してください。",
     "liveTwin.source.modbusNotAnswering": "{address} で応答する Modbus 機器がありません。電源は入っていますか？ アドレスとポート（多くは 502）は正しいですか？",

@@ -62,6 +62,9 @@ export function deviceLabel(device) {
 export function unreachableDevice(device, error) {
     const address = deviceLabel(device);
     const message = String(error?.message ?? error);
+    // A gateway's own answer for the device behind it: no path to that unit (10), or no answer from it (11). pymodbus answers a unit it
+    // does not serve with 11, as a gateway does; a site's gateways do it for a wrong unit or a device switched off.
+    if (error instanceof ModbusException && (error.code === 10 || error.code === 11)) return t(`liveTwin.source.modbusGateway${error.code}`, { address, unit: String(device.unitId ?? 0) });
     if (device.transport === 'rtu') {
         if (/ENOENT|No such file|not found|cannot open/i.test(message)) return t('liveTwin.source.modbusNoPort', { path: device.path });
         if (/EACCES|Permission denied|Access denied/i.test(message)) return t('liveTwin.source.modbusPortDenied', { path: device.path });
@@ -292,6 +295,8 @@ async function readBlocks(connection, rows, { maxRegisters, alone, now }) {
                     }
                 }
             } else {
+                // A gateway that cannot reach the device: the device is unreachable, not this block's rows.
+                if (error instanceof ModbusException && (error.code === 10 || error.code === 11)) throw error;
                 for (const row of block.rows) failures.push({ row, error });
                 if (!(error instanceof ModbusException)) throw error;
             }

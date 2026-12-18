@@ -2,11 +2,12 @@
 
 // A simulated BACnet router for the tests: the IP side of a router with field controllers behind it on another network (in a building,
 // MS/TP), each simulated by a device from tests/fixtures/bacnetDevice.mjs. As a real router does on the wire, it takes a request whose
-// NPDU names a destination network and address, strips them and passes the request on to that device, then stamps the device's network
+// NPDU names a destination network and address, strips them and passes the request on to that device (unless its hop count has run out), then stamps the device's network
 // and address onto the answer as its source and sends it back. A client that reaches the device through it has used BACnet's routing.
 //
 //   const router = await startBacnetRouter({ network: 5, devices: { 3: device } })   device at address 3 on network 5
-//   router.address                     '127.0.0.1:<port>'; router.forwarded counts the requests passed on
+//   router.address                     '127.0.0.1:<port>'; router.forwarded counts the requests passed on, router.discarded those
+//                                      whose hop count had run out
 
 import dgram from 'node:dgram';
 
@@ -20,6 +21,7 @@ export async function startBacnetRouter({ network, devices }) {
     // Who asked each device last, to send its answers back to.
     const askedBy = new Map();
     let forwarded = 0;
+    let discarded = 0;
     const bvlc = (npduAndApdu, functionCode) => {
         const header = Buffer.from([0x81, functionCode, 0, 0]);
         header.writeUInt16BE(4 + npduAndApdu.length, 2);
@@ -47,7 +49,14 @@ export async function startBacnetRouter({ network, devices }) {
         const mac = length ? npdu[5] : null;
         let offset = 5 + length;
         if (control & 0x08) offset += 3 + npdu[offset + 2];
-        offset += 1; // the hop count
+        // The hop count: a router discards a message whose count has run out, as the BACnet Stack's router does (and as @bacnet-js/client
+        // 3.3's SubscribeCOV, sent with 0, was discarded by it).
+        const hopCount = npdu[offset];
+        offset += 1;
+        if (hopCount === 0) {
+            discarded += 1;
+            return;
+        }
         // A global broadcast (network 65535, as a Who-Is to every network is) goes to every device behind; else to the one named.
         const targets = destinationNetwork === 0xffff ? [...behind.keys()] : destinationNetwork === network && behind.has(mac) ? [mac] : [];
         const stripped = Buffer.concat([Buffer.from([npdu[0], control & ~0x20 & ~0x08]), npdu.subarray(offset)]);
@@ -62,6 +71,7 @@ export async function startBacnetRouter({ network, devices }) {
     return {
         address: `127.0.0.1:${socket.address().port}`,
         get forwarded() { return forwarded; },
+        get discarded() { return discarded; },
         close: () => new Promise((resolve) => socket.close(resolve))
     };
 }

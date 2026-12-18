@@ -24402,10 +24402,18 @@ async function engineContent(document_) {
 
 // What Save sends main: the file's text, as it always was; or, for a model whose text would pass the string limit, the document in parts
 // (src/projectTransfer.mjs), which main writes in the compact or the chunked form (docs/proposals/largerProjects.md, recommendations 9 and 11).
+// The longest text a save sends to main as one message; a longer one goes in parts (src/projectTransfer.mjs), whose arrays cross as compact
+// JSON a part at a time. A message of a hundred megabytes or so ends the window's page: Chromium stops a renderer that sends more than it
+// takes in one message. The spiking network example (examples/papers/spikingNeuronNetwork.kjt) is 13 MB of compact JSON but 54 million
+// characters written out (its relationship arrays a number to a line), with characters outside Latin-1 that make a string two bytes a
+// character: 103 MiB in one message, and its window's page crashed on Save (found by the round-trip test, 18 December 2026). 16 million
+// characters is at most 32 MiB.
+const saveTextInOneMessage = 16 * 1024 * 1024;
 async function projectFileForSaving(fileDocument) {
     try {
         const text = projectFileText(fileDocument);
-        if (saveTextLimitForTesting === null || text.length <= saveTextLimitForTesting) {
+        const limit = saveTextLimitForTesting ?? (window.projectFiles?.beginTransfer ? saveTextInOneMessage : Infinity);
+        if (text.length <= limit) {
             lastProjectTransfers.save = 'text';
             return text;
         }

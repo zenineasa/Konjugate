@@ -2240,7 +2240,8 @@ ipcMain.handle('diagnosticsList', () => listDiagnostics());
 // logged. What Electron logs of it is kept and not passed on again (src/diagnosticsLog.mjs).
 onDiagnostic((entry) => {
     for (const window of projectWindows) {
-        if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
+        // A page whose renderer has crashed cannot be told: sending to it only makes Electron log that it could not.
+        if (window.isDestroyed() || window.webContents.isDestroyed() || window.webContents.isCrashed()) continue;
         try {
             window.webContents.send('diagnosticsIssue', entry);
         } catch {

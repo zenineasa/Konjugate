@@ -13,7 +13,7 @@ const inPage = (pattern) => `new RegExp(${JSON.stringify(pattern.source)})`;
 const atStart = (pattern) => new RegExp(`^(?:${pattern.source.replace(/^\^|\$$/g, '')})`);
 const tokensIn = new RegExp(`${trPattern('assistant.usage.tokensIn', { tokens: ANY }, { within: true }).source}|${trPattern('assistant.usage.tokensInCached', { tokens: ANY, cached: ANY }, { within: true }).source}`);
 import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, screenshotPrefix, softAssert } from './interactionLanguage.mjs';
-import { join } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { mulberry32, gaussianFrom, buildThermalSystemCsv } from './fixtures/thermalSystemCsv.mjs';
 import { unzipSync, zipSync } from 'fflate';
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -1194,14 +1194,16 @@ export async function runInteractionTests(driver) {
         const differing = [];
         try {
             for (const [index, file] of files.entries()) {
-                const name = file.slice(process.cwd().length + 1);
-                const copy = join(directory, `${index}-${name.split('/').pop()}`);
+                // The repository's path with forward slashes on every system, as the recorded saves name it (a Windows path has backslashes).
+                const name = relative(process.cwd(), file).split(sep).join('/');
+                const copy = join(directory, `${index}-${basename(file)}`);
                 await writeFile(copy, await readFile(file));
                 const before = driver.allHandles();
                 await driver.simulateOsFileOpen(copy);
                 const opened = await driver.waitForNewHandle(before);
-                const title = copy.split('/').pop().replace(/\.kjt$/, '');
-                await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(title)}`, `${name} did not open.`);
+                const title = basename(copy).replace(/\.kjt$/, '');
+                // A large project (the spiking network, the thousand fireflies) takes more than the usual few seconds on a slow runner.
+                await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(title)}`, `${name} did not open.`, 60000);
                 await settle(opened, 'validation', `${name}'s validation`);
                 // Saved where it is, as Save does for a file that has a place: with its results, when it has some, as it was saved.
                 const saveOnce = async () => {

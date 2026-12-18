@@ -11,6 +11,10 @@ let listener = null;
 // Whether the listener is passing an entry on: one recorded meanwhile is kept but not passed on. Passing an entry to a window whose page
 // has gone makes Electron log an error, which would be passed on to that window again, and so on until the stack ran out.
 let telling = false;
+// Electron's own error for a message that could not reach a page is kept but never passed on, whenever it comes: it comes later, as a Node
+// warning printed through console.error, after `telling` is over, so passing it on made the next one, and that the next, until the main
+// process ran out of memory (the packaged interaction tests of v3.0.4 on macOS and Linux arm64: 30,000 of them, then V8 out of memory).
+const couldNotReachPage = /Error sending from webContents|Render frame was disposed/;
 
 export function recordDiagnostic({ severity = 'error', message, detail }) {
     const entry = {
@@ -22,7 +26,7 @@ export function recordDiagnostic({ severity = 'error', message, detail }) {
     };
     entries.push(entry);
     if (entries.length > maxEntries) entries.shift();
-    if (listener && !telling) {
+    if (listener && !telling && !couldNotReachPage.test(entry.message)) {
         telling = true;
         try {
             listener(entry);

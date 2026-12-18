@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { createHash, createPrivateKey, createPublicKey, randomUUID, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, randomUUID } from 'node:crypto';
+import { keyAlgorithm, signWith, verifyWith } from './hybridSignature.mjs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { strFromU8, strToU8, zipSync } from 'fflate';
@@ -159,24 +160,6 @@ function contentDigest(files, algorithm) {
     return createHash(algorithm).update(lines.join('\n')).digest();
 }
 
-// Which signature a key makes or checks: 'ed25519', 'ecdsa-p521-sha512', 'ml-dsa-87', or null for any other key.
-function keyAlgorithm(key) {
-    if (key.asymmetricKeyType === 'ed25519') return 'ed25519';
-    if (key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'secp521r1') return 'ecdsa-p521-sha512';
-    if (key.asymmetricKeyType === 'ml-dsa-87') return 'ml-dsa-87';
-    return null;
-}
-
-function signWith(algorithm, digest, key) {
-    // ECDSA's signature as r || s (IEEE P1363), the form WebCrypto checks, rather than node's DER default.
-    if (algorithm === 'ecdsa-p521-sha512') return cryptoSign('sha512', digest, { key, dsaEncoding: 'ieee-p1363' });
-    return cryptoSign(null, digest, key);
-}
-
-function verifyWith(algorithm, digest, key, signature) {
-    if (algorithm === 'ecdsa-p521-sha512') return cryptoVerify('sha512', digest, { key, dsaEncoding: 'ieee-p1363' }, signature);
-    return cryptoVerify(null, digest, key, signature);
-}
 
 // privateKeys: the publisher's two private keys, PEM strings or crypto KeyObjects in either order, an
 // ECDSA P-521 key and an ML-DSA-87 key (scripts/generateSigningKeys.mjs makes them; see docs/registry.md).

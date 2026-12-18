@@ -715,6 +715,12 @@ jobs:
         permissions:
             contents: write
         steps:
+            # The checkout first: it cleans the workspace, which would take the downloaded release files with it. Node 24 for ML-DSA
+            # (scripts/signUpdateManifest.mjs).
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
             - uses: actions/download-artifact@v4
               with:
                   path: out/release
@@ -756,6 +762,19 @@ jobs:
                       assetLink '*-x64.dmg' 'macOS (Intel)'
                   } > "$RUNNER_TEMP/releaseNotes.md"
                   cat "$RUNNER_TEMP/releaseNotes.md"
+            # The update manifest (scripts/signUpdateManifest.mjs, docs/proposals/autoUpdates.md): the size and SHA-512 of each file the
+            # app updates itself from, signed with the release keys (ECDSA P-521 and ML-DSA-87). The app refuses an update the manifest
+            # does not vouch for. Opt-in by secret, like the other channels: without the keys it only says so.
+            - name: Sign the update manifest
+              env:
+                  UPDATE_SIGNING_ECDSA_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_ECDSA_PRIVATE_KEY }}
+                  UPDATE_SIGNING_ML_DSA_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_ML_DSA_PRIVATE_KEY }}
+              run: |
+                  if [ -z "$UPDATE_SIGNING_ECDSA_PRIVATE_KEY" ] || [ -z "$UPDATE_SIGNING_ML_DSA_PRIVATE_KEY" ]; then
+                      echo "::notice::The update signing keys are not set; this release has no update manifest, so no copy updates itself to it."
+                  else
+                      node scripts/signUpdateManifest.mjs out/release "${GITHUB_REF_NAME#v}"
+                  fi
             - uses: softprops/action-gh-release@v2
               with:
                   files: out/release/*

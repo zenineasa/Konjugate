@@ -2048,6 +2048,8 @@ void addResetArrayMember(ResetArray& array, EntityId memberId, const std::string
             const auto& x = a.program.instructions;
             const auto& y = b.program.instructions;
             return x.size() == y.size() && std::equal(x.begin(), x.end(), y.begin(), [](const ExpressionInstruction& i, const ExpressionInstruction& j) {
+                // The constants by their bits, not by ==: the same program has the same constants, so -0 and +0 differ and a NaN matches itself.
+                // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): deliberate, as just said; a double has no padding to compare.
                 return i.code == j.code && i.index == j.index && std::memcmp(&i.value, &j.value, sizeof i.value) == 0;
             });
         };
@@ -2817,8 +2819,8 @@ ExecutionPlan compileExecutionPlan(const ModelSource& source) {
                     bindTask(*task);
                     task->program = compileExpressionProgram(task->expression);
                 }
-                compiled->resets.push_back(std::move(entry));
                 compiled->hasCrossings = compiled->hasCrossings || entry.crossing != 0;
+                compiled->resets.push_back(std::move(entry));
                 compiled->conditions.push_back(std::move(condition));
                 compiled->crossings.push_back(std::move(crossing));
                 compiled->values.push_back(std::move(newValue));

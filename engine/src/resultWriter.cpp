@@ -377,7 +377,8 @@ GrowingResult readGrowingResultBefore(const std::filesystem::path& path, double 
     GrowingResult result;
     struct Place { std::uint64_t offset; std::uint32_t length; };
     // Where each whole frame with samples is, by its first sample: a later one takes the place of the parts it covers.
-    std::map<std::uint64_t, std::pair<Place, std::uint32_t>> blocks;
+    // The count is 32 bits in the file, widened here once: the readers below use it with sizes and offsets.
+    std::map<std::uint64_t, std::pair<Place, std::size_t>> blocks;
     std::vector<Place> extraPlaces;
     std::uint64_t position = 4;
     std::string payload;
@@ -403,6 +404,8 @@ GrowingResult readGrowingResultBefore(const std::filesystem::path& path, double 
         } else if (head[0] == 'C') {
             extraPlaces.push_back(place);
         } else if ((head[0] == 'B' || head[0] == 'T') && readNumber<std::uint16_t>(head + 2) == 0) {
+            // A block's head is 24 bytes, read here and by both readers below: a frame shorter than that is refused, not read past.
+            if (payload.size() < 24) throw std::runtime_error("The result has samples that cannot be read.");
             const auto first = readNumber<std::uint64_t>(payload.data());
             const auto many = readNumber<std::uint32_t>(payload.data() + 8);
             blocks.erase(blocks.lower_bound(first), blocks.lower_bound(first + many));
@@ -426,19 +429,21 @@ GrowingResult readGrowingResultBefore(const std::filesystem::path& path, double 
             stream.clear();
             stream.seekg(static_cast<std::streamoff>(block.first.offset));
             if (!stream.read(blockHead.data(), 24)) throw std::runtime_error("The result has samples that cannot be read.");
-            const auto withoutCount = static_cast<std::size_t>(readNumber<std::uint32_t>(blockHead.data() + 16));
-            const auto data = 24 + 4 * (withoutCount + withoutCount % 2);
-            const auto timesBytes = static_cast<std::size_t>(many) * 8;
+            // The sizes the file gives, worked out in 64 bits on every platform (wasm32's size_t is 32 bits, where a count from the file
+            // could wrap them) and checked against the block before any is used: past the check, each fits a size_t.
+            const std::uint64_t withoutCount = readNumber<std::uint32_t>(blockHead.data() + 16);
+            const std::uint64_t data = 24 + 4 * (withoutCount + withoutCount % 2);
+            const std::uint64_t timesBytes = std::uint64_t{many} * 8;
             if (data + timesBytes > block.first.length) throw std::runtime_error("The result has samples that cannot be read.");
-            std::string timesAndWithout(data - 24 + timesBytes, '\0');
+            std::string timesAndWithout(static_cast<std::size_t>(data - 24 + timesBytes), '\0');
             if (!stream.read(timesAndWithout.data(), static_cast<std::streamsize>(timesAndWithout.size()))) {
                 throw std::runtime_error("The result has samples that cannot be read.");
             }
             const auto* withoutPtr = timesAndWithout.data();
-            const auto* timesPtr = timesAndWithout.data() + (data - 24);
+            const auto* timesPtr = timesAndWithout.data() + static_cast<std::size_t>(data - 24);
             std::size_t nextWithout = 0;
-            for (std::uint32_t row = 0; row < many; ++row) {
-                const double time = readNumber<double>(timesPtr + 8 * static_cast<std::size_t>(row));
+            for (std::size_t row = 0; row < many; ++row) {
+                const double time = readNumber<double>(timesPtr + 8 * row);
                 if (!(time < beforeTime - 1e-12)) {
                     reachedCutoff = true;
                     break;
@@ -472,12 +477,16 @@ GrowingResult readGrowingResultBefore(const std::filesystem::path& path, double 
         if (!readPayload(block.first.offset, block.first.length)) throw std::runtime_error("The result has samples that cannot be read.");
         bytes.swap(payload);
         const auto many = block.second;
-        const auto columnCount = static_cast<std::size_t>(readNumber<std::uint32_t>(bytes.data() + 12));
-        const auto withoutCount = static_cast<std::size_t>(readNumber<std::uint32_t>(bytes.data() + 16));
-        const auto data = 24 + 4 * (withoutCount + withoutCount % 2);
-        if (columnCount != stateCount + partCount || bytes.size() != data + 8 * many * (columnCount + 1)) throw std::runtime_error("The result has samples that cannot be read.");
+        // As above: in 64 bits until checked against the block's bytes, so that no count from the file wraps the check on wasm32.
+        const std::uint64_t columnCount = readNumber<std::uint32_t>(bytes.data() + 12);
+        const std::uint64_t withoutCount = readNumber<std::uint32_t>(bytes.data() + 16);
+        const std::uint64_t dataBytes = 24 + 4 * (withoutCount + withoutCount % 2);
+        if (columnCount != stateCount + partCount || bytes.size() != dataBytes + 8 * std::uint64_t{many} * (columnCount + 1)) {
+            throw std::runtime_error("The result has samples that cannot be read.");
+        }
+        const auto data = static_cast<std::size_t>(dataBytes);
         std::size_t nextWithout = 0;
-        for (std::uint32_t row = 0; row < many; ++row) {
+        for (std::size_t row = 0; row < many; ++row) {
             const auto number = [&](std::size_t column) { return readNumber<double>(bytes.data() + data + 8 * (column * many + row)); };
             for (std::size_t state = 0; state < stateCount; ++state) states[state] = number(1 + state);
             for (std::size_t part = 0; part < partCount; ++part) parts[part] = number(1 + stateCount + part);

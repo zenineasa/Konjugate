@@ -18,6 +18,17 @@
 # nature as a binary-protocol/C-ABI-provider layer makes them pervasive and expected here, not
 # incidental, so the check doesn't earn its keep in this codebase the way it would in
 # higher-level C++ that shouldn't need raw casts or varargs at all.
+#
+# Second triage, 18 December 2026, with LLVM 23.1.2, whose bugprone-* has grown: 230 findings, none a defect. bugprone-signed-bitwise
+# (133 of them) is turned off category-wide like the casting checks: every hit is byte packing or a checksum, a small type promoted to
+# int or an int literal masking an unsigned value, as a binary-protocol engine does everywhere. The rest stay on, each hit judged:
+# unchecked-optional-access (46) guarded by invariants the analysis cannot follow (only nodes with a provider enter the lists that
+# dereference it), kept for the real bugs it finds in new code; empty-catch (15) deliberate; owning-memory and the static downcast (11)
+# the FMI glue's snapshots handed through the C API and the in-process program shim; implicit-widening (11) values that cannot overflow,
+# except a result block's byte count, now widened before it multiplies (resultWriter.cpp); exception-escape and std-exception-baseclass
+# (9) implicit moves of structs holding a ptree, a lambda around the non-throwing filesystem::exists, and an internal type thrown and
+# caught within executionPlan.cpp; branch-clone, float-loop-counter, throwing-static-initialization and assignment-in-if-condition (5)
+# intended.
 Checks: >
   -*,
   bugprone-*,
@@ -26,7 +37,8 @@ Checks: >
   cppcoreguidelines-pro-type-static-cast-downcast,
   cppcoreguidelines-pro-type-union-access,
   -bugprone-easily-swappable-parameters,
-  -bugprone-narrowing-conversions
+  -bugprone-narrowing-conversions,
+  -bugprone-signed-bitwise
 WarningsAsErrors: ''
 HeaderFilterRegex: '^.*/engine/(include|src)/.*'
 FormatStyle: none

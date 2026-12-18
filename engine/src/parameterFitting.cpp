@@ -485,15 +485,16 @@ void checkFittingObjective(const FittingProblem& problem) {
     // first trial, with the compiler's own words.
     if (problem.program) {
         ProgramMeasure check(problem, *problem.program);
-        for (const auto& constraint : problem.constraints) if (constraint.report.empty()) FittingObjective(constraint.expression, problem.objectiveVariables);
+        for (const auto& constraint : problem.constraints) if (constraint.report.empty()) (void)FittingObjective(constraint.expression, problem.objectiveVariables);
         return;
     }
     for (const auto& constraint : problem.constraints) {
         if (!constraint.report.empty()) throw std::invalid_argument("A limit on \"" + constraint.report + "\", a number a program reports, needs the objective to be that program.");
     }
     if (problem.objective.empty()) return;
-    FittingObjective(problem.objective, problem.objectiveVariables);
-    for (const auto& constraint : problem.constraints) FittingObjective(constraint.expression, problem.objectiveVariables);
+    // Each one is made only to be checked: the constructor throws on an expression it cannot read, and nothing keeps it.
+    (void)FittingObjective(problem.objective, problem.objectiveVariables);
+    for (const auto& constraint : problem.constraints) (void)FittingObjective(constraint.expression, problem.objectiveVariables);
 }
 
 double evaluateFittingLoss(const FittingProblem& problem, const std::vector<double>& parameterValues,

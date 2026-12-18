@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFile, mkdtemp, readdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { crc32 } from 'node:zlib';
 import { basename, join } from 'node:path';
 import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
 import { resultForProject, startEngineRun } from '../../src/engineAdapter.mjs';
@@ -134,6 +135,21 @@ try {
     const reference = decodeResultFile(await readFile(whole), { checkpoints: 'all' });
     assert.deepEqual(back.samples, reference.samples);
     assert.deepEqual(back.checkpoints.map(withoutUuid), reference.checkpoints.map(withoutUuid));
+    // A block frame of 8 bytes, shorter than the 12 the scan reads of it and the 24 of a block's head, its check sum right (a check sum
+    // guards against a torn write, not a made file): refused in words when the engine reads it back to extend it. The engine refused it
+    // before too, later (the block's size check); reading the head past the frame on the way there is what it now does not do, which
+    // only a sanitizer build would see.
+    const short = join(directory, 'shortBlock.bin');
+    const payload = Buffer.alloc(8);
+    payload.writeBigUInt64LE(5000n, 0);
+    const head = Buffer.alloc(12);
+    head.write('B', 0, 'latin1');
+    head.writeUInt32LE(payload.length, 4);
+    head.writeUInt32LE(crc32(payload, crc32(head.subarray(0, 8))), 8);
+    // Before the finished file's 12-byte trailer, where the engine's scan of the frames ends.
+    const finished = await readFile(first[3]);
+    await writeFile(short, Buffer.concat([finished.subarray(0, -12), head, payload, finished.subarray(-12)]));
+    await assert.rejects(run(tank, { ...settings, targetTime: 60000, startCheckpoint, continuesResult: short, resultVersion: 3 }), /cannot be read/);
 
     // ---- Cut short ----
     const long = await run(tank, { globalTimeStep: 1, outputInterval: 1, targetTime: 20000, resultVersion: 3 });

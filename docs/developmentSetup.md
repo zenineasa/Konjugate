@@ -144,7 +144,7 @@ Measures the C++ engine the same way, with Clang's source-based coverage (not on
 npm run coverage:page
 ```
 
-Turns both summaries, or whichever is there, into the coverage page in `out/coverageSite/`: `index.html`, with `javascript.json` and `engine.json` beside it. The coverage workflow (`.github/workflows/coverage.yml`) runs both reports on Ubuntu, weekly and by hand, and builds this page as its `coverageSite` artifact. The release workflow runs it too and publishes the page at [web.konjugate.com/coverage/](https://web.konjugate.com/coverage/) with the web edition. If coverage fails, the release still deploys, without the page, and warns. The web edition's service worker leaves `coverage/` to the network, so the page is always the one last published.
+Turns both summaries, or whichever is there, into the coverage page in `out/coverageSite/`: `index.html`, with `javascript.json` and `engine.json` beside it. The coverage workflow (`.github/workflows/coverage.yml`) runs both reports on Ubuntu, started by hand from the Actions tab, and builds this page as its `coverageSite` artifact. The release workflow runs it with each release and publishes the page at [web.konjugate.com/coverage/](https://web.konjugate.com/coverage/) with the web edition. If coverage fails, the release still deploys, without the page, and warns. The web edition's service worker leaves `coverage/` to the network, so the page is always the one last published.
 
 ### Dead code
 

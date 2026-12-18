@@ -4,8 +4,8 @@ name: Test coverage
 
 # Measures how much of the code the tests run and builds the coverage page (scripts/coveragePage.mjs), uploaded as the coverageSite
 # artifact. It deploys nothing itself: release.yml calls it on a version tag, and its webDeploy job puts the page on the web edition's
-# site at web.konjugate.com/coverage/, beside the benchmark reports. A weekly run and a manual one build the same artifact, to see how
-# the coverage moves between releases.
+# site at web.konjugate.com/coverage/, beside the benchmark reports. A manual run builds the same artifact, to see the coverage
+# between releases.
 #
 # Two measurements, side by side, then the page:
 #   javascript: src/, by the unit tests, the interaction suite (under a virtual display) and the command line (npm run coverage:js);
@@ -16,8 +16,6 @@ name: Test coverage
 on:
     workflow_call:
     workflow_dispatch:
-    schedule:
-        - cron: '41 4 * * 1'
 
 permissions:
     contents: read

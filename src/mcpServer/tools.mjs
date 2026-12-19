@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { applyAssistantProposal, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
-import { equationRules, ratesAndUpdatesRules, resetsRules } from '../assistantRules.mjs';
+import { assistantRulesText } from '../assistantCoverage.mjs';
 import { applyRootPortSignals } from '../components.mjs';
 import { engineDocument } from '../edgeGroups.mjs';
 import { issueMessage, findingMessage } from '../engineMessages.mjs';
@@ -275,8 +275,6 @@ function lastMeasuredTime(csv) {
     }
     return null;
 }
-
-const placementRules = 'WHERE NODES GO:\n- The person sees the model on a canvas. An addNode without "position" is placed by the server: in columns by the relationships between the new nodes, a source left of what it reaches, to the right of the nodes already there. To place a node yourself, give "position": [x, y, 0], x to the right and y up, nodes about 3.6 apart across and 3.2 apart down.';
 
 const modelArgument = { type: 'string', description: 'The model\'s id, as new_model or open_model returned it, or a project open in Konjugate by its window\'s id ("w3"), as list_app_projects returns it.' };
 const projectArgument = { type: 'string', description: 'The project open in Konjugate, by its window\'s id ("w3"), as list_app_projects returns it.' };
@@ -995,8 +993,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     const resources = [
         {
             uri: 'konjugate://rules/equations', name: 'equation-rules', title: 'How equations are written',
-            description: 'The LaTeX equations Konjugate accepts, the symbols each may use, Rates and Updates, and resets and kicks. Read before writing equations.',
-            mimeType: 'text/plain', read: async () => `${equationRules}\n\n${ratesAndUpdatesRules}\n\n${resetsRules}\n\n${placementRules}`
+            description: 'How a model is read and changed: the LaTeX equations Konjugate accepts and the symbols each may use, relationship arrays and relationships with several equations, Rates and Updates, resets and kicks, and where new nodes go. Read before writing equations.',
+            mimeType: 'text/plain', read: async () => `MODEL CONTEXT in these rules is the model's description describe_model gives.\n\n${assistantRulesText({ audience: 'mcp' })}`
         },
         {
             uri: 'konjugate://schema/operations', name: 'operation-schema', title: 'The change format',

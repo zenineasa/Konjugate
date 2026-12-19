@@ -15,13 +15,61 @@
 //   'leaves' (neither);
 // - operations: for makes, the operations that create, change or remove it;
 // - context: where summarizeDocumentForAssistant puts it, a path in the model context; a field made but not read has none;
-// - rule: for makes and reads, what the model is told about it: a passage the assembled instructions hold, or 'schema' when the
-//   operation schema's own fields say all there is;
+// - rule: for makes and reads, the rule that tells the model about it (one of assistantRules, by id), or 'schema' when the operation
+//   schema's own fields say all there is;
 // - why: for leaves, one line;
 // - where: for reads and leaves a person changes, where in the app they do it.
 // In English: it is told to a model, which reads English.
 
 // i18n-ignore-start: told to the model, which reads English
+
+// ---- What the model is told ---------------------------------------------------------------------------------------------------
+// The rules, one per feature, each naming who is told it: the panel's model (`panel`, in the instructions every request carries,
+// src/aiRemoteProviders.mjs) and an agent of the MCP server (`mcp`, its konjugate://rules/equations resource). An entry of the
+// coverage below names the rule that tells the model about it (`rule`). A hosted model is told every rule the panel's model is: they
+// are sent first, the same for every request, which is what a provider caches. A model on the person's own computer runs with a small
+// context (Ollama's 8192 tokens), so it is told the rules marked `always`, and the others only for a feature the model it is working
+// on holds (`holds`, read from the model context) or the request names (`asks`, words of an English request).
+const feature = (context, test) => [...(context?.nodes ?? []), ...(context?.edges ?? []), ...(context?.relationshipArrays ?? [])].some(test);
+export const assistantRules = Object.freeze([
+    { id: 'task', panel: true, always: true, text: `You are the Konjugate modelling assistant. Create a Konjugate model-operation proposal for the user's request. Return only JSON matching the supplied schema: either a { "responseKind": "proposal", ... } object, or, if the request is ambiguous (could reasonably apply to more than one entity) or missing information needed to act (e.g. a value), a { "responseKind": "clarification", "question": "...", "suggestions": ["...", ...] } object instead of guessing. suggestions is optional and capped at 5 short options. Prefer a clarification over inventing a plausible-sounding assumption whenever there's a genuine choice to make; state engineering assumptions explicitly when you do proceed with a proposal instead. Use existing numeric entity IDs exactly. Use lower camel case for temporary refs and symbols. Do not invent existing entities.` },
+    { id: 'model', panel: true, mcp: true, always: true, text: `READING THE MODEL:\n- MODEL CONTEXT gives each relationship's equation, the state it writes (outputStateId) and its parameters, each node's source terms, and any shared parameters, with their ids and values: change a value with updateParameter on that parameter's id, and rewrite an equation with setEdgeEquation using only the symbols it may reference.` },
+    {
+        id: 'relationshipArrays', panel: true, mcp: true, holds: (context) => (context?.relationshipArrays ?? []).length > 0, asks: /\barrays?\b|\bmembers?\b/i,
+        text: `RELATIONSHIP ARRAYS:\n- MODEL CONTEXT's relationshipArrays are each one relationship written once for many pairs of nodes: change a parameter for every member with updateArrayParameter (arrayRef, symbol), and one member, named by its id as memberIds says, with the operations on that id.`
+    },
+    { id: 'severalEquations', panel: true, mcp: true, holds: (context) => (context?.edges ?? []).some((edge) => Array.isArray(edge.equations)), text: `SEVERAL EQUATIONS:\n- A relationship with equations (in place of one equation) sets several states, one equation each: never give it setEdgeEquation.` },
+    { id: 'equations', panel: true, mcp: true, always: true, text: `EQUATION RULES:\n- The latex field must be real LaTeX math notation, exactly what you would typeset in a document, never a function-call expression. Function-call syntax like Name(args) is not LaTeX and will be misparsed letter by letter.\n- Wrap every state and parameter symbol in \\mathrm{...}, for example \\mathrm{sourceTemperature}, never bare sourceTemperature. Without \\mathrm{}, a run of letters that is not exactly a declared symbol is read as single letters multiplied together (temperature as t times e times m times p and so on) or as an unknown symbol, which is the single most common cause of an equation being rejected.\n- Write multiplication as juxtaposition or \\cdot, e.g. "5 \\cdot \\mathrm{heatingPower}", never "Multiply(5, heatingPower)". Write subtraction as "\\mathrm{a} - \\mathrm{b}", never "Subtract(a, b)". Write powers as "\\mathrm{x}^{2}", never "Power(x, 2)". Write division as "\\frac{\\mathrm{a}}{\\mathrm{b}}", never "Divide(a, b)". Write square roots as "\\sqrt{\\mathrm{x}}", never "Sqrt(x)", and other roots as "\\sqrt[3]{\\mathrm{x}}" for Root.\n- Named functions use their literal lowercase LaTeX command applied like a function, e.g. "\\max(\\mathrm{a}, \\mathrm{b})", "\\min(\\mathrm{a}, \\mathrm{b}, \\mathrm{c})", "\\sin(\\mathrm{x})", "\\ln(\\mathrm{x})". \\ln and \\log are both the natural logarithm; for a logarithm to a base write the base as a subscript, "\\log_{10}(\\mathrm{x})". Never write these as "\\operatorname{Max}(...)" or a bare capitalized word like "Max(a, b)" -- both are rejected. Write Abs as "\\left|\\mathrm{x}\\right|", never "Abs(x)". Write Negate as a unary minus, "-\\mathrm{x}", never "Negate(x)".\n- For a piecewise value write a LaTeX cases environment with a final otherwise branch, e.g. "\\begin{cases} \\mathrm{rate} & \\mathrm{sourceStock} > 0 \\\\ 0 & \\text{otherwise} \\end{cases}". Conditions may use <, >, \\le, \\ge, =, \\ne, \\land, \\lor and \\lnot; comparisons are only allowed as conditions, never as values.\n- Only these are supported: + - \\cdot \\frac powers and roots, |x|, \\exp, \\ln, \\log and \\log_{b}, \\sin, \\cos, \\tan, \\sec, \\csc, \\cot, \\arcsin, \\arccos, \\arctan (and \\arctan(y, x) for the angle of the point (x, y)), \\sinh, \\cosh, \\tanh, \\operatorname{arsinh}, \\operatorname{arcosh}, \\operatorname{artanh}, \\operatorname{sgn}, \\operatorname{erf}, \\lfloor x\\rfloor, \\lceil x\\rceil, \\min and \\max of two or more, and cases with <, >, \\le, \\ge, =, \\ne, \\land, \\lor, \\lnot in its conditions. Never use complex numbers, derivatives, summations, or any other operator or function.\n- Every equation may use t, the simulation time in seconds, for schedules and time-varying inputs (e.g. \"\\begin{cases} \\mathrm{rate} & 3600 \\le t < 7200 \\\\ 0 & \\text{otherwise} \\end{cases}\"). Write it as a bare t, never \\mathrm{t}. Never use t to integrate a state yourself; the engine integrates states over time automatically. A bare e is Euler's number and \\pi is pi unless a symbol of that name is declared; write any symbol of one letter other than t inside \\mathrm{} too.\n- A local source-term equation (addSourceTerm) may only reference that same node's own declared state symbols, used exactly as declared, and the parameters declared in that addSourceTerm's own parameters list. Give a coefficient someone may want to tune or fit (a rate, a gain, a capacity) a named parameter there rather than writing it as a bare number.\n- One value used by several equations is a shared parameter: addSharedParameter, then give each equation a parameter of its own (in addParameter or in addSourceTerm's parameters) with sharedParameterRef naming it; the equation reads its own parameter's symbol. To change a shared value, updateParameter the shared parameter itself, never a parameter linked to it (one with sharedParameterId).\n- A relationship equation (setEdgeEquation) may only reference: for each state on the edge's source node, "source" followed by that state's symbol capitalized (a state with symbol "temperature" becomes "sourceTemperature"); for each state on the edge's target node, "target" followed by that state's symbol capitalized ("targetTemperature"); and any parameter already added to that edge with addParameter, using exactly the symbol declared there.\n- Declare every state and every edge parameter an equation will use before the operation that writes the equation, and use no symbol that was not declared this way.` },
+    {
+        id: 'ratesAndUpdates', panel: true, mcp: true, holds: (context) => (context?.nodes ?? []).some((node) => node.updates || (node.states ?? []).some((state) => state.kind === 'update')),
+        asks: /\bupdates?\b|\b(each|every|per|previous|last) (global )?step\b|\bcount(er|s)?\b|\bdiscrete\b|\bsettle|\brunning (total|sum|average|mean)\b|\bmoving average\b|\b(previous|last) value\b/i,
+        text: `RATES AND UPDATES:\n- In MODEL CONTEXT a state with kind "update" is an Update: what reaches it is its new value each step, not a rate of change; a state without kind is a Rate. A node holding Updates says how they are worked out (updates: "oncePerStep" or "settle").\n- Every state is a Rate or an Update. What reaches a Rate (its source terms and relationships) is its rate of change, which the engine integrates: dx/dt = .... What reaches an Update is its new value, worked out after each step: x = .... Use a Rate for anything that accumulates (a temperature, a charge, a level, a position). Use an Update only for a value set each step: a counter (n = n + 1), a value kept from the previous step, a quantity computed from other states (a total, an average, a power from a voltage and a current), or a discrete-time model.\n- To make an Update: addState with "stateKind": "update", then addSourceTerm with "setsValue": true whose equation is the new value; it may read its own state, which is then its value from the step before (e.g. "\\mathrm{n} + 1"). A relationship whose setEdgeEquation output is an Update sets that value.\n- Never add a rate to an Update or set the value of a Rate. To change which a state is, use updateState with stateKind, and change what reaches it to match.\n- An Update that reads another Update reads it as it was a step before, unless the node settles: updateNode with "updates": "settle" works the node's Updates out in order within the step, so a chain of them agrees at once ("updatesLimit" caps the sweeps of a ring of them); "oncePerStep" reads them a step back.`
+    },
+    {
+        id: 'resets', panel: true, mcp: true, holds: (context) => feature(context, (entity) => (entity.resets ?? []).length > 0),
+        asks: /\breset|\bbounc|\bcollid|\bcollision|\bkick|\bpulse|\bspike|\bfires?\b|\bdos(e|es|ing)\b|\brefill|\btop(ped|s)? (it )?up\b|\bjumps?\b|\bthreshold|\bimpulse|\brestitution|\bwhenever\b|\bevent/i,
+        text: `RESETS AND KICKS:\n- A reset gives a Rate state a new value at the instant a condition becomes true, as a bouncing ball's velocity is reversed at the floor: addReset with stateRef the velocity state, "when": "\\mathrm{h} < 0", "value": "-\\mathrm{e} \\cdot \\mathrm{v}". Its value reads every value as it was just before the instant. Only a Rate state may be reset, never an Update, and never a state of a node given by a program or an FMU, and a state with a reset cannot be made an Update; a state that changes only at its resets is a Rate with no source terms. If a request asks to reset an Update, ask whether to make it a Rate instead (a clarification).\n- "when" and "value" are LaTeX, written by the EQUATION RULES. A node's reset (addReset without edgeRef) reads only that node's own states by their symbols, the parameters in its own "parameters" list, and t. A relationship's reset (addReset with edgeRef) sets a state of either of its two nodes and reads both nodes' states as a relationship equation does ("source" or "target" followed by the state's symbol capitalized: \\mathrm{targetV}), the relationship's parameters (its "parameters" are added to the relationship) and t.\n- The condition compares by order: <, >, \\le, \\ge, joined by \\land, \\lor and \\lnot; never = or \\ne, and never a cases environment. It fires when it becomes true; a condition already true at the start does not fire. A crossing is the instant a value passes through another: "\\mathrm{x} \\nearrow 1" rising through 1, "\\mathrm{x} \\searrow 1" falling through it, "\\mathrm{x} \\updownarrow 1" either way. A condition holds at most one crossing, as the whole condition or joined by \\land to comparisons, never under \\lor or \\lnot. Use a crossing for an event that happens each time a value passes a level (a neuron reaching its threshold); something periodic is a crossing of a periodic function of t: "\\sin(\\frac{2 \\pi t}{\\mathrm{period}}) \\nearrow 0" happens at one period, two periods and so on, not at the start.\n- A kick adds. A value that is the state itself plus or minus a term that does not read it ("\\mathrm{v} + \\mathrm{w}"; in a relationship "\\mathrm{targetV} + \\mathrm{w}") adds that term, and every kick of one state at one instant is added, so two pulses arriving together give two increments, not one. To add to a state at an event, write it as a kick; to put a value in place, write the value. Nothing marks a kick but its form; MODEL CONTEXT says adds: true of one.\n- A collision sets both bodies at one condition: two resets on the one relationship between them, one for each end, with the same condition.\n- Use a reset for a bounce, a collision, a refill, a pulse, a dose, a count that steps at an event, or a switch that makes a state jump. A rate or input that only follows a schedule in time is an equation in t, not a reset.\n- MODEL CONTEXT lists each node's and relationship's resets with their ids: change one's condition or value with updateReset (resetRef, "when", "value", and "parameters" for any new symbol they read, as in addReset), remove one with removeEntity, and change a node's reset's parameter with updateParameter.`
+    },
+    { id: 'writeInCpp', panel: true, holds: (context) => Boolean(context?.writeInCpp), text: `WRITE IT IN C++:\n- Only when MODEL CONTEXT has writeInCpp: the user is writing the C++ version of that one Python program (writeInCpp.python) and asks you to write its body. Answer with a proposal of exactly one setProgram operation, { "kind": "setProgram", "programRef": writeInCpp.programRef, "language": "cpp", "source": the whole C++ program }, and no other operation.\n- Start from writeInCpp.cpp, the C++ draft: keep every line outside the method bodies exactly as it is (the includes, the class, every k::Input, k::Parameter, k::Constant, k::Output, k::Memory and k::Clock declaration, and createProgram()), and replace each method body, which gives zeros, with C++20 that computes what the Python method above it computes, the same operations in the same order so the numbers agree to the bit.\n- The C++ SDK (namespace k = konjugate::sdk::v2): an input, parameter, constant or memory value is read as x[member]; a node program sets each output as y[member] = value; a relationship program returns its one output; advance() changes memory only as m[member] = value and draws from a Random as m[member].normal() or m[member].uniform(); step.size and step.first are the Python step.size and step.first; throw k::OutOfDomain("why") where Python raises OutOfDomain. Use std::min, std::max, std::clamp, std::exp, std::log, std::sqrt, std::pow and the like from <algorithm> and <cmath>.\n- Never send setProgram without writeInCpp, and never change the model in the same proposal.` },
+    { id: 'placement', mcp: true, always: true, text: 'WHERE NODES GO:\n- The person sees the model on a canvas. An addNode without "position" is placed by the server: in columns by the relationships between the new nodes, a source left of what it reaches, to the right of the nodes already there. To place a node yourself, give "position": [x, y, 0], x to the right and y up, nodes about 3.6 apart across and 3.2 apart down.' }
+]);
+const rulesById = new Map(assistantRules.map((rule) => [rule.id, rule]));
+
+// The rules told to `audience` ('panel' or 'mcp'), in order: every one, or with `local`, those a small model needs for this model
+// context and request.
+export function assistantRulesFor({ audience = 'panel', local = false, context = null, request = '' } = {}) {
+    return assistantRules.filter((rule) => rule[audience]
+        && (!local || rule.always || rule.holds?.(context) || (rule.asks?.test(String(request ?? '')) ?? false)));
+}
+
+// Their text, as the model reads it.
+export function assistantRulesText(options) {
+    return assistantRulesFor(options).map((rule) => rule.text).join('\n\n');
+}
+
+// One rule's text, by id.
+export const assistantRuleText = (id) => rulesById.get(id).text;
+
 
 // A parameter's own fields, wherever the parameter is (its live range, fitting bounds and typeset symbol are entries of their own).
 const parameterFields = (parameters) => [parameters, ...['id', 'name', 'symbol', 'value', 'unit', 'mode', 'sharedParameterId'].map((field) => `${parameters}[].${field}`)];
@@ -29,9 +77,6 @@ const parameterFields = (parameters) => [parameters, ...['id', 'name', 'symbol',
 // its value and what they read.
 const resetFields = (resets) => [resets, ...['id', 'state', 'stateId', 'fires'].map((field) => `${resets}[].${field}`)];
 const resetPaths = (resets) => ['when', 'value', 'bindings'].map((field) => `${resets}[].${field}`);
-const ruleOfResets = 'A reset gives a Rate state a new value at the instant a condition becomes true';
-const ruleOfEdges = 'A relationship equation (setEdgeEquation) may only reference';
-const ruleOfTerms = 'A local source-term equation (addSourceTerm) may only reference';
 
 export const assistantCoverage = Object.freeze([
     // The file itself.
@@ -65,27 +110,27 @@ export const assistantCoverage = Object.freeze([
     { id: 'nodeIntegration', paths: ['nodes[].numerics.integration'], label: 'leaves', why: 'not yet: stage 4 of the drift check', where: 'the node\'s card › Numerics › Integration' },
     {
         id: 'states', fields: ['nodes[].states', 'nodes[].states[].id', 'nodes[].states[].name', 'nodes[].states[].symbol', 'nodes[].states[].initialValue', 'nodes[].states[].unit'], label: 'makes', operations: ['addState', 'updateState', 'removeEntity'], context: 'nodes[].states[].symbol',
-        rule: 'Declare every state and every edge parameter an equation will use before the operation that writes the equation'
+        rule: 'equations'
     },
-    { id: 'stateKind', fields: ['nodes[].states[].kind'], label: 'makes', operations: ['addState', 'updateState'], context: 'nodes[].states[].kind', rule: 'To make an Update: addState with "stateKind": "update"' },
+    { id: 'stateKind', fields: ['nodes[].states[].kind'], label: 'makes', operations: ['addState', 'updateState'], context: 'nodes[].states[].kind', rule: 'ratesAndUpdates' },
     { id: 'displaySymbol', paths: ['nodes[].states[].displaySymbol'], label: 'leaves', why: 'how a symbol is typeset; equations use the symbol', where: 'the state\'s card › display symbol' },
     { id: 'stateTolerance', paths: ['nodes[].states[].numerics'], label: 'leaves', why: 'not yet: stage 4 of the drift check', where: 'the node\'s card › Numerics › Absolute tolerance' },
-    { id: 'nodeUpdates', fields: ['nodes[].updates', 'nodes[].updatesLimit'], label: 'makes', operations: ['updateNode'], context: 'nodes[].updates', rule: 'updateNode with "updates": "settle" works the node\'s Updates out in order within the step' },
+    { id: 'nodeUpdates', fields: ['nodes[].updates', 'nodes[].updatesLimit'], label: 'makes', operations: ['updateNode'], context: 'nodes[].updates', rule: 'ratesAndUpdates' },
     {
         id: 'sourceTerms', fields: ['nodes[].sourceTerms', 'nodes[].sourceTerms[].id', 'nodes[].sourceTerms[].state', 'nodes[].sourceTerms[].expression', 'nodes[].sourceTerms[].setsValue'],
         paths: ['nodes[].sourceTerms[].expressionModel'], label: 'makes', operations: ['addSourceTerm', 'removeEntity'], context: 'nodes[].sourceTerms[].equation',
-        rule: ruleOfTerms
+        rule: 'equations'
     },
-    { id: 'termParameters', fields: parameterFields('nodes[].sourceTerms[].parameters'), label: 'makes', operations: ['addSourceTerm', 'updateParameter', 'removeEntity'], context: 'nodes[].sourceTerms[].parameters[].value', rule: ruleOfTerms },
+    { id: 'termParameters', fields: parameterFields('nodes[].sourceTerms[].parameters'), label: 'makes', operations: ['addSourceTerm', 'updateParameter', 'removeEntity'], context: 'nodes[].sourceTerms[].parameters[].value', rule: 'equations' },
     { id: 'termProgram', paths: ['nodes[].sourceTerms[].implementation'], label: 'reads', context: 'nodes[].sourceTerms[].program', where: 'the source term\'s card › Edit program' },
     { id: 'nodeProgram', paths: ['nodes[].implementation'], label: 'leaves', why: 'not yet: stage 5 of the drift check', where: 'the node\'s card › Edit program, or Add › FMU…' },
     {
         id: 'nodeResets', fields: resetFields('nodes[].resets'), paths: resetPaths('nodes[].resets'), label: 'makes', operations: ['addReset', 'updateReset', 'removeEntity'],
-        context: 'nodes[].resets[].when', rule: ruleOfResets
+        context: 'nodes[].resets[].when', rule: 'resets'
     },
     {
         id: 'nodeResetParameters', fields: parameterFields('nodes[].resets[].parameters').filter((field) => !field.endsWith('sharedParameterId')), label: 'makes',
-        operations: ['addReset', 'updateParameter', 'removeEntity'], context: 'nodes[].resets[].parameters[].value', rule: ruleOfResets
+        operations: ['addReset', 'updateParameter', 'removeEntity'], context: 'nodes[].resets[].parameters[].value', rule: 'resets'
     },
     { id: 'subsystemOfNode', paths: ['nodes[].subsystemId'], label: 'leaves', why: 'not yet: stage 3 of the drift check', where: 'Create subsystem' },
 
@@ -93,21 +138,21 @@ export const assistantCoverage = Object.freeze([
     {
         id: 'edges', fields: ['edges', 'edges[].id', 'edges[].name', 'edges[].directionality', 'edges[].enabled'], paths: ['edges[].source', 'edges[].target'], label: 'makes',
         operations: ['addEdge', 'updateEdge', 'removeEntity'], context: 'edges[].sourceNodeId',
-        rule: 'MODEL CONTEXT gives each relationship\'s equation, the state it writes (outputStateId) and its parameters'
+        rule: 'model'
     },
     { id: 'edgeDescription', paths: ['edges[].description'], label: 'leaves', why: 'a person\'s note about the relationship', where: 'the relationship\'s card › Details › Description' },
     { id: 'edgeLook', paths: ['edges[].appearance', 'edges[].color'], label: 'leaves', why: 'how the relationship is drawn on the canvas', where: 'the relationship\'s card' },
     { id: 'arraySentinel', paths: ['edges[].sentinel'], label: 'leaves', why: 'marks the place of a relationship array\'s members, written by the app' },
-    { id: 'edgeEquation', paths: ['edges[].equation', 'edges[].equationModel'], label: 'makes', operations: ['setEdgeEquation'], context: 'edges[].equation', rule: ruleOfEdges },
+    { id: 'edgeEquation', paths: ['edges[].equation', 'edges[].equationModel'], label: 'makes', operations: ['setEdgeEquation'], context: 'edges[].equation', rule: 'equations' },
     {
         id: 'edgeEquations', paths: ['edges[].equationModel.outputs', 'edges[].equationModel.definitions'], label: 'reads', context: 'edges[].equations',
-        rule: 'A relationship with equations (in place of one equation) sets several states', where: 'the relationship\'s card › Add an equation'
+        rule: 'severalEquations', where: 'the relationship\'s card › Add an equation'
     },
-    { id: 'edgeParameters', fields: parameterFields('edges[].parameters'), label: 'makes', operations: ['addParameter', 'updateParameter', 'removeEntity'], context: 'edges[].parameters[].value', rule: 'change a value with updateParameter on that parameter\'s id' },
+    { id: 'edgeParameters', fields: parameterFields('edges[].parameters'), label: 'makes', operations: ['addParameter', 'updateParameter', 'removeEntity'], context: 'edges[].parameters[].value', rule: 'model' },
     { id: 'edgeProgram', paths: ['edges[].implementation', 'edges[].equationModel.implementation'], label: 'reads', context: 'edges[].program', where: 'the relationship\'s card › Edit program' },
     {
         id: 'edgeResets', fields: [...resetFields('edges[].resets'), 'edges[].resets[].role'], paths: resetPaths('edges[].resets'), label: 'makes',
-        operations: ['addReset', 'updateReset', 'removeEntity'], context: 'edges[].resets[].when', rule: ruleOfResets
+        operations: ['addReset', 'updateReset', 'removeEntity'], context: 'edges[].resets[].when', rule: 'resets'
     },
 
     // A parameter's live range and fitting bounds, wherever the parameter is.
@@ -121,7 +166,7 @@ export const assistantCoverage = Object.freeze([
     // Shared parameters.
     {
         id: 'sharedParameters', fields: parameterFields('sharedParameters').filter((field) => !field.endsWith('sharedParameterId')), label: 'makes', operations: ['addSharedParameter', 'updateParameter', 'removeEntity'], context: 'sharedParameters[].value',
-        rule: 'One value used by several equations is a shared parameter'
+        rule: 'equations'
     },
     { id: 'schedule', paths: ['sharedParameters[].schedule'], label: 'leaves', why: 'not yet: stage 4 of the drift check', where: 'the shared parameter\'s card › Schedule' },
 
@@ -130,15 +175,15 @@ export const assistantCoverage = Object.freeze([
         id: 'relationshipArrays', fields: ['relationshipArrays', 'relationshipArrays[].id', 'relationshipArrays[].name', 'relationshipArrays[].definition',
             'relationshipArrays[].definition.directionality', 'relationshipArrays[].definition.enabled', 'relationshipArrays[].definition.equation'],
         paths: ['relationshipArrays[].memberIds', 'relationshipArrays[].members', 'relationshipArrays[].definition.equationModel', 'relationshipArrays[].definition.source', 'relationshipArrays[].definition.target'], label: 'reads', context: 'relationshipArrays[].memberIds',
-        rule: 'MODEL CONTEXT\'s relationshipArrays are each one relationship written once for many pairs of nodes', where: 'a relationship\'s right-click menu › Store as one array'
+        rule: 'relationshipArrays', where: 'a relationship\'s right-click menu › Store as one array'
     },
     {
         id: 'arrayParameters', fields: parameterFields('relationshipArrays[].definition.parameters').filter((field) => !field.endsWith('sharedParameterId')), paths: ['relationshipArrays[].perMember'], label: 'makes', operations: ['updateArrayParameter'],
-        context: 'relationshipArrays[].parameters', rule: 'change a parameter for every member with updateArrayParameter'
+        context: 'relationshipArrays[].parameters', rule: 'relationshipArrays'
     },
     { id: 'arrayLook', paths: ['relationshipArrays[].definition.appearance'], label: 'leaves', why: 'how the array\'s relationships are drawn on the canvas', where: 'the array\'s card' },
-    { id: 'arrayResets', paths: ['relationshipArrays[].definition.resets'], label: 'reads', context: 'relationshipArrays[].resets', rule: ruleOfResets, where: 'the array\'s card › Resets' },
-    { id: 'arrayDetached', paths: ['relationshipArrays[].detached'], label: 'reads', context: 'relationshipArrays[].detached', where: 'the member\'s card', rule: 'MODEL CONTEXT\'s relationshipArrays are each one relationship written once for many pairs of nodes' },
+    { id: 'arrayResets', paths: ['relationshipArrays[].definition.resets'], label: 'reads', context: 'relationshipArrays[].resets', rule: 'resets', where: 'the array\'s card › Resets' },
+    { id: 'arrayDetached', paths: ['relationshipArrays[].detached'], label: 'reads', context: 'relationshipArrays[].detached', where: 'the member\'s card', rule: 'relationshipArrays' },
     { id: 'edgeGroups', paths: ['edgeGroups'], label: 'leaves', why: 'not yet decided', where: 'the edge group\'s card' },
 
     // Subsystems and components (docs/subsystems.md).
@@ -159,7 +204,7 @@ export const assistantCoverage = Object.freeze([
 export const assistantCoverageGaps = Object.freeze({
     told: Object.freeze(['units', 'nodePosition', 'termProgram', 'edgeProgram']),
     tried: Object.freeze(['updateArrayParameter']),
-    served: Object.freeze(['edges', 'edgeEquations', 'edgeParameters', 'relationshipArrays', 'arrayParameters', 'arrayDetached'])
+    served: Object.freeze([])
 });
 // i18n-ignore-end
 

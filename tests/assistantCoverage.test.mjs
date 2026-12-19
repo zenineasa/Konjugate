@@ -11,10 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { assistantCoverage, assistantCoverageGaps, coverageEntryOf } from '../src/assistantCoverage.mjs';
+import { assistantCoverage, assistantCoverageGaps, assistantRules, assistantRulesFor, assistantRulesText, assistantRuleText, coverageEntryOf } from '../src/assistantCoverage.mjs';
 import { applyAssistantProposal, summarizeDocumentForAssistant } from '../src/assistantOperations.mjs';
 import { assistantInstructions } from '../src/aiRemoteProviders.mjs';
-import { equationRules, ratesAndUpdatesRules } from '../src/assistantRules.mjs';
 import { createTools } from '../src/mcpServer/tools.mjs';
 import { decodeProjectBundle } from '../src/projectFile.mjs';
 
@@ -206,14 +205,17 @@ test('check 3: makes means made: each operation an entry names changes its field
     snapshots.push(detached);
 }
 
+// Every project the checks read, which entries each holds, and its model context, each worked out once.
+const documents = () => [...corpus.map(({ document }) => document), ...snapshots];
+const heldEntries = new Map();
+const held = (document) => heldEntries.get(document) ?? heldEntries.set(document, new Set([...pathsOf(document)].map((path) => entryOf(path)?.id))).get(document);
+const summaries = new Map();
+const summary = (document) => summaries.get(document) ?? summaries.set(document, summarizeDocumentForAssistant(document)).get(document);
+
 test('check 4: reads means read: the model context holds each field where its entry says', () => {
     const unread = [];
-    const summaries = new Map();
-    const documents = [...corpus.map(({ document }) => document), ...snapshots];
-    const held = new Map(documents.map((document) => [document, new Set([...pathsOf(document)].map((path) => entryOf(path)?.id))]));
-    const summary = (document) => summaries.get(document) ?? summaries.set(document, summarizeDocumentForAssistant(document)).get(document);
     for (const entry of assistantCoverage.filter((item) => item.context)) {
-        const holding = documents.filter((document) => held.get(document).has(entry.id));
+        const holding = documents().filter((document) => held(document).has(entry.id));
         if (!holding.length) {
             unread.push(`${entry.id}: no shipped project holds it, to read`);
             continue;
@@ -225,13 +227,22 @@ test('check 4: reads means read: the model context holds each field where its en
     assert.deepEqual(unread, []);
 });
 
-test('check 5: told means told: each entry it makes or reads has a rule the instructions hold', () => {
+test('check 5: told means told: each entry it makes or reads has a rule the instructions hold, and a local model is given it', () => {
     const instructions = assistantInstructions(schema);
+    const blocks = new Map(assistantRules.map((rule) => [rule.id, rule]));
     const untold = assistantCoverage.filter(told).filter((entry) => {
         if (entry.rule === 'schema') return !entry.operations?.length;
-        return !entry.rule || !instructions.includes(entry.rule);
+        const block = blocks.get(entry.rule);
+        return !block?.panel || !instructions.includes(block.text);
     }).map((entry) => entry.id);
     assert.deepEqual(untold, [...assistantCoverageGaps.told], 'The entries the model is not told about differ from assistantCoverageGaps.told: write the rule, or name the gap.');
+    // A local model is given a rule only when the model context holds what it is about or the request asks for it: a project
+    // holding the entry gives it, with no request at all.
+    const unselected = assistantCoverage.filter(told).filter((entry) => blocks.get(entry.rule)?.panel && !blocks.get(entry.rule).always).filter((entry) => {
+        const holding = documents().filter((document) => held(document).has(entry.id));
+        return holding.length && !holding.some((document) => assistantRulesFor({ local: true, context: summary(document) }).some((rule) => rule.id === entry.rule));
+    }).map((entry) => entry.id);
+    assert.deepEqual(unselected, [], 'A local model holding these entries in its context is not given their rule: widen the rule\'s holds.');
 });
 
 test('check 6: made means tried: each operation a makes entry names is in a recorded evaluation answer', async () => {
@@ -249,10 +260,34 @@ test('check 7: the MCP server serves the same schema and rules', async () => {
         const read = async (uri) => resources.find((resource) => resource.uri === uri).read();
         assert.equal(await read('konjugate://schema/operations'), await readFile(schemaPath, 'utf8'));
         const rules = await read('konjugate://rules/equations');
-        for (const passage of [equationRules, ratesAndUpdatesRules]) assert.ok(rules.includes(passage));
-        const unserved = assistantCoverage.filter(told).filter((entry) => entry.rule && entry.rule !== 'schema' && !rules.includes(entry.rule)).map((entry) => entry.id);
+        assert.ok(rules.endsWith(assistantRulesText({ audience: 'mcp' })));
+        for (const rule of assistantRules.filter((block) => block.mcp)) assert.ok(rules.includes(rule.text), rule.id);
+        const unserved = assistantCoverage.filter(told).filter((entry) => entry.rule && entry.rule !== 'schema' && !rules.includes(assistantRuleText(entry.rule))).map((entry) => entry.id);
         assert.deepEqual(unserved, [...assistantCoverageGaps.served], 'The rules the MCP server does not serve differ from assistantCoverageGaps.served.');
     } finally {
         await rm(workspace, { recursive: true, force: true });
     }
+});
+
+test('a local model is given a rule when the context holds it or the request asks for it, and only then', () => {
+    const ids = (options) => assistantRulesFor({ local: true, ...options }).map((rule) => rule.id);
+    const bare = ids({ context: { nodes: [{ id: 1, states: [{ kind: 'rate' }] }], edges: [] }, request: 'make the tank bigger' });
+    assert.deepEqual(bare, assistantRules.filter((rule) => rule.panel && rule.always).map((rule) => rule.id));
+    assert.ok(ids({ context: { nodes: [{ id: 1, resets: [{ id: 2 }] }], edges: [] } }).includes('resets'));
+    assert.ok(ids({ context: { nodes: [], edges: [{ id: 3, resets: [{ id: 4 }] }] } }).includes('resets'));
+    assert.ok(ids({ context: { nodes: [], edges: [] }, request: 'Make the ball bounce off the floor' }).includes('resets'));
+    assert.ok(ids({ context: { nodes: [{ id: 1, states: [{ kind: 'update' }] }], edges: [] } }).includes('ratesAndUpdates'));
+    assert.ok(ids({ context: { nodes: [], edges: [] }, request: 'count the arrivals each step' }).includes('ratesAndUpdates'));
+    assert.ok(ids({ context: { nodes: [], edges: [] }, request: 'keep a running total of the rainfall' }).includes('ratesAndUpdates'));
+    assert.ok(!ids({ context: { nodes: [], edges: [] }, request: 'write it in C++' }).includes('writeInCpp'));
+    assert.ok(ids({ context: { writeInCpp: { programRef: 'x' } } }).includes('writeInCpp'));
+    assert.ok(!ids({ context: {} }).includes('placement'));
+});
+
+test('a hosted model is given every rule of the panel, and the MCP server every rule of its own', () => {
+    const instructions = assistantInstructions(schema);
+    for (const rule of assistantRules) assert.equal(instructions.includes(rule.text), Boolean(rule.panel), rule.id);
+    const mcp = assistantRulesText({ audience: 'mcp' });
+    for (const rule of assistantRules) assert.equal(mcp.includes(rule.text), Boolean(rule.mcp), rule.id);
+    assert.ok(assistantRulesText({ local: true, context: { nodes: [], edges: [] } }).length < assistantRulesText().length / 2);
 });

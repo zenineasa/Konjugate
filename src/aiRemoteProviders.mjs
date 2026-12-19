@@ -7,7 +7,7 @@ import { loopbackAuthorization } from './aiOAuth.mjs';
 import Anthropic from '@anthropic-ai/sdk';
 import { randomBytes } from 'node:crypto';
 import { usageFrom } from './assistantUsage.mjs';
-import { equationRules, ratesAndUpdatesRules, resetsRules } from './assistantRules.mjs';
+import { assistantRulesText } from './assistantCoverage.mjs';
 
 const defaults = Object.freeze({
     ollama: 'http://127.0.0.1:11434',
@@ -135,20 +135,18 @@ async function generateText(fetchImpl, url, options, { protocol, fromChunk, from
     }
 }
 
-// Write it in C++ (docs/proposals/oneCompilerEveryPlatform.md, stage 5): a request started there carries MODEL CONTEXT.writeInCpp, the one
-// program's Python source and the C++ version being written beside it, and is answered with one setProgram. Nothing else ever sends
-// a program's source.
-const writeInCppRules = `WRITE IT IN C++:\n- Only when MODEL CONTEXT has writeInCpp: the user is writing the C++ version of that one Python program (writeInCpp.python) and asks you to write its body. Answer with a proposal of exactly one setProgram operation, { "kind": "setProgram", "programRef": writeInCpp.programRef, "language": "cpp", "source": the whole C++ program }, and no other operation.\n- Start from writeInCpp.cpp, the C++ draft: keep every line outside the method bodies exactly as it is (the includes, the class, every k::Input, k::Parameter, k::Constant, k::Output, k::Memory and k::Clock declaration, and createProgram()), and replace each method body, which gives zeros, with C++20 that computes what the Python method above it computes, the same operations in the same order so the numbers agree to the bit.\n- The C++ SDK (namespace k = konjugate::sdk::v2): an input, parameter, constant or memory value is read as x[member]; a node program sets each output as y[member] = value; a relationship program returns its one output; advance() changes memory only as m[member] = value and draws from a Random as m[member].normal() or m[member].uniform(); step.size and step.first are the Python step.size and step.first; throw k::OutOfDomain("why") where Python raises OutOfDomain. Use std::min, std::max, std::clamp, std::exp, std::log, std::sqrt, std::pow and the like from <algorithm> and <cmath>.\n- Never send setProgram without writeInCpp, and never change the model in the same proposal.`;
-
 // The prompt in two parts (docs/aiProviderArchitecture.md, "What a request costs"). The instructions are the same for every
-// request (the task, the equation rules and, unless the provider enforces it, the operation schema), so each adapter sends them
-// first, as the provider's system instructions where it has them: a repeated prefix is what providers cache, and are charged
-// less for. What changes (the model context, the request and any correction) comes last, after the conversation's turns.
-// `includeSchema: false` where the provider is given the schema to enforce (structured outputs), which shows it to the model
-// itself; sending it in the text as well would only cost tokens.
-export function assistantInstructions(operationSchema, { includeSchema = true } = {}) {
+// request (the task, the rules and, unless the provider enforces it, the operation schema), so each adapter sends them first, as
+// the provider's system instructions where it has them: a repeated prefix is what providers cache, and are charged less for. What
+// changes (the model context, the request and any correction) comes last, after the conversation's turns. `includeSchema: false`
+// where the provider is given the schema to enforce (structured outputs), which shows it to the model itself; sending it in the text
+// as well would only cost tokens. The rules are assembled from the assistant's coverage (src/assistantCoverage.mjs): every one for a
+// hosted model; with `local`, for a model on the person's own computer, only those this model context and request need, so its small
+// window is left for the model and the answer. Write it in C++ (docs/proposals/oneCompilerEveryPlatform.md, stage 5) is one of them:
+// a request started there carries MODEL CONTEXT.writeInCpp and is answered with one setProgram.
+export function assistantInstructions(operationSchema, { includeSchema = true, local = false, context = null, request = '' } = {}) {
     const schema = includeSchema ? `\n\nOPERATION SCHEMA:\n${JSON.stringify(operationSchema)}` : '\n\nThe response must match the JSON schema this request enforces.';
-    return `You are the Konjugate modelling assistant. Create a Konjugate model-operation proposal for the user's request. Return only JSON matching the supplied schema: either a { "responseKind": "proposal", ... } object, or, if the request is ambiguous (could reasonably apply to more than one entity) or missing information needed to act (e.g. a value), a { "responseKind": "clarification", "question": "...", "suggestions": ["...", ...] } object instead of guessing. suggestions is optional and capped at 5 short options. Prefer a clarification over inventing a plausible-sounding assumption whenever there's a genuine choice to make; state engineering assumptions explicitly when you do proceed with a proposal instead. Use existing numeric entity IDs exactly. Use lower camel case for temporary refs and symbols. Do not invent existing entities. MODEL CONTEXT gives each relationship's equation, the state it writes (outputStateId) and its parameters, each node's source terms, and any shared parameters, with their ids and values: change a value with updateParameter on that parameter's id, and rewrite an equation with setEdgeEquation using only the symbols it may reference. MODEL CONTEXT's relationshipArrays are each one relationship written once for many pairs of nodes: change a parameter for every member with updateArrayParameter (arrayRef, symbol), and one member, named by its id as memberIds says, with the operations on that id. A state with kind "update" is an Update: what reaches it is its new value each step, not a rate of change; a state without kind is a Rate. A node holding Updates says how they are worked out (updates: "oncePerStep" or "settle"). A relationship with equations (in place of one equation) sets several states, one equation each: never give it setEdgeEquation.\n\n${equationRules}\n\n${ratesAndUpdatesRules}\n\n${resetsRules}\n\n${writeInCppRules}${schema}`; // i18n-ignore: told to the model, which reads English
+    return `${assistantRulesText({ audience: 'panel', local, context, request })}${schema}`;
 }
 
 export function requestPrompt(context, request, repair) {
@@ -307,9 +305,12 @@ function ollamaProvider() {
                     // Edits should repeat for the same request, and Ollama's default window (4096 tokens) is barely larger than this prompt. A proposal is a few hundred tokens, so the cap only ever stops a model that has started to loop.
                     // `vary` (another answer to the same request) lifts the temperature for that request, or the same answer comes back.
                     options: { temperature: vary ? 0.8 : 0, num_ctx: 8192, num_predict: 4096 },
-                    // The instructions first: Ollama keeps a loaded model's work on an unchanged prompt start, so requests start sooner.
+                    // The instructions first: Ollama keeps a loaded model's work on an unchanged prompt start, so requests start sooner. Only
+                    // the rules this context and conversation need (src/assistantCoverage.mjs): chosen from the context as it is sent, so a
+                    // feature outside the focus, which the model is not shown, does not bring its rule, and the rules change only when the
+                    // focus or the conversation brings in a feature.
                     messages: [
-                        { role: 'system', content: assistantInstructions(operationSchema, { includeSchema: !constrained }) },
+                        { role: 'system', content: assistantInstructions(operationSchema, { includeSchema: !constrained, local: true, context, request: [...(history ?? []).map((turn) => turn.request), request].join('\n') }) },
                         { role: 'user', content: historyText(history) + requestPrompt(context, request, repair) }
                     ]
                 })

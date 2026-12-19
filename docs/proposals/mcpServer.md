@@ -135,7 +135,7 @@ To the person, it is the model assistant they already know, with the agent of th
 | Discover relationships in data | `konjugate infer` |
 | Read results | `src/resultFile.mjs`, and the stability findings a run records |
 | Start from something known | The bundled examples (`src/exampleCatalog.mjs`) |
-| Write equations the engine accepts | The equation rules the assistant is given (`equationRules` in `src/aiRemoteProviders.mjs`) |
+| Write equations the engine accepts | The rules the assistant is given (`assistantRules` in `src/assistantCoverage.mjs`) |
 | Be measured at it | The assistant evaluation harness (`evals/assistant/`) |
 
 The engine is one binary: 13 MB on macOS arm64 (`out/engine/konjugateEngine`, built 6 December 2026), linking only `libmetis` beside it and the system's libraries. `src/assistantOperations.mjs` and `src/projectFile.mjs` import no Electron. `src/engineAdapter.mjs` imports only Node and Konjugate's own modules; whether everything it pulls in is free of Electron is to be confirmed in stage 0. [FMU projects from the command line](cliFmuProjects.md) already proposes one Electron-free Node layer shared by the app, its `--cli` and the tests, which is the natural base for this server.

@@ -876,7 +876,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantPromptForm .assistantToolButton[hidden] { display: none; }
 .assistantPromptForm .assistantToolButton:hover, .assistantPromptForm .assistantToolButton[aria-expanded="true"] { color: #9ee3db; background: #12232c; }
 .assistantPromptForm .assistantToolButton:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(66 201 188 / 30%); }
-.assistantPromptForm #generateAssistantProposal { flex: none; min-width: 0; height: 28px; padding: 0 14px; color: #09201e; background: var(--accent); border: 0; border-radius: 6px; font-size: var(--assistant-caption); font-weight: 700; }
+.assistantPromptForm #generateAssistantProposal { flex: none; min-width: 0; height: 28px; padding: 0 12px; color: #09201e; background: var(--accent); border: 0; border-radius: 6px; font-size: var(--assistant-caption); font-weight: 700; }
 .assistantPromptForm #generateAssistantProposal:hover:not(:disabled) { filter: brightness(1.08); }
 .assistantPromptForm #generateAssistantProposal:disabled { color: #647780; background: #1d2d36; cursor: default; }
 .assistantComposer .assistantPlanUsage { margin: 0; padding: 6px 12px 8px; border-top: 1px solid #1b2c35; }
@@ -3328,17 +3328,10 @@ td > .valueSourceLine { font-size: 10px; }
 #assistantBody:has(#assistantClarification:not([hidden])) .assistantTranscriptTurn:last-child .assistantTranscriptOutcome.asked { display: none; }
 
 /* The model a vendor's tool asks, on the composer's bar beside the provider: its word kept for the ear, the menu saying the rest. */
-.assistantComposer { container-type: inline-size; }
 .assistantComposerPickers { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
-.assistantComposerPickers > select { flex: 0 1 auto; min-width: 64px; margin-left: 0; }
-.assistantComposerBar .assistantComposerModel { display: flex; flex: 0 1 auto; align-items: center; min-width: 64px; padding-left: 2px; border-left: 1px solid #22353f; font-size: 0; }
+.assistantComposerPickers > select { flex: 0 1 auto; min-width: 56px; margin-left: 0; padding: 0 4px 0 6px; text-align: left; }
+.assistantComposerBar .assistantComposerModel { display: flex; flex: 0 1 auto; align-items: center; min-width: 56px; padding-left: 2px; border-left: 1px solid #22353f; font-size: 0; }
 .assistantComposerBar .assistantComposerModel[hidden] { display: none; }
-.assistantComposerBar .assistantComposerModel select { width: 100%; min-width: 0; height: 28px; margin: 0; padding: 0 8px; overflow: hidden; color: #9fb2ba; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: var(--assistant-caption); text-overflow: ellipsis; cursor: pointer; }
+.assistantComposerBar .assistantComposerModel select { width: 100%; min-width: 0; height: 28px; margin: 0; padding: 0 4px 0 6px; overflow: hidden; color: #9fb2ba; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: var(--assistant-caption); text-align: left; text-overflow: ellipsis; cursor: pointer; }
 .assistantComposerBar .assistantComposerModel select:hover, .assistantComposerBar .assistantComposerModel select:focus-visible { color: #c8d6dc; background: #12232c; border-color: #2c404a; outline: none; }
-/* Too narrow for both pickers beside the icons and send: they take a line of their own under them, each read in full, not cut short. */
-@container (max-width: 600px) {
-    .assistantComposerBar:has(.assistantComposerModel:not([hidden])) { flex-wrap: wrap; }
-    .assistantComposerBar:has(.assistantComposerModel:not([hidden])) .assistantComposerTools { margin-right: auto; }
-    .assistantComposerBar:has(.assistantComposerModel:not([hidden])) .assistantComposerPickers { order: 3; flex-basis: 100%; justify-content: flex-start; padding-top: 2px; border-top: 1px solid #1b2c35; }
-    .assistantComposerBar:has(.assistantComposerModel:not([hidden])) .assistantComposerPickers > select { text-align: left; }
-}
+

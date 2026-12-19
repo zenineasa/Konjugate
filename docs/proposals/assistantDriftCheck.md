@@ -1,0 +1,89 @@
+---
+type: Proposal
+title: "The assistant keeps up: every project feature placed, checked by a test"
+description: Every field a project can hold is labelled for the model assistant as one it makes, one it reads, or one it leaves alone, in one list a test holds against the shipped examples, the operation schema, what the assistant is told and the evaluation cases, so a feature cannot ship without the assistant's part being decided; and the gaps found today closed, resets and additive kicks first.
+tags: [proposals, assistant, mcp, tests, resets]
+status: draft
+implementation: none
+---
+
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+
+# The assistant keeps up: every project feature placed, checked by a test
+
+## Why
+
+The model assistant is told what a project is in rules written by hand (`src/assistantRules.mjs`, the instructions in `src/aiRemoteProviders.mjs`) and can change it through fourteen operations (`schemas/assistantOperations.schema.json`). Nothing ties either to the features the app has. Additive kicks shipped on 6 December 2026: the assistant sees a node's resets in its model context (`when`, `value`, `sets`), but it has no operation that makes one, nothing tells it that kicks of a state at one instant add up, and nothing said that it should. The same is true of a relationship's resets, crossings, subsystems and components, scenarios, run settings, relationship arrays (it may change one, not make one), FMU nodes and programs. Each was a reasonable thing to leave for later; none was decided, and no one could see the list.
+
+The MCP server gives an agent the same operations and the same rules (`src/mcpServer/tools.mjs`), so it falls behind with the assistant.
+
+## Decisions to make
+
+1. **One list, the assistant's coverage, holds every project field**, each with one label: **makes** (an operation creates and changes it), **reads** (it is in the model context, and the assistant is told what it means, but changes it only through the app), or **leaves** (neither, with the reason: `layout`, `appearance`, `savedWith` and the like). The list is code (`src/assistantCoverage.mjs`), read by the tests, the instructions and the MCP server.
+2. **A test fails when a field has no label**, so a feature cannot ship without deciding the assistant's part. Leaving a feature to the app is allowed; not deciding is not.
+3. **What the assistant is told comes from the list.** Each feature labelled makes or reads carries its own short rule, written beside its entry, and the instructions are assembled from them. The equation and Rates and Updates rules become two such entries; resets get one.
+4. **The gaps found today are closed in order of use**: resets and additive kicks first (below), then subsystems and components, scenarios and run settings, creating relationship arrays, FMU nodes, programs.
+
+## The list
+
+Each entry names a field by its path in the project document, with a wildcard for arrays (`nodes[].resets[].when`), and gives:
+
+- `label`: `makes`, `reads` or `leaves`;
+- `operations`: for makes, the operations that create and change it (`addReset`, `updateReset`, `removeEntity`);
+- `context`: for makes and reads, where `summarizeDocumentForAssistant` puts it (`nodes[].resets`);
+- `rule`: for makes and reads, the text the model is told, in English, as the rules are now;
+- `why`: for leaves, one line;
+- `where`: for reads and leaves a person changes, where in the app they do it.
+
+A feature that lives in several fields (a reset is `when`, `fires`, `value`, `bindings`, `parameters`) is one entry with its paths listed, so its rule is written once.
+
+## The checks
+
+All in `npm test`, none calling a model:
+
+1. **Every field in a real project has an entry.** The fields are read from every project shipped in `examples/` and `benchmarks/`, opened through the project codec, plus the documents the round-trip test saves. A feature without a project that uses it has no round trip either, which the round-trip rule already refuses; this check leans on it.
+2. **Every field the project document describes has an entry.** The field names written in backticks in `docs/projectSchema.md` are read too, so a field documented before any example uses it is caught.
+3. **Makes means made.** Each operation an entry names exists in the operation schema, and `applyAssistantProposal` applied to a small model, with that operation alone, produces the field.
+4. **Reads means read.** `summarizeDocumentForAssistant` of a project holding the field puts it where `context` says.
+5. **Told means told.** Each makes or reads entry has a rule, and the assembled instructions contain it.
+6. **Made means tried.** Each operation a makes entry names appears in at least one evaluation case (`evals/assistant/cases`), with a recorded reference answer, so the offline evaluation in `tests/assistantEval.test.mjs` keeps working. A live evaluation against a model stays one that is run when asked.
+7. **The MCP server serves the same.** Its `konjugate://schema/operations` and `konjugate://rules/equations` resources are built from the same list, and a test compares them.
+
+On the day the list lands it describes things as they are: resets are `reads` without a rule, and check 5 fails for them. That failure is the first stage's work.
+
+## Resets and additive kicks
+
+The first gap closed, since the feature is new and the assistant half sees it.
+
+**Operations.** `addReset` (on a node: `nodeId`, `state` by symbol, `when`, `fires`, `value`, `parameters`; on a relationship: `edgeId`, `role`, the same), `updateReset` (any of those, by its id) and removal through `removeEntity`. The applier writes `requires: ["resets"]` as the canvas does, and validation's own refusals (`resetIntoUpdateState`, `resetConditionInvalid` and the rest) come back as a proposal's problems, as an equation's do now.
+
+**What the model is told** (the rule, in substance):
+
+- A reset gives a Rate state a new value at the instant a condition becomes true: "when $h < 0$: $v^{+} = -e\,v$". Its value reads the states as they were just before the instant. Only a Rate state may be reset.
+- The condition orders values (less, at most, greater, at least) joined by and, or and not; never = or ≠. `fires: "crosses"` fires on a change either way. A crossing, `\nearrow`, `\searrow` or `\updownarrow`, is the instant a value passes through another in that direction; at most one, alone or joined by and to levels.
+- A node's reset reads only its own states; a relationship's reads either end, and sets one end's state (`role`). A collision is two resets on one relationship, one for each body, with one condition.
+- **A kick adds.** A reset whose value is its own state plus or minus a term that does not read it ($x + \Delta$) is a kick: every kick of a state at one instant is added, so two pulses arriving together give two increments, not one. To add to a state at an event, write it as a kick; to put a value in place, write the value. Nothing marks a kick but its form.
+- A reset is the way to model a bounce, a collision, a refill, a pulse, a dose, a switch that jumps a state. A schedule that only changes an input over time is an equation in t, not a reset.
+
+**Evaluation cases**: a bouncing ball with restitution 0.8; a tank topped up by 5 L whenever its level falls below 1 L; two neurons, one kicking the other when it fires; a dose of 10 mg every 8 h (a kick with a crossing of a sawtooth in t, or a schedule, and the case says which is right); and a request that should be a clarification (a reset of an Update).
+
+## What a person sees
+
+Nothing new, beyond the assistant doing what it could not: asked for a bouncing ball, it proposes the reset, and the proposal card shows it as the reset's own card does ("when h < 0: v⁺ = −0.8 v"). Asked for something it still leaves to the app, it says so and names where the app does it, the place written in the list's entry (an entry labelled reads or leaves gives one: `where`), so the answer is right even about what it cannot do.
+
+## Stages
+
+0. The list, labelling every field as things are today, and checks 1 to 4 and 7; check 5 and 6 listed as known failures for the entries without a rule or case, each named.
+1. Resets and additive kicks: the operations, the rule, the cases; their known failures cleared.
+2. The rules moved into the list: equations, Rates and Updates, relationship arrays, writing in C++; the instructions assembled from it, the hosted and local budgets choosing rules for the features the model holds and the request names, as the context is chosen now.
+3. Subsystems and components: placing a component from the library or a linked file, exposing a parameter, grouping nodes.
+4. Scenarios and run settings: a scenario's changes, a run's method, steps and end, a node's own steps.
+5. Creating relationship arrays; FMU nodes from a file the person points to; programs.
+6. The "cannot yet, here is where" answer from the list, for every leaves and reads entry a request names.
+
+Every stage keeps the round-trip rule: a proposal the assistant makes is applied, saved, opened and compared, as the canvas's own edits are.
+
+## Questions
+
+- Should the drift check also hold the MCP server's other tools (`run_model`, `fit_model`) to features, so a run setting labelled makes is one an agent can run with?
+- Fields inside an add-on's own data (`addonData`) are the add-on's: leaves, or a way for an add-on to label its own?

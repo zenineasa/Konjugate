@@ -231,3 +231,31 @@ test('a subsystem grouped earlier in the proposal is used as an instance later i
     assert.equal(new Set(document.subsystems.map((item) => item.definitionId)).size, 1);
     assert.equal(summarizeDocumentForAssistant(document).subsystems[1].parameters.length, 1);
 });
+
+test('a subsystem\'s Updates are set as its card sets them, the same in every instance, and not inside a linked one', () => {
+    const document = twoUnits();
+    const [first, second] = document.subsystems;
+    const settled = apply(document, [{ kind: 'updateSubsystem', subsystemRef: first.id, updates: 'settle', updatesLimit: 40 }]);
+    assert.deepEqual(settled.document.subsystems.map((item) => [item.updates, item.updatesLimit]), [['settle', 40], ['settle', 40]]);
+    assert.ok(settled.changes.some((change) => change.kind === 'sameComponent'));
+    const described = summarizeDocumentForAssistant(settled.document).subsystems;
+    assert.deepEqual(described.map((item) => [item.updates, item.updatesLimit]), [['settle', 40], ['settle', 40]]);
+    // Once per step takes the cap off, as the card does; null leaves it to each node again.
+    const once = apply(settled.document, [{ kind: 'updateSubsystem', subsystemRef: second.id, updates: 'oncePerStep' }]).document;
+    assert.deepEqual(once.subsystems.map((item) => [item.updates, item.updatesLimit]), [['oncePerStep', undefined], ['oncePerStep', undefined]]);
+    const cleared = apply(once, [{ kind: 'updateSubsystem', subsystemRef: first.id, updates: null }]);
+    assert.ok(cleared.document.subsystems.every((item) => item.updates === undefined));
+    assert.ok(cleared.changes[0].fields.some((field) => field.field === 'updates'));
+    refused(document, [{ kind: 'updateSubsystem', subsystemRef: first.id, updatesLimit: 10 }], /settle/);
+    refused(document, [{ kind: 'updateSubsystem', subsystemRef: first.id, updates: 'sometimes' }], /oncePerStep or settle/);
+    refused(settled.document, [{ kind: 'updateSubsystem', subsystemRef: first.id, updates: 'settle', updatesLimit: 40 }], /must change at least one field/);
+    // A linked component's setting is changed where it lives.
+    const linked = structuredClone(document);
+    linked.subsystemDefinitions[0].link = { kind: 'file', fileName: 'HeaterUnit.kjt', path: '/x/HeaterUnit.kjt', sha256: 'a', savedAt: '2026-01-01T00:00:00.000Z' };
+    refused(linked, [{ kind: 'updateSubsystem', subsystemRef: first.id, updates: 'settle' }], /HeaterUnit\.kjt/);
+    // The canvas has nothing to bring in step, and the engine sees the nodes settle.
+    const again = structuredClone(settled.document);
+    migrateLegacySubsystems(again);
+    assert.equal(syncDefinitions(again).changed, false);
+    for (const record of settled.document.subsystems) assert.deepEqual(subsystemToDocument(subsystemFromDocument(record)), record);
+});

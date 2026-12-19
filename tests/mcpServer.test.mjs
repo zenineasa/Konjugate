@@ -498,3 +498,30 @@ test('an agent validates, runs and fits a model with a large relationship array 
     assert.equal(fitted.isError, undefined, fitted.content[0].text);
     assert.ok(membersMade() <= 20, `Running and fitting made ${membersMade()} members.`);
 });
+
+test('an agent offers a model\'s states outside as ports: the model is named for its file, and a component file keeps its block and name', async (t) => {
+    const folder = await mkdtemp(join(tmpdir(), 'konjugateMcp-'));
+    const server = await serverOver(folder, []);
+    t.after(async () => {
+        await server.close();
+        await rm(folder, { recursive: true, force: true });
+    });
+    const room = {
+        format: 'konjugate', version: 1, metadata: { units: 'SI' }, edges: [],
+        nodes: [{ id: 1, name: 'Room', position: [0, 0, 0], states: [{ id: 2, name: 'Temperature', symbol: 'temperature', initialValue: 293, unit: 'K' }], sourceTerms: [] }]
+    };
+    await writeFile(join(folder, 'room.kjt'), await encodeProjectFile(JSON.stringify(room)));
+    await writeFile(join(folder, 'part.kjt'), await encodeProjectFile(JSON.stringify({ ...room, component: { name: 'Room part', ports: [{ key: 1, stateId: 2, direction: 'out' }] } })));
+    const read = async (name) => JSON.parse((await decodeProjectBundle(await readFile(join(folder, name)))).content);
+    const { model } = (await server.call('open_model', { file: 'room.kjt' })).structuredContent;
+    const changed = await server.call('change_model', { model, operations: [{ kind: 'setPort', stateRef: 2, direction: 'out' }] });
+    assert.equal(changed.isError, undefined, changed.content[0].text);
+    assert.deepEqual(JSON.parse((await server.call('describe_model', { model })).content[0].text).ports, [{ state: 2, name: 'Room · Temperature', direction: 'out' }]);
+    assert.equal((await server.call('save_model', { model, file: 'office.kjt' })).isError, undefined);
+    assert.equal((await read('office.kjt')).component.name, 'office');
+    // A component file: its last port taken off leaves its block, and its own name.
+    const part = (await server.call('open_model', { file: 'part.kjt' })).structuredContent.model;
+    assert.equal((await server.call('change_model', { model: part, operations: [{ kind: 'removePort', stateRef: 2 }] })).isError, undefined);
+    assert.equal((await server.call('save_model', { model: part, file: 'part2.kjt' })).isError, undefined);
+    assert.deepEqual((await read('part2.kjt')).component, { name: 'Room part', ports: [] });
+});

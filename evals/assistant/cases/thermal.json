@@ -1462,6 +1462,91 @@
           }
         ]
       }
+    },
+    {
+      "id": "settleHouse",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "plain",
+      "split": "test",
+      "model": "twoRoomHouse",
+      "request": "Have the House subsystem settle its nodes' updates within each step, with at most 50 sweeps.",
+      "expect": {
+        "assertions": [
+          {
+            "op": "subsystem",
+            "name": "House",
+            "count": 1,
+            "updates": "settle",
+            "updatesLimit": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "bedroomTemperatureOutput",
+      "family": "ports",
+      "domain": "thermal",
+      "style": "plain",
+      "split": "test",
+      "model": "twoRoomHouse",
+      "request": "Offer the bedroom temperature outside as an output of this model, called Bedroom temperature.",
+      "expect": {
+        "assertions": [
+          {
+            "op": "port",
+            "node": "Bedroom",
+            "state": "temperature",
+            "direction": "out",
+            "name": "Bedroom temperature"
+          }
+        ]
+      }
+    },
+    {
+      "id": "outdoorHeldSignal",
+      "family": "ports",
+      "domain": "thermal",
+      "style": "indirect",
+      "split": "test",
+      "model": "roomPorts",
+      "request": "When I run this building on its own, hold the outdoor temperature at 268.15 K instead of its start.",
+      "expect": {
+        "assertions": [
+          {
+            "op": "port",
+            "node": "Outdoor air",
+            "state": "temperature",
+            "direction": "in",
+            "signal": 268.15
+          }
+        ]
+      }
+    },
+    {
+      "id": "dropBedroomOutput",
+      "family": "ports",
+      "domain": "thermal",
+      "style": "plain",
+      "split": "test",
+      "model": "roomPorts",
+      "request": "This model no longer needs to offer the bedroom temperature.",
+      "expect": {
+        "assertions": [
+          {
+            "op": "port",
+            "node": "Bedroom",
+            "state": "temperature",
+            "count": 0
+          },
+          {
+            "op": "port",
+            "node": "Living room",
+            "state": "temperature",
+            "direction": "out"
+          }
+        ]
+      }
     }
   ]
 }

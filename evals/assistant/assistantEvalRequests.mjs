@@ -7,11 +7,11 @@
 
 export const evalFamilies = Object.freeze([
     'addNode', 'addState', 'addParameter', 'multiStep', 'setEquation', 'updateValue', 'updateParameter', 'updateNode',
-    'updateEdge', 'enableDisable', 'remove', 'units', 'reference', 'clarification', 'history', 'updates', 'sharedParameter', 'resets', 'subsystems'
+    'updateEdge', 'enableDisable', 'remove', 'units', 'reference', 'clarification', 'history', 'updates', 'sharedParameter', 'resets', 'subsystems', 'ports'
 ]);
 export const evalStyles = Object.freeze(['terse', 'plain', 'conversational', 'indirect', 'verbose', 'loose', 'typos', 'multiPart']);
 export const evalDomainModels = Object.freeze({
-    thermal: ['heatedWaterTank', 'thermalManagement', 'twoRoomBuilding', 'thermalEquilibrium', 'roomHeaters', 'roomHeatersExposed', 'roomHeatersLinked', 'twoRoomHouse', 'blank'],
+    thermal: ['heatedWaterTank', 'thermalManagement', 'twoRoomBuilding', 'thermalEquilibrium', 'roomHeaters', 'roomHeatersExposed', 'roomHeatersLinked', 'twoRoomHouse', 'roomPorts', 'blank'],
     electrical: ['singleJointActuator', 'wheeledRobotDrivetrain', 'batteryPoweredJoint', 'blank'],
     mechanical: ['springMassDamper', 'fourBarLinkage', 'fallingBall', 'bouncingBall', 'blank'],
     robotics: ['articulatedRoboticArm', 'positionControlledJoint', 'blank'],

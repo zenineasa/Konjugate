@@ -194,6 +194,15 @@ apply({ kind: 'removeEntity', entityRef: node('Pipe').id });
     const second = () => model.subsystems.find((item) => item.name === 'Plant B');
     const [{ key }] = summarizeDocumentForAssistant(model).subsystems.find((item) => item.name === 'Plant B').parameters;
     apply({ kind: 'updateSubsystem', subsystemRef: second().id, parameters: [{ key, value: 0.4 }] }, own);
+    apply({ kind: 'updateSubsystem', subsystemRef: second().id, updates: 'settle', updatesLimit: 20 }, own);
+    // The model's own ports: an input on an Update nothing reaches, with a test signal, and an output.
+    apply({ kind: 'addNode', ref: 'setpoint', name: 'Setpoint' }, own);
+    apply({ kind: 'addState', ref: 'target', nodeRef: node('Setpoint').id, name: 'Target', symbol: 'target', initialValue: 20, stateKind: 'update' }, own);
+    apply({ kind: 'setPort', stateRef: state('Setpoint', 'target').id, name: 'Setpoint', direction: 'in' }, own);
+    apply({ kind: 'setPort', stateRef: state('Setpoint', 'target').id, signal: { kind: 'constant', value: 25 } }, own);
+    apply({ kind: 'setPort', stateRef: state('Pump', 'p').id, direction: 'out' }, own);
+    snapshots.push(structuredClone(model));
+    apply({ kind: 'removePort', stateRef: state('Pump', 'p').id }, own);
     const library = structuredClone(model.subsystemDefinitions[0].document);
     library.component = { ...library.component, name: 'Library plant' };
     const components = new Map([['library:plant', { name: 'Library plant', document: library, link: { kind: 'library', templateId: 'plant', templateName: 'Library plant', sha256: null, savedAt: null } }]]);

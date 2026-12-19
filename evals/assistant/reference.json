@@ -14699,6 +14699,58 @@
           "subsystemRef": 19
         }
       ]
+    },
+    "settleHouse": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Settle the House subsystem's Updates within each step, at most 50 sweeps.",
+      "operations": [
+        {
+          "kind": "updateSubsystem",
+          "subsystemRef": 19,
+          "updates": "settle",
+          "updatesLimit": 50
+        }
+      ]
+    },
+    "bedroomTemperatureOutput": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Offer the bedroom temperature as an output.",
+      "operations": [
+        {
+          "kind": "setPort",
+          "stateRef": 4,
+          "name": "Bedroom temperature",
+          "direction": "out"
+        }
+      ]
+    },
+    "outdoorHeldSignal": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Hold the outdoor temperature at 268.15 K when the building runs on its own.",
+      "operations": [
+        {
+          "kind": "setPort",
+          "stateRef": 6,
+          "signal": {
+            "kind": "constant",
+            "value": 268.15
+          }
+        }
+      ]
+    },
+    "dropBedroomOutput": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Stop offering the bedroom temperature.",
+      "operations": [
+        {
+          "kind": "removePort",
+          "stateRef": 4
+        }
+      ]
     }
   }
 }

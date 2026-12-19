@@ -98,7 +98,7 @@ const checks = {
     // Subsystems named like `name` (docs/subsystems.md): `count` of them (0 when it must be gone), one holding every node named in
     // `nodes`, an instance shared by `instances` (1: a definition of its own), linked or not, and an exposed parameter with `symbol`
     // whose value for this instance is `value`.
-    subsystem: ({ result }, { name, count, nodes = [], instances, linked, symbol, value, tolerance }) => {
+    subsystem: ({ result }, { name, count, nodes = [], instances, linked, symbol, value, tolerance, updates, updatesLimit }) => {
         const matching = (result.subsystems ?? []).filter((record) => nameMatches(record.name, name));
         if (count !== undefined && matching.length !== count) return `expected ${count} subsystem(s) named like “${name}”, found ${matching.length}`;
         if (count === 0) return null;
@@ -115,9 +115,25 @@ const checks = {
             return nodes.every((needle) => members.some((node) => nameMatches(node.name, needle)))
                 && (instances === undefined || (described.instances ?? 1) === instances)
                 && (linked === undefined || Boolean(described.linked) === linked)
-                && (symbol === undefined || (described.parameters ?? []).some((parameter) => parameter.symbol === symbol && (value === undefined || numbersMatch(parameter.value, value, tolerance))));
+                && (symbol === undefined || (described.parameters ?? []).some((parameter) => parameter.symbol === symbol && (value === undefined || numbersMatch(parameter.value, value, tolerance))))
+                && (updates === undefined || (described.updates ?? null) === updates)
+                && (updatesLimit === undefined || described.updatesLimit === updatesLimit);
         });
-        return holds ? null : `no subsystem named like “${name}”${nodes.length ? ` holding ${nodes.join(', ')}` : ''}${instances === undefined ? '' : ` shared by ${instances}`}${linked === undefined ? '' : linked ? ', linked' : ', not linked'}${symbol === undefined ? '' : ` exposing ${symbol}${value === undefined ? '' : ` = ${value}`}`}`;
+        return holds ? null : `no subsystem named like “${name}”${nodes.length ? ` holding ${nodes.join(', ')}` : ''}${instances === undefined ? '' : ` shared by ${instances}`}${linked === undefined ? '' : linked ? ', linked' : ', not linked'}${symbol === undefined ? '' : ` exposing ${symbol}${value === undefined ? '' : ` = ${value}`}`}${updates === undefined ? '' : `, updates ${updates}`}${updatesLimit === undefined ? '' : ` at most ${updatesLimit}`}`;
+    },
+    // A port of the model (docs/proposals/rootPorts.md) on the state `state` of the node named like `node`: `count` 0 when it must be
+    // gone, else there with `direction`, a name like `name`, and a constant test signal of `signal`.
+    port: ({ result }, { node, state, count, direction, name, signal, tolerance }) => {
+        const owner = result.nodes.find((item) => nameMatches(item.name, node));
+        const target = owner?.states.find((item) => item.symbol === state);
+        if (!target) return `no state ${state} on a node named like “${node}”`;
+        const port = (summarizeDocumentForAssistant(result).ports ?? []).find((item) => item.state === target.id);
+        if (count === 0) return port ? `“${node}” ${state} is still a port` : null;
+        if (!port) return `“${node}” ${state} is not a port`;
+        if (direction !== undefined && port.direction !== direction) return `the port on “${node}” ${state} is ${port.direction}, not ${direction}`;
+        if (name !== undefined && !nameMatches(port.name, name)) return `the port on “${node}” ${state} is named “${port.name}”, not like “${name}”`;
+        if (signal !== undefined && !(port.signal?.kind === 'constant' && numbersMatch(port.signal.value, signal, tolerance))) return `the port on “${node}” ${state} does not hold ${signal}`;
+        return null;
     },
     nodesAdded: ({ base, result }, { count }) => {
         const known = new Set(base.nodes.map((node) => node.id));

@@ -14488,6 +14488,9 @@ function replaceModelContents(document) {
     replaceListContents(model.edgeGroups, nextModel.edgeGroups);
     model.relationshipArrays = nextModel.relationshipArrays;
     model.sharedParameters = nextModel.sharedParameters;
+    // The model's own ports come with it (an applied proposal, its undo, a checkpoint), as a document change brings them.
+    projectComponentBlock = document.component ? structuredClone(document.component) : null;
+    subsystemTerminalSignature = '';
     model.nodes.forEach(createNode);
     model.subsystems.forEach(createSubsystemObject);
     chooseRelationshipDrawing(model.relationships.length);
@@ -18393,7 +18396,11 @@ async function refreshAssistantComponents() {
 }
 const assistantComponentEntries = () => [...assistantComponents].map(([id, offered]) => assistantComponentEntry(id, offered.document));
 // What the assistant's proposals are built with: the components offered, and this project, which a linked component must not contain.
-const assistantProposalOptions = () => ({ components: assistantComponents, here: { path: currentProjectPath ?? undefined } });
+const assistantProposalOptions = () => ({
+    components: assistantComponents, here: { path: currentProjectPath ?? undefined },
+    // A first port names the model as a component, and a component file keeps its block with its last port gone, as the Ports list does.
+    componentName: projectComponentName(), keepComponentBlock: projectOpenedAsComponent
+});
 
 function assistantModelSummary({ request = '', reference = null, configuration = activeConfigurationRecord() } = {}) {
     // As stage 1 held it: a small array's members relationships, a large array's entry (docs/relationshipArrays.md).

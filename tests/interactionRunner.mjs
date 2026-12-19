@@ -3353,7 +3353,7 @@ export async function runInteractionTests(driver) {
 
     // docs/proposals/assistantDriftCheck.md, stage 3: the assistant's subsystem operations reach the app the way its other changes do. An
     // agent groups a node, the person keeps that subsystem in My library, and the agent, offered it, places it linked to the entry.
-    await run('An agent groups a node into a subsystem and places a component from the person\'s library, each a proposal the person applies', async () => {
+    await run('An agent groups a node into a subsystem, places a component from the person\'s library, settles the subsystem and offers ports, each a proposal the person applies', async () => {
         await freshExample('thermalEquilibrium');
         const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
         const { call, close } = await startAgentServer(folder);
@@ -3398,6 +3398,28 @@ export async function runInteractionTests(driver) {
             assert.equal(link.templateId, entryId);
             await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
             await waitFor(window, `Boolean(${proxy('Agent heater')})`, 'The placed component is not on the canvas.');
+            // The subsystem settles its nodes' Updates, as its card's Updates sets it.
+            await proposeAndApply([{ kind: 'updateSubsystem', subsystemRef: grouped.id, updates: 'settle', updatesLimit: 30 }], 'Settle the hot side');
+            const settles = await evaluate(window, `(() => { const record = window.__debugProject.serialize().subsystems.find((item) => item.name === 'Hot side'); return [record?.updates ?? null, record?.updatesLimit ?? null]; })()`);
+            assert.deepEqual(settles, ['settle', 30]);
+            // The model offers an input it is tested with on its own and an output: the app checks the signal with the engine and applies it.
+            const output = await evaluate(window, `(() => { const node = window.__debugProject.serialize().nodes.find((item) => item.id !== 1 && item.subsystemId == null && item.states.length); return node.states[0].id; })()`);
+            await proposeAndApply([
+                { kind: 'addNode', ref: 'supply', name: 'Supply temperature' },
+                { kind: 'addState', ref: 'supplyTemperature', nodeRef: 'supply', name: 'Temperature', symbol: 'temperature', initialValue: 330, unit: 'K', stateKind: 'update' },
+                { kind: 'setPort', stateRef: 'supplyTemperature', name: 'Supply', direction: 'in', signal: { kind: 'constant', value: 340 } },
+                { kind: 'setPort', stateRef: output, name: 'Cold side', direction: 'out' }
+            ], 'Offer the supply and the cold side outside');
+            const ports = await evaluate(window, `(() => { const document = window.__debugProject.serialize(); return { ports: (document.component?.ports ?? []).map((port) => [port.name, port.direction ?? 'both', port.signal?.value ?? null]), requires: document.requires ?? [] }; })()`);
+            assert.deepEqual(ports.ports, [['Supply', 'in', 340], ['Cold side', 'out', null]]);
+            assert.ok(ports.requires.includes('rootPortSignals'), JSON.stringify(ports.requires));
+            // Undone, the ports go with the rest of the change; redone, they are back.
+            const portCount = `(window.__debugProject.serialize().component?.ports ?? []).length`;
+            await evaluate(window, `document.querySelector('#undoButton').click()`);
+            await waitFor(window, `${portCount} === 0`, 'Undo did not take the ports off.');
+            await evaluate(window, `document.querySelector('#redoButton').click()`);
+            await waitFor(window, `${portCount} === 2`, 'Redo did not bring the ports back.');
+            await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
         } finally {
             if (entryId) await evaluate(window, `window.componentLibrary.removeUser(${JSON.stringify(entryId)})`).catch(() => {});
             await close();

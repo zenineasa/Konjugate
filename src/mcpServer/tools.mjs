@@ -11,7 +11,7 @@
 
 import { spawn } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { applyAssistantProposal, assistantComponentEntry, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { assistantRulesText } from '../assistantCoverage.mjs';
 import { applyRootPortSignals } from '../components.mjs';
@@ -434,7 +434,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     function prepareForApp(entry, operations) {
         let prepared;
         try {
-            prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations });
+            // Only to place new nodes: the app checks the proposal itself, with its own component name and block.
+            prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations }, { keepComponentBlock: true });
         } catch (error) {
             if (error.name === 'AssistantProposalError') throw new ToolInputError(`Nothing was proposed. ${error.message}`);
             throw error;
@@ -537,14 +538,15 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             if (existing) {
                 const diff = diffModels(existing.seenDocument ?? existing.document, document);
                 const unsaved = existing.seenDocument && JSON.stringify(existing.seenDocument) !== JSON.stringify(existing.document);
-                Object.assign(existing, { document, seenDocument: structuredClone(document), lastRun: null });
+                Object.assign(existing, { document, seenDocument: structuredClone(document), lastRun: null, openedAsComponent: Boolean(document.component) });
                 const lines = describeModelDiff(diff);
                 return {
                     text: `Opened "${name}" again as ${existing.id} (${counts(document)}). ${diffIsEmpty(diff) ? 'It has not changed since it was last read or saved here.' : `Since it was last read or saved here:\n- ${lines.join('\n- ')}`}${unsaved ? '\nChanges made here and not saved were replaced by the file.' : ''}`,
                     structured: { model: existing.id, file: name, changes: lines }
                 };
             }
-            const created = addModel(document, { file: name, seenDocument: structuredClone(document) });
+            // A component file keeps its component block with its last port gone, as the app keeps it (removeRootPort's keepBlock).
+            const created = addModel(document, { file: name, seenDocument: structuredClone(document), openedAsComponent: Boolean(document.component) });
             return { text: `Opened "${name}" as ${created.id} (${counts(document)}).`, structured: { model: created.id, file: name } };
         }
     });
@@ -552,7 +554,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     tools.push({
         name: 'describe_model',
         title: 'Describe a model',
-        description: 'The model\'s nodes, states (with units and initial values), source terms, relationships, equations, parameters and subsystems, with their ids, as JSON, and the components that may be placed in it (component files in Konjugate\'s folder, or for a project open in Konjugate the person\'s library). A large model is described in full only around the nodes "focus" names.',
+        description: 'The model\'s nodes, states (with units and initial values), source terms, relationships, equations, parameters, subsystems and the states it offers outside as ports, with their ids, as JSON, and the components that may be placed in it (component files in Konjugate\'s folder, or for a project open in Konjugate the person\'s library). A large model is described in full only around the nodes "focus" names.',
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model'],
             properties: {
@@ -576,7 +578,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     tools.push({
         name: 'change_model',
         title: 'Change a model',
-        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships, parameters and resets, set equations, group nodes into subsystems, place components, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
+        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships, parameters and resets, set equations, group nodes into subsystems, place components, offer states outside as ports, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model', 'operations'],
             properties: {
@@ -596,7 +598,11 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             try {
                 const components = operations.some((operation) => operation?.kind === 'placeComponent') ? await workspaceComponents(entry) : new Map();
                 const here = entry.file ? await workspace.resolvePath(entry.file, new Set(['.kjt'])).catch(() => null) : null;
-                prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations }, { components, here: { path: here ?? undefined } });
+                prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations }, {
+                    components, here: { path: here ?? undefined },
+                    // The name a first port gives the model as a component: its file's, as the app names it.
+                    componentName: entry.file ? basename(entry.file).replace(/\.kjt$/i, '') : null, keepComponentBlock: Boolean(entry.openedAsComponent)
+                });
             } catch (error) {
                 if (error.name === 'AssistantProposalError') throw new ToolInputError(`Nothing was changed. ${error.message}`);
                 throw error;
@@ -875,10 +881,13 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         const document = structuredClone(entry.document);
         // The run's settings are kept with it, so the app runs the model as it was run here.
         if (lastRun) setAgentRunConfiguration(document, lastRun.configuration);
+        // A model that became a component here is named for its file, as the app names it when it saves; a component file keeps its name.
+        const fileName = name.endsWith('.kjt') ? name : `${name}.kjt`;
+        if (document.component && !entry.openedAsComponent) document.component.name = basename(fileName).replace(/\.kjt$/i, '');
         const result = lastRun ? await resultForProject(lastRun.resultPath, engineOptions) : null;
         // Its arrays written as a file holds them, with the sentinel (fileFormOfHeld).
         const bytes = await encodeProjectFile(JSON.stringify(fileFormOfHeld(document)), result ? { result } : {});
-        const written = await workspace.write(name.endsWith('.kjt') ? name : `${name}.kjt`, bytes, { overwrite, extensions: new Set(['.kjt']) });
+        const written = await workspace.write(fileName, bytes, { overwrite, extensions: new Set(['.kjt']) });
         Object.assign(entry, { file: written.name, document, seenDocument: structuredClone(document) });
         return { ...written, withRun: Boolean(result) };
     }

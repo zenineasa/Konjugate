@@ -9,7 +9,8 @@ import { nodeUpdates, sayKinds, saysKinds, sourceTermStateId, stateKinds } from 
 import { collectEntityIds } from './graphClipboard.mjs';
 import {
     describeComponentDocument, exposableParameters, exposeParameter, instanceParameters, instancePorts, linkCycle, migrateLegacySubsystems, placeAnotherInstance,
-    placeComponent, setInstanceParameter, syncDefinitions
+    placeComponent, setInstanceParameter, syncDefinitions, declareRootPort, removeRootPort, pruneRootPorts, rootPorts, rootPortSignalProblem,
+    rootPortSignalUsable, setRootPortSignal, rootPortRequires
 } from './components.mjs';
 import { normalizeSubsystemName, subsystemDeletion } from './subsystems.mjs';
 import { distinctPartName } from './boxPorts.mjs';
@@ -21,7 +22,7 @@ const referencePattern = /^[a-z][A-Za-z0-9]*$/;
 const operationKinds = new Set([
     'addNode', 'addState', 'addSourceTerm', 'addEdge', 'addParameter', 'addSharedParameter', 'setEdgeEquation',
     'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'updateArrayParameter', 'removeEntity', 'setProgram', 'addReset', 'updateReset',
-    'addSubsystem', 'updateSubsystem', 'placeComponent', 'exposeParameter'
+    'addSubsystem', 'updateSubsystem', 'placeComponent', 'exposeParameter', 'setPort', 'removePort'
 ]);
 
 // Its message is the English, which is what the model is sent back to fix; the person reads it in their language
@@ -191,7 +192,22 @@ export function summarizeDocumentForAssistant(document) {
             };
         }),
         ...(shared.length ? { sharedParameters: shared } : {}),
-        ...((document.subsystems ?? []).length ? { subsystems: document.subsystems.map((record) => subsystemSummary(document, record)) } : {})
+        ...((document.subsystems ?? []).length ? { subsystems: document.subsystems.map((record) => subsystemSummary(document, record)) } : {}),
+        ...(portsSummary(document))
+    };
+}
+
+// The model's own ports (docs/proposals/rootPorts.md): the states it offers outside, as a component and an FMU export offer them, each
+// with its direction, and for an in port with nothing reaching it the start it stays at, or the test signal it follows when the model
+// runs on its own.
+function portsSummary(document) {
+    const ports = rootPorts(document);
+    if (!ports.length) return {};
+    return {
+        ports: ports.map((port) => ({
+            state: port.stateId, name: port.name, direction: port.direction,
+            ...(port.signal ? { signal: port.signal } : port.direction !== 'out' && !port.reached ? { staysAt: port.startValue } : {})
+        }))
     };
 }
 
@@ -200,7 +216,11 @@ export function summarizeDocumentForAssistant(document) {
 // shared parameter of the model it follows).
 function subsystemSummary(document, record) {
     const definition = (document.subsystemDefinitions ?? []).find((item) => item.id === record.definitionId);
-    const base = { id: record.id, name: record.name, ...(record.parentSubsystemId != null ? { parent: record.parentSubsystemId } : {}) };
+    const base = {
+        id: record.id, name: record.name, ...(record.parentSubsystemId != null ? { parent: record.parentSubsystemId } : {}),
+        ...(record.updates === 'settle' || record.updates === 'oncePerStep' ? { updates: record.updates } : {}),
+        ...(Number.isSafeInteger(record.updatesLimit) && record.updatesLimit > 0 ? { updatesLimit: record.updatesLimit } : {})
+    };
     if (!definition) return base;
     const instances = (document.subsystems ?? []).filter((item) => item.definitionId === record.definitionId).length;
     const link = definition.link && !definition.link.editing ? definition.link : null;
@@ -432,6 +452,8 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     }
 
     const document = structuredClone(projectDocument);
+    // The test signals the model used before: one this proposal leaves unused (its port made an output, or its state reached) is refused.
+    const signalsUsed = new Set(rootPorts(document).filter((port) => port.signal && !rootPortSignalUsable(port)).map((port) => port.key));
     // A member of a relationship array named by an operation (docs/relationshipArrays.md) is changed as the relationship it is: a new
     // value for one member's parameter is its place in the parameter's column; any other change to a member, or its removal, detaches it
     // first, an ordinary relationship the operation then changes.
@@ -449,6 +471,8 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     const temporaryReferences = new Map();
     const changes = [];
     let resetsChanged = false;
+    let portsChanged = false;
+    const signalled = new Set();
 
     const allocate = (operation, kind, value, parent, operationIndex) => {
         const id = idFactory();
@@ -1228,6 +1252,22 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             const id = record.id;
             const before = structuredClone(record);
             if (operation.name !== undefined) record.name = subsystemName(operation.name, operationIndex);
+            // How the Updates of the nodes inside are worked out, as the card's Updates sets it: null leaves them to each node.
+            if (operation.updates !== undefined) {
+                if (operation.updates === null) { delete record.updates; delete record.updatesLimit; }
+                else if (operation.updates === 'settle') record.updates = 'settle';
+                else if (operation.updates === 'oncePerStep') { record.updates = 'oncePerStep'; delete record.updatesLimit; }
+                else throw new AssistantProposalError('assistant.proposal.notUpdates', { field: 'updates' }, operationIndex);
+            }
+            if (operation.updatesLimit !== undefined) {
+                if (operation.updatesLimit === null) delete record.updatesLimit;
+                else {
+                    const limit = requireNumber(operation.updatesLimit, 'updatesLimit', operationIndex);
+                    if (!Number.isSafeInteger(limit) || limit < 1) throw new AssistantProposalError('assistant.proposal.notPositiveInteger', { field: 'updatesLimit' }, operationIndex);
+                    if (record.updates !== 'settle') throw new AssistantProposalError('assistant.proposal.limitNeedsSettle', { name: record.name }, operationIndex);
+                    record.updatesLimit = limit;
+                }
+            }
             let separated = false;
             if (operation.separate !== undefined) {
                 if (operation.separate !== true) throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'separate' }, operationIndex);
@@ -1302,6 +1342,53 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             changes.push({ kind: operation.kind, action: 'add', entityId: record.id, label: t('assistant.change.placeComponent', { name: record.name }) });
             break;
         }
+        case 'setPort': {
+            // A state the model offers outside (docs/proposals/rootPorts.md): declared, renamed, its direction, or the test signal an in
+            // port follows when the model runs on its own, as the Ports list sets them.
+            const state = resolve(operation.stateRef, 'state', operationIndex).value;
+            if (operation.direction !== undefined && !['in', 'out', 'both'].includes(operation.direction)) {
+                throw new AssistantProposalError('assistant.proposal.notPortDirection', { field: 'direction' }, operationIndex);
+            }
+            const name = operation.name === undefined ? null : requireText(operation.name, 'name', operationIndex);
+            const before = structuredClone(document.component?.ports?.find((port) => port.stateId === state.id) ?? null);
+            const declared = declareRootPort(document, {
+                stateId: state.id, name, direction: operation.direction ?? null, componentName: options.componentName ?? null
+            });
+            let next = declared.document;
+            if (operation.signal !== undefined) {
+                if (operation.signal !== null) {
+                    const problem = rootPortSignalProblem(operation.signal);
+                    if (problem) throw new AssistantProposalError('assistant.proposal.badSignal', { problem }, operationIndex);
+                }
+                next = setRootPortSignal(next, declared.key, operation.signal);
+                signalled.add(declared.key);
+            }
+            document.component = next.component;
+            portsChanged = true;
+            const after = document.component.ports.find((port) => port.key === declared.key);
+            const port = rootPorts(document).find((item) => item.key === declared.key);
+            if (!before) {
+                const key = { in: 'assistant.change.portIn', out: 'assistant.change.portOut' }[after.direction] ?? 'assistant.change.portBoth';
+                changes.push({ kind: operation.kind, action: 'add', entityId: state.id, label: t(key, { state: state.symbol, port: port.name }) });
+                break;
+            }
+            const fields = changedFields(before, after);
+            for (const field of Object.keys(before)) if (!(field in after)) fields.push({ field, before: before[field], after: undefined });
+            if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'setPort' }, operationIndex);
+            changes.push({ kind: operation.kind, action: 'update', entityId: state.id, label: t('assistant.change.updatePort', { port: port.name }), fields });
+            break;
+        }
+        case 'removePort': {
+            const state = resolve(operation.stateRef, 'state', operationIndex).value;
+            const port = rootPorts(document).find((item) => item.stateId === state.id);
+            if (!port) throw new AssistantProposalError('assistant.proposal.notPort', { state: state.symbol }, operationIndex);
+            const next = removeRootPort(document, port.key, { keepBlock: Boolean(options.keepComponentBlock) });
+            if (next.component) document.component = next.component;
+            else delete document.component;
+            portsChanged = true;
+            changes.push({ kind: operation.kind, action: 'remove', entityId: state.id, label: t('assistant.change.removePort', { port: port.name }) });
+            break;
+        }
         case 'exposeParameter': {
             const record = requireInstance(resolve(operation.subsystemRef, 'subsystem', operationIndex).value, operationIndex);
             const link = definitionOf(record)?.link;
@@ -1338,6 +1425,29 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     for (const [subsystemId, others] of spread) {
         const names = others.map((id) => subsystemOf(id)?.name).filter(Boolean);
         if (names.length) changes.push({ kind: 'sameComponent', action: 'update', entityId: subsystemId, label: t('assistant.change.sameComponent', { name: subsystemOf(subsystemId)?.name ?? '', others: names.map((item) => `“${item}”`).join(', ') }) });
+    }
+
+    // A port whose state went with this proposal goes too, as deleting its node takes it off on the canvas; a test signal given here is
+    // one the model uses (an in port on an Update nothing reaches), and a file holding one says so in its `requires`.
+    if (document.component?.ports?.length) {
+        const ports = rootPorts(document);
+        const gone = document.component.ports.filter((port) => !ports.some((item) => item.key === port.key));
+        if (gone.length) {
+            const pruned = pruneRootPorts(document, { keepBlock: Boolean(options.keepComponentBlock) });
+            if (pruned.component) document.component = pruned.component;
+            else delete document.component;
+            for (const port of gone) changes.push({ kind: 'removePort', action: 'remove', entityId: port.stateId, label: t('assistant.change.removePort', { port: port.name ?? String(port.key) }) });
+            portsChanged = true;
+        }
+        for (const port of ports.filter((item) => (signalled.has(item.key) || signalsUsed.has(item.key)) && item.signal)) {
+            const unused = rootPortSignalUsable(port);
+            if (unused) throw new AssistantProposalError('assistant.proposal.signalUnused', { port: port.name, reason: unused });
+        }
+    }
+    if (portsChanged) {
+        const requires = rootPortRequires(document.requires, document.component);
+        if (requires.length) document.requires = requires;
+        else delete document.requires;
     }
 
     // A file holding a reset lists "resets" in its `requires` (and "resetCrossings" when a condition crosses), as the canvas writes it.

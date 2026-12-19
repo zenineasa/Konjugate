@@ -36,6 +36,7 @@ import libraryApdu from '@bacnet-js/client/dist/lib/apdu.js';
 import libraryNpdu from '@bacnet-js/client/dist/lib/npdu.js';
 import libraryServices from '@bacnet-js/client/dist/lib/services/index.js';
 import { t } from './i18n.mjs';
+import { bacnetDeviceProblem } from './deviceCheck.mjs';
 
 const Client = Bacnet.default ?? Bacnet;
 const { ObjectType, PropertyIdentifier: property, EngineeringUnits: units, Segmentation } = Bacnet;
@@ -213,6 +214,12 @@ export function unreachableBacnet(device, error) {
     const message = String(error?.message ?? error);
     if (/ENOTFOUND|EAI_AGAIN/i.test(message)) return t('liveTwin.source.bacnetNoComputer', { address });
     if (timedOut(error)) return t('liveTwin.source.bacnetNotAnswering', { address });
+    // The device answered, with a BACnet error: said in words for the ones a setup meets, by its number for the rest.
+    const code = errorCode(error);
+    if (code === 31 && Number.isInteger(device.instance)) return t('liveTwin.source.bacnetNoSuchDevice', { address, instance: String(device.instance) });
+    const known = { 31: 'unknownObject', 32: 'unknownProperty', 27: 'readDenied', 26: 'password', 3: 'busy', 83: 'communicationDisabled', 29: 'serviceDenied' }[code];
+    if (known) return t(`liveTwin.source.bacnetError.${known}`, { address });
+    if (Number.isFinite(code)) return t('liveTwin.source.bacnetError.other', { address, code: String(code), errorClass: /Class:(\d+)/.exec(message)?.[1] ?? '?' });
     return t('liveTwin.source.couldNotConnect', { url: address, reason: message });
 }
 
@@ -356,6 +363,8 @@ function deviceReader(client, device, { perRequest = 20 } = {}) {
 // The device's objects that a twin can read: [{ id, type, typeName, instance, name, description, unit, value, quality, numeric }], with
 // what the device says of itself. A device that cannot be reached throws, in words.
 export async function browseBacnet(device, { maxObjects = 500, timeout = 3000, connect = openClient } = {}) {
+    const problem = bacnetDeviceProblem(device);
+    if (problem) throw new Error(problem);
     const client = await connect({ timeout });
     try {
         const reader = deviceReader(client, device);
@@ -480,7 +489,9 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
         });
         await subscribe();
         if (uniqueObjects.length > covLimit) onNote(t('liveTwin.bacnet.covCapped', { limit: covLimit, count: uniqueObjects.length }));
-        if (!renewal) renewal = setInterval(() => { if (client && !stopped) subscribe().catch(() => {}); }, Math.max(1000, lifetime * 500));
+        // Renewed at half the lifetime, and no less often than the slow poll: a device that restarts forgets its subscriptions, and only a
+        // renewal makes them again, so between restart and renewal its objects are read by the slow poll alone.
+        if (!renewal) renewal = setInterval(() => { if (client && !stopped) subscribe().catch(() => {}); }, Math.max(1000, Math.min(lifetime * 500, slowPoll)));
     }
     const schedule = (delay) => { if (!stopped) timer = setTimeout(poll, delay); };
     const poll = () => (running ??= pollOnce().finally(() => { running = null; }));
@@ -514,7 +525,10 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
             schedule(wait);
         }
     }
-    if (followed.some((entry) => !(entry.objectId.type in offeredTypes) || !Number.isInteger(entry.objectId.instance))) {
+    const problem = bacnetDeviceProblem(device);
+    if (problem) {
+        queueMicrotask(() => onError(new Error(problem)));
+    } else if (followed.some((entry) => !(entry.objectId.type in offeredTypes) || !Number.isInteger(entry.objectId.instance))) {
         queueMicrotask(() => onError(new Error(t('liveTwin.bacnet.notAnObject', { names: followed.filter((entry) => !(entry.objectId.type in offeredTypes)).map((entry) => entry.signal.object).join(', ') }))));
     } else {
         schedule(0);

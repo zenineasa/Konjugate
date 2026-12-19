@@ -61,6 +61,19 @@
         </form>
     </dialog>
 
+    <!-- Back to the setup from a running twin, which stops it (src/twinWindow/room.mjs). -->
+    <dialog id="backToSetupDialog" class="demosDialog" aria-labelledby="backToSetupTitle">
+        <form method="dialog">
+            <h2 id="backToSetupTitle" data-i18n="twin.room.backToSetupTitle">Go back to the setup?</h2>
+            <p class="hint" data-i18n="twin.room.backToSetupStops">The twin stops.</p>
+            <footer>
+                <span class="spacer"></span>
+                <button type="submit" value="cancel" data-i18n="twin.room.keepRunning">Keep it running</button>
+                <button type="submit" value="back" class="primary" id="backToSetupConfirm" data-i18n="twin.room.stopAndGoBack">Stop and go back</button>
+            </footer>
+        </form>
+    </dialog>
+
     <!-- The room's tabs arranged (src/twinWindow/tabs.mjs), from the setup's fifth step or from the room. -->
     <dialog id="arrangeDialog" class="demosDialog followDialog" aria-labelledby="arrangeTitle">
         <form method="dialog">
@@ -181,7 +194,7 @@
                         <label class="field"><span data-i18n="twin.setup.bacnetNetwork">Network number</span><input id="bacnetNetwork" class="narrow" type="number" min="1" max="65534"></label>
                         <label class="field"><span data-i18n="twin.setup.bacnetMac">Address on that network</span><input id="bacnetMac" class="narrow" type="text" spellcheck="false"></label>
                     </details>
-                    <label class="field"><span data-i18n="twin.setup.modbusInterval">Read every</span><select id="bacnetInterval"><option value="5000">5 s</option><option value="10000" selected>10 s</option><option value="30000">30 s</option><option value="60000">60 s</option></select></label>
+                    <label class="field"><span data-i18n="twin.setup.bacnetInterval">Read every</span><select id="bacnetInterval"><option value="5000">5 s</option><option value="10000" selected>10 s</option><option value="30000">30 s</option><option value="60000">60 s</option></select></label>
                     <button id="bacnetBrowse" type="button" data-i18n="twin.setup.bacnetBrowse">Browse the objects</button>
                     <label class="checkField"><input id="bacnetCov" type="checkbox"><span data-i18n="twin.setup.bacnetCov">Follow changes as they happen (change of value), up to eight objects</span></label>
                     <p class="hint modbusHint" data-i18n="twin.setup.bacnetHint">Konjugate only reads: every ten seconds by default, every thirty behind a router, where the network is slow. Find devices listens on the BACnet port (47808) for three seconds; change of value takes places in the device's subscription table, which the building's own system shares.</p>

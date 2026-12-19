@@ -30,6 +30,7 @@
 
 import net from 'node:net';
 import { t } from './i18n.mjs';
+import { modbusDeviceProblem } from './deviceCheck.mjs';
 import { decodeRaw, kinds, parseRegisterMap, planBlocks, readingOf, requestsPerMinute, wrapsAt } from './registerMap.mjs';
 
 export { decodeRaw, parseRegisterMap, planBlocks, readingOf, requestsPerMinute } from './registerMap.mjs';
@@ -73,7 +74,7 @@ export function unreachableDevice(device, error) {
     }
     if (/ECONNREFUSED|ECONNRESET|EPIPE/i.test(message)) return t('liveTwin.source.modbusNotAnswering', { address });
     if (/ENOTFOUND|EAI_AGAIN/i.test(message)) return t('liveTwin.source.modbusNoComputer', { address });
-    if (/ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/i.test(message) || error?.timeout) return t('liveTwin.source.modbusTimeout', { address });
+    if (/ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/i.test(message) || error?.timeout) return t('liveTwin.source.modbusTimeout', { address, unit: String(device.unitId ?? 1) });
     return t('liveTwin.source.couldNotConnect', { url: address, reason: message });
 }
 
@@ -308,7 +309,12 @@ async function readBlocks(connection, rows, { maxRegisters, alone, now }) {
 // "Read the registers": connects, reads every row of the map once and closes. Returns { rows: [{ name, unit, value, quality, raw,
 // problem }], problems, notes }: each row with the number the device returns now, so a wrong address or word order is seen before
 // anything is mapped. A device that cannot be reached throws, in words.
+// A device's settings as the source reads them: what was left out takes its default, and what was given must be one a device can have.
+const checkedDevice = (device) => modbusDeviceProblem({ ...device, port: device.port ?? 502, unitId: device.unitId ?? 1 });
+
 export async function readModbusRegisters(device, mapText, { now = () => Date.now(), maxRegisters = device.maxRegisters ?? 125, openPort } = {}) {
+    const problem = checkedDevice(device);
+    if (problem) throw new Error(problem);
     const { rows, problems, notes } = parseRegisterMap(mapText);
     const connection = connectTo(device, openPort ? { openPort } : {});
     try {
@@ -409,7 +415,10 @@ export function followModbus(device, { map, signals, interval = 1000, now = () =
             schedule(wait);
         }
     }
-    if (missing.length) {
+    const problem = checkedDevice(device);
+    if (problem) {
+        queueMicrotask(() => onError(new Error(problem)));
+    } else if (missing.length) {
         queueMicrotask(() => onError(new Error(t('liveTwin.modbus.notInMap', { names: missing.join(', ') }))));
     } else {
         schedule(0);

@@ -100,3 +100,31 @@ test('requests read the named registers next to each other together, never acros
     assert.equal(requestsPerMinute(rows, 1000), 4 * 60);
     assert.equal(requestsPerMinute(rows, 10000), 4 * 6);
 });
+
+test('a map from a spreadsheet: quoted cells, a semicolon or tab between cells, and a decimal comma where it cannot be a separator', async () => {
+    const { registerMapCells, registerMapCsv } = await import('../src/registerMap.mjs');
+    const quoted = parseRegisterMap('name,kind,address,scale,unit\nFlow,holding,0,"0,1","m3/h, total"');
+    assert.deepEqual(quoted.problems, []);
+    assert.equal(quoted.rows[0].scale, 0.1, 'A quoted decimal comma is a decimal comma.');
+    assert.equal(quoted.rows[0].unit, 'm3/h, total', 'A quoted cell keeps its comma.');
+    const semicolons = parseRegisterMap('name;kind;address;scale;invalid\nFlow;holding;0;0,1;65535 -1');
+    assert.deepEqual(semicolons.problems, []);
+    assert.equal(semicolons.rows[0].scale, 0.1, 'A semicolon map, as a spreadsheet set for a decimal comma saves it.');
+    assert.deepEqual(semicolons.rows[0].invalid, [65535, -1]);
+    const tabs = parseRegisterMap('name\tkind\taddress\tscale\nFlow\tholding\t0\t0.5');
+    assert.equal(tabs.rows[0].scale, 0.5, 'A table pasted with tabs.');
+    assert.equal(parseRegisterMap('name,kind,address,scale\nFlow,holding,0,0,1').rows.length, 0, 'In a comma map an unquoted 0,1 is two cells, not a tenth.');
+    // Written back: a cell with a comma or a quote quoted, and read again whole.
+    const written = registerMapCsv([{ name: 'Flow', kind: 'holding', address: '0', unit: 'm3/h, "total"' }]);
+    assert.equal(registerMapCells(written)[0].unit, 'm3/h, "total"');
+    assert.equal(parseRegisterMap(written).rows[0].unit, 'm3/h, "total"');
+    assert.equal(registerMapCells('name;kind;address\nFlow;holding;3')[0].address, '3', 'The editor reads a semicolon map too.');
+});
+
+test('a scale of 0 is refused, and two rows reading the same registers are pointed out', () => {
+    assert.equal(map(['Flow,holding,0,,,,0,,,,']).rows.length, 0);
+    const overlapping = map(['Energy,holding,1,uint32,,,,,,,', 'Half,holding,2,int16,,,,,,,', 'Status,holding,5,,,0,,,,,', 'Ready,holding,5,,,1,,,,,', 'Apart,input,1,,,,,,,,']);
+    assert.equal(overlapping.rows.length, 5);
+    assert.deepEqual(overlapping.notes.map((note) => note.line), [3], 'Half is inside Energy; two bits of one register, and an input register, are not.');
+    assert.match(overlapping.notes[0].message, /Half[\s\S]*2[\s\S]*Energy[\s\S]*1–2/);
+});

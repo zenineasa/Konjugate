@@ -616,6 +616,13 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .mapTable td.name input { min-width: 140px; }
 .mapTable td.now { min-width: 120px; color: var(--text); white-space: nowrap; }
 .mapTable td.now.bad { color: var(--lean); white-space: normal; }
+/* The choices wide enough for their longest value (discrete, float64, ABCD), and a row's buttons kept on one line. */
+.mapTable td.kind select { min-width: 92px; }
+.mapTable td.type select { min-width: 86px; }
+.mapTable td.order select { min-width: 72px; }
+.mapTable td.counter select { min-width: 60px; }
+.mapTable td.now.bad { min-width: 200px; max-width: 320px; }
+.mapTable td.actions { white-space: nowrap; }
 
 /* A BACnet device behind a router: its network and its address on it, folded away until asked for. */
 .bacnetRoute { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }

@@ -10029,7 +10029,8 @@ export async function runInteractionTests(driver) {
         await restartAndPlay('The reset live twin did not play the whole log.');
 
         // At an hour a second, a sandbox part way: the heater off, run ahead; back to live keeps what was tried as a draft.
-        await evaluate(twin, `window.confirm = () => true; document.querySelector('#roomSetup').click()`);
+        // A twin still running is asked about first, in the window's own dialog; one that has played its log goes straight back.
+        await evaluate(twin, `(() => { document.querySelector('#roomSetup').click(); if (document.querySelector('#backToSetupDialog').open) document.querySelector('#backToSetupConfirm').click(); })()`);
         await waitFor(twin, `!document.querySelector('#setup').hidden`, 'The setup did not come back.');
         await evaluate(twin, `window.__debugTwinWindow.setSpeed(3600)`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
@@ -11527,6 +11528,12 @@ export async function runInteractionTests(driver) {
         const houseEvents = await twinEvents(twin);
         assert.ok(houseEvents.some((text) => trPattern('liveTwin.demoClock', { speed: '1200' }, { within: true }).test(text)), `The demonstration's clock is said: ${houseEvents.join(' | ')}`);
         assert.ok(houseEvents.some((text) => trPattern('liveTwin.bacnetTiming', { seconds: '60' }, { within: true }).test(text)), 'Read once a recorded minute.');
+        // The control room names the device, and going back from the running twin asks first, in the window's own dialog.
+        assert.match(await evaluate(twin, `document.querySelector('#healthSource').textContent`), /^BACnet 127\.0\.0\.1:\d+/);
+        await evaluate(twin, `document.querySelector('#roomSetup').click()`);
+        await waitFor(twin, `document.querySelector('#backToSetupDialog').open`, 'Going back from a running twin did not ask first.');
+        await evaluate(twin, `document.querySelector('#backToSetupDialog button[value="cancel"]').click()`);
+        assert.equal(await evaluate(twin, `document.querySelector('#room').hidden`), false, 'Keep it running stays in the room.');
         await evaluate(twin, `document.querySelector('#roomStop').click()`);
         await waitFor(twin, `${inPage(new RegExp(trAnyCount('twin.room.stoppedAfter', {}, 'moves', { within: true }).source))}.test(document.querySelector('#healthTwin').textContent)`, 'The house\'s twin did not stop.', 15000);
         await evaluate(twin, `document.querySelector('#roomSetup')?.click()`);

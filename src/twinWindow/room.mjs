@@ -39,14 +39,20 @@ export const currentTwin = () => twin;
 export function initRoom(given) {
     host = given;
     $('#roomStop').addEventListener('click', () => host.api.liveTwin.stop());
-    $('#roomSetup').addEventListener('click', async () => {
-        if (twin?.running && !window.confirm(t('twin.room.backToSetupConfirm'))) return;
+    // A running twin is stopped by going back, so it is asked first, in the window's own dialog.
+    const backToSetup = async () => {
         await closeSandbox();
         await host.api.liveTwin.stop();
         twin = null;
         reportStatus();
         host.backToSetup();
+    };
+    $('#roomSetup').addEventListener('click', () => {
+        if (!twin?.running) return backToSetup();
+        $('#backToSetupDialog').returnValue = '';
+        $('#backToSetupDialog').showModal();
     });
+    $('#backToSetupDialog').addEventListener('close', () => { if ($('#backToSetupDialog').returnValue === 'back') backToSetup(); });
     $('#timeScrub').addEventListener('input', () => {
         if (!twin) return;
         const index = Number($('#timeScrub').value);

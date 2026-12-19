@@ -19,6 +19,7 @@ import { alertRateOf, defaultTiming, defaultTrendSpan, medianGap, normalizeTwinS
 import { twinDemonstrations } from '../twinDemonstrations.mjs';
 import { unitConversion } from '../units.mjs';
 import { registerKinds, registerMapCells, registerMapColumns, registerMapCsv, registerOrders, registerTypes, parseRegisterMap, requestsPerMinute } from '../registerMap.mjs';
+import { bacnetDeviceProblem, modbusDeviceProblem } from '../deviceCheck.mjs';
 import { $, $$, cleanError, formatSpan, labelInSentence, reasonInSentence, shown, spanText, sparkline, timingText } from './common.mjs';
 import { abandonRoom, addEvent, addPast, closeRoom, closeTileMenu, currentTwin, handleEvent, initRoom, modelChanged, openRoom, openTileMenu } from './room.mjs';
 import { initEngineer } from './engineer.mjs';
@@ -276,7 +277,7 @@ async function followDemoDevice(variant, speed) {
         $('#modbusPort').value = String(device.port);
         $('#modbusUnit').value = String(device.unitId);
         showModbusMap(device.map, device.mapName);
-        await readModbus();
+        await readModbus({ demoInterval: device.interval });
     }
     if (state.source?.kind !== device.kind) return false;
     Object.assign(state.source, { interval: device.interval, clock: device.clock });
@@ -376,10 +377,11 @@ $('#opcuaBrowse').addEventListener('click', () => browseOpcUa(false));
 // A BACnet device (docs/proposals/bacnetAndModbus.md): "Browse the objects" is OPC UA's "Browse the tags", the objects offered with the
 // names, units and values the device gives. A device behind a router is reached by its network number and its address on that network,
 // and read every thirty seconds by default, since that network is slow.
+// A number field as typed: null when empty, else the number (NaN if it is none), which deviceCheck.mjs says is wrong rather than replaced.
+const typedNumber = (selector) => ($(selector).value.trim() === '' ? null : Number($(selector).value));
 const bacnetDevice = () => {
-    const network = Number($('#bacnetNetwork').value);
-    const instance = Number($('#bacnetInstance').value);
-    return { address: $('#bacnetAddress').value.trim(), network: Number.isInteger(network) && network > 0 ? network : null, mac: $('#bacnetMac').value.trim(), ...($('#bacnetInstance').value !== '' && Number.isInteger(instance) ? { instance } : {}) };
+    const instance = typedNumber('#bacnetInstance');
+    return { address: $('#bacnetAddress').value.trim(), network: typedNumber('#bacnetNetwork'), mac: $('#bacnetMac').value.trim(), ...(instance === null ? {} : { instance }) };
 };
 let bacnetIntervalChosen = false;
 $('#bacnetInterval').addEventListener('change', () => {
@@ -389,8 +391,9 @@ $('#bacnetInterval').addEventListener('change', () => {
 $('#bacnetNetwork').addEventListener('input', () => { if (!bacnetIntervalChosen) $('#bacnetInterval').value = bacnetDevice().network ? '30000' : '10000'; });
 async function browseBacnet({ keep = false } = {}) {
     const device = bacnetDevice();
-    if (!device.address) {
-        sourceStatus(t('twin.setup.source.noAddress'), 'warning');
+    const problem = bacnetDeviceProblem(device);
+    if (problem) {
+        sourceStatus(problem, 'warning');
         return;
     }
     sourceStatus(t('twin.setup.source.browsing', { url: device.address }));
@@ -446,8 +449,8 @@ const modbusMap = { text: '', name: '' };
 // stop bit). A serial line is offered where the app may open a serial port; where it may not (a Snap, the Flatpak), the card says why.
 const rtuChosen = () => $('#modbusTransport').value === 'rtu';
 const modbusDevice = () => {
-    const unitId = Number($('#modbusUnit').value) || 0;
-    if (!rtuChosen()) return { host: $('#modbusHost').value.trim(), port: Number($('#modbusPort').value) || 502, unitId, maxRegisters: 125 };
+    const unitId = typedNumber('#modbusUnit');
+    if (!rtuChosen()) return { host: $('#modbusHost').value.trim(), port: typedNumber('#modbusPort'), unitId, maxRegisters: 125 };
     const [dataBits, parity, stopBits] = $('#modbusFormat').value.split('');
     return { transport: 'rtu', path: $('#modbusSerialPort').value, baudRate: Number($('#modbusBaud').value), dataBits: Number(dataBits), parity: { N: 'none', E: 'even', O: 'odd' }[parity], stopBits: Number(stopBits), unitId, maxRegisters: 125 };
 };
@@ -490,8 +493,15 @@ $('#modbusMapInput').addEventListener('change', async () => {
 });
 $('#modbusInterval').addEventListener('change', () => { if (state.source?.kind === 'modbus') state.source.interval = Number($('#modbusInterval').value); });
 
-async function readModbus({ keep = false } = {}) {
+// `demoInterval`: a demonstration's device, read as often as its recording has readings rather than at the card's choice, which the
+// traffic it states says.
+async function readModbus({ keep = false, demoInterval = null } = {}) {
     const device = modbusDevice();
+    const problem = modbusDeviceProblem(device);
+    if (problem) {
+        sourceStatus(problem, 'warning');
+        return;
+    }
     if (!modbusMap.text.trim()) {
         sourceStatus(t('twin.setup.source.noMap'), 'warning');
         return;
@@ -500,8 +510,9 @@ async function readModbus({ keep = false } = {}) {
     sourceStatus(t('twin.setup.source.readingRegisters', { address }));
     try {
         const answer = await api.liveTwin.readModbus(device, modbusMap.text);
-        const interval = Number($('#modbusInterval').value);
-        state.source = { kind: 'modbus', transport: device.transport ?? 'tcp', ...device, interval, map: modbusMap.text, mapName: modbusMap.name };
+        const interval = demoInterval ?? Number($('#modbusInterval').value);
+        const clock = keep && demoInterval ? state.source?.clock : undefined;
+        state.source = { kind: 'modbus', transport: device.transport ?? 'tcp', ...device, interval, map: modbusMap.text, mapName: modbusMap.name, ...(clock ? { clock } : {}) };
         state.log = null;
         state.modbusRead = new Map(answer.rows.map((row) => [row.name, row]));
         offerSignals(answer.rows.map((row) => ({ id: row.name, name: row.name, unit: row.unit, values: row.value === null ? [] : [row.value] })), { keep });
@@ -511,7 +522,7 @@ async function readModbus({ keep = false } = {}) {
         const text = [
             t('twin.setup.source.readRegisters', { count: answer.rows.length, failed }),
             doubts.length ? t('twin.setup.source.mapProblems', { count: doubts.length, first: doubts[0].message }) : '',
-            t('twin.setup.source.traffic', { requests: requestsPerMinute(parsed, interval) })
+            demoInterval ? t('twin.setup.source.demoTraffic', { interval: formatNumber(demoInterval), requests: requestsPerMinute(parsed, interval) }) : t('twin.setup.source.traffic', { requests: requestsPerMinute(parsed, interval) })
         ].filter(Boolean).join(' ');
         sourceStatus(text, failed || doubts.length ? 'warning' : 'good');
     } catch (error) {
@@ -543,19 +554,25 @@ function mapRowElement(cells) {
         const { problems, notes } = parseRegisterMap(one);
         now.classList.remove('bad');
         if (problems.length) { now.textContent = problems[0].message; now.classList.add('bad'); return; }
+        const device = modbusDevice();
+        const deviceProblem = modbusDeviceProblem(device);
+        if (deviceProblem) { now.textContent = deviceProblem; now.classList.add('bad'); return; }
+        // A note (an address that looks counted from one) is said with whatever the read gave, a failure most of all, since it is then
+        // the likeliest reason.
+        const withNote = (text) => `${text}${notes.length ? ` · ${notes[0].message}` : ''}`;
         now.textContent = '…';
         try {
-            const answer = await api.liveTwin.readModbus(modbusDevice(), one);
+            const answer = await api.liveTwin.readModbus(device, one);
             const result = answer.rows[0];
-            now.textContent = result.problem ?? `${shown(result.value)}${result.unit ? ` ${result.unit}` : ''}${result.quality === 'bad' ? ` (${result.raw})` : ''}${notes.length ? ` · ${notes[0].message}` : ''}`;
+            now.textContent = withNote(result.problem ?? `${shown(result.value)}${result.unit ? ` ${result.unit}` : ''}${result.quality === 'bad' ? ` (${result.raw})` : ''}`);
             now.classList.toggle('bad', Boolean(result.problem) || result.quality === 'bad' || notes.length > 0);
         } catch (error) {
-            now.textContent = cleanError(error);
+            now.textContent = withNote(cleanError(error));
             now.classList.add('bad');
         }
     });
     remove.addEventListener('click', () => tr.remove());
-    const actions = document.createElement('td');
+    const actions = Object.assign(document.createElement('td'), { className: 'actions' });
     actions.append(read, ' ', remove);
     tr.append(now, actions);
     const known = state.modbusRead?.get(cells.name);
@@ -579,10 +596,22 @@ $('#mapSaveAs').addEventListener('click', async () => {
     const name = await api.liveTwin.saveRegisterMap(editedMap(), modbusMap.name);
     if (name) { modbusMap.name = name; $('#modbusMapName').textContent = name; }
 });
+// Done with a row the map cannot read says which first, once: Done again keeps the map as it is, the row kept to be put right later.
+let mapWarnedFor = null;
+$('#mapDone').addEventListener('click', (event) => {
+    const text = editedMap();
+    const { problems } = parseRegisterMap(text);
+    if (!problems.length || mapWarnedFor === text) return;
+    event.preventDefault();
+    mapWarnedFor = text;
+    $('#mapStatus').textContent = t('twin.setup.mapEditor.rowProblem', { row: String(problems[0].line - 1), problem: problems[0].message });
+});
 $('#mapDialog').addEventListener('close', () => {
+    mapWarnedFor = null;
     if ($('#mapDialog').returnValue !== 'done') return;
     showModbusMap(editedMap(), modbusMap.name);
-    if (state.source?.kind === 'modbus') readModbus({ keep: true });
+    // A demonstration's map edited: read again at its pace and by its clock.
+    if (state.source?.kind === 'modbus') readModbus({ keep: true, demoInterval: state.source.clock ? state.source.interval : null });
 });
 
 async function refreshPushState() {
@@ -1009,6 +1038,16 @@ async function saveSetup(setup) {
 }
 
 // The live twin's source, for the setup: only the signals mapped are followed.
+// A BACnet or Modbus device as the control room names its source: the protocol, and the device's address, route and instance or unit.
+function deviceSourceLabel(source) {
+    if (source.kind === 'bacnet') {
+        const address = source.network ? t('twin.setup.source.bacnetRouted', { address: source.address, network: String(source.network), mac: source.mac }) : source.address;
+        return `BACnet ${Number.isInteger(source.instance) ? t('twin.setup.source.bacnetLabel', { address, instance: String(source.instance) }) : address}`; // i18n-ignore: a protocol's name
+    }
+    if (source.kind === 'modbus') return `Modbus ${t('twin.setup.source.modbusLabel', { address: modbusAddress(source), unit: String(source.unitId) })}`; // i18n-ignore: a protocol's name
+    return null;
+}
+
 function twinSource() {
     const mapped = state.rows.filter((row) => row.target);
     const signal = (row, key) => ({ [key]: row.signal.id, name: row.name, role: row.role, unit: row.signal.unit ?? '' });
@@ -1111,7 +1150,7 @@ function buildRun(setup) {
     const names = Object.fromEntries(rows.map((row) => [byId ? row.signal.id : row.name, row.name]));
     const sourceLabel = state.source.kind === 'file' ? (state.log.speed === 'follow' ? t('twin.setup.source.followed', { fileName: state.log.fileName })
         : state.log.speed === 'Infinity' ? t('twin.setup.source.playedFull', { fileName: state.log.fileName })
-        : t('twin.setup.source.playedAt', { fileName: state.log.fileName, speed: state.log.speed })) : state.source.url ?? t('twin.setup.source.pushService');
+        : t('twin.setup.source.playedAt', { fileName: state.log.fileName, speed: state.log.speed })) : state.source.url ?? deviceSourceLabel(state.source) ?? t('twin.setup.source.pushService');
     return { settings, outline, source: twinSource(), sourceLabel, logFileName: state.log?.fileName ?? '', nameOf: (signal) => names[signal] ?? signal, layout: setup.layout, live };
 }
 

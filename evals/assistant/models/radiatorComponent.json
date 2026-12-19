@@ -1,0 +1,118 @@
+{
+  "format": "konjugate",
+  "version": 1,
+  "metadata": {
+    "units": "SI"
+  },
+  "runConfigurations": [],
+  "sharedParameters": [],
+  "nodes": [
+    {
+      "name": "Radiator",
+      "type": "Hot-water radiator",
+      "numerics": {
+        "substepsPerGlobalStep": 1
+      },
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "states": [
+        {
+          "name": "Temperature",
+          "symbol": "temperature",
+          "initialValue": 330,
+          "unit": "K",
+          "id": 2
+        }
+      ],
+      "sourceTerms": [
+        {
+          "state": "temperature",
+          "expression": "-\\frac{\\mathrm{temperature}-\\mathrm{supply}}{\\mathrm{timeConstant}}",
+          "parameters": [
+            {
+              "name": "Supply temperature",
+              "symbol": "supply",
+              "value": 333,
+              "unit": "K",
+              "mode": "constant",
+              "id": 3
+            },
+            {
+              "name": "Time constant",
+              "symbol": "timeConstant",
+              "value": 600,
+              "unit": "s",
+              "mode": "constant",
+              "id": 4
+            }
+          ],
+          "expressionModel": {
+            "latex": "-\\frac{\\mathrm{temperature}-\\mathrm{supply}}{\\mathrm{timeConstant}}",
+            "bindings": [
+              {
+                "kind": "state",
+                "nodeId": 1,
+                "stateId": 2,
+                "symbol": "temperature",
+                "label": "temperature"
+              },
+              {
+                "kind": "parameter",
+                "parameterId": 3,
+                "symbol": "supply",
+                "label": "supply"
+              },
+              {
+                "kind": "parameter",
+                "parameterId": 4,
+                "symbol": "timeConstant",
+                "label": "timeConstant"
+              },
+              {
+                "kind": "time",
+                "symbol": "t",
+                "label": "t (time)"
+              }
+            ],
+            "output": {
+              "stateId": 2
+            },
+            "mathJson": [
+              "Negate",
+              [
+                "Divide",
+                [
+                  "Add",
+                  "temperature",
+                  [
+                    "Negate",
+                    "supply"
+                  ]
+                ],
+                "timeConstant"
+              ]
+            ]
+          },
+          "id": 5
+        }
+      ],
+      "appearance": {
+        "type": "primitive",
+        "shape": "box",
+        "color": "#34727a"
+      },
+      "id": 1
+    }
+  ],
+  "edges": [],
+  "subsystems": [],
+  "edgeGroups": [],
+  "subsystemDefinitions": [],
+  "component": {
+    "name": "Radiator",
+    "ports": []
+  }
+}

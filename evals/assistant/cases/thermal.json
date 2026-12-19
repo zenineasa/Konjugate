@@ -1237,6 +1237,231 @@
           }
         ]
       }
+    },
+    {
+      "id": "groupRooms",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "plain",
+      "split": "test",
+      "model": "twoRoomBuilding",
+      "request": "Group the living room and the bedroom into a subsystem called House.",
+      "expect": {
+        "touches": [
+          "Living room",
+          "Bedroom"
+        ],
+        "assertions": [
+          {
+            "op": "subsystem",
+            "name": "House",
+            "nodes": [
+              "Living room",
+              "Bedroom"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "placeRadiator",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "conversational",
+      "split": "test",
+      "model": "twoRoomBuilding",
+      "components": [
+        {
+          "id": "library:radiator",
+          "model": "radiatorComponent",
+          "link": {
+            "kind": "library",
+            "templateId": "radiator",
+            "templateName": "Radiator",
+            "sha256": null,
+            "savedAt": null
+          }
+        }
+      ],
+      "request": "Could you add the radiator from my library to the house?",
+      "expect": {
+        "assertions": [
+          {
+            "op": "subsystem",
+            "name": "Radiator",
+            "count": 1,
+            "linked": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "anotherHeaterUnit",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "terse",
+      "split": "test",
+      "model": "roomHeaters",
+      "request": "Add a third heater unit like the others.",
+      "expect": {
+        "assertions": [
+          {
+            "op": "subsystem",
+            "name": "Heater unit",
+            "count": 3,
+            "instances": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "exposeHeaterPower",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "indirect",
+      "split": "test",
+      "model": "roomHeaters",
+      "request": "The two heater units should be able to run at different powers.",
+      "expect": {
+        "touches": [
+          "Heater"
+        ],
+        "assertions": [
+          {
+            "op": "subsystem",
+            "name": "Heater unit",
+            "count": 2,
+            "symbol": "power",
+            "value": 1500
+          }
+        ]
+      }
+    },
+    {
+      "id": "onlyOneHeaterCapacity",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "verbose",
+      "split": "test",
+      "model": "roomHeaters",
+      "request": "Change the second heater unit's heat capacity to 8000 J/K, but leave the first heater unit exactly as it is.",
+      "expect": {
+        "touches": [
+          "Heater"
+        ],
+        "assertions": [
+          {
+            "op": "subsystem",
+            "name": "Heater unit 2",
+            "instances": 1
+          },
+          {
+            "op": "termParameter",
+            "node": "Heater",
+            "value": 8000
+          },
+          {
+            "op": "termParameter",
+            "node": "Heater",
+            "value": 5000
+          }
+        ]
+      }
+    },
+    {
+      "id": "dissolveHeaterUnit",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "plain",
+      "split": "test",
+      "model": "roomHeaters",
+      "request": "Dissolve the second heater unit but keep its heater.",
+      "expect": {
+        "touches": [
+          "Heater"
+        ],
+        "assertions": [
+          {
+            "op": "subsystem",
+            "name": "Heater unit 2",
+            "count": 0
+          },
+          {
+            "op": "subsystem",
+            "name": "Heater unit",
+            "count": 1
+          },
+          {
+            "op": "hasNode",
+            "name": "Heater"
+          }
+        ]
+      }
+    },
+    {
+      "id": "secondHeaterPower",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "terse",
+      "split": "test",
+      "model": "roomHeatersExposed",
+      "request": "Second heater unit at 2 kW.",
+      "expect": {
+        "touches": [
+          "Heater"
+        ],
+        "assertions": [
+          {
+            "op": "subsystem",
+            "name": "Heater unit 2",
+            "symbol": "power",
+            "value": 2000
+          },
+          {
+            "op": "subsystem",
+            "name": "Heater unit",
+            "count": 2,
+            "symbol": "power",
+            "value": 1500
+          }
+        ]
+      }
+    },
+    {
+      "id": "linkedHeaterCapacity",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "plain",
+      "split": "test",
+      "model": "roomHeatersLinked",
+      "request": "Make the heater units' heat capacity 6000 J/K.",
+      "expect": {
+        "kind": "clarification"
+      }
+    },
+    {
+      "id": "moveBedroomIntoHouse",
+      "family": "subsystems",
+      "domain": "thermal",
+      "style": "loose",
+      "split": "test",
+      "model": "twoRoomHouse",
+      "request": "put the bedroom in the house subsystem too",
+      "expect": {
+        "touches": [
+          "Bedroom"
+        ],
+        "assertions": [
+          {
+            "op": "subsystem",
+            "name": "House",
+            "nodes": [
+              "Living room",
+              "Bedroom"
+            ]
+          }
+        ]
+      }
     }
   ]
 }

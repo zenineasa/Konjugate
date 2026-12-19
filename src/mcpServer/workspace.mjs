@@ -5,7 +5,7 @@
 // out, is refused. Only models (.kjt) and data (.csv) are read or written. What the server last read or wrote of each file is kept as a
 // SHA-256, so a save never writes over a change it has not seen (the person's, in the app) without saying so.
 
-import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { sha256Hex } from '../projectFile.mjs';
@@ -85,5 +85,11 @@ export async function openWorkspace(folder = defaultWorkspace()) {
         return { path, name: display(path) };
     }
 
-    return Object.freeze({ root, resolvePath, read, write, display });
+    // The files directly in the folder with one of `extensions`, by name: at most `limit`, in name order.
+    async function list(extensions, { limit = 200 } = {}) {
+        const entries = await readdir(root, { withFileTypes: true });
+        return entries.filter((entry) => entry.isFile() && extensions.has(extname(entry.name).toLowerCase())).map((entry) => entry.name).sort().slice(0, limit);
+    }
+
+    return Object.freeze({ root, resolvePath, read, write, display, list });
 }

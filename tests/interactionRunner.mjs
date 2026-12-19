@@ -3351,6 +3351,60 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: !driver.capabilities.osFileOpen && 'an agent reaches the desktop app\'s windows; the web edition has none' });
 
+    // docs/proposals/assistantDriftCheck.md, stage 3: the assistant's subsystem operations reach the app the way its other changes do. An
+    // agent groups a node, the person keeps that subsystem in My library, and the agent, offered it, places it linked to the entry.
+    await run('An agent groups a node into a subsystem and places a component from the person\'s library, each a proposal the person applies', async () => {
+        await freshExample('thermalEquilibrium');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
+        const { call, close } = await startAgentServer(folder);
+        const proxy = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${JSON.stringify(name)} && getComputedStyle(label.parentElement).display !== 'none')`;
+        let entryId = null;
+        try {
+            await evaluate(window, `document.querySelector('#settingsClose').click()`);
+            await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
+            const model = (await call('list_app_projects', {})).structuredContent.projects.find((item) => item.title === 'thermalEquilibrium').window;
+            const proposeAndApply = async (operations, summary) => {
+                const pending = call('change_model', { model, summary, operations }, 60000);
+                // Refused, the agent is told why: said with the failure.
+                let refusal = null;
+                pending.then((answer) => { if (answer?.isError) refusal = answer.content[0].text; }, () => {});
+                await waitFor(window, `!document.querySelector('#assistantProposal').hidden && !document.querySelector('#applyAssistantProposal').disabled`, `“${summary}” was not shown as a proposal.`, 20000)
+                    .catch((error) => { throw new Error(`${error.message}${refusal ? ` The agent was told: ${refusal}` : ''}`); });
+                await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
+                const answered = await pending;
+                assert.equal(answered.structuredContent?.applied, true, answered.content[0].text);
+            };
+            await proposeAndApply([{ kind: 'addSubsystem', ref: 'hot', name: 'Hot side', nodeRefs: [1] }], 'Group the hot body');
+            const grouped = await evaluate(window, `(() => { const document = window.__debugProject.serialize(); const record = document.subsystems.find((item) => item.name === 'Hot side'); return { definitionId: record?.definitionId ?? null, node: document.nodes.find((node) => node.id === 1).subsystemId ?? null, id: record?.id ?? null }; })()`);
+            assert.ok(grouped.definitionId !== null, 'The new subsystem is an instance of a component.');
+            assert.equal(grouped.node, grouped.id, 'The hot body is in it.');
+            await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
+            // The person keeps it in My library.
+            await waitFor(window, `Boolean(${proxy('Hot side')})`, 'The subsystem is not on the canvas.');
+            await clickElement(window, `${proxy('Hot side')}.querySelector('strong')`);
+            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden')`, 'The subsystem\'s card did not open.');
+            await evaluate(window, `document.querySelector('#saveTemplateButton').click()`);
+            await waitFor(window, `document.querySelector('#templateDialog').open`, 'Save to my library did not open.');
+            await evaluate(window, `(() => { document.querySelector('#templateName').value = 'Agent heater'; document.querySelector('#templateSubmit').click(); })()`);
+            await waitFor(window, `window.componentLibrary.list().then((templates) => templates.some((template) => template.name === 'Agent heater' && template.kind === 'component'))`, 'The component was not saved to the library.');
+            entryId = (await evaluate(window, `window.componentLibrary.list()`)).find((template) => template.name === 'Agent heater').id;
+            await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+            // Offered to the agent among what may be placed, and placed linked to the entry.
+            const described = await call('describe_model', { model });
+            assert.ok((described.structuredContent.components ?? []).some((item) => item.id === `library:${entryId}` && item.name === 'Agent heater'), described.content[0].text.slice(0, 2000));
+            await proposeAndApply([{ kind: 'placeComponent', ref: 'placed', component: `library:${entryId}` }], 'Place the library heater');
+            const link = await evaluate(window, `(() => { const document = window.__debugProject.serialize(); const record = document.subsystems.find((item) => item.name === 'Agent heater'); return record ? document.subsystemDefinitions.find((definition) => definition.id === record.definitionId)?.link ?? null : null; })()`);
+            assert.equal(link?.kind, 'library', 'The placed component is linked to the library entry.');
+            assert.equal(link.templateId, entryId);
+            await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
+            await waitFor(window, `Boolean(${proxy('Agent heater')})`, 'The placed component is not on the canvas.');
+        } finally {
+            if (entryId) await evaluate(window, `window.componentLibrary.removeUser(${JSON.stringify(entryId)})`).catch(() => {});
+            await close();
+            await rm(folder, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.osFileOpen && 'an agent reaches the desktop app\'s windows; the web edition has none' });
+
     await run('Settings › Providers chooses the C++ compiler, and Konjugate\'s own is prepared once for the first build, said in a notice', async () => {
         // docs/proposals/oneCompilerEveryPlatform.md, recommendations 3 and 4: Automatic, this computer's, Konjugate's or another; which
         // builds now and why; Konjugate's compiler unpacked the first time a build needs it, under its notice.

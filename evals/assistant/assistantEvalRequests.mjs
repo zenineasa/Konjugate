@@ -7,11 +7,11 @@
 
 export const evalFamilies = Object.freeze([
     'addNode', 'addState', 'addParameter', 'multiStep', 'setEquation', 'updateValue', 'updateParameter', 'updateNode',
-    'updateEdge', 'enableDisable', 'remove', 'units', 'reference', 'clarification', 'history', 'updates', 'sharedParameter', 'resets'
+    'updateEdge', 'enableDisable', 'remove', 'units', 'reference', 'clarification', 'history', 'updates', 'sharedParameter', 'resets', 'subsystems'
 ]);
 export const evalStyles = Object.freeze(['terse', 'plain', 'conversational', 'indirect', 'verbose', 'loose', 'typos', 'multiPart']);
 export const evalDomainModels = Object.freeze({
-    thermal: ['heatedWaterTank', 'thermalManagement', 'twoRoomBuilding', 'thermalEquilibrium', 'blank'],
+    thermal: ['heatedWaterTank', 'thermalManagement', 'twoRoomBuilding', 'thermalEquilibrium', 'roomHeaters', 'roomHeatersExposed', 'roomHeatersLinked', 'twoRoomHouse', 'blank'],
     electrical: ['singleJointActuator', 'wheeledRobotDrivetrain', 'batteryPoweredJoint', 'blank'],
     mechanical: ['springMassDamper', 'fourBarLinkage', 'fallingBall', 'bouncingBall', 'blank'],
     robotics: ['articulatedRoboticArm', 'positionControlledJoint', 'blank'],

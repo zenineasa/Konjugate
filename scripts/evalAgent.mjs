@@ -17,7 +17,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { blankEvalDocument } from '../evals/assistant/assistantEval.mjs';
-import { loadEvalBase, loadEvalCases } from '../evals/assistant/assistantEvalFiles.mjs';
+import { loadEvalBase, loadEvalCases, loadEvalComponents } from '../evals/assistant/assistantEvalFiles.mjs';
 import { agentModelFile, agentPrompt, readAgentStream, scoreAgentCase, summarizeAgentResults } from '../evals/assistant/agentEval.mjs';
 import { validateWithEngine } from '../src/engineAdapter.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
@@ -107,6 +107,10 @@ async function runCase(evalCase) {
         await mkdir(join(folder, 'work'));
         const original = await encodeProjectFile(JSON.stringify(base));
         await writeFile(join(folder, 'agent', agentModelFile), original);
+        // What the case offers to place, as component files in the agent's folder, which the server offers by file.
+        for (const [id, offered] of await loadEvalComponents(evalCase)) {
+            await writeFile(join(folder, 'agent', `${id.replace(/^\w+:/, '').replace(/[^\w.-]+/g, '-')}.kjt`), await encodeProjectFile(JSON.stringify(offered.document)));
+        }
         const { stdout, failure } = await runAgent(agentPrompt(evalCase), folder);
         const transcript = readAgentStream(stdout);
         const saved = await readFile(join(folder, 'agent', agentModelFile));

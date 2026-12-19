@@ -7,6 +7,12 @@ import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 import { nodeUpdates, sayKinds, saysKinds, sourceTermStateId, stateKinds } from './ratesAndUpdates.mjs';
 import { collectEntityIds } from './graphClipboard.mjs';
+import {
+    describeComponentDocument, exposableParameters, exposeParameter, instanceParameters, instancePorts, linkCycle, migrateLegacySubsystems, placeAnotherInstance,
+    placeComponent, setInstanceParameter, syncDefinitions
+} from './components.mjs';
+import { normalizeSubsystemName, subsystemDeletion } from './subsystems.mjs';
+import { distinctPartName } from './boxPorts.mjs';
 import { readResetCondition, readResetValue, relationshipResetAdds, relationshipResetCandidates, relationshipResetFromFields, requiresWithResets, resetAdds, resetBindingCandidates, resetFromFields } from './resets.mjs';
 
 export const assistantProposalVersion = 1;
@@ -14,7 +20,8 @@ const symbolPattern = /^[a-z][A-Za-z0-9]*$/;
 const referencePattern = /^[a-z][A-Za-z0-9]*$/;
 const operationKinds = new Set([
     'addNode', 'addState', 'addSourceTerm', 'addEdge', 'addParameter', 'addSharedParameter', 'setEdgeEquation',
-    'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'updateArrayParameter', 'removeEntity', 'setProgram', 'addReset', 'updateReset'
+    'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'updateArrayParameter', 'removeEntity', 'setProgram', 'addReset', 'updateReset',
+    'addSubsystem', 'updateSubsystem', 'placeComponent', 'exposeParameter'
 ]);
 
 // Its message is the English, which is what the model is sent back to fix; the person reads it in their language
@@ -76,6 +83,8 @@ function projectEntities(document) {
     for (const shared of document.sharedParameters ?? []) {
         entities.set(shared.id, { kind: 'parameter', value: shared, parent: { id: shared.id, name: 'shared parameters' }, shared: true });
     }
+    // Subsystems (docs/subsystems.md): a top-level one is an instance of a component definition, each nested one a part of it.
+    for (const subsystem of document.subsystems ?? []) entities.set(subsystem.id, { kind: 'subsystem', value: subsystem });
     for (const edge of document.edges) {
         entities.set(edge.id, { kind: 'edge', value: edge });
         for (const parameter of edge.parameters ?? []) entities.set(parameter.id, { kind: 'parameter', value: parameter, parent: edge });
@@ -140,6 +149,7 @@ export function summarizeDocumentForAssistant(document) {
             const updates = holdsUpdate ? nodeUpdates(node, explicit, document.subsystems ?? []) : null;
             return {
                 id: node.id, name: node.name, type: node.type, enabled: node.enabled !== false,
+                ...(node.subsystemId != null ? { subsystem: node.subsystemId } : {}),
                 states: node.states.map((state) => ({
                     id: state.id, name: state.name, symbol: state.symbol, initialValue: state.initialValue, unit: state.unit,
                     ...(isUpdate(state) ? { kind: 'update' } : {})
@@ -180,7 +190,41 @@ export function summarizeDocumentForAssistant(document) {
                 ...((edge.resets ?? []).length ? { resets: edge.resets.map((reset) => resetSummary(reset, relationshipResetAdds(edge, document.nodes, reset))) } : {})
             };
         }),
-        ...(shared.length ? { sharedParameters: shared } : {})
+        ...(shared.length ? { sharedParameters: shared } : {}),
+        ...((document.subsystems ?? []).length ? { subsystems: document.subsystems.map((record) => subsystemSummary(document, record)) } : {})
+    };
+}
+
+// A subsystem (docs/subsystems.md): its parent, and for an instance of a component how many instances share its definition, where a
+// linked one lives, the states its ports offer and its exposed parameters, each by its key with this instance's value (or the
+// shared parameter of the model it follows).
+function subsystemSummary(document, record) {
+    const definition = (document.subsystemDefinitions ?? []).find((item) => item.id === record.definitionId);
+    const base = { id: record.id, name: record.name, ...(record.parentSubsystemId != null ? { parent: record.parentSubsystemId } : {}) };
+    if (!definition) return base;
+    const instances = (document.subsystems ?? []).filter((item) => item.definitionId === record.definitionId).length;
+    const link = definition.link && !definition.link.editing ? definition.link : null;
+    const ports = instancePorts(document, record.id).map((port) => ({ name: port.name, state: port.stateId, direction: port.direction }));
+    const parameters = instanceParameters(document, record.id).map((parameter) => ({
+        key: parameter.key, name: parameter.name, symbol: parameter.symbol, unit: parameter.unit,
+        ...(parameter.boundTo != null ? { sharedParameterId: parameter.boundTo } : { value: parameter.value }),
+        ...(parameter.boundTo == null && parameter.value !== parameter.defaultValue ? { defaultValue: parameter.defaultValue } : {})
+    }));
+    return {
+        ...base, ...(instances > 1 ? { instances } : {}),
+        ...(link ? { linked: link.kind === 'library' ? `library: ${link.templateName ?? ''}` : `file: ${link.fileName ?? link.path ?? ''}` } : {}),
+        ...(ports.length ? { ports } : {}), ...(parameters.length ? { parameters } : {})
+    };
+}
+
+// A component the assistant may place (from the library, or a component file the host offers), as MODEL CONTEXT lists it under
+// `components`: `id` is what placeComponent names, the rest what the review card shows before placing.
+export function assistantComponentEntry(id, componentDocument) {
+    const described = describeComponentDocument(componentDocument);
+    return {
+        id, name: described.name ?? id, ...(described.description ? { description: described.description } : {}),
+        ...(described.ports.length ? { ports: described.ports.map((port) => ({ name: port.name, unit: port.unit, direction: port.direction })) } : {}),
+        ...(described.parameters.length ? { parameters: described.parameters.map((parameter) => ({ key: parameter.key, name: parameter.name, symbol: parameter.symbol, unit: parameter.unit, value: parameter.value })) } : {})
     };
 }
 
@@ -396,10 +440,14 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     // After every id the document uses (a reset's and anything else with one, not only what an operation can name), a relationship
     // array's members' included (their numbering's, written in no `id` field).
     let nextEntityId = Math.max(0, ...entities.keys(), ...collectEntityIds(document), ...(document.relationshipArrays ?? []).map(largestArrayId)) + 1;
-    const idFactory = options.idFactory ?? (() => nextEntityId++);
+    const usedIds = new Set(collectEntityIds(document));
+    // Past any id in use: a component placed brings the ids of its definition's own document, which this counter may reach.
+    const idFactory = options.idFactory ?? (() => {
+        while (usedIds.has(nextEntityId) || entities.has(nextEntityId)) nextEntityId += 1;
+        return nextEntityId++;
+    });
     const temporaryReferences = new Map();
     const changes = [];
-    const usedIds = new Set(collectEntityIds(document));
     let resetsChanged = false;
 
     const allocate = (operation, kind, value, parent, operationIndex) => {
@@ -523,6 +571,130 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         else delete owner.resets;
     };
 
+    // A node taken away, with the relationships at it and their resets; a relationship array keeps its other members, the node a hole in
+    // its list (docs/relationshipArrays.md).
+    const removeNode = (key) => {
+        const node = entities.get(key)?.value ?? document.nodes.find((item) => item.id === key);
+        const removedEdges = document.edges.filter((edge) => edge.source.nodeId === key || edge.target.nodeId === key);
+        const edgeIds = removedEdges.map((edge) => edge.id);
+        document.edges = document.edges.filter((edge) => !edgeIds.includes(edge.id));
+        edgeIds.forEach((id) => entities.delete(id));
+        removedEdges.flatMap((edge) => edge.parameters ?? []).forEach((parameter) => entities.delete(parameter.id));
+        for (const owner of [node, ...removedEdges]) dropResets(owner, () => true);
+        for (const item of [...node.states, ...node.sourceTerms, ...node.sourceTerms.flatMap((term) => term.parameters ?? [])]) entities.delete(item.id);
+        document.nodes = document.nodes.filter((item) => item.id !== key);
+        entities.delete(key);
+        for (const record of document.relationshipArrays ?? []) {
+            if (record.members.pattern === 'pairs') record.members.pairs = record.members.pairs.map((pair) => pair.map((id) => (id === key ? null : id)));
+            else record.members.nodes.list = record.members.nodes.list.map((id) => (id === key ? null : id));
+        }
+    };
+
+    // Subsystems and components (docs/subsystems.md), changed as the canvas changes them, through src/components.mjs. Every new id
+    // comes from the proposal's own (`take`). A change made through a function of src/components.mjs, which returns a new document,
+    // is taken in its place (`adopt`), and the entities are found again in it (`refreshEntities`).
+    const take = () => {
+        const id = idFactory();
+        if (!Number.isSafeInteger(id) || id <= 0) throw new AssistantProposalError('assistant.proposal.idNotInteger');
+        if (entities.has(id) || usedIds.has(id)) throw new AssistantProposalError('assistant.proposal.idDuplicate');
+        usedIds.add(id);
+        return id;
+    };
+    const refreshEntities = () => {
+        entities.clear();
+        for (const [id, entity] of projectEntities(document)) entities.set(id, entity);
+        for (const id of collectEntityIds(document)) usedIds.add(id);
+    };
+    const adopt = (next) => {
+        for (const key of Object.keys(document)) if (!(key in next)) delete document[key];
+        Object.assign(document, next);
+        refreshEntities();
+    };
+    const subsystemOf = (id) => (document.subsystems ?? []).find((item) => item.id === id) ?? null;
+    const definitionOf = (record) => (document.subsystemDefinitions ?? []).find((item) => item.id === record?.definitionId) ?? null;
+    // The instance a place lies in (the subsystem itself, if it is one), or null at the top.
+    const owningInstanceId = (subsystemId) => {
+        const seen = new Set();
+        for (let current = subsystemOf(subsystemId); current && !seen.has(current.id); current = subsystemOf(current.parentSubsystemId)) {
+            seen.add(current.id);
+            if (current.definitionId != null) return current.id;
+        }
+        return null;
+    };
+    const subtreeOf = (subsystemId) => {
+        const ids = new Set([subsystemId]);
+        for (let grew = true; grew;) {
+            grew = false;
+            for (const item of document.subsystems ?? []) if (ids.has(item.parentSubsystemId ?? null) && !ids.has(item.id)) { ids.add(item.id); grew = true; }
+        }
+        return ids;
+    };
+    const forgetKeys = (value) => {
+        if (Array.isArray(value)) value.forEach(forgetKeys);
+        else if (value && typeof value === 'object') {
+            delete value.definitionKey;
+            Object.values(value).forEach(forgetKeys);
+        }
+    };
+    // A node that leaves the instance it was made in (moved out, or its subsystem dissolved) is no longer made from its definition: it
+    // loses its keys, as do the relationships at it and a relationship array all of whose nodes leave, as on the canvas.
+    const leaveInstance = (nodes) => {
+        const ids = new Set(nodes.map((node) => node.id));
+        nodes.forEach(forgetKeys);
+        document.edges.filter((edge) => ids.has(edge.source.nodeId) || ids.has(edge.target.nodeId)).forEach(forgetKeys);
+        for (const record of document.relationshipArrays ?? []) {
+            const members = (record.members.pattern === 'pairs' ? record.members.pairs.flat() : record.members.nodes.list).filter((id) => id != null);
+            if (record.definitionKey != null && members.length && members.every((id) => ids.has(id))) delete record.definitionKey;
+        }
+    };
+    const separate = (record) => {
+        const definition = definitionOf(record);
+        const shared = (document.subsystems ?? []).filter((item) => item.definitionId === record.definitionId).length > 1;
+        if (!shared && !definition.link) return false;
+        const copy = { id: take(), document: structuredClone(definition.document) };
+        document.subsystemDefinitions.push(copy);
+        record.definitionId = copy.id;
+        return true;
+    };
+    // Instances brought in step with their definitions, as the canvas does after an edit (syncDefinitions): a change inside one is
+    // written to its definition and carried to the other instances. A change inside a linked component is refused (it is changed
+    // where it lives, and the canvas would put it back), as are two instances of one component changed differently. Run before a
+    // function of src/components.mjs, which brings them in step itself, and after the last operation.
+    const spread = new Map();
+    const settle = () => {
+        if (!(document.subsystems ?? []).length && !(document.subsystemDefinitions ?? []).length) return;
+        migrateLegacySubsystems(document, { allocateId: take });
+        const report = syncDefinitions(document, { allocateId: take });
+        if (report.reverted.length) {
+            const names = report.reverted.map((id) => `“${subsystemOf(id)?.name ?? id}”`).join(', ');
+            const link = definitionOf(subsystemOf(report.reverted[0]))?.link ?? {};
+            throw new AssistantProposalError(link.kind === 'library' ? 'assistant.proposal.insideLinkedLibrary' : 'assistant.proposal.insideLinkedFile',
+                { names, source: link.templateName ?? link.fileName ?? link.path ?? '' });
+        }
+        if (report.conflicts.length) {
+            const names = (document.subsystems ?? []).filter((item) => report.conflicts.includes(item.definitionId)).map((item) => `“${item.name}”`).join(', ');
+            throw new AssistantProposalError('assistant.proposal.instancesDiffer', { names });
+        }
+        for (const item of report.spread) if (item.others.length) spread.set(item.subsystemId, item.others);
+        refreshEntities();
+    };
+    const requireInstance = (record, operationIndex) => {
+        // One grouped earlier in this proposal becomes an instance when it settles, as the canvas makes a plain top-level subsystem one.
+        if (record.definitionId == null) {
+            settle();
+            record = subsystemOf(record.id) ?? record;
+        }
+        if (record.definitionId == null) throw new AssistantProposalError('assistant.proposal.notInstance', { name: record.name }, operationIndex);
+        return record;
+    };
+    const subsystemName = (value, operationIndex) => normalizeSubsystemName(requireText(value, 'name', operationIndex));
+    const requirePosition = (position, operationIndex) => {
+        if (!Array.isArray(position) || position.length !== 3 || position.some((item) => !Number.isFinite(item))) {
+            throw new AssistantProposalError('assistant.proposal.notPosition', { field: 'position' }, operationIndex);
+        }
+        return [...position];
+    };
+
     proposal.operations.forEach((operation, operationIndex) => {
         switch (operation.kind) {
         case 'addNode': {
@@ -545,6 +717,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 sourceTerms: [],
                 appearance: { type: 'primitive', shape, color }
             };
+            if (operation.subsystemRef != null) node.subsystemId = resolve(operation.subsystemRef, 'subsystem', operationIndex).value.id;
             allocate(operation, 'node', node, null, operationIndex);
             document.nodes.push(node);
             changes.push({ kind: operation.kind, action: 'add', entityId: node.id, label: `Add node “${name}”` });
@@ -706,7 +879,18 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 if (!Number.isInteger(limit) || limit < 1) throw new AssistantProposalError('assistant.proposal.notPositiveInteger', { field: 'updatesLimit' }, operationIndex);
                 node.updatesLimit = limit;
             }
+            // Moved into a subsystem, or to the top (null); one that changes instance leaves the one it was made in.
+            if (operation.subsystemRef !== undefined) {
+                const target = operation.subsystemRef === null ? null : resolve(operation.subsystemRef, 'subsystem', operationIndex).value.id;
+                const from = node.subsystemId ?? null;
+                if (target !== from && owningInstanceId(target) !== owningInstanceId(from)) leaveInstance([node]);
+                if (target === null) delete node.subsystemId;
+                else node.subsystemId = target;
+            }
             const fields = changedFields(before, node);
+            if ((before.subsystemId ?? null) !== (node.subsystemId ?? null) && !fields.some((item) => item.field === 'subsystemId')) {
+                fields.push({ field: 'subsystemId', before: before.subsystemId ?? null, after: null });
+            }
             if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateNode' }, operationIndex);
             changes.push({ kind: operation.kind, action: 'update', entityId: node.id, focusEntityId: node.id, label: `Update node “${before.name}”`, fields });
             break;
@@ -831,23 +1015,37 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             const key = temporaryReferences.get(operation.entityRef) ?? operation.entityRef;
             const entity = entities.get(key);
             if (!entity) throw missingReference(document, operation.entityRef, operationIndex);
+            if (operation.keepContents !== undefined && entity.kind !== 'subsystem') throw new AssistantProposalError('assistant.proposal.keepContentsOfSubsystem', {}, operationIndex);
             let label;
             let focusEntityId = null;
             if (entity.kind === 'node') {
                 focusEntityId = key;
                 label = t('assistant.change.removeNode', { node: entity.value.name });
-                const removedEdges = document.edges.filter((edge) => edge.source.nodeId === key || edge.target.nodeId === key);
-                const edgeIds = removedEdges.map((edge) => edge.id);
-                document.edges = document.edges.filter((edge) => !edgeIds.includes(edge.id));
-                edgeIds.forEach((id) => entities.delete(id));
-                removedEdges.flatMap((edge) => edge.parameters).forEach((parameter) => entities.delete(parameter.id));
-                for (const owner of [entity.value, ...removedEdges]) dropResets(owner, () => true);
-                for (const item of [...entity.value.states, ...entity.value.sourceTerms, ...entity.value.sourceTerms.flatMap((term) => term.parameters ?? [])]) entities.delete(item.id);
-                document.nodes = document.nodes.filter((node) => node.id !== key);
-                // A relationship array keeps its other members: the node is a hole in its list (docs/relationshipArrays.md).
-                for (const record of document.relationshipArrays ?? []) {
-                    if (record.members.pattern === 'pairs') record.members.pairs = record.members.pairs.map((pair) => pair.map((id) => (id === key ? null : id)));
-                    else record.members.nodes.list = record.members.nodes.list.map((id) => (id === key ? null : id));
+                removeNode(key);
+            } else if (entity.kind === 'subsystem') {
+                // Dissolved ("keepContents"): its nodes and subsystems go to its parent as they are, made from no definition now. Deleted:
+                // with everything in it and the relationships to it, as Delete subsystem does.
+                const record = entity.value;
+                const parent = record.parentSubsystemId ?? null;
+                const inside = subtreeOf(key);
+                if (operation.keepContents === true) {
+                    label = t('assistant.change.dissolveSubsystem', { name: record.name });
+                    leaveInstance(document.nodes.filter((node) => inside.has(node.subsystemId ?? null)));
+                    for (const item of document.subsystems) if (item !== record && inside.has(item.id)) delete item.definitionKey;
+                    for (const node of document.nodes) {
+                        if ((node.subsystemId ?? null) !== key) continue;
+                        if (parent === null) delete node.subsystemId;
+                        else node.subsystemId = parent;
+                    }
+                    for (const item of document.subsystems) if (item.parentSubsystemId === key) item.parentSubsystemId = parent;
+                    document.subsystems = document.subsystems.filter((item) => item !== record);
+                } else {
+                    if (operation.keepContents !== undefined && operation.keepContents !== false) throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'keepContents' }, operationIndex);
+                    label = t('assistant.change.removeSubsystem', { name: record.name });
+                    const plan = subsystemDeletion({ subsystems: document.subsystems, nodes: document.nodes, edges: document.edges, subsystemId: key });
+                    plan.nodeIds.forEach(removeNode);
+                    document.subsystems = document.subsystems.filter((item) => !inside.has(item.id));
+                    inside.forEach((id) => entities.delete(id));
                 }
             } else if (entity.kind === 'edge') {
                 focusEntityId = key;
@@ -1010,6 +1208,114 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             resetsChanged = true;
             break;
         }
+        case 'addSubsystem': {
+            const name = subsystemName(operation.name, operationIndex);
+            if (!Array.isArray(operation.nodeRefs) || !operation.nodeRefs.length) throw new AssistantProposalError('assistant.proposal.required', { field: 'nodeRefs' }, operationIndex);
+            const nodes = [...new Set(operation.nodeRefs.map((reference) => resolve(reference, 'node', operationIndex).value))];
+            // In the place they are all in, as Create subsystem groups what is selected in one view.
+            const parent = nodes[0].subsystemId ?? null;
+            if (nodes.some((node) => (node.subsystemId ?? null) !== parent)) throw new AssistantProposalError('assistant.proposal.subsystemNodesApart', {}, operationIndex);
+            const position = [0, 1, 2].map((axis) => nodes.reduce((sum, node) => sum + Number(node.position?.[axis] ?? 0), 0) / nodes.length);
+            const record = { id: 0, name, parentSubsystemId: parent, position };
+            allocate(operation, 'subsystem', record, null, operationIndex);
+            document.subsystems = [...(document.subsystems ?? []), record];
+            nodes.forEach((node) => { node.subsystemId = record.id; });
+            changes.push({ kind: operation.kind, action: 'add', entityId: record.id, label: t('assistant.change.addSubsystem', { name, count: nodes.length }) });
+            break;
+        }
+        case 'updateSubsystem': {
+            const record = resolve(operation.subsystemRef, 'subsystem', operationIndex).value;
+            const id = record.id;
+            const before = structuredClone(record);
+            if (operation.name !== undefined) record.name = subsystemName(operation.name, operationIndex);
+            let separated = false;
+            if (operation.separate !== undefined) {
+                if (operation.separate !== true) throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'separate' }, operationIndex);
+                separated = separate(requireInstance(record, operationIndex));
+            }
+            // Each exposed parameter: its own value, the model's shared parameter it follows, or the component's default.
+            if (operation.parameters !== undefined) {
+                requireInstance(record, operationIndex);
+                if (!Array.isArray(operation.parameters) || !operation.parameters.length) throw new AssistantProposalError('assistant.proposal.required', { field: 'parameters' }, operationIndex);
+                settle();
+                for (const setting of operation.parameters) {
+                    const exposed = instanceParameters(document, id).find((parameter) => parameter.key === setting?.key);
+                    if (!exposed) throw new AssistantProposalError('assistant.proposal.notExposed', { key: String(setting?.key ?? ''), name: record.name }, operationIndex);
+                    const given = ['value', 'sharedParameterRef', 'default'].filter((field) => setting[field] !== undefined);
+                    if (given.length !== 1) throw new AssistantProposalError('assistant.proposal.oneParameterSetting', { key: String(setting.key) }, operationIndex);
+                    let value = null;
+                    if (setting.value !== undefined) value = requireNumber(setting.value, 'value', operationIndex);
+                    else if (setting.sharedParameterRef !== undefined) {
+                        const shared = resolve(setting.sharedParameterRef, 'parameter', operationIndex);
+                        if (!shared.shared || shared.value.subsystemId === id) throw new AssistantProposalError('assistant.proposal.notSharedParameter', { reference: String(setting.sharedParameterRef) }, operationIndex);
+                        value = { sharedParameterId: shared.value.id };
+                    } else if (setting.default !== true) throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'default' }, operationIndex);
+                    adopt(setInstanceParameter(document, id, setting.key, value, { allocateId: take }));
+                }
+            }
+            const after = subsystemOf(id);
+            // A field taken away counts too: an instance's own values all put back leave it no parameterValues.
+            const fields = changedFields(before, after);
+            for (const field of Object.keys(before)) if (!(field in after)) fields.push({ field, before: before[field], after: undefined });
+            if (!fields.length && !separated) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateSubsystem' }, operationIndex);
+            changes.push({ kind: operation.kind, action: 'update', entityId: id, label: t('assistant.change.updateSubsystem', { name: before.name }), fields });
+            break;
+        }
+        case 'placeComponent': {
+            const sources = ['component', 'instanceOf'].filter((field) => operation[field] !== undefined);
+            if (sources.length !== 1) throw new AssistantProposalError('assistant.proposal.placeWhich', {}, operationIndex);
+            if (operation.copy !== undefined && typeof operation.copy !== 'boolean') throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'copy' }, operationIndex);
+            const name = operation.name === undefined ? null : subsystemName(operation.name, operationIndex);
+            const parent = operation.parentSubsystemRef == null ? null : resolve(operation.parentSubsystemRef, 'subsystem', operationIndex).value.id;
+            const position = operation.position === undefined ? null : requirePosition(operation.position, operationIndex);
+            if (operation.ref !== undefined && temporaryReferences.has(operation.ref)) throw new AssistantProposalError('assistant.proposal.referenceTaken', { reference: operation.ref }, operationIndex);
+            let placed;
+            if (operation.instanceOf !== undefined) {
+                // Another instance of a component already here, beside it, as Place another instance does.
+                const original = requireInstance(resolve(operation.instanceOf, 'subsystem', operationIndex).value, operationIndex);
+                if (operation.parentSubsystemRef !== undefined && parent !== (original.parentSubsystemId ?? null)) {
+                    throw new AssistantProposalError('assistant.proposal.instanceBeside', { name: original.name }, operationIndex);
+                }
+                settle();
+                placed = placeAnotherInstance(document, original.id, { position, allocateId: take });
+            } else {
+                // One the host offers (MODEL CONTEXT's components): from the library or a component file, linked to it unless a copy.
+                const offered = options.components?.get?.(operation.component) ?? null;
+                if (!offered) throw new AssistantProposalError('assistant.proposal.componentUnknown', { component: String(operation.component) }, operationIndex);
+                const link = operation.copy === true ? null : offered.link ?? null;
+                const chain = link ? linkCycle(offered.document, options.here ?? {}, { source: link }) : null;
+                if (chain) throw new AssistantProposalError('assistant.proposal.componentContainsThis', { chain: chain.join(' › ') }, operationIndex);
+                settle();
+                const siblings = document.nodes.filter((node) => (node.subsystemId ?? null) === parent).map((node) => node.position ?? [0, 0, 0]);
+                const clear = siblings.length ? [Math.max(...siblings.map((point) => Number(point[0]))) + 4.5, siblings.reduce((sum, point) => sum + Number(point[1]), 0) / siblings.length, 0] : [0, 0, 0];
+                placed = placeComponent(document, offered.document, { parentSubsystemId: parent, position: position ?? clear, name: name ?? offered.name ?? null, link, allocateId: take });
+            }
+            adopt(placed.document);
+            const record = subsystemOf(placed.subsystemId);
+            // Named as asked, numbered among its siblings as placing numbers it (the library's or a file's was named so already).
+            if (name !== null && operation.instanceOf !== undefined) {
+                record.name = distinctPartName(name, (document.subsystems ?? [])
+                    .filter((item) => item.id !== record.id && (item.parentSubsystemId ?? null) === (record.parentSubsystemId ?? null)).map((item) => item.name));
+            }
+            if (operation.copy === true && operation.instanceOf !== undefined) separate(record);
+            if (operation.ref !== undefined) temporaryReferences.set(operation.ref, record.id);
+            changes.push({ kind: operation.kind, action: 'add', entityId: record.id, label: t('assistant.change.placeComponent', { name: record.name }) });
+            break;
+        }
+        case 'exposeParameter': {
+            const record = requireInstance(resolve(operation.subsystemRef, 'subsystem', operationIndex).value, operationIndex);
+            const link = definitionOf(record)?.link;
+            if (link && !link.editing) throw new AssistantProposalError('assistant.proposal.exposeLinked', { name: record.name }, operationIndex);
+            const parameter = resolve(operation.parameterRef, 'parameter', operationIndex).value;
+            const { id: subsystemId, name: instanceName } = record;
+            settle();
+            const target = exposableParameters(document, subsystemId).map((item) => item.target)
+                .find((candidate) => (typeof candidate === 'number' ? candidate : candidate.parameterId) === parameter.id);
+            if (target === undefined) throw new AssistantProposalError('assistant.proposal.notExposable', { symbol: parameter.symbol, name: instanceName }, operationIndex);
+            adopt(exposeParameter(document, subsystemId, target, { allocateId: take }));
+            changes.push({ kind: operation.kind, action: 'update', entityId: subsystemId, label: t('assistant.change.exposeParameter', { symbol: parameter.symbol, name: instanceName }) });
+            break;
+        }
         case 'setProgram': {
             if (operation.programRef !== options.writeInCpp.programRef) {
                 throw new AssistantProposalError('assistant.proposal.notTheProgram', { reference: String(operation.programRef ?? '') }, operationIndex);
@@ -1026,6 +1332,13 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         }
         }
     });
+
+    // Instances in step with their definitions, and a change inside one carried to the others said as such.
+    settle();
+    for (const [subsystemId, others] of spread) {
+        const names = others.map((id) => subsystemOf(id)?.name).filter(Boolean);
+        if (names.length) changes.push({ kind: 'sameComponent', action: 'update', entityId: subsystemId, label: t('assistant.change.sameComponent', { name: subsystemOf(subsystemId)?.name ?? '', others: names.map((item) => `“${item}”`).join(', ') }) });
+    }
 
     // A file holding a reset lists "resets" in its `requires` (and "resetCrossings" when a condition crosses), as the canvas writes it.
     if (resetsChanged) {

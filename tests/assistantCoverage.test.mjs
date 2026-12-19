@@ -136,8 +136,8 @@ function record(kind, before, after) {
 }
 let nextId = 1;
 let model = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], nodes: [], edges: [] };
-const apply = (operation) => {
-    const { document } = applyAssistantProposal(model, { proposalVersion: 1, operations: [operation] }, { idFactory: () => nextId++ });
+const apply = (operation, options = { idFactory: () => nextId++ }) => {
+    const { document } = applyAssistantProposal(model, { proposalVersion: 1, operations: [operation] }, options);
     record(operation.kind, model, document);
     model = document;
 };
@@ -179,6 +179,31 @@ apply({ kind: 'removeEntity', entityRef: model.sharedParameters.find((item) => i
 apply({ kind: 'removeEntity', entityRef: state('Main tank', 'count').id });
 apply({ kind: 'removeEntity', entityRef: edge('Drain').id });
 apply({ kind: 'removeEntity', entityRef: node('Pipe').id });
+// Subsystems and components, with the proposal's own ids from here (a placed component brings the ids of its definition's document).
+{
+    const own = {};
+    apply({ kind: 'addNode', ref: 'pump', name: 'Pump' }, own);
+    apply({ kind: 'addState', ref: 'pressure', nodeRef: node('Pump').id, name: 'Pressure', symbol: 'p', initialValue: 1 }, own);
+    apply({ kind: 'addSourceTerm', ref: 'leak', nodeRef: node('Pump').id, outputStateRef: state('Pump', 'p').id, latex: '-\\mathrm{k}\\cdot\\mathrm{p}', parameters: [{ name: 'Leak', symbol: 'k', value: 0.1 }] }, own);
+    apply({ kind: 'addSubsystem', ref: 'plant', name: 'Plant', nodeRefs: [node('Pump').id] }, own);
+    const plant = () => model.subsystems.find((item) => item.name === 'Plant A' || item.name === 'Plant');
+    apply({ kind: 'updateSubsystem', subsystemRef: plant().id, name: 'Plant A' }, own);
+    apply({ kind: 'updateNode', nodeRef: node('Main tank').id, subsystemRef: plant().id }, own);
+    apply({ kind: 'placeComponent', ref: 'second', instanceOf: plant().id, name: 'Plant B' }, own);
+    apply({ kind: 'exposeParameter', subsystemRef: plant().id, parameterRef: node('Pump').sourceTerms[0].parameters[0].id }, own);
+    const second = () => model.subsystems.find((item) => item.name === 'Plant B');
+    const [{ key }] = summarizeDocumentForAssistant(model).subsystems.find((item) => item.name === 'Plant B').parameters;
+    apply({ kind: 'updateSubsystem', subsystemRef: second().id, parameters: [{ key, value: 0.4 }] }, own);
+    const library = structuredClone(model.subsystemDefinitions[0].document);
+    library.component = { ...library.component, name: 'Library plant' };
+    const components = new Map([['library:plant', { name: 'Library plant', document: library, link: { kind: 'library', templateId: 'plant', templateName: 'Library plant', sha256: null, savedAt: null } }]]);
+    apply({ kind: 'placeComponent', ref: 'linked', component: 'library:plant' }, { components });
+    snapshots.push(structuredClone(model));
+    apply({ kind: 'updateSubsystem', subsystemRef: model.subsystems.find((item) => item.name === 'Library plant').id, separate: true }, own);
+    apply({ kind: 'updateSubsystem', subsystemRef: second().id, separate: true }, own);
+    apply({ kind: 'removeEntity', entityRef: model.subsystems.find((item) => item.name === 'Library plant').id }, own);
+    apply({ kind: 'removeEntity', entityRef: second().id, keepContents: true }, own);
+}
 // A relationship array's parameter, in the shipped project that has one.
 {
     const holding = corpus.find(({ document }) => document.relationshipArrays?.some((array) => array.definition.parameters?.length));

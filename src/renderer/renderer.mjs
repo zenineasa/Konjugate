@@ -164,7 +164,7 @@ import {
 import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
-import { applyAssistantProposal as buildAssistantProposal, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
+import { applyAssistantProposal as buildAssistantProposal, assistantComponentEntry, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
 import { mapColumnsToNodes, parseCsv, suggestSymbol } from '../csvImport.mjs';
 import { looksLikeDataLog, readDataLog } from '../dataLog.mjs';
@@ -15564,6 +15564,8 @@ function inspectAssistantEntity(entityId) {
 // there) says so with `repairable`.
 async function previewAssistantProposal(proposal, { recordOutcome = true } = {}) {
     if (activeResult) throw new LocalizedError('assistant.closeBeforePreparing');
+    // A proposal placing a component is built with the library as it is now (one applied again, or an agent's, may come long after).
+    if (proposal?.operations?.some?.((operation) => operation?.kind === 'placeComponent')) await refreshAssistantComponents();
     let repairable = false;
     let problems = [];
     const revision = ++assistantPreviewRevision;
@@ -15571,8 +15573,10 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
     try {
         const baseDocument = serializeModelParts();
         repairable = true;
-        const prepared = buildAssistantProposal(baseDocument, proposal, assistantWriteInCpp
-            ? { writeInCpp: { programRef: assistantWriteInCpp.programRef, focusEntityId: assistantWriteInCpp.focusEntityId, title: assistantWriteInCpp.title } } : {});
+        const prepared = buildAssistantProposal(baseDocument, proposal, {
+            ...assistantProposalOptions(),
+            ...(assistantWriteInCpp ? { writeInCpp: { programRef: assistantWriteInCpp.programRef, focusEntityId: assistantWriteInCpp.focusEntityId, title: assistantWriteInCpp.title } } : {})
+        });
         renderAssistantProposal(proposal, prepared);
         repairable = false;
         // The C++ program for the code editor's draft changes nothing in the model: there is nothing for the engine to check here; Test
@@ -18372,6 +18376,25 @@ $('#commitParameterTuning').addEventListener('click', () => { commitParameterTun
 // What the model is told of the model open now: all of it, or, for a large model, in full only the part the request is about
 // (docs/aiProviderArchitecture.md, "Large models"): what the request names, what is selected on the canvas, what the referred
 // proposal touched, and what is next to those. How much fits depends on where the model runs: a local one has a small window.
+// The components the assistant may place (docs/proposals/assistantDriftCheck.md, stage 3): My library's, by `library:<entry id>`, each
+// placed linked to its entry as the library places it. Read again before each request, kept for the proposal it gives.
+let assistantComponents = new Map();
+async function refreshAssistantComponents() {
+    try {
+        const templates = (await window.componentLibrary?.list?.()) ?? [];
+        assistantComponents = new Map(templates.filter((template) => template.kind === 'component' && template.document).map((template) => [`library:${template.id}`, {
+            name: template.document.component?.name ?? template.name, document: template.document,
+            link: linkRecordFor({ kind: 'library', templateId: template.id, fileName: template.name, sha256: null, savedAt: template.savedAt ?? null })
+        }]));
+    } catch {
+        // The library could not be read: the components read before are offered.
+    }
+    return assistantComponents;
+}
+const assistantComponentEntries = () => [...assistantComponents].map(([id, offered]) => assistantComponentEntry(id, offered.document));
+// What the assistant's proposals are built with: the components offered, and this project, which a linked component must not contain.
+const assistantProposalOptions = () => ({ components: assistantComponents, here: { path: currentProjectPath ?? undefined } });
+
 function assistantModelSummary({ request = '', reference = null, configuration = activeConfigurationRecord() } = {}) {
     // As stage 1 held it: a small array's members relationships, a large array's entry (docs/relationshipArrays.md).
     const summary = summarizeDocumentForAssistant(serializeModelParts());
@@ -18383,7 +18406,8 @@ function assistantModelSummary({ request = '', reference = null, configuration =
     const focused = focusAssistantSummary(summary, { request, selectedIds, referenceIds, budget });
     // Write it in C++: that one program's source goes with the request, and only while the note says so.
     const writeInCpp = assistantWriteInCppContext();
-    return writeInCpp ? { ...focused, writeInCpp } : focused;
+    const components = assistantComponentEntries();
+    return { ...focused, ...(components.length ? { components } : {}), ...(writeInCpp ? { writeInCpp } : {}) };
 }
 
 // How much of a large model a request described in full, kept with its turn; nothing for a model described whole.
@@ -19463,6 +19487,7 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         // The exact model that answered, kept with the turn and remembered for the Model menu.
         const askedModel = assistantChosenModel(configuration);
         const onModel = (id) => { context.model.answeredBy = id; rememberAssistantResolvedModel(configuration, askedModel, id); };
+        await refreshAssistantComponents();
         const summary = assistantModelSummary({ request, reference, configuration });
         const described = assistantDescribed(summary);
         const history = assistantModelHistory();
@@ -19645,6 +19670,7 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
     const onUsage = (value) => { used = addUsage(used, value); };
     let answeredBy = '';
     const onModel = (id) => { answeredBy = id; rememberAssistantResolvedModel(chosen, assistantChosenModel(chosen), id); };
+    await refreshAssistantComponents();
     const summary = assistantModelSummary({ request: `${turn.request} ${note}`, reference: turn.referenceSource ?? null, configuration: chosen });
     const history = assistantModelHistory(assistantTurnHistory.slice(0, assistantTurnHistory.indexOf(turn)));
     const configuration = chosen?.uuid ?? configurationUuid;
@@ -19901,9 +19927,13 @@ const agentHandlers = {
             result: hidden ? null : agentResultInfo()
         };
     },
-    describe(_params, agent) {
+    async describe(_params, agent) {
         requireAgentConsent(agent);
-        return { title: agentProjectTitle(), file: currentProjectPath ? currentProjectPath.split(/[\\/]/).pop() : null, document: serializeProjectDocument(), result: agentResultInfo() };
+        await refreshAssistantComponents();
+        return {
+            title: agentProjectTitle(), file: currentProjectPath ? currentProjectPath.split(/[\\/]/).pop() : null, document: serializeProjectDocument(), result: agentResultInfo(),
+            components: assistantComponentEntries()
+        };
     },
     // A change, as the panel's own assistant proposes one: checked by the engine, shown with its changes, and answered once the person
     // applies or discards it.
@@ -19927,7 +19957,7 @@ const agentHandlers = {
             const problems = checked.problems?.length ? `\n- ${checked.problems.join('\n- ')}` : '';
             throw new Error(`Nothing was proposed: ${checked.error ?? 'the change was refused'}${problems}`);
         }
-        const references = buildAssistantProposal(JSON.parse(pendingAssistantProposal.baseDocument), proposal).temporaryReferences;
+        const references = buildAssistantProposal(JSON.parse(pendingAssistantProposal.baseDocument), proposal, assistantProposalOptions()).temporaryReferences;
         // In English in the conversation's record, as every turn's outcome is.
         const said = proposal.summary || 'model changes'; // i18n-ignore: the conversation's record, in English
         pendingAssistantTurnRecord = pushAssistantTurn(`${agent.name}: ${said}`, `Proposed: ${said}`, proposal, null, null, {

@@ -626,9 +626,12 @@ function instancesByDefinition(document) {
 // longer match its definition; when several do (or none can be told), `preferredSubsystemId` (the instance being edited)
 // wins. Linked definitions are not written to: an instance of one that was changed is expanded again from it, which
 // undoes the change (`reverted` lists them). A definition no instance uses any longer is dropped. Mutates `document` and
-// returns what it did: `{ changed, reverted, removedEdgeIds }`.
+// returns what it did: `{ changed, reverted, removedEdgeIds, spread, conflicts }`: `spread` the instances a change was written
+// back from, each with the other instances it was carried to (`{ subsystemId, others }`), and `conflicts` the definitions two
+// instances of which were changed differently (the preferred one, or the first, won), for a caller that changes a document
+// itself (the assistant's proposals) to say so or refuse.
 export function syncDefinitions(document, { preferredSubsystemId = null, allocateId = null } = {}) {
-    const report = { changed: false, reverted: [], removedEdgeIds: [] };
+    const report = { changed: false, reverted: [], removedEdgeIds: [], spread: [], conflicts: [] };
     const allocate = allocateId ?? idAllocator(document);
     if (settleStrayArrays(document, allocate)) report.changed = true;
     for (const [definitionId, instanceIds] of instancesByDefinition(document)) {
@@ -670,6 +673,8 @@ export function syncDefinitions(document, { preferredSubsystemId = null, allocat
         const allAgree = extracts.every((extract) => canonical(extract.document) === canonical(extracts[0].document));
         const source = allAgree ? extracts[0]
             : differing.find((extract) => extract.id === preferredSubsystemId) ?? differing[0];
+        if (!allAgree && differing.length > 1 && differing.some((extract) => canonical(extract.document) !== canonical(source.document))) report.conflicts.push(definitionId);
+        if (!allAgree) report.spread.push({ subsystemId: source.id, others: extracts.filter((extract) => extract.id !== source.id).map((extract) => extract.id) });
         definition.document = source.document;
         assignKeys(document, source.id, source.idMap);
         report.changed = true;
@@ -724,9 +729,9 @@ export function migrateLegacySubsystems(document, { allocateId = null } = {}) {
 // A copy of a project document as a component placed into another project: `component` (a component document, from a
 // file, the library or another instance) is placed as a new instance under `parentSubsystemId`, with a new local
 // definition. Returns `{ document, subsystemId }`.
-export function placeComponent(document, componentDocument, { parentSubsystemId = null, position = [0, 0, 0], name = null, link = null, parameterValues = null } = {}) {
+export function placeComponent(document, componentDocument, { parentSubsystemId = null, position = [0, 0, 0], name = null, link = null, parameterValues = null, allocateId = null } = {}) {
     const next = clone(document);
-    const allocate = idAllocator(next);
+    const allocate = allocateId ?? idAllocator(next);
     const definitionId = allocate();
     const subsystemId = allocate();
     // Its relationship arrays held packed, as the project holds them (a file's sentinel left out): docs/relationshipArrays.md.
@@ -797,14 +802,14 @@ export function anotherInstanceName(name, takenNames) {
 
 // Another instance of the same local definition, beside the first: numbered (anotherInstanceName), at `position` when the caller has
 // found a place clear of what is drawn, else `offset` from the first.
-export function placeAnotherInstance(document, subsystemId, { offset = [3.5, 0, 0], position = null } = {}) {
+export function placeAnotherInstance(document, subsystemId, { offset = [3.5, 0, 0], position = null, allocateId = null } = {}) {
     // The instances share a definition: an array wholly inside goes into it packed, and the members of one crossing the instance's boundary
     // that lie inside are detached first, as the definition holds those one by one.
     const next = withMembersInsideDetached(clone(document), subsystemId);
-    syncDefinitions(next);
+    syncDefinitions(next, allocateId ? { allocateId } : {});
     const record = next.subsystems.find((subsystem) => subsystem.id === subsystemId);
     if (record?.definitionId == null) throw new LocalizedError('components.placeAgainInstance');
-    const allocate = idAllocator(next);
+    const allocate = allocateId ?? idAllocator(next);
     const instanceId = allocate();
     const parentSubsystemId = record.parentSubsystemId ?? null;
     const siblingNames = next.subsystems.filter((subsystem) => !subsystem.deleted && (subsystem.parentSubsystemId ?? null) === parentSubsystemId).map((subsystem) => subsystem.name);
@@ -1179,7 +1184,7 @@ export function instanceParameters(document, subsystemId) {
 // document.
 // `target` is a shared parameter's id, or `{ parameterId }` for a relationship's or source term's own parameter inside,
 // which is first made a shared parameter (as linking it to a new shared parameter would).
-export function exposeParameter(document, subsystemId, target) {
+export function exposeParameter(document, subsystemId, target, { allocateId = null } = {}) {
     const next = clone(document);
     let sharedParameterId = typeof target === 'number' ? target : target?.sharedParameterId;
     if (target?.parameterId != null) {
@@ -1187,7 +1192,7 @@ export function exposeParameter(document, subsystemId, target) {
         const parameter = [...members.edges.flatMap((edge) => edge.parameters ?? []), ...members.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))]
             .find((candidate) => candidate.id === target.parameterId);
         if (!parameter) throw new LocalizedError('components.noParameter');
-        sharedParameterId = target.newId ?? nextFreeId(next);
+        sharedParameterId = target.newId ?? allocateId?.() ?? nextFreeId(next);
         next.sharedParameters = [...(next.sharedParameters ?? []), {
             id: sharedParameterId, name: parameter.name ?? parameter.symbol, symbol: parameter.symbol, value: Number(parameter.value) || 0,
             unit: parameter.unit ?? '', ...(parameter.mode ? { mode: parameter.mode } : {}), ...(parameter.control ? { control: clone(parameter.control) } : {})
@@ -1198,7 +1203,7 @@ export function exposeParameter(document, subsystemId, target) {
     if (!shared) throw new LocalizedError('components.noShared');
     if (shared.subsystemId == null) shared.subsystemId = subsystemId;
     shared.exposed = true;
-    syncDefinitions(next, { preferredSubsystemId: subsystemId });
+    syncDefinitions(next, { preferredSubsystemId: subsystemId, ...(allocateId ? { allocateId } : {}) });
     return next;
 }
 
@@ -1216,9 +1221,9 @@ export function exposableParameters(document, subsystemId) {
 
 // Sets an instance's value for an exposed parameter (a number), binds it to a shared parameter of the parent
 // (`{ sharedParameterId }`), or puts it back to the component's default (`null`). Returns a new document.
-export function setInstanceParameter(document, subsystemId, parameterKey, setting) {
+export function setInstanceParameter(document, subsystemId, parameterKey, setting, { allocateId = null } = {}) {
     const next = clone(document);
-    syncDefinitions(next);
+    syncDefinitions(next, allocateId ? { allocateId } : {});
     const record = next.subsystems.find((subsystem) => subsystem.id === subsystemId);
     const others = (record.parameterValues ?? []).filter((value) => value.parameterKey !== parameterKey);
     const entry = setting === null ? null
@@ -1226,7 +1231,7 @@ export function setInstanceParameter(document, subsystemId, parameterKey, settin
             : { parameterKey, value: Number(setting) };
     record.parameterValues = entry ? [...others, entry] : others;
     if (!record.parameterValues.length) delete record.parameterValues;
-    const { document: expanded } = expandInstance(next, subsystemId);
+    const { document: expanded } = expandInstance(next, subsystemId, allocateId ? { allocateId } : {});
     return expanded;
 }
 

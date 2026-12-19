@@ -14581,6 +14581,124 @@
         "Make it a Rate",
         "Leave it as it is"
       ]
+    },
+    "groupRooms": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Group the living room and the bedroom as the subsystem House.",
+      "operations": [
+        {
+          "kind": "addSubsystem",
+          "ref": "house",
+          "name": "House",
+          "nodeRefs": [
+            1,
+            3
+          ]
+        }
+      ]
+    },
+    "placeRadiator": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Place the Radiator component from the library, linked to it.",
+      "operations": [
+        {
+          "kind": "placeComponent",
+          "ref": "radiator",
+          "component": "library:radiator"
+        }
+      ]
+    },
+    "anotherHeaterUnit": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Place a third instance of the heater unit.",
+      "operations": [
+        {
+          "kind": "placeComponent",
+          "ref": "third",
+          "instanceOf": 24
+        }
+      ]
+    },
+    "exposeHeaterPower": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Expose the heater's power, so each heater unit can have its own.",
+      "operations": [
+        {
+          "kind": "exposeParameter",
+          "subsystemRef": 24,
+          "parameterRef": 21
+        }
+      ]
+    },
+    "onlyOneHeaterCapacity": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Make the second heater unit a separate component, then set its heater's heat capacity to 8000 J/K.",
+      "operations": [
+        {
+          "kind": "updateSubsystem",
+          "subsystemRef": 26,
+          "separate": true
+        },
+        {
+          "kind": "updateParameter",
+          "parameterRef": 31,
+          "value": 8000
+        }
+      ]
+    },
+    "dissolveHeaterUnit": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Dissolve the second heater unit, keeping its heater.",
+      "operations": [
+        {
+          "kind": "removeEntity",
+          "entityRef": 26,
+          "keepContents": true
+        }
+      ]
+    },
+    "secondHeaterPower": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Give the second heater unit a power of 2000 W.",
+      "operations": [
+        {
+          "kind": "updateSubsystem",
+          "subsystemRef": 26,
+          "parameters": [
+            {
+              "key": 24,
+              "value": 2000
+            }
+          ]
+        }
+      ]
+    },
+    "linkedHeaterCapacity": {
+      "responseKind": "clarification",
+      "question": "The heater units are linked to the component file HeaterUnit.kjt, so what is inside them is changed in that file (Open in new window). Should I make them a local copy here instead, which ends the link?",
+      "suggestions": [
+        "Change it in HeaterUnit.kjt",
+        "Make a local copy"
+      ]
+    },
+    "moveBedroomIntoHouse": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Move the bedroom into the House subsystem.",
+      "operations": [
+        {
+          "kind": "updateNode",
+          "nodeRef": 3,
+          "subsystemRef": 19
+        }
+      ]
     }
   }
 }

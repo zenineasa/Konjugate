@@ -31,6 +31,17 @@ export async function loadEvalBase(modelId) {
     return JSON.parse(await decodeProjectFile(await readFile(join(root, 'examples', `${modelId}.kjt`))));
 }
 
+// What a case offers to place (its `components`, each `{ id, model, link? }`): the component documents kept with the evaluation's
+// models, as the panel offers My library's components.
+export async function loadEvalComponents(evalCase) {
+    const offered = new Map();
+    for (const { id, model, link = null } of evalCase.components ?? []) {
+        const document = await loadEvalBase(model);
+        offered.set(id, { name: document.component?.name ?? id, document, link });
+    }
+    return offered;
+}
+
 export const evalReferencePath = join(root, 'evals', 'assistant', 'reference.json');
 
 // A provider that answers each case with its recorded known-good answer, so the cases that have one can be run through

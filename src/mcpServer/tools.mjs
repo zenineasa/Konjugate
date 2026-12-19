@@ -10,9 +10,9 @@
 // What the tools say is English, for the agent; the names the person gave pass through as written.
 
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { applyAssistantProposal, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
+import { readFile, stat } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
+import { applyAssistantProposal, assistantComponentEntry, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { assistantRulesText } from '../assistantCoverage.mjs';
 import { applyRootPortSignals } from '../components.mjs';
 import { engineDocument } from '../edgeGroups.mjs';
@@ -25,9 +25,10 @@ import { integrationMethods } from '../integrationMethods.mjs';
 import { nativePartsOf } from '../nativeParts.mjs';
 import { settlingNodeProgramsRequirement } from '../nodeProgram.mjs';
 import { describeModelDiff, diffIsEmpty, diffModels } from '../modelDiff.mjs';
-import { decodeProjectBundle, encodeProjectFile } from '../projectFile.mjs';
+import { decodeProjectBundle, encodeProjectFile, sha256Hex } from '../projectFile.mjs';
 import { confirmedFindingsOnceCompleted } from '../stabilityFindingGroups.mjs';
 import { resetCrossingsRequirement, resetsRequirement } from '../resets.mjs';
+import { maximumFileBytes } from './workspace.mjs';
 import { executionProjectDocument } from '../subsystems.mjs';
 import { arrayParameterIds, arrayTuningVariables, fileFormOfHeld, withArrayLiveLinked, heldRelationshipArrays, relationshipArraysRequirement, withArrayTuningLinked } from '../relationshipArrays.mjs';
 import { modelRelationships } from '../modelRelationships.mjs';
@@ -309,11 +310,39 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     async function appModel(id, { signal } = {}) {
         const described = await appRequest('describe', { window: id }, { signal });
         const entry = appModels.get(id) ?? { id, app: true, file: null, seenDocument: null, lastRun: null };
-        Object.assign(entry, { document: described.document, title: described.title, appFile: described.file, shownRun: described.result });
+        Object.assign(entry, { document: described.document, title: described.title, appFile: described.file, shownRun: described.result, components: described.components ?? [] });
         appModels.set(id, entry);
         return entry;
     }
     const anyModel = (id, options) => (isAppModel(id) ? appModel(id, options) : model(id));
+    // The component files in Konjugate's folder (a .kjt with a `component` block, docs/subsystems.md), which placeComponent may place in
+    // a model of the server's own, by `file:<name>`, linked to the file as Component from file… links it (its hash and time as the app
+    // reads them). Read without counting as opened here; one that cannot be read (with a password) is left out.
+    async function workspaceComponents(entry) {
+        const offered = new Map();
+        const kjt = new Set(['.kjt']);
+        const here = entry?.file ? await workspace.resolvePath(entry.file, kjt).catch(() => null) : null;
+        for (const name of await workspace.list(kjt, { limit: 100 })) {
+            try {
+                const path = await workspace.resolvePath(name, kjt);
+                if (path === here) continue;
+                // No larger than a file this server reads (workspace.read).
+                const info = await stat(path);
+                if (info.size > maximumFileBytes) continue;
+                const bundle = await decodeProjectBundle(await readFile(path));
+                const document = heldRelationshipArrays(bundle.document ?? JSON.parse(bundle.content));
+                if (document?.format !== 'konjugate' || !document.component) continue;
+                const link = {
+                    kind: 'file', fileName: name, path, ...(here ? { relativePath: relative(dirname(here), path).split(/[\\/]/).join('/') } : {}),
+                    sha256: sha256Hex(bundle.content ?? JSON.stringify(document)), savedAt: info.mtime.toISOString()
+                };
+                offered.set(`file:${name}`, { name: document.component.name ?? name, document, link });
+            } catch {
+                // Not a project this server can read: not offered.
+            }
+        }
+        return offered;
+    }
     // Native code in a project the person opened runs only when they run it, in the app (stage 3 asks before an agent may).
     const refuseAppNativeCode = (entry, doing) => {
         const refused = unsupportedReason(entry.document);
@@ -402,11 +431,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
 
     // change_model on a project in the app: checked here first as the server checks its own models (the format, and where new nodes
     // go), then proposed; the app's engine checks it again before the person sees it.
-    async function changeAppModel(id, operations, summary, { signal, progress }) {
-        if (operations.some((operation) => operation?.kind === 'setProgram')) {
-            throw new ToolInputError('setProgram is not available to agents: a program runs as code on the person\'s computer. Write the behaviour as equations, or ask the person to write the program in the app.');
-        }
-        const entry = await appModel(id, { signal });
+    function prepareForApp(entry, operations) {
         let prepared;
         try {
             prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations });
@@ -417,11 +442,22 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         const unplaced = operations.filter((operation) => operation.kind === 'addNode' && operation.position === undefined && operation.ref)
             .map((operation) => prepared.temporaryReferences[operation.ref]).filter((nodeId) => nodeId !== undefined);
         layOutNewNodes(prepared.document, unplaced);
-        const placed = operations.map((operation) => {
+        return operations.map((operation) => {
             const nodeId = operation.kind === 'addNode' && operation.position === undefined && operation.ref ? prepared.temporaryReferences[operation.ref] : undefined;
             const position = nodeId === undefined ? null : prepared.document.nodes.find((node) => node.id === nodeId)?.position;
             return position ? { ...operation, position } : operation;
         });
+    }
+
+    async function changeAppModel(id, operations, summary, { signal, progress }) {
+        if (operations.some((operation) => operation?.kind === 'setProgram')) {
+            throw new ToolInputError('setProgram is not available to agents: a program runs as code on the person\'s computer. Write the behaviour as equations, or ask the person to write the program in the app.');
+        }
+        const entry = await appModel(id, { signal });
+        // A component of the app's library is the app's to place: the server holds what the app offers (describe_model), not the
+        // components themselves, so such a proposal goes to the app as it is, which checks it as it checks any.
+        const placed = operations.some((operation) => operation?.kind === 'placeComponent' && operation.component !== undefined)
+            ? operations : prepareForApp(entry, operations);
         const outcome = await proposeToApp(id, { operations: placed, summary }, { signal, progress });
         if (!outcome?.applied) {
             return {
@@ -516,7 +552,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     tools.push({
         name: 'describe_model',
         title: 'Describe a model',
-        description: 'The model\'s nodes, states (with units and initial values), source terms, relationships, equations and parameters, with their ids, as JSON. A large model is described in full only around the nodes "focus" names.',
+        description: 'The model\'s nodes, states (with units and initial values), source terms, relationships, equations, parameters and subsystems, with their ids, as JSON, and the components that may be placed in it (component files in Konjugate\'s folder, or for a project open in Konjugate the person\'s library). A large model is described in full only around the nodes "focus" names.',
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model'],
             properties: {
@@ -527,7 +563,10 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         async handler({ model: id, focus = '' }, { signal }) {
             const entry = await anyModel(id, { signal });
-            const summary = focusAssistantSummary(summarizeDocumentForAssistant(entry.document), { request: focus, budget: assistantContextBudget.online });
+            const focused = focusAssistantSummary(summarizeDocumentForAssistant(entry.document), { request: focus, budget: assistantContextBudget.online });
+            // What may be placed in it: the app's library for a project open there, the folder's component files for the server's own.
+            const components = entry.app ? entry.components ?? [] : [...await workspaceComponents(entry)].map(([componentId, offered]) => assistantComponentEntry(componentId, offered.document));
+            const summary = components.length ? { ...focused, components } : focused;
             // A project in the app says which it is, and the run the person has on screen (show and fork_run use its time).
             const described = entry.app ? { project: { window: id, title: entry.title, file: entry.appFile, shownRun: entry.shownRun ?? null }, ...summary } : summary;
             return { text: JSON.stringify(described), structured: described };
@@ -537,7 +576,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     tools.push({
         name: 'change_model',
         title: 'Change a model',
-        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships, parameters and resets, set equations, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
+        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships, parameters and resets, set equations, group nodes into subsystems, place components, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model', 'operations'],
             properties: {
@@ -555,7 +594,9 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             }
             let prepared;
             try {
-                prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations });
+                const components = operations.some((operation) => operation?.kind === 'placeComponent') ? await workspaceComponents(entry) : new Map();
+                const here = entry.file ? await workspace.resolvePath(entry.file, new Set(['.kjt'])).catch(() => null) : null;
+                prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations }, { components, here: { path: here ?? undefined } });
             } catch (error) {
                 if (error.name === 'AssistantProposalError') throw new ToolInputError(`Nothing was changed. ${error.message}`);
                 throw error;

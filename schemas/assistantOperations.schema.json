@@ -36,7 +36,11 @@
                             { "$ref": "#/$defs/removeEntity" },
                             { "$ref": "#/$defs/setProgram" },
                             { "$ref": "#/$defs/addReset" },
-                            { "$ref": "#/$defs/updateReset" }
+                            { "$ref": "#/$defs/updateReset" },
+                            { "$ref": "#/$defs/addSubsystem" },
+                            { "$ref": "#/$defs/updateSubsystem" },
+                            { "$ref": "#/$defs/placeComponent" },
+                            { "$ref": "#/$defs/exposeParameter" }
                         ]
                     }
                 }
@@ -67,7 +71,8 @@
                 "kind": { "const": "addNode" }, "ref": { "$ref": "#/$defs/ref" }, "name": { "type": "string", "minLength": 1 },
                 "type": { "type": "string" }, "shape": { "enum": ["box", "cylinder", "sphere"] },
                 "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
-                "position": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }], "items": false }
+                "position": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }], "items": false },
+                "subsystemRef": { "$ref": "#/$defs/entityRef" }
             }
         },
         "addState": {
@@ -167,7 +172,8 @@
                 "substepsPerGlobalStep": { "type": "integer", "minimum": 1 },
                 "shape": { "enum": ["box", "cylinder", "sphere"] }, "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
                 "enabled": { "type": "boolean" },
-                "updates": { "enum": ["oncePerStep", "settle"] }, "updatesLimit": { "type": "integer", "minimum": 1 }
+                "updates": { "enum": ["oncePerStep", "settle"] }, "updatesLimit": { "type": "integer", "minimum": 1 },
+                "subsystemRef": { "anyOf": [{ "$ref": "#/$defs/entityRef" }, { "type": "null" }] }
             }
         },
         "updateState": {
@@ -219,7 +225,51 @@
         "removeEntity": {
             "type": "object", "additionalProperties": false,
             "required": ["kind", "entityRef"],
-            "properties": { "kind": { "const": "removeEntity" }, "entityRef": { "$ref": "#/$defs/entityRef" } }
+            "properties": { "kind": { "const": "removeEntity" }, "entityRef": { "$ref": "#/$defs/entityRef" }, "keepContents": { "type": "boolean" } }
+        },
+        "addSubsystem": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "ref", "name", "nodeRefs"],
+            "properties": {
+                "kind": { "const": "addSubsystem" }, "ref": { "$ref": "#/$defs/ref" }, "name": { "type": "string", "minLength": 1 },
+                "nodeRefs": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/entityRef" } }
+            }
+        },
+        "updateSubsystem": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "subsystemRef"], "minProperties": 3,
+            "properties": {
+                "kind": { "const": "updateSubsystem" }, "subsystemRef": { "$ref": "#/$defs/entityRef" },
+                "name": { "type": "string", "minLength": 1 }, "separate": { "const": true },
+                "parameters": {
+                    "type": "array", "minItems": 1,
+                    "items": {
+                        "type": "object", "additionalProperties": false, "required": ["key"],
+                        "properties": {
+                            "key": { "type": "integer" }, "value": { "type": "number" },
+                            "sharedParameterRef": { "$ref": "#/$defs/entityRef" }, "default": { "const": true }
+                        }
+                    }
+                }
+            }
+        },
+        "placeComponent": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "ref"],
+            "properties": {
+                "kind": { "const": "placeComponent" }, "ref": { "$ref": "#/$defs/ref" },
+                "component": { "type": "string", "minLength": 1 }, "instanceOf": { "$ref": "#/$defs/entityRef" },
+                "name": { "type": "string", "minLength": 1 }, "parentSubsystemRef": { "$ref": "#/$defs/entityRef" },
+                "position": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }], "items": false },
+                "copy": { "type": "boolean" }
+            }
+        },
+        "exposeParameter": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "subsystemRef", "parameterRef"],
+            "properties": {
+                "kind": { "const": "exposeParameter" }, "subsystemRef": { "$ref": "#/$defs/entityRef" }, "parameterRef": { "$ref": "#/$defs/entityRef" }
+            }
         }
     }
 }

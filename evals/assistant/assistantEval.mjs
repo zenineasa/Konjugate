@@ -6,7 +6,7 @@
 // Passing validation is necessary but not sufficient (a flipped edge or a wrong value validates), so a case
 // states what the model must look like afterwards, and that nothing it did not name changed.
 
-import { applyAssistantProposal, summarizeDocumentForAssistant } from '../../src/assistantOperations.mjs';
+import { applyAssistantProposal, assistantComponentEntry, summarizeDocumentForAssistant } from '../../src/assistantOperations.mjs';
 import { sourceTermStateId, stateKinds } from '../../src/ratesAndUpdates.mjs';
 import { relationshipResetAdds, resetAdds } from '../../src/resets.mjs';
 
@@ -94,6 +94,30 @@ const checks = {
             (adds === undefined || kick === adds) &&
             (number === undefined || normalized(reset.value?.latex).includes(normalized(String(number))) || parameters.some((parameter) => numbersMatch(parameter.value, number, tolerance))));
         return holds ? null : `no reset of “${node}” ${state}${adds === undefined ? '' : adds ? ' that adds' : ' that sets it'}${number === undefined ? '' : ` by ${number}`}${whenUses.length ? ` when ${whenUses.join(', ')}` : ''}`;
+    },
+    // Subsystems named like `name` (docs/subsystems.md): `count` of them (0 when it must be gone), one holding every node named in
+    // `nodes`, an instance shared by `instances` (1: a definition of its own), linked or not, and an exposed parameter with `symbol`
+    // whose value for this instance is `value`.
+    subsystem: ({ result }, { name, count, nodes = [], instances, linked, symbol, value, tolerance }) => {
+        const matching = (result.subsystems ?? []).filter((record) => nameMatches(record.name, name));
+        if (count !== undefined && matching.length !== count) return `expected ${count} subsystem(s) named like “${name}”, found ${matching.length}`;
+        if (count === 0) return null;
+        if (!matching.length) return `no subsystem named like “${name}”`;
+        const summary = summarizeDocumentForAssistant(result);
+        const holds = matching.some((record) => {
+            const described = summary.subsystems.find((item) => item.id === record.id);
+            const inside = new Set([record.id]);
+            for (let grew = true; grew;) {
+                grew = false;
+                for (const item of result.subsystems) if (inside.has(item.parentSubsystemId ?? null) && !inside.has(item.id)) { inside.add(item.id); grew = true; }
+            }
+            const members = result.nodes.filter((node) => inside.has(node.subsystemId ?? null));
+            return nodes.every((needle) => members.some((node) => nameMatches(node.name, needle)))
+                && (instances === undefined || (described.instances ?? 1) === instances)
+                && (linked === undefined || Boolean(described.linked) === linked)
+                && (symbol === undefined || (described.parameters ?? []).some((parameter) => parameter.symbol === symbol && (value === undefined || numbersMatch(parameter.value, value, tolerance))));
+        });
+        return holds ? null : `no subsystem named like “${name}”${nodes.length ? ` holding ${nodes.join(', ')}` : ''}${instances === undefined ? '' : ` shared by ${instances}`}${linked === undefined ? '' : linked ? ', linked' : ', not linked'}${symbol === undefined ? '' : ` exposing ${symbol}${value === undefined ? '' : ` = ${value}`}`}`;
     },
     nodesAdded: ({ base, result }, { count }) => {
         const known = new Set(base.nodes.map((node) => node.id));
@@ -211,7 +235,9 @@ export function checkOutcome(base, result, { assertions = [], touches = [] } = {
 
 // `validateNative(document)` resolves to { available, errors: [message] }. A model that already carries errors (a
 // blank one has no run configuration) is not blamed for them: only messages the proposal introduced count.
-export async function runEvalCase(evalCase, { base, registry, configuration, credential = '', validateNative = null, baselineErrors = [], signal }) {
+// `components`: what the host offers to place (MODEL CONTEXT's components), a Map from id to `{ name, document, link }`, from the
+// case's own list (loadEvalComponents).
+export async function runEvalCase(evalCase, { base, registry, configuration, credential = '', validateNative = null, baselineErrors = [], components = new Map(), signal }) {
     const started = performance.now();
     const outcome = { id: evalCase.id, family: evalCase.family, domain: evalCase.domain, style: evalCase.style, expectedKind: evalCase.expect?.kind ?? 'proposal', stage: 'pass', passed: false, attempts: 1, outputCharacters: 0, seconds: 0, messages: [], response: null, native: 'skipped' };
     const finish = (stage, messages = []) => {
@@ -228,7 +254,8 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
     let response;
     try {
         response = await registry.generate({
-            configuration, credential, context: summarizeDocumentForAssistant(base),
+            configuration, credential,
+            context: { ...summarizeDocumentForAssistant(base), ...(components.size ? { components: [...components].map(([id, offered]) => assistantComponentEntry(id, offered.document)) } : {}) },
             request: evalCase.request, history: evalCase.history ?? [], signal, onProgress
         });
     } catch (error) {
@@ -246,7 +273,7 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
     }
     let prepared;
     try {
-        prepared = applyAssistantProposal(structuredClone(base), response);
+        prepared = applyAssistantProposal(structuredClone(base), response, { components });
     } catch (error) {
         return finish('apply', [String(error.message).slice(0, 400)]);
     }

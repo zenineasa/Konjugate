@@ -152,7 +152,7 @@ test('no two cases share a request, and no case is already satisfied by the mode
         const key = JSON.stringify([evalCase.request, evalCase.history ?? null]);
         assert.ok(!requests.has(key), `${evalCase.id}: repeats another case's request`);
         requests.add(key);
-        if (evalCase.expect.kind === 'clarification') continue;
+        if (evalCase.expect.kind === 'clarification' || evalCase.expect.kind === 'elsewhere') continue;
         const base = await loadEvalBase(evalCase.model);
         // Passing without doing anything would make the case measure nothing.
         assert.ok(checkOutcome(base, structuredClone(base), { assertions: evalCase.expect.assertions }).length > 0, `${evalCase.id}: the unchanged model already satisfies it`);

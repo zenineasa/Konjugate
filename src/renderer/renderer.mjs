@@ -164,6 +164,7 @@ import {
 import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
+import { elsewhereTopic } from '../assistantCoverage.mjs';
 import { applyAssistantProposal as buildAssistantProposal, assistantComponentEntry, assistantContextBudget, assistantFmuEntry, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
 import { mapColumnsToNodes, parseCsv, suggestSymbol } from '../csvImport.mjs';
@@ -14722,6 +14723,9 @@ function renderAssistantProposal(proposal, prepared) {
         item.textContent = assumption;
         return item;
     }));
+    const elsewhere = Array.isArray(proposal.elsewhere) ? proposal.elsewhere : [];
+    $('#assistantElsewhereSection').hidden = !elsewhere.length;
+    $('#assistantElsewhereSection').replaceChildren(Object.assign(document.createElement('h3'), { textContent: t('assistant.elsewhereHeading') }), ...(elsewhere.length ? [assistantElsewhereList(elsewhere)] : []));
     $('#assistantProblemsSection').hidden = true;
     $('#assistantProblems').replaceChildren();
     const changeItem = (change) => {
@@ -14875,8 +14879,34 @@ function formatAssistantValue(value) {
 
 // A turn's earlier reply, as the conversation keeps it: a proposal's summary, assumptions and how many changes it made, folded.
 // (The proposal under review now is its own card below the conversation.)
+// What is done in the app, not by the assistant (assistantElsewhere in src/assistantCoverage.mjs): the model names the topics, and
+// what each is and where it is done are the app's own words, in the person's language.
+function assistantElsewhereList(topics) {
+    const list = document.createElement('ul');
+    list.className = 'assistantElsewhere';
+    list.replaceChildren(...topics.filter((topic) => elsewhereTopic(topic)).map((topic) => {
+        const item = document.createElement('li');
+        item.append(Object.assign(document.createElement('strong'), { textContent: t(`assistant.elsewhere.${topic}.what`) }), ' ',
+            Object.assign(document.createElement('span'), { textContent: t(`assistant.elsewhere.${topic}.where`) }));
+        return item;
+    }));
+    return list;
+}
+// The outcome kept and sent to the model with the turns after it, in English as every outcome is.
+const assistantElsewhereOutcome = (answer) => `Told: done in the app, not by an operation: ${answer.topics.map((topic) => {
+    const known = elsewhereTopic(topic);
+    return known ? `${known.what} (${known.where})` : topic;
+}).join('; ')}`;
+
 function assistantTurnReply(turn) {
     const reply = turn.reply;
+    if (reply?.responseKind === 'elsewhere') {
+        const box = document.createElement('div');
+        box.className = 'assistantTurnElsewhere';
+        if (reply.note) box.append(Object.assign(document.createElement('p'), { textContent: reply.note }));
+        box.append(assistantElsewhereList(reply.topics ?? []));
+        return box;
+    }
     if (reply?.responseKind !== 'proposal' || turn === pendingAssistantTurnRecord) return null;
     const details = document.createElement('details');
     details.className = 'assistantTurnReply';
@@ -15083,15 +15113,16 @@ const assistantOutcomeFallbacks = {
     'a proposed change': 'assistant.outcome.aProposedChange', 'an earlier answer, to ask the model instead': 'assistant.outcome.earlierAnswer'
 };
 function assistantOutcomeText(outcome) {
-    const match = /^(Proposed|Applied|Discarded|Rejected|Asked|Error): ([\s\S]*)$/.exec(outcome ?? '');
+    const match = /^(Proposed|Applied|Discarded|Rejected|Asked|Told|Error): ([\s\S]*)$/.exec(outcome ?? '');
     if (!match) return outcome === 'You did not answer.' ? t('assistant.outcome.unanswered') : outcome ?? '';
+    if (match[1] === 'Told') return t('assistant.outcome.told');
     const text = assistantOutcomeFallbacks[match[2]] ? t(assistantOutcomeFallbacks[match[2]]) : match[2];
     return t(`assistant.outcome.${match[1].toLowerCase()}`, { text });
 }
 const assistantRequestText = (request) => (/^Apply again: /.test(request ?? '') ? t('assistant.outcome.applyAgain', { request: request.slice('Apply again: '.length) }) : request ?? '');
 const assistantOutcomeKind = (outcome) => {
-    const prefix = /^(Proposed|Applied|Discarded|Rejected|Asked|Error):/.exec(outcome ?? '')?.[1];
-    return { Proposed: 'proposed', Applied: 'applied', Discarded: 'discarded', Rejected: 'rejected', Asked: 'asked', Error: 'error' }[prefix]
+    const prefix = /^(Proposed|Applied|Discarded|Rejected|Asked|Told|Error):/.exec(outcome ?? '')?.[1];
+    return { Proposed: 'proposed', Applied: 'applied', Discarded: 'discarded', Rejected: 'rejected', Asked: 'asked', Told: 'told', Error: 'error' }[prefix]
         ?? (/did not answer/i.test(outcome ?? '') ? 'unanswered' : 'pending');
 };
 
@@ -19287,6 +19318,7 @@ function renderAssistantGenerationError(problem, failure = null) {
     const askedAs = failure?.account ? assistantAccountsOf(asked).find((item) => item.id === failure.account)?.account ?? '' : '';
     $('#assistantProposalStatus').textContent = asked ? (askedAs ? t('assistant.failure.askedAs', { model: asked.name, account: askedAs }) : t('assistant.failure.asked', { model: asked.name })) : t('assistant.failure.needsAttention');
     $('#assistantAssumptionsSection').hidden = true;
+    $('#assistantElsewhereSection').hidden = true;
     $('#assistantProblemsSection').hidden = true;
     $('#assistantProposalVersions').hidden = true;
     $('#assistantProposalVersionModel').hidden = true;
@@ -19556,6 +19588,17 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         $('#assistantPrompt').value = '';
         fitAssistantPrompt();
         setAssistantReference(null);
+        if (response.responseKind === 'elsewhere') {
+            pushAssistantTurn(request, assistantElsewhereOutcome(response), response, reference, requestUsage, { key, reusedFrom, described, context });
+            // A proposal under review stays so (a revision answered this way changes nothing); a question asked before is left.
+            if (pendingAssistantProposal) {
+                $('#assistantProposal').hidden = false;
+                syncAssistantEmpty();
+                renderAssistantTranscript();
+            } else pendingAssistantTurnRecord = null;
+            updateAssistantCollapsedStatus(t(pendingAssistantProposal ? 'assistant.status.ready' : 'assistant.status.elsewhere'));
+            return { valid: false, elsewhere: response };
+        }
         if (response.responseKind === 'clarification') {
             pendingAssistantTurnRecord = pushAssistantTurn(request, `Asked: ${response.question}`, response, reference, requestUsage, { key, reusedFrom, described, context });
             renderAssistantTranscript();
@@ -19581,6 +19624,15 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         );
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         stopAssistantProgress();
+        if (fixed.responseKind === 'elsewhere') {
+            updateAssistantTurnOutcome(pendingAssistantTurnRecord, assistantElsewhereOutcome(fixed), { reply: fixed, usage: requestUsage });
+            pendingAssistantTurnRecord = null;
+            $('#assistantProposal').hidden = true;
+            syncAssistantEmpty();
+            renderAssistantTranscript();
+            updateAssistantCollapsedStatus(t('assistant.status.elsewhere'));
+            return { valid: false, elsewhere: fixed };
+        }
         if (fixed.responseKind === 'clarification') {
             updateAssistantTurnOutcome(pendingAssistantTurnRecord, `Asked: ${fixed.question}`, { reply: fixed, usage: requestUsage });
             renderAssistantClarification(fixed);
@@ -19738,6 +19790,9 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         if (reply.responseKind === 'clarification') {
             throw new LocalizedError('assistant.askedInstead', { question: reply.question });
+        }
+        if (reply.responseKind === 'elsewhere') {
+            throw new LocalizedError('assistant.elsewhereInstead', { topics: reply.topics.filter((topic) => elsewhereTopic(topic)).map((topic) => t(`assistant.elsewhere.${topic}.what`)).join('; ') });
         }
         pendingAssistantTurnRecord = turn;
         const preview = await previewAssistantProposal(reply, { recordOutcome: false });

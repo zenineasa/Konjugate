@@ -369,13 +369,18 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
         return finish('generate', [String(error.message).slice(0, 400)]);
     }
     outcome.response = response;
-    const kind = response?.responseKind === 'clarification' ? 'clarification' : 'proposal';
+    const kind = ['clarification', 'elsewhere'].includes(response?.responseKind) ? response.responseKind : 'proposal';
     const expectedKind = evalCase.expect?.kind ?? 'proposal';
     if (kind !== expectedKind) return finish('kind', [`expected a ${expectedKind}, got a ${kind}`]);
     if (kind === 'clarification') {
         const wanted = evalCase.expect?.suggestionsInclude ?? [];
         const missing = wanted.filter((name) => !(response.suggestions ?? []).some((suggestion) => nameMatches(suggestion, name)));
         return missing.length ? finish('outcome', missing.map((name) => `no suggestion like “${name}”`)) : finish('pass');
+    }
+    // Done in the app: the answer names each topic expected (assistantElsewhere), and may name more.
+    if (kind === 'elsewhere') {
+        const missing = (evalCase.expect?.topics ?? []).filter((topic) => !(response.topics ?? []).includes(topic));
+        return missing.length ? finish('outcome', missing.map((topic) => `did not say “${topic}” is done in the app`)) : finish('pass');
     }
     let prepared;
     try {
@@ -391,7 +396,8 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
             if (introduced.length) return finish('native', introduced.slice(0, 5));
         }
     }
-    const failures = checkOutcome(base, prepared.document, evalCase.expect);
+    const failures = [...checkOutcome(base, prepared.document, evalCase.expect),
+        ...(evalCase.expect?.elsewhere ?? []).filter((topic) => !(response.elsewhere ?? []).includes(topic)).map((topic) => `did not say “${topic}” is done in the app`)];
     return failures.length ? finish('outcome', failures) : finish('pass');
 }
 
@@ -431,12 +437,12 @@ export function summarizeEvalResults(results) {
 // A pass rate hides which way a model is wrong, and the two ways cost a user very differently. Asking when the request was
 // clear costs a reply; acting when it should have asked, or acting on the right thing with the wrong result, costs a
 // proposal a skimming user may approve. So these are counted apart:
-//   wrongProceed   a clarification was expected and the model proposed an edit anyway
+//   wrongProceed   a clarification, or an answer that it is done in the app, was expected and the model proposed an edit anyway
 //   needlessAsk    a proposal was expected and the model asked a question
 //   confidentWrong a proposal was expected and the model gave one that is valid but does not do what was asked
 // Rates are per case that could have gone that way. A case the model failed to answer at all (stage 'generate') is none of these.
 export function summarizeConduct(results) {
-    const shouldAsk = results.filter((result) => result.expectedKind === 'clarification');
+    const shouldAsk = results.filter((result) => ['clarification', 'elsewhere'].includes(result.expectedKind));
     const shouldAct = results.filter((result) => (result.expectedKind ?? 'proposal') === 'proposal');
     const count = (list, test) => list.filter(test).length;
     const rate = (n, of) => (of ? n / of : 0);

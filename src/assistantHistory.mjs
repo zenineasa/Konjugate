@@ -25,8 +25,9 @@ const maximumVersions = 20;
 const maximumSnapshotCharacters = 50_000_000;
 const promptsFile = 'savedPrompts.json';
 const maximumPrompts = 200;
+// An answer that it is done in the app is not given again: a wrong one could not be asked again, since nothing of it stays open.
 const reusableKinds = new Set(['proposed', 'applied', 'asked']);
-const outcomeKinds = new Set(['pending', 'proposed', 'applied', 'discarded', 'rejected', 'asked', 'unanswered', 'error', 'cancelled']);
+const outcomeKinds = new Set(['pending', 'proposed', 'applied', 'discarded', 'rejected', 'asked', 'told', 'unanswered', 'error', 'cancelled']);
 
 export class AssistantHistoryError extends Error {
     // `message`: the words, or messagePart(key, values), which .message holds in English and localizedMessage shows translated.

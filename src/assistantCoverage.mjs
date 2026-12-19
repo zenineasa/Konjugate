@@ -18,7 +18,7 @@
 // - rule: for makes and reads, the rule that tells the model about it (one of assistantRules, by id), or 'schema' when the operation
 //   schema's own fields say all there is;
 // - why: for leaves, one line;
-// - where: for reads and leaves a person changes, where in the app they do it.
+// - topic: for reads and leaves a person changes, one of assistantElsewhere, which says where in the app they do it.
 // In English: it is told to a model, which reads English.
 
 // i18n-ignore-start: told to the model, which reads English
@@ -31,6 +31,39 @@
 // context (Ollama's 8192 tokens), so it is told the rules marked `always`, and the others only for a feature the model it is working
 // on holds (`holds`, read from the model context) or the request names (`asks`, words of an English request).
 const feature = (context, test) => [...(context?.nodes ?? []), ...(context?.edges ?? []), ...(context?.relationshipArrays ?? [])].some(test);
+// What a person changes in the app and the assistant does not (docs/proposals/assistantDriftCheck.md, stage 6): each topic is
+// named by the entries above that it answers for (`topic`), and gives what it is and where in the app a person changes it, as
+// the model is told and as the app shows it (assistant.elsewhere.<id>.what and .where in the catalog, the English the same),
+// and the words that name it in a request, for a local model. Asked for one, the assistant answers { responseKind: 'elsewhere',
+// topics } and the app says where, in the person's language; a proposal that does part of a request names the rest in its
+// own `elsewhere`.
+export const assistantElsewhere = Object.freeze([
+    { id: 'units', what: 'the unit system', where: 'nowhere: Konjugate works in SI units, and values are written in them', asks: /\bunit system\b|\bimperial\b|\bus customary\b|\bnon-?si\b|\bin (feet|inches|pounds|miles|fahrenheit)\b|\bswitch (the )?units\b/i },
+    { id: 'projectName', what: 'the project\'s name', where: 'the name the file is saved under, or Project properties › Title', asks: /\brename (the )?(project|model|file)\b|\b(project|model|file)(\'s)? name\b|\bcall the (project|model)\b/i },
+    { id: 'ownership', what: 'the project\'s owner, copyright and license', where: 'Project properties › Owner, copyright and license', asks: /\bowner(ship)?\b|\bcopyright\b|\blicen[cs]e\b/i },
+    { id: 'intendedGrowth', what: 'marking growth in a run as intended', where: 'the growth warning › It is meant to grow… › Mark as intended', asks: /\bgrowth (warning|is (meant|intended))\b|\bmark (it |the growth )?as intended\b|\bblow(s|ing)? up on purpose\b/i },
+    { id: 'python', what: 'the Python packages the programs import', where: 'Settings › Providers › Python packages', asks: /\binstall\b.*\bpackages?\b|\bpip\b|\bpython packages?\b|\bnumpy\b|\bscipy\b|\bpandas\b/i },
+    { id: 'nodeDescription', what: 'a node\'s description', where: 'the node\'s card › Details › Description', asks: /\bdescri(be|ption)\b.*\bnode\b|\bnode\b.*\bdescri(be|ption)\b|\b(note|comment) (on|to) (the |this )?node\b/i },
+    { id: 'shortName', what: 'a node\'s short name', where: 'the node\'s card › Details › Short name', asks: /\bshort name\b|\babbreviat/i },
+    { id: 'importedShape', what: 'an imported 3-D shape', where: 'the node\'s card › Appearance › Shape library, or Import file', asks: /\.(stl|obj|gltf|glb|3mf|step)\b|\b(stl|obj|gltf|glb|3mf|step|cad|mesh) files?\b|\b(import|load|use)\b.*\b(shape|mesh|cad|3-?d) (file|model)\b|\bcad (file|model|drawing)\b/i },
+    { id: 'nodeTurn', what: 'turning or resizing a node on the canvas', where: 'the node\'s card › Appearance › Rotation and Scale, or the Rotate and Scale tools on the canvas', asks: /\b(rotate|spin|flip)\b.*\b(node|box|shape|icon)\b|\b(resize|scale (up|down))\b.*\b(node|box|shape|icon)\b|\bbigger on (the )?canvas\b/i },
+    { id: 'displaySymbol', what: 'how a symbol is typeset', where: 'the parameter\'s row on its card\'s Parameters tab › Shown as (a state is always shown by its symbol)', asks: /\bdisplay symbol\b|\btypeset\b|\bshow (it|the symbol) as\b|\bgreek letter\b|\bsubscript\b/i },
+    { id: 'edgeDescription', what: 'a relationship\'s description', where: 'the relationship\'s card › Details › Description', asks: /\bdescri(be|ption)\b.*\b(relationship|edge|coupling|link)\b|\b(relationship|edge|coupling|link)\b.*\bdescri(be|ption)\b/i },
+    { id: 'relationshipLook', what: 'a relationship\'s colour', where: 'the relationship\'s card › Appearance › Colour', asks: /\bcolou?r\b|\b(relationships?|edges?|couplings?|links?|lines?|arrows?)\b.{0,30}\b(red|green|blue|yellow|orange|purple|grey|gray|black)\b|\b(red|green|blue|yellow|orange|purple|grey|gray|black)\b.{0,30}\b(relationships?|edges?|couplings?|links?|lines?|arrows?)\b|\b(dashed|dotted)\b|\bline (style|width|thickness)\b/i },
+    { id: 'severalEquations', what: 'a relationship with several equations, one for each state it sets', where: 'the relationship\'s card › Equations › Equations, then ＋ (Add an equation)', asks: /\b(second|another|more|several|two) equations?\b|\badd an equation\b|\bsets? (two|both|several) states\b/i },
+    { id: 'liveRange', what: 'a parameter\'s live range, the minimum and maximum it is moved within while the model runs', where: 'the parameter\'s row on its card\'s Parameters tab › Mode: Live › Live minimum and Live maximum', asks: /\blive (range|min|max|slider)\b|\bslider\b|\bdrag (it|the value)\b|\b(steer|tweak)\b.*\bwhile (it )?runs?\b/i },
+    { id: 'tuning', what: 'fitting parameters to data: their bounds and what Parameter tuning runs with', where: 'the parameter\'s row on its card\'s Parameters tab › Tunable, with its Fitting minimum and maximum, or Parameter tuning', asks: /\btun(e|ing)\b|\bfit(ting)?\b.*\b(data|measurements|parameters?)\b|\bcalibrat|\bbounds\b|\boptimi[sz]e (the )?parameters?\b|\bestimate (the )?parameters?\b/i },
+    { id: 'arrayResets', what: 'a relationship array\'s resets', where: 'the array\'s card › Store back as separate relationships, then each relationship\'s card › Equations › Resets', asks: /\breset\b.*\barray\b|\barray\b.*\breset\b/i },
+    { id: 'arrayDetached', what: 'taking a member out of a relationship array', where: 'the array\'s card › Members › Detach… (Undo puts a member back)', asks: /\bdetach|\breattach|\brejoin|\bput (it|the member) back\b|\btake (it|the member|one) out\b|\bmember\b.*\b(on its own|separate|alone)\b/i },
+    { id: 'edgeGroups', what: 'relationship groups (edge groups)', where: 'the relationship group\'s card, made with Create relationship group', asks: /\bedge groups?\b|\bgroup (the )?(edges|relationships|links)\b|\bbundle (the )?(edges|relationships|links)\b/i },
+    { id: 'terminalPositions', what: 'where a subsystem\'s terminals are placed inside it', where: 'the subsystem\'s inside view', asks: /\bterminals?\b.*\b(move|drag|place|position|arrange|tidy)|\b(move|drag|place|position|arrange|tidy)\b.*\bterminals?\b/i },
+    { id: 'componentBlock', what: 'the model\'s name and description as a component in the library', where: 'Ports › Save to my library, its Name and Description', asks: /\bsave (it |this |the model )?(to|in) (my |the )?library\b|\bcomponent(\'s)? (name|description)\b|\bpublish (it |the model )?as a component\b/i },
+    { id: 'runConfigurations', what: 'how a run is shared across the computer\'s cores, and whether array members\' parts are recorded', where: 'Run › Execution, and Run › Record array members\' parts', asks: /\brun configurations?\b|\b(another|new|second) (run )?configuration\b|\b(all|more|several|\d+) (of )?(the |my )?(cpu |processor )?cores\b|\bmulti-?thread|\bthreads\b|\b(runs?|simulat\w*)\b.*\bin parallel\b|\bin parallel\b.*\b(runs?|cores|threads)\b|\brecord (only )?(some|which) (members|parts)\b/i },
+    { id: 'twin', what: 'the live twin\'s connection to a device, a broker or a file', where: 'Live twin › Where the readings come from', asks: /\blive twin\b|\bdigital twin\b|\bconnect\b.*\b(device|sensor|plc|broker|mqtt|opc|modbus|bacnet|stream)\b|\breal-?time data\b/i },
+    { id: 'scenarios', what: 'running a scenario again or changing what it tried', where: 'Live twin, while it runs › Scenarios', asks: /\bscenarios?\b|\bsandbox\b/i }
+]);
+const elsewhereLines = (line) => assistantElsewhere.map((topic) => `- ${line(topic)}`).join('\n');
+
 export const assistantRules = Object.freeze([
     { id: 'task', panel: true, always: true, text: `You are the Konjugate modelling assistant. Create a Konjugate model-operation proposal for the user's request. Return only JSON matching the supplied schema: either a { "responseKind": "proposal", ... } object, or, if the request is ambiguous (could reasonably apply to more than one entity) or missing information needed to act (e.g. a value), a { "responseKind": "clarification", "question": "...", "suggestions": ["...", ...] } object instead of guessing. suggestions is optional and capped at 5 short options. Prefer a clarification over inventing a plausible-sounding assumption whenever there's a genuine choice to make; state engineering assumptions explicitly when you do proceed with a proposal instead. Use existing numeric entity IDs exactly. Use lower camel case for temporary refs and symbols. Do not invent existing entities.` },
     { id: 'model', panel: true, mcp: true, always: true, text: `READING THE MODEL:\n- MODEL CONTEXT gives each relationship's equation, the state it writes (outputStateId) and its parameters, each node's source terms, and any shared parameters, with their ids and values: change a value with updateParameter on that parameter's id, and rewrite an equation with setEdgeEquation using only the symbols it may reference.` },
@@ -101,10 +134,26 @@ export const assistantRules = Object.freeze([
 - Write against the program SDK version 2. Python: from konjugate.v2 import Input, Node, Output, Parameter (Relationship, Constant, Memory, Clock as used); class Tank(Node): with ports as class attributes, level = Input("m"), inflow = Parameter("m/s"), level_rate = Output("m/s") (a port's key is its attribute in camelCase: levelRate); def evaluate(self, t, x): reads x.level, and a Node returns self.outputs(level_rate=...) with every output, a Relationship its one value. C++: #include <konjugate/sdk/v2/program.hpp>, namespace k = konjugate::sdk::v2;, class Tank final : public k::Node (or k::Relationship) with k::Input level{this, "level", "m"}; and k::Output levelRate{this, "levelRate", "m/s"};, a Relationship's double evaluate(double, const k::Inputs& x) const override returning x[level]..., a Node's void evaluate(double, const k::Inputs& x, k::Outputs& y) const override setting y[levelRate], and std::unique_ptr<k::Program> createProgram() { return std::make_unique<Tank>(); }. Give each port its unit; an output into a Rate state is the state's unit per second. evaluate() changes nothing and gives the same outputs however often it is called; memory changes only in advance().
 - MODEL CONTEXT's fmus are the FMUs in the person's library (simulation models packaged to the FMI standard): addFmuNode makes a node of one (fmu: its id), a state for each of its outputs, set by the FMU; each input keeps the FMU's start value unless inputs binds it to a state, a shared parameter or a value of its own ({"key", "value"}). An FMU not listed is added by the person with Add › FMU….`
     },
+    {
+        id: 'elsewhere', panel: true, asks: { test: (request) => assistantElsewhere.some((topic) => topic.asks.test(request)) },
+        text: `DONE IN THE APP:
+- These are changed by the person in the app, not by any operation. When the request asks only for one or more of them, answer { "responseKind": "elsewhere", "topics": [their ids], "note": "..." } in place of a proposal: the app tells the person where each is done, in their own words. note is optional: one short sentence in the user's language, such as what you could do instead. When a request asks for some of them and for something you can do, propose what you can do and name the rest in the proposal's "elsewhere": [ids]. Never write a change to one of them into another field, a name or an equation.
+${elsewhereLines((topic) => `${topic.id}: ${topic.what}`)}`
+    },
+    {
+        id: 'elsewhereServed', mcp: true,
+        text: `DONE IN THE APP:
+- These are changed by the person in Konjugate, not by change_model. When asked for one, tell the person where it is done, in these words:
+${elsewhereLines((topic) => `${topic.what}: ${topic.where}`)}`
+    },
     { id: 'writeInCpp', panel: true, holds: (context) => Boolean(context?.writeInCpp), text: `WRITE IT IN C++:\n- Only when MODEL CONTEXT has writeInCpp: the user is writing the C++ version of that one Python program (writeInCpp.python) and asks you to write its body. Answer with a proposal of exactly one setProgram operation, { "kind": "setProgram", "programRef": writeInCpp.programRef, "language": "cpp", "source": the whole C++ program }, and no other operation.\n- Start from writeInCpp.cpp, the C++ draft: keep every line outside the method bodies exactly as it is (the includes, the class, every k::Input, k::Parameter, k::Constant, k::Output, k::Memory and k::Clock declaration, and createProgram()), and replace each method body, which gives zeros, with C++20 that computes what the Python method above it computes, the same operations in the same order so the numbers agree to the bit.\n- The C++ SDK (namespace k = konjugate::sdk::v2): an input, parameter, constant or memory value is read as x[member]; a node program sets each output as y[member] = value; a relationship program returns its one output; advance() changes memory only as m[member] = value and draws from a Random as m[member].normal() or m[member].uniform(); step.size and step.first are the Python step.size and step.first; throw k::OutOfDomain("why") where Python raises OutOfDomain. Use std::min, std::max, std::clamp, std::exp, std::log, std::sqrt, std::pow and the like from <algorithm> and <cmath>.\n- Never send setProgram without writeInCpp, and never change the model in the same proposal.` },
     { id: 'placement', mcp: true, always: true, text: 'WHERE NODES GO:\n- The person sees the model on a canvas. An addNode without "position" is placed by the server: in columns by the relationships between the new nodes, a source left of what it reaches, to the right of the nodes already there. To place a node yourself, give "position": [x, y, 0], x to the right and y up, nodes about 3.6 apart across and 3.2 apart down.' }
 ]);
 const rulesById = new Map(assistantRules.map((rule) => [rule.id, rule]));
+const topicsById = new Map(assistantElsewhere.map((topic) => [topic.id, topic]));
+
+// A topic by its id, or undefined.
+export const elsewhereTopic = (id) => topicsById.get(id);
 
 // The rules told to `audience` ('panel' or 'mcp'), in order: every one, or with `local`, those a small model needs for this model
 // context and request.
@@ -133,13 +182,13 @@ export const assistantCoverage = Object.freeze([
     // The file itself.
     { id: 'format', paths: ['format', 'version'], label: 'leaves', why: 'what the file is, written by the app' },
     { id: 'copyright', paths: ['copyright'], label: 'leaves', why: 'a legacy notice, read only as ownership' },
-    { id: 'units', paths: ['metadata.units'], label: 'reads', context: 'units', where: 'nowhere: Konjugate works in SI' },
-    { id: 'projectName', paths: ['metadata.projectName'], label: 'leaves', why: 'the file\'s own name', where: 'the name the file is saved under' },
+    { id: 'units', paths: ['metadata.units'], label: 'reads', context: 'units', topic: 'units' },
+    { id: 'projectName', paths: ['metadata.projectName'], label: 'leaves', why: 'the file\'s own name', topic: 'projectName' },
     { id: 'requires', paths: ['requires'], label: 'leaves', why: 'written by the app from the features the model uses' },
-    { id: 'ownership', paths: ['ownership'], label: 'leaves', why: 'a person\'s own notice about who made the project', where: 'Owner, copyright and license' },
-    { id: 'intendedGrowth', paths: ['intendedGrowth'], label: 'leaves', why: 'a person\'s judgement that growth in a run is meant', where: 'the growth warning › Mark as intended' },
+    { id: 'ownership', paths: ['ownership'], label: 'leaves', why: 'a person\'s own notice about who made the project', topic: 'ownership' },
+    { id: 'intendedGrowth', paths: ['intendedGrowth'], label: 'leaves', why: 'a person\'s judgement that growth in a run is meant', topic: 'intendedGrowth' },
     { id: 'addonData', paths: ['addonData'], label: 'leaves', why: 'an add-on\'s own data' },
-    { id: 'python', paths: ['python'], label: 'leaves', why: 'the packages a program imports, found by the app', where: 'Settings › Python packages' },
+    { id: 'python', paths: ['python'], label: 'leaves', why: 'the packages a program imports, found by the app', topic: 'python' },
     { id: 'layout', paths: ['layout'], label: 'leaves', why: 'how the app\'s panels were arranged' },
     { id: 'resultComponents', paths: ['resultComponents'], label: 'leaves', why: 'written with saved results' },
 
@@ -148,15 +197,15 @@ export const assistantCoverage = Object.freeze([
         id: 'nodes', fields: ['nodes', 'nodes[].id', 'nodes[].name', 'nodes[].type', 'nodes[].enabled'], label: 'makes',
         operations: ['addNode', 'updateNode', 'removeEntity'], context: 'nodes[].name', rule: 'schema'
     },
-    { id: 'nodeDescription', paths: ['nodes[].description'], label: 'leaves', why: 'a person\'s note about the node', where: 'the node\'s card › Details › Description' },
-    { id: 'shortName', paths: ['nodes[].shortName'], label: 'leaves', why: 'not yet decided', where: 'the node\'s card › Details' },
+    { id: 'nodeDescription', paths: ['nodes[].description'], label: 'leaves', why: 'a person\'s note about the node', topic: 'nodeDescription' },
+    { id: 'shortName', paths: ['nodes[].shortName'], label: 'leaves', why: 'not yet decided', topic: 'shortName' },
     { id: 'nodeShape', paths: ['nodes[].appearance'], label: 'makes', operations: ['addNode', 'updateNode'], rule: 'schema' },
     {
         id: 'importedShape', paths: ['nodes[].appearance.mesh', 'nodes[].appearance.parts', 'nodes[].appearance.fileName'], label: 'leaves',
-        why: 'an imported 3-D shape, too large to send', where: 'the node\'s card › shape › Shape library'
+        why: 'an imported 3-D shape, too large to send', topic: 'importedShape'
     },
     { id: 'nodePosition', paths: ['nodes[].position'], label: 'makes', operations: ['addNode'] },
-    { id: 'nodeTurn', paths: ['nodes[].rotation', 'nodes[].scale'], label: 'leaves', why: 'how the node is drawn on the canvas', where: 'the canvas' },
+    { id: 'nodeTurn', paths: ['nodes[].rotation', 'nodes[].scale'], label: 'leaves', why: 'how the node is drawn on the canvas', topic: 'nodeTurn' },
     { id: 'nodeSubsteps', fields: ['nodes[].numerics', 'nodes[].numerics.substepsPerGlobalStep'], label: 'makes', operations: ['updateNode'], context: 'nodes[].substepsPerGlobalStep', rule: 'running' },
     { id: 'nodeIntegration', paths: ['nodes[].numerics.integration'], label: 'makes', operations: ['updateNode'], context: 'nodes[].integration', rule: 'running' },
     {
@@ -164,7 +213,7 @@ export const assistantCoverage = Object.freeze([
         rule: 'equations'
     },
     { id: 'stateKind', fields: ['nodes[].states[].kind'], label: 'makes', operations: ['addState', 'updateState'], context: 'nodes[].states[].kind', rule: 'ratesAndUpdates' },
-    { id: 'displaySymbol', paths: ['nodes[].states[].displaySymbol'], label: 'leaves', why: 'how a symbol is typeset; equations use the symbol', where: 'the state\'s card › display symbol' },
+    { id: 'displaySymbol', paths: ['nodes[].states[].displaySymbol'], label: 'leaves', why: 'how a symbol is typeset; equations use the symbol', topic: 'displaySymbol' },
     { id: 'stateTolerance', paths: ['nodes[].states[].numerics'], label: 'makes', operations: ['updateState'], context: 'nodes[].states[].absoluteTolerance', rule: 'running' },
     { id: 'nodeUpdates', fields: ['nodes[].updates', 'nodes[].updatesLimit'], label: 'makes', operations: ['updateNode'], context: 'nodes[].updates', rule: 'ratesAndUpdates' },
     {
@@ -191,13 +240,13 @@ export const assistantCoverage = Object.freeze([
         operations: ['addEdge', 'updateEdge', 'removeEntity'], context: 'edges[].sourceNodeId',
         rule: 'model'
     },
-    { id: 'edgeDescription', paths: ['edges[].description'], label: 'leaves', why: 'a person\'s note about the relationship', where: 'the relationship\'s card › Details › Description' },
-    { id: 'edgeLook', paths: ['edges[].appearance', 'edges[].color'], label: 'leaves', why: 'how the relationship is drawn on the canvas', where: 'the relationship\'s card' },
+    { id: 'edgeDescription', paths: ['edges[].description'], label: 'leaves', why: 'a person\'s note about the relationship', topic: 'edgeDescription' },
+    { id: 'edgeLook', paths: ['edges[].appearance', 'edges[].color'], label: 'leaves', why: 'how the relationship is drawn on the canvas', topic: 'relationshipLook' },
     { id: 'arraySentinel', paths: ['edges[].sentinel'], label: 'leaves', why: 'marks the place of a relationship array\'s members, written by the app' },
     { id: 'edgeEquation', paths: ['edges[].equation', 'edges[].equationModel'], label: 'makes', operations: ['setEdgeEquation'], context: 'edges[].equation', rule: 'equations' },
     {
         id: 'edgeEquations', paths: ['edges[].equationModel.outputs', 'edges[].equationModel.definitions'], label: 'reads', context: 'edges[].equations',
-        rule: 'severalEquations', where: 'the relationship\'s card › Add an equation'
+        rule: 'severalEquations', topic: 'severalEquations'
     },
     { id: 'edgeParameters', fields: parameterFields('edges[].parameters'), label: 'makes', operations: ['addParameter', 'updateParameter', 'removeEntity'], context: 'edges[].parameters[].value', rule: 'model' },
     { id: 'edgeProgram', paths: ['edges[].implementation', 'edges[].equationModel.implementation'], label: 'makes', operations: ['writeProgram', 'bindPort'], context: 'edges[].program', rule: 'programs' },
@@ -209,9 +258,9 @@ export const assistantCoverage = Object.freeze([
     // A parameter's live range and fitting bounds, wherever the parameter is.
     ...['edges[].parameters[]', 'nodes[].sourceTerms[].parameters[]', 'sharedParameters[]', 'nodes[].resets[].parameters[]', 'edges[].resets[].parameters[]', 'relationshipArrays[].definition.parameters[]']
         .flatMap((parameter) => [
-            { id: `${parameter}control`, paths: [`${parameter}.control`], label: 'leaves', why: 'the live range a person moves it in', where: 'the parameter\'s card › Live minimum and maximum' },
-            { id: `${parameter}tuning`, paths: [`${parameter}.tuning`], label: 'leaves', why: 'the bounds a person fits it within', where: 'Parameter tuning' },
-            { id: `${parameter}displaySymbol`, paths: [`${parameter}.displaySymbol`], label: 'leaves', why: 'how a symbol is typeset; equations use the symbol', where: 'the parameter\'s card › display symbol' }
+            { id: `${parameter}control`, paths: [`${parameter}.control`], label: 'leaves', why: 'the live range a person moves it in', topic: 'liveRange' },
+            { id: `${parameter}tuning`, paths: [`${parameter}.tuning`], label: 'leaves', why: 'the bounds a person fits it within', topic: 'tuning' },
+            { id: `${parameter}displaySymbol`, paths: [`${parameter}.displaySymbol`], label: 'leaves', why: 'how a symbol is typeset; equations use the symbol', topic: 'displaySymbol' }
         ]),
 
     // Shared parameters.
@@ -232,10 +281,10 @@ export const assistantCoverage = Object.freeze([
         id: 'arrayParameters', fields: parameterFields('relationshipArrays[].definition.parameters').filter((field) => !field.endsWith('sharedParameterId')), paths: ['relationshipArrays[].perMember'], label: 'makes', operations: ['updateArrayParameter'],
         context: 'relationshipArrays[].parameters', rule: 'relationshipArrays'
     },
-    { id: 'arrayLook', paths: ['relationshipArrays[].definition.appearance'], label: 'leaves', why: 'how the array\'s relationships are drawn on the canvas', where: 'the array\'s card' },
-    { id: 'arrayResets', paths: ['relationshipArrays[].definition.resets'], label: 'reads', context: 'relationshipArrays[].resets', rule: 'resets', where: 'the array\'s card › Resets' },
-    { id: 'arrayDetached', paths: ['relationshipArrays[].detached'], label: 'reads', context: 'relationshipArrays[].detached', where: 'the member\'s card', rule: 'relationshipArrays' },
-    { id: 'edgeGroups', paths: ['edgeGroups'], label: 'leaves', why: 'not yet decided', where: 'the edge group\'s card' },
+    { id: 'arrayLook', paths: ['relationshipArrays[].definition.appearance'], label: 'leaves', why: 'how the array\'s relationships are drawn on the canvas, which no control of the app changes' },
+    { id: 'arrayResets', paths: ['relationshipArrays[].definition.resets'], label: 'reads', context: 'relationshipArrays[].resets', rule: 'resets', topic: 'arrayResets' },
+    { id: 'arrayDetached', paths: ['relationshipArrays[].detached'], label: 'reads', context: 'relationshipArrays[].detached', topic: 'arrayDetached', rule: 'relationshipArrays' },
+    { id: 'edgeGroups', paths: ['edgeGroups'], label: 'leaves', why: 'not yet decided', topic: 'edgeGroups' },
 
     // Subsystems and components (docs/subsystems.md).
     {
@@ -243,7 +292,7 @@ export const assistantCoverage = Object.freeze([
         operations: ['addSubsystem', 'updateSubsystem', 'placeComponent', 'removeEntity'], context: 'subsystems[].name', rule: 'subsystems'
     },
     { id: 'subsystemPosition', paths: ['subsystems[].position'], label: 'makes', operations: ['addSubsystem', 'placeComponent'], rule: 'schema' },
-    { id: 'terminalPositions', paths: ['subsystems[].terminalPositions'], label: 'leaves', why: 'where a person dragged the terminals inside the subsystem', where: 'the subsystem\'s inside view' },
+    { id: 'terminalPositions', paths: ['subsystems[].terminalPositions'], label: 'leaves', why: 'where a person dragged the terminals inside the subsystem', topic: 'terminalPositions' },
     { id: 'legacyPorts', paths: ['subsystems[].ports'], label: 'leaves', why: 'written by earlier versions and read past' },
     { id: 'subsystemUpdates', fields: ['subsystems[].updates', 'subsystems[].updatesLimit'], label: 'makes', operations: ['updateSubsystem'], context: 'subsystems[].updates', rule: 'subsystems' },
     // An instance: the definition it shares with the other instances (whose document is the component, sealed), how many share it.
@@ -265,7 +314,7 @@ export const assistantCoverage = Object.freeze([
     // component file opened as a project also names and describes, and where its terminals were dragged.
     { id: 'rootPorts', paths: ['component.ports'], label: 'makes', operations: ['setPort', 'removePort'], context: 'ports[].name', rule: 'ports' },
     { id: 'rootPortSignals', paths: ['component.ports[].signal'], label: 'makes', operations: ['setPort'], context: 'ports[].signal', rule: 'ports' },
-    { id: 'componentBlock', paths: ['component'], label: 'leaves', why: 'the model\'s name and description as a component, and where its terminals were dragged', where: 'Save to my library, and the canvas' },
+    { id: 'componentBlock', paths: ['component'], label: 'leaves', why: 'the model\'s name and description as a component, and where its terminals were dragged', topic: 'componentBlock' },
 
     // Running.
     // The active run configuration's numbers (the Run dialog); the list itself, its names and its parallel execution are the app's.
@@ -276,13 +325,13 @@ export const assistantCoverage = Object.freeze([
     },
     {
         id: 'runConfigurations', paths: ['runConfigurations', 'activeRunConfigurationId'], label: 'leaves',
-        why: 'the configuration the model runs with, its name, how a run is shared across the computer\'s cores and which array parts it records', where: 'Run settings › Execution'
+        why: 'the configuration the model runs with, its name, how a run is shared across the computer\'s cores and which array parts it records', topic: 'runConfigurations'
     },
-    { id: 'tuningSetup', paths: ['tuningSetup'], label: 'leaves', why: 'what Parameter tuning was last run with', where: 'Parameter tuning' },
+    { id: 'tuningSetup', paths: ['tuningSetup'], label: 'leaves', why: 'what Parameter tuning was last run with', topic: 'tuning' },
 
     // The live twin.
-    { id: 'twin', paths: ['twin'], label: 'leaves', why: 'the twin\'s connection to a device or file', where: 'Live twin' },
-    { id: 'scenarios', paths: ['scenarios'], label: 'reads', context: 'scenarios[].name', rule: 'scenarios', where: 'Live twin › Scenarios' }
+    { id: 'twin', paths: ['twin'], label: 'leaves', why: 'the twin\'s connection to a device or file', topic: 'twin' },
+    { id: 'scenarios', paths: ['scenarios'], label: 'reads', context: 'scenarios[].name', rule: 'scenarios', topic: 'scenarios' }
 ]);
 
 // What the checks still find, named so that each is cleared by the stage that closes it and cannot quietly return: an entry

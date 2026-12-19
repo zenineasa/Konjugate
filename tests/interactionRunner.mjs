@@ -490,7 +490,7 @@ export async function runInteractionTests(driver) {
             'local assistant prepares, validates and applies one undoable transaction',
             'local assistant can disable and enable a node and a relationship',
             "the assistant is told each relationship's parameters, and changes one by its id",
-            'local assistant asks a clarifying question for an ambiguous request and resolves it from a suggestion',
+            'local assistant asks a clarifying question for an ambiguous request and resolves it from a suggestion, and says where the app does what it does not',
             'the assistant panel resizes from its edges, docks to the side and floats again',
             'a large proposal is folded into groups, and its problems come first, named',
             'a proposal the engine rejects goes back to the model to fix before it is shown',
@@ -2164,7 +2164,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `(() => { if (document.querySelector('#assistantPanel').hidden) document.querySelector('#assistantButton').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); })()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
-    await run('local assistant asks a clarifying question for an ambiguous request and resolves it from a suggestion', async () => {
+    await run('local assistant asks a clarifying question for an ambiguous request and resolves it from a suggestion, and says where the app does what it does not', async () => {
         await evaluate(window, `document.querySelector('#assistantButton').click()`);
         // Reset first: earlier assistant tests in this suite already left turns in the bounded
         // conversation history (it deliberately survives an apply/discard/panel close, only an
@@ -2210,6 +2210,31 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `${trPatternIn('assistant.outcome.applied', { text: ANY }, { within: true })}.test(document.querySelectorAll('.assistantTranscriptOutcome')[1]?.textContent ?? '')`, 'Applying did not update the transcript turn in place.');
         assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`), 2, 'Applying should update the existing turn, not add a new one.');
         await evaluate(window, `document.querySelector('#undoButton').click()`);
+
+        // Asked for what the app does and the assistant does not, it says so, and where, in the app's own words; nothing is pending.
+        await evaluate(window, `(() => {
+            document.querySelector('#assistantPrompt').value = 'Give the Battery module a description: the pack under the floor.';
+            document.querySelector('#assistantPromptForm').requestSubmit();
+        })()`);
+        await waitFor(window, `document.querySelectorAll('.assistantTranscriptTurn').length === 3 && Boolean(document.querySelectorAll('.assistantTranscriptTurn')[2].querySelector('.assistantTurnElsewhere'))`, 'The assistant did not say a description is done in the app.');
+        assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptOutcome')[2].textContent`), tr('assistant.outcome.told'));
+        assert.equal(await evaluate(window, `document.querySelector('.assistantTurnElsewhere li').textContent`), `${tr('assistant.elsewhere.nodeDescription.what')} ${tr('assistant.elsewhere.nodeDescription.where')}`);
+        assert.equal(await evaluate(window, `document.querySelector('#assistantProposal').hidden && document.querySelector('#assistantClarification').hidden`), true, 'An answer that it is done in the app left a proposal or a question open.');
+        assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').disabled`), false);
+        // A proposal under review stays so when the next request is answered that way.
+        await evaluate(window, `(() => {
+            document.querySelector('#assistantPrompt').value = ${JSON.stringify(`${firstSuggestion}, 312 K`)};
+            document.querySelector('#assistantPromptForm').requestSubmit();
+        })()`);
+        await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelectorAll('.assistantTranscriptTurn').length === 4`, 'The request did not resolve into an appliable proposal.');
+        await evaluate(window, `(() => {
+            document.querySelector('#assistantPrompt').value = 'And a description for it, please.';
+            document.querySelector('#assistantPromptForm').requestSubmit();
+        })()`);
+        await waitFor(window, `document.querySelectorAll('.assistantTranscriptTurn').length === 5 && Boolean(document.querySelectorAll('.assistantTranscriptTurn')[4].querySelector('.assistantTurnElsewhere'))`, 'The assistant did not say a description is done in the app.');
+        assert.equal(await evaluate(window, `!document.querySelector('#assistantProposal').hidden && !document.querySelector('#applyAssistantProposal').disabled`), true, 'The proposal under review was hidden by an answer that it is done in the app.');
+        assert.match(await evaluate(window, `document.querySelectorAll('.assistantTranscriptOutcome')[3].textContent`), trPattern('assistant.outcome.proposed', { text: ANY }, { within: true }));
+        await evaluate(window, `document.querySelector('#discardAssistantProposal').click()`);
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 

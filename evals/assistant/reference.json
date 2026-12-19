@@ -6513,12 +6513,12 @@
         {
           "kind": "updateParameter",
           "parameterRef": 10,
-          "value": 0.0000016
+          "value": 1.6e-06
         },
         {
           "kind": "updateParameter",
           "parameterRef": 12,
-          "value": 0.0000016
+          "value": 1.6e-06
         }
       ]
     },
@@ -14925,6 +14925,51 @@
               "stateRef": 2
             }
           ]
+        }
+      ]
+    },
+    "bedroomDescription": {
+      "responseKind": "elsewhere",
+      "topics": [
+        "nodeDescription"
+      ]
+    },
+    "couplingInRed": {
+      "responseKind": "elsewhere",
+      "topics": [
+        "relationshipLook"
+      ]
+    },
+    "imperialUnits": {
+      "responseKind": "elsewhere",
+      "topics": [
+        "units"
+      ]
+    },
+    "allCores": {
+      "responseKind": "elsewhere",
+      "topics": [
+        "runConfigurations"
+      ]
+    },
+    "couplingAsKappa": {
+      "responseKind": "elsewhere",
+      "topics": [
+        "displaySymbol"
+      ]
+    },
+    "bedroomStartAndNote": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Start the bedroom at 18 °C.",
+      "elsewhere": [
+        "nodeDescription"
+      ],
+      "operations": [
+        {
+          "kind": "updateState",
+          "stateRef": 4,
+          "initialValue": 291.15
         }
       ]
     }

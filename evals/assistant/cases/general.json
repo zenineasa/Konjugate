@@ -1765,6 +1765,106 @@
           }
         ]
       }
+    },
+    {
+      "id": "bedroomDescription",
+      "family": "elsewhere",
+      "domain": "general",
+      "style": "plain",
+      "split": "test",
+      "model": "heaterController",
+      "request": "Give the Bedroom node a description: the north-facing room above the garage.",
+      "expect": {
+        "kind": "elsewhere",
+        "topics": [
+          "nodeDescription"
+        ]
+      }
+    },
+    {
+      "id": "couplingInRed",
+      "family": "elsewhere",
+      "domain": "general",
+      "style": "terse",
+      "split": "test",
+      "model": "fourOscillators",
+      "request": "coupling in red",
+      "expect": {
+        "kind": "elsewhere",
+        "topics": [
+          "relationshipLook"
+        ]
+      }
+    },
+    {
+      "id": "imperialUnits",
+      "family": "elsewhere",
+      "domain": "general",
+      "style": "conversational",
+      "split": "test",
+      "model": "blank",
+      "request": "Could you switch this project over to imperial units? I think in feet and pounds.",
+      "expect": {
+        "kind": "elsewhere",
+        "topics": [
+          "units"
+        ]
+      }
+    },
+    {
+      "id": "allCores",
+      "family": "elsewhere",
+      "domain": "general",
+      "style": "indirect",
+      "split": "test",
+      "model": "fourOscillators",
+      "request": "Runs feel slow on my 16-core machine, and it would be nice if all of the cores were used in parallel.",
+      "expect": {
+        "kind": "elsewhere",
+        "topics": [
+          "runConfigurations"
+        ]
+      }
+    },
+    {
+      "id": "couplingAsKappa",
+      "family": "elsewhere",
+      "domain": "general",
+      "style": "verbose",
+      "split": "test",
+      "model": "fourOscillators",
+      "request": "In the equations shown on the cards I would like the coupling strength to be typeset as a Greek kappa rather than the letter it uses now.",
+      "expect": {
+        "kind": "elsewhere",
+        "topics": [
+          "displaySymbol"
+        ]
+      }
+    },
+    {
+      "id": "bedroomStartAndNote",
+      "family": "multiStep",
+      "domain": "general",
+      "style": "multiPart",
+      "split": "test",
+      "model": "heaterController",
+      "request": "Start the bedroom at 18 °C, and add a note on the Bedroom node that it faces north.",
+      "expect": {
+        "touches": [
+          "Bedroom"
+        ],
+        "elsewhere": [
+          "nodeDescription"
+        ],
+        "assertions": [
+          {
+            "op": "state",
+            "node": "Bedroom",
+            "initialValue": 291.15,
+            "unit": "K"
+          }
+        ]
+      }
     }
   ]
 }

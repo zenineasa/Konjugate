@@ -189,8 +189,8 @@ Endpoints may use HTTPS or plain HTTP, since Ollama has no HTTPS of its own. Pla
 The assistant workflow is:
 
 1. Konjugate prepares a compact summary of the current model and recent conversation history.
-2. The provider generates either a versioned operation proposal or a clarifying-question response.
-3. If it's a clarifying question, Konjugate shows it (with any suggestions) and waits for a reply — it never reaches validation or the active model.
+2. The provider generates a versioned operation proposal, a clarifying-question response, or an answer that what you asked is done in the app, not by the assistant.
+3. If it's a clarifying question, Konjugate shows it (with any suggestions) and waits for a reply — it never reaches validation or the active model. If it's done in the app, Konjugate says what and where ([What the assistant leaves to the app](#what-the-assistant-leaves-to-the-app)), and nothing waits on you.
 4. Otherwise, Konjugate validates the proposal structure.
 5. Correctable output errors are returned to the provider for a bounded number of repair attempts.
 6. Konjugate prepares the resulting model without modifying the active document.
@@ -241,7 +241,11 @@ When a plan's limit is reached, the panel says when it resets, as the provider r
 
 ## What the assistant knows about your model
 
-With each request, the assistant is told the model open now: its nodes and their states, and its relationships, each with its equation and its parameters and their values. It also gets each node's own source terms and any shared parameters. So you can ask it to change what is there, for example "double the convective heat transfer coefficient" or "make the cooling depend on the air temperature", as well as to add to it. The source of a program (C++ or Python) is not sent, only that it is one. For a large model, see [What a request uses](#what-a-request-uses).
+With each request, the assistant is told the model open now: its nodes and their states, and its relationships, each with its equation and its parameters and their values. It also gets each node's own source terms and any shared parameters. So you can ask it to change what is there, for example "double the convective heat transfer coefficient" or "make the cooling depend on the air temperature", as well as to add to it. The source of a program (C++ or Python) is not sent, only its language, how long it is and what its inputs read. For a large model, see [What a request uses](#what-a-request-uses).
+
+## What the assistant leaves to the app
+
+Some things are yours to change in the app, and the assistant does not change them yet: a node's or a relationship's description, a relationship's colour, a parameter's live range, fitting a model to data, how a run is shared across your computer's cores, the live twin's connection and the like. Ask for one and the assistant says so, and where you change it, for example "A node's description — The node's card › Details › Description", in your language and in the app's own words, so the place it names is the one you see. When a request also asks for something the assistant can do, the proposal does that part and lists the rest under **Done in the app**. Konjugate works in SI units, so a request for another unit system is answered the same way.
 
 ## Writing a program's body in C++
 

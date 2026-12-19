@@ -3,7 +3,7 @@
 import { generateAssistantProposal } from './assistantProviders.mjs';
 import { addUsage } from './assistantUsage.mjs';
 import { LocalizedError, localizedMessage, t } from './i18n.mjs';
-import { AssistantProposalError, validateAssistantClarification, validateAssistantProposal } from './assistantOperations.mjs';
+import { AssistantProposalError, validateAssistantClarification, validateAssistantElsewhere, validateAssistantProposal } from './assistantOperations.mjs';
 
 const maximumRepairAttempts = 2;
 const thinkingTailCharacters = 8000;
@@ -208,6 +208,10 @@ export function createAIProviderRegistry(providers = [], { detectTimeoutMillisec
                     // passes.
                     if (response?.responseKind === 'clarification') {
                         validateAssistantClarification(response);
+                        return response;
+                    }
+                    if (response?.responseKind === 'elsewhere') {
+                        validateAssistantElsewhere(response);
                         return response;
                     }
                     progress.phase = 'validating';

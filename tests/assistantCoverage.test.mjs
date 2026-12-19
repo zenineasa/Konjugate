@@ -70,7 +70,7 @@ test('the list is well formed: one label each, what each label needs, no path tw
         assert.equal(byId.get(entry.id), entry, `${entry.id} is used twice`);
         if (entry.label === 'makes') assert.ok(entry.operations?.length, `${entry.id} makes, with no operation`);
         else assert.equal(entry.operations, undefined, `${entry.id} names operations but does not make`);
-        if (entry.label === 'reads') assert.ok(entry.context && entry.where, `${entry.id} reads: it needs context and where`);
+        if (entry.label === 'reads') assert.ok(entry.context && entry.topic, `${entry.id} reads: it needs context and a topic, which says where the app changes it`);
         if (entry.label === 'leaves') assert.ok(entry.why && !entry.context && !entry.rule, `${entry.id} leaves: it needs why, and no context or rule`);
         for (const operation of entry.operations ?? []) assert.ok(schema.$defs[operation]?.properties?.kind, `${entry.id}: no operation ${operation} in the schema`);
         assert.ok((entry.fields ?? []).length + (entry.paths ?? []).length > 0, `${entry.id} names no field`);

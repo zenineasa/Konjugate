@@ -9,7 +9,7 @@ import { t } from './i18n.mjs';
 
 const outcomeLabels = {
     applied: 'assistant.markdown.applied', proposed: 'assistant.markdown.proposed', discarded: 'assistant.markdown.discarded', rejected: 'assistant.markdown.rejected',
-    asked: 'assistant.markdown.asked', unanswered: 'assistant.markdown.unanswered', error: 'assistant.markdown.failed', cancelled: 'assistant.markdown.cancelled', pending: 'assistant.markdown.pending'
+    asked: 'assistant.markdown.asked', told: 'assistant.markdown.told', unanswered: 'assistant.markdown.unanswered', error: 'assistant.markdown.failed', cancelled: 'assistant.markdown.cancelled', pending: 'assistant.markdown.pending'
 };
 
 // Markdown that a request or a reply cannot break out of: a line starting like a heading or a list is kept as text.
@@ -20,7 +20,7 @@ const inline = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 const answered = (model) => (model?.answeredBy && model.answeredBy !== model.model ? modelDisplayName(model.answeredBy) : '');
 
 // The outcome's own words without the prefix it was kept with ("Applied: …" says Applied already).
-const outcomeText = (outcome) => inline(String(outcome?.text ?? '').replace(/^(Proposed|Applied|Discarded|Rejected|Asked|Error):\s*/, ''));
+const outcomeText = (outcome) => inline(String(outcome?.text ?? '').replace(/^(Proposed|Applied|Discarded|Rejected|Asked|Told|Error):\s*/, ''));
 
 export function conversationMarkdown(conversation, { exportedAt = Date.now(), formatTime = (time) => new Date(time).toISOString().replace('T', ' ').slice(0, 16) } = {}) {
     const lines = [`# ${inline(conversation.title) || t('assistant.markdown.untitled')}`, ''];
@@ -34,9 +34,16 @@ export function conversationMarkdown(conversation, { exportedAt = Date.now(), fo
         if (turn.request && inline(turn.request).length > 120) lines.push(escapeText(turn.request), '');
         if (turn.reference?.summary) lines.push(t('assistant.markdown.aboutEarlier', { summary: inline(turn.reference.summary) }), '');
         const kind = turn.outcome?.kind ?? 'pending';
-        const said = outcomeText(turn.outcome);
+        // A told outcome is kept in English for the model; its topics are written below in the reader's words.
+        const said = kind === 'told' ? '' : outcomeText(turn.outcome);
         lines.push(`**${t(outcomeLabels[kind] ?? 'assistant.markdown.outcome')}**${said ? `: ${escapeText(said)}` : ''}`, '');
         const reply = turn.reply;
+        // What is done in the app is said in the reader's words, from the topics the model named.
+        const elsewhere = reply?.responseKind === 'elsewhere' ? reply.topics : reply?.responseKind === 'proposal' ? reply.elsewhere : null;
+        if (reply?.responseKind === 'elsewhere' && reply.note) lines.push(escapeText(reply.note), '');
+        if (Array.isArray(elsewhere) && elsewhere.length) {
+            lines.push(t('assistant.markdown.elsewhere'), '', ...elsewhere.map((topic) => `- ${inline(t(`assistant.elsewhere.${topic}.what`))}: ${inline(t(`assistant.elsewhere.${topic}.where`))}`), '');
+        }
         if (reply?.responseKind === 'proposal') {
             const assumptions = (reply.assumptions ?? []).filter((item) => typeof item === 'string' && item.trim());
             if (assumptions.length) lines.push(t('assistant.markdown.assumptions'), '', ...assumptions.map((item) => `- ${inline(item)}`), '');

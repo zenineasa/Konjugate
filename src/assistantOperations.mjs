@@ -25,6 +25,7 @@ import {
     toleranceOf, withIntegrationMethod, withStateAbsoluteTolerance
 } from './integrationMethods.mjs';
 import { scheduleProblem } from './parameterSchedule.mjs';
+import { elsewhereTopic } from './assistantCoverage.mjs';
 import { modelFingerprint } from './scenarios.mjs';
 import { readResetCondition, readResetValue, relationshipResetAdds, relationshipResetCandidates, relationshipResetFromFields, requiresWithResets, resetAdds, resetBindingCandidates, resetFromFields } from './resets.mjs';
 
@@ -474,6 +475,7 @@ export function validateAssistantProposal(proposal) {
     if (!Array.isArray(proposal.operations) || !proposal.operations.length) {
         throw new AssistantProposalError('assistant.proposal.noOperations');
     }
+    if (proposal.elsewhere !== undefined) validElsewhereTopics(proposal.elsewhere);
     proposal.operations.forEach((operation, index) => {
         if (!operation || typeof operation !== 'object' || Array.isArray(operation)) {
             throw new AssistantProposalError('assistant.proposal.operationNotObject', {}, index);
@@ -501,6 +503,23 @@ export function validateAssistantClarification(clarification) {
         const validSuggestions = Array.isArray(clarification.suggestions) &&
             clarification.suggestions.every((suggestion) => typeof suggestion === 'string' && suggestion.trim());
         if (!validSuggestions) throw new AssistantProposalError('assistant.proposal.notSuggestions', { field: 'suggestions' });
+    }
+    return true;
+}
+
+// What is done in the app and not by the assistant (assistantElsewhere): topics, each one of the list's, none twice.
+function validElsewhereTopics(topics) {
+    const known = Array.isArray(topics) && topics.length > 0 && topics.length <= 6 && new Set(topics).size === topics.length
+        && topics.every((topic) => typeof topic === 'string' && elsewhereTopic(topic));
+    if (!known) throw new AssistantProposalError('assistant.proposal.notElsewhereTopics', { topics: JSON.stringify(topics ?? null).slice(0, 200) });
+}
+
+// An answer that the request is done in the app: the topics it names, and an optional note. Like a clarification, never applied.
+export function validateAssistantElsewhere(answer) {
+    if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw new AssistantProposalError('assistant.proposal.elsewhereNotObject');
+    validElsewhereTopics(answer.topics);
+    if (answer.note !== undefined && (typeof answer.note !== 'string' || !answer.note.trim())) {
+        throw new AssistantProposalError('assistant.proposal.notNote', { field: 'note' });
     }
     return true;
 }

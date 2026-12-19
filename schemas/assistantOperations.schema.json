@@ -5,7 +5,8 @@
     "title": "Konjugate assistant response",
     "oneOf": [
         { "$ref": "#/$defs/proposal" },
-        { "$ref": "#/$defs/clarification" }
+        { "$ref": "#/$defs/clarification" },
+        { "$ref": "#/$defs/elsewhere" }
     ],
     "$defs": {
         "proposal": {
@@ -17,6 +18,7 @@
                 "proposalVersion": { "const": 1 },
                 "summary": { "type": "string" },
                 "assumptions": { "type": "array", "items": { "type": "string" } },
+                "elsewhere": { "$ref": "#/$defs/elsewhereTopics" },
                 "operations": {
                     "type": "array",
                     "minItems": 1,
@@ -64,6 +66,17 @@
                 "suggestions": { "type": "array", "maxItems": 5, "items": { "type": "string", "minLength": 1 } }
             }
         },
+        "elsewhere": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["responseKind", "topics"],
+            "properties": {
+                "responseKind": { "const": "elsewhere" },
+                "topics": { "$ref": "#/$defs/elsewhereTopics" },
+                "note": { "type": "string", "minLength": 1, "maxLength": 300 }
+            }
+        },
+        "elsewhereTopics": { "type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true, "items": { "enum": ["units", "projectName", "ownership", "intendedGrowth", "python", "nodeDescription", "shortName", "importedShape", "nodeTurn", "displaySymbol", "edgeDescription", "relationshipLook", "severalEquations", "liveRange", "tuning", "arrayResets", "arrayDetached", "edgeGroups", "terminalPositions", "componentBlock", "runConfigurations", "twin", "scenarios"] } },
         "ref": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
         "entityRef": {
             "oneOf": [

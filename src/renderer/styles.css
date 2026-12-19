@@ -709,6 +709,13 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantTurnReply summary { color: #70a9c8; font-size: var(--assistant-caption); font-weight: 600; cursor: pointer; }
 .assistantTurnReply p { margin: 6px 0 0; color: #b8c7ce; }
 .assistantPanel .assistantTurnReply ul { margin-top: 6px; color: #8ea1aa; }
+/* What is done in the app, not by the assistant: what it is, and where. */
+.assistantTurnElsewhere { margin: 0; padding: 6px 9px; background: #0c1a22; border: 1px solid #22343e; border-radius: 5px; font-size: var(--assistant-body); }
+.assistantTurnElsewhere p { margin: 0 0 6px; color: #b8c7ce; }
+.assistantElsewhere { margin: 0; padding-left: 18px; color: #8ea1aa; }
+.assistantElsewhere li + li { margin-top: 4px; }
+.assistantElsewhere strong { color: #d0dde2; font-weight: 600; }
+.assistantElsewhere span::before { content: '— '; }
 
 /* Saving a request, and the saved prompts offered above the prompt. */
 .assistantTranscriptYouRow { display: flex; align-items: flex-start; justify-content: flex-end; gap: 6px; }

@@ -221,6 +221,8 @@ export function demonstrationAnswer({ context, request: asked, history: earlier,
     if (!text) throw new AssistantProviderError('Describe the model change you want to make.', 'emptyRequest');
     if (/^add a heat sink\b/i.test(text)) return heatSinkAnswer(context, repairing, alternative);
     if (context?.writeInCpp) return writeInCppAnswer(context.writeInCpp);
+    // A node's description is the person's to write, in its card (assistantElsewhere in src/assistantCoverage.mjs).
+    if (/\bdescription\b/i.test(text)) return { responseKind: 'elsewhere', topics: ['nodeDescription'] };
     try {
         const direct = attemptResolve(context, text);
         if (direct.responseKind !== 'clarification' || !history?.length) return direct;

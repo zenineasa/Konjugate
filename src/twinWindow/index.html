@@ -183,16 +183,20 @@
                         <button id="bacnetFind" type="button" data-i18n="twin.setup.bacnetFind">Find devices</button>
                         <select id="bacnetFound" aria-label="Devices found" data-i18n-attr="aria-label:twin.setup.bacnetFound" hidden></select>
                         <details class="bacnetRoute"><summary data-i18n="twin.setup.bacnetFindOptions">Finding on a large site, or another network</summary>
-                            <label class="field"><span data-i18n="twin.setup.bacnetLowLimit">Instances from</span><input id="bacnetLowLimit" class="narrow" type="number" min="0" max="4194303"></label>
-                            <label class="field"><span data-i18n="twin.setup.bacnetHighLimit">to</span><input id="bacnetHighLimit" class="narrow" type="number" min="0" max="4194303"></label>
-                            <label class="field"><span data-i18n="twin.setup.bacnetBbmd">BBMD</span><input id="bacnetBbmd" type="text" spellcheck="false" placeholder="10.1.0.1"></label>
+                            <div class="bacnetRouteFields">
+                                <label class="field"><span data-i18n="twin.setup.bacnetLowLimit">Instances from</span><input id="bacnetLowLimit" class="narrow" type="number" min="0" max="4194303"></label>
+                                <label class="field"><span data-i18n="twin.setup.bacnetHighLimit">to</span><input id="bacnetHighLimit" class="narrow" type="number" min="0" max="4194303"></label>
+                                <label class="field"><span data-i18n="twin.setup.bacnetBbmd">BBMD</span><input id="bacnetBbmd" type="text" spellcheck="false" placeholder="10.1.0.1"></label>
+                            </div>
                         </details>
                     </div>
                     <label class="field"><span data-i18n="twin.setup.bacnetAddress">Device</span><input id="bacnetAddress" type="text" spellcheck="false" placeholder="192.168.1.20"></label>
                     <label class="field"><span data-i18n="twin.setup.bacnetInstance">Instance</span><input id="bacnetInstance" class="narrow" type="number" min="0" max="4194302"></label>
                     <details class="bacnetRoute"><summary data-i18n="twin.setup.bacnetBehindRouter">Behind a BACnet router</summary>
-                        <label class="field"><span data-i18n="twin.setup.bacnetNetwork">Network number</span><input id="bacnetNetwork" class="narrow" type="number" min="1" max="65534"></label>
-                        <label class="field"><span data-i18n="twin.setup.bacnetMac">Address on that network</span><input id="bacnetMac" class="narrow" type="text" spellcheck="false"></label>
+                        <div class="bacnetRouteFields">
+                            <label class="field"><span data-i18n="twin.setup.bacnetNetwork">Network number</span><input id="bacnetNetwork" class="narrow" type="number" min="1" max="65534"></label>
+                            <label class="field"><span data-i18n="twin.setup.bacnetMac">Address on that network</span><input id="bacnetMac" class="narrow" type="text" spellcheck="false"></label>
+                        </div>
                     </details>
                     <label class="field"><span data-i18n="twin.setup.bacnetInterval">Read every</span><select id="bacnetInterval"><option value="5000">5 s</option><option value="10000" selected>10 s</option><option value="30000">30 s</option><option value="60000">60 s</option></select></label>
                     <button id="bacnetBrowse" type="button" data-i18n="twin.setup.bacnetBrowse">Browse the objects</button>

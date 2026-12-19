@@ -89,6 +89,12 @@ input:focus, select:focus { border-color: var(--accent); }
 .mappingRow .signal small, .mappingRow .why small { display: block; color: var(--muted); font-size: 12px; }
 .mappingRow svg { display: block; width: 100%; height: 26px; margin-top: 4px; }
 .mappingRow select { width: 100%; }
+/* In a window too narrow for the five side by side, a row takes two lines: the signal, its role and its quantity, then the conversion and
+   why it was suggested, rather than the page scrolling sideways. */
+@media (max-width: 1240px) {
+    .mappingRow { grid-template-columns: minmax(150px, 1fr) 120px minmax(190px, 1.3fr); }
+    .mappingRow > .conversion { grid-column: 1 / span 2; }
+}
 .conversion { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 .conversion .numbers { display: flex; gap: 4px; align-items: center; }
 .conversion input { width: 84px; min-width: 0; height: 26px; font-variant-numeric: tabular-nums; }
@@ -607,7 +613,7 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 /* A Modbus device: the port and unit are short numbers; the map editor is wide, a row a register, each read once against the device. */
 .field input.narrow { width: 80px; }
 .modbusHint { flex-basis: 100%; margin: 0; font-size: 12px; }
-.mapDialog { width: min(1180px, calc(100vw - 32px)); }
+.mapDialog { width: min(1320px, calc(100vw - 32px)); }
 .mapTableScroll { max-height: min(60vh, 520px); overflow: auto; }
 .mapTable { border-collapse: collapse; font-size: 12px; }
 .mapTable th { position: sticky; top: 0; padding: 4px 6px; color: var(--muted); font-weight: 500; text-align: left; background: var(--panel); }
@@ -621,12 +627,17 @@ input[type="number"] { font-variant-numeric: tabular-nums; }
 .mapTable td.type select { min-width: 86px; }
 .mapTable td.order select { min-width: 72px; }
 .mapTable td.counter select { min-width: 60px; }
-.mapTable td.now.bad { min-width: 200px; max-width: 320px; }
+.mapTable td.bit input { min-width: 40px; }
+.mapTable td.now.bad { min-width: 180px; max-width: 320px; }
 .mapTable td.actions { white-space: nowrap; }
+/* In a window too narrow for every column the table scrolls, its last column (a row's Read once and Remove) kept in view. */
+.mapTable td.actions, .mapTable th:last-child { position: sticky; right: 0; padding-left: 6px; background: var(--panel); }
 
 /* A BACnet device behind a router: its network and its address on it, folded away until asked for. */
 .bacnetRoute { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .bacnetRoute summary { flex-basis: 100%; color: var(--muted); font-size: 12px; cursor: pointer; }
-.bacnetRoute[open] { padding-bottom: 2px; }
+.bacnetRoute[open] { flex-basis: 100%; padding-bottom: 2px; }
+/* A details element is not laid out as flex, so its fields are a row of their own. */
+.bacnetRouteFields { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 6px; }
 .bacnetFind { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; flex-basis: 100%; }
 .checkField { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12.5px; }

@@ -50,8 +50,11 @@ test('a computer with nothing on the port is said at once, and a device given wi
     // Ports this computer has just lent and taken back: nothing listens on them.
     const udpPort = await new Promise((resolve) => { const socket = createSocket('udp4'); socket.bind(0, '127.0.0.1', () => { const { port } = socket.address(); socket.close(() => resolve(port)); }); });
     const tcpPort = await new Promise((resolve) => { const server = createServer(); server.listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)); }); });
+    // Windows does not pass "port unreachable" on to Node for UDP (libuv turns it off), so there it is the timeout, said as such.
     const started = Date.now();
-    await assert.rejects(browseBacnet({ address: ` 127.0.0.1:${udpPort} ` }), new RegExp(`The computer at 127\\.0\\.0\\.1:${udpPort} is there, but nothing on it takes BACnet on port ${udpPort}`));
-    assert.ok(Date.now() - started < 2000, 'Said before the three seconds a device is given to answer.');
+    await assert.rejects(browseBacnet({ address: ` 127.0.0.1:${udpPort} ` }, { timeout: 500 }), process.platform === 'win32'
+        ? new RegExp(`No BACnet device is answering at 127\\.0\\.0\\.1:${udpPort}\\.`)
+        : new RegExp(`The computer at 127\\.0\\.0\\.1:${udpPort} is there, but nothing on it takes BACnet on port ${udpPort}`));
+    if (process.platform !== 'win32') assert.ok(Date.now() - started < 400, 'Said before the time a device is given to answer.');
     await assert.rejects(readModbusRegisters({ host: ' localhost ', port: tcpPort, unitId: 1 }, 'name,kind,address\nA,holding,0'), new RegExp(`No Modbus device is answering at localhost:${tcpPort} \\(unit 1\\)`));
 });

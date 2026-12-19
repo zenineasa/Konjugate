@@ -220,7 +220,8 @@ async function lookUpName(address) {
 // A computer that is there with nothing on the BACnet port answers a datagram with "port unreachable", which a socket of its own,
 // connected to that address, is told of; the client's socket, which talks to many, is not, and would wait out the timeout. So beside
 // the first request one Who-Is (the eight bytes of the smallest BACnet message, which a device answers with its I-Am) goes to the device
-// from such a socket, and `refused` rejects if the computer says nothing takes it. Silence (a device, or a firewall) changes nothing.
+// from such a socket, and `refused` rejects if the computer says nothing takes it. Silence (a device, or a firewall) changes nothing; so
+// does Windows, where Node's sockets are not told (libuv turns it off), and such a computer is the timeout, as before.
 const whoIsDatagram = Buffer.from([0x81, 0x0a, 0x00, 0x08, 0x01, 0x00, 0x10, 0x08]);
 function refusalProbe(address) {
     const [host, port] = String(address).split(':');

@@ -580,6 +580,41 @@
           }
         ]
       }
+    },
+    {
+      "id": "arrivalsSchedule",
+      "family": "schedules",
+      "domain": "logistics",
+      "style": "plain",
+      "split": "test",
+      "model": "logisticsPortNetwork",
+      "request": "Vessel arrivals are 100 TEU/day until day 30, then 140 TEU/day.",
+      "expect": {
+        "assertions": [
+          {
+            "op": "schedule",
+            "symbol": "vesselArrivals",
+            "values": [
+              [
+                0,
+                100
+              ],
+              [
+                2500000,
+                100
+              ],
+              [
+                2600000,
+                140
+              ],
+              [
+                5000000,
+                140
+              ]
+            ]
+          }
+        ]
+      }
     }
   ]
 }

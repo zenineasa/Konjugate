@@ -14478,6 +14478,9 @@ function replaceModelContents(document) {
     clearRenderedModel();
     model.metadata = nextModel.metadata;
     model.requires = nextModel.requires;
+    // A run length the document now says differently (an applied proposal's, or its undo) is the Run dialog's "Run until" again.
+    const lengthOf = (configurations, id) => (configurations.find((item) => item.id === id) ?? configurations[0])?.targetTime;
+    if (lengthOf(model.runConfigurations, model.activeRunConfigurationId) !== lengthOf(nextModel.runConfigurations, nextModel.activeRunConfigurationId)) projectRunUntil = null;
     model.runConfigurations = nextModel.runConfigurations;
     model.activeRunConfigurationId = nextModel.activeRunConfigurationId;
     replaceListContents(model.nodes, nextModel.nodes);
@@ -18404,7 +18407,8 @@ const assistantProposalOptions = () => ({
 
 function assistantModelSummary({ request = '', reference = null, configuration = activeConfigurationRecord() } = {}) {
     // As stage 1 held it: a small array's members relationships, a large array's entry (docs/relationshipArrays.md).
-    const summary = summarizeDocumentForAssistant(serializeModelParts());
+    // With the scenarios tried in the live twin, which the project keeps beside the model, compared as the Scenarios card compares them.
+    const summary = summarizeDocumentForAssistant({ ...serializeModelParts(), scenarios: projectScenarios }, { modelFingerprint: modelFingerprint(serializeProjectDocument()) });
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider);
     const budget = provider?.locality === 'local' ? assistantContextBudget.local : assistantContextBudget.online;
     const referenceIds = (reference?.operations ?? []).flatMap((operation) => Object.entries(operation ?? {})
@@ -19938,7 +19942,7 @@ const agentHandlers = {
         requireAgentConsent(agent);
         await refreshAssistantComponents();
         return {
-            title: agentProjectTitle(), file: currentProjectPath ? currentProjectPath.split(/[\\/]/).pop() : null, document: serializeProjectDocument(), result: agentResultInfo(),
+            title: agentProjectTitle(), file: currentProjectPath ? currentProjectPath.split(/[\\/]/).pop() : null, document: { ...serializeProjectDocument(), scenarios: projectScenarios }, result: agentResultInfo(),
             components: assistantComponentEntries()
         };
     },

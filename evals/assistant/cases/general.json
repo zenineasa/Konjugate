@@ -1653,6 +1653,50 @@
       "expect": {
         "kind": "clarification"
       }
+    },
+    {
+      "id": "stiffReactor",
+      "family": "running",
+      "domain": "general",
+      "style": "plain",
+      "split": "test",
+      "model": "stirredReactor",
+      "request": "The reactor model is stiff. Use a stiff solver with a relative tolerance of 1e-8.",
+      "expect": {
+        "assertions": [
+          {
+            "op": "run",
+            "methods": [
+              "rodas4",
+              "rodas5p",
+              "bdf"
+            ],
+            "relativeTolerance": 1e-08
+          }
+        ]
+      }
+    },
+    {
+      "id": "concentrationTolerance",
+      "family": "running",
+      "domain": "general",
+      "style": "plain",
+      "split": "test",
+      "model": "stirredReactor",
+      "request": "Give the reactor's concentration its own absolute tolerance of 1e-12.",
+      "expect": {
+        "touches": [
+          "Reactor"
+        ],
+        "assertions": [
+          {
+            "op": "stateTolerance",
+            "node": "Reactor",
+            "state": "concentration",
+            "value": 1e-12
+          }
+        ]
+      }
     }
   ]
 }

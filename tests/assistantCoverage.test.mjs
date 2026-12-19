@@ -163,6 +163,14 @@ apply({ kind: 'updateEdge', edgeRef: edge('Outflow').id, name: 'Drain', directio
 apply({ kind: 'updateParameter', parameterRef: parameter(edge('Drain'), 'c').id, value: 0.7 });
 apply({ kind: 'updateParameter', parameterRef: parameter(node('Main tank').sourceTerms[0], 'k').id, value: 0.2 });
 apply({ kind: 'updateParameter', parameterRef: model.sharedParameters.find((item) => item.symbol === 'g').id, value: 9.8 });
+// Running: a node's integration, a state's own tolerance, a schedule, and the run settings.
+apply({ kind: 'updateNode', nodeRef: node('Main tank').id, integration: 'semiImplicit' });
+apply({ kind: 'updateState', stateRef: state('Main tank', 'level').id, absoluteTolerance: 1e-6 });
+apply({ kind: 'addSharedParameter', ref: 'inflow', name: 'Inflow', symbol: 'inflow', value: 0, unit: 'm3/s', schedule: { interpolation: 'hold', samples: [[0, 0], [60, 0.2]] } });
+apply({ kind: 'updateParameter', parameterRef: model.sharedParameters.find((item) => item.symbol === 'g').id, schedule: { interpolation: 'linear', samples: [[0, 9.8], [10, 9.7]] } });
+apply({ kind: 'updateRun', globalTimeStep: 0.05, outputInterval: 0.5, method: 'rodas4', tolerance: { relative: 1e-7 }, jacobian: 'check', targetTime: 120 });
+snapshots.push(structuredClone(model));
+apply({ kind: 'updateParameter', parameterRef: model.sharedParameters.find((item) => item.symbol === 'g').id, schedule: null });
 apply({ kind: 'addReset', ref: 'refill', stateRef: state('Main tank', 'level').id, when: '\\mathrm{level} < 1', value: '\\mathrm{level} + \\mathrm{topUp}', parameters: [{ name: 'Top-up', symbol: 'topUp', value: 5, unit: 'cm' }] });
 apply({ kind: 'addReset', ref: 'stop', edgeRef: edge('Drain').id, stateRef: state('Pipe', 'flow').id, when: '\\mathrm{sourceLevel} \\searrow 0.5', value: '0' });
 apply({ kind: 'updateReset', resetRef: node('Main tank').resets[0].id, when: '\\mathrm{level} < 1.5' });
@@ -237,6 +245,14 @@ test('check 3: makes means made: each operation an entry names changes its field
     const detached = structuredClone(holding);
     detached.relationshipArrays[0].detached = [detached.relationshipArrays[0].memberIds.first];
     snapshots.push(detached);
+}
+
+// A scenario tried in a live twin's sandbox, which no shipped project keeps.
+{
+    const tried = structuredClone(snapshots[0]);
+    tried.scenarios = [{ id: 900, name: 'Cold snap', createdAt: '2026-12-19T10:00:00.000Z', logFileName: 'log.csv', startedAt: 3600, ranFor: 7200,
+        settings: { window: 600, stride: 60, horizon: 3600 }, tried: [{ time: 3700, signal: 'outdoor', value: -5 }], modelFingerprint: '' }];
+    snapshots.push(tried);
 }
 
 // Every project the checks read, which entries each holds, and its model context, each worked out once.

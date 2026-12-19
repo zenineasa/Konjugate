@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { formatList, joinList, t } from './i18n.mjs';
+import { formatList, joinList, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 
 // The integration methods a run can use (docs/proposals/integrators.md), named once for the Run dialog, the result's execution
@@ -304,19 +304,31 @@ export function toleranceBeyondPrecision(tolerance) {
 
 // What a tolerance says wrong, in plain words, or null: a relative one is a fraction below 1, an absolute one in the state's own unit.
 export function toleranceProblem(tolerance) {
+    const problem = toleranceProblemPart(tolerance);
+    return problem ? t(problem.messageKey, problem.values) : null;
+}
+
+// The same, as a message part (src/i18n.mjs), or null.
+export function toleranceProblemPart(tolerance) {
     const { relative, absolute } = { ...defaultTolerance, ...tolerance };
-    if (!Number.isFinite(relative) || !(relative > 0) || !(relative < 1)) return t('run.method.relativeTolerance');
-    if (!Number.isFinite(absolute) || !(absolute > 0)) return t('run.method.absoluteTolerance');
+    if (!Number.isFinite(relative) || !(relative > 0) || !(relative < 1)) return messagePart('run.method.relativeTolerance');
+    if (!Number.isFinite(absolute) || !(absolute > 0)) return messagePart('run.method.absoluteTolerance');
     return null;
 }
 
 // What a project document's method, steps per global step and tolerance say wrong, in plain words, or null.
 export function integrationMethodProblem(method, stepsPerGlobalStep, tolerance) {
-    if (!integrationMethod(method)) return t('run.method.unknown', { method });
+    const problem = integrationMethodProblemPart(method, stepsPerGlobalStep, tolerance);
+    return problem ? t(problem.messageKey, problem.values) : null;
+}
+
+// The same, as a message part (src/i18n.mjs), or null.
+export function integrationMethodProblemPart(method, stepsPerGlobalStep, tolerance) {
+    if (!integrationMethod(method)) return messagePart('run.method.unknown', { method });
     if (!Number.isInteger(stepsPerGlobalStep) || stepsPerGlobalStep < 1 || stepsPerGlobalStep > 10000) {
-        return t('run.method.steps');
+        return messagePart('run.method.steps');
     }
-    if (integrationMethod(method).tolerance && tolerance !== undefined) return toleranceProblem(tolerance);
+    if (integrationMethod(method).tolerance && tolerance !== undefined) return toleranceProblemPart(tolerance);
     return null;
 }
 

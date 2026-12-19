@@ -19,11 +19,11 @@
 
 import { collectEntityIds, remapIds } from './graphClipboard.mjs';
 import { programSettlesUpdates, sayKindsAlike, stateKinds, termsReachingStates } from './ratesAndUpdates.mjs';
-import { scheduleError } from './parameterSchedule.mjs';
+import { scheduleProblem } from './parameterSchedule.mjs';
 import { distinctPartName } from './boxPorts.mjs';
 import { settlingNodeProgramsRequirement } from './nodeProgram.mjs';
 import { requiresWithResets } from './resets.mjs';
-import { LocalizedError, t } from './i18n.mjs';
+import { LocalizedError, messagePart, t } from './i18n.mjs';
 import {
     arrayMemberAt, arrayMembers, detachArrayMembers, fileFormOfHeld, holdsRelationshipArrays, heldRelationshipArrays, largestArrayId, withoutRelationshipArraysNotice, memberCount, memberId, relationshipArraysForEngine, relationshipArraysRequirement,
     withoutArrayNodes
@@ -1067,9 +1067,15 @@ export function constantSignalNumber(value) {
 
 // Why a signal cannot be kept, or '' when it can.
 export function rootPortSignalProblem(signal) {
-    if (signal?.kind === 'constant') return constantSignalNumber(signal.value) === null ? t('components.signal.needsNumber') : '';
-    if (signal?.kind === 'schedule') return scheduleError(signal);
-    return t('components.signal.kinds');
+    const problem = rootPortSignalProblemPart(signal);
+    return problem ? t(problem.messageKey, problem.values) : '';
+}
+
+// The same, as a message part (src/i18n.mjs), or null.
+export function rootPortSignalProblemPart(signal) {
+    if (signal?.kind === 'constant') return constantSignalNumber(signal.value) === null ? messagePart('components.signal.needsNumber') : null;
+    if (signal?.kind === 'schedule') return scheduleProblem(signal);
+    return messagePart('components.signal.kinds');
 }
 
 // A root port given a signal, or none (`null`: it stays at its start). Returns a new document.
@@ -1092,14 +1098,20 @@ export function setRootPortSignal(document, key, signal) {
 // Whether a port's signal is used when the project runs on its own: an in port (or one both ways) on an Update nothing in the model
 // reaches. A signal on any other is kept, and says why it is not used.
 export function rootPortSignalUsable(port) {
+    const unused = rootPortSignalUnused(port);
+    return unused ? t(unused.messageKey, unused.values) : '';
+}
+
+// The same, as a message part (src/i18n.mjs), or null when it is used.
+export function rootPortSignalUnused(port) {
     // One rule for what a signal is (rootPortSignalProblem): one that is not (a constant that is no number, written by hand) is kept and
     // said, never run as something else.
-    const problem = port.signal ? rootPortSignalProblem(port.signal) : '';
+    const problem = port.signal ? rootPortSignalProblemPart(port.signal) : null;
     if (problem) return problem;
-    if (port.direction === 'out') return t('components.signal.outPort');
-    if (port.kind !== 'update') return t('components.signal.rate', { port: port.symbol });
-    if (port.reached) return t('components.signal.reached', { port: port.symbol });
-    return '';
+    if (port.direction === 'out') return messagePart('components.signal.outPort');
+    if (port.kind !== 'update') return messagePart('components.signal.rate', { port: port.symbol });
+    if (port.reached) return messagePart('components.signal.reached', { port: port.symbol });
+    return null;
 }
 
 // A document's `requires`, with rootPortSignals while one of its own ports carries a signal and without it otherwise; every other

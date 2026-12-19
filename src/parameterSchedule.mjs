@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { t } from './i18n.mjs';
+import { messagePart, t } from './i18n.mjs';
 
 // A shared parameter's stored schedule, `{ interpolation: "linear" | "hold", samples: [[time, value], ...] }` (see
 // docs/projectSchema.md), as the canvas edits it: written as text, one sample per line, so a column pair pasted from a
@@ -112,14 +112,20 @@ export function scheduleText(samples = []) {
 
 // Why a schedule cannot be stored, or '' when it can: the engine's own rules (parameterScheduleInvalid).
 export function scheduleError(schedule) {
-    if (!scheduleInterpolations.includes(schedule?.interpolation)) return t('parameterSchedule.chooseInterpolation');
-    const samples = schedule.samples ?? [];
-    if (!samples.length) return t('parameterSchedule.addSample');
+    const problem = scheduleProblem(schedule);
+    return problem ? t(problem.messageKey, problem.values) : '';
+}
+
+// The same, as a message part (src/i18n.mjs) for a message that says it in its own language, or null.
+export function scheduleProblem(schedule) {
+    if (!scheduleInterpolations.includes(schedule?.interpolation)) return messagePart('parameterSchedule.chooseInterpolation');
+    const samples = Array.isArray(schedule.samples) ? schedule.samples : [];
+    if (!samples.length) return messagePart('parameterSchedule.addSample');
     for (const [index, sample] of samples.entries()) {
-        if (!Array.isArray(sample) || sample.length !== 2 || !sample.every(Number.isFinite)) return t('parameterSchedule.sampleNotPair', { sample: String(index + 1) });
-        if (index && !(sample[0] > samples[index - 1][0])) return t('parameterSchedule.timesIncrease', { sample: String(index + 1), time: String(sample[0]), previous: String(index), previousTime: String(samples[index - 1][0]) });
+        if (!Array.isArray(sample) || sample.length !== 2 || !sample.every(Number.isFinite)) return messagePart('parameterSchedule.sampleNotPair', { sample: String(index + 1) });
+        if (index && !(sample[0] > samples[index - 1][0])) return messagePart('parameterSchedule.timesIncrease', { sample: String(index + 1), time: String(sample[0]), previous: String(index), previousTime: String(samples[index - 1][0]) });
     }
-    return '';
+    return null;
 }
 
 // One line saying what a schedule does, for showing beside it.

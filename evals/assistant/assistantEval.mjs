@@ -9,6 +9,7 @@
 import { applyAssistantProposal, assistantComponentEntry, summarizeDocumentForAssistant } from '../../src/assistantOperations.mjs';
 import { sourceTermStateId, stateKinds } from '../../src/ratesAndUpdates.mjs';
 import { relationshipResetAdds, resetAdds } from '../../src/resets.mjs';
+import { scheduleValueAt } from '../../src/parameterSchedule.mjs';
 
 export const evalStages = Object.freeze(['generate', 'kind', 'apply', 'native', 'outcome']);
 
@@ -18,6 +19,8 @@ export function blankEvalDocument() {
 
 const normalized = (text) => String(text ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 const nameMatches = (name, needle) => normalized(name).includes(normalized(needle));
+// A step or a tolerance, however small, to a part in a billion of what was asked: numbersMatch would take 1e-9 for 1e-12.
+const closeTo = (actual, expected) => typeof actual === 'number' && Math.abs(actual - expected) <= 1e-9 * Math.abs(expected);
 const numbersMatch = (actual, expected, tolerance = 1e-6) =>
     typeof actual === 'number' && Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected));
 
@@ -120,6 +123,39 @@ const checks = {
                 && (updatesLimit === undefined || described.updatesLimit === updatesLimit);
         });
         return holds ? null : `no subsystem named like “${name}”${nodes.length ? ` holding ${nodes.join(', ')}` : ''}${instances === undefined ? '' : ` shared by ${instances}`}${linked === undefined ? '' : linked ? ', linked' : ', not linked'}${symbol === undefined ? '' : ` exposing ${symbol}${value === undefined ? '' : ` = ${value}`}`}${updates === undefined ? '' : `, updates ${updates}`}${updatesLimit === undefined ? '' : ` at most ${updatesLimit}`}`;
+    },
+    // The active run settings (summarizeDocumentForAssistant's run): a method, or one of `methods`, a step, an output interval, a run length
+    // and a relative tolerance.
+    run: ({ result }, { method, methods, globalTimeStep, outputInterval, targetTime, relativeTolerance }) => {
+        const run = summarizeDocumentForAssistant(result).run;
+        if (method !== undefined && run.method !== method) return `the method is ${run.method}, not ${method}`;
+        if (methods !== undefined && !methods.includes(run.method)) return `the method is ${run.method}, not one of ${methods.join(', ')}`;
+        for (const [field, wanted] of [['globalTimeStep', globalTimeStep], ['outputInterval', outputInterval], ['targetTime', targetTime]]) {
+            if (wanted !== undefined && !closeTo(run[field], wanted)) return `${field} is ${run[field]}, not ${wanted}`;
+        }
+        if (relativeTolerance !== undefined && !closeTo(run.tolerance?.relative ?? 1e-6, relativeTolerance)) return `the relative tolerance is ${run.tolerance?.relative ?? 1e-6}, not ${relativeTolerance}`;
+        return null;
+    },
+    // A node named like `node` stepped with `integration` (its Numerics tab).
+    integration: ({ result }, { node, integration }) => {
+        const found = result.nodes.find((item) => nameMatches(item.name, node));
+        if (!found) return `no node named like “${node}”`;
+        const actual = found.numerics?.integration ?? 'explicit';
+        return actual === integration ? null : `“${node}” is stepped ${actual}, not ${integration}`;
+    },
+    // A state's own absolute tolerance.
+    stateTolerance: ({ result }, { node, state, value }) => {
+        const target = result.nodes.find((item) => nameMatches(item.name, node))?.states.find((item) => item.symbol === state);
+        if (!target) return `no state ${state} on a node named like “${node}”`;
+        const actual = target.numerics?.absoluteTolerance;
+        return actual !== undefined && closeTo(actual, value) ? null : `${state} of “${node}” has absolute tolerance ${actual ?? 'none'}, not ${value}`;
+    },
+    // A shared parameter whose schedule gives each `values` entry's value at its time, as the engine reads it.
+    schedule: ({ result }, { symbol, values }) => {
+        const parameter = (result.sharedParameters ?? []).find((item) => item.symbol === symbol);
+        if (!parameter?.schedule) return `the shared parameter ${symbol} has no schedule`;
+        const wrong = values.find(([time, value]) => !numbersMatch(scheduleValueAt(parameter.schedule, time), value));
+        return wrong ? `${symbol} is ${scheduleValueAt(parameter.schedule, wrong[0])} at ${wrong[0]} s, not ${wrong[1]}` : null;
     },
     // A port of the model (docs/proposals/rootPorts.md) on the state `state` of the node named like `node`: `count` 0 when it must be
     // gone, else there with `direction`, a name like `name`, and a constant test signal of `signal`.

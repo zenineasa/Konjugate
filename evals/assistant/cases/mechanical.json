@@ -549,6 +549,62 @@
           }
         ]
       }
+    },
+    {
+      "id": "rungeKuttaMillisecond",
+      "family": "running",
+      "domain": "mechanical",
+      "style": "plain",
+      "split": "test",
+      "model": "springMassDamper",
+      "request": "Use Runge–Kutta 4 with a 1 ms time step.",
+      "expect": {
+        "assertions": [
+          {
+            "op": "run",
+            "method": "rungeKutta4",
+            "globalTimeStep": 0.001
+          }
+        ]
+      }
+    },
+    {
+      "id": "runThirtySeconds",
+      "family": "running",
+      "domain": "mechanical",
+      "style": "terse",
+      "split": "test",
+      "model": "springMassDamper",
+      "request": "Run it for 30 seconds.",
+      "expect": {
+        "assertions": [
+          {
+            "op": "run",
+            "targetTime": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": "massSemiImplicit",
+      "family": "running",
+      "domain": "mechanical",
+      "style": "indirect",
+      "split": "test",
+      "model": "springMassDamper",
+      "request": "The suspended mass gains energy it shouldn't. Step its states semi-implicitly so the energy stays bounded.",
+      "expect": {
+        "touches": [
+          "Suspended mass"
+        ],
+        "assertions": [
+          {
+            "op": "integration",
+            "node": "Suspended mass",
+            "integration": "semiImplicit"
+          }
+        ]
+      }
     }
   ]
 }

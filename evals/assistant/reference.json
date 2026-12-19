@@ -14751,6 +14751,91 @@
           "stateRef": 4
         }
       ]
+    },
+    "rungeKuttaMillisecond": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Run with Runge–Kutta 4 at a 1 ms step.",
+      "operations": [
+        {
+          "kind": "updateRun",
+          "method": "rungeKutta4",
+          "globalTimeStep": 0.001
+        }
+      ]
+    },
+    "runThirtySeconds": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Run for 30 s.",
+      "operations": [
+        {
+          "kind": "updateRun",
+          "targetTime": 30
+        }
+      ]
+    },
+    "massSemiImplicit": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Step the suspended mass semi-implicitly.",
+      "operations": [
+        {
+          "kind": "updateNode",
+          "nodeRef": 1,
+          "integration": "semiImplicit"
+        }
+      ]
+    },
+    "stiffReactor": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Use the fifth-order stiff solver at a relative tolerance of 1e-8.",
+      "operations": [
+        {
+          "kind": "updateRun",
+          "method": "rodas5p",
+          "tolerance": {
+            "relative": 1e-08
+          }
+        }
+      ]
+    },
+    "concentrationTolerance": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Give the reactor concentration an absolute tolerance of 1e-12.",
+      "operations": [
+        {
+          "kind": "updateState",
+          "stateRef": 4,
+          "absoluteTolerance": 1e-12
+        }
+      ]
+    },
+    "arrivalsSchedule": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Vessel arrivals 100 TEU/day until day 30, then 140 TEU/day.",
+      "operations": [
+        {
+          "kind": "updateParameter",
+          "parameterRef": 2,
+          "schedule": {
+            "interpolation": "hold",
+            "samples": [
+              [
+                0,
+                100
+              ],
+              [
+                2592000,
+                140
+              ]
+            ]
+          }
+        }
+      ]
     }
   }
 }

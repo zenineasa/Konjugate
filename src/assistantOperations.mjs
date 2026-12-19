@@ -9,11 +9,17 @@ import { nodeUpdates, sayKinds, saysKinds, sourceTermStateId, stateKinds } from 
 import { collectEntityIds } from './graphClipboard.mjs';
 import {
     describeComponentDocument, exposableParameters, exposeParameter, instanceParameters, instancePorts, linkCycle, migrateLegacySubsystems, placeAnotherInstance,
-    placeComponent, setInstanceParameter, syncDefinitions, declareRootPort, removeRootPort, pruneRootPorts, rootPorts, rootPortSignalProblem,
-    rootPortSignalUsable, setRootPortSignal, rootPortRequires
+    placeComponent, setInstanceParameter, syncDefinitions, declareRootPort, removeRootPort, pruneRootPorts, rootPorts, rootPortSignalProblemPart,
+    rootPortSignalUnused, setRootPortSignal, rootPortRequires
 } from './components.mjs';
 import { normalizeSubsystemName, subsystemDeletion } from './subsystems.mjs';
 import { distinctPartName } from './boxPorts.mjs';
+import {
+    integrationMethod, integrationMethodProblemPart, integrationMethods, methodOf, stepsPerGlobalStepOf, stiffJacobians, stiffSolvers,
+    toleranceOf, withIntegrationMethod, withStateAbsoluteTolerance
+} from './integrationMethods.mjs';
+import { scheduleProblem } from './parameterSchedule.mjs';
+import { modelFingerprint } from './scenarios.mjs';
 import { readResetCondition, readResetValue, relationshipResetAdds, relationshipResetCandidates, relationshipResetFromFields, requiresWithResets, resetAdds, resetBindingCandidates, resetFromFields } from './resets.mjs';
 
 export const assistantProposalVersion = 1;
@@ -22,7 +28,7 @@ const referencePattern = /^[a-z][A-Za-z0-9]*$/;
 const operationKinds = new Set([
     'addNode', 'addState', 'addSourceTerm', 'addEdge', 'addParameter', 'addSharedParameter', 'setEdgeEquation',
     'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'updateArrayParameter', 'removeEntity', 'setProgram', 'addReset', 'updateReset',
-    'addSubsystem', 'updateSubsystem', 'placeComponent', 'exposeParameter', 'setPort', 'removePort'
+    'addSubsystem', 'updateSubsystem', 'placeComponent', 'exposeParameter', 'setPort', 'removePort', 'updateRun'
 ]);
 
 // Its message is the English, which is what the model is sent back to fix; the person reads it in their language
@@ -38,6 +44,13 @@ export class AssistantProposalError extends LocalizedError {
 function requireText(value, field, operationIndex) {
     if (typeof value !== 'string' || !value.trim()) throw new AssistantProposalError('assistant.proposal.required', { field }, operationIndex);
     return value.trim();
+}
+
+// A schedule as a shared parameter keeps it ({ interpolation, samples }), refused with why when the engine would refuse it.
+function requireSchedule(value, operationIndex) {
+    const problem = scheduleProblem(value);
+    if (problem) throw new AssistantProposalError('assistant.proposal.badSchedule', { problem }, operationIndex);
+    return { interpolation: value.interpolation, samples: value.samples.map(([time, sampled]) => [time, sampled]) };
 }
 
 function requireNumber(value, field, operationIndex) {
@@ -115,7 +128,42 @@ const parameterSummary = (parameter, sharedById = new Map()) => {
     return {
         id: parameter.id, name: parameter.name, symbol: parameter.symbol, value: shared ? shared.value : parameter.value, unit: parameter.unit ?? '',
         ...(mode && mode !== 'constant' ? { mode } : {}),
-        ...(parameter.sharedParameterId !== undefined ? { sharedParameterId: parameter.sharedParameterId } : {})
+        ...(parameter.sharedParameterId !== undefined ? { sharedParameterId: parameter.sharedParameterId } : {}),
+        ...(parameter.schedule ? { schedule: scheduleSummaryFor(parameter.schedule) } : shared?.schedule ? { scheduled: true } : {})
+    };
+};
+// A shared parameter's schedule (docs/projectSchema.md, `schedule`): its samples as they are, or for a long one how many, the first and the
+// last, so a schedule of a year's hours does not fill the model context.
+const scheduleSummaryFor = (schedule) => {
+    const samples = schedule.samples ?? [];
+    return samples.length <= 60 ? { interpolation: schedule.interpolation, samples }
+        : { interpolation: schedule.interpolation, count: samples.length, first: samples.slice(0, 10), last: samples.at(-1) };
+};
+// The active run configuration (docs/projectSchema.md, run configurations): its step, output interval and method, with the method's steps,
+// tolerances and Jacobian when they are not their defaults, and how long it runs when it says.
+const runSummary = (document) => {
+    const configuration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0]
+        ?? { globalTimeStep: 0.01, outputInterval: 0.1 };
+    return {
+        globalTimeStep: configuration.globalTimeStep, outputInterval: configuration.outputInterval, method: methodOf(configuration),
+        ...(configuration.stepsPerGlobalStep !== undefined ? { stepsPerGlobalStep: configuration.stepsPerGlobalStep } : {}),
+        ...(configuration.tolerance !== undefined ? { tolerance: configuration.tolerance } : {}),
+        ...(configuration.jacobian !== undefined ? { jacobian: configuration.jacobian } : {}),
+        ...(configuration.targetTime !== undefined ? { targetTime: configuration.targetTime } : {})
+    };
+};
+// What was tried in the live twin's sandbox (docs/projectSchema.md, `scenarios`): each scenario's inputs and when, and whether the model has
+// changed since it was tried.
+const scenariosSummary = (document, fingerprint = null) => {
+    const scenarios = Array.isArray(document.scenarios) ? document.scenarios : [];
+    if (!scenarios.length) return {};
+    fingerprint ??= modelFingerprint(document);
+    return {
+        scenarios: scenarios.map((scenario) => ({
+            name: scenario.name, startedAt: scenario.startedAt, ranFor: scenario.ranFor,
+            tried: (scenario.tried ?? []).slice(0, 20), ...((scenario.tried ?? []).length > 20 ? { triedCount: scenario.tried.length } : {}),
+            ...(scenario.modelFingerprint && scenario.modelFingerprint !== fingerprint ? { modelChangedSince: true } : {})
+        }))
     };
 };
 // Rates and Updates (docs/projectSchema.md): a state the engine reads as an Update says `kind: "update"` (a Rate says nothing,
@@ -128,7 +176,9 @@ const resetSummary = (reset, adds, parameters) => ({
     id: reset.id, ...(reset.role ? { role: reset.role } : {}), state: reset.state, when: equationText(reset.when?.latex), value: equationText(reset.value?.latex),
     ...(reset.fires === 'crosses' ? { fires: 'crosses' } : {}), ...(adds ? { adds: true } : {}), ...(parameters?.length ? { parameters } : {})
 });
-export function summarizeDocumentForAssistant(document) {
+// `modelFingerprint`, when the host gives it, is the fingerprint its scenarios are compared with (src/scenarios.mjs), of the document as it
+// keeps them; else that of `document`.
+export function summarizeDocumentForAssistant(document, { modelFingerprint: fingerprint = null } = {}) {
     const sharedById = new Map((document.sharedParameters ?? []).map((parameter) => [parameter.id, parameter]));
     const shared = (document.sharedParameters ?? []).map((parameter) => parameterSummary(parameter));
     // An array's members reach states too: one for each node it touches answers for them all.
@@ -151,9 +201,12 @@ export function summarizeDocumentForAssistant(document) {
             return {
                 id: node.id, name: node.name, type: node.type, enabled: node.enabled !== false,
                 ...(node.subsystemId != null ? { subsystem: node.subsystemId } : {}),
+                ...(Number(node.numerics?.substepsPerGlobalStep) > 1 ? { substepsPerGlobalStep: node.numerics.substepsPerGlobalStep } : {}),
+                ...(['semiImplicit', 'verlet'].includes(node.numerics?.integration) ? { integration: node.numerics.integration } : {}),
                 states: node.states.map((state) => ({
                     id: state.id, name: state.name, symbol: state.symbol, initialValue: state.initialValue, unit: state.unit,
-                    ...(isUpdate(state) ? { kind: 'update' } : {})
+                    ...(isUpdate(state) ? { kind: 'update' } : {}),
+                    ...(state.numerics?.absoluteTolerance !== undefined ? { absoluteTolerance: state.numerics.absoluteTolerance } : {})
                 })),
                 ...(updates ? { updates: updates.updates, ...(updates.updates === 'settle' && updates.limit !== 1000 ? { updatesLimit: updates.limit } : {}) } : {}),
                 ...(terms.length ? { sourceTerms: terms } : {}),
@@ -193,7 +246,9 @@ export function summarizeDocumentForAssistant(document) {
         }),
         ...(shared.length ? { sharedParameters: shared } : {}),
         ...((document.subsystems ?? []).length ? { subsystems: document.subsystems.map((record) => subsystemSummary(document, record)) } : {}),
-        ...(portsSummary(document))
+        ...(portsSummary(document)),
+        run: runSummary(document),
+        ...scenariosSummary(document, fingerprint)
     };
 }
 
@@ -453,7 +508,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
 
     const document = structuredClone(projectDocument);
     // The test signals the model used before: one this proposal leaves unused (its port made an output, or its state reached) is refused.
-    const signalsUsed = new Set(rootPorts(document).filter((port) => port.signal && !rootPortSignalUsable(port)).map((port) => port.key));
+    const signalsUsed = new Set(rootPorts(document).filter((port) => port.signal && !rootPortSignalUnused(port)).map((port) => port.key));
     // A member of a relationship array named by an operation (docs/relationshipArrays.md) is changed as the relationship it is: a new
     // value for one member's parameter is its place in the parameter's column; any other change to a member, or its removal, detaches it
     // first, an ordinary relationship the operation then changes.
@@ -864,6 +919,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         }
         case 'addSharedParameter': {
             const parameter = buildParameter(operation, operationIndex, { linkable: false });
+            if (operation.schedule !== undefined && operation.schedule !== null) parameter.schedule = requireSchedule(operation.schedule, operationIndex);
             document.sharedParameters ??= [];
             ensureUniqueSymbol(document.sharedParameters, parameter.symbol, 'The shared parameters', operationIndex);
             allocate(operation, 'parameter', parameter, { name: 'shared parameters' }, operationIndex);
@@ -881,6 +937,16 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 const substeps = requireNumber(operation.substepsPerGlobalStep, 'substepsPerGlobalStep', operationIndex);
                 if (!Number.isInteger(substeps) || substeps < 1) throw new AssistantProposalError('assistant.proposal.notPositiveInteger', { field: 'substepsPerGlobalStep' }, operationIndex);
                 node.numerics = { ...node.numerics, substepsPerGlobalStep: substeps };
+            }
+            // How the node's states are stepped together (the Numerics tab's Integration); a node that is a program of its own is stepped explicitly.
+            if (operation.integration !== undefined) {
+                if (!['explicit', 'semiImplicit', 'verlet'].includes(operation.integration)) throw new AssistantProposalError('assistant.proposal.notIntegration', { field: 'integration' }, operationIndex);
+                if (operation.integration !== 'explicit' && node.implementation) throw new AssistantProposalError('assistant.proposal.integrationOfProgram', { name: node.name }, operationIndex);
+                if (operation.integration !== 'explicit') node.numerics = { substepsPerGlobalStep: 1, ...node.numerics, integration: operation.integration };
+                else if (node.numerics?.integration !== undefined) {
+                    node.numerics = { ...node.numerics };
+                    delete node.numerics.integration;
+                }
             }
             if (operation.shape !== undefined) {
                 if (!['box', 'cylinder', 'sphere'].includes(operation.shape)) throw new AssistantProposalError('assistant.proposal.notShape', { field: 'shape' }, operationIndex);
@@ -928,7 +994,19 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.unit !== undefined) state.unit = String(operation.unit).trim();
             if (operation.stateKind !== undefined) state.kind = requireStateKind(operation.stateKind, operationIndex);
             refuseUpdateUnderReset(state, operationIndex);
+            // Its own absolute tolerance, used by Adaptive, Stiff and BDF in place of the run's (the Numerics tab's Absolute tolerance).
+            if (operation.absoluteTolerance !== undefined) {
+                let value;
+                if (operation.absoluteTolerance !== null) {
+                    value = requireNumber(operation.absoluteTolerance, 'absoluteTolerance', operationIndex);
+                    if (!(value > 0)) throw new AssistantProposalError('assistant.proposal.notPositive', { field: 'absoluteTolerance' }, operationIndex);
+                }
+                const next = withStateAbsoluteTolerance(state, value);
+                if (next.numerics) state.numerics = next.numerics;
+                else delete state.numerics;
+            }
             const fields = changedFields(before, state);
+            for (const field of Object.keys(before)) if (!(field in state)) fields.push({ field, before: before[field], after: undefined });
             if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateState' }, operationIndex);
             changes.push({ kind: operation.kind, action: 'update', entityId: state.id, focusEntityId: entity.parent.id, label: t('assistant.change.updateState', { symbol: state.symbol, owner: entity.parent.name }), fields });
             break;
@@ -1029,7 +1107,17 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 if (!['constant', 'live'].includes(operation.mode)) throw new AssistantProposalError('assistant.proposal.notMode', { field: 'mode' }, operationIndex);
                 parameter.mode = operation.mode;
             }
+            // A shared parameter's value over time, as its card's Schedule sets it: a scheduled parameter is not a fitting target.
+            if (operation.schedule !== undefined) {
+                if (!entity.shared) throw new AssistantProposalError('assistant.proposal.scheduleNotShared', { symbol: parameter.symbol }, operationIndex);
+                if (operation.schedule === null) delete parameter.schedule;
+                else {
+                    parameter.schedule = requireSchedule(operation.schedule, operationIndex);
+                    delete parameter.tuning;
+                }
+            }
             const fields = changedFields(before, parameter);
+            for (const field of Object.keys(before)) if (!(field in parameter)) fields.push({ field, before: before[field], after: undefined });
             if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateParameter' }, operationIndex);
             const owner = entity.owner ?? entity.parent;
             changes.push({ kind: operation.kind, action: 'update', entityId: parameter.id, focusEntityId: owner.id, label: t('assistant.change.updateParameter', { symbol: parameter.symbol, owner: owner.name }), fields });
@@ -1342,6 +1430,62 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             changes.push({ kind: operation.kind, action: 'add', entityId: record.id, label: t('assistant.change.placeComponent', { name: record.name }) });
             break;
         }
+        case 'updateRun': {
+            // The active run configuration, as the Run dialog saves it (withIntegrationMethod): its step and output interval, its method with
+            // the method's steps, tolerances and Jacobian, and how long it runs. A model that keeps none is given the app's default first.
+            document.runConfigurations = Array.isArray(document.runConfigurations) ? document.runConfigurations : [];
+            let configuration = document.runConfigurations.find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations[0];
+            const made = !configuration;
+            if (made) {
+                configuration = { id: take(), name: 'Default', globalTimeStep: 0.01, outputInterval: 0.1 };
+                document.runConfigurations.push(configuration);
+            }
+            document.activeRunConfigurationId = configuration.id;
+            const before = structuredClone(configuration);
+            const positive = (field) => {
+                const value = requireNumber(operation[field], field, operationIndex);
+                if (!(value > 0)) throw new AssistantProposalError('assistant.proposal.notPositive', { field }, operationIndex);
+                return value;
+            };
+            let next = { ...configuration };
+            if (operation.globalTimeStep !== undefined) next.globalTimeStep = positive('globalTimeStep');
+            if (operation.outputInterval !== undefined) next.outputInterval = positive('outputInterval');
+            const method = operation.method ?? methodOf(next);
+            if (!integrationMethod(method)) throw new AssistantProposalError('assistant.proposal.notMethod', { field: 'method', methods: integrationMethods.map((item) => item.id).join(', ') }, operationIndex);
+            const described = integrationMethod(method);
+            if (operation.stepsPerGlobalStep !== undefined && !described.stepsPerGlobalStep) throw new AssistantProposalError('assistant.proposal.notForMethod', { field: 'stepsPerGlobalStep', method }, operationIndex);
+            if (operation.tolerance !== undefined && !described.tolerance) throw new AssistantProposalError('assistant.proposal.notForMethod', { field: 'tolerance', method }, operationIndex);
+            const stiff = stiffSolvers.some((solver) => solver.id === method);
+            if (operation.jacobian !== undefined && !stiff) throw new AssistantProposalError('assistant.proposal.notForMethod', { field: 'jacobian', method }, operationIndex);
+            if (operation.jacobian !== undefined && !stiffJacobians.some((item) => item.id === operation.jacobian)) {
+                throw new AssistantProposalError('assistant.proposal.notJacobian', { field: 'jacobian', jacobians: stiffJacobians.map((item) => item.id).join(', ') }, operationIndex);
+            }
+            // A method changed keeps the steps and tolerances that go with the new one, as the Run dialog's fields do.
+            const steps = operation.stepsPerGlobalStep ?? (operation.method !== undefined && operation.method !== methodOf(configuration) ? 1 : stepsPerGlobalStepOf(next));
+            const tolerance = { ...toleranceOf(next), ...(operation.tolerance ?? {}) };
+            const problem = integrationMethodProblemPart(method, steps, described.tolerance ? tolerance : undefined);
+            if (problem) throw new AssistantProposalError('assistant.proposal.runSettings', { problem }, operationIndex);
+            next = withIntegrationMethod(next, method, steps, tolerance, operation.jacobian ?? next.jacobian);
+            const ratio = next.outputInterval / next.globalTimeStep;
+            if (next.outputInterval < next.globalTimeStep || Math.abs(ratio - Math.round(ratio)) > 1e-9) {
+                throw new AssistantProposalError('assistant.proposal.outputIntervalMultiple', { outputInterval: String(next.outputInterval), globalTimeStep: String(next.globalTimeStep) }, operationIndex);
+            }
+            if (operation.targetTime !== undefined) {
+                if (operation.targetTime === null) delete next.targetTime;
+                else next.targetTime = positive('targetTime');
+            }
+            // A run covers at least one global step (targetTimeIsReachable).
+            if (next.targetTime !== undefined && next.targetTime - next.globalTimeStep < -next.globalTimeStep * 1e-9) {
+                throw new AssistantProposalError('assistant.proposal.runTooShort', { targetTime: String(next.targetTime), globalTimeStep: String(next.globalTimeStep) }, operationIndex);
+            }
+            Object.keys(configuration).forEach((key) => delete configuration[key]);
+            Object.assign(configuration, next);
+            const fields = changedFields(before, configuration);
+            for (const field of Object.keys(before)) if (!(field in configuration)) fields.push({ field, before: before[field], after: undefined });
+            if (!fields.length && !made) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateRun' }, operationIndex);
+            changes.push({ kind: operation.kind, action: 'update', entityId: configuration.id, label: t('assistant.change.updateRun', { name: configuration.name ?? '' }), fields });
+            break;
+        }
         case 'setPort': {
             // A state the model offers outside (docs/proposals/rootPorts.md): declared, renamed, its direction, or the test signal an in
             // port follows when the model runs on its own, as the Ports list sets them.
@@ -1357,7 +1501,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             let next = declared.document;
             if (operation.signal !== undefined) {
                 if (operation.signal !== null) {
-                    const problem = rootPortSignalProblem(operation.signal);
+                    const problem = rootPortSignalProblemPart(operation.signal);
                     if (problem) throw new AssistantProposalError('assistant.proposal.badSignal', { problem }, operationIndex);
                 }
                 next = setRootPortSignal(next, declared.key, operation.signal);
@@ -1440,7 +1584,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             portsChanged = true;
         }
         for (const port of ports.filter((item) => (signalled.has(item.key) || signalsUsed.has(item.key)) && item.signal)) {
-            const unused = rootPortSignalUsable(port);
+            const unused = rootPortSignalUnused(port);
             if (unused) throw new AssistantProposalError('assistant.proposal.signalUnused', { port: port.name, reason: unused });
         }
     }

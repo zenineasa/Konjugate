@@ -67,6 +67,29 @@ export const assistantRules = Object.freeze([
 - A port is a state the model offers outside: an input, an output or both, when the model is placed as a component or exported as an FMU (its inputs and outputs). MODEL CONTEXT's ports list each with its state, name and direction. Make a state a port, or change its name or direction, with setPort (stateRef, "name", "direction": "in", "out" or "both"); removePort takes it off. Give an input its own node: an Update state nothing in the model reaches, which outside sets.
 - An input with nothing reaching it stays at its start ("staysAt") when the model runs on its own; to test the model, give it a "signal": {"kind": "constant", "value": 30}, or {"kind": "schedule", "interpolation": "linear" or "hold", "samples": [[time, value], ...]}; null takes it off. A signal is used only on an input that is an Update nothing reaches, only when this model itself runs.`
     },
+    {
+        id: 'running', panel: true, mcp: true,
+        holds: (context) => (context?.run?.method ?? 'nodeByNode') !== 'nodeByNode' || context?.run?.targetTime !== undefined
+            || (context?.nodes ?? []).some((node) => node.integration || node.substepsPerGlobalStep || node.states?.some((state) => state.absoluteTolerance !== undefined)),
+        asks: /\b(time ?)?steps?\b|\bstep size\b|\brun (it )?(for|until|longer|shorter)\b|\bduration\b|\bmethod\b|\bintegrat|\bsolver\b|\brunge|\beuler\b|\bstiff|\badaptive|\btolerance|\bsubsteps?\b|\bverlet\b|\bsemi-?implicit|\bsymplectic|\bjacobian|\boutput interval|\bsamples? every\b/i,
+        text: `RUN SETTINGS:
+- MODEL CONTEXT's run is the run settings the model runs with: globalTimeStep and outputInterval in seconds (the output interval a whole number of global steps), the integration method, and targetTime, how long a run lasts, when it says. Change them with updateRun, giving only what changes.
+- method: "nodeByNode" (Euler, each node stepping on its own; the default), "rungeKutta4" (the whole model, fourth order, with stepsPerGlobalStep steps in each global step), "tsit5" or "dormandPrince54" (Adaptive: they choose their own steps to keep the error within "tolerance": {"relative", "absolute"}), "rodas4" or "rodas5p" (Stiff, for a model with very fast and very slow parts together; "jacobian": "analytic", "finiteDifference" or "check"), "bdf" (stiff models of thousands of states). A stiff model wants Stiff; an undamped oscillation, Runge–Kutta 4 or Adaptive.
+- A node's own stepping, used under nodeByNode: updateNode's substepsPerGlobalStep (that many smaller steps in each global step) and integration: "explicit" (the default), "semiImplicit" (its states stepped in the order listed, each from those before it, which keeps an oscillation's energy bounded) or "verlet". A state's own absoluteTolerance (updateState; null takes it off) is used by Adaptive, Stiff and BDF in place of the run's.`
+    },
+    {
+        id: 'schedules', panel: true, mcp: true, holds: (context) => (context?.sharedParameters ?? []).some((parameter) => parameter.schedule),
+        asks: /\bschedul|\bover time\b|\bprofile\b|\btimetable\b|\btariff|\bramps?\b|\bstep (change|up|down)\b|\bat t ?=|\bafter \d|\bfrom \d+ ?(s|min|h)\b/i,
+        text: `SCHEDULES:
+- A shared parameter may follow a schedule over simulation time: "schedule": {"interpolation": "linear" or "hold", "samples": [[time, value], ...]}, times in seconds and increasing; "hold" keeps each value until the next time (a staircase), "linear" interpolates; before the first and after the last time the nearest value holds. Give it with addSharedParameter or updateParameter (null takes it off, and the parameter's value is its constant again). A scheduled parameter is not fitted.
+- Only a shared parameter follows a schedule. For a value an equation's own parameter holds, add a shared parameter with the schedule and give the equation a parameter linked to it (removeEntity the old one, then addParameter with sharedParameterRef and the same symbol).`
+    },
+    {
+        id: 'scenarios', panel: true, mcp: true, holds: (context) => (context?.scenarios ?? []).length > 0,
+        asks: /\bscenarios?\b|\bsandbox\b|\bwhat i tried\b|\bi tried\b/i,
+        text: `SCENARIOS:
+- MODEL CONTEXT's scenarios are what the person tried in the live twin's sandbox: when it began (seconds into the data log), how far it ran, and each input they set ("tried": time, signal, value); "modelChangedSince" says the model has changed since. They are kept as the person made them, in Live twin › Scenarios, where they are run again, renamed or deleted: no operation makes or changes one. Asked to keep what a scenario tried, change the model to match (a parameter's value with updateParameter, or a schedule from its times and values).`
+    },
     { id: 'writeInCpp', panel: true, holds: (context) => Boolean(context?.writeInCpp), text: `WRITE IT IN C++:\n- Only when MODEL CONTEXT has writeInCpp: the user is writing the C++ version of that one Python program (writeInCpp.python) and asks you to write its body. Answer with a proposal of exactly one setProgram operation, { "kind": "setProgram", "programRef": writeInCpp.programRef, "language": "cpp", "source": the whole C++ program }, and no other operation.\n- Start from writeInCpp.cpp, the C++ draft: keep every line outside the method bodies exactly as it is (the includes, the class, every k::Input, k::Parameter, k::Constant, k::Output, k::Memory and k::Clock declaration, and createProgram()), and replace each method body, which gives zeros, with C++20 that computes what the Python method above it computes, the same operations in the same order so the numbers agree to the bit.\n- The C++ SDK (namespace k = konjugate::sdk::v2): an input, parameter, constant or memory value is read as x[member]; a node program sets each output as y[member] = value; a relationship program returns its one output; advance() changes memory only as m[member] = value and draws from a Random as m[member].normal() or m[member].uniform(); step.size and step.first are the Python step.size and step.first; throw k::OutOfDomain("why") where Python raises OutOfDomain. Use std::min, std::max, std::clamp, std::exp, std::log, std::sqrt, std::pow and the like from <algorithm> and <cmath>.\n- Never send setProgram without writeInCpp, and never change the model in the same proposal.` },
     { id: 'placement', mcp: true, always: true, text: 'WHERE NODES GO:\n- The person sees the model on a canvas. An addNode without "position" is placed by the server: in columns by the relationships between the new nodes, a source left of what it reaches, to the right of the nodes already there. To place a node yourself, give "position": [x, y, 0], x to the right and y up, nodes about 3.6 apart across and 3.2 apart down.' }
 ]);
@@ -123,15 +146,15 @@ export const assistantCoverage = Object.freeze([
     },
     { id: 'nodePosition', paths: ['nodes[].position'], label: 'makes', operations: ['addNode'] },
     { id: 'nodeTurn', paths: ['nodes[].rotation', 'nodes[].scale'], label: 'leaves', why: 'how the node is drawn on the canvas', where: 'the canvas' },
-    { id: 'nodeSubsteps', fields: ['nodes[].numerics', 'nodes[].numerics.substepsPerGlobalStep'], label: 'makes', operations: ['updateNode'], rule: 'schema' },
-    { id: 'nodeIntegration', paths: ['nodes[].numerics.integration'], label: 'leaves', why: 'not yet: stage 4 of the drift check', where: 'the node\'s card › Numerics › Integration' },
+    { id: 'nodeSubsteps', fields: ['nodes[].numerics', 'nodes[].numerics.substepsPerGlobalStep'], label: 'makes', operations: ['updateNode'], context: 'nodes[].substepsPerGlobalStep', rule: 'running' },
+    { id: 'nodeIntegration', paths: ['nodes[].numerics.integration'], label: 'makes', operations: ['updateNode'], context: 'nodes[].integration', rule: 'running' },
     {
         id: 'states', fields: ['nodes[].states', 'nodes[].states[].id', 'nodes[].states[].name', 'nodes[].states[].symbol', 'nodes[].states[].initialValue', 'nodes[].states[].unit'], label: 'makes', operations: ['addState', 'updateState', 'removeEntity'], context: 'nodes[].states[].symbol',
         rule: 'equations'
     },
     { id: 'stateKind', fields: ['nodes[].states[].kind'], label: 'makes', operations: ['addState', 'updateState'], context: 'nodes[].states[].kind', rule: 'ratesAndUpdates' },
     { id: 'displaySymbol', paths: ['nodes[].states[].displaySymbol'], label: 'leaves', why: 'how a symbol is typeset; equations use the symbol', where: 'the state\'s card › display symbol' },
-    { id: 'stateTolerance', paths: ['nodes[].states[].numerics'], label: 'leaves', why: 'not yet: stage 4 of the drift check', where: 'the node\'s card › Numerics › Absolute tolerance' },
+    { id: 'stateTolerance', paths: ['nodes[].states[].numerics'], label: 'makes', operations: ['updateState'], context: 'nodes[].states[].absoluteTolerance', rule: 'running' },
     { id: 'nodeUpdates', fields: ['nodes[].updates', 'nodes[].updatesLimit'], label: 'makes', operations: ['updateNode'], context: 'nodes[].updates', rule: 'ratesAndUpdates' },
     {
         id: 'sourceTerms', fields: ['nodes[].sourceTerms', 'nodes[].sourceTerms[].id', 'nodes[].sourceTerms[].state', 'nodes[].sourceTerms[].expression', 'nodes[].sourceTerms[].setsValue'],
@@ -185,7 +208,7 @@ export const assistantCoverage = Object.freeze([
         id: 'sharedParameters', fields: parameterFields('sharedParameters').filter((field) => !field.endsWith('sharedParameterId')), label: 'makes', operations: ['addSharedParameter', 'updateParameter', 'removeEntity'], context: 'sharedParameters[].value',
         rule: 'equations'
     },
-    { id: 'schedule', paths: ['sharedParameters[].schedule'], label: 'leaves', why: 'not yet: stage 4 of the drift check', where: 'the shared parameter\'s card › Schedule' },
+    { id: 'schedule', paths: ['sharedParameters[].schedule'], label: 'makes', operations: ['addSharedParameter', 'updateParameter'], context: 'sharedParameters[].schedule', rule: 'schedules' },
 
     // Relationship arrays (docs/relationshipArrays.md).
     {
@@ -234,12 +257,21 @@ export const assistantCoverage = Object.freeze([
     { id: 'componentBlock', paths: ['component'], label: 'leaves', why: 'the model\'s name and description as a component, and where its terminals were dragged', where: 'Save to my library, and the canvas' },
 
     // Running.
-    { id: 'runConfigurations', paths: ['runConfigurations', 'activeRunConfigurationId'], label: 'leaves', why: 'not yet: stage 4 of the drift check', where: 'Run settings' },
+    // The active run configuration's numbers (the Run dialog); the list itself, its names and its parallel execution are the app's.
+    {
+        id: 'runSettings', paths: ['runConfigurations[].globalTimeStep', 'runConfigurations[].outputInterval', 'runConfigurations[].method', 'runConfigurations[].stepsPerGlobalStep',
+            'runConfigurations[].tolerance', 'runConfigurations[].jacobian', 'runConfigurations[].targetTime'],
+        label: 'makes', operations: ['updateRun'], context: 'run.globalTimeStep', rule: 'running'
+    },
+    {
+        id: 'runConfigurations', paths: ['runConfigurations', 'activeRunConfigurationId'], label: 'leaves',
+        why: 'the configuration the model runs with, its name, how a run is shared across the computer\'s cores and which array parts it records', where: 'Run settings › Execution'
+    },
     { id: 'tuningSetup', paths: ['tuningSetup'], label: 'leaves', why: 'what Parameter tuning was last run with', where: 'Parameter tuning' },
 
     // The live twin.
     { id: 'twin', paths: ['twin'], label: 'leaves', why: 'the twin\'s connection to a device or file', where: 'Live twin' },
-    { id: 'scenarios', paths: ['scenarios'], label: 'leaves', why: 'not yet: stage 4 of the drift check', where: 'Live twin › Scenarios' }
+    { id: 'scenarios', paths: ['scenarios'], label: 'reads', context: 'scenarios[].name', rule: 'scenarios', where: 'Live twin › Scenarios' }
 ]);
 
 // What the checks still find, named so that each is cleared by the stage that closes it and cannot quietly return: an entry

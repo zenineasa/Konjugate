@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { applyAssistantProposal, assistantComponentEntry, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
+import { modelFingerprint } from '../scenarios.mjs';
 import { assistantRulesText } from '../assistantCoverage.mjs';
 import { applyRootPortSignals } from '../components.mjs';
 import { engineDocument } from '../edgeGroups.mjs';
@@ -565,7 +566,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         async handler({ model: id, focus = '' }, { signal }) {
             const entry = await anyModel(id, { signal });
-            const focused = focusAssistantSummary(summarizeDocumentForAssistant(entry.document), { request: focus, budget: assistantContextBudget.online });
+            const focused = focusAssistantSummary(summarizeDocumentForAssistant(entry.document, { modelFingerprint: modelFingerprint(entry.document) }), { request: focus, budget: assistantContextBudget.online });
             // What may be placed in it: the app's library for a project open there, the folder's component files for the server's own.
             const components = entry.app ? entry.components ?? [] : [...await workspaceComponents(entry)].map(([componentId, offered]) => assistantComponentEntry(componentId, offered.document));
             const summary = components.length ? { ...focused, components } : focused;
@@ -578,7 +579,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     tools.push({
         name: 'change_model',
         title: 'Change a model',
-        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships, parameters and resets, set equations, group nodes into subsystems, place components, offer states outside as ports, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
+        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships, parameters and resets, set equations, group nodes into subsystems, place components, offer states outside as ports, set the run settings and schedules, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model', 'operations'],
             properties: {

@@ -3353,7 +3353,7 @@ export async function runInteractionTests(driver) {
 
     // docs/proposals/assistantDriftCheck.md, stage 3: the assistant's subsystem operations reach the app the way its other changes do. An
     // agent groups a node, the person keeps that subsystem in My library, and the agent, offered it, places it linked to the entry.
-    await run('An agent groups a node into a subsystem, places a component from the person\'s library, settles the subsystem and offers ports, each a proposal the person applies', async () => {
+    await run('An agent groups a node into a subsystem, places a component from the person\'s library, settles the subsystem, offers ports and sets how it runs, each a proposal the person applies', async () => {
         await freshExample('thermalEquilibrium');
         const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
         const { call, close } = await startAgentServer(folder);
@@ -3419,6 +3419,12 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `${portCount} === 0`, 'Undo did not take the ports off.');
             await evaluate(window, `document.querySelector('#redoButton').click()`);
             await waitFor(window, `${portCount} === 2`, 'Redo did not bring the ports back.');
+            // How it runs: the Run dialog opens with the method, its steps and the length the agent set.
+            await proposeAndApply([{ kind: 'updateRun', method: 'rungeKutta4', stepsPerGlobalStep: 2, targetTime: 42 }], 'Run with Runge–Kutta 4 for 42 s');
+            await openRunDialog(window);
+            const shown = await evaluate(window, `({ until: document.querySelector('#runTargetTime').value, method: document.querySelector('#runMethod').value, steps: document.querySelector('#runStepsPerGlobalStep').value })`);
+            assert.deepEqual(shown, { until: '42', method: 'rungeKutta4', steps: '2' });
+            await evaluate(window, `document.querySelector('#runLaunchDialog').close()`);
             await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
         } finally {
             if (entryId) await evaluate(window, `window.componentLibrary.removeUser(${JSON.stringify(entryId)})`).catch(() => {});

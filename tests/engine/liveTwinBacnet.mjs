@@ -115,8 +115,9 @@ try {
     const recorded = readDataLog(await readFile(recordTo, 'utf8'));
     assert.ok(recorded.observations.filter((observation) => observation.signal === 'tankTemperature').length >= 5, 'What arrived is recorded as a data log.');
     assert.equal(recorded.header.source, `BACnet ${device.address}`);
-    assert.deepEqual([...new Set(device.received)].filter((name) => !['readProperty', 'readPropertyMultiple'].includes(name)), [], 'Read-only.');
-    console.log(`Live twin over BACnet: the rig's six hours through a simulated controller's objects, ${live.cycles.length} moves, the same to the bit as from its log at BACnet's 32 bits; the sensor's failure a bad reading with its value; through the app's path, recorded; ${device.received.length} requests, reads only.`);
+    // Read-only: reads, and the one Who-Is a session sends to learn whether the computer has BACnet on that port, which changes nothing.
+    assert.deepEqual([...new Set(device.received)].filter((name) => !['readProperty', 'readPropertyMultiple', 'whoIs'].includes(name)), [], 'Read-only.');
+    console.log(`Live twin over BACnet: the rig's six hours through a simulated controller's objects, ${live.cycles.length} moves, the same to the bit as from its log at BACnet's 32 bits; the sensor's failure a bad reading with its value; through the app's path, recorded; ${device.received.length} requests, reads only (and a Who-Is a session).`);
 } finally {
     await device.close();
     await rm(directory, { recursive: true, force: true });

@@ -376,5 +376,6 @@
     "twin.room.keepRunning": "Button: stay in the control room, the twin keeps running.",
     "twin.room.stopAndGoBack": "Button: stop the twin and go back to the setup.",
     "twin.setup.source.otherInUse": "Shown under a data source card when the readings already found came from another source. {source} names that source: a file name, an address such as mqtt://host:1883, \"BACnet 192.168.1.20, instance 1709\", or the push service.",
-    "liveTwin.check.modbusAddress": "{address} is what the user typed in the Modbus device's address field."
+    "liveTwin.check.modbusAddress": "{address} is what the user typed in the Modbus device's address field.",
+    "liveTwin.source.bacnetRefused": "{address} is a device's address as typed (an IP address or a name); {port} a UDP port number. Said when that computer answers that no program listens on the port."
 }

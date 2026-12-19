@@ -38,7 +38,7 @@ import libraryApdu from '@bacnet-js/client/dist/lib/apdu.js';
 import libraryNpdu from '@bacnet-js/client/dist/lib/npdu.js';
 import libraryServices from '@bacnet-js/client/dist/lib/services/index.js';
 import { t } from './i18n.mjs';
-import { bacnetDeviceProblem } from './deviceCheck.mjs';
+import { bacnetDeviceProblem, tidyDevice } from './deviceCheck.mjs';
 
 const Client = Bacnet.default ?? Bacnet;
 const { ObjectType, PropertyIdentifier: property, EngineeringUnits: units, Segmentation } = Bacnet;
@@ -156,6 +156,7 @@ const withPort = (address) => (String(address).includes(':') ? String(address) :
 // router), and each device that answers within `seconds`, with its instance, its route and what it says of itself. Sent only when the
 // person asks: a broadcast reaches every device on the network. `targets` sends the Who-Is to these addresses instead (the tests).
 export async function findBacnetDevices({ seconds = 3, lowLimit, highLimit, bbmd = '', listenPort = 47808, targets = null, broadcastAddress, timeout = 3000, connect = openClient } = {}) {
+    bbmd = String(bbmd ?? '').trim();
     let client;
     try {
         client = await connect({ timeout, port: listenPort, broadcastAddress });
@@ -216,6 +217,37 @@ async function lookUpName(address) {
     if (!net.isIP(host)) await dns.lookup(host);
 }
 
+// A computer that is there with nothing on the BACnet port answers a datagram with "port unreachable", which a socket of its own,
+// connected to that address, is told of; the client's socket, which talks to many, is not, and would wait out the timeout. So beside
+// the first request one Who-Is (the eight bytes of the smallest BACnet message, which a device answers with its I-Am) goes to the device
+// from such a socket, and `refused` rejects if the computer says nothing takes it. Silence (a device, or a firewall) changes nothing.
+const whoIsDatagram = Buffer.from([0x81, 0x0a, 0x00, 0x08, 0x01, 0x00, 0x10, 0x08]);
+function refusalProbe(address) {
+    const [host, port] = String(address).split(':');
+    const socket = dgram.createSocket(net.isIPv6(host) ? 'udp6' : 'udp4');
+    let closed = false;
+    const close = () => { if (!closed) { closed = true; socket.close(); } };
+    const refused = new Promise((resolve, reject) => {
+        socket.on('error', (error) => {
+            close();
+            if (error?.code === 'ECONNREFUSED' || error?.code === 'ECONNRESET') reject(Object.assign(new Error(`ECONNREFUSED ${address}`), { code: 'ECONNREFUSED' }));
+        });
+        socket.on('message', () => {});
+        socket.connect(Number(port) || 47808, host, () => socket.send(whoIsDatagram, () => {}));
+    });
+    refused.catch(() => {});
+    return { refused, close };
+}
+// The device's first request, raced against the computer saying nothing on it takes BACnet.
+async function firstAnswer(device, ask) {
+    const probe = refusalProbe(device.address);
+    try {
+        return await Promise.race([ask(), probe.refused]);
+    } finally {
+        probe.close();
+    }
+}
+
 const errorCode = (error) => Number(/Code:(\d+)/.exec(String(error?.message ?? error))?.[1] ?? NaN);
 const timedOut = (error) => /TIMEOUT|timed out/i.test(String(error?.message ?? error));
 // The device has no ReadPropertyMultiple (rejected as unrecognized, or refused as a service), or cannot send so long an answer.
@@ -227,6 +259,7 @@ export function unreachableBacnet(device, error) {
     const address = deviceLabel(device);
     const message = String(error?.message ?? error);
     if (/ENOTFOUND|EAI_AGAIN/i.test(message)) return t('liveTwin.source.bacnetNoComputer', { address });
+    if (error?.code === 'ECONNREFUSED') return t('liveTwin.source.bacnetRefused', { address, port: String(Number(String(device.address).split(':')[1]) || 47808) });
     if (timedOut(error)) return t('liveTwin.source.bacnetNotAnswering', { address });
     // The device answered, with a BACnet error: said in words for the ones a setup meets, by its number for the rest.
     const code = errorCode(error);
@@ -377,6 +410,7 @@ function deviceReader(client, device, { perRequest = 20 } = {}) {
 // The device's objects that a twin can read: [{ id, type, typeName, instance, name, description, unit, value, quality, numeric }], with
 // what the device says of itself. A device that cannot be reached throws, in words.
 export async function browseBacnet(device, { maxObjects = 500, timeout = 3000, connect = openClient } = {}) {
+    device = tidyDevice(device);
     const problem = bacnetDeviceProblem(device);
     if (problem) throw new Error(problem);
     const client = await connect({ timeout });
@@ -386,7 +420,7 @@ export async function browseBacnet(device, { maxObjects = 500, timeout = 3000, c
         let list;
         try {
             await lookUpName(device.address);
-            description = await reader.describe();
+            description = await firstAnswer(device, () => reader.describe());
             list = await reader.objectList(description.instance ?? 4194303);
         } catch (error) {
             throw new Error(unreachableBacnet(device, error));
@@ -421,6 +455,7 @@ export async function browseBacnet(device, { maxObjects = 500, timeout = 3000, c
 // on stop, the rest polled; a followed object is still read on a slow poll (`cov.slowPoll`, a minute), so a sensor that holds still is
 // told from one that has stopped. A reading by change of value is timed when it arrives.
 export function followBacnet(device, { signals, interval = routed(device) ? 30000 : 10000, timeout = 3000, cov = null, now = () => Date.now(), onHeader = () => {}, onObservations = () => {}, onNote = () => {}, onError = () => {}, connect = openClient }) {
+    device = tidyDevice(device);
     const epoch = Math.floor(now() / 1000) * 1000;
     const header = Object.freeze({ version: 1, source: `BACnet ${deviceLabel(device)}`, epoch, signals: Object.freeze(signals.map(({ name, unit = '', role }) => ({ name, unit, role }))) }); // i18n-ignore: a protocol's name and its address
     onHeader(header);
@@ -493,7 +528,7 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
         await lookUpName(device.address);
         client = await connect({ timeout });
         reader = deviceReader(client, device);
-        await reader.describe();
+        await firstAnswer(device, () => reader.describe());
         if (!covLimit) return;
         const session = client;
         client.onNotification((message) => {

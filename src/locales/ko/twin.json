@@ -154,6 +154,7 @@
     "liveTwin.source.bacnetNoComputer": "이 네트워크의 {address}에 컴퓨터가 없습니다. 장치 주소를 확인하십시오.",
     "liveTwin.source.bacnetNoSuchDevice": "{address}의 장치는 인스턴스 {instance}이(가) 아닙니다: 인스턴스 번호가 맞습니까? 인스턴스를 비워 두면 장치 자신의 인스턴스를 물어보며, \"장치 찾기\"를 쓸 수도 있습니다.",
     "liveTwin.source.bacnetNotAnswering": "{address}에서 응답하는 BACnet 장치가 없습니다. 장치가 켜져 있고, 주소(따로 정하지 않았다면 포트 47808)와, 라우터 뒤라면 네트워크와 주소가 맞습니까?",
+    "liveTwin.source.bacnetRefused": "{address}의 컴퓨터는 있지만, 그 위에서 포트 {port}로 BACnet을 받는 것이 없습니다. 이것이 컨트롤러의 주소(라우터 뒤라면 라우터의 주소)이고, 포트(따로 정하지 않으면 47808)가 맞습니까?",
     "liveTwin.source.couldNotConnect": "{url}에 연결할 수 없습니다: {reason}",
     "liveTwin.source.modbusGateway10": "{address}의 게이트웨이에 유닛 {unit}(으)로 가는 경로가 없습니다(예외 10). 유닛 ID가 게이트웨이가 이 장치에 부여한 것과 같습니까?",
     "liveTwin.source.modbusGateway11": "{address}의 게이트웨이가 그 뒤의 유닛 {unit}에서 응답을 받지 못했습니다(예외 11). 유닛 ID가 맞습니까? 그리고 장치가 켜져 있고 게이트웨이에 배선되어 있습니까?",

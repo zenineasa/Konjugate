@@ -154,6 +154,7 @@
     "liveTwin.source.bacnetNoComputer": "Non c’è nessun computer a {address} su questa rete. Verificare l’indirizzo del dispositivo.",
     "liveTwin.source.bacnetNoSuchDevice": "Il dispositivo a {address} non è l’istanza {instance}: è questo il suo numero di istanza? Lasciare vuota l’istanza per chiedere al dispositivo la sua, oppure cercare i dispositivi.",
     "liveTwin.source.bacnetNotAnswering": "Nessun dispositivo BACnet risponde a {address}. È acceso, è questo il suo indirizzo (porta 47808 se non indicato) e, dietro un router, la sua rete e il suo indirizzo?",
+    "liveTwin.source.bacnetRefused": "Il computer a {address} c’è, ma niente su di esso accetta BACnet sulla porta {port}. È l’indirizzo del controllore (dietro un router, quello del router), ed è giusta la porta (47808 se non indicata)?",
     "liveTwin.source.couldNotConnect": "Impossibile connettersi a {url}: {reason}",
     "liveTwin.source.modbusGateway10": "Il gateway a {address} non ha un percorso verso l’unità {unit} (eccezione 10). L’ID unità è quello che il gateway assegna a questo dispositivo?",
     "liveTwin.source.modbusGateway11": "Il gateway a {address} non ha ricevuto risposta dall’unità {unit} dietro di esso (eccezione 11). L’ID unità è giusto, e il dispositivo è acceso e cablato al gateway?",

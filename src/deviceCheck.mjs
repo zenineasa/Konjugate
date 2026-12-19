@@ -4,7 +4,14 @@
 //
 //   modbusDeviceProblem(device) → a sentence, or null   { host, port, unitId } over TCP, { transport: 'rtu', path, unitId } on a serial line
 //   bacnetDeviceProblem(device) → a sentence, or null   { address ('host' or 'host:port'), network, mac, instance }
+//   tidyDevice(device) → the device with its address, host, serial port and route's address trimmed, as the card trims what is typed
 import { t } from './i18n.mjs';
+
+export function tidyDevice(device) {
+    const tidy = { ...device };
+    for (const key of ['address', 'host', 'path', 'mac']) if (typeof tidy[key] === 'string') tidy[key] = tidy[key].trim();
+    return tidy;
+}
 
 const whole = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
 

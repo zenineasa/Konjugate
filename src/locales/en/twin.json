@@ -974,5 +974,6 @@
     "twin.room.keepRunning": "Keep it running",
     "twin.room.stopAndGoBack": "Stop and go back",
     "twin.setup.source.otherInUse": "The readings mapped below are still those from {source}, until this card finds its own.",
-    "liveTwin.check.modbusAddress": "\"{address}\" is not a device's address: an IP address or a name, without spaces."
+    "liveTwin.check.modbusAddress": "\"{address}\" is not a device's address: an IP address or a name, without spaces.",
+    "liveTwin.source.bacnetRefused": "The computer at {address} is there, but nothing on it takes BACnet on port {port}. Is this the controller's address (behind a router, the router's), and is the port right (47808 unless said)?"
 }

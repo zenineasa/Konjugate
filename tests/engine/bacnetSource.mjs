@@ -286,7 +286,16 @@ describe('the BACnet source against simulated devices', { concurrency: false }, 
     });
 
     test('a device that is not there is said in words', async () => {
-        await assert.rejects(browseBacnet({ address: '127.0.0.1:9' }, { timeout: 400 }), /No BACnet device is answering at 127\.0\.0\.1:9/);
+        // This computer, with nothing on the port: it says so, and so is Konjugate at once, without the timeout.
+        await assert.rejects(browseBacnet({ address: '127.0.0.1:9' }, { timeout: 400 }), /The computer at 127\.0\.0\.1:9 is there, but nothing on it takes BACnet on port 9/);
+        // A computer that says nothing back (here, a socket that takes the datagrams and never answers): the timeout, said as such.
+        const silent = dgram.createSocket('udp4');
+        await new Promise((resolve) => silent.bind(0, '127.0.0.1', resolve));
+        try {
+            await assert.rejects(browseBacnet({ address: `127.0.0.1:${silent.address().port}` }, { timeout: 400 }), /No BACnet device is answering at 127\.0\.0\.1:\d+/);
+        } finally {
+            silent.close();
+        }
     });
 
     test('an object that is not one a twin reads is refused, in words', async () => {

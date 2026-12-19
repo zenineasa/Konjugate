@@ -30,7 +30,7 @@
 
 import net from 'node:net';
 import { t } from './i18n.mjs';
-import { modbusDeviceProblem } from './deviceCheck.mjs';
+import { modbusDeviceProblem, tidyDevice } from './deviceCheck.mjs';
 import { decodeRaw, kinds, parseRegisterMap, planBlocks, readingOf, requestsPerMinute, wrapsAt } from './registerMap.mjs';
 
 export { decodeRaw, parseRegisterMap, planBlocks, readingOf, requestsPerMinute } from './registerMap.mjs';
@@ -62,7 +62,9 @@ export function deviceLabel(device) {
 // Why a device could not be reached, in words, as the other sources say it.
 export function unreachableDevice(device, error) {
     const address = deviceLabel(device);
-    const message = String(error?.message ?? error);
+    // A name with two addresses (localhost: ::1 and 127.0.0.1) fails with each, and Node throws them together with no message of its
+    // own: their codes are what say why.
+    const message = [error?.code, error?.message ?? error, ...(error?.errors ?? []).map((each) => `${each?.code ?? ''} ${each?.message ?? ''}`)].filter(Boolean).join(' ');
     // A gateway's own answer for the device behind it: no path to that unit (10), or no answer from it (11). pymodbus answers a unit it
     // does not serve with 11, as a gateway does; a site's gateways do it for a wrong unit or a device switched off.
     if (error instanceof ModbusException && (error.code === 10 || error.code === 11)) return t(`liveTwin.source.modbusGateway${error.code}`, { address, unit: String(device.unitId ?? 0) });
@@ -75,7 +77,7 @@ export function unreachableDevice(device, error) {
     if (/ECONNREFUSED|ECONNRESET|EPIPE/i.test(message)) return t('liveTwin.source.modbusNotAnswering', { address });
     if (/ENOTFOUND|EAI_AGAIN/i.test(message)) return t('liveTwin.source.modbusNoComputer', { address });
     if (/ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/i.test(message) || error?.timeout) return t('liveTwin.source.modbusTimeout', { address, unit: String(device.unitId ?? 1) });
-    return t('liveTwin.source.couldNotConnect', { url: address, reason: message });
+    return t('liveTwin.source.couldNotConnect', { url: address, reason: String(error?.message || error?.code || error) });
 }
 
 // One Modbus TCP connection to one device: the four read requests and nothing else, one at a time. read() resolves to the registers
@@ -313,6 +315,7 @@ async function readBlocks(connection, rows, { maxRegisters, alone, now }) {
 const checkedDevice = (device) => modbusDeviceProblem({ ...device, port: device.port ?? 502, unitId: device.unitId ?? 1 });
 
 export async function readModbusRegisters(device, mapText, { now = () => Date.now(), maxRegisters = device.maxRegisters ?? 125, openPort } = {}) {
+    device = tidyDevice(device);
     const problem = checkedDevice(device);
     if (problem) throw new Error(problem);
     const { rows, problems, notes } = parseRegisterMap(mapText);
@@ -353,6 +356,7 @@ export async function readModbusRegisters(device, mapText, { now = () => Date.no
 // counter that wraps carries on counting. A device that stops answering is said once (`onNote`) and asked again after a growing wait,
 // up to half a minute; when it answers again that is said too. onError is called only for a map that cannot be followed at all.
 export function followModbus(device, { map, signals, interval = 1000, now = () => Date.now(), onHeader = () => {}, onObservations = () => {}, onNote = () => {}, onError = () => {}, openPort, connect = (target) => connectTo(target, openPort ? { openPort } : {}), maxRegisters = device.maxRegisters ?? 125 }) {
+    device = tidyDevice(device);
     const epoch = Math.floor(now() / 1000) * 1000;
     const header = Object.freeze({ version: 1, source: `Modbus ${deviceLabel(device)}`, epoch, signals: Object.freeze(signals.map(({ name, unit = '', role }) => ({ name, unit, role }))) }); // i18n-ignore: a protocol's name and its address
     onHeader(header);

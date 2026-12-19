@@ -103,3 +103,7 @@ export function markSourcesChangedByHand(before, after) {
     }
     return marked;
 }
+
+// A picture document (a photo of a nameplate, a scan saved as an image): one page with no text, sent as a picture (stage 2). By its name,
+// as src/documentText.mjs reads it.
+export const isPictureDocument = (item) => /\.(jpe?g|png|webp|gif|bmp)$/i.test(String(item?.name ?? ''));

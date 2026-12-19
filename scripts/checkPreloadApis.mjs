@@ -69,7 +69,8 @@ async function pageModules(page) {
         if (seen.has(file) || !existsSync(file)) continue;
         const text = await readFile(file, 'utf8');
         seen.set(file, text);
-        for (const match of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|new URL\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)) queue.push(resolve(dirname(file), match[1]));
+        // Our own modules only: a dependency (PDF.js, found by its folder's URL) reads no window's interface.
+        for (const match of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|new URL\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)) if (!match[1].includes('node_modules/')) queue.push(resolve(dirname(file), match[1]));
     }
     return { html, code: [...seen.values()].join('\n'), count: seen.size };
 }

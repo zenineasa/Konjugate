@@ -3284,6 +3284,8 @@ td > .valueSourceLine { font-size: 10px; }
 .assistantCitation { margin: 4px 0 0; padding: 0 10px; color: #899da6; font-size: var(--assistant-caption); line-height: 1.45; user-select: text; }
 .assistantCitation q { color: #aab9c1; font-style: italic; }
 .assistantCitation.notFound strong { color: #e0c07a; font-weight: 650; }
+.assistantCitation.onPicture strong { color: #8fc1e3; font-weight: 650; }
+.assistantCitation.onPicture .documentSource { margin-left: 2px; }
 .assistantCitationChoice { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: #c0cfd5; cursor: pointer; }
 .documentsNoticeLines li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .documentsNoticeLines li button { flex: none; }

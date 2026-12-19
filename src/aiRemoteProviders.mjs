@@ -8,6 +8,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { randomBytes } from 'node:crypto';
 import { usageFrom } from './assistantUsage.mjs';
 import { assistantRulesText } from './assistantCoverage.mjs';
+import { modelReadsImagesByName, pictureCaption, pictureDataUrl, picturesText } from './assistantImageInput.mjs';
 
 const defaults = Object.freeze({
     ollama: 'http://127.0.0.1:11434',
@@ -185,6 +186,15 @@ export function historyText(history) {
     return `CONVERSATION SO FAR:\n${lines}\n\n`; // i18n-ignore: told to the model, which reads English
 }
 
+// The request's words with the pictures of pages without text after them, each captioned, in each API's shape; the words alone when
+// there are none, so a request without pictures is sent as it always was.
+export const withPictures = Object.freeze({
+    chat: (text, pictures = []) => (pictures.length ? [{ type: 'text', text }, ...pictures.flatMap((picture, index) => [{ type: 'text', text: pictureCaption(picture, index) }, { type: 'image_url', image_url: { url: pictureDataUrl(picture) } }])] : text),
+    responses: (text, pictures = []) => (pictures.length ? [{ type: 'input_text', text }, ...pictures.flatMap((picture, index) => [{ type: 'input_text', text: pictureCaption(picture, index) }, { type: 'input_image', image_url: pictureDataUrl(picture) }])] : text),
+    anthropic: (text, pictures = []) => (pictures.length ? [{ type: 'text', text }, ...pictures.flatMap((picture, index) => [{ type: 'text', text: pictureCaption(picture, index) }, { type: 'image', source: { type: 'base64', media_type: picture.mediaType, data: picture.data } }])] : text),
+    gemini: (pictures = []) => pictures.flatMap((picture, index) => [{ text: pictureCaption(picture, index) }, { inline_data: { mime_type: picture.mediaType, data: picture.data } }])
+});
+
 // Small models often quote an entity id ("stateRef": "2"). A temporary ref must start with a letter, so a string of digits
 // can only mean the numeric id; reading it as one cannot select a different entity.
 const referenceFields = new Set(['stateRef', 'nodeRef', 'edgeRef', 'entityRef', 'parameterRef', 'outputStateRef', 'sourceNodeRef', 'targetNodeRef']);
@@ -230,7 +240,11 @@ function openAICompatibleProvider({ id, name, endpoint, schemaResponse = false, 
             const models = await this.listModels(input);
             return { connected: true, provider: id, modelCount: models.length };
         },
-        async generateProposal({ configuration, credential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent }) {
+        // Whether the configured model reads pictures (pages without text): by its name, which is all most of these APIs say.
+        async readsImages({ configuration }) {
+            return modelReadsImagesByName(configuration.model);
+        },
+        async generateProposal({ configuration, credential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent, pictures = [] }) {
             requireCredential(credential, name);
             if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectModel'), 'modelRequired');
             const url = `${baseUrl({ ...configuration, provider: id, endpoint: configuration.endpoint || endpoint })}/v1/chat/completions`;
@@ -243,7 +257,7 @@ function openAICompatibleProvider({ id, name, endpoint, schemaResponse = false, 
                     messages: [
                         { role: 'system', content: assistantInstructions(operationSchema, { includeSchema: responseFormat.type !== 'json_schema' }) },
                         ...historyMessages(history),
-                        { role: 'user', content: requestPrompt(context, request, repair) }
+                        { role: 'user', content: withPictures.chat(requestPrompt(context, request, repair), pictures) }
                     ],
                     response_format: responseFormat,
                     stream: true,
@@ -290,7 +304,21 @@ function ollamaProvider() {
             const models = await this.listModels(input);
             return { connected: true, provider: 'ollama', modelCount: models.length };
         },
-        async generateProposal({ configuration, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent, vary = false }) {
+        // Whether the model reads pictures: as Ollama says of it (its capabilities include 'vision'), or by its name when this Ollama is
+        // older than capabilities.
+        async readsImages({ configuration, signal, fetchImpl }) {
+            if (!configuration.model) return false;
+            try {
+                const shown = await responseJson(fetchImpl, `${baseUrl({ ...configuration, provider: 'ollama' })}/api/show`, {
+                    method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: configuration.model })
+                });
+                if (Array.isArray(shown?.capabilities)) return shown.capabilities.includes('vision');
+            } catch (error) {
+                if (error?.name === 'AbortError') throw error;
+            }
+            return modelReadsImagesByName(configuration.model);
+        },
+        async generateProposal({ configuration, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent, vary = false, pictures = [] }) {
             if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectOllamaModel'), 'modelRequired');
             // `constrained`: the response's format given to Ollama as the schema itself (structured outputs), which shows it to the
             // model, so the instructions leave it out, about 1,500 tokens of an 8,192-token window. An Ollama or model that cannot
@@ -311,7 +339,7 @@ function ollamaProvider() {
                     // focus or the conversation brings in a feature.
                     messages: [
                         { role: 'system', content: assistantInstructions(operationSchema, { includeSchema: !constrained, local: true, context, request: [...(history ?? []).map((turn) => turn.request), request].join('\n') }) },
-                        { role: 'user', content: historyText(history) + requestPrompt(context, request, repair) }
+                        { role: 'user', content: historyText(history) + requestPrompt(context, request, repair) + picturesText(pictures), ...(pictures.length ? { images: pictures.map((picture) => picture.data) } : {}) }
                     ]
                 })
             }, {
@@ -350,7 +378,11 @@ function geminiProvider() {
             const models = await this.listModels(input);
             return { connected: true, provider: 'gemini', modelCount: models.length };
         },
-        async generateProposal({ configuration, credential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent }) {
+        // Every Gemini model that generates content reads pictures.
+        async readsImages() {
+            return true;
+        },
+        async generateProposal({ configuration, credential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent, pictures = [] }) {
             requireCredential(credential, 'Google Gemini');
             if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectGeminiModel'), 'modelRequired');
             const model = encodeURIComponent(configuration.model.replace(/^models\//, ''));
@@ -364,7 +396,7 @@ function geminiProvider() {
                 method: 'POST', signal, headers: { 'x-goog-api-key': credential, 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     systemInstruction: { parts: [{ text: assistantInstructions(operationSchema) }] },
-                    contents: [{ role: 'user', parts: [{ text: historyText(history) + requestPrompt(context, request, repair) }] }],
+                    contents: [{ role: 'user', parts: [{ text: historyText(history) + requestPrompt(context, request, repair) }, ...withPictures.gemini(pictures)] }],
                     generationConfig: { responseMimeType: 'application/json' }
                 })
             }, { protocol: 'sse', fromChunk: fromParts, fromWhole: fromParts, unauthorizedHint: geminiUnauthorizedHint }, onEvent);
@@ -409,7 +441,7 @@ export function suggestedModel(models, families = openRouterPreferredFamilies) {
 // attribution headers name Konjugate on the person's OpenRouter activity page; they change nothing about a request.
 const openRouterSite = 'https://openrouter.ai';
 function openRouterProvider() {
-    return openAICompatibleProvider({
+    const provider = openAICompatibleProvider({
         id: 'openRouter', name: 'OpenRouter', endpoint: defaults.openRouter,
         headers: { 'HTTP-Referer': 'https://github.com/zenineasa/Konjugate', 'X-OpenRouter-Title': 'Konjugate' },
         // The models this key may use, after the account's own guardrails and privacy settings.
@@ -434,6 +466,23 @@ function openRouterProvider() {
             }
         }
     });
+    return {
+        ...provider,
+        // Whether the model reads pictures, as OpenRouter lists it (its input modalities include image); by its name when not listed.
+        async readsImages({ configuration, credential, signal, fetchImpl }) {
+            if (!configuration.model || !credential) return modelReadsImagesByName(configuration.model);
+            try {
+                const result = await responseJson(fetchImpl, `${baseUrl({ ...configuration, provider: 'openRouter', endpoint: configuration.endpoint || defaults.openRouter })}/v1/models/user`, {
+                    headers: { 'HTTP-Referer': 'https://github.com/zenineasa/Konjugate', 'X-OpenRouter-Title': 'Konjugate', Authorization: `Bearer ${credential}` }, signal
+                });
+                const modalities = (result.data ?? []).find((model) => model.id === configuration.model)?.architecture?.input_modalities;
+                if (Array.isArray(modalities)) return modalities.includes('image');
+            } catch (error) {
+                if (error?.name === 'AbortError') throw error;
+            }
+            return modelReadsImagesByName(configuration.model);
+        }
+    };
 }
 
 // What Claude's structured outputs accept of the operation schema: a copy with `oneOf` as `anyOf` (the two shapes are told
@@ -498,7 +547,11 @@ function anthropicProvider() {
             const models = await this.listModels(input);
             return { connected: true, provider: 'anthropic', modelCount: models.length };
         },
-        async generateProposal({ configuration, credential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent }) {
+        // Every current Claude model reads pictures.
+        async readsImages() {
+            return true;
+        },
+        async generateProposal({ configuration, credential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent, pictures = [] }) {
             requireCredential(credential, 'Anthropic');
             if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectClaudeModel'), 'modelRequired');
             const anthropic = client({ configuration, credential, fetchImpl });
@@ -510,7 +563,7 @@ function anthropicProvider() {
                     // The instructions as a cached block (repeated requests read it at a fraction of the price), without the schema
                     // when the output format enforces it.
                     system: [{ type: 'text', text: assistantInstructions(operationSchema, { includeSchema: !constrained }), cache_control: { type: 'ephemeral' } }],
-                    messages: [...historyMessages(history), { role: 'user', content: requestPrompt(context, request, repair) }],
+                    messages: [...historyMessages(history), { role: 'user', content: withPictures.anthropic(requestPrompt(context, request, repair), pictures) }],
                     ...(constrained ? { output_config: { format: { type: 'json_schema', schema: claudeOutputSchema(operationSchema) } } } : {})
                 }, { signal });
                 let output = '';
@@ -767,7 +820,11 @@ function chatGptProvider() {
             const models = await this.listModels(input);
             return { connected: true, provider: 'chatGpt', modelCount: models.length };
         },
-        async generateProposal({ configuration, credential, onCredential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent }) {
+        // The models a ChatGPT plan offers read pictures.
+        async readsImages() {
+            return true;
+        },
+        async generateProposal({ configuration, credential, onCredential, context, request, history, repair, signal, fetchImpl, operationSchema, onEvent, pictures = [] }) {
             requireCredential(credential, 'ChatGPT');
             if (!configuration.model) throw new AssistantProviderError(messagePart('assistant.remote.selectModel'), 'modelRequired');
             const record = await current({ credential, onCredential, signal, fetchImpl });
@@ -778,7 +835,7 @@ function chatGptProvider() {
                     body: JSON.stringify({
                         model: configuration.model,
                         instructions: assistantInstructions(operationSchema, { includeSchema: !constrained }),
-                        input: [...historyMessages(history), { role: 'user', content: requestPrompt(context, request, repair) }],
+                        input: [...historyMessages(history), { role: 'user', content: withPictures.responses(requestPrompt(context, request, repair), pictures) }],
                         // Plan usage requires both: nothing is kept at OpenAI, and the reply streams.
                         store: false, stream: true,
                         ...(constrained ? { text: { format: { type: 'json_schema', name: 'konjugate_proposal', strict: false, schema: operationSchema } } } : {})
@@ -875,6 +932,7 @@ export function createRemoteAIProviders({ fetchImpl = globalThis.fetch, operatio
             listModels: (input) => provider.listModels({ ...input, fetchImpl, operationSchema }),
             testConnection: (input) => provider.testConnection({ ...input, fetchImpl, operationSchema }),
             generateProposal: (input) => provider.generateProposal({ ...input, fetchImpl, operationSchema }),
+            readsImages: (input) => provider.readsImages({ ...input, fetchImpl }),
             ...(provider.signIn ? { signIn: (input) => provider.signIn({ ...input, fetchImpl }) } : {}),
             ...(provider.signOut ? { signOut: (input) => provider.signOut({ ...input, fetchImpl }) } : {})
         })

@@ -6,7 +6,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { blankEvalDocument } from './assistantEval.mjs';
 import { decodeProjectFile } from '../../src/projectFile.mjs';
-import { firstLines, readPdfText } from '../../src/documentText.mjs';
+import { documentKind, firstLines, pictureMediaType, readPdfText } from '../../src/documentText.mjs';
 import { documentEntry } from '../../src/assistantDocumentList.mjs';
 import { createHash } from 'node:crypto';
 
@@ -57,14 +57,18 @@ export async function loadEvalDocuments(evalCase) {
     if (!evalCase.documents?.length) return null;
     const list = [];
     const texts = new Map();
+    // A picture document (a photo of a nameplate) is one page with no text, sent as it is to a model that reads pictures (stage 2).
+    const pictures = new Map();
     for (const { id, file } of evalCase.documents) {
         const bytes = await readFile(join(evalDocumentsPath, file));
-        const { pages } = await readPdfText(new Uint8Array(bytes));
+        const picture = documentKind(file) === 'picture';
+        if (picture) pictures.set(id, { mediaType: pictureMediaType(file), data: bytes.toString('base64') });
+        const { pages } = picture ? { pages: [''] } : await readPdfText(new Uint8Array(bytes));
         const sha256 = createHash('sha256').update(bytes).digest('hex');
         list.push({ ...documentEntry(id, { name: file, link: { path: join(evalDocumentsPath, file), relativePath: file }, sha256, size: bytes.length, pages: pages.length }), sendTo: 'hosted' });
         texts.set(id, { pages, sha256, firstLines: firstLines(pages, 3) });
     }
-    return { list, texts };
+    return { list, texts, pictures };
 }
 
 export const evalReferencePath = join(root, 'evals', 'assistant', 'reference.json');
@@ -79,6 +83,8 @@ export async function loadReferenceProvider(cases) {
     return {
         provider: {
             id: 'reference', name: 'Reference answers',
+            // Answers recorded from models that read pictures: the picture cases are replayed as they were answered.
+            readsImages: async () => true,
             async generateProposal({ request }) {
                 if (!byRequest.has(request)) throw new Error('No reference answer for this request.');
                 const recorded = byRequest.get(request);

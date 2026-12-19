@@ -7,7 +7,7 @@
 
 import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { documentExtensions, fingerprintOf, firstLines } from './documentText.mjs';
+import { documentExtensions, documentKind, fingerprintOf, firstLines, maximumDocumentBytes } from './documentText.mjs';
 import { LocalizedError } from './i18n.mjs';
 
 // A link to `path` from a project at `projectPath` (none for a project not saved yet): its absolute path, and the path from the project's
@@ -37,13 +37,14 @@ export async function resolveDocument(link, projectPath = null) {
 // A document pointed to, read: what the project keeps of it (name, link, sha256, size, pages) and what the panel shows (its first lines, its
 // title). `keep` is the text cache's: false for a confidential or encrypted project.
 export async function describeDocument(path, { projectPath = null, cache, keep = true }) {
+    if (/\.(heic|heif|tiff?)$/i.test(path)) throw new LocalizedError('documents.error.pictureFormat');
     if (!isDocument(path)) throw new LocalizedError('documents.error.notDocument', { name: basename(path), kinds: documentExtensions.map((kind) => kind.toUpperCase()).join(', ') });
     const bytes = await readFile(path);
     const sha256 = fingerprintOf(bytes);
-    const text = await cache.read({ bytes, sha256, keep });
+    const text = await cache.read({ bytes, sha256, keep, kind: documentKind(path) });
     return {
         name: basename(path), link: documentLink(path, projectPath), sha256, size: bytes.length, pages: text.pages.length,
-        firstLines: firstLines(text.pages), title: text.title ?? ''
+        firstLines: firstLines(text.pages), title: text.title ?? '', ...(text.picture ? { picture: true } : {})
     };
 }
 
@@ -72,7 +73,19 @@ export async function documentTextOf(document, { projectPath = null, cache, keep
     const path = await resolveDocument(document.link, projectPath);
     if (!path) return null;
     const bytes = await readFile(path);
-    return { path, ...(await cache.read({ bytes, keep })) };
+    return { path, ...(await cache.read({ bytes, keep, kind: documentKind(path) })) };
+}
+
+// The bytes of a linked document as it is now, for its pages to be drawn as pictures: { bytes, kind, sha256 }, or null when it cannot be
+// found or is not a document read.
+export async function documentBytesOf(document, { projectPath = null } = {}) {
+    const path = await resolveDocument(document?.link, projectPath);
+    if (!path) return null;
+    const kind = documentKind(path);
+    if (!kind) return null;
+    if ((await stat(path)).size > maximumDocumentBytes) throw new LocalizedError('documents.error.tooLarge', { megabytes: Math.round(maximumDocumentBytes / 1024 / 1024) });
+    const bytes = await readFile(path);
+    return { bytes, kind, sha256: fingerprintOf(bytes) };
 }
 
 // Share with documents: a copy of each document found into `folder`, each under its own name (a second of the same name numbered), and

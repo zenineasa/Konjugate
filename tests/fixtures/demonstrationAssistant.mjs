@@ -232,7 +232,22 @@ function datasheetAnswer(context, text) {
     return { responseKind: 'clarification', question: 'Which page of the datasheet gives the temperature?' };
 }
 
-export function demonstrationAnswer({ context, request: asked, history: earlier, repairing = false, alternative = null }) {
+// A temperature read from a photo of a nameplate (stage 2): the picture of the nameplate document sent with the request, "read" as the
+// nameplate this demonstration knows, T 320 K, and cited by its document and page; with no picture sent, a question.
+function nameplateAnswer(context, text, pictures) {
+    const target = explicitTarget(context, text) ?? temperatureCandidates(context)[0];
+    const state = target && temperatureState(target);
+    if (!state) throw new AssistantProviderError('There is no temperature state to set.', 'missingContext');
+    const nameplate = (context.documents ?? []).find((item) => /nameplate/i.test(item.name));
+    const page = (context.documentPages ?? []).find((item) => item.picture && item.document === nameplate?.id);
+    if (!page || pictures < page.picture) return { responseKind: 'clarification', question: 'No picture of the nameplate was sent: what temperature does it give?' };
+    return {
+        responseKind: 'proposal', proposalVersion: 1, summary: `Start ${target.name} at the nameplate's temperature.`, assumptions: [],
+        operations: [{ kind: 'updateState', stateRef: state.id, initialValue: 320, unit: 'K', source: { document: page.document, page: page.page, quote: 'T 320 K' } }]
+    };
+}
+
+export function demonstrationAnswer({ context, request: asked, history: earlier, repairing = false, alternative = null, pictures = 0 }) {
     const request = inEnglish(asked);
     const history = earlier?.map((turn) => ({ ...turn, request: inEnglish(turn.request ?? '') }));
     const text = request.trim();
@@ -242,6 +257,7 @@ export function demonstrationAnswer({ context, request: asked, history: earlier,
     // A node's description is the person's to write, in its card (assistantElsewhere in src/assistantCoverage.mjs).
     if (/\bdescription\b/i.test(text)) return { responseKind: 'elsewhere', topics: ['nodeDescription'] };
     if (/\bdatasheet\b/i.test(text) && /temperature/i.test(text)) return datasheetAnswer(context, text);
+    if (/\bnameplate\b/i.test(text) && /temperature/i.test(text)) return nameplateAnswer(context, text, pictures);
     try {
         const direct = attemptResolve(context, text);
         if (direct.responseKind !== 'clarification' || !history?.length) return direct;

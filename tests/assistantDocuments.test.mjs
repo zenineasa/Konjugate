@@ -85,8 +85,8 @@ test('a quote is compared as words: case, spacing, hyphens at line ends, quotes 
     assert.ok(quoteHolds('Flow 2.5 m³/h at 3 bar', 3, 'bar'));
     assert.ok(quoteHolds('Max 10 bar (145 psi)', 10, 'bar'));
     // A quote is whole words of the page: "5 bar" is not in "25 bar", nor "2.5 bar" in "12.5 bar".
-    assert.equal(checkCitation({ source: { page: 1, quote: '5 bar' }, value: 5, unit: 'bar' }, { pages: ['intro 25 bar here'] }).status, 'notInDocument');
-    assert.equal(checkCitation({ source: { page: 1, quote: '2.5 bar' }, value: 2.5, unit: 'bar' }, { pages: ['at 12.5 bar'] }).status, 'notInDocument');
+    assert.equal(checkCitation({ source: { page: 1, quote: '5 bar' }, value: 5, unit: 'bar' }, { pages: ['The intro says 25 bar here'] }).status, 'notInDocument');
+    assert.equal(checkCitation({ source: { page: 1, quote: '2.5 bar' }, value: 2.5, unit: 'bar' }, { pages: ['The pump runs at 12.5 bar'] }).status, 'notInDocument');
     assert.equal(checkCitation({ source: { page: 1, quote: 'Rated flow 2.5 m³/h' }, value: 2.5, unit: 'm³/h' }, { pages: ['x Rated flow  2.5  m³/h.'] }).status, 'found');
 });
 
@@ -329,4 +329,12 @@ test('the packaged app keeps the files of PDF.js the reader loads, and only thos
     for (const path of reader.matchAll(/'pdfjs-dist\/([^']+)'/g)) assert.ok(kept.includes(path[1]), `${path[1]} is loaded but not kept`);
     for (const folder of reader.matchAll(/join\(pdfjs, '([a-z_]+)'\)/g)) assert.ok(kept.includes(`${folder[1]}/`), `${folder[1]}/ is read but not kept`);
     for (const path of kept) assert.ok((await import('node:fs')).existsSync(new URL(`../node_modules/pdfjs-dist/${path}`, import.meta.url)), path);
+    // The window draws pages without text with the same builds, and reads their character maps, fonts and image decoders (stage 2).
+    const drawer = await readFile(new URL('../src/renderer/documentPictures.mjs', import.meta.url), 'utf8');
+    const { pdfjsBuilds } = await import('../src/renderer/documentPictures.mjs');
+    for (const path of Object.values(pdfjsBuilds)) assert.ok(kept.includes(path), `${path} is loaded by the window but not kept`);
+    assert.match(drawer, /new URL\('\.\.\/\.\.\/node_modules\/pdfjs-dist\/', import\.meta\.url\)/, 'the packaging finds the package by this literal path');
+    assert.doesNotMatch(drawer, /import\(\s*['"]/, 'a literal import would be followed into the web edition\'s copy');
+    for (const folder of drawer.matchAll(/new URL\('([a-z_]+\/)', pdfjsRoot\)/g)) assert.ok(kept.includes(folder[1]), `${folder[1]} is read by the window but not kept`);
+    assert.equal([...drawer.matchAll(/new URL\('([a-z_]+\/)', pdfjsRoot\)/g)].length, 3);
 });

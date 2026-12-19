@@ -161,7 +161,7 @@ const parameterSummary = (parameter, sharedById = new Map()) => {
 const sourceSummary = (holder) => {
     const source = holder?.source;
     if (!source || typeof source !== 'object') return {};
-    return { source: source.changedByHand ? { document: source.documentId, changedByHand: true } : { document: source.documentId, page: source.page } };
+    return { source: source.changedByHand ? { document: source.documentId, changedByHand: true } : { document: source.documentId, page: source.page, ...(source.onPicture ? { onPicture: true } : {}) } };
 };
 // The documents the person pointed the assistant at (docs/projectSchema.md, `documents`): each by its id, name and number of pages, and
 // whether it may go to a hosted model. Konjugate adds what its first page says and the pages a request needs (assistantDocuments.md).
@@ -701,6 +701,9 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     // `held` true when the citation failed and the value is not to be applied: an update held back unless the person chose it
     // (`options.acceptUncited`, the operations' indices); a value of something new is applied whatever, as it needs one, but without a
     // source. `citation` goes on the change, for the proposal card: the document's name, page, quote, status and what the quote said.
+    // A quote read from a picture of a page without text ('onPicture') cannot be checked against text: it is held as a failed one is
+    // until the person, having looked at the page, accepts it (or `options.acceptPictures`, every one), and is then kept as a source
+    // marked onPicture.
     const accepted = new Set(options.acceptUncited ?? []);
     const citeValue = (operation, operationIndex, value, unit, { adding = false } = {}) => {
         const source = operation.source;
@@ -711,10 +714,16 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         const result = checkCitation({ source, value, unit }, options.documentText?.get?.(linked.id) ?? null);
         const quote = String(source.quote ?? '').trim();
         const found = result.status === 'found';
+        // A model that reads no pictures was sent none: a quote it says is on a page without text is not in the document.
+        if (result.status === 'onPicture' && options.picturesRead === false) result.status = 'notInDocument';
+        const onPicture = result.status === 'onPicture';
+        const chosen = accepted.has(operationIndex) || (onPicture && options.acceptPictures === true);
         const citation = { documentId: linked.id, document: linked.name, page: Number(source.page), quote, status: result.status,
             ...(result.from ? { from: result.from } : {}), ...(result.foundOnPage ? { foundOnPage: result.foundOnPage } : {}),
-            ...(found ? {} : { operationIndex, chosen: accepted.has(operationIndex), adding }) };
-        return { record: found ? { documentId: linked.id, page: Number(source.page), quote } : null, held: !found && !adding && !accepted.has(operationIndex), citation };
+            ...(found ? {} : { operationIndex, chosen, adding }) };
+        const record = found ? { documentId: linked.id, page: Number(source.page), quote }
+            : onPicture && chosen ? { documentId: linked.id, page: Number(source.page), quote, onPicture: true } : null;
+        return { record, held: !found && !adding && !chosen, citation };
     };
     const clearEdgeEquation = (edge) => {
         edge.equation = '';

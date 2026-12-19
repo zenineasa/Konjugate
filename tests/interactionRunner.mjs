@@ -2262,6 +2262,52 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#undoButton').click()`);
             await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentRemove').click()`);
             await waitFor(window, `window.konjugateAssistant.getDocuments().length === 0 && !document.querySelector('#assistantDocumentList .assistantDocument')`, 'A document no value cites could not be taken out of the list.');
+
+            // A photo of a nameplate and a drawing's page without text (stage 2): drawn in the window and sent as pictures to a model that
+            // reads them; the value read from the picture is held until the person checks it on the page, then kept with its source.
+            const nameplatePath = join(documentsFolder, 'battery-nameplate.png');
+            await writeFile(nameplatePath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64'));
+            const drawingPath = join(documentsFolder, 'battery-cell-drawing.pdf');
+            // Its second page is a drawing with only a section mark on it, too little text to search, so it is drawn as a picture, with
+            // PDF.js reading its standard font's data in the window.
+            await writeFile(drawingPath, simplePdf([['BATTERY CELL BC-3 DRAWING', 'Sheet 1 of 2, general arrangement'], ['A-A']]));
+            await evaluate(window, `window.konjugateAssistant.linkDocuments([${JSON.stringify(nameplatePath)}, ${JSON.stringify(drawingPath)}])`);
+            await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument').length === 2`, 'Pointing to a photo and a drawing did not list them.');
+            assert.equal(await evaluate(window, `document.querySelector('#assistantDocumentList small').textContent`), tr('documents.picture'));
+            const chatsBeforePictures = fakeOllama.requests.filter((request) => request.path === '/api/chat').length;
+            await evaluate(window, `(() => {
+                document.querySelector('#assistantPrompt').value = 'Set the Battery module temperature from the nameplate photo and the cell drawing.';
+                document.querySelector('#assistantPromptForm').requestSubmit();
+            })()`);
+            await waitFor(window, `Boolean(document.querySelector('.assistantCitation.onPicture'))`, 'The value read from the nameplate\'s picture was not shown as read from a picture.', 30000);
+            const sentPictures = fakeOllama.requests.filter((request) => request.path === '/api/chat').slice(chatsBeforePictures).at(-1).body.messages.at(-1);
+            assert.equal(sentPictures.images?.length, 2, 'The photo and the drawing\'s page without text were not both sent as pictures.');
+            assert.ok(sentPictures.images.every((data) => data.startsWith('/9j/') && data.length > 100), 'A picture sent is not a JPEG.');
+            assert.match(sentPictures.content, /Picture 1: page 1 of document 1 \(battery-nameplate\.png\)/);
+            assert.match(sentPictures.content, /Picture 2: page 2 of document 2 \(battery-cell-drawing\.pdf\)/);
+            // PDF.js reads its fonts, character maps and image decoders by URL from the window's page, as it does here.
+            for (const file of ['standard_fonts/FoxitFixed.pfb', 'cmaps/78-EUC-H.bcmap', 'wasm/openjpeg.wasm']) {
+                const read = await evaluate(window, `new Promise((resolve) => {
+                    const request = new XMLHttpRequest();
+                    request.open('GET', new URL(${JSON.stringify(`../../node_modules/pdfjs-dist/${file}`)}, location.href).href);
+                    request.responseType = 'arraybuffer';
+                    request.onload = () => resolve(request.response?.byteLength ?? 0);
+                    request.onerror = () => resolve(-1);
+                    request.send();
+                })`);
+                assert.ok(read > 0, `The window could not read PDF.js's ${file}.`);
+            }
+            assert.match(await evaluate(window, `document.querySelector('.assistantCitation.onPicture').textContent`), trPattern('documents.pictureUnchecked.changing', {}, { within: true }));
+            await evaluate(window, `document.querySelector('.assistantCitation.onPicture input[type=checkbox]').click()`);
+            // The proposal is prepared again with the value checked: its line no longer says it is held.
+            await waitFor(window, `Boolean(document.querySelector('.assistantCitation.onPicture input[type=checkbox]:checked')) && !document.querySelector('.assistantCitation.onPicture small') && !document.querySelector('#applyAssistantProposal').disabled`, 'Checking the value on the page did not take it.');
+            assert.equal(await evaluate(window, `window.konjugateAssistant.applyProposal()`), true);
+            const read = await evaluate(window, `window.konjugateAssistant.getModelSummary().nodes.flatMap((node) => node.states).find((state) => state.source)`);
+            assert.equal(read?.initialValue, 320);
+            assert.deepEqual(read?.source, { document: 1, page: 1, onPicture: true });
+            await evaluate(window, `document.querySelector('#undoButton').click()`);
+            for (let index = 0; index < 2; index += 1) await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentRemove').click()`);
+            await waitFor(window, `window.konjugateAssistant.getDocuments().length === 0`, 'The photo and the drawing could not be taken out of the list.');
         } finally {
             await rm(documentsFolder, { recursive: true, force: true });
         }

@@ -41,10 +41,11 @@ const externalPackages = ['electron', 'bufferutil', 'utf-8-validate', 'proper-lo
 const sharedPackages = ['@cortex-js/compute-engine'];
 // Dependencies the main process loads only when a feature is used, by path (so the bundle neither holds them nor parses them at start):
 // kept with only the files named, and none of their optional dependencies. PDF.js, for the documents the assistant reads
-// (src/documentText.mjs): its two minified builds, its character maps and standard fonts' data, and not @napi-rs/canvas (28 MB native),
-// which only drawing a page needs.
+// (src/documentText.mjs, and src/renderer/documentPictures.mjs, which draws pages without text in the window): its two minified builds,
+// its character maps, standard fonts' data and the decoders of scanned images, and not @napi-rs/canvas (28 MB native), which only
+// drawing a page in Node needs.
 export const onDemandPackages = Object.freeze({
-    'pdfjs-dist': ['package.json', 'LICENSE', 'legacy/build/pdf.min.mjs', 'legacy/build/pdf.worker.min.mjs', 'cmaps/', 'standard_fonts/']
+    'pdfjs-dist': ['package.json', 'LICENSE', 'legacy/build/pdf.min.mjs', 'legacy/build/pdf.worker.min.mjs', 'cmaps/', 'standard_fonts/', 'wasm/']
 });
 const testModules = ['../tests/interactionRunner.mjs', '../tests/drivers/electronWindowDriver.mjs', '../tests/exploreRunner.mjs'];
 const devToolModules = ['../tests/generateExampleThumbnails.mjs'];
@@ -246,6 +247,7 @@ export async function bundlePackagedApp(buildPath, { includeTests = false } = {}
     const keep = async (name) => {
         if (kept.has(name) || !existsSync(join(nodeModules, name))) return;
         kept.add(name);
+        if (Object.hasOwn(onDemandPackages, name)) return;
         for (const dependency of await packageDependencies(nodeModules, name)) await keep(dependency);
     };
     for (const file of rendererFiles) if (file.startsWith(nodeModules + sep)) await keep(packageNameOf(file, nodeModules));

@@ -199,6 +199,8 @@ contextBridge.exposeInMainWorld('assistantDocuments', {
     link: (paths, projectPath, keep = true) => ipcRenderer.invoke('documentsLink', { paths, projectPath, keep }),
     status: (documents, projectPath) => ipcRenderer.invoke('documentsStatus', { documents, projectPath }),
     text: (document, projectPath, keep = true) => ipcRenderer.invoke('documentsText', { document, projectPath, keep }),
+    // The bytes of a linked document, for its pages without text to be drawn as pictures.
+    bytes: (document, projectPath) => ipcRenderer.invoke('documentsBytes', { document, projectPath }),
     open: (document, projectPath, page) => ipcRenderer.invoke('documentsOpen', { document, projectPath, page }),
     locate: (document, projectPath, keep = true) => ipcRenderer.invoke('documentsLocate', { document, projectPath, keep }),
     cacheUsage: () => ipcRenderer.invoke('documentsCacheUsage'),
@@ -571,7 +573,7 @@ contextBridge.exposeInMainWorld('aiProviders', {
     // `reference` ({ summary, assumptions, operations }), when given, is an earlier proposal for the model to adapt (Ask about this).
     // `options.onUsage(usage)` is told what the request used (src/assistantUsage.mjs), whether it is answered or fails.
     generateProposal: async (requestUuid, configurationUuid, request, context, history, repair, reference, options = {}) => {
-        const result = await invokePlainly('aiGenerateProposal', { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives: options?.alternatives ?? null, ...(options?.account ? { account: options.account } : {}), ...(options?.model ? { model: options.model } : {}) });
+        const result = await invokePlainly('aiGenerateProposal', { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives: options?.alternatives ?? null, ...(options?.account ? { account: options.account } : {}), ...(options?.model ? { model: options.model } : {}), ...(options?.pictures?.length ? { pictures: options.pictures } : {}) });
         options?.onUsage?.(result.usage ?? null);
         // The exact model that answered (an alias such as Claude's "fable" made exact), when the provider said.
         if (result.answeredBy) options?.onModel?.(result.answeredBy);
@@ -589,6 +591,9 @@ contextBridge.exposeInMainWorld('aiProviders', {
         throw error;
     },
     cancelRequest: (requestUuid) => invokePlainly('aiCancelRequest', requestUuid),
+    // Whether a configuration's model reads pictures (pages without text are sent to it as pictures); `options.model` the model chosen in
+    // the panel for a vendor tool, in place of the configuration's.
+    readsImages: (configurationUuid, options = {}) => invokePlainly('aiReadsImages', configurationUuid, { ...(options?.model ? { model: options.model } : {}) }),
     // What a request in flight is doing: stage, attempt and the latest of the model's own output.
     onProgress: (callback) => ipcRenderer.on('aiProgress', (_event, progress) => callback(progress))
 });

@@ -38,6 +38,7 @@ import {
 } from './addonHost.mjs';
 import { createAIConfigurationStore, createElectronCredentialVault } from './aiConfigurationStore.mjs';
 import { createAIProviderRegistry } from './aiProviderRegistry.mjs';
+import { validatePictures } from './assistantImageInput.mjs';
 import { createVendorToolProviders, createVendorToolRunner } from './aiVendorTools.mjs';
 import { createAssistantHistory } from './assistantHistory.mjs';
 import { conversationMarkdown } from './assistantConversationMarkdown.mjs';
@@ -113,7 +114,7 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { copyDocumentsInto, describeDocument, documentStatus, documentTextOf, resolveDocument } from './documentLinks.mjs';
+import { copyDocumentsInto, describeDocument, documentBytesOf, documentStatus, documentTextOf, resolveDocument } from './documentLinks.mjs';
 import { createDocumentTextCache, documentExtensions, firstLines } from './documentText.mjs';
 import { currentLanguage, englishText, errorForWindow, formatDateTime, languageEntry, listSeparator, LocalizedError, localizedMessage, messagePart, t, useLanguage } from './i18n.mjs';
 import { untitledFilename } from './untitledProject.mjs';
@@ -3412,7 +3413,18 @@ ipcMain.handle('documentsText', async (event, { document, projectPath = null, ke
     try {
         const text = await documentTextOf(document, { projectPath, cache: documentTextCache, keep });
         noteUnkept(event, keep, text?.sha256);
-        return text ? { sha256: text.sha256, pages: text.pages, title: text.title ?? '', firstLines: firstLines(text.pages) } : null;
+        return text ? { sha256: text.sha256, pages: text.pages, title: text.title ?? '', firstLines: firstLines(text.pages), ...(text.picture ? { picture: true } : {}) } : null;
+    } catch (error) {
+        return { error: localizedMessage(error) };
+    }
+});
+
+// The bytes of a linked document, for the window to draw its pages without text as pictures for a model that reads them.
+ipcMain.handle('documentsBytes', async (event, { document, projectPath = null }) => {
+    requireDocumentsWindow(event);
+    try {
+        const found = await documentBytesOf(document, { projectPath });
+        return found ? { bytes: found.bytes, kind: found.kind, sha256: found.sha256 } : null;
     } catch (error) {
         return { error: localizedMessage(error) };
     }
@@ -4996,7 +5008,7 @@ function requestWithAlternatives(request, alternatives) {
     return `${request}${text}`;
 }
 
-ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives, account, model }) => {
+ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationUuid, request, context, history, repair, reference, alternatives, account, model, pictures }) => {
     requireProjectWindow(event);
     if (typeof requestUuid !== 'string' || requestUuid.length > 100) throw new Error('A valid AI request identifier is required.');
     if (typeof request !== 'string' || !request.trim() || request.length > 8000) throw new LocalizedError('main.error.requestLength');
@@ -5011,6 +5023,8 @@ ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationU
         const validRepair = typeof repair === 'object' && typeof repair.error === 'string' && repair.error.length <= 4000;
         if (!validRepair || JSON.stringify(repair.proposal ?? null).length > 1_000_000) throw new Error('The proposal to repair is invalid or too large.');
     }
+    // Pages without text, drawn in the window, for a model that reads pictures (docs/proposals/assistantDocuments.md, stage 2).
+    const sentPictures = validatePictures(pictures);
     const key = aiRequestKey(event.sender, requestUuid);
     activeAIRequests.get(key)?.controller.abort();
     const resolved = await resolveAIConfiguration(configurationUuid);
@@ -5042,7 +5056,7 @@ ipcMain.handle('aiGenerateProposal', async (event, { requestUuid, configurationU
         const proposal = await aiProviderRegistry.generate({
             onUsage: (value, said = {}) => { used = value; answeredBy = said.answeredBy ?? ''; },
             ...resolved, context, request: requestWithAlternatives(requestWithReference(request.trim(), reference), alternatives), history, initialRepair: repair ?? null, signal: controller.signal,
-            vary: Boolean(alternatives),
+            vary: Boolean(alternatives), pictures: sentPictures,
             onProgress: (progress) => {
                 watchdog.touch();
                 progressToPanel.push(progress);
@@ -5107,6 +5121,19 @@ ipcMain.handle('localModelsOpenPage', async (event, page) => {
     if (page === 'ollama') { await shell.openExternal(ollamaDownloadPage); return true; }
     if (typeof page === 'string' && huggingFaceRepository.test(page)) { await shell.openExternal(`https://huggingface.co/${page}`); return true; }
     return false;
+});
+
+// Whether a configuration's model reads pictures, for the window to send it pages without text or tell the person they were skipped.
+// False when the configuration cannot be resolved or the provider cannot say.
+ipcMain.handle('aiReadsImages', async (event, configurationUuid, { model } = {}) => {
+    requireProjectWindow(event);
+    try {
+        const resolved = await resolveAIConfiguration(configurationUuid);
+        if (typeof model === 'string' && /^[a-z0-9][a-z0-9.\-]{0,79}$/.test(model)) resolved.configuration = { ...resolved.configuration, model };
+        return await withAIOperation(event.sender, 20, (signal) => aiProviderRegistry.readsImages({ ...resolved, signal }));
+    } catch {
+        return false;
+    }
 });
 
 ipcMain.handle('aiCancelRequest', async (event, requestUuid) => {

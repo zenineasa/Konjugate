@@ -7,7 +7,7 @@
 // states what the model must look like afterwards, and that nothing it did not name changed.
 
 import { applyAssistantProposal, assistantComponentEntry, assistantFmuEntry, summarizeDocumentForAssistant } from '../../src/assistantOperations.mjs';
-import { documentPageBudget, documentPages, modelQuantityWords, pagesAskedFor } from '../../src/documentSearch.mjs';
+import { documentPageBudget, documentPages, documentPictureBudget, modelQuantityWords, pagesAskedFor } from '../../src/documentSearch.mjs';
 import { arrayMembers } from '../../src/relationshipArrays.mjs';
 import { sourceTermStateId, stateKinds } from '../../src/ratesAndUpdates.mjs';
 import { relationshipResetAdds, resetAdds } from '../../src/resets.mjs';
@@ -359,8 +359,10 @@ export function checkOutcome(base, result, { assertions = [], touches = [] } = {
 // case's own list (loadEvalComponents).
 // `fmus`: the FMUs the host offers (MODEL CONTEXT's fmus), a Map from id to `{ guid, version, ports }`, from the case's own list
 // (loadEvalFmus). A proposal that makes a node of one is not validated natively, which would need the FMU installed.
-// `documents`: the documents the case points to (loadEvalDocuments), `{ list, texts }`: the list as a project keeps it, each one's text by id.
-// Their pages are chosen as the panel chooses them, a pages answer is given what it asked for once, and each source is checked.
+// `documents`: the documents the case points to (loadEvalDocuments), `{ list, texts, pictures }`: the list as a project keeps it, each one's
+// text by id, and each picture document's bytes. Their pages are chosen as the panel chooses them, a pages answer is given what it asked
+// for once, and each source is checked; a picture document goes as a picture to a model that reads them (a PDF's page without text is
+// not drawn here, in Node, and is left out), and a value read from a picture is taken as checked on the page, as the person would.
 export async function runEvalCase(evalCase, { base, registry, configuration, credential = '', validateNative = null, baselineErrors = [], components = new Map(), fmus = new Map(), documents = null, signal }) {
     if (documents?.list.length) base = { ...base, documents: documents.list };
     const started = performance.now();
@@ -382,20 +384,40 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
             ...summarizeDocumentForAssistant(base), ...(components.size ? { components: [...components].map(([id, offered]) => assistantComponentEntry(id, offered.document)) } : {}),
             ...(fmus.size ? { fmus: [...fmus].map(([id, offered]) => assistantFmuEntry(id, offered.ports)) } : {})
         };
+        const local = configuration.provider === 'ollama';
+        const readsPictures = documents?.pictures?.size ? await registry.readsImages?.({ configuration, credential, signal }) === true : false;
+        const pictureBudget = readsPictures ? (local ? documentPictureBudget.local : documentPictureBudget.hosted) : 0;
         const pageChoice = documents?.list.length ? {
             documents: documents.list.map((item) => ({ ...item, firstLines: documents.texts.get(item.id)?.firstLines ?? [] })), texts: documents.texts,
-            quantities: modelQuantityWords(base), budget: configuration.provider === 'ollama' ? documentPageBudget.local : documentPageBudget.hosted
+            quantities: modelQuantityWords(base), budget: local ? documentPageBudget.local : documentPageBudget.hosted
         } : null;
+        // The pages with their pictures numbered, as the panel numbers them, and the pictures that go with them.
+        const withPictures = (pages) => {
+            const pictures = [];
+            const numbered = pages.flatMap((page) => {
+                if (!page.picture) return [page];
+                const drawn = documents.pictures?.get(page.document);
+                if (!drawn) return [];
+                pictures.push({ ...drawn, document: page.document, page: page.page, name: documents.list.find((item) => item.id === page.document)?.name ?? '' });
+                return [{ document: page.document, page: page.page, picture: pictures.length }];
+            });
+            return { pages: numbered, pictures };
+        };
+        let pictures = [];
         if (pageChoice) {
-            const pages = documentPages({ ...pageChoice, request: evalCase.request });
-            context = { ...context, documents: context.documents.map((item) => ({ ...item, firstLines: documents.texts.get(item.id)?.firstLines ?? [] })), ...(pages.length ? { documentPages: pages } : {}) };
+            const chosen = withPictures(documentPages({ ...pageChoice, request: evalCase.request, pictures: pictureBudget }));
+            pictures = chosen.pictures;
+            context = { ...context, documents: context.documents.map((item) => ({ ...item, firstLines: documents.texts.get(item.id)?.firstLines ?? [] })), ...(chosen.pages.length ? { documentPages: chosen.pages } : {}) };
         }
-        const ask = (given) => registry.generate({ configuration, credential, context: given, request: evalCase.request, history: evalCase.history ?? [], signal, onProgress });
+        const ask = (given) => registry.generate({ configuration, credential, context: given, request: evalCase.request, history: evalCase.history ?? [], signal, onProgress, ...(pictures.length ? { pictures } : {}) });
         response = await ask(context);
         if (response?.responseKind === 'pages') {
             outcome.askedForPages = true;
-            const more = pageChoice ? pagesAskedFor({ ...pageChoice, asked: response.pages, sent: context.documentPages ?? [] }) : [];
-            response = await ask({ ...context, documentPages: [...(context.documentPages ?? []), ...more] });
+            const sent = context.documentPages ?? [];
+            const more = pageChoice ? pagesAskedFor({ ...pageChoice, asked: response.pages, sent, pictures: Math.max(0, pictureBudget - sent.filter((page) => page.picture).length) }) : [];
+            const chosen = withPictures([...sent, ...more]);
+            pictures = chosen.pictures;
+            response = await ask({ ...context, documentPages: chosen.pages });
             if (response?.responseKind === 'pages') return finish('kind', ['asked for pages a second time']);
         }
     } catch (error) {
@@ -419,7 +441,7 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
     }
     let prepared;
     try {
-        prepared = applyAssistantProposal(structuredClone(base), response, { components, fmus, ...(documents ? { documents: documents.list, documentText: documents.texts } : {}) });
+        prepared = applyAssistantProposal(structuredClone(base), response, { components, fmus, ...(documents ? { documents: documents.list, documentText: documents.texts, acceptPictures: true } : {}) });
     } catch (error) {
         return finish('apply', [String(error.message).slice(0, 400)]);
     }

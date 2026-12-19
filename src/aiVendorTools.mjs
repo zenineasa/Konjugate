@@ -25,7 +25,7 @@ import { AssistantProviderError } from './assistantProviders.mjs';
 import { messagePart, t } from './i18n.mjs';
 import { usageFrom } from './assistantUsage.mjs';
 import { claudeLimitReached } from './assistantFailure.mjs';
-import { assistantInstructions, claudeOutputSchema, parseProposalText, requestPrompt, historyText } from './aiRemoteProviders.mjs';
+import { assistantInstructions, claudeOutputSchema, parseProposalText, requestPrompt, historyText, withPictures } from './aiRemoteProviders.mjs';
 
 const maximumOutputCharacters = 2_000_000;
 const maximumStderrCharacters = 4000;
@@ -447,10 +447,16 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
             if (said.signedIn === false) throw notSignedIn();
             return { connected: true, provider: 'claudeCode', modelCount: 4 };
         },
-        async generateProposal({ configuration, context, request, history, repair, signal, operationSchema, onEvent }) {
+        // Every model a Claude plan offers reads pictures; Claude Code takes them as content blocks of a stream-JSON message.
+        readsImages: async () => true,
+        async generateProposal({ configuration, context, request, history, repair, signal, operationSchema, onEvent, pictures = [] }) {
             const path = await executable();
+            const prompt = historyText(history) + requestPrompt(context, request, repair);
             const args = [
                 '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+                // Pictures of pages without text go as one stream-JSON user message (the words, then each picture captioned); a request
+                // without them is the prompt itself, as text.
+                ...(pictures.length ? ['--input-format', 'stream-json'] : []),
                 // No tools: Claude Code then has only its StructuredOutput tool, which the JSON schema needs, and a few turns for it.
                 '--tools', '', '--json-schema', JSON.stringify(claudeCodeSchema(operationSchema)), '--max-turns', '4',
                 // The instructions as the system prompt, without the schema: --json-schema enforces it and shows it to the model.
@@ -488,7 +494,8 @@ function claudeCodeProvider({ runner, configDirectory = null, accountsDirectory 
             };
             const extraEnv = await ownEnv(configuration.toolAccount);
             const { code, stderr } = await inEmptyFolder((cwd) => runner.run(path, args, {
-                cwd, signal, onLine, extraEnv, stdin: historyText(history) + requestPrompt(context, request, repair), timeoutMilliseconds: 20 * 60_000
+                cwd, signal, onLine, extraEnv, timeoutMilliseconds: 20 * 60_000,
+                stdin: pictures.length ? `${JSON.stringify({ type: 'user', message: { role: 'user', content: withPictures.anthropic(prompt, pictures) } })}\n` : prompt
             }));
             if (failure === 'authentication_failed') throw notSignedIn();
             // The plan's limit reached, said plainly with when it resets, so the panel can offer what can be done meanwhile.
@@ -900,6 +907,8 @@ export function createVendorToolProviders({ runner = createVendorToolRunner(), o
     // before the language is known.
     ].map((provider) => Object.freeze(Object.defineProperties({}, {
         ...Object.getOwnPropertyDescriptors(provider),
-        generateProposal: { value: (input) => provider.generateProposal({ ...input, operationSchema }), enumerable: true }
+        generateProposal: { value: (input) => provider.generateProposal({ ...input, operationSchema }), enumerable: true },
+        // Copilot and the Antigravity CLI take only text: a page without text is not sent to them, and the person is told.
+        readsImages: { value: provider.readsImages ?? (async () => false), enumerable: true }
     })));
 }

@@ -14973,6 +14973,25 @@
         }
       ]
     },
+    "tankPressureFromNameplatePhoto": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Start the tank at the surface pressure on its nameplate, 1.5 bar.",
+      "assumptions": [],
+      "operations": [
+        {
+          "kind": "updateState",
+          "stateRef": 2,
+          "initialValue": 150000,
+          "unit": "Pa",
+          "source": {
+            "document": 1,
+            "page": 1,
+            "quote": "Surface pressure 1.5 bar"
+          }
+        }
+      ]
+    },
     "tankPressureFromDatasheet": {
       "responseKind": "proposal",
       "proposalVersion": 1,

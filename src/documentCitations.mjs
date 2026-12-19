@@ -12,6 +12,7 @@
 // 'documentUnavailable'. Only 'found' is a source.
 
 import { parseUnit, unitConversion } from './units.mjs';
+import { isPicturePage } from './documentSearch.mjs';
 
 export const maximumQuoteCharacters = 300;
 
@@ -112,7 +113,11 @@ export function checkCitation({ source, value, unit }, text) {
     const wanted = citationText(quote);
     if (!holdsWords(citationText(text.pages[page - 1]), wanted)) {
         const elsewhere = text.pages.findIndex((pageText) => holdsWords(citationText(pageText), wanted));
-        return elsewhere >= 0 ? { status: 'wrongPage', foundOnPage: elsewhere + 1 } : { status: 'notInDocument' };
+        if (elsewhere >= 0) return { status: 'wrongPage', foundOnPage: elsewhere + 1 };
+        // A page without text (a scan, a drawing, a photo) was sent as a picture: its quote cannot be checked here, only that it
+        // holds the value. The person checks it on the page (docs/proposals/assistantDocuments.md, stage 2).
+        if (isPicturePage(text.pages[page - 1])) return quoteHolds(quote, Number(value), unit) ? { status: 'onPicture' } : { status: 'valueNotInQuote' };
+        return { status: 'notInDocument' };
     }
     const held = quoteHolds(quote, Number(value), unit);
     if (!held) return { status: 'valueNotInQuote' };
@@ -121,12 +126,14 @@ export function checkCitation({ source, value, unit }, text) {
 
 // Where a quote is now in a changed document, for Check again: the page it is on (the one it was on first), or, when its words are gone,
 // the line on its old page most like it, as the new text to take or not. { status: 'same' | 'moved' | 'changed' | 'vanished', page, text }.
-export function findQuoteAgain({ page, quote }, text) {
+// A quote read from a picture (`onPicture`) whose page still has no text is 'picture': only the person can check it, on the page.
+export function findQuoteAgain({ page, quote, onPicture = false }, text) {
     const wanted = citationText(quote);
     const pages = text?.pages ?? [];
     if (page >= 1 && page <= pages.length && holdsWords(citationText(pages[page - 1]), wanted)) return { status: 'same', page };
     const elsewhere = pages.findIndex((pageText) => holdsWords(citationText(pageText), wanted));
     if (elsewhere >= 0) return { status: 'moved', page: elsewhere + 1 };
+    if (onPicture && page >= 1 && page <= pages.length && isPicturePage(pages[page - 1])) return { status: 'picture', page };
     // The line sharing most words with the quote, on its page or, failing that, any page; a line sharing fewer than half is not it.
     const words = new Set(wanted.split(' ').filter((word) => /\p{L}/u.test(word)));
     let best = null;

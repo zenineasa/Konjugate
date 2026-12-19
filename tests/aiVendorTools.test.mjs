@@ -218,6 +218,22 @@ test('Claude Code runs in print mode with no tools, the schema, the person\'s cu
     assert.equal(chosen[chosen.indexOf('--model') + 1], 'opus');
 }));
 
+test('Claude Code is given pictures of pages without text as one stream-JSON message; Copilot and Antigravity read none', unixOnly, () => withFakes(async ({ env, root, logged }) => {
+    const [claude, copilot, antigravity] = providersFor(env(), root);
+    const picture = { mediaType: 'image/jpeg', data: 'AAAA', document: 2, page: 1, name: 'nameplate.jpg' };
+    assert.deepEqual(await claude.generateProposal(input({ pictures: [picture] })), proposal);
+    const { args, stdin } = await logged();
+    assert.equal(args[args.indexOf('--input-format') + 1], 'stream-json');
+    const message = JSON.parse(stdin.trim());
+    assert.equal(message.type, 'user');
+    assert.match(message.message.content[0].text, /USER REQUEST:\nAdd a node/);
+    assert.match(message.message.content[1].text, /^Picture 1: page 1 of document 2/);
+    assert.deepEqual(message.message.content[2], { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } });
+    assert.equal(await claude.readsImages(), true);
+    assert.equal(await copilot.readsImages(), false);
+    assert.equal(await antigravity.readsImages(), false);
+}));
+
 test('A Claude Code that is not signed in says how to sign in', unixOnly, () => withFakes(async ({ env, root }) => {
     const [claude] = providersFor(env('signedOut'), root);
     await assert.rejects(claude.generateProposal(input()), (error) => error.code === 'toolNotSignedIn' && /claude auth login/.test(error.message));

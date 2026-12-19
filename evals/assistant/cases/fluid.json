@@ -551,6 +551,37 @@
           }
         ]
       }
+    },
+    {
+      "id": "tankPressureFromNameplatePhoto",
+      "family": "documents",
+      "domain": "fluid",
+      "style": "plain",
+      "split": "test",
+      "model": "pumpSuctionHydraulics",
+      "documents": [
+        {
+          "id": 1,
+          "file": "tank-t1-nameplate.png"
+        }
+      ],
+      "request": "Take the tank surface pressure from the photo of the tank nameplate.",
+      "expect": {
+        "touches": [
+          "Tank"
+        ],
+        "assertions": [
+          {
+            "op": "source",
+            "node": "Tank",
+            "name": "pressure",
+            "value": 150000,
+            "tolerance": 1,
+            "document": 1,
+            "page": 1
+          }
+        ]
+      }
     }
   ]
 }

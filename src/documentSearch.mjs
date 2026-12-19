@@ -6,11 +6,18 @@
 // first, and when it names one only that one is searched; pages are sent whole, best first, within a budget of characters, so a
 // request costs what the budget allows however long the manual is.
 //
-// documentPages({ documents, texts, request, quantities, budget }) → [{ document, page, text }], `documents` the linked documents
-// ({ id, name, firstLines }), `texts` a Map of id → { pages }, `quantities` words of the model (its states' and parameters' names and
-// units). pagesByNumber(...) gives the pages asked for by number, as the model's second round asks.
+// documentPages({ documents, texts, request, quantities, budget, pictures }) → [{ document, page, text }], `documents` the linked
+// documents ({ id, name, firstLines }), `texts` a Map of id → { pages }, `quantities` words of the model (its states' and parameters'
+// names and units). pagesAskedFor(...) gives the pages asked for by number, as the model's second round asks.
+//
+// A page with no text (a scan, a drawing, a photo of a nameplate: stage 2) cannot be searched. It goes as a picture,
+// { document, page, picture: true }, when its document is named, when the model asks for it by number, or, when nothing is named and
+// no page matches, for a document that is all pictures; at most `pictures` of them. With `pictures` 0 (a model that does not read
+// pictures) such a page is { document, page, skipped: true } instead, so the person is told it was not read.
 
 export const documentPageBudget = Object.freeze({ hosted: 40_000, local: 8_000 });
+// Pictures sent with one request: each costs a model about as much as a page or two of text.
+export const documentPictureBudget = Object.freeze({ hosted: 6, local: 2 });
 
 // Words a page is not chosen for.
 const stopWords = new Set(('the a an and or of to in on at for from with by as is are be it its this that these those take use set put make give get '
@@ -41,7 +48,7 @@ function pageScore(pageWords, terms) {
     return score;
 }
 
-export function documentPages({ documents = [], texts = new Map(), request = '', quantities = [], budget = documentPageBudget.hosted } = {}) {
+export function documentPages({ documents = [], texts = new Map(), request = '', quantities = [], budget = documentPageBudget.hosted, pictures = 0 } = {}) {
     const available = documents.filter((document) => texts.get(document.id)?.pages?.length);
     if (!available.length) return [];
     const named = documentsNamed(available, request);
@@ -52,6 +59,7 @@ export function documentPages({ documents = [], texts = new Map(), request = '',
     const scored = [];
     for (const document of searched) {
         texts.get(document.id).pages.forEach((text, index) => {
+            if (isPicturePage(text)) return;
             const pageWords = new Map();
             for (const word of wordsOf(text)) pageWords.set(word, (pageWords.get(word) ?? 0) + 1);
             scored.push({ document: document.id, page: index + 1, text, score: pageScore(pageWords, terms) });
@@ -60,7 +68,21 @@ export function documentPages({ documents = [], texts = new Map(), request = '',
     // Pages that match, best first; with none, each named document's first page (a datasheet's summary is usually there).
     let chosen = scored.filter((page) => page.score > 0).sort((a, b) => b.score - a.score || a.page - b.page);
     if (!chosen.length) chosen = scored.filter((page) => page.page === 1 && (named.length ? named.some((document) => document.id === page.document) : searched.length === 1));
-    return withinBudget(chosen, budget);
+    // Pages without text: of the named documents; with nothing named and nothing matched, of the documents that are all pictures.
+    const pictured = named.length ? named : chosen.length ? [] : available.filter((document) => texts.get(document.id).pages.every(isPicturePage));
+    const picturePages = pictured.flatMap((document) => picturePagesOf(document.id, texts));
+    return [...withinBudget(chosen, budget), ...picturesWithin(picturePages, pictures)];
+}
+
+// A page with fewer characters than this (spaces aside) is a page without text: a scan, a drawing, a page number at most (src/documentText.mjs).
+const pictureTextThreshold = 16;
+export const isPicturePage = (text) => String(text ?? '').replace(/\s+/g, '').length < pictureTextThreshold;
+const picturePagesOf = (id, texts) => (texts.get(id)?.pages ?? []).flatMap((text, index) => (isPicturePage(text) ? [{ document: id, page: index + 1 }] : []));
+
+// At most `pictures` pages as pictures; with none allowed, each as skipped (the model does not read pictures), so the person is told.
+function picturesWithin(pages, pictures) {
+    if (pictures <= 0) return pages.map((page) => ({ document: page.document, page: page.page, skipped: true }));
+    return pages.slice(0, pictures).map((page) => ({ document: page.document, page: page.page, picture: true }));
 }
 
 // Pages whole, in the order given, while they fit; a page longer than the whole budget is cut to it, so one is always sent.
@@ -84,22 +106,28 @@ function withinBudget(pages, budget) {
 }
 
 // The pages the model asked for by number ({ document, page }) and by what it is looking for ({ document?, lookingFor }), not already sent.
-export function pagesAskedFor({ asked = [], documents = [], texts = new Map(), sent = [], quantities = [], budget = documentPageBudget.hosted } = {}) {
-    const already = new Set(sent.map((page) => `${page.document}:${page.page}`));
+export function pagesAskedFor({ asked = [], documents = [], texts = new Map(), sent = [], quantities = [], budget = documentPageBudget.hosted, pictures = 0 } = {}) {
+    const already = new Set(sent.filter((page) => !page.skipped).map((page) => `${page.document}:${page.page}`));
     const pages = [];
+    const picturePages = [];
     for (const item of asked) {
         const documentList = item.document !== undefined ? documents.filter((document) => document.id === item.document) : documents;
         if (Number.isInteger(item.page)) {
             // Only of a document that may be sent: one kept to this computer and not allowed stays out, asked for by number or not.
             if (!documentList.length) continue;
             const text = texts.get(item.document)?.pages?.[item.page - 1];
-            if (text !== undefined) pages.push({ document: item.document, page: item.page, text });
+            if (text === undefined) continue;
+            if (isPicturePage(text)) picturePages.push({ document: item.document, page: item.page });
+            else pages.push({ document: item.document, page: item.page, text });
         } else if (item.lookingFor) {
-            pages.push(...documentPages({ documents: documentList, texts, request: item.lookingFor, quantities, budget }));
+            for (const page of documentPages({ documents: documentList, texts, request: item.lookingFor, quantities, budget, pictures: Infinity })) {
+                if (page.text !== undefined) pages.push(page);
+                else picturePages.push({ document: page.document, page: page.page });
+            }
         }
     }
-    const fresh = pages.filter((page) => !already.has(`${page.document}:${page.page}`) && (already.add(`${page.document}:${page.page}`), true));
-    return withinBudget(fresh, budget);
+    const isFresh = (page) => !already.has(`${page.document}:${page.page}`) && (already.add(`${page.document}:${page.page}`), true);
+    return [...withinBudget(pages.filter(isFresh), budget), ...picturesWithin(picturePages.filter(isFresh), pictures)];
 }
 
 // The words of a model a page is chosen for besides the request's: its states', parameters' and shared parameters' names and units.

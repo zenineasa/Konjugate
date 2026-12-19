@@ -15,9 +15,27 @@ import { dirname, join } from 'node:path';
 import { LocalizedError } from './i18n.mjs';
 
 export const documentTextVersion = 1;
-// The kinds of document read today; others are refused with the reason.
-export const documentExtensions = Object.freeze(['pdf']);
-const maximumDocumentBytes = 200 * 1024 * 1024;
+// The kinds of document read today; others are refused with the reason. A picture (a photo of a nameplate, a scan of a drawing) is a
+// document of one page with no text, sent as a picture to a model that reads them (docs/proposals/assistantDocuments.md, stage 2):
+// the formats Chromium draws, which is where it is made ready to send.
+const pictureMediaTypes = Object.freeze({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp' });
+export const pictureExtensions = Object.freeze(Object.keys(pictureMediaTypes));
+export const documentExtensions = Object.freeze(['pdf', ...pictureExtensions]);
+// 'pdf' or 'picture', by a file's name; null for a kind not read.
+export function documentKind(name) {
+    const extension = /\.([a-z0-9]+)$/i.exec(String(name ?? ''))?.[1]?.toLowerCase();
+    return extension === 'pdf' ? 'pdf' : pictureMediaTypes[extension] ? 'picture' : null;
+}
+export const pictureMediaType = (name) => pictureMediaTypes[/\.([a-z0-9]+)$/i.exec(String(name ?? ''))?.[1]?.toLowerCase()] ?? null;
+// A page with almost no text is a picture page (a scan, a drawing, a photo with a caption), sent as a picture: src/documentSearch.mjs.
+export { isPicturePage } from './documentSearch.mjs';
+
+// Whether `bytes` begin as a picture of the formats read do, so a file named .png that is not one is refused when it is pointed to.
+function looksLikePicture(bytes) {
+    const at = (offset, ...values) => values.every((value, index) => bytes[offset + index] === value);
+    return at(0, 0xff, 0xd8, 0xff) || at(0, 0x89, 0x50, 0x4e, 0x47) || at(0, 0x47, 0x49, 0x46, 0x38) || at(0, 0x42, 0x4d) || (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50));
+}
+export const maximumDocumentBytes = 200 * 1024 * 1024;
 
 export const fingerprintOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -94,8 +112,14 @@ export function createDocumentTextCache({ directory = join(tmpdir(), 'konjugate-
     const fileOf = (sha256) => join(directory, `${sha256}.json`);
     return {
         directory,
-        // The pages of `bytes` (or of the file at `path`), read or kept; `keep: false` keeps them in memory only.
-        async read({ bytes, sha256 = fingerprintOf(bytes), keep = true }) {
+        // The pages of `bytes` (or of the file at `path`), read or kept; `keep: false` keeps them in memory only. A picture (`kind`) is
+        // one page with no text, nothing read and nothing kept.
+        async read({ bytes, sha256 = fingerprintOf(bytes), keep = true, kind = 'pdf' }) {
+            if (kind === 'picture') {
+                if (bytes.length > maximumDocumentBytes) throw new LocalizedError('documents.error.tooLarge', { megabytes: Math.round(maximumDocumentBytes / 1024 / 1024) });
+                if (!looksLikePicture(bytes)) throw new LocalizedError('documents.error.notPicture');
+                return { version: documentTextVersion, sha256, pages: [''], title: '', picture: true };
+            }
             if (memory.has(sha256)) return memory.get(sha256);
             if (keep) {
                 try {

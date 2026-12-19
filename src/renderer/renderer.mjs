@@ -165,9 +165,10 @@ import { endNode, membersMade, modelRelationships, resetMembersMade } from '../m
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { elsewhereTopic } from '../assistantCoverage.mjs';
-import { citedValues, documentEntry, documentsSendable, nextDocumentId, normalizeDocuments, markSourcesChangedByHand, sameDocument } from '../assistantDocumentList.mjs';
+import { citedValues, documentEntry, documentsSendable, isPictureDocument, nextDocumentId, normalizeDocuments, markSourcesChangedByHand, sameDocument } from '../assistantDocumentList.mjs';
 import { findQuoteAgain } from '../documentCitations.mjs';
-import { documentPageBudget, documentPages, modelQuantityWords, pagesAskedFor } from '../documentSearch.mjs';
+import { documentPageBudget, documentPages, documentPictureBudget, isPicturePage, modelQuantityWords, pagesAskedFor } from '../documentSearch.mjs';
+import { pagePicture } from './documentPictures.mjs';
 import { applyAssistantProposal as buildAssistantProposal, assistantComponentEntry, assistantContextBudget, assistantFmuEntry, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
 import { mapColumnsToNodes, parseCsv, suggestSymbol } from '../csvImport.mjs';
@@ -14736,12 +14737,30 @@ function assistantCitationLine(citation) {
         if (citation.from) line.append(' ', Object.assign(document.createElement('small'), { textContent: t('documents.convertedFrom', { value: formatAssistantValue(citation.from.value), unit: citation.from.unit }) }));
         return line;
     }
+    // Read from the picture of a page without text: Konjugate cannot check the words, so the person does, on the page, and says so.
+    if (citation.status === 'onPicture') {
+        line.className = 'assistantCitation onPicture';
+        const open = Object.assign(document.createElement('button'), { type: 'button', className: 'documentSource', textContent: t('documents.openPage', { name: citation.document, page: citation.page }) });
+        open.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(citation.documentId, citation.page); });
+        line.append(Object.assign(document.createElement('strong'), { textContent: t('documents.citation.onPicture', { name: citation.document, page: citation.page }) }), ' ',
+            Object.assign(document.createElement('q'), { textContent: citation.quote }), ' ', open);
+        line.append(citationChoice(citation, t('documents.checkedOnPage')));
+        if (!citation.chosen) line.append(' ', Object.assign(document.createElement('small'), { textContent: t(citation.adding ? 'documents.pictureUnchecked.adding' : 'documents.pictureUnchecked.changing') }));
+        return line;
+    }
     const reason = t(`documents.citation.${citation.status}`, { name: citation.document, page: citation.page, foundOnPage: citation.foundOnPage ?? '' });
     line.append(Object.assign(document.createElement('strong'), { textContent: t('documents.notFoundInDocument') }), ' ', reason, ' ', Object.assign(document.createElement('q'), { textContent: citation.quote }));
     if (citation.adding) {
         line.append(' ', Object.assign(document.createElement('small'), { textContent: t('documents.appliedWithoutSource') }));
         return line;
     }
+    line.append(citationChoice(citation, t('documents.useAnyway')));
+    return line;
+}
+
+// The person's choice on a citation not found (apply the value all the same) or read from a picture (checked on the page): the
+// operation accepted, and the proposal shown again with it.
+function citationChoice(citation, label) {
     const choice = document.createElement('label');
     choice.className = 'assistantCitationChoice';
     const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: Boolean(citation.chosen) });
@@ -14750,11 +14769,14 @@ function assistantCitationLine(citation) {
         if (box.checked) accepted.add(citation.operationIndex);
         else accepted.delete(citation.operationIndex);
         assistantCitationChoices = { ...assistantCitationChoices, accepted: [...accepted] };
-        if (assistantCitationChoices.proposal) previewAssistantProposal(assistantCitationChoices.proposal);
+        // Not applied as it was prepared before the choice: Apply waits for it to be prepared again with it.
+        if (assistantCitationChoices.proposal) {
+            $('#applyAssistantProposal').disabled = true;
+            previewAssistantProposal(assistantCitationChoices.proposal);
+        }
     });
-    choice.append(box, ' ', t('documents.useAnyway'));
-    line.append(choice);
-    return line;
+    choice.append(box, ' ', label);
+    return choice;
 }
 
 // The values of the proposal on screen whose citations failed and that the person chose to apply all the same, by operation.
@@ -15686,12 +15708,13 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
     try {
         // Each source is checked against the document as it is now (docs/proposals/assistantDocuments.md, decision 3).
         const documentText = await documentTextsFor(proposal);
+        const picturesRead = documentText.size ? await assistantReadsImages(activeConfigurationRecord()) : true;
         if (revision !== assistantPreviewRevision) return { valid: false, superseded: true };
         const baseDocument = serializeModelParts();
         repairable = true;
         const prepared = buildAssistantProposal(baseDocument, proposal, {
             ...assistantProposalOptions(),
-            documents: projectDocuments, documentText, acceptUncited: assistantCitationChoices.accepted,
+            documents: projectDocuments, documentText, acceptUncited: assistantCitationChoices.accepted, picturesRead,
             ...(assistantWriteInCpp ? { writeInCpp: { programRef: assistantWriteInCpp.programRef, focusEntityId: assistantWriteInCpp.focusEntityId, title: assistantWriteInCpp.title } } : {})
         });
         renderAssistantProposal(proposal, prepared);
@@ -19646,7 +19669,7 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         const reusedFrom = earlier ? { conversationId: earlier.conversationId, turnId: earlier.turnId, createdAt: earlier.createdAt } : null;
         const generate = (uuid, given, repair = undefined) => window.aiProviders.generateProposal(
-            uuid, configuration?.uuid ?? configurationUuid, request, given, history, repair, reference ?? undefined, { onUsage, onFailure, onModel, account: askAs ?? undefined, model: askedModel ?? undefined }
+            uuid, configuration?.uuid ?? configurationUuid, request, given, history, repair, reference ?? undefined, { onUsage, onFailure, onModel, account: askAs ?? undefined, model: askedModel ?? undefined, pictures: documentPicturesOf(given) }
         );
         let response = earlier ? structuredClone(earlier.reply) : await generate(requestUuid, summary);
         if (controller.signal.aborted) return { valid: false, cancelled: true };
@@ -19692,7 +19715,7 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         startAssistantProgress(repairUuid, request);
         const repairWith = (uuid, given) => window.aiProviders.generateProposal(
             uuid, configuration?.uuid ?? configurationUuid, request, given, assistantModelHistory(assistantTurnHistory.slice(0, -1)),
-            { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage, onFailure, onModel, account: askAs ?? undefined, model: askedModel ?? undefined }
+            { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage, onFailure, onModel, account: askAs ?? undefined, model: askedModel ?? undefined, pictures: documentPicturesOf(given) }
         );
         let fixed = await repairWith(repairUuid, summary);
         if (controller.signal.aborted) return { valid: false, cancelled: true };
@@ -19776,7 +19799,7 @@ function renderAssistantDocuments() {
         const name = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentName', textContent: item.name });
         name.dataset.documentAction = 'open';
         name.title = [t('documents.openTitle'), ...(runtime.firstLines ?? [])].join('\n');
-        const pages = Object.assign(document.createElement('small'), { textContent: t('documents.pages', { count: item.pages ?? 0 }) });
+        const pages = Object.assign(document.createElement('small'), { textContent: isPictureDocument(item) ? t('documents.picture') : t('documents.pages', { count: item.pages ?? 0 }) });
         const send = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentSend', textContent: item.sendTo === 'hosted' ? t('documents.hostedAllowed') : t('documents.localOnly') });
         send.dataset.documentAction = 'send';
         send.title = item.sendTo === 'hosted' ? t('documents.hostedAllowedTitle') : t('documents.localOnlyTitle');
@@ -19877,9 +19900,88 @@ function assistantDocumentsContext(summary) {
         ...summary,
         documents: summary.documents.map((item) => {
             const runtime = documentRuntime.get(item.id) ?? {};
-            return { ...item, ...(runtime.firstLines?.length ? { firstLines: runtime.firstLines } : {}), ...(runtime.state && runtime.state !== 'found' ? { state: runtime.state } : {}) };
+            // Its pages without text (scans, drawings; a photo is one), which a model that reads pictures may ask for by number.
+            const withoutText = (runtime.text?.pages ?? []).flatMap((text, index) => (isPicturePage(text) ? [index + 1] : []));
+            return {
+                ...item, ...(runtime.firstLines?.length ? { firstLines: runtime.firstLines } : {}), ...(runtime.state && runtime.state !== 'found' ? { state: runtime.state } : {}),
+                ...(withoutText.length ? { pagesWithoutText: withoutText.length === runtime.text.pages.length && withoutText.length > 1 ? 'all' : withoutText } : {})
+            };
         })
     };
+}
+
+// Whether the configuration's model reads pictures, asked once for each configuration and model (src/assistantImageInput.mjs).
+const assistantReadsImagesAnswers = new Map();
+function assistantReadsImages(configuration) {
+    if (!configuration?.uuid || typeof window.aiProviders?.readsImages !== 'function') return Promise.resolve(false);
+    const model = assistantChosenModel(configuration) ?? undefined;
+    const key = `${configuration.uuid}\u0000${configuration.provider ?? ''}\u0000${configuration.model ?? ''}\u0000${model ?? ''}`;
+    if (!assistantReadsImagesAnswers.has(key)) assistantReadsImagesAnswers.set(key, window.aiProviders.readsImages(configuration.uuid, { model }).then((reads) => reads === true, () => false));
+    return assistantReadsImagesAnswers.get(key);
+}
+
+// The pictures of pages without text, drawn for the request they go with: each kept by its documentPages entry, so the context carries
+// only { document, page, picture: n } and the pictures travel beside it (window.aiProviders.generateProposal's `pictures`).
+const documentPagePictures = new WeakMap();
+// Drawn pictures of a session, by document fingerprint and page: a page asked again is not drawn again.
+const drawnDocumentPictures = new Map();
+async function drawDocumentPage(item, page) {
+    // By the fingerprint of the file as it was last read (the text read with it), so a changed file is drawn afresh.
+    const key = `${documentRuntime.get(item.id)?.text?.sha256 ?? item.sha256}:${page}`;
+    if (!drawnDocumentPictures.has(key)) {
+        drawnDocumentPictures.set(key, (async () => {
+            const found = await window.assistantDocuments.bytes(item, currentProjectPath);
+            if (!found || found.error) throw new Error(found?.error ?? t('documents.missing', { name: item.name }));
+            return pagePicture({ bytes: found.bytes, kind: found.kind, page });
+        })());
+        drawnDocumentPictures.get(key).catch(() => drawnDocumentPictures.delete(key));
+        while (drawnDocumentPictures.size > 24) drawnDocumentPictures.delete(drawnDocumentPictures.keys().next().value);
+    }
+    return drawnDocumentPictures.get(key);
+}
+// Each picture entry of `pages` drawn; one that cannot be is left out and said. Returns the pages with the pictures kept beside them.
+async function withDrawnPictures(pages) {
+    const drawn = [];
+    const failed = [];
+    for (const page of pages) {
+        if (!page.picture) { drawn.push(page); continue; }
+        const item = documentById(page.document);
+        try {
+            const picture = await drawDocumentPage(item, page.page);
+            const entry = { document: page.document, page: page.page, picture: true };
+            documentPagePictures.set(entry, { mediaType: picture.mediaType, data: picture.data, document: page.document, page: page.page, name: item?.name ?? '' });
+            drawn.push(entry);
+        } catch (error) {
+            failed.push(t('documents.pictureFailed', { page: page.page, name: item?.name ?? '', reason: localizedMessage(error) }));
+        }
+    }
+    for (const said of failed) sayDocuments(said);
+    return drawn;
+}
+// The pages with their pictures numbered in order (picture: n, as the model is told "Picture n: …"), and the pictures to send.
+function numberDocumentPictures(pages) {
+    let number = 0;
+    return pages.map((page) => {
+        if (!page.picture) return page;
+        number += 1;
+        const entry = { document: page.document, page: page.page, picture: number };
+        documentPagePictures.set(entry, documentPagePictures.get(page));
+        return entry;
+    });
+}
+function documentPicturesOf(summary) {
+    return (summary?.documentPages ?? []).filter((page) => page.picture).map((page) => documentPagePictures.get(page)).filter(Boolean);
+}
+// The person told which pages without text were not read, as the model does not read pictures.
+function sayPicturesSkipped(pages) {
+    const skipped = pages.filter((page) => page.skipped);
+    if (!skipped.length) return;
+    // A page of a document by its number; more than three of one document by their count.
+    const byDocument = Map.groupBy(skipped, (page) => page.document);
+    const named = [...byDocument].flatMap(([id, pages]) => (pages.length > 3
+        ? [t('documents.pagesOfDocument', { count: pages.length, name: documentById(id)?.name ?? '' })]
+        : pages.map((page) => t('documents.pageOfDocument', { page: page.page, name: documentById(id)?.name ?? '' }))));
+    sayDocuments(t('documents.picturesSkipped', { pages: formatList(named), count: skipped.length }));
 }
 
 // The pages a request sends (decisions 4 and 5): of the documents it may send to this provider, those that match it, within the
@@ -19899,14 +20001,20 @@ async function assistantDocumentPages(request, configuration, { asked = null, se
     }
     const quantities = modelQuantityWords(serializeModelParts());
     const budget = provider?.locality === 'local' ? documentPageBudget.local : documentPageBudget.hosted;
+    // Pages without text go as pictures to a model that reads them, within its count of pictures for the request; for one that does
+    // not, they are marked skipped, and the person is told.
+    const readsPictures = await assistantReadsImages(configuration);
+    const picturesLeft = readsPictures ? Math.max(0, (provider?.locality === 'local' ? documentPictureBudget.local : documentPictureBudget.hosted) - sent.filter((page) => page.picture).length) : 0;
     const offered = projectDocuments.filter((item) => texts.has(item.id)).map((item) => ({ ...item, firstLines: documentRuntime.get(item.id)?.firstLines ?? [] }));
     const choose = () => (asked
-        ? pagesAskedFor({ asked, documents: offered.filter((item) => allowed.has(item.id)), texts, sent, quantities, budget })
-        : documentPages({ documents: offered.filter((item) => allowed.has(item.id)), texts, request, quantities, budget }));
+        ? pagesAskedFor({ asked, documents: offered.filter((item) => allowed.has(item.id)), texts, sent, quantities, budget, pictures: picturesLeft })
+        : documentPages({ documents: offered.filter((item) => allowed.has(item.id)), texts, request, quantities, budget, pictures: picturesLeft }))
+        // A model that reads pictures, with its count used, is simply not sent more: it was not refused them.
+        .filter((page) => !(page.skipped && readsPictures));
     // A local-only document whose pages this request would send is asked about first; refused, it is left out of this request.
     const wouldSend = (asked
-        ? pagesAskedFor({ asked, documents: offered, texts, sent, quantities, budget })
-        : documentPages({ documents: offered, texts, request, quantities, budget })).map((page) => page.document);
+        ? pagesAskedFor({ asked, documents: offered, texts, sent, quantities, budget, pictures: picturesLeft })
+        : documentPages({ documents: offered, texts, request, quantities, budget, pictures: picturesLeft })).filter((page) => !page.skipped).map((page) => page.document);
     const withheld = [];
     for (const id of [...new Set(wouldSend)].filter((item) => sendable.ask.includes(item))) {
         const item = documentById(id);
@@ -19916,15 +20024,17 @@ async function assistantDocumentPages(request, configuration, { asked = null, se
         } else withheld.push(item.name);
     }
     for (const id of sendable.refused) if (texts.has(id) || documentById(id)) withheld.push(documentById(id).name);
-    return { pages: choose(), withheld: [...new Set(withheld)] };
+    return { pages: await withDrawnPictures(choose()), withheld: [...new Set(withheld)] };
 }
 
 // The model summary for a request, with the documents and the pages it sends; the turn says which documents were not sent.
 async function assistantSummaryWithDocuments({ request, reference, configuration }) {
-    const summary = assistantDocumentsContext(assistantModelSummary({ request, reference, configuration }));
     const { pages, withheld } = await assistantDocumentPages(request, configuration);
+    // After the pages: the documents then say which of their pages have no text, read with them.
+    const summary = assistantDocumentsContext(assistantModelSummary({ request, reference, configuration }));
     if (withheld.length) sayDocuments(t('documents.notSent', { names: formatList(withheld), count: withheld.length }));
-    return pages.length ? { ...summary, documentPages: pages } : summary;
+    sayPicturesSkipped(pages);
+    return pages.length ? { ...summary, documentPages: numberDocumentPictures(pages) } : summary;
 }
 
 // A model's answer asking for more of the documents ({ responseKind: 'pages' }) is given them, once: the pages it named or looked for,
@@ -19933,7 +20043,8 @@ async function answerWithPages(response, { summary, request, configuration, agai
     if (response?.responseKind !== 'pages') return { response, summary };
     const { pages, withheld } = await assistantDocumentPages(request, configuration, { asked: response.pages, sent: summary.documentPages ?? [] });
     if (withheld.length) sayDocuments(t('documents.notSent', { names: formatList(withheld), count: withheld.length }));
-    const next = { ...summary, documentPages: [...(summary.documentPages ?? []), ...pages] };
+    sayPicturesSkipped(pages);
+    const next = { ...summary, documentPages: numberDocumentPictures([...(summary.documentPages ?? []), ...pages]) };
     const second = await again(next);
     if (second?.responseKind === 'pages') throw new LocalizedError('documents.pagesTwice');
     return { response: second, summary: next };
@@ -19986,7 +20097,7 @@ function valueSourceLine(holder) {
 // A value's source as a button: "From pump.pdf, page 4", the quote on hover, opening the page; or a note that it was changed by hand.
 function documentSourceButton(source, { name = documentById(source?.documentId)?.name ?? t('documents.aDocument') } = {}) {
     if (source.changedByHand) return Object.assign(document.createElement('small'), { className: 'documentSource changedByHand', textContent: t('documents.changedByHand', { name }) });
-    const button = Object.assign(document.createElement('button'), { type: 'button', className: 'documentSource', textContent: t('documents.from', { name, page: source.page }) });
+    const button = Object.assign(document.createElement('button'), { type: 'button', className: 'documentSource', textContent: t(source.onPicture ? 'documents.fromPicture' : 'documents.from', { name, page: source.page }) });
     button.title = `“${source.quote}”`;
     button.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(source.documentId, source.page); });
     return button;
@@ -20011,8 +20122,15 @@ async function checkDocumentAgain(id) {
         const said = again.status === 'same' ? t('documents.again.same', { what, page: again.page })
             : again.status === 'moved' ? t('documents.again.moved', { what, from: value.source.page, page: again.page })
                 : again.status === 'changed' ? t('documents.again.changed', { what, page: again.page, quote: value.source.quote, text: again.text })
-                    : t('documents.again.vanished', { what, quote: value.source.quote });
+                    : again.status === 'picture' ? t('documents.again.picture', { what, page: again.page, quote: value.source.quote })
+                        : t('documents.again.vanished', { what, quote: value.source.quote });
         row.append(Object.assign(document.createElement('span'), { textContent: said }));
+        // A value read from a picture is checked by the person, on the page, as it was when it was taken.
+        if (again.status === 'picture') {
+            const open = Object.assign(document.createElement('button'), { type: 'button', textContent: t('documents.openPage', { name: item.name, page: again.page }) });
+            open.addEventListener('click', () => openDocumentAt(id, again.page));
+            row.append(open);
+        }
         if (again.status === 'changed') {
             const ask = Object.assign(document.createElement('button'), { type: 'button', textContent: t('documents.again.askAssistant') });
             ask.addEventListener('click', () => {
@@ -20041,7 +20159,7 @@ async function checkDocumentAgain(id) {
     applyDocumentSources((kind, id_, source) => {
         if (source.documentId !== id || source.changedByHand) return source;
         const again = updates.get(`${kind}:${id_}`);
-        if (!again || again.status === 'same') return source;
+        if (!again || again.status === 'same' || again.status === 'picture') return source;
         if (again.status === 'moved') return { ...source, page: again.page };
         return null;
     });
@@ -20276,7 +20394,7 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
     const history = assistantModelHistory(assistantTurnHistory.slice(0, assistantTurnHistory.indexOf(turn)));
     const configuration = chosen?.uuid ?? configurationUuid;
     const alternatives = { earlier: versions.map((version) => version.reply).filter((reply) => reply?.responseKind === 'proposal'), note: note.trim() };
-    const askWith = (uuid, given, repair) => window.aiProviders.generateProposal(uuid, configuration, turn.request, given, history, repair, turn.referenceSource ?? undefined, { onUsage, alternatives, onModel, account: assistantChosenAccount(chosen)?.id, model: assistantChosenModel(chosen) ?? undefined });
+    const askWith = (uuid, given, repair) => window.aiProviders.generateProposal(uuid, configuration, turn.request, given, history, repair, turn.referenceSource ?? undefined, { onUsage, alternatives, onModel, account: assistantChosenAccount(chosen)?.id, model: assistantChosenModel(chosen) ?? undefined, pictures: documentPicturesOf(given) });
     const ask = async (uuid, repair) => {
         const answered = await answerWithPages(await askWith(uuid, summary, repair), { summary, request: turn.request, configuration: chosen, again: (next) => askWith(linkedRequestUuid(controller), next, repair) });
         summary = answered.summary;

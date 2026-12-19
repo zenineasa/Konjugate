@@ -150,10 +150,24 @@ export function createAIProviderRegistry(providers = [], { detectTimeoutMillisec
             if (!provider.listModels) return [];
             return provider.listModels({ configuration, credential, onCredential, signal });
         },
+        // Whether the configured model reads pictures (docs/proposals/assistantDocuments.md, stage 2): a page without text is sent to
+        // it as a picture, and left out, with the person told, for one that does not. False where the provider cannot say.
+        async readsImages({ configuration, credential, signal }) {
+            const provider = registry.get(configuration?.provider);
+            if (typeof provider?.readsImages !== 'function') return false;
+            try {
+                return (await provider.readsImages({ configuration, credential, signal })) === true;
+            } catch (error) {
+                if (error?.name === 'AbortError') throw error;
+                return false;
+            }
+        },
         // `initialRepair` ({ error, proposal }): this request is the model fixing a proposal the host or the engine rejected.
         // `onUsage(total)` is told, once the request ends however it ends, what all its attempts used together (or null).
         // `vary`: another answer to a request already answered, for a provider that would otherwise repeat itself (Ollama at temperature 0).
-        async generate({ configuration, credential, onCredential, context, request, history, initialRepair = null, signal, onProgress, onUsage, vary = false }) {
+        // `pictures`: pages without text, drawn ([{ mediaType, data, document, page, name }], src/assistantImageInput.mjs), sent with
+        // every attempt of the request.
+        async generate({ configuration, credential, onCredential, context, request, history, initialRepair = null, signal, onProgress, onUsage, vary = false, pictures = [] }) {
             const provider = registry.get(configuration.provider);
             if (!provider) throw new AIProviderRegistryError('assistant.provider.unavailable', { provider: configuration.provider }, 'providerUnavailable');
             // What the panel shows while this runs: which attempt, what stage, and the latest of what the
@@ -186,7 +200,7 @@ export function createAIProviderRegistry(providers = [], { detectTimeoutMillisec
                     publish();
                     try {
                         response = await generateAssistantProposal(provider, {
-                            configuration, credential, onCredential, context, request, history, repair, signal, onEvent, vary
+                            configuration, credential, onCredential, context, request, history, repair, signal, onEvent, vary, ...(pictures.length ? { pictures } : {})
                         });
                     } catch (error) {
                         // Only what the model itself got wrong is worth asking it to fix: JSON that does not parse, or

@@ -170,6 +170,26 @@ test('every case can be passed: the recorded reference answers replay to a pass'
     }
 });
 
+test('a picture document goes to a model that reads pictures, numbered in the pages, and its value is kept as read from the picture', async () => {
+    const evalCase = (await loadEvalCases()).find((item) => item.id === 'tankPressureFromNameplatePhoto');
+    const { provider } = await loadReferenceProvider([evalCase]);
+    const sent = [];
+    const watching = { ...provider, generateProposal: (request) => { sent.push(request); return provider.generateProposal(request); } };
+    const base = await loadEvalBase(evalCase.model);
+    const documents = await loadEvalDocuments(evalCase);
+    const run = (readsImages) => runEvalCase(evalCase, { base, registry: createAIProviderRegistry([{ ...watching, readsImages: async () => readsImages }]), configuration: { provider: 'reference' }, documents });
+    const result = await run(true);
+    assert.equal(result.passed, true, result.messages.join(' '));
+    assert.deepEqual(sent.at(-1).context.documentPages, [{ document: 1, page: 1, picture: 1 }]);
+    assert.equal(sent.at(-1).pictures.length, 1);
+    assert.equal(sent.at(-1).pictures[0].mediaType, 'image/png');
+    assert.ok(Buffer.from(sent.at(-1).pictures[0].data, 'base64').subarray(1, 4).toString() === 'PNG');
+    // A model that does not read pictures is sent none, and told the page was skipped.
+    await run(false);
+    assert.deepEqual(sent.at(-1).context.documentPages, [{ document: 1, page: 1, skipped: true }]);
+    assert.equal(sent.at(-1).pictures, undefined);
+});
+
 test('the intake check keeps a request pool clear of the test set', async () => {
     const testCases = await loadEvalCases();
     const good = { domain: 'thermal', model: 'heatedWaterTank', family: 'updateValue', style: 'plain', request: 'Start the tank at 311 K.', expectedOutcome: 'Water tank temperature is 311 K.' };

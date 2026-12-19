@@ -4,8 +4,9 @@
 // Ollama provider, its streaming, parsing, repair and validation are all run, with answers that never change.
 // `/api/chat` reads the model context and the request out of the prompt the app sends and answers by the rules in
 // tests/fixtures/demonstrationAssistant.mjs, streamed as Ollama streams. `/api/pull` reports progress and adds the model
-// to those `/api/tags` lists. Every request is kept in `requests`, so a test can see what the app sent.
-// `startFakeOllama({ models, pullSteps, pullDelayMilliseconds })` → { endpoint, requests, models, close() }.
+// to those `/api/tags` lists. `/api/show` says every model reads pictures (`vision`), unless `readsPictures` is false; the pictures a
+// chat is sent are given to the rules as a count. Every request is kept in `requests`, so a test can see what the app sent.
+// `startFakeOllama({ models, pullSteps, pullDelayMilliseconds, readsPictures })` → { endpoint, requests, models, close() }.
 
 import { createServer } from 'node:http';
 import { demonstrationAnswer, learnTranslations } from './demonstrationAssistant.mjs';
@@ -45,7 +46,7 @@ export function readPrompt(content) {
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-export async function startFakeOllama({ models = ['qwen3.5:4b'], pullSteps = 4, pullDelayMilliseconds = 20, version = '0.12.0' } = {}) {
+export async function startFakeOllama({ models = ['qwen3.5:4b'], pullSteps = 4, pullDelayMilliseconds = 20, version = '0.12.0', readsPictures = true } = {}) {
     await learnTranslations();
     const installed = new Set(models);
     const requests = [];
@@ -55,6 +56,7 @@ export async function startFakeOllama({ models = ['qwen3.5:4b'], pullSteps = 4, 
         try { body = request.method === 'POST' || request.method === 'DELETE' ? await readBody(request) : {}; } catch { return json(response, 400, { error: 'invalid JSON' }); }
         requests.push({ method: request.method, path: url.pathname, body });
         if (url.pathname === '/api/version') return json(response, 200, { version });
+        if (url.pathname === '/api/show' && request.method === 'POST') return json(response, 200, { capabilities: ['completion', ...(readsPictures ? ['vision'] : [])] });
         if (url.pathname === '/api/tags') {
             return json(response, 200, { models: [...installed].map((name) => ({ name, model: name, size: 3_400_000_000 })) });
         }
@@ -80,7 +82,7 @@ export async function startFakeOllama({ models = ['qwen3.5:4b'], pullSteps = 4, 
         if (url.pathname === '/api/chat' && request.method === 'POST') {
             let answer;
             try {
-                answer = demonstrationAnswer(readPrompt(body.messages?.at(-1)?.content ?? ''));
+                answer = demonstrationAnswer({ ...readPrompt(body.messages?.at(-1)?.content ?? ''), pictures: body.messages?.at(-1)?.images?.length ?? 0 });
             } catch (error) {
                 return json(response, 500, { error: error.message });
             }

@@ -107,3 +107,86 @@ export function markSourcesChangedByHand(before, after) {
 // A picture document (a photo of a nameplate, a scan saved as an image): one page with no text, sent as a picture (stage 2). By its name,
 // as src/documentText.mjs reads it.
 export const isPictureDocument = (item) => /\.(jpe?g|png|webp|gif|bmp)$/i.test(String(item?.name ?? ''));
+
+// ---- Folders as sources (docs/proposals/assistantDocuments.md, stage 3) ------------------------------------------------------------
+// A folder pointed to (a project's docs folder, a vendor's package) is kept in the project's `documentFolders`: { id, name, link,
+// sendTo }, its id from the same numbers as the documents'. Its documents are listed from it as it is when asked: each one found is an
+// entry of `documents` like any other, marked with its folder (`folder`, the folder's id), so a value takes its source from it as from
+// any document, and where it may be sent follows the folder's.
+
+export function normalizeDocumentFolders(folders, documents = []) {
+    if (!Array.isArray(folders)) return [];
+    const taken = new Set(documents.map((item) => item.id));
+    const kept = [];
+    for (const item of folders) {
+        if (!item || typeof item !== 'object' || !Number.isInteger(item.id) || item.id < 1 || taken.has(item.id)) continue;
+        if (!item.link || (typeof item.link.path !== 'string' && typeof item.link.relativePath !== 'string')) continue;
+        taken.add(item.id);
+        kept.push({
+            ...item,
+            name: String(item.name ?? '').trim() || String(item.link.relativePath ?? item.link.path).split(/[\\/]/).filter(Boolean).pop() || 'Folder',
+            link: { ...(typeof item.link.path === 'string' ? { path: item.link.path } : {}), ...(typeof item.link.relativePath === 'string' ? { relativePath: item.link.relativePath } : {}) },
+            sendTo: item.sendTo === 'hosted' ? 'hosted' : 'local'
+        });
+    }
+    return kept;
+}
+
+// The next id for a document or a folder: past every one of either.
+// A folder named only by a document's `folder` (its folder taken out of the file) counts too, so a new folder never takes its documents.
+export const nextSourceId = (documents, folders = []) => Math.max(0, ...documents.map((item) => item.id), ...documents.map((item) => (Number.isInteger(item.folder) ? item.folder : 0)), ...folders.map((item) => item.id)) + 1;
+
+// The folder's documents as it is now (`scanned`, each described as a pointed-to document is, with `inFolder`, its path inside the
+// folder): one found again (the same path in the folder, or the same file) is kept with its id, its fingerprint brought up to date
+// unless values were taken from it (`cited`, ids), which Check again is for; one new is listed with the next id, sent where the folder
+// is; one gone is taken out of the list, unless values were taken from it, which keeps it, not found, for Locate…. A file already
+// pointed to by itself stays as it is. Returns { documents, added, removed, changed } (the names of each) and removedIds.
+export function mergeFolderScan(documents, folders, folder, scanned, { cited = new Set() } = {}) {
+    const own = documents.filter((item) => item.folder === folder.id);
+    const others = documents.filter((item) => item.folder !== folder.id);
+    const next = [];
+    const added = [];
+    const changed = [];
+    const matched = new Set();
+    let nextId = nextSourceId(documents, folders);
+    // Each file by its path in the folder first, every one; then a file moved within it by its content, among those left.
+    const foundFor = new Map();
+    for (const file of scanned) {
+        const found = own.find((item) => !matched.has(item.id) && item.inFolder === file.inFolder);
+        if (found) { matched.add(found.id); foundFor.set(file, found); }
+    }
+    for (const file of scanned) {
+        if (foundFor.has(file)) continue;
+        const found = own.find((item) => !matched.has(item.id) && item.sha256 === file.sha256);
+        if (found) { matched.add(found.id); foundFor.set(file, found); }
+    }
+    // The link as it was when it still names the same file (a project not yet saved has no relative path to give), so opening the
+    // project changes nothing in it.
+    const linkFor = (found, file) => (found.link?.path === file.link?.path && (file.link?.relativePath === undefined || found.link?.relativePath === file.link.relativePath) ? found.link : file.link);
+    for (const file of scanned) {
+        const found = foundFor.get(file);
+        if (found) {
+            const same = found.sha256 === file.sha256;
+            if (!same && !cited.has(found.id)) changed.push(file.name);
+            next.push(same || cited.has(found.id)
+                ? { ...found, link: linkFor(found, file), inFolder: file.inFolder }
+                : { ...found, name: file.name, link: linkFor(found, file), inFolder: file.inFolder, sha256: file.sha256, size: file.size, pages: file.pages });
+            continue;
+        }
+        if (others.some((item) => item.sha256 === file.sha256)) continue;
+        next.push({ id: nextId, name: file.name, link: file.link, sha256: file.sha256, size: file.size, pages: file.pages, sendTo: folder.sendTo, folder: folder.id, inFolder: file.inFolder });
+        nextId += 1;
+        added.push(file.name);
+    }
+    const removed = [];
+    const removedIds = [];
+    for (const item of own) {
+        if (matched.has(item.id)) continue;
+        if (cited.has(item.id)) next.push(item);
+        else { removed.push(item.name); removedIds.push(item.id); }
+    }
+    // In the order the list had them, the new ones after; the list itself when nothing changed.
+    const order = new Map(documents.map((item, index) => [item.id, index]));
+    const merged = [...others, ...next].sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || a.id - b.id);
+    return { documents: JSON.stringify(merged) === JSON.stringify(documents) ? documents : merged, added, removed, removedIds, changed };
+}

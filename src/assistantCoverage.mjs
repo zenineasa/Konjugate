@@ -151,7 +151,7 @@ ${elsewhereLines((topic) => `${topic.what}: ${topic.where}`)}`
         id: 'documents', panel: true, mcp: true, holds: (context) => (context?.documents ?? []).length > 0,
         asks: /\bdatasheets?\b|\bdata sheets?\b|\bdocuments?\b|\bpdfs?\b|\bmanuals?\b|\bdrawings?\b|\bpapers?\b|\breports?\b|\bspecs?\b|\bspecifications?\b|\bcatalog(ue)?s?\b|\bvendor\b|\bcit(e|ation)|\bnameplate\b/i,
         text: `DOCUMENTS:
-- MODEL CONTEXT's documents are files the person pointed you at (a datasheet, a drawing, a test report, a paper): each with its id, name, number of pages and firstLines, what its first page says. Their text is never kept in the project. For a request that uses them, MODEL CONTEXT's documentPages gives the pages that match it, as text with their page numbers.
+- MODEL CONTEXT's documents are files the person pointed you at (a datasheet, a drawing, a test report, a paper): each with its id, name, number of pages and firstLines, what its first page says, and folder, the folder it was found in when the person pointed to a folder of documents. Their text is never kept in the project. For a request that uses them, MODEL CONTEXT's documentPages gives the pages that match it, as text with their page numbers.
 - Every value you take from a document carries "source": {"document": its id, "page": the page's number, "quote": the words on that page it came from, copied exactly as they are written there, at most a sentence or a table's row, holding the number and its unit}. Konjugate checks every quote against its page before the person sees it: a quote that is not on that page, or does not hold the value, is shown as not found, and a changed value it cites is not applied. Set the value in the unit you choose (2.5 m³/h as 0.000694444 with unit "m^3/s"): the quote keeps the document's own number and unit.
 - A page with no text (a scan, a drawing; a photo is a document of one such page) is listed in its document's pagesWithoutText. A request to a model that reads pictures sends it as a picture: documentPages has {"document", "page", "picture": n} for picture n, captioned "Picture n: page p of document d". Read the value from the picture and cite it the same way, the quote being the words and number as written on it (a nameplate's "P 2.2 kW"). Konjugate cannot check words in a picture: the person checks the value on the page before it is kept. {"document", "page", "skipped": true} is a page without text this model is not sent: never cite it; ask for the value instead.
 - A value the documents do not give is asked for (a clarification) or stated as an assumption, never given a source. Never write a quote that is not in documentPages or on a picture sent.
@@ -354,6 +354,8 @@ export const assistantCoverage = Object.freeze([
     { id: 'twin', paths: ['twin'], label: 'leaves', why: 'the twin\'s connection to a device or file', topic: 'twin' },
     // The documents the person pointed the assistant at: the list, with each one's link and fingerprint, never its text.
     { id: 'documents', paths: ['documents'], label: 'reads', context: 'documents[].name', rule: 'documents', topic: 'documents' },
+    // The folders the person pointed the assistant at: each document found in one is read from documents with its folder.
+    { id: 'documentFolders', paths: ['documentFolders'], label: 'reads', context: 'documents[].folder', rule: 'documents', topic: 'documents' },
     { id: 'scenarios', paths: ['scenarios'], label: 'reads', context: 'scenarios[].name', rule: 'scenarios', topic: 'scenarios' }
 ]);
 

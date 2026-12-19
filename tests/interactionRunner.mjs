@@ -2308,6 +2308,66 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#undoButton').click()`);
             for (let index = 0; index < 2; index += 1) await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentRemove').click()`);
             await waitFor(window, `window.konjugateAssistant.getDocuments().length === 0`, 'The photo and the drawing could not be taken out of the list.');
+
+            // A folder pointed to (stage 3): its documents listed from it, a request that names none searching them all, the value's source
+            // a document of the folder; saved and opened again with the folder and its documents; a document added to the folder listed when
+            // the window comes back to the front; the folder taken out of the list, the document a value cites staying in it.
+            const beforeFolder = await evaluate(window, `window.__debugProject.fileContent()`);
+            const supplierFolder = join(documentsFolder, 'cell-supplier');
+            await mkdir(join(supplierFolder, 'manuals'), { recursive: true });
+            await writeFile(join(supplierFolder, 'BC-3-datasheet.pdf'), simplePdf([['BATTERY CELL BC-3', 'Datasheet'], ['THERMAL LIMITS', ['Rated temperature', '322 K'], ['Storage', 'dry']]]));
+            await writeFile(join(supplierFolder, 'manuals', 'installation.pdf'), simplePdf([['INSTALLATION MANUAL', 'Mount the cells upright on the rail.']]));
+            await evaluate(window, `window.konjugateAssistant.linkDocuments([${JSON.stringify(supplierFolder)}])`);
+            await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocumentFolder').length === 1 && document.querySelectorAll('#assistantDocumentList .assistantDocument.inFolder').length === 2`, 'Pointing to a folder did not list it with its documents.', 15000);
+            assert.equal(await evaluate(window, `document.querySelector('.assistantDocumentFolder .assistantDocumentName').textContent`), 'cell-supplier');
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.assistantDocument.inFolder .assistantDocumentName')].map((item) => item.textContent)`), ['BC-3-datasheet.pdf', 'manuals/installation.pdf']);
+            await evaluate(window, `(() => {
+                document.querySelector('#assistantPrompt').value = 'Set the Battery module temperature from the documents.';
+                document.querySelector('#assistantPromptForm').requestSubmit();
+            })()`);
+            await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && Boolean(document.querySelector('.assistantCitation.found'))`, 'A request naming no document did not find the value in the folder\'s documents.', 15000);
+            assert.equal(await evaluate(window, `document.querySelector('.assistantCitation.found .documentSource').textContent`), tr('documents.from', { name: 'BC-3-datasheet.pdf', page: 2 }));
+            assert.equal(await evaluate(window, `window.konjugateAssistant.applyProposal()`), true);
+            const folderDocument = await evaluate(window, `window.konjugateAssistant.getDocuments().find((item) => item.name === 'BC-3-datasheet.pdf')`);
+            const fromFolder = await evaluate(window, `window.konjugateAssistant.getModelSummary().nodes.flatMap((node) => node.states).find((state) => state.source)`);
+            assert.equal(fromFolder?.initialValue, 322);
+            assert.deepEqual(fromFolder?.source, { document: folderDocument.id, page: 2 });
+            // Saved and opened again: the folder, its documents and the source as they were.
+            const savedFolders = await evaluate(window, `window.konjugateAssistant.getDocumentFolders()`);
+            const savedDocuments = await evaluate(window, `window.konjugateAssistant.getDocuments()`);
+            const saved = await evaluate(window, `window.__debugProject.fileContent()`);
+            assert.deepEqual(JSON.parse(saved).documentFolders, savedFolders);
+            await evaluate(window, `window.__debugProject.load(${saved})`);
+            await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument.inFolder').length === 2`, 'The folder\'s documents were not listed again when the project was opened.', 15000);
+            assert.deepEqual(await evaluate(window, `window.konjugateAssistant.getDocumentFolders()`), savedFolders);
+            assert.deepEqual(await evaluate(window, `window.konjugateAssistant.getDocuments()`), savedDocuments);
+            assert.deepEqual(JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`)).documents, JSON.parse(saved).documents);
+            // Opened on a computer that never read the folder, from a file saying its documents may go online: nothing read, everything local
+            // only, until the person clicks Read this folder.
+            const fromElsewhere = JSON.parse(saved);
+            fromElsewhere.documentFolders[0].sendTo = 'hosted';
+            for (const item of fromElsewhere.documents) if (item.folder) item.sendTo = 'hosted';
+            await evaluate(window, `localStorage.removeItem('konjugate.documentFolders.consent')`);
+            await evaluate(window, `window.__debugProject.load(${JSON.stringify(fromElsewhere)})`);
+            await waitFor(window, `Boolean(document.querySelector('.assistantDocumentFolder [data-document-action="confirmFolder"]')) && Boolean(document.querySelector('#documentsNoticeLines [data-document-action="confirmFolder"]'))`, 'A folder not read on this computer did not offer Read this folder.', 15000);
+            assert.deepEqual(await evaluate(window, `[window.konjugateAssistant.getDocumentFolders()[0].sendTo, ...window.konjugateAssistant.getDocuments().filter((item) => item.folder).map((item) => item.sendTo)]`), ['local', 'local', 'local']);
+            await writeFile(join(supplierFolder, 'unread.pdf'), simplePdf([['NOT READ UNTIL ASKED']]));
+            await evaluate(window, `document.querySelector('.assistantDocumentFolder [data-document-action="confirmFolder"]').click()`);
+            await waitFor(window, `!document.querySelector('[data-document-action="confirmFolder"]') && document.querySelectorAll('#assistantDocumentList .assistantDocument.inFolder').length === 3`, 'Read this folder did not read it.', 15000);
+            await rm(join(supplierFolder, 'unread.pdf'));
+            await evaluate(window, `window.__debugProject.load(${saved})`);
+            await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument.inFolder').length === 2`, 'The folder\'s documents were not listed again when the project was opened.', 15000);
+            // A document added to the folder is listed when the window comes back to the front.
+            await writeFile(join(supplierFolder, 'BC-3-test-report.pdf'), simplePdf([['TEST REPORT BC-3', 'Cycle test at 318 K passed.']]));
+            await evaluate(window, `window.dispatchEvent(new Event('focus'))`);
+            await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument.inFolder').length === 3`, 'A document added to the folder was not listed.', 15000);
+            // Taken out of the list: the folder and its documents, but the one the value cites, which stays by itself.
+            await evaluate(window, `document.querySelector('.assistantDocumentFolder .assistantDocumentRemove').click()`);
+            await waitFor(window, `window.konjugateAssistant.getDocumentFolders().length === 0 && window.konjugateAssistant.getDocuments().length === 1`, 'Taking the folder out of the list did not keep the document a value cites, alone.');
+            assert.equal(await evaluate(window, `window.konjugateAssistant.getDocuments()[0].folder`), undefined);
+            assert.equal(await evaluate(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument').length`), 1);
+            await evaluate(window, `window.__debugProject.load(${beforeFolder})`);
+            await waitFor(window, `window.konjugateAssistant.getDocuments().length === 0 && window.konjugateAssistant.getDocumentFolders().length === 0`, 'The project before the folder was not opened again.');
         } finally {
             await rm(documentsFolder, { recursive: true, force: true });
         }

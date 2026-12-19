@@ -3258,8 +3258,8 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 /* Documents the assistant reads (docs/proposals/assistantDocuments.md): the strip above the request, a value's source, the notice and Check again. */
 .assistantDocuments { display: grid; gap: 6px; margin: 0 12px 8px; padding: 8px 10px; background: #0a161e; border: 1px solid #263943; border-radius: 6px; }
 .assistantDocuments[hidden] { display: none; }
-.assistantDocumentsBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.assistantDocumentsTitle { color: #8ea1aa; font-size: var(--assistant-caption); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.assistantDocumentsBar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.assistantDocumentsTitle { color: #8ea1aa; font-size: var(--assistant-caption); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; margin-right: auto; }
 .assistantDocumentsBar button { padding: 3px 8px; color: #74ddd3; background: transparent; border: 1px solid #2b4a50; border-radius: 4px; font-size: var(--assistant-caption); cursor: pointer; }
 .assistantDocumentsBar button:hover { background: rgb(66 201 188 / 9%); }
 .assistantPanel ul.assistantDocumentList { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -3269,6 +3269,10 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantDocument > button:first-child { flex: 1; overflow: hidden; color: #c0cfd5; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .assistantDocument > button:hover { background: #12232c; }
 .assistantDocument small { flex: none; color: #617681; }
+/* A folder pointed to (stage 3), and its documents under it, which it speaks for. */
+.assistantDocumentFolder > .assistantDocumentName { flex: 1; overflow: hidden; padding: 2px 4px; color: #c0cfd5; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.assistantDocumentFolder.missing > .assistantDocumentName { color: #e0c07a; }
+.assistantDocument.inFolder { padding-left: 14px; }
 .assistantDocument .assistantDocumentState { flex: none; color: #617681; }
 .assistantDocument.changed .assistantDocumentState { padding: 1px 6px; color: #e0c07a; background: rgb(214 170 80 / 10%); border-radius: 8px; }
 .assistantDocument.missing .assistantDocumentState { padding: 1px 6px; color: #d68a91; background: rgb(185 75 85 / 10%); border-radius: 8px; }

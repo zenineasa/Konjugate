@@ -452,6 +452,16 @@
     "assistant.elsewhere.scenarios.what": "In the assistant panel, when the model answers that a request is done in the app, not by the assistant: what the request asked for, in bold, before where in the app it is done (the .where message). Name controls as the app's own labels are translated.",
     "assistant.elsewhere.scenarios.where": "In the assistant panel: where in the app a person does what the .what message names, after it. › separates the steps a person takes; each step is a label of the app, and must be that label as it is translated (a card, a tab, a button, a field).",
     "documents.from": "A button that opens the document at the page; {name} is a file name.",
+    "documents.pointToFolder": "A button in the assistant panel's Documents strip, beside Point to a document…; it opens a folder chooser.",
+    "documents.pointToFolderTitle": "Tooltip of the Point to a folder… button.",
+    "documents.chooseFolderTitle": "Title of the folder chooser.",
+    "documents.readingFolder": "Status line while the documents of a folder are read; {name} is a folder's name.",
+    "documents.folderLinked": "Status line after a folder is pointed to; {name} is a folder's name.",
+    "documents.folderMore": "A folder holds more documents than are read (200); said in the status line and beside the folder in the list.",
+    "documents.folderMissing": "A linked folder is not found where it was; a Locate… button follows.",
+    "documents.folderUpdated": "Status line when documents were added to or removed from a linked folder; {added} and {removed} are numbers.",
+    "documents.folderCount": "Beside a folder in the list of documents: how many documents it holds.",
+    "documents.folderRemovedKept": "Status line after a folder is taken out of the list, when values of the model were taken from some of its documents.",
     "documents.citation.onPicture": "On the assistant's proposal card: a value the model read from a picture of a page that has no text (a scan, a photo); {name} is a file name.",
     "documents.checkedOnPage": "A checkbox the person ticks after looking at the page and confirming the value is there.",
     "documents.pictureUnchecked.adding": "Shown while the checkbox above is not ticked, for a value of something new.",
@@ -472,5 +482,8 @@
     "documents.hostedAllowed": "A short toggle label: the document's pages may go to online models.",
     "documents.localOnly": "A short toggle label: the document's pages stay on this computer.",
     "assistant.elsewhere.documents.what": "In the assistant panel, when the model answers that a request is done in the app, not by the assistant: what the request asked for, in bold, before where in the app it is done (the .where message). Name controls as the app's own labels are translated.",
-    "assistant.elsewhere.documents.where": "In the assistant panel: where in the app a person does what the .what message names, after it. › separates the steps a person takes; each step is a label of the app, and must be that label as it is translated (a card, a tab, a button, a field)."
+    "assistant.elsewhere.documents.where": "In the assistant panel: where in the app a person does what the .what message names, after it. › separates the steps a person takes; each step is a label of the app, and must be that label as it is translated (a card, a tab, a button, a field).",
+    "documents.readFolder": "Button on a folder row of the Documents strip, and in the documents notice, for a folder named in a project opened from elsewhere: the person agrees that its documents are read here. Short.",
+    "documents.readFolderTitle": "Tooltip of Read this folder. {path} is the folder's full path on this computer.",
+    "documents.folderUnconfirmed": "Line of the documents notice when a project opened names a folder of documents not read on this computer before. {name} is the folder's name, {path} its full path. Followed by a Read this folder button."
 }

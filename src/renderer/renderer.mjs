@@ -165,7 +165,7 @@ import { endNode, membersMade, modelRelationships, resetMembersMade } from '../m
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { elsewhereTopic } from '../assistantCoverage.mjs';
-import { citedValues, documentEntry, documentsSendable, isPictureDocument, nextDocumentId, normalizeDocuments, markSourcesChangedByHand, sameDocument } from '../assistantDocumentList.mjs';
+import { citedValues, documentEntry, documentsSendable, isPictureDocument, mergeFolderScan, nextSourceId, normalizeDocumentFolders, normalizeDocuments, markSourcesChangedByHand, sameDocument } from '../assistantDocumentList.mjs';
 import { findQuoteAgain } from '../documentCitations.mjs';
 import { documentPageBudget, documentPages, documentPictureBudget, isPicturePage, modelQuantityWords, pagesAskedFor } from '../documentSearch.mjs';
 import { pagePicture } from './documentPictures.mjs';
@@ -760,6 +760,26 @@ let projectScenarios = [];
 // The documents the assistant is pointed at (docs/projectSchema.md, `documents`), and what this window knows of each (Documents, below).
 let projectDocuments = [];
 const documentRuntime = new Map();
+// The folders the assistant is pointed at (`documentFolders`, stage 3), whose documents are in projectDocuments marked with their folder,
+// and what this window knows of each folder by id: whether it is found, and how many documents it held past the most listed.
+let projectDocumentFolders = [];
+const folderRuntime = new Map();
+// Which project's documents these are: a folder listed for one project is not merged into another opened meanwhile.
+let projectDocumentsGeneration = 0;
+// The folders the person pointed to, located or agreed to read on this computer, by path, and whether they allowed hosted models for
+// each: kept here, never in a project file, so a project (from anyone) cannot have a folder read, or its documents sent online, by
+// naming it.
+const documentFolderConsentKey = 'konjugate.documentFolders.consent';
+const documentFolderConsent = () => { try { return JSON.parse(localStorage.getItem(documentFolderConsentKey) ?? '{}') ?? {}; } catch { return {}; } };
+function recordDocumentFolderConsent(path, { hosted = false } = {}) {
+    if (!path) return;
+    const known = documentFolderConsent();
+    delete known[path];
+    known[path] = { hosted: Boolean(hosted) };
+    // The most recent few hundred, the oldest let go first.
+    const kept = Object.fromEntries(Object.entries(known).slice(-500));
+    try { localStorage.setItem(documentFolderConsentKey, JSON.stringify(kept)); } catch { /* storage full: asked again next time */ }
+}
 // The packages this project's Python programs use, { name, version } (docs/projectSchema.md, `python.packages`): kept beside the model
 // like the blocks above, added to when one is installed for it, offered where it is opened next (offerProjectPythonPackages).
 let projectPythonPackages = [];
@@ -14410,7 +14430,10 @@ async function loadProjectDocumentNow(document, {
     projectTwinSetup = normalizeTwinSetup(document?.twin);
     projectScenarios = normalizeScenarios(document?.scenarios);
     projectDocuments = normalizeDocuments(document?.documents);
+    projectDocumentFolders = normalizeDocumentFolders(document?.documentFolders, projectDocuments);
+    projectDocumentsGeneration += 1;
     documentRuntime.clear();
+    folderRuntime.clear();
     refreshDocumentStatuses().catch(() => {});
     projectPythonPackages = normalizePythonPackages(document?.python?.packages);
     setAssistantWriteInCpp(null);
@@ -19787,30 +19810,58 @@ function sayDocuments(text) {
     if (text) $('#statusText').textContent = text;
 }
 
-// The strip: a row for each document, with its pages, where it may be sent (a button, to change it) and whether it is found.
+// The strip: a row for each document, with its pages, where it may be sent (a button, to change it) and whether it is found; then each
+// folder (stage 3), with how many documents it holds, where they may be sent, and its documents under it, which the folder speaks for.
 function renderAssistantDocuments() {
     $('#assistantDocuments').hidden = !documentsOffered();
-    $('#shareWithDocumentsButton').hidden = !documentsOffered() || !projectDocuments.length;
-    $('#assistantDocumentList').replaceChildren(...projectDocuments.map((item) => {
+    $('#shareWithDocumentsButton').hidden = !documentsOffered() || !(projectDocuments.length || projectDocumentFolders.length);
+    const sendButton = (sendTo, name) => {
+        const send = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentSend', textContent: sendTo === 'hosted' ? t('documents.hostedAllowed') : t('documents.localOnly') });
+        send.dataset.documentAction = 'send';
+        send.title = sendTo === 'hosted' ? t('documents.hostedAllowedTitle') : t('documents.localOnlyTitle');
+        send.setAttribute('aria-pressed', String(sendTo === 'hosted'));
+        return send;
+    };
+    const removeButton = (name) => {
+        const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentRemove', textContent: '×' });
+        remove.dataset.documentAction = 'remove';
+        remove.ariaLabel = t('documents.removeLabel', { name });
+        return remove;
+    };
+    const documentRow = (item, { inFolder = false } = {}) => {
         const runtime = documentRuntime.get(item.id) ?? {};
         const row = document.createElement('li');
-        row.className = `assistantDocument ${runtime.state ?? ''}`;
+        row.className = `assistantDocument ${runtime.state ?? ''}${inFolder ? ' inFolder' : ''}`;
         row.dataset.documentId = String(item.id);
-        const name = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentName', textContent: item.name });
+        const name = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentName', textContent: inFolder ? item.inFolder ?? item.name : item.name });
         name.dataset.documentAction = 'open';
         name.title = [t('documents.openTitle'), ...(runtime.firstLines ?? [])].join('\n');
         const pages = Object.assign(document.createElement('small'), { textContent: isPictureDocument(item) ? t('documents.picture') : t('documents.pages', { count: item.pages ?? 0 }) });
-        const send = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentSend', textContent: item.sendTo === 'hosted' ? t('documents.hostedAllowed') : t('documents.localOnly') });
-        send.dataset.documentAction = 'send';
-        send.title = item.sendTo === 'hosted' ? t('documents.hostedAllowedTitle') : t('documents.localOnlyTitle');
-        send.setAttribute('aria-pressed', String(item.sendTo === 'hosted'));
         const state = Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.state === 'missing' ? t('documents.state.missing') : runtime.state === 'changed' ? t('documents.state.changed') : runtime.state === 'found' ? t('documents.state.found') : '' });
-        const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentRemove', textContent: '×' });
-        remove.dataset.documentAction = 'remove';
-        remove.ariaLabel = t('documents.removeLabel', { name: item.name });
-        row.append(name, pages, send, state, remove);
+        // A folder's document leaves the list with its folder; it is sent where its folder is unless the person allowed it alone.
+        row.append(name, pages, sendButton(item.sendTo), state, ...(inFolder ? [] : [removeButton(item.name)]));
         return row;
-    }));
+    };
+    const folderRows = projectDocumentFolders.flatMap((folder) => {
+        const runtime = folderRuntime.get(folder.id) ?? {};
+        const own = projectDocuments.filter((item) => item.folder === folder.id);
+        const row = document.createElement('li');
+        row.className = `assistantDocument assistantDocumentFolder ${runtime.state ?? ''}`;
+        row.dataset.folderId = String(folder.id);
+        const name = Object.assign(document.createElement('span'), { className: 'assistantDocumentName', textContent: folder.name });
+        name.title = folder.link.path ?? folder.link.relativePath ?? '';
+        const count = Object.assign(document.createElement('small'), { textContent: t('documents.folderCount', { count: own.length }) });
+        // Not found: Locate…; found, but never read on this computer (a project from elsewhere): Read this folder.
+        const action = runtime.state === 'missing' ? 'locateFolder' : runtime.state === 'unconfirmed' ? 'confirmFolder' : null;
+        const state = action
+            ? Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentState', textContent: action === 'locateFolder' ? t('documents.locate') : t('documents.readFolder') })
+            : Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.more ? t('documents.folderMore', { count: runtime.more }) : '' });
+        if (action) state.dataset.documentAction = action;
+        if (action === 'confirmFolder') state.title = t('documents.readFolderTitle', { path: runtime.path ?? '' });
+        row.append(name, count, sendButton(folder.sendTo), state, removeButton(folder.name));
+        return [row, ...own.map((item) => documentRow(item, { inFolder: true }))];
+    });
+    $('#assistantDocumentList').replaceChildren(...projectDocuments.filter((item) => !item.folder || !projectDocumentFolders.some((folder) => folder.id === item.folder)).map((item) => documentRow(item)), ...folderRows);
 }
 
 // Each path linked (a document) or put into the FMU library (an FMU), as Point to a document… and a drop on the panel do; the status
@@ -19819,9 +19870,11 @@ async function linkAssistantDocuments(paths) {
     if (!paths?.length) return;
     const linked = await window.assistantDocuments.link(paths, currentProjectPath, documentsKeepText());
     const said = [];
+    const folders = [];
     let next = projectDocuments;
     for (const item of linked) {
         if (item.error) { said.push(t('documents.notLinked', { name: item.name, reason: item.error })); continue; }
+        if (item.folder) { folders.push(item); continue; }
         if (item.fmu) {
             const added = await window.extensions.addFmu(item.fmu);
             if (added && !added.error) {
@@ -19832,21 +19885,95 @@ async function linkAssistantDocuments(paths) {
         }
         const already = sameDocument(next, item);
         if (already) { said.push(t('documents.alreadyLinked', { name: already.name })); continue; }
-        const entry = documentEntry(nextDocumentId(next), item);
+        const entry = documentEntry(nextSourceId(next, projectDocumentFolders), item);
         next = [...next, entry];
         documentRuntime.set(entry.id, { state: 'found', firstLines: item.firstLines ?? [], text: null });
         said.push(t('documents.linked', { name: item.name, count: item.pages }));
     }
     if (next !== projectDocuments) setProjectDocuments(next);
     sayDocuments(said.join(' '));
+    for (const folder of folders) await linkDocumentFolder(folder);
+}
+
+// A folder pointed to (Point to a folder…, or dropped on the panel): listed in the strip, its documents read from it as it is now.
+async function linkDocumentFolder(folder) {
+    const already = projectDocumentFolders.find((entry) => entry.link.path === folder.link.path);
+    if (already) { sayDocuments(t('documents.alreadyLinked', { name: already.name })); return; }
+    const entry = { id: nextSourceId(projectDocuments, projectDocumentFolders), name: folder.name, link: folder.link, sendTo: 'local' };
+    recordDocumentFolderConsent(folder.link.path);
+    setProjectDocumentFolders([...projectDocumentFolders, entry]);
+    sayDocuments(t('documents.readingFolder', { name: entry.name }));
+    await syncDocumentFolders({ only: entry.id, tell: true });
+}
+
+function setProjectDocumentFolders(next) {
+    projectDocumentFolders = next;
+    addonDataUnsaved = true;
+    updateHistoryControls();
+    renderAssistantDocuments();
+}
+
+// Each linked folder's documents brought up to date with it as it is now (mergeFolderScan): when the project opens, when its window
+// comes back to the front, when a folder is pointed to and before a request reads the documents. One at a time; a call made while one
+// runs waits for it and runs again. `tell`: the status line says what was found.
+let folderSync = Promise.resolve();
+function syncDocumentFolders({ only = null, tell = false } = {}) {
+    folderSync = folderSync.catch(() => {}).then(async () => {
+        if (!documentsOffered()) return;
+        const generation = projectDocumentsGeneration;
+        for (const listed of projectDocumentFolders.filter((entry) => only === null || entry.id === only)) {
+            const consent = documentFolderConsent();
+            const scanned = await window.assistantDocuments.scanFolder(listed, currentProjectPath, documentsKeepText(), Object.keys(consent)).catch((error) => ({ found: false, error }));
+            // Another project opened meanwhile, or the folder taken out of the list or pointed elsewhere; otherwise the folder as it is now
+            // (where it may be sent changed during the scan).
+            if (generation !== projectDocumentsGeneration) return;
+            let folder = projectDocumentFolders.find((entry) => entry.id === listed.id);
+            if (!folder || JSON.stringify(folder.link) !== JSON.stringify(listed.link)) continue;
+            folderRuntime.set(folder.id, { state: !scanned.found ? 'missing' : scanned.unconfirmed ? 'unconfirmed' : 'found', more: scanned.more ?? 0, path: scanned.path ?? null });
+            // A folder not read on this computer, or one the person never allowed hosted models for here: it and its documents local only.
+            if (scanned.found && (scanned.unconfirmed || (folder.sendTo === 'hosted' && !consent[scanned.path]?.hosted))) {
+                const id = folder.id;
+                if (folder.sendTo === 'hosted') setProjectDocumentFolders(projectDocumentFolders.map((entry) => (entry.id === id ? { ...entry, sendTo: 'local' } : entry)));
+                if (scanned.unconfirmed && projectDocuments.some((entry) => entry.folder === id && entry.sendTo === 'hosted')) {
+                    setProjectDocuments(projectDocuments.map((entry) => (entry.folder === id ? { ...entry, sendTo: 'local' } : entry)));
+                }
+                folder = projectDocumentFolders.find((entry) => entry.id === id);
+            }
+            if (!scanned.found) { if (tell) sayDocuments(t('documents.folderMissing', { name: folder.name })); continue; }
+            if (scanned.unconfirmed) continue;
+            const cited = new Set(citedValues(serializeModelParts()).map((value) => value.documentId));
+            const merged = mergeFolderScan(projectDocuments, projectDocumentFolders, folder, scanned.documents, { cited });
+            for (const id of merged.removedIds) documentRuntime.delete(id);
+            for (const file of scanned.documents) {
+                const item = merged.documents.find((entry) => entry.folder === folder.id && entry.inFolder === file.inFolder);
+                if (!item) continue;
+                const runtime = documentRuntime.get(item.id) ?? {};
+                documentRuntime.set(item.id, { ...runtime, state: item.sha256 === file.sha256 ? 'found' : 'changed', firstLines: file.firstLines ?? [], text: runtime.text?.sha256 === file.sha256 ? runtime.text : null });
+            }
+            if (merged.documents !== projectDocuments) setProjectDocuments(merged.documents);
+            if (tell) {
+                const count = projectDocuments.filter((entry) => entry.folder === folder.id).length;
+                const said = [t('documents.folderLinked', { name: folder.name, count })];
+                if (scanned.more) said.push(t('documents.folderMore', { count: scanned.more }));
+                for (const item of scanned.errors ?? []) said.push(t('documents.notLinked', { name: item.name, reason: item.error }));
+                sayDocuments(said.join(' '));
+            } else if (merged.added.length || merged.removed.length) {
+                sayDocuments(t('documents.folderUpdated', { name: folder.name, added: merged.added.length, removed: merged.removed.length }));
+            }
+        }
+        renderAssistantDocuments();
+    });
+    return folderSync;
 }
 
 // Where each document is now, looked at when the project opens and when its window comes back to the front, as linked components are;
 // a change since values were taken from one, or one not found, is said in the notice.
 async function refreshDocumentStatuses({ notify = true } = {}) {
+    if (documentsOffered() && projectDocumentFolders.length) await syncDocumentFolders();
     if (!documentsOffered() || !projectDocuments.length) {
         renderAssistantDocuments();
-        $('#documentsNotice').hidden = true;
+        if (notify && documentsOffered()) renderDocumentsNotice();
+        else $('#documentsNotice').hidden = true;
         return;
     }
     const statuses = await window.assistantDocuments.status(projectDocuments, currentProjectPath).catch(() => []);
@@ -19868,8 +19995,13 @@ function renderDocumentsNotice() {
         if (state === 'changed' && cited) lines.push({ item, text: t('documents.changedSince', { name: item.name, count: cited }), action: 'check', label: t('documents.checkAgain') });
         else if (state === 'missing') lines.push({ item, text: cited ? t('documents.missingCited', { name: item.name, count: cited }) : t('documents.missing', { name: item.name }), action: 'locate', label: t('documents.locate') });
     }
+    for (const folder of projectDocumentFolders) {
+        const state = folderRuntime.get(folder.id)?.state;
+        if (state === 'missing') lines.push({ item: folder, text: t('documents.folderMissing', { name: folder.name }), action: 'locateFolder', label: t('documents.locate') });
+        else if (state === 'unconfirmed') lines.push({ item: folder, text: t('documents.folderUnconfirmed', { name: folder.name, path: folderRuntime.get(folder.id).path ?? '' }), action: 'confirmFolder', label: t('documents.readFolder') });
+    }
     $('#documentsNotice').hidden = !lines.length;
-    if (!lines.length) return;
+    if (!lines.length) { $('#documentsNoticeLines').replaceChildren(); return; }
     $('#documentsNoticeTitle').textContent = lines.length === 1 ? lines[0].text : t('documents.severalNeedLooking', { count: lines.length });
     $('#documentsNoticeLines').replaceChildren(...lines.map((line) => {
         const row = document.createElement('li');
@@ -19894,12 +20026,20 @@ async function documentTextFor(id) {
 }
 
 // What the model context says of the documents: each with what its first page says, and whether it is not found or has changed.
+// The name of the folder a document was found in (stage 3), or ''.
+const folderNameOf = (item) => (item?.folder ? projectDocumentFolders.find((folder) => folder.id === item.folder)?.name ?? '' : '');
+// More documents than this (a folder's), and each is told with only the first line of its first page, so the list stays small.
+const documentsListedInFull = 30;
 function assistantDocumentsContext(summary) {
     if (!summary.documents?.length) return summary;
+    const many = summary.documents.length > documentsListedInFull;
     return {
         ...summary,
         documents: summary.documents.map((item) => {
-            const runtime = documentRuntime.get(item.id) ?? {};
+            const runtime = { ...documentRuntime.get(item.id) };
+            if (many && runtime.firstLines?.length) runtime.firstLines = [String(runtime.firstLines[0]).slice(0, 100)];
+            const folder = folderNameOf(projectDocuments.find((entry) => entry.id === item.id));
+            if (folder) item = { ...item, folder };
             // Its pages without text (scans, drawings; a photo is one), which a model that reads pictures may ask for by number.
             const withoutText = (runtime.text?.pages ?? []).flatMap((text, index) => (isPicturePage(text) ? [index + 1] : []));
             return {
@@ -19989,6 +20129,8 @@ function sayPicturesSkipped(pages) {
 // a confidential project's documents go to no hosted model but the person's own vendor account. `asked`: pages the model asked for
 // in a first round ({ document, page } or { document?, lookingFor }), with those already sent.
 async function assistantDocumentPages(request, configuration, { asked = null, sent = [] } = {}) {
+    // A folder's documents as it is now: one added to it since is searched too (stage 3).
+    if (documentsOffered() && projectDocumentFolders.length && !asked) await syncDocumentFolders();
     if (!documentsOffered() || !projectDocuments.length) return { pages: [], withheld: [] };
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider) ?? null;
     const sendable = documentsSendable(projectDocuments, { provider, endpoint: configuration?.endpoint ?? '', confidential: projectOwnership?.confidential === true });
@@ -20005,7 +20147,7 @@ async function assistantDocumentPages(request, configuration, { asked = null, se
     // not, they are marked skipped, and the person is told.
     const readsPictures = await assistantReadsImages(configuration);
     const picturesLeft = readsPictures ? Math.max(0, (provider?.locality === 'local' ? documentPictureBudget.local : documentPictureBudget.hosted) - sent.filter((page) => page.picture).length) : 0;
-    const offered = projectDocuments.filter((item) => texts.has(item.id)).map((item) => ({ ...item, firstLines: documentRuntime.get(item.id)?.firstLines ?? [] }));
+    const offered = projectDocuments.filter((item) => texts.has(item.id)).map((item) => ({ ...item, firstLines: documentRuntime.get(item.id)?.firstLines ?? [], folderName: folderNameOf(item) }));
     const choose = () => (asked
         ? pagesAskedFor({ asked, documents: offered.filter((item) => allowed.has(item.id)), texts, sent, quantities, budget, pictures: picturesLeft })
         : documentPages({ documents: offered.filter((item) => allowed.has(item.id)), texts, request, quantities, budget, pictures: picturesLeft }))
@@ -20190,9 +20332,9 @@ async function shareWithDocuments() {
     const stem = shownFilename(currentProjectFilename).replace(/\.kjt$/i, '');
     const folder = await window.assistantDocuments.shareFolder(t('documents.shareFolderName', { name: stem }));
     if (!folder) return;
-    const { documents, missing } = await window.assistantDocuments.copyInto(folder, projectDocuments, currentProjectPath);
+    const { documents, folders, missing } = await window.assistantDocuments.copyInto(folder, projectDocuments, currentProjectPath, projectDocumentFolders);
     syncComponents();
-    const content = await projectFileForSaving(projectFileDocument(serializeProjectDocument(), stampOwnership(projectOwnership, { now: new Date(), version: runningVersion }), { documents }));
+    const content = await projectFileForSaving(projectFileDocument(serializeProjectDocument(), stampOwnership(projectOwnership, { now: new Date(), version: runningVersion }), { documents, documentFolders: folders ?? [] }));
     const separator = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
     const result = await window.projectFiles.save(`${folder}${separator}${stem}.kjt`, content, `${stem}.kjt`, currentProjectPassword, null);
     if (!result) return;
@@ -20229,8 +20371,14 @@ function applyDocumentSources(change) {
 
 if (window.assistantDocuments) {
     $('#pointToDocument').addEventListener('click', async () => linkAssistantDocuments(await window.assistantDocuments.choose()));
+    $('#pointToFolder').addEventListener('click', async () => {
+        const path = await window.assistantDocuments.chooseFolder();
+        if (path) await linkAssistantDocuments([path]);
+    });
     $('#assistantDocumentList').addEventListener('click', (event) => {
         const button = event.target.closest('[data-document-action]');
+        const folderId = Number(button?.closest('[data-folder-id]')?.dataset.folderId);
+        if (button && folderId) { documentFolderAction(folderId, button.dataset.documentAction); return; }
         const id = Number(button?.closest('[data-document-id]')?.dataset.documentId);
         if (!button || !documentById(id)) return;
         const item = documentById(id);
@@ -20251,7 +20399,8 @@ if (window.assistantDocuments) {
         const button = event.target.closest('[data-document-action]');
         if (!button) return;
         const id = Number(button.dataset.documentId);
-        if (button.dataset.documentAction === 'check') checkDocumentAgain(id);
+        if (button.dataset.documentAction === 'locateFolder' || button.dataset.documentAction === 'confirmFolder') documentFolderAction(id, button.dataset.documentAction);
+        else if (button.dataset.documentAction === 'check') checkDocumentAgain(id);
         else if (button.dataset.documentAction === 'locate') locateDocument(id);
     });
     $('#closeDocumentsNotice').addEventListener('click', () => { $('#documentsNotice').hidden = true; });
@@ -20272,9 +20421,53 @@ if (window.assistantDocuments) {
     let documentsFocusTimer = null;
     window.addEventListener('focus', () => {
         clearTimeout(documentsFocusTimer);
-        documentsFocusTimer = setTimeout(() => { if (projectDocuments.length) refreshDocumentStatuses(); }, 400);
+        documentsFocusTimer = setTimeout(() => { if (projectDocuments.length || projectDocumentFolders.length) refreshDocumentStatuses(); }, 400);
     });
     $('#clearDocumentText').addEventListener('click', async () => { renderDocumentTextUsage(await window.assistantDocuments.clearCache()); });
+}
+
+// A folder's buttons: where its documents may be sent (all of them, with it); taking it out of the list (its documents with it, but
+// those values were taken from, which stay, each by itself); and Locate… for a folder not found.
+async function documentFolderAction(id, action) {
+    const folder = projectDocumentFolders.find((entry) => entry.id === id);
+    if (!folder) return;
+    if (action === 'send') {
+        const sendTo = folder.sendTo === 'hosted' ? 'local' : 'hosted';
+        projectDocumentFolders = projectDocumentFolders.map((entry) => (entry.id === id ? { ...entry, sendTo } : entry));
+        // Kept on this computer, so the project opened again here sends where the person said (and opened elsewhere asks first).
+        const path = folderRuntime.get(id)?.path;
+        if (path && folderRuntime.get(id)?.state !== 'missing') recordDocumentFolderConsent(path, { hosted: sendTo === 'hosted' });
+        setProjectDocuments(projectDocuments.map((entry) => (entry.folder === id ? { ...entry, sendTo } : entry)));
+        sayDocuments(sendTo === 'hosted' ? t('documents.nowHosted', { name: folder.name }) : t('documents.nowLocal', { name: folder.name }));
+    } else if (action === 'remove') {
+        const cited = new Set(citedValues(serializeModelParts()).map((value) => value.documentId));
+        const kept = projectDocuments.filter((entry) => entry.folder === id && cited.has(entry.id));
+        for (const entry of projectDocuments) if (entry.folder === id && !cited.has(entry.id)) documentRuntime.delete(entry.id);
+        projectDocumentFolders = projectDocumentFolders.filter((entry) => entry.id !== id);
+        folderRuntime.delete(id);
+        setProjectDocuments(projectDocuments.filter((entry) => entry.folder !== id || cited.has(entry.id)).map((entry) => {
+            if (entry.folder !== id) return entry;
+            const { folder: _folder, inFolder: _inFolder, ...own } = entry;
+            return own;
+        }));
+        sayDocuments(kept.length ? t('documents.folderRemovedKept', { name: folder.name, count: kept.length }) : t('documents.removed', { name: folder.name }));
+    } else if (action === 'locateFolder') {
+        const located = await window.assistantDocuments.locateFolder(folder, currentProjectPath);
+        if (!located) return;
+        // Read where the person chose it; hosted models allowed again by them, here.
+        recordDocumentFolderConsent(located.link.path);
+        setProjectDocumentFolders(projectDocumentFolders.map((entry) => (entry.id === id ? { ...entry, link: located.link } : entry)));
+        await syncDocumentFolders({ only: id, tell: true });
+        await refreshDocumentStatuses();
+    } else if (action === 'confirmFolder') {
+        // Read this folder: the person agrees to its documents being read here, local only until they say otherwise.
+        const runtime = folderRuntime.get(id);
+        if (!runtime?.path) return;
+        recordDocumentFolderConsent(runtime.path);
+        sayDocuments(t('documents.readingFolder', { name: folder.name }));
+        await syncDocumentFolders({ only: id, tell: true });
+        await refreshDocumentStatuses();
+    }
 }
 
 function renderDocumentTextUsage(usage) {
@@ -21013,7 +21206,8 @@ window.konjugateAssistant = Object.freeze({
     resetConversation: resetAssistantConversation,
     // Point to documents as Point to a document… does, with the paths it would have chosen.
     linkDocuments: linkAssistantDocuments,
-    getDocuments: () => structuredClone(projectDocuments)
+    getDocuments: () => structuredClone(projectDocuments),
+    getDocumentFolders: () => structuredClone(projectDocumentFolders)
 });
 
 
@@ -25135,11 +25329,11 @@ function projectFileContent(projectDocument, ownership) {
 
 // The document a project file holds, before it is made text.
 // `documents`: the documents the assistant is pointed at, as written (Share with documents writes them linked beside the copy).
-function projectFileDocument(projectDocument, ownership, { documents = projectDocuments } = {}) {
+function projectFileDocument(projectDocument, ownership, { documents = projectDocuments, documentFolders = projectDocumentFolders } = {}) {
     // Relationship arrays packed as the file holds them, a member compared with its array as saving writes a relationship; a model without
     // arrays is written as it is.
     projectDocument = fileFormOfHeld(heldRelationshipArrays(projectDocument));
-    return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(documents.length ? { documents } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectIntendedGrowth ? { intendedGrowth: projectIntendedGrowth } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
+    return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(documents.length ? { documents } : {}), ...(documentFolders.length ? { documentFolders } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectIntendedGrowth ? { intendedGrowth: projectIntendedGrowth } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
 }
 
 function projectFileText(fileDocument) {

@@ -280,6 +280,9 @@ apply({ kind: 'removeEntity', entityRef: node('Pipe').id });
     apply({ kind: 'updateParameter', parameterRef: parameter(edge('Suction'), 'c').id, value: 0.2, source: quote('Drain coefficient 0.2 1/s') }, sourced);
     apply({ kind: 'addSharedParameter', ref: 'spareSourced', name: 'Spare sourced', symbol: 'spareSourced', value: 4, source: quote('Spare 4') }, sourced);
     snapshots.push(structuredClone(model));
+    // A folder of documents pointed to, one document found in it.
+    snapshots.push({ ...structuredClone(model), documentFolders: [{ id: 2, name: 'cell-supplier', link: { path: '/documents/cell-supplier', relativePath: 'cell-supplier' }, sendTo: 'local' }],
+        documents: [...structuredClone(model.documents), { id: 3, name: 'BC-3.pdf', link: { path: '/documents/cell-supplier/BC-3.pdf', relativePath: 'cell-supplier/BC-3.pdf' }, sha256: 'b'.repeat(64), size: 900, pages: 1, sendTo: 'local', folder: 2, inFolder: 'BC-3.pdf' }] });
 }
 test('check 3: makes means made: each operation an entry names changes its fields', () => {
     const unmade = assistantCoverage.filter((entry) => entry.label === 'makes')

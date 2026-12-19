@@ -114,7 +114,7 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { copyDocumentsInto, describeDocument, documentBytesOf, documentStatus, documentTextOf, resolveDocument } from './documentLinks.mjs';
+import { copyDocumentsInto, describeDocument, documentBytesOf, documentLink, documentStatus, documentTextOf, folderDocumentLimit, resolveDocument, scanFolder } from './documentLinks.mjs';
 import { createDocumentTextCache, documentExtensions, firstLines } from './documentText.mjs';
 import { currentLanguage, englishText, errorForWindow, formatDateTime, languageEntry, listSeparator, LocalizedError, localizedMessage, messagePart, t, useLanguage } from './i18n.mjs';
 import { untitledFilename } from './untitledProject.mjs';
@@ -3384,13 +3384,22 @@ ipcMain.handle('documentsChoose', async (event) => {
     return result.canceled ? [] : result.filePaths;
 });
 
-// Each path as the project would link it, or an FMU to go into the FMU library, or why it cannot be linked.
+// Point to a folder…: a folder chosen, its documents listed from it (stage 3).
+ipcMain.handle('documentsChooseFolder', async (event) => {
+    requireDocumentsWindow(event);
+    const result = await dialog.showOpenDialog(getWindowFromEvent(event), { title: t('documents.chooseFolderTitle'), properties: ['openDirectory'] });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+});
+
+// Each path as the project would link it, or an FMU to go into the FMU library, or a folder to list documents from, or why it cannot be
+// linked.
 ipcMain.handle('documentsLink', async (event, { paths, projectPath = null, keep = true }) => {
     requireDocumentsWindow(event);
     const linked = [];
     for (const path of paths ?? []) {
         if (typeof path !== 'string' || !path) continue;
         if (extname(path).toLowerCase() === '.fmu') { linked.push({ fmu: path, name: basename(path) }); continue; }
+        if (await stat(path).then((details) => details.isDirectory(), () => false)) { linked.push({ folder: true, name: basename(path), link: documentLink(path, projectPath) }); continue; }
         try {
             const described = await describeDocument(path, { projectPath, cache: documentTextCache, keep });
             noteUnkept(event, keep, described.sha256);
@@ -3400,6 +3409,27 @@ ipcMain.handle('documentsLink', async (event, { paths, projectPath = null, keep 
         }
     }
     return linked;
+});
+
+// A linked folder's documents as it is now, each read as a pointed-to document is (a file unchanged since it was last listed is not read
+// again): { found, documents, more, errors }, for the window to bring the project's list up to date.
+const documentsFolderSeen = new Map();
+// `confirmed`: the folders the person pointed to or agreed to read on this computer; another is found, not read.
+ipcMain.handle('documentsFolderScan', async (event, { folder, projectPath = null, keep = true, confirmed = [] }) => {
+    requireDocumentsWindow(event);
+    const scanned = await scanFolder(folder?.link, { projectPath, cache: documentTextCache, keep, seen: documentsFolderSeen, confirmed: Array.isArray(confirmed) ? confirmed : [] });
+    for (const document of scanned.documents) noteUnkept(event, keep, document.sha256);
+    // The seen files are kept for a while, not for ever: at most four folders' worth.
+    while (documentsFolderSeen.size > folderDocumentLimit * 4) documentsFolderSeen.delete(documentsFolderSeen.keys().next().value);
+    return { found: scanned.found, ...(scanned.unconfirmed ? { unconfirmed: true } : {}), path: scanned.path, documents: scanned.documents, more: scanned.more, errors: scanned.errors.map((item) => ({ name: item.name, error: localizedMessage(item.error) })) };
+});
+
+// Locate…, for a folder: the same folder chosen where it is now.
+ipcMain.handle('documentsLocateFolder', async (event, { folder, projectPath = null }) => {
+    requireDocumentsWindow(event);
+    const result = await dialog.showOpenDialog(getWindowFromEvent(event), { title: t('documents.locateTitle', { name: folder?.name ?? '' }), properties: ['openDirectory'] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return { link: documentLink(result.filePaths[0], projectPath) };
 });
 
 ipcMain.handle('documentsStatus', async (event, { documents, projectPath = null }) => {
@@ -3483,12 +3513,12 @@ ipcMain.handle('documentsShareFolder', async (event, { suggestedName }) => {
     documentsShareFolders.set(event.sender.id, result.filePath);
     return result.filePath;
 });
-ipcMain.handle('documentsCopyInto', async (event, { folder, documents, projectPath = null }) => {
+ipcMain.handle('documentsCopyInto', async (event, { folder, documents, projectPath = null, folders = [] }) => {
     requireDocumentsWindow(event);
     // Only into the folder the person chose for it, once.
     if (typeof folder !== 'string' || !folder || documentsShareFolders.get(event.sender.id) !== folder) throw new Error('Documents are copied only into the folder Share with documents chose.'); // i18n-ignore: a fault in how the app calls it
     documentsShareFolders.delete(event.sender.id);
-    return copyDocumentsInto(folder, documents, { projectPath });
+    return copyDocumentsInto(folder, documents, { projectPath, folders: Array.isArray(folders) ? folders : [] });
 });
 
 ipcMain.handle('componentSave', async (event, { suggestedFilename, content, path: existingPath = null }) => {

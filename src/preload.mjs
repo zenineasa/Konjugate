@@ -196,6 +196,10 @@ contextBridge.exposeInMainWorld('agentConnection', {
 // Documents the assistant is pointed at (docs/proposals/assistantDocuments.md): linked where they are, read in the main process.
 contextBridge.exposeInMainWorld('assistantDocuments', {
     choose: () => ipcRenderer.invoke('documentsChoose'),
+    // Folders as sources (stage 3): one chosen; its documents as it is now; the same folder where it is now.
+    chooseFolder: () => ipcRenderer.invoke('documentsChooseFolder'),
+    scanFolder: (folder, projectPath, keep = true, confirmed = []) => ipcRenderer.invoke('documentsFolderScan', { folder, projectPath, keep, confirmed }),
+    locateFolder: (folder, projectPath) => ipcRenderer.invoke('documentsLocateFolder', { folder, projectPath }),
     link: (paths, projectPath, keep = true) => ipcRenderer.invoke('documentsLink', { paths, projectPath, keep }),
     status: (documents, projectPath) => ipcRenderer.invoke('documentsStatus', { documents, projectPath }),
     text: (document, projectPath, keep = true) => ipcRenderer.invoke('documentsText', { document, projectPath, keep }),
@@ -206,7 +210,7 @@ contextBridge.exposeInMainWorld('assistantDocuments', {
     cacheUsage: () => ipcRenderer.invoke('documentsCacheUsage'),
     clearCache: () => ipcRenderer.invoke('documentsCacheClear'),
     shareFolder: (suggestedName) => ipcRenderer.invoke('documentsShareFolder', { suggestedName }),
-    copyInto: (folder, documents, projectPath) => ipcRenderer.invoke('documentsCopyInto', { folder, documents, projectPath }),
+    copyInto: (folder, documents, projectPath, folders = []) => ipcRenderer.invoke('documentsCopyInto', { folder, documents, projectPath, folders }),
     // A file dropped on the panel: its path on this computer (Electron gives a dropped File's path only through webUtils).
     pathOf: (file) => webUtils.getPathForFile(file)
 });

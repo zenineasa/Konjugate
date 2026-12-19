@@ -165,9 +165,16 @@ const sourceSummary = (holder) => {
 };
 // The documents the person pointed the assistant at (docs/projectSchema.md, `documents`): each by its id, name and number of pages, and
 // whether it may go to a hosted model. Konjugate adds what its first page says and the pages a request needs (assistantDocuments.md).
+// A document found in a folder the person pointed to (documentFolders) names that folder.
 const documentsSummary = (document) => {
     const documents = Array.isArray(document.documents) ? document.documents : [];
-    return documents.length ? { documents: documents.map((item) => ({ id: item.id, name: item.name, pages: item.pages, sendTo: item.sendTo === 'hosted' ? 'hosted' : 'local', ...(item.path ? { path: item.path } : {}) })) } : {};
+    const folders = new Map((Array.isArray(document.documentFolders) ? document.documentFolders : []).map((folder) => [folder?.id, folder?.name]));
+    return documents.length ? {
+        documents: documents.map((item) => ({
+            id: item.id, name: item.name, pages: item.pages, sendTo: item.sendTo === 'hosted' ? 'hosted' : 'local',
+            ...(item.folder !== undefined && folders.get(item.folder) ? { folder: folders.get(item.folder) } : {}), ...(item.path ? { path: item.path } : {})
+        }))
+    } : {};
 };
 // A shared parameter's schedule (docs/projectSchema.md, `schedule`): its samples as they are, or for a long one how many, the first and the
 // last, so a schedule of a year's hours does not fill the model context.

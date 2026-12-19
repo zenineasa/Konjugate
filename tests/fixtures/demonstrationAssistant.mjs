@@ -256,7 +256,7 @@ export function demonstrationAnswer({ context, request: asked, history: earlier,
     if (context?.writeInCpp) return writeInCppAnswer(context.writeInCpp);
     // A node's description is the person's to write, in its card (assistantElsewhere in src/assistantCoverage.mjs).
     if (/\bdescription\b/i.test(text)) return { responseKind: 'elsewhere', topics: ['nodeDescription'] };
-    if (/\bdatasheet\b/i.test(text) && /temperature/i.test(text)) return datasheetAnswer(context, text);
+    if (/\b(datasheet|documents)\b/i.test(text) && /temperature/i.test(text)) return datasheetAnswer(context, text);
     if (/\bnameplate\b/i.test(text) && /temperature/i.test(text)) return nameplateAnswer(context, text, pictures);
     try {
         const direct = attemptResolve(context, text);

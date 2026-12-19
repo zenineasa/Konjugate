@@ -29,14 +29,25 @@ const wordsOf = (text) => String(text ?? '').toLowerCase().normalize('NFKC').spl
 // A part number or a model designation: letters and digits together (CP-40, 6205-2RS, A320).
 const partNumber = (word) => /\p{L}/u.test(word) && /\d/.test(word) && word.length >= 3;
 
-// The documents a request names: by a word of its file name (without the extension) or its title, of four letters or more.
+// The documents a request names: by a word of its file name (without the extension), its title or the name of the folder it was found in
+// (stage 3: "from the vendor package"), of four letters or more.
+const folderWords = new Set(['docs', 'documents', 'documentation', 'manuals', 'datasheets', 'sheets', 'files', 'papers', 'reports', 'drawings', 'specs', 'vendor', 'vendors', 'downloads', 'library', 'resources', 'references', 'supplier', 'suppliers', 'pdfs']);
 export function documentsNamed(documents, request) {
     const asked = new Set(wordsOf(request).filter((word) => word.length >= 4 && !stopWords.has(word)));
+    const nameWords = (name) => wordsOf(String(name ?? '').replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' '));
     const named = documents.filter((document) => {
-        const own = [...wordsOf(String(document.name ?? '').replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ')), ...wordsOf((document.firstLines ?? [])[0])];
+        // A folder named for what it holds ("docs", "manuals") names none of its documents: only its own words do ("cell-supplier").
+        const own = [...nameWords(document.name), ...wordsOf((document.firstLines ?? [])[0]), ...nameWords(document.folderName).filter((word) => !folderWords.has(word))];
         return own.some((word) => word.length >= 4 && !stopWords.has(word) && asked.has(word));
     });
     return named;
+}
+
+// How much a word held by `count` of `pages` pages tells them apart: 1 for a word on one page of many, less for a common one, never 0 for
+// one that is there (a single document of a few pages has every word on most of them, and is searched all the same).
+function rarity(count, pages) {
+    if (!count || pages <= 1) return 1;
+    return Math.max(0.2, Math.log(1 + pages / count) / Math.log(1 + pages));
 }
 
 function pageScore(pageWords, terms) {
@@ -56,15 +67,21 @@ export function documentPages({ documents = [], texts = new Map(), request = '',
     const terms = new Map();
     for (const word of wordsOf(request)) if (word.length >= 3 && !stopWords.has(word)) terms.set(word, partNumber(word) ? 6 : 3);
     for (const word of quantities.flatMap(wordsOf)) if (word.length >= 3 && !stopWords.has(word) && !terms.has(word)) terms.set(word, 1);
-    const scored = [];
+    // Every document is searched when the request names none (stage 3): a word is weighted by how few of the pages searched hold it, so
+    // a word every page has (a vendor's name across its whole package) chooses none, and a part number on one page chooses it.
+    const read = [];
     for (const document of searched) {
         texts.get(document.id).pages.forEach((text, index) => {
             if (isPicturePage(text)) return;
             const pageWords = new Map();
             for (const word of wordsOf(text)) pageWords.set(word, (pageWords.get(word) ?? 0) + 1);
-            scored.push({ document: document.id, page: index + 1, text, score: pageScore(pageWords, terms) });
+            read.push({ document: document.id, page: index + 1, text, pageWords });
         });
     }
+    const holding = new Map();
+    for (const term of terms.keys()) holding.set(term, read.filter((page) => page.pageWords.has(term)).length);
+    const weighted = new Map([...terms].map(([term, weight]) => [term, weight * rarity(holding.get(term), read.length)]));
+    const scored = read.map(({ pageWords, ...page }) => ({ ...page, score: pageScore(pageWords, weighted) }));
     // Pages that match, best first; with none, each named document's first page (a datasheet's summary is usually there).
     let chosen = scored.filter((page) => page.score > 0).sort((a, b) => b.score - a.score || a.page - b.page);
     if (!chosen.length) chosen = scored.filter((page) => page.page === 1 && (named.length ? named.some((document) => document.id === page.document) : searched.length === 1));

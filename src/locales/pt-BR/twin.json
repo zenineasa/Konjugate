@@ -893,6 +893,7 @@
     "twin.setup.source.noMap": "Escolha primeiro um mapa de registradores: um CSV dos registradores a ler, escrito a partir do manual do dispositivo.",
     "twin.setup.source.noTimeColumn": "{fileName} é a tabela de outro registrador, mas nenhuma coluna de datas e horas foi encontrada nela. Abra-a em “Reproduzir um log de dados” do cartão de ajuste, que pergunta como lê-la.",
     "twin.setup.source.notAsItSeems": "{fileName} é a tabela de outro registrador, mas não pôde ser lida como parece ser: {error}. Abra-a em “Reproduzir um log de dados” do cartão de ajuste, que pergunta como lê-la.",
+    "twin.setup.source.otherInUse": "As medições associadas abaixo ainda são as de {source}, até que este cartão encontre as suas.",
     "twin.setup.source.otherLogger": "{fileName} é a tabela de outro registrador: {columns, plural, one {# coluna} many {# de colunas} other {# colunas}} de números, {readings, plural, one {# medição} many {# de medições} other {# medições}}{left}. Diga abaixo o que cada uma é.",
     "twin.setup.source.playedAt": "{fileName}, reproduzido a {speed}×",
     "twin.setup.source.playedFull": "{fileName}, reproduzido em velocidade máxima",

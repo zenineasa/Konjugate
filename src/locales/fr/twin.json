@@ -893,6 +893,7 @@
     "twin.setup.source.noMap": "Choisissez d’abord une carte des registres : un CSV des registres à lire, écrit à partir du manuel de l’appareil.",
     "twin.setup.source.noTimeColumn": "{fileName} est le tableau d’un autre enregistreur, mais aucune colonne de dates et d’heures n’y a été trouvée. Ouvrez-le dans « Rejouer un journal de données » de la carte d’identification, qui demande comment le lire.",
     "twin.setup.source.notAsItSeems": "{fileName} est le tableau d’un autre enregistreur, mais il n’a pas pu être lu comme il semble l’être : {error}. Ouvrez-le dans « Rejouer un journal de données » de la carte d’identification, qui demande comment le lire.",
+    "twin.setup.source.otherInUse": "Les mesures associées ci-dessous restent celles de {source}, jusqu’à ce que cette fiche trouve les siennes.",
     "twin.setup.source.otherLogger": "{fileName} est le tableau d’un autre enregistreur : {columns, plural, one {# colonne} many {# colonnes} other {# colonnes}} de nombres, {readings, plural, one {# mesure} many {# mesures} other {# mesures}}{left}. Indiquez ci-dessous ce qu’est chacune.",
     "twin.setup.source.playedAt": "{fileName}, joué à {speed}×",
     "twin.setup.source.playedFull": "{fileName}, joué à pleine vitesse",

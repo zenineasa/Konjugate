@@ -893,6 +893,7 @@
     "twin.setup.source.noMap": "Scegliere prima una mappa dei registri: un CSV dei registri da leggere, scritto dal manuale del dispositivo.",
     "twin.setup.source.noTimeColumn": "{fileName} è la tabella di un altro registratore, ma non vi è stata trovata alcuna colonna di date e orari. Aprirlo in «Riproduci un registro di dati» della scheda di stima, che chiede come leggerlo.",
     "twin.setup.source.notAsItSeems": "{fileName} è la tabella di un altro registratore, ma non è stato possibile leggerla come sembra essere: {error}. Aprirla in «Riproduci un registro di dati» della scheda di stima, che chiede come leggerla.",
+    "twin.setup.source.otherInUse": "Le misure associate qui sotto sono ancora quelle di {source}, finché questa scheda non trova le proprie.",
     "twin.setup.source.otherLogger": "{fileName} è la tabella di un altro registratore: {columns, plural, one {# colonna} many {# colonne} other {# colonne}} di numeri, {readings, plural, one {# misura} many {# misure} other {# misure}}{left}. Indicare qui sotto cos’è ciascuna.",
     "twin.setup.source.playedAt": "{fileName}, riprodotto a {speed}×",
     "twin.setup.source.playedFull": "{fileName}, riprodotto alla massima velocità",

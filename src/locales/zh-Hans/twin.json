@@ -893,6 +893,7 @@
     "twin.setup.source.noMap": "请先选择寄存器映射表：根据设备手册写成的、要读取的寄存器的 CSV。",
     "twin.setup.source.noTimeColumn": "{fileName} 是其他记录器的表格，但其中没有找到日期和时间列。请在辨识卡片的“重放数据日志”中打开它，那里会询问如何读取。",
     "twin.setup.source.notAsItSeems": "{fileName} 是其他记录器的表格，但无法按其看起来的格式读取：{error}。请在辨识卡片的“重放数据日志”中打开它，那里会询问如何读取。",
+    "twin.setup.source.otherInUse": "在此卡片找到自己的读数之前，下方映射的读数仍来自 {source}。",
     "twin.setup.source.otherLogger": "{fileName} 是其他记录器的表格：{columns, plural, other {# 列}}数字，{readings, plural, other {# 个读数}}{left}。请在下方说明每一列是什么。",
     "twin.setup.source.playedAt": "{fileName}，以 {speed}× 播放",
     "twin.setup.source.playedFull": "{fileName}，以全速播放",

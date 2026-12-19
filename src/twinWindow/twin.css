@@ -75,6 +75,8 @@ input:focus, select:focus { border-color: var(--accent); }
 .sourceTiles small { color: var(--muted); font-size: 12px; }
 .sourceForm { margin-top: 12px; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .sourceForm > div { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+/* A card not used yet has nothing to say: no empty line under it. */
+#sourceStatus:empty { display: none; }
 .field { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
 .field input[type="text"] { width: 320px; }
 

@@ -10625,6 +10625,15 @@ export async function runInteractionTests(driver) {
             await evaluate(twin, `document.querySelector('#modbusRead').click()`);
             await waitFor(twin, `document.querySelector('#sourceStatus').textContent.startsWith(${trIn('twin.setup.source.readRegisters', { count: 2, failed: 0 })})`, 'Reading the registers did not find the map\'s two signals.');
             assert.ok((await evaluate(twin, `document.querySelector('#sourceStatus').textContent`)).includes(tr('twin.setup.source.traffic', { requests: 60 })), 'The traffic the twin will cause is said before it runs.');
+            // Another card looked at: its own status (none yet), and the readings named as still the Modbus device's; back, as they were.
+            const modbusStatus = await evaluate(twin, `document.querySelector('#sourceStatus').textContent`);
+            await evaluate(twin, `document.querySelector('[data-source="bacnet"]').click()`);
+            assert.equal(await evaluate(twin, `document.querySelector('#sourceStatus').textContent`), '', 'The BACnet card does not show the Modbus card\'s status.');
+            assert.equal(await evaluate(twin, `document.querySelector('#sourceInUse').hidden`), false);
+            assert.ok((await evaluate(twin, `document.querySelector('#sourceInUse').textContent`)).includes(`Modbus ${device.host}:${device.port}`), 'The readings are named as the Modbus device\'s.');
+            await evaluate(twin, `document.querySelector('[data-source="modbus"]').click()`);
+            assert.equal(await evaluate(twin, `document.querySelector('#sourceStatus').textContent`), modbusStatus, 'The Modbus card\'s status is back.');
+            assert.equal(await evaluate(twin, `document.querySelector('#sourceInUse').hidden`), true);
             const row = (name) => `#mappingRows .mappingRow[data-signal="${name}"]`;
             await waitFor(twin, `document.querySelector('${row('TankTemperature')}').classList.contains('confident') && document.querySelector('${row('HeaterPower')}').classList.contains('confident')`, 'The registers were not matched to the rig by the suggestions.');
             // The map's table: a row read once against the device shows the number it returns now.

@@ -893,6 +893,7 @@
     "twin.setup.source.noMap": "먼저 레지스터 맵을 선택하십시오: 장치 매뉴얼을 보고 쓴, 읽을 레지스터의 CSV입니다.",
     "twin.setup.source.noTimeColumn": "{fileName}은(는) 다른 로거의 표이지만 날짜와 시각 열을 찾지 못했습니다. 파라미터 추정 카드의 “데이터 로그 재생”에서 여십시오. 거기서 읽는 방법을 묻습니다.",
     "twin.setup.source.notAsItSeems": "{fileName}은(는) 다른 로거의 표이지만 보이는 형식대로 읽을 수 없습니다: {error}. 파라미터 추정 카드의 “데이터 로그 재생”에서 여십시오. 거기서 읽는 방법을 묻습니다.",
+    "twin.setup.source.otherInUse": "이 카드가 자체 측정값을 찾을 때까지, 아래에 대응된 측정값은 계속 {source}의 것입니다.",
     "twin.setup.source.otherLogger": "{fileName}은(는) 다른 로거의 표입니다: 숫자 {columns, plural, other {열 #개}}, {readings, plural, other {측정값 #개}}{left}. 아래에서 각 열이 무엇인지 정하십시오.",
     "twin.setup.source.playedAt": "{fileName}, {speed}×로 재생",
     "twin.setup.source.playedFull": "{fileName}, 최고 속도로 재생",

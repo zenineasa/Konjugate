@@ -893,6 +893,7 @@
     "twin.setup.source.noMap": "Wählen Sie zuerst eine Registermap: eine CSV der zu lesenden Register, nach dem Handbuch des Geräts geschrieben.",
     "twin.setup.source.noTimeColumn": "{fileName} ist die Tabelle eines anderen Loggers, aber darin wurde keine Spalte mit Datum und Uhrzeit gefunden. Öffnen Sie sie in der Abstimmungskarte unter „Ein Datenprotokoll abspielen“, das fragt, wie sie zu lesen ist.",
     "twin.setup.source.notAsItSeems": "{fileName} ist die Tabelle eines anderen Loggers, konnte aber nicht so gelesen werden, wie sie zu sein scheint: {error}. Öffnen Sie sie in der Abstimmungskarte unter „Ein Datenprotokoll abspielen“, das fragt, wie sie zu lesen ist.",
+    "twin.setup.source.otherInUse": "Die unten zugeordneten Messwerte stammen weiterhin von {source}, bis diese Karte eigene findet.",
     "twin.setup.source.otherLogger": "{fileName} ist die Tabelle eines anderen Loggers: {columns, plural, one {# Spalte} other {# Spalten}} mit Zahlen, {readings, plural, one {# Messwert} other {# Messwerte}}{left}. Geben Sie unten an, was jede ist.",
     "twin.setup.source.playedAt": "{fileName}, mit {speed}× abgespielt",
     "twin.setup.source.playedFull": "{fileName}, mit voller Geschwindigkeit abgespielt",

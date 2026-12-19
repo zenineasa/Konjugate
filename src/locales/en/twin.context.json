@@ -374,5 +374,6 @@
     "twin.setup.bacnetInterval": "Label of the BACnet card's choice of how often the device is read (5 s, 10 s, 30 s, 60 s).",
     "twin.room.backToSetupTitle": "Title of the dialog asked when the user leaves a running live twin for its setup.",
     "twin.room.keepRunning": "Button: stay in the control room, the twin keeps running.",
-    "twin.room.stopAndGoBack": "Button: stop the twin and go back to the setup."
+    "twin.room.stopAndGoBack": "Button: stop the twin and go back to the setup.",
+    "twin.setup.source.otherInUse": "Shown under a data source card when the readings already found came from another source. {source} names that source: a file name, an address such as mqtt://host:1883, \"BACnet 192.168.1.20, instance 1709\", or the push service."
 }

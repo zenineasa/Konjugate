@@ -149,17 +149,54 @@ function renderModel() {
 }
 
 // ---- Step 2: the source --------------------------------------------------------------------------------------------------------
+// Each card has a status of its own: what it last found, or why it could not. Another card chosen puts it away, with any buttons in it, and
+// shows that card's (none, if it has not been used); coming back shows it again. The readings found stay the setup's until another card
+// finds its own, so a card looked at by mistake loses nothing, and while another card is shown the card says whose they are.
+const shownCard = () => $$('[data-form]').find((form) => !form.hidden)?.dataset.form ?? null;
+const putAway = new Map();
 function chooseSourceTile(kind) {
+    const before = shownCard();
     for (const tile of $$('[data-source]')) tile.setAttribute('aria-pressed', String(tile.dataset.source === kind));
     $('#sourceForm').hidden = false;
     for (const form of $$('[data-form]')) form.hidden = form.dataset.form !== kind;
+    if (before !== kind) {
+        const status = $('#sourceStatus');
+        if (before) putAway.set(before, { className: status.className, nodes: [...status.childNodes] });
+        const kept = putAway.get(kind);
+        putAway.delete(kind);
+        status.className = kept?.className ?? 'status';
+        status.replaceChildren(...(kept?.nodes ?? []));
+    }
+    showSourceInUse();
     if (kind === 'push') refreshPushState();
 }
 for (const tile of $$('[data-source]')) tile.addEventListener('click', () => chooseSourceTile(tile.dataset.source));
 
-function sourceStatus(text, kind = '') {
-    $('#sourceStatus').className = `status${kind ? ` ${kind}` : ''}`;
-    $('#sourceStatus').textContent = text;
+// `card`: the card the status is about, for a reply that comes after another card was chosen (said there, not on the card shown);
+// `buttons`: what can be done about it, after the words.
+function sourceStatus(text, tone = '', card = shownCard(), buttons = []) {
+    const className = `status${tone ? ` ${tone}` : ''}`;
+    const nodes = [document.createTextNode(text), ...buttons.flatMap((button) => [document.createTextNode(' '), button])];
+    if (card && card !== shownCard()) putAway.set(card, { className, nodes });
+    else {
+        $('#sourceStatus').className = className;
+        $('#sourceStatus').replaceChildren(...nodes);
+    }
+    showSourceInUse();
+}
+// What a card last said, shown or put away.
+const cardStatusText = (card) => (card === shownCard() ? $('#sourceStatus').textContent : (putAway.get(card)?.nodes ?? []).map((node) => node.textContent).join(''));
+
+// The readings the setup has, when they are another card's than the one shown: named, so it is plain that the mapping is still theirs.
+function sourceInUseName(source) {
+    if (source.kind === 'file') return state.log?.fileName ?? source.fileName ?? '';
+    if (source.kind === 'push') return t('twin.setup.source.pushService');
+    return source.url ?? deviceSourceLabel(source) ?? '';
+}
+function showSourceInUse() {
+    const other = state.source && state.signals.length && state.source.kind !== shownCard();
+    $('#sourceInUse').hidden = !other;
+    if (other) $('#sourceInUse').textContent = t('twin.setup.source.otherInUse', { source: sourceInUseName(state.source) });
 }
 
 // A data log's signals, with their first readings to judge them by.
@@ -180,7 +217,7 @@ function offerLog(content, { fileName, path = null, speed = '600', demo = false 
     sourceStatus(logger
         ? t('twin.setup.source.otherLogger', { fileName, columns: log.header.signals.length, readings: log.observations.length, left: log.otherLogger })
         : log.header.source ? t('twin.setup.source.logFrom', { signals: log.header.signals.length, fileName, readings: log.observations.length, source: log.header.source })
-            : t('twin.setup.source.log', { signals: log.header.signals.length, fileName, readings: log.observations.length }), 'good');
+            : t('twin.setup.source.log', { signals: log.header.signals.length, fileName, readings: log.observations.length }), 'good', 'file');
 }
 
 // Another logger's table (src/loggerCsv.mjs): its separator, decimal mark and time column found as they seem to be, and every column
@@ -190,11 +227,11 @@ function readOtherLogger(content, fileName, why) {
     try {
         described = describeLoggerCsv(content);
     } catch (error) {
-        sourceStatus(t('twin.setup.source.unreadable', { fileName, why, error: cleanError(error) }), 'warning');
+        sourceStatus(t('twin.setup.source.unreadable', { fileName, why, error: cleanError(error) }), 'warning', 'file');
         return null;
     }
     if (!described.time) {
-        sourceStatus(t('twin.setup.source.noTimeColumn', { fileName }), 'warning');
+        sourceStatus(t('twin.setup.source.noTimeColumn', { fileName }), 'warning', 'file');
         return null;
     }
     const columns = described.columns.filter((column) => column.numeric && !described.time.columns.includes(column.name));
@@ -209,7 +246,7 @@ function readOtherLogger(content, fileName, why) {
         log.otherLogger = left > 0 ? t('twin.setup.source.wordsLeftOut', { count: left }) : '';
         return { log, logger: { base, columns: Object.fromEntries(signals.map((signal) => [signal.name, signal.column])) } };
     } catch (error) {
-        sourceStatus(t('twin.setup.source.notAsItSeems', { fileName, error: cleanError(error) }), 'warning');
+        sourceStatus(t('twin.setup.source.notAsItSeems', { fileName, error: cleanError(error) }), 'warning', 'file');
         return null;
     }
 }
@@ -240,7 +277,7 @@ function continueDemo() {
     if (!variant || !demoModelOpen(variant)) return;
     state.demoPending = null;
     // Its model is open and the readings matched to it: the note that it was being opened goes, however the model came.
-    if (state.log) sourceStatus(matchedText(), 'good');
+    if (state.log) sourceStatus(matchedText(), 'good', 'file');
     if (variant !== 'plant' && state.rows.some((row) => row.target && row.role === 'output')) startTwin();
 }
 
@@ -291,6 +328,7 @@ for (const button of $$('[data-demo]')) {
         // Chosen from the room of a twin that has finished, the setup is shown again: the demonstration's progress, and its model being
         // opened (or the project asking about unsaved work), are said there.
         if (!$('#room').hidden) closeRoom();
+        let card;
         try {
             const variant = button.dataset.demo;
             const demo = await api.liveTwin.demo(variant);
@@ -298,6 +336,8 @@ for (const button of $$('[data-demo]')) {
             const pace = $('#demoPace').value;
             const speed = pace === 'own' ? (demo.speed ?? '600') : pace;
             state.demoPending = variant;
+            // The card the demonstration uses, which its progress is said on.
+            card = twinDemonstrations[variant]?.device ?? 'file';
             if (twinDemonstrations[variant]?.device) {
                 // A device demonstration: its simulated device started here, and followed with the real steps.
                 if (!(await followDemoDevice(variant, speed))) {
@@ -322,54 +362,52 @@ for (const button of $$('[data-demo]')) {
             const open = Object.assign(document.createElement('button'), { type: 'button', textContent: t('twin.setup.demo.openModel', { whose }) });
             open.addEventListener('click', () => api.openDemoModel(variant));
             if (demoModelOpen(variant)) {
-                sourceStatus(t('twin.setup.demo.reopening', { whose }), 'warning');
                 const asItIs = Object.assign(document.createElement('button'), { type: 'button', textContent: t('twin.setup.demo.asItIs') });
                 asItIs.addEventListener('click', () => continueDemo());
-                $('#sourceStatus').append(' ', open, ' ', asItIs);
+                sourceStatus(t('twin.setup.demo.reopening', { whose }), 'warning', card, [open, asItIs]);
             } else {
-                sourceStatus(t('twin.setup.demo.opening', { whose }), 'warning');
-                $('#sourceStatus').append(' ', open);
+                sourceStatus(t('twin.setup.demo.opening', { whose }), 'warning', card, [open]);
             }
             await api.openDemoModel(variant);
         } catch (error) {
             state.demoPending = null;
-            sourceStatus(t('twin.setup.demo.failed', { error: cleanError(error) }), 'warning');
+            sourceStatus(t('twin.setup.demo.failed', { error: cleanError(error) }), 'warning', card);
         }
     });
 }
 
 $('#mqttListen').addEventListener('click', async () => {
     const url = $('#mqttUrl').value.trim();
-    sourceStatus(t('twin.setup.source.listening', { url }));
+    sourceStatus(t('twin.setup.source.listening', { url }), '', 'mqtt');
     try {
         const heard = await api.liveTwin.listen(url, 3);
         state.source = { kind: 'mqtt', url };
         state.log = null;
         offerSignals(heard.filter((topic) => topic.numeric).map((topic) => ({ id: topic.topic, name: topic.topic, unit: '', values: [topic.value] })));
-        sourceStatus(heard.length ? t('twin.setup.source.heard', { count: heard.length, words: String(heard.some((topic) => !topic.numeric)) }) : t('twin.setup.source.heardNothing'), heard.length ? 'good' : 'warning');
+        sourceStatus(heard.length ? t('twin.setup.source.heard', { count: heard.length, words: String(heard.some((topic) => !topic.numeric)) }) : t('twin.setup.source.heardNothing'), heard.length ? 'good' : 'warning', 'mqtt');
     } catch (error) {
         // Said in full by the source when it is about reaching the broker (it names the address); else what went wrong in listening.
-        sourceStatus(cleanError(error).includes(url) ? cleanError(error) : t('twin.setup.source.listenFailed', { url, error: cleanError(error) }), 'warning');
+        sourceStatus(cleanError(error).includes(url) ? cleanError(error) : t('twin.setup.source.listenFailed', { url, error: cleanError(error) }), 'warning', 'mqtt');
     }
 });
 
 async function browseOpcUa(trustServer = false) {
     const url = $('#opcuaUrl').value.trim();
     const security = $('#opcuaSecurity').value;
-    sourceStatus(t('twin.setup.source.browsing', { url }));
+    sourceStatus(t('twin.setup.source.browsing', { url }), '', 'opcua');
     try {
         const answer = await api.liveTwin.browseOpcUa(url, security, trustServer);
         if (answer.untrusted) {
-            sourceStatus(answer.message, 'warning');
+            sourceStatus(answer.message, 'warning', 'opcua');
             if (window.confirm(`${answer.message}\n\n${t('twin.setup.source.trustCertificate')}`)) return browseOpcUa(true);
             return;
         }
         state.source = { kind: 'opcua', url, security, trustServer };
         state.log = null;
         offerSignals(answer.tags.filter((tag) => tag.numeric).map((tag) => ({ id: tag.nodeId, name: tag.path, unit: tag.unit, range: tag.range, values: tag.value === null ? [] : [Number(tag.value)] })));
-        sourceStatus(t('twin.setup.source.foundTags', { count: answer.tags.length }), 'good');
+        sourceStatus(t('twin.setup.source.foundTags', { count: answer.tags.length }), 'good', 'opcua');
     } catch (error) {
-        sourceStatus(cleanError(error).includes(url) ? cleanError(error) : t('twin.setup.source.browseFailed', { url, error: cleanError(error) }), 'warning');
+        sourceStatus(cleanError(error).includes(url) ? cleanError(error) : t('twin.setup.source.browseFailed', { url, error: cleanError(error) }), 'warning', 'opcua');
     }
 }
 $('#opcuaBrowse').addEventListener('click', () => browseOpcUa(false));
@@ -393,10 +431,10 @@ async function browseBacnet({ keep = false } = {}) {
     const device = bacnetDevice();
     const problem = bacnetDeviceProblem(device);
     if (problem) {
-        sourceStatus(problem, 'warning');
+        sourceStatus(problem, 'warning', 'bacnet');
         return;
     }
-    sourceStatus(t('twin.setup.source.browsing', { url: device.address }));
+    sourceStatus(t('twin.setup.source.browsing', { url: device.address }), '', 'bacnet');
     try {
         const answer = await api.liveTwin.browseBacnet(device);
         // The instance the device gave, kept so the twin need not ask again.
@@ -404,9 +442,9 @@ async function browseBacnet({ keep = false } = {}) {
         state.source = { kind: 'bacnet', address: device.address, network: device.network, mac: device.network ? device.mac : '', instance: answer.device.instance ?? null, interval: Number($('#bacnetInterval').value), cov: $('#bacnetCov').checked };
         state.log = null;
         offerSignals(answer.objects.filter((object) => object.numeric).map((object) => ({ id: object.id, name: object.name, unit: object.unit, values: object.value === null ? [] : [object.value] })), { keep });
-        sourceStatus(t('twin.setup.source.foundObjects', { count: answer.objects.length, device: answer.device.name || device.address }), 'good');
+        sourceStatus(t('twin.setup.source.foundObjects', { count: answer.objects.length, device: answer.device.name || device.address }), 'good', 'bacnet');
     } catch (error) {
-        sourceStatus(cleanError(error).includes(device.address) ? cleanError(error) : t('twin.setup.source.browseFailed', { url: device.address, error: cleanError(error) }), 'warning');
+        sourceStatus(cleanError(error).includes(device.address) ? cleanError(error) : t('twin.setup.source.browseFailed', { url: device.address, error: cleanError(error) }), 'warning', 'bacnet');
     }
 }
 $('#bacnetBrowse').addEventListener('click', () => browseBacnet());
@@ -417,16 +455,16 @@ let bacnetFound = [];
 $('#bacnetFind').addEventListener('click', async () => {
     const number = (selector) => { const value = Number($(selector).value); return $(selector).value !== '' && Number.isInteger(value) ? value : undefined; };
     const options = { lowLimit: number('#bacnetLowLimit'), highLimit: number('#bacnetHighLimit'), bbmd: $('#bacnetBbmd').value.trim() };
-    sourceStatus(t('twin.setup.source.findingDevices'));
+    sourceStatus(t('twin.setup.source.findingDevices'), '', 'bacnet');
     try {
         bacnetFound = await api.liveTwin.findBacnet(options);
         const list = $('#bacnetFound');
         list.replaceChildren(...bacnetFound.map((device, index) => new Option(t('twin.setup.bacnetFoundDevice', { name: device.name || String(device.instance), instance: String(device.instance), address: device.network ? `${device.address} · ${device.network}/${device.mac}` : device.address }), String(index)))); // i18n-ignore: an address and a route
         list.hidden = bacnetFound.length === 0;
         if (bacnetFound.length) chooseFoundBacnet(0);
-        sourceStatus(t('twin.setup.source.foundDevices', { count: bacnetFound.length }), bacnetFound.length ? 'good' : 'warning');
+        sourceStatus(t('twin.setup.source.foundDevices', { count: bacnetFound.length }), bacnetFound.length ? 'good' : 'warning', 'bacnet');
     } catch (error) {
-        sourceStatus(cleanError(error), 'warning');
+        sourceStatus(cleanError(error), 'warning', 'bacnet');
     }
 });
 function chooseFoundBacnet(index) {
@@ -489,7 +527,7 @@ $('#modbusMapInput').addEventListener('change', async () => {
     showModbusMap(await file.text(), file.name);
     $('#modbusMapInput').value = '';
     const { problems, notes } = parseRegisterMap(modbusMap.text);
-    if (problems.length || notes.length) sourceStatus(t('twin.setup.source.mapProblems', { count: problems.length + notes.length, first: (problems[0] ?? notes[0]).message }), 'warning');
+    if (problems.length || notes.length) sourceStatus(t('twin.setup.source.mapProblems', { count: problems.length + notes.length, first: (problems[0] ?? notes[0]).message }), 'warning', 'modbus');
 });
 $('#modbusInterval').addEventListener('change', () => { if (state.source?.kind === 'modbus') state.source.interval = Number($('#modbusInterval').value); });
 
@@ -499,15 +537,15 @@ async function readModbus({ keep = false, demoInterval = null } = {}) {
     const device = modbusDevice();
     const problem = modbusDeviceProblem(device);
     if (problem) {
-        sourceStatus(problem, 'warning');
+        sourceStatus(problem, 'warning', 'modbus');
         return;
     }
     if (!modbusMap.text.trim()) {
-        sourceStatus(t('twin.setup.source.noMap'), 'warning');
+        sourceStatus(t('twin.setup.source.noMap'), 'warning', 'modbus');
         return;
     }
     const address = modbusAddress(device);
-    sourceStatus(t('twin.setup.source.readingRegisters', { address }));
+    sourceStatus(t('twin.setup.source.readingRegisters', { address }), '', 'modbus');
     try {
         const answer = await api.liveTwin.readModbus(device, modbusMap.text);
         const interval = demoInterval ?? Number($('#modbusInterval').value);
@@ -524,9 +562,9 @@ async function readModbus({ keep = false, demoInterval = null } = {}) {
             doubts.length ? t('twin.setup.source.mapProblems', { count: doubts.length, first: doubts[0].message }) : '',
             demoInterval ? t('twin.setup.source.demoTraffic', { interval: formatNumber(demoInterval), requests: requestsPerMinute(parsed, interval) }) : t('twin.setup.source.traffic', { requests: requestsPerMinute(parsed, interval) })
         ].filter(Boolean).join(' ');
-        sourceStatus(text, failed || doubts.length ? 'warning' : 'good');
+        sourceStatus(text, failed || doubts.length ? 'warning' : 'good', 'modbus');
     } catch (error) {
-        sourceStatus(cleanError(error).includes(device.host ?? device.path) ? cleanError(error) : t('twin.setup.source.readFailed', { address, error: cleanError(error) }), 'warning');
+        sourceStatus(cleanError(error).includes(device.host ?? device.path) ? cleanError(error) : t('twin.setup.source.readFailed', { address, error: cleanError(error) }), 'warning', 'modbus');
     }
 }
 $('#modbusRead').addEventListener('click', () => readModbus());
@@ -625,7 +663,7 @@ $('#pushRefresh').addEventListener('click', async () => {
     state.source = { kind: 'push' };
     state.log = null;
     offerSignals(names.map((name) => ({ id: name, name, unit: '', values: [] })));
-    sourceStatus(names.length ? t('twin.setup.source.pushSignals', { count: names.length }) : t('twin.setup.source.noKeys'), names.length ? 'good' : 'warning');
+    sourceStatus(names.length ? t('twin.setup.source.pushSignals', { count: names.length }) : t('twin.setup.source.noKeys'), names.length ? 'good' : 'warning', 'push');
 });
 
 // ---- Step 3: the mapping -------------------------------------------------------------------------------------------------------
@@ -713,7 +751,7 @@ function renderSteps() {
             const parameters = state.candidates.length - states;
             return [true, t('twin.setup.stepModelSaid', { states, parameters })];
         },
-        stepSource: () => [Boolean(state.source && state.signals.length), state.source ? ($('#sourceStatus').textContent || t('twin.setup.chosen')) : t('twin.setup.notChosen')],
+        stepSource: () => [Boolean(state.source && state.signals.length), state.source ? (cardStatusText(state.source.kind) || t('twin.setup.chosen')) : t('twin.setup.notChosen')],
         stepMapping: () => [!$('#openRoom').disabled, $('#mappingCount').textContent],
         stepFollow: () => [!$('#stepFollow').hidden, $('#followSummary').textContent],
         stepTabs: () => [!$('#stepTabs').hidden, $('#tabsSummary').textContent]
@@ -1451,7 +1489,7 @@ api.onContext(async (context) => {
     // was chosen while it is the same project.
     if (state.signals.length) {
         offerSignals(state.signals, { keep: sameProject });
-        if (state.log) sourceStatus(matchedText(), 'good');
+        if (state.log) sourceStatus(matchedText(), 'good', 'file');
         continueDemo();
         return;
     }
@@ -1488,7 +1526,7 @@ api.onContext(async (context) => {
             if ([...$('#modbusInterval').options].some((option) => Number(option.value) === saved.source.interval)) $('#modbusInterval').value = String(saved.source.interval);
             if (saved.source.map) showModbusMap(saved.source.map, saved.source.mapName);
         }
-        sourceStatus(saved.source.kind === 'file' ? t('twin.setup.source.lastFile', { fileName: saved.source.fileName }) : t('twin.setup.source.setUpBefore'));
+        sourceStatus(saved.source.kind === 'file' ? t('twin.setup.source.lastFile', { fileName: saved.source.fileName }) : t('twin.setup.source.setUpBefore'), '', saved.source.kind);
     }
 });
 

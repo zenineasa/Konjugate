@@ -972,5 +972,6 @@
     "twin.room.backToSetupTitle": "Go back to the setup?",
     "twin.room.backToSetupStops": "The twin stops.",
     "twin.room.keepRunning": "Keep it running",
-    "twin.room.stopAndGoBack": "Stop and go back"
+    "twin.room.stopAndGoBack": "Stop and go back",
+    "twin.setup.source.otherInUse": "The readings mapped below are still those from {source}, until this card finds its own."
 }

@@ -893,6 +893,7 @@
     "twin.setup.source.noMap": "先にレジスタマップを選んでください。機器のマニュアルから書いた、読み取るレジスタの CSV です。",
     "twin.setup.source.noTimeColumn": "{fileName} はほかのロガーの表ですが、日時の列が見つかりませんでした。推定カードの「データログを再生」で開いてください。読み方を確認されます。",
     "twin.setup.source.notAsItSeems": "{fileName} はほかのロガーの表ですが、見た目どおりに読み取れませんでした：{error}。推定カードの「データログを再生」で開いてください。読み方を確認されます。",
+    "twin.setup.source.otherInUse": "このカードが自分の計測値を見つけるまで、下で対応付けている計測値は {source} のものです。",
     "twin.setup.source.otherLogger": "{fileName} はほかのロガーの表です：数値が{columns, plural, other { # 列}}、{readings, plural, other {計測値 # 個}}{left}。それぞれが何かを下で指定してください。",
     "twin.setup.source.playedAt": "{fileName}（{speed}× で再生）",
     "twin.setup.source.playedFull": "{fileName}（全速で再生）",

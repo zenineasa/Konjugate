@@ -608,6 +608,8 @@
     "documents.allowHosted": "La requête a besoin de pages de {name}, réservé aux modèles de cet ordinateur. Les envoyer à {provider} cette fois ?",
     "documents.alreadyLinked": "{name} est déjà dans la liste.",
     "documents.appliedWithoutSource": "Elle est appliquée sans source.",
+    "documents.attachLabel": "Désigner des documents à l’assistant",
+    "documents.attachTitle": "Désignez un document ou un dossier à l’assistant : lié là où il se trouve, jamais copié",
     "documents.cannotRemove": "{name} est la source de {count, plural, one {# valeur} other {# valeurs} many {# de valeurs}} ; il reste dans la liste tant qu’elles le citent.",
     "documents.changedByHand": "Modifié à la main depuis qu’il a été tiré de {name}",
     "documents.changedSince": "{name} a changé depuis que {count, plural, one {une valeur en a été tirée} other {# valeurs en ont été tirées} many {# de valeurs en ont été tirées}}.",

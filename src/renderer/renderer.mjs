@@ -14653,7 +14653,7 @@ function avoidAssistantInspectorOverlap() {
 function setAssistantCollapsed(collapsed) {
     const panel = $('#assistantPanel');
     panel.classList.toggle('collapsed', collapsed);
-    $('#collapseAssistantPanel').textContent = collapsed ? '□' : '−';
+    $('#collapseAssistantPanel').replaceChildren(assistantIcon(collapsed ? 'expand' : 'minus'));
     $('#collapseAssistantPanel').ariaLabel = collapsed ? t('assistant.expandLabel') : t('assistant.collapseAssistantPanelLabel');
     $('#collapseAssistantPanel').ariaExpanded = String(!collapsed);
     requestAnimationFrame(clampAssistantPanel);
@@ -15176,6 +15176,7 @@ function renderAssistantTranscript() {
         outcome.className = 'assistantTranscriptOutcome';
         outcome.dataset.label = t('assistant.transcript.assistant');
         outcome.textContent = assistantOutcomeText(turn.outcome);
+        if (/^Asked: /.test(turn.outcome ?? '')) outcome.classList.add('asked');
         if (historyStore && !/^Apply again: /.test(turn.request)) {
             // A request can be saved, to run again later; ★ when it is saved.
             const row = document.createElement('div');
@@ -19830,9 +19831,39 @@ function setProjectDocuments(next) {
     renderAssistantDocuments();
 }
 
+// The assistant panel's line icons (the same as index.html's): drawn in the current colour, sized by CSS.
+function assistantIcon(name) {
+    // Inside the function, so a call made while the module is still starting finds them.
+    const paths = {
+        doc: '<path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8v3.4h3.4"/>',
+        folder: '<path d="M1.8 4.2h4l1.3 1.4h7v7.6H1.8z"/>',
+        picture: '<rect x="2" y="2.8" width="12" height="10.4" rx="1.4"/><circle cx="5.8" cy="6.4" r="1.2"/><path d="M2.5 12l3.8-3.6 2.6 2.4 2-1.8 2.6 2.6"/>',
+        minus: '<path d="M3.5 8h9"/>',
+        expand: '<rect x="3" y="3" width="10" height="10" rx="1.5"/>'
+    };
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'assistantIcon');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.innerHTML = paths[name];
+    return svg;
+}
+
+// The documents above the prompt take no room until there is one, or something to say about them.
+function syncAssistantDocumentsShown() {
+    $('#assistantDocuments').hidden = !documentsOffered() || (!$('#assistantDocumentList').childElementCount && $('#assistantDocumentsStatus').hidden);
+}
+
+// What was said about the documents stays a while, then leaves the prompt (the status bar keeps it until something else is said).
+let documentsSaidTimer = null;
 function sayDocuments(text) {
+    clearTimeout(documentsSaidTimer);
+    if (text) documentsSaidTimer = setTimeout(() => { if ($('#assistantDocumentsStatus').textContent === text && text !== folderProgressText) sayDocuments(''); }, 15000);
     $('#assistantDocumentsStatus').textContent = text;
     $('#assistantDocumentsStatus').hidden = !text;
+    syncAssistantDocumentsShown();
     if (text) $('#statusText').textContent = text;
     // A folder's progress line, once done, leaves the status bar too, unless something else was said there since.
     else if (folderProgressText && $('#statusText').textContent === folderProgressText) $('#statusText').textContent = '';
@@ -19840,8 +19871,10 @@ function sayDocuments(text) {
 
 // The strip: a row for each document, with its pages, where it may be sent (a button, to change it) and whether it is found; then each
 // folder (stage 3), with how many documents it holds, where they may be sent, and its documents under it, which the folder speaks for.
+// The folders whose documents are shown under them, by id; folded otherwise, so a folder of many takes one row.
+const openDocumentFolders = new Set();
 function renderAssistantDocuments() {
-    $('#assistantDocuments').hidden = !documentsOffered();
+    $('#attachDocuments').hidden = !documentsOffered();
     $('#shareWithDocumentsButton').hidden = !documentsOffered() || !(projectDocuments.length || projectDocumentFolders.length);
     const sendButton = (sendTo, name) => {
         const send = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentSend', textContent: sendTo === 'hosted' ? t('documents.hostedAllowed') : t('documents.localOnly') });
@@ -19861,21 +19894,32 @@ function renderAssistantDocuments() {
         const row = document.createElement('li');
         row.className = `assistantDocument ${runtime.state ?? ''}${inFolder ? ' inFolder' : ''}`;
         row.dataset.documentId = String(item.id);
+        if (inFolder && !openDocumentFolders.has(item.folder)) row.hidden = true;
         const name = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentName', textContent: inFolder ? item.inFolder ?? item.name : item.name });
         name.dataset.documentAction = 'open';
         name.title = [t('documents.openTitle'), ...(runtime.firstLines ?? [])].join('\n');
         const pages = Object.assign(document.createElement('small'), { textContent: isPictureDocument(item) ? t('documents.picture') : t('documents.pages', { count: item.pages ?? 0 }) });
-        const state = Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.state === 'missing' ? t('documents.state.missing') : runtime.state === 'changed' ? t('documents.state.changed') : runtime.state === 'found' ? t('documents.state.found') : '' });
+        // Only what needs looking at is said: a document found as it was says nothing.
+        const state = Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.state === 'missing' ? t('documents.state.missing') : runtime.state === 'changed' ? t('documents.state.changed') : '' });
         // A folder's document leaves the list with its folder; it is sent where its folder is unless the person allowed it alone.
-        row.append(name, pages, sendButton(item.sendTo), state, ...(inFolder ? [] : [removeButton(item.name)]));
+        // A folder's document is sent where its folder is, said once on the folder; one allowed apart from it says so itself.
+        const folderSendTo = inFolder ? projectDocumentFolders.find((folder) => folder.id === item.folder)?.sendTo : null;
+        row.append(assistantIcon(isPictureDocument(item) ? 'picture' : 'doc'), name, pages, ...(inFolder && item.sendTo === folderSendTo ? [] : [sendButton(item.sendTo)]), state, ...(inFolder ? [] : [removeButton(item.name)]));
         return row;
     };
     const folderRows = projectDocumentFolders.flatMap((folder) => {
         const runtime = folderRuntime.get(folder.id) ?? {};
         const own = projectDocuments.filter((item) => item.folder === folder.id);
         const row = document.createElement('li');
-        row.className = `assistantDocument assistantDocumentFolder ${runtime.state ?? ''}`;
+        const open = openDocumentFolders.has(folder.id);
+        row.className = `assistantDocument assistantDocumentFolder ${runtime.state ?? ''}${open ? ' open' : ''}`;
         row.dataset.folderId = String(folder.id);
+        // ▸ opens the folder's documents under it, ▾ folds them again.
+        const toggle = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantFolderToggle', textContent: '▸' });
+        toggle.dataset.documentAction = 'toggleFolder';
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.ariaLabel = folder.name;
+        toggle.disabled = !own.length;
         const name = Object.assign(document.createElement('span'), { className: 'assistantDocumentName', textContent: folder.name });
         name.title = folder.link.path ?? folder.link.relativePath ?? '';
         const count = Object.assign(document.createElement('small'), { textContent: t('documents.folderCount', { count: own.length }) });
@@ -19886,10 +19930,11 @@ function renderAssistantDocuments() {
             : Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.more ? t('documents.folderMore', { count: runtime.more }) : '' });
         if (action) state.dataset.documentAction = action;
         if (action === 'confirmFolder') state.title = t('documents.readFolderTitle', { path: runtime.path ?? '' });
-        row.append(name, count, sendButton(folder.sendTo), state, removeButton(folder.name));
+        row.append(toggle, assistantIcon('folder'), name, count, sendButton(folder.sendTo), state, removeButton(folder.name));
         return [row, ...own.map((item) => documentRow(item, { inFolder: true }))];
     });
     $('#assistantDocumentList').replaceChildren(...projectDocuments.filter((item) => !item.folder || !projectDocumentFolders.some((folder) => folder.id === item.folder)).map((item) => documentRow(item)), ...folderRows);
+    syncAssistantDocumentsShown();
 }
 
 // Each path linked (a document) or put into the FMU library (an FMU), as Point to a document… and a drop on the panel do; the status
@@ -19929,6 +19974,8 @@ async function linkDocumentFolder(folder) {
     if (already) { sayDocuments(t('documents.alreadyLinked', { name: already.name })); return; }
     const entry = { id: nextSourceId(projectDocuments, projectDocumentFolders), name: folder.name, link: folder.link, sendTo: 'local' };
     recordDocumentFolderConsent(folder.link.path);
+    // Opened, so the person sees what was found in it.
+    openDocumentFolders.add(entry.id);
     setProjectDocumentFolders([...projectDocumentFolders, entry]);
     sayDocuments(t('documents.readingFolder', { name: entry.name }));
     await syncDocumentFolders({ only: entry.id, tell: true });
@@ -20418,6 +20465,26 @@ function applyDocumentSources(change) {
 if (window.assistantDocuments) {
     // Shown from the start, in a new window too, not only once a project is opened.
     renderAssistantDocuments();
+    // The clip under the prompt opens Point to a document… and Point to a folder…; a choice, Escape or a click elsewhere closes it.
+    const attachMenu = $('#assistantAttachMenu');
+    const showAttachMenu = (shown) => {
+        attachMenu.hidden = !shown;
+        $('#attachDocuments').setAttribute('aria-expanded', String(shown));
+        if (shown) $('#pointToDocument').focus();
+    };
+    $('#attachDocuments').addEventListener('click', () => showAttachMenu(attachMenu.hidden));
+    attachMenu.addEventListener('click', () => showAttachMenu(false));
+    attachMenu.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') { event.stopPropagation(); showAttachMenu(false); $('#attachDocuments').focus(); }
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const items = [...attachMenu.querySelectorAll('[role="menuitem"]')];
+            items[(items.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+        }
+    });
+    document.addEventListener('pointerdown', (event) => {
+        if (!attachMenu.hidden && !attachMenu.contains(event.target) && !$('#attachDocuments').contains(event.target)) showAttachMenu(false);
+    });
     $('#pointToDocument').addEventListener('click', async () => linkAssistantDocuments(await window.assistantDocuments.choose()));
     // A long read of a folder says how far it has got; the line is cleared after, unless the read has more to say.
     window.assistantDocuments.onFolderProgress?.(({ folderId, done, total }) => {
@@ -20489,6 +20556,11 @@ if (window.assistantDocuments) {
 async function documentFolderAction(id, action) {
     const folder = projectDocumentFolders.find((entry) => entry.id === id);
     if (!folder) return;
+    if (action === 'toggleFolder') {
+        if (!openDocumentFolders.delete(id)) openDocumentFolders.add(id);
+        renderAssistantDocuments();
+        return;
+    }
     if (action === 'send') {
         const sendTo = folder.sendTo === 'hosted' ? 'local' : 'hosted';
         projectDocumentFolders = projectDocumentFolders.map((entry) => (entry.id === id ? { ...entry, sendTo } : entry));

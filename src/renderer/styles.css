@@ -654,9 +654,10 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantWindowActions { display: flex; flex: none; align-items: center; gap: 2px; }
 .assistantPanel > header button { display: grid; width: 28px; height: 28px; place-items: center; padding: 0; color: #60747f; background: transparent; border: 0; border-radius: 4px; font-size: 15px; }
 .assistantPanel > header button:hover { color: #b9c9d0; background: #1a2a34; }
-/* History and New say what they are; the window's own controls stay as the usual symbols. */
-.assistantPanel > header button.assistantTextAction { width: auto; padding: 0 8px; font-size: var(--assistant-caption); font-weight: 650; letter-spacing: .02em; }
-.assistantPanel > header button.assistantTextAction[hidden] { display: none; }
+/* Every header action is a line icon, named by its tooltip and label; History and New are set a little apart from the window's own. */
+.assistantPanel > header button.assistantHeaderIcon[hidden] { display: none; }
+.assistantPanel > header #newAssistantConversation { margin-right: 6px; }
+.assistantIcon { display: block; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .assistantPanel > header button:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(66 201 188 / 30%); }
 .assistantPanel.collapsed { height: auto; min-height: 0; }
 .assistantPanel.collapsed > :not(header) { display: none; }
@@ -859,17 +860,32 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantProgress pre { max-height: 160px; margin: 0; padding: 7px 8px; overflow: auto; color: #a9bcc4; background: rgb(0 0 0 / 22%); border-radius: 3px; font-size: var(--assistant-caption); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The prompt, pinned below the conversation: it grows with what is typed, up to a few lines. */
-.assistantPromptForm { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px var(--assistant-gutter) 12px; background: #0b1820; border-top: 1px solid #263742; }
+.assistantPromptForm { position: relative; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px var(--assistant-gutter) 12px; background: #0b1820; border-top: 1px solid #263742; }
 .assistantPromptForm label { color: #718690; font-size: var(--assistant-caption); font-weight: 650; letter-spacing: .04em; }
 .assistantPromptHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .assistantSendShortcut { color: #566b75; font-size: var(--assistant-caption); }
-.assistantPromptForm textarea { width: 100%; min-height: 48px; max-height: 168px; resize: none; padding: 8px 10px; color: #d0dde2; background: #09151d; border: 1px solid #30434e; border-radius: 5px; outline: none; font: inherit; font-size: var(--assistant-body); line-height: 1.5; }
-.assistantPromptForm textarea:focus { border-color: #4c8e8a; box-shadow: 0 0 0 2px rgb(66 201 188 / 8%); }
-.assistantPromptForm > div { display: flex; align-items: center; gap: 8px; }
-.assistantPromptForm > div select { min-width: 0; height: 30px; flex: 1; padding: 0 8px; overflow: hidden; color: #9fb2ba; background: #0a161e; border: 1px solid #293d47; border-radius: 4px; font-size: var(--assistant-caption); text-overflow: ellipsis; }
-.assistantPromptForm .assistantManageConfigurations { flex: none; min-width: 30px; width: 30px; height: 30px; padding: 0; color: #78909a; background: #172630; border: 1px solid #30444e; border-radius: 4px; font-size: var(--assistant-body); }
-.assistantPromptForm button { flex: none; min-width: 112px; height: 30px; padding: 0 12px; color: #09201e; background: var(--accent); border: 0; border-radius: 4px; font-size: var(--assistant-caption); font-weight: 700; }
-.assistantPromptForm button:disabled { color: #647780; background: #24343d; cursor: default; }
+/* The composer: one card holding the documents, the request and a bar under it, lit as a whole while it is being written in. */
+.assistantComposer { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); background: #09151d; border: 1px solid #2c404a; border-radius: 8px; transition: border-color .12s, box-shadow .12s; }
+.assistantComposer:focus-within { border-color: #4c8e8a; box-shadow: 0 0 0 3px rgb(66 201 188 / 8%); }
+.assistantPromptForm textarea { width: 100%; min-height: 48px; max-height: 168px; resize: none; padding: 10px 12px 4px; color: #d0dde2; background: transparent; border: 0; outline: none; font: inherit; font-size: var(--assistant-body); line-height: 1.5; }
+.assistantComposerBar { display: flex; align-items: center; gap: 6px; padding: 4px 6px 6px; }
+.assistantComposerTools { display: flex; flex: none; align-items: center; gap: 1px; }
+.assistantComposerBar select { min-width: 0; height: 28px; flex: 1; margin-left: auto; padding: 0 8px; overflow: hidden; color: #9fb2ba; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: var(--assistant-caption); text-align: right; text-overflow: ellipsis; cursor: pointer; }
+.assistantComposerBar select:hover, .assistantComposerBar select:focus-visible { color: #c8d6dc; background: #12232c; border-color: #2c404a; outline: none; }
+.assistantPromptForm .assistantToolButton { display: grid; flex: none; place-items: center; width: 28px; min-width: 28px; height: 28px; padding: 0; color: #6f8792; background: transparent; border: 0; border-radius: 6px; }
+.assistantPromptForm .assistantToolButton[hidden] { display: none; }
+.assistantPromptForm .assistantToolButton:hover, .assistantPromptForm .assistantToolButton[aria-expanded="true"] { color: #9ee3db; background: #12232c; }
+.assistantPromptForm .assistantToolButton:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(66 201 188 / 30%); }
+.assistantPromptForm #generateAssistantProposal { flex: none; min-width: 0; height: 28px; padding: 0 14px; color: #09201e; background: var(--accent); border: 0; border-radius: 6px; font-size: var(--assistant-caption); font-weight: 700; }
+.assistantPromptForm #generateAssistantProposal:hover:not(:disabled) { filter: brightness(1.08); }
+.assistantPromptForm #generateAssistantProposal:disabled { color: #647780; background: #1d2d36; cursor: default; }
+.assistantComposer .assistantPlanUsage { margin: 0; padding: 6px 12px 8px; border-top: 1px solid #1b2c35; }
+/* Point to a document… and Point to a folder…, from the clip: a small menu over the bar. */
+.assistantAttachMenu { position: absolute; bottom: calc(100% - 34px); left: 6px; z-index: 5; display: grid; min-width: 210px; padding: 4px; background: #0e1d26; border: 1px solid #2f4651; border-radius: 8px; box-shadow: 0 12px 28px rgb(0 0 0 / 45%); }
+.assistantAttachMenu[hidden] { display: none; }
+.assistantAttachMenu button { display: flex; align-items: center; gap: 9px; min-width: 0; height: 32px; padding: 0 10px; color: #c6d4da; background: transparent; border: 0; border-radius: 5px; font-size: var(--assistant-body); font-weight: 500; text-align: left; white-space: nowrap; }
+.assistantAttachMenu button:hover, .assistantAttachMenu button:focus-visible { color: #e3eef1; background: #173039; outline: none; }
+.assistantAttachMenu button .assistantIcon { color: #74ddd3; }
 
 .canvas {
     position: fixed; inset: calc(var(--title-height) + var(--tools-height)) var(--dock-width) 0 var(--rail-width); overflow: hidden;
@@ -3256,30 +3272,35 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .arrayToast button { color: #62e1d5; background: none; border: 1px solid #31525a; border-radius: 5px; padding: 3px 9px; font-size: 10px; }
 
 /* Documents the assistant reads (docs/proposals/assistantDocuments.md): the strip above the request, a value's source, the notice and Check again. */
-.assistantDocuments { display: grid; gap: 6px; margin: 0 12px 8px; padding: 8px 10px; background: #0a161e; border: 1px solid #263943; border-radius: 6px; }
-.assistantDocuments[hidden] { display: none; }
-.assistantDocumentsBar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.assistantDocumentsTitle { color: #8ea1aa; font-size: var(--assistant-caption); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; margin-right: auto; }
-.assistantDocumentsBar button { padding: 3px 8px; color: #74ddd3; background: transparent; border: 1px solid #2b4a50; border-radius: 4px; font-size: var(--assistant-caption); cursor: pointer; }
-.assistantDocumentsBar button:hover { background: rgb(66 201 188 / 9%); }
-.assistantPanel ul.assistantDocumentList { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.assistantPanel .assistantDocuments { display: grid; gap: 4px; padding: 8px 8px 2px; border: 0; }
+.assistantPanel .assistantDocuments[hidden] { display: none; }
+/* Each document a slim row with its kind's icon: a folder's documents fold under it, opened with its arrow. */
+.assistantPanel ul.assistantDocumentList { display: grid; gap: 2px; max-height: 132px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .assistantPanel ul.assistantDocumentList:empty { display: none; }
-.assistantDocument { display: flex; align-items: center; gap: 6px; min-width: 0; color: #aab9c1; font-size: var(--assistant-caption); }
-.assistantDocument > button { min-width: 0; padding: 2px 4px; color: #8ea1aa; background: transparent; border: 0; border-radius: 3px; font-size: var(--assistant-caption); cursor: pointer; }
-.assistantDocument > button:first-child { flex: 1; overflow: hidden; color: #c0cfd5; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.assistantDocument > button:hover { background: #12232c; }
+.assistantDocument { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 26px; padding: 0 4px 0 6px; color: #aab9c1; background: #0f1f28; border: 1px solid #1f333d; border-radius: 6px; font-size: var(--assistant-caption); }
+.assistantDocument[hidden] { display: none; }
+.assistantDocument > .assistantIcon { flex: none; width: 13px; height: 13px; color: #74ddd3; }
+.assistantDocument > button { min-width: 0; height: 22px; padding: 0 5px; color: #8ea1aa; background: transparent; border: 0; border-radius: 4px; font-size: var(--assistant-caption); cursor: pointer; }
+.assistantDocument > button.assistantDocumentName, .assistantDocument > .assistantDocumentName { flex: 1; overflow: hidden; color: #c8d6dc; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.assistantDocument > button:hover { color: #d7e3e8; background: #173039; }
 .assistantDocument small { flex: none; color: #617681; }
-/* A folder pointed to (stage 3), and its documents under it, which it speaks for. */
-.assistantDocumentFolder > .assistantDocumentName { flex: 1; overflow: hidden; padding: 2px 4px; color: #c0cfd5; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.assistantDocumentFolder.missing > .assistantDocumentName { color: #e0c07a; }
-.assistantDocument.inFolder { padding-left: 14px; }
+.assistantDocument .assistantDocumentSend { height: 20px; padding: 0 7px; color: #8ea1aa; border: 1px solid #27404a; border-radius: 10px; font-size: var(--assistant-caption); font-weight: 500; }
+.assistantDocument .assistantDocumentSend[aria-pressed="true"] { color: #8cc8e8; background: rgb(110 175 220 / 9%); border-color: rgb(110 175 220 / 30%); }
+.assistantDocument .assistantDocumentRemove { width: 22px; padding: 0; color: #5f7480; font-size: 14px; }
+.assistantDocument .assistantDocumentRemove:hover { color: #e0a0a6; background: rgb(185 75 85 / 12%); }
 .assistantDocument .assistantDocumentState { flex: none; color: #617681; }
 .assistantDocument.changed .assistantDocumentState { padding: 1px 6px; color: #e0c07a; background: rgb(214 170 80 / 10%); border-radius: 8px; }
 .assistantDocument.missing .assistantDocumentState { padding: 1px 6px; color: #d68a91; background: rgb(185 75 85 / 10%); border-radius: 8px; }
-.assistantDocument .assistantDocumentSend[aria-pressed="true"] { color: #83bfe0; }
-.assistantDocumentsStatus { margin: 0; color: #8ea1aa; font-size: var(--assistant-caption); }
+button.assistantDocumentState { color: #e0c07a; border: 1px solid rgb(214 170 80 / 35%) !important; }
+.assistantDocumentFolder > .assistantDocumentName { font-weight: 600; }
+.assistantDocumentFolder.missing > .assistantDocumentName { color: #e0c07a; }
+.assistantDocument .assistantFolderToggle { width: 20px; padding: 0; color: #6f8792; font-size: 10px; transition: transform .12s; }
+.assistantDocumentFolder.open .assistantFolderToggle { transform: rotate(90deg); }
+.assistantDocument.inFolder { margin-left: 16px; background: transparent; border-color: transparent; }
+.assistantDocument.inFolder:hover { background: #0f1f28; }
+.assistantDocumentsStatus { margin: 0; padding: 2px 4px; color: #8ea1aa; font-size: var(--assistant-caption); line-height: 1.45; }
 .assistantDocumentsStatus[hidden] { display: none; }
-.assistantPanel.showingHistory > .assistantDocuments { display: none; }
+.assistantPanel.showingHistory .assistantDocuments { display: none; }
 .documentSource { padding: 0; color: #74ddd3; background: transparent; border: 0; font: inherit; text-align: left; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 .documentSource:hover { color: #9cefe6; }
 .documentSource.changedByHand { color: #8a9ca5; text-decoration: none; cursor: default; }
@@ -3296,3 +3317,12 @@ td > .valueSourceLine { font-size: 10px; }
 .documentCheckList { display: grid; gap: 8px; max-height: 50vh; margin: 8px 0; padding: 0; overflow: auto; list-style: none; }
 .documentCheckList li { display: grid; gap: 6px; padding: 8px 10px; background: rgb(255 255 255 / 2%); border: 1px solid #22343e; border-radius: 5px; user-select: text; }
 .documentCheckList li button { justify-self: start; }
+
+/* A question from the assistant: its suggestions under it and Dismiss at their end, quietly, in one card with no rules across it. */
+#assistantClarification:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+#assistantClarification .assistantSummary { grid-column: 1 / -1; padding-bottom: 10px; border-bottom: 0; }
+#assistantClarification > footer { grid-column: 2; position: static; padding: 0 12px 12px 0; background: transparent; border-top: 0; }
+#assistantClarification > footer button { height: 26px; padding: 0 10px; color: #7d929c; border-color: #2a3d47; border-radius: 6px; }
+#assistantClarification > footer button:hover { color: #c3d1d7; background: #12232c; }
+/* While the question is on screen it is said once, in its card, not again as the turn's outcome above it. */
+#assistantBody:has(#assistantClarification:not([hidden])) .assistantTranscriptTurn:last-child .assistantTranscriptOutcome.asked { display: none; }

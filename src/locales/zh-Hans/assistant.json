@@ -608,6 +608,8 @@
     "documents.allowHosted": "该请求需要 {name} 的页面,而它被限制为仅供这台计算机上的模型使用。这次是否将它们发送给 {provider}?",
     "documents.alreadyLinked": "{name} 已在列表中。",
     "documents.appliedWithoutSource": "将在没有来源的情况下应用。",
+    "documents.attachLabel": "为助手指向文档",
+    "documents.attachTitle": "为助手指向文档或文件夹：在原位置链接，从不复制",
     "documents.cannotRemove": "{name} 是 {count, plural, other {# 个值}}的来源;只要它们还在引用,它就保留在列表中。",
     "documents.changedByHand": "自从 {name} 中取值以来已被手动更改",
     "documents.changedSince": "从 {name} 中取得 {count, plural, other {# 个值}}之后,它已发生更改。",

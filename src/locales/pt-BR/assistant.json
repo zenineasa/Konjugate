@@ -608,6 +608,8 @@
     "documents.allowHosted": "A solicitação precisa de páginas de {name}, que é mantido apenas em modelos neste computador. Enviá-las para {provider} desta vez?",
     "documents.alreadyLinked": "{name} já está na lista.",
     "documents.appliedWithoutSource": "Ele é aplicado sem fonte.",
+    "documents.attachLabel": "Apontar documentos para o assistente",
+    "documents.attachTitle": "Aponte um documento ou uma pasta para o assistente: vinculado onde está, nunca copiado",
     "documents.cannotRemove": "{name} é a fonte de {count, plural, one {# valor} many {# de valores} other {# valores}}; ele continua na lista enquanto eles o citarem.",
     "documents.changedByHand": "Alterado à mão desde que foi tirado de {name}",
     "documents.changedSince": "{name} mudou desde que {count, plural, one {um valor foi tirado} many {# de valores foram tirados} other {# valores foram tirados}} dele.",

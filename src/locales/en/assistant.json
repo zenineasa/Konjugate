@@ -680,6 +680,8 @@
     "assistant.proposal.notPagesRequest": "A pages answer (responseKind pages) asks for pages before proposing: up to 10, each a document's id and a page number, or what to look for (lookingFor), with a document's id or without.",
     "assistant.elsewhere.documents.what": "Pointing the assistant at a document, or changing where one may be sent",
     "assistant.elsewhere.documents.where": "Model assistant › Documents › Point to a document…",
+    "documents.attachLabel": "Point the assistant to documents",
+    "documents.attachTitle": "Point the assistant to a document or a folder: linked where it is, never copied",
     "documents.heading": "Documents",
     "documents.pointTo": "Point to a document…",
     "documents.pointToTitle": "Link a datasheet, a drawing, a report, a paper or a photo of a nameplate where it is on this computer: it is read, not copied",

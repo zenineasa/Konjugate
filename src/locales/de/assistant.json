@@ -608,6 +608,8 @@
     "documents.allowHosted": "Die Anfrage braucht Seiten von {name}, das auf Modelle auf diesem Computer beschränkt ist. Diesmal an {provider} senden?",
     "documents.alreadyLinked": "{name} steht schon in der Liste.",
     "documents.appliedWithoutSource": "Er wird ohne Quelle übernommen.",
+    "documents.attachLabel": "Den Assistenten auf Dokumente verweisen",
+    "documents.attachTitle": "Den Assistenten auf ein Dokument oder einen Ordner verweisen: verknüpft, wo es liegt, nie kopiert",
     "documents.cannotRemove": "{name} ist die Quelle von {count, plural, one {# Wert} other {# Werten}}; es bleibt in der Liste, solange sie es zitieren.",
     "documents.changedByHand": "Von Hand geändert, seit er aus {name} übernommen wurde",
     "documents.changedSince": "{name} hat sich geändert, seit {count, plural, one {ein Wert} other {# Werte}} daraus übernommen {count, plural, one {wurde} other {wurden}}.",

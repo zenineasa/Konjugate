@@ -608,6 +608,8 @@
     "documents.allowHosted": "このリクエストには {name} のページが必要ですが、このドキュメントはこのコンピューター上のモデルだけに限定されています。今回に限り {provider} に送りますか?",
     "documents.alreadyLinked": "{name} はすでにリストにあります。",
     "documents.appliedWithoutSource": "出典なしで適用されます。",
+    "documents.attachLabel": "アシスタントにドキュメントを指定",
+    "documents.attachTitle": "アシスタントにドキュメントまたはフォルダーを指定します。元の場所にリンクされ、コピーはされません",
     "documents.cannotRemove": "{name} は{count, plural, other {# 件の値}}の出典です。引用されている間は、リストに残ります。",
     "documents.changedByHand": "{name} から取り込んだ後に手で変更されました",
     "documents.changedSince": "{name} は、{count, plural, other {# 件の値}}を取り込んだ後に変更されています。",

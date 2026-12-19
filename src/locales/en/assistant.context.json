@@ -451,6 +451,8 @@
     "assistant.elsewhere.twin.where": "In the assistant panel: where in the app a person does what the .what message names, after it. › separates the steps a person takes; each step is a label of the app, and must be that label as it is translated (a card, a tab, a button, a field).",
     "assistant.elsewhere.scenarios.what": "In the assistant panel, when the model answers that a request is done in the app, not by the assistant: what the request asked for, in bold, before where in the app it is done (the .where message). Name controls as the app's own labels are translated.",
     "assistant.elsewhere.scenarios.where": "In the assistant panel: where in the app a person does what the .what message names, after it. › separates the steps a person takes; each step is a label of the app, and must be that label as it is translated (a card, a tab, a button, a field).",
+    "documents.attachLabel": "Accessible name of the paperclip button under the assistant's prompt; it opens a menu with Point to a document… and Point to a folder….",
+    "documents.attachTitle": "Tooltip of the paperclip button under the assistant's prompt.",
     "documents.from": "A button that opens the document at the page; {name} is a file name.",
     "documents.pointToFolder": "A button in the assistant panel's Documents strip, beside Point to a document…; it opens a folder chooser.",
     "documents.pointToFolderTitle": "Tooltip of the Point to a folder… button.",

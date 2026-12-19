@@ -206,7 +206,8 @@ contextBridge.exposeInMainWorld('assistantDocuments', {
     text: (document, projectPath, keep = true) => ipcRenderer.invoke('documentsText', { document, projectPath, keep }),
     // The bytes of a linked document, for its pages without text to be drawn as pictures.
     bytes: (document, projectPath) => ipcRenderer.invoke('documentsBytes', { document, projectPath }),
-    open: (document, projectPath, page) => ipcRenderer.invoke('documentsOpen', { document, projectPath, page }),
+    // Opened in Konjugate's own viewer at `page`, `quote` marked there (or, read from a picture of the page, said to be checked there).
+    open: (document, projectPath, page, quote = '', onPicture = false) => ipcRenderer.invoke('documentsOpen', { document, projectPath, page, quote, onPicture }),
     locate: (document, projectPath, keep = true) => ipcRenderer.invoke('documentsLocate', { document, projectPath, keep }),
     cacheUsage: () => ipcRenderer.invoke('documentsCacheUsage'),
     clearCache: () => ipcRenderer.invoke('documentsCacheClear'),

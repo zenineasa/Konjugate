@@ -1,0 +1,40 @@
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; font-src 'self' data:">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title data-i18n="documents.viewer.title">Document</title>
+    <link rel="stylesheet" href="viewer.css">
+    <link rel="stylesheet" href="../language.css">
+</head>
+<body>
+    <!-- Konjugate's own document viewer (docs/proposals/assistantDocuments.md, stage 4): a document a value was taken from, opened at the
+         page its quote is on, the quote marked where its words are. -->
+    <header class="titleBar">
+        <div class="title"><img src="../../assets/icon.svg" alt=""><strong translate="no">Konjugate</strong><span id="viewerTitle"></span></div>
+        <div class="windowControls"><button id="minimize" type="button" aria-label="Minimize" data-i18n-attr="aria-label:frame.minimizeButtonLabel">−</button><button id="maximize" type="button" aria-label="Maximize" data-i18n-attr="aria-label:frame.maximizeButton">□</button><button id="close" class="close" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></div>
+    </header>
+    <nav class="viewerBar" aria-label="Document" data-i18n-attr="aria-label:documents.viewer.toolbar">
+        <span class="viewerGroup">
+            <button id="previousPage" type="button" class="viewerIcon" aria-label="Previous page" title="Previous page" data-i18n-attr="aria-label:documents.viewer.previous;title:documents.viewer.previous"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+            <label class="viewerPage"><span class="visuallyHidden" data-i18n="documents.viewer.page">Page</span><input id="pageNumber" type="text" inputmode="numeric" autocomplete="off" value="1"></label>
+            <span id="pageCount" class="viewerPageCount"></span>
+            <button id="nextPage" type="button" class="viewerIcon" aria-label="Next page" title="Next page" data-i18n-attr="aria-label:documents.viewer.next;title:documents.viewer.next"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+        </span>
+        <span class="viewerGroup">
+            <button id="zoomOut" type="button" class="viewerIcon" aria-label="Zoom out" title="Zoom out" data-i18n-attr="aria-label:documents.viewer.zoomOut;title:documents.viewer.zoomOut"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3.5 8h9"/></svg></button>
+            <button id="zoomLevel" type="button" class="viewerZoom" title="Fit the page's width" data-i18n-attr="title:documents.viewer.fitWidth">100%</button>
+            <button id="zoomIn" type="button" class="viewerIcon" aria-label="Zoom in" title="Zoom in" data-i18n-attr="aria-label:documents.viewer.zoomIn;title:documents.viewer.zoomIn"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg></button>
+        </span>
+        <span class="viewerGroup viewerEnd">
+            <button id="showQuote" type="button" class="viewerText" hidden data-i18n="documents.viewer.showQuote">Go to the quote</button>
+            <button id="openOutside" type="button" class="viewerText" title="Open the document in the app this computer opens it with" data-i18n="documents.viewer.openOutside" data-i18n-attr="title:documents.viewer.openOutsideTitle">Open in another app</button>
+        </span>
+    </nav>
+    <p id="quoteBanner" class="quoteBanner" role="status" hidden></p>
+    <main id="pages" class="viewerPages" tabindex="0" aria-live="off"></main>
+    <script type="module" src="viewer.mjs"></script>
+</body>
+</html>

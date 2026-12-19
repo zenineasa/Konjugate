@@ -29,7 +29,7 @@ const rootDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const baselinePath = join(rootDirectory, 'tests', 'i18nHardcodedText.baseline.json');
 
 // The code that draws what a person reads. The engine, the CLIs and modules that only compute are not UI.
-const uiDirectories = ['src/renderer', 'src/exampleGuide', 'src/providerEditor', 'src/twinWindow', 'src/tutorials'];
+const uiDirectories = ['src/renderer', 'src/exampleGuide', 'src/providerEditor', 'src/twinWindow', 'src/tutorials', 'src/documentViewer'];
 const uiFiles = ['src/main.mjs'];
 
 // Words a person reads: two letters or more, once interpolations and markup are taken out.

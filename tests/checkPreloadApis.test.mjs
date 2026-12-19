@@ -82,7 +82,7 @@ test('the preloads of add-ons\' pages are interfaces for code elsewhere, and are
 
 test('the app\'s own windows are all read, through their pages\' modules', async () => {
     const { checked, skipped } = await preloadApiFindings(join(import.meta.dirname, '..', 'src'));
-    assert.deepEqual(checked.map((window) => window.file).sort(), ['src/exampleGuide/preload.cjs', 'src/preload.mjs', 'src/providerEditor/preload.cjs', 'src/twinWindow/preload.cjs']);
+    assert.deepEqual(checked.map((window) => window.file).sort(), ['src/documentViewer/preload.cjs', 'src/exampleGuide/preload.cjs', 'src/preload.mjs', 'src/providerEditor/preload.cjs', 'src/twinWindow/preload.cjs']);
     assert.deepEqual(skipped.sort(), ['src/addonPreload.cjs', 'src/launcherPreload.cjs']);
     const project = checked.find((window) => window.file === 'src/preload.mjs');
     assert.ok(project.members > 100 && project.modules > 50, 'The project window\'s whole interface, and the modules its page loads.');

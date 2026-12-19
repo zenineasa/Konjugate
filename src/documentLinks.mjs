@@ -80,7 +80,11 @@ export async function documentTextOf(document, { projectPath = null, cache, keep
 // found or is not a document read.
 export async function documentBytesOf(document, { projectPath = null } = {}) {
     const path = await resolveDocument(document?.link, projectPath);
-    if (!path) return null;
+    return path ? documentBytesAt(path) : null;
+}
+
+// The same, for a document already found at `path` (the document viewer's, which holds the path it opened).
+export async function documentBytesAt(path) {
     const kind = documentKind(path);
     if (!kind) return null;
     if ((await stat(path)).size > maximumDocumentBytes) throw new LocalizedError('documents.error.tooLarge', { megabytes: Math.round(maximumDocumentBytes / 1024 / 1024) });

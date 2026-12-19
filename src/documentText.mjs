@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pageLayout } from './documentPageText.mjs';
 import { LocalizedError } from './i18n.mjs';
 
 export const documentTextVersion = 1;
@@ -39,31 +40,6 @@ export const maximumDocumentBytes = 200 * 1024 * 1024;
 
 export const fingerprintOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-// A page's lines: its pieces of text grouped by the height they stand at (within a third of the text's size), each line's pieces in
-// order across, a gap wider than a space kept as two spaces, so a table's columns stay apart.
-function pageLines(items) {
-    const pieces = items.filter((item) => typeof item.str === 'string' && item.str.trim())
-        .map((item) => ({ text: item.str, x: item.transform[4], y: item.transform[5], size: Math.abs(item.transform[3]) || 10, width: item.width ?? 0 }));
-    pieces.sort((a, b) => b.y - a.y || a.x - b.x);
-    const lines = [];
-    for (const piece of pieces) {
-        const line = lines.find((candidate) => Math.abs(candidate.y - piece.y) <= Math.max(candidate.size, piece.size) / 3);
-        if (line) line.pieces.push(piece);
-        else lines.push({ y: piece.y, size: piece.size, pieces: [piece] });
-    }
-    lines.sort((a, b) => b.y - a.y);
-    return lines.map((line) => {
-        const ordered = line.pieces.sort((a, b) => a.x - b.x);
-        let text = '';
-        let end = null;
-        for (const piece of ordered) {
-            if (end !== null) text += piece.x - end > piece.size * 1.5 ? '  ' : piece.x - end > piece.size * 0.1 ? ' ' : '';
-            text += piece.text;
-            end = piece.x + piece.width;
-        }
-        return text.replace(/[ \t]+$/, '');
-    }).filter(Boolean);
-}
 
 // { pages: [text of page 1, …], title } of a PDF's bytes. A page with no text (a scan, a drawing) is ''.
 export async function readPdfText(bytes) {
@@ -89,7 +65,7 @@ export async function readPdfText(bytes) {
         for (let number = 1; number <= pdf.numPages; number += 1) {
             const page = await pdf.getPage(number);
             const content = await page.getTextContent();
-            pages.push(pageLines(content.items).join('\n'));
+            pages.push(pageLayout(content.items).text);
             page.cleanup();
         }
         const title = String((await pdf.getMetadata().catch(() => null))?.info?.Title ?? '').trim();

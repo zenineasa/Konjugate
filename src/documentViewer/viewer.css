@@ -1,0 +1,66 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+:root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #09131b; }
+* { box-sizing: border-box; }
+body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; margin: 0; color: #9eb0b9; background: #09131b; }
+.visuallyHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.titleBar { flex: 0 0 auto; display: flex; height: 38px; align-items: center; justify-content: space-between; background: #081119; border-bottom: 1px solid #253944; -webkit-app-region: drag; user-select: none; }
+.title { display: flex; min-width: 0; align-items: center; gap: 8px; padding-left: 12px; }
+.title img { width: 18px; height: 18px; }
+.title strong { color: #edf5f6; font-size: 11px; }
+.title span { min-width: 0; margin-left: 12px; overflow: hidden; color: #9fb2ba; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.windowControls { display: flex; height: 100%; -webkit-app-region: no-drag; }
+.windowControls button { width: 44px; color: #8499a3; background: transparent; border: 0; font-size: 14px; }
+.windowControls button:hover { background: #182730; }
+.windowControls .close:hover { color: white; background: #d64853; }
+
+/* The bar: pages, zoom, and on the right the quote and the system's own viewer. */
+.viewerBar { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; padding: 6px 10px; background: #0b1820; border-bottom: 1px solid #1f323c; }
+.viewerGroup { display: flex; align-items: center; gap: 2px; }
+.viewerEnd { gap: 6px; margin-left: auto; }
+.viewerBar button { display: grid; place-items: center; height: 28px; padding: 0; color: #8ea4ae; background: transparent; border: 1px solid transparent; border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; }
+.viewerBar button:hover:not(:disabled) { color: #d4e2e7; background: #152831; }
+.viewerBar button:disabled { opacity: .35; cursor: default; }
+.viewerBar button:focus-visible, .viewerPage input:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(66 201 188 / 35%); }
+.viewerBar button[hidden] { display: none; }
+.viewerIcon { width: 28px; }
+.viewerIcon svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.viewerZoom { min-width: 52px; font-variant-numeric: tabular-nums; }
+.viewerText { padding: 0 10px !important; border-color: #284049 !important; }
+#showQuote { color: #0a201e; background: #5fd0c5; border-color: transparent !important; font-weight: 650; }
+#showQuote:hover { color: #0a201e !important; background: #78ddd3 !important; }
+.viewerPage input { width: 42px; height: 26px; color: #dce8ec; text-align: center; background: #08131a; border: 1px solid #2a3e48; border-radius: 5px; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+.viewerPageCount { padding: 0 6px 0 4px; color: #6f8792; font-size: 12px; white-space: nowrap; }
+
+/* What the quote is, and whether it is marked: found, on a picture (the person checks it) or not on the page as the document is now. */
+.quoteBanner { flex: 0 0 auto; margin: 0; padding: 8px 14px; color: #cfe7e3; background: #0e2a2b; border-bottom: 1px solid #1f4744; font-size: 12.5px; line-height: 1.45; }
+.quoteBanner[hidden] { display: none; }
+.quoteBanner.picture { color: #ecd9b0; background: #2a2414; border-color: #4b3f1f; }
+.quoteBanner.notHere { color: #efc3c7; background: #2c171a; border-color: #4f262b; }
+.quoteBanner q { color: #ffffff; font-weight: 600; }
+
+/* The pages, one under another on grey, as paper. */
+.viewerPages { flex: 1 1 auto; overflow: auto; padding: 18px 0 40px; background: #2a3238; outline: none; }
+.documentPage { position: relative; margin: 0 auto 14px; background: #ffffff; box-shadow: 0 1px 3px rgb(0 0 0 / 35%), 0 8px 24px rgb(0 0 0 / 25%); }
+.documentPage canvas { display: block; width: 100%; height: 100%; }
+.documentPage img { display: block; width: 100%; height: 100%; }
+.documentPageNumber { position: absolute; top: 100%; left: 0; right: 0; padding-top: 2px; color: #93a5ad; font-size: 10.5px; text-align: center; }
+.viewerMessage { max-width: 520px; margin: 60px auto; color: #c3d2d8; font-size: 13px; line-height: 1.5; text-align: center; }
+
+/* PDF.js's text layer, transparent over the drawing so words can be selected and marked (its own rules, kept to what it needs). */
+.textLayer { position: absolute; top: 0; left: 0; overflow: clip; color-scheme: only light; line-height: 1; letter-spacing: normal; word-spacing: normal; text-align: initial; transform-origin: 0 0; z-index: 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer .markedContent { display: contents; }
+.textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateX(-100%); }
+.textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateY(-100%); }
+.textLayer ::selection { background: rgb(0 120 215 / 30%); }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+
+/* The quote's words, marked where they are on the page. */
+.quoteMarks { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.quoteMark { position: absolute; background: rgb(255 214 10 / 42%); border-radius: 2px; box-shadow: 0 0 0 2px rgb(255 190 0 / 55%); mix-blend-mode: multiply; }
+.quoteMarks.flash .quoteMark { animation: quoteFlash 1.2s ease-out 1; }
+@keyframes quoteFlash { 0%, 30% { box-shadow: 0 0 0 6px rgb(255 190 0 / 70%); } 100% { box-shadow: 0 0 0 2px rgb(255 190 0 / 55%); } }

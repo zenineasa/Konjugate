@@ -2259,6 +2259,29 @@ export async function runInteractionTests(driver) {
             })()`);
             await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && Boolean(document.querySelector('.assistantCitation.found'))`, 'The value taken from the datasheet was not shown with its source.');
             assert.equal(await evaluate(window, `document.querySelector('.assistantCitation.found .documentSource').textContent`), tr('documents.from', { name: 'battery-datasheet.pdf', page: 2 }));
+            // Konjugate's own viewer (stage 4): the source opens the document at its page, the quote's words marked there; asked again,
+            // the same window shows it.
+            const quote = await evaluate(window, `document.querySelector('.assistantCitation.found q').textContent`);
+            const beforeViewer = driver.allHandles();
+            await evaluate(window, `document.querySelector('.assistantCitation.found .documentSource').click()`);
+            const viewerWindow = await driver.waitForNewHandle(beforeViewer, { titleIncludes: 'battery-datasheet.pdf' });
+            await waitFor(viewerWindow, `document.querySelectorAll('.documentPage').length === 2 && document.querySelectorAll('.documentPage[data-page="2"] .quoteMark').length > 0`, 'The viewer did not mark the quote on its page.');
+            assert.equal(await evaluate(viewerWindow, `document.querySelector('#viewerTitle').textContent`), 'battery-datasheet.pdf');
+            assert.equal(await evaluate(viewerWindow, `document.querySelector('#quoteBanner q').textContent`), quote);
+            assert.equal(await evaluate(viewerWindow, `document.querySelector('#quoteBanner').classList.length === 1 && !document.querySelector('#showQuote').hidden`), true, 'The viewer did not say the quote is marked.');
+            assert.equal(await evaluate(viewerWindow, `document.querySelectorAll('.documentPage[data-page="1"] .quoteMark').length`), 0);
+            assert.equal(await evaluate(viewerWindow, `(() => { const view = document.querySelector('#pages').getBoundingClientRect(); const mark = document.querySelector('.quoteMark').getBoundingClientRect(); return mark.top >= view.top && mark.bottom <= view.bottom; })()`), true, 'The viewer did not scroll to the quote.');
+            await evaluate(viewerWindow, `document.querySelector('#pages').scrollTop = 0`);
+            await evaluate(window, `document.querySelector('.assistantCitation.found .documentSource').click()`);
+            await waitFor(viewerWindow, `document.querySelector('#pages').scrollTop > 0`, 'Opening the same document again did not show the quote in its window.');
+            assert.equal(driver.allHandles().length, beforeViewer.length + 1, 'Opening the same document again opened another window.');
+            // Changed since the window read it, the document is read again: the quote is no longer on its page as it is now.
+            const datasheetBytes = await readFile(datasheetPath);
+            await writeFile(datasheetPath, simplePdf([['BATTERY MODULE BM-48', 'Datasheet'], ['OPERATING LIMITS', ['Rated temperature', '321 K'], ['Cells', '16']]]));
+            await evaluate(window, `document.querySelector('.assistantCitation.found .documentSource').click()`);
+            await waitFor(viewerWindow, `document.querySelector('#quoteBanner')?.classList.contains('notHere') && !document.querySelector('.quoteMark')`, 'A document changed since the viewer read it was not read again.');
+            await writeFile(datasheetPath, datasheetBytes);
+            await viewerWindow.close();
             assert.equal(await evaluate(window, `window.konjugateAssistant.applyProposal()`), true);
             const cited = await evaluate(window, `window.konjugateAssistant.getModelSummary().nodes.flatMap((node) => node.states).find((state) => state.source)`);
             assert.equal(cited?.initialValue, 318);
@@ -2304,6 +2327,14 @@ export async function runInteractionTests(driver) {
                 assert.ok(read > 0, `The window could not read PDF.js's ${file}.`);
             }
             assert.match(await evaluate(window, `document.querySelector('.assistantCitation.onPicture').textContent`), trPattern('documents.pictureUnchecked.changing', {}, { within: true }));
+            // Open page shows the photo in Konjugate's viewer, saying its words cannot be marked there, for the person to look.
+            const beforePicture = driver.allHandles();
+            await evaluate(window, `document.querySelector('.assistantCitation.onPicture .documentSource').click()`);
+            const pictureWindow = await driver.waitForNewHandle(beforePicture, { titleIncludes: 'battery-nameplate.png' });
+            await waitFor(pictureWindow, `Boolean(document.querySelector('.documentPage img')) && !document.querySelector('#quoteBanner').hidden`, 'The viewer did not show the photo.');
+            assert.equal(await evaluate(pictureWindow, `document.querySelector('#quoteBanner').classList.contains('picture') && document.querySelector('#showQuote').hidden && !document.querySelector('.quoteMark')`), true, 'The viewer did not say the photo\'s words cannot be marked.');
+            assert.match(await evaluate(pictureWindow, `document.querySelector('#quoteBanner span').textContent`), trPattern('documents.viewer.quoteOnPicture', { page: 1 }));
+            await pictureWindow.close();
             await evaluate(window, `document.querySelector('.assistantCitation.onPicture input[type=checkbox]').click()`);
             // The proposal is prepared again with the value checked: its line no longer says it is held.
             await waitFor(window, `Boolean(document.querySelector('.assistantCitation.onPicture input[type=checkbox]:checked')) && !document.querySelector('.assistantCitation.onPicture small') && !document.querySelector('#applyAssistantProposal').disabled`, 'Checking the value on the page did not take it.');

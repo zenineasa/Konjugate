@@ -12,12 +12,21 @@ let pdfjsLoading = null;
 // packaging keeps the package by the root above (scripts/bundlePackagedApp.mjs, onDemandPackages), and the web edition, which has no
 // documents, does not follow it into its copy (scripts/buildWebShell.mjs).
 export const pdfjsBuilds = Object.freeze({ library: 'legacy/build/pdf.min.mjs', worker: 'legacy/build/pdf.worker.min.mjs' });
-function loadPdfjs() {
+export function loadPdfjs() {
     pdfjsLoading ??= (async () => {
         globalThis.pdfjsWorker ??= await import(new URL(pdfjsBuilds.worker, pdfjsRoot).href);
         return import(new URL(pdfjsBuilds.library, pdfjsRoot).href);
     })();
     return pdfjsLoading;
+}
+
+// What PDF.js is given to open `bytes`: no scripts or eval, its own character maps, standard fonts and decoders.
+export function pdfDocumentOptions(bytes) {
+    return {
+        data: new Uint8Array(bytes), isEvalSupported: false, enableScripting: false,
+        cMapUrl: new URL('cmaps/', pdfjsRoot).href, cMapPacked: true,
+        standardFontDataUrl: new URL('standard_fonts/', pdfjsRoot).href, wasmUrl: new URL('wasm/', pdfjsRoot).href
+    };
 }
 
 // The longer side scaled to at most `maxSide`, never up.
@@ -66,11 +75,7 @@ export async function pagePicture({ bytes, kind, page = 1, maxSide = pictureMaxS
         }
     }
     const { getDocument } = await loadPdfjs();
-    const loading = getDocument({
-        data: new Uint8Array(bytes), isEvalSupported: false, enableScripting: false,
-        cMapUrl: new URL('cmaps/', pdfjsRoot).href, cMapPacked: true,
-        standardFontDataUrl: new URL('standard_fonts/', pdfjsRoot).href, wasmUrl: new URL('wasm/', pdfjsRoot).href
-    });
+    const loading = getDocument(pdfDocumentOptions(bytes));
     const pdf = await loading.promise;
     try {
         const pdfPage = await pdf.getPage(page);

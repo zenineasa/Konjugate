@@ -4,7 +4,7 @@ import { app, autoUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcM
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { access, copyFile, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, copyFile, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
 import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -114,8 +114,8 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
-import { copyDocumentsInto, describeDocument, documentBytesOf, documentLink, documentStatus, documentTextOf, folderDocumentLimit, resolveDocument, scanFolder } from './documentLinks.mjs';
-import { createDocumentTextCache, documentExtensions, firstLines } from './documentText.mjs';
+import { copyDocumentsInto, describeDocument, documentBytesAt, documentBytesOf, documentLink, documentStatus, documentTextOf, folderDocumentLimit, resolveDocument, scanFolder } from './documentLinks.mjs';
+import { createDocumentTextCache, documentExtensions, documentKind, firstLines } from './documentText.mjs';
 import { currentLanguage, englishText, errorForWindow, formatDateTime, languageEntry, listSeparator, LocalizedError, localizedMessage, messagePart, t, useLanguage } from './i18n.mjs';
 import { untitledFilename } from './untitledProject.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
@@ -3467,19 +3467,90 @@ ipcMain.handle('documentsBytes', async (event, { document, projectPath = null })
     }
 });
 
-// A document opened at a page, in Electron's own PDF viewer, which takes #page=.
-ipcMain.handle('documentsOpen', async (event, { document, projectPath = null, page = 1 }) => {
+// A document opened in Konjugate's own viewer (stage 4, src/documentViewer/) at a page, with a value's quote marked on it. One window per
+// document: asked for again, the same window shows the new place. The window holds the path it was opened with and asks for nothing by
+// name, so a page in it can read only that document.
+const documentViewers = new Map();
+const viewerPlace = (page, quote, onPicture) => ({
+    page: Math.max(1, Math.floor(Number(page) || 1)),
+    quote: typeof quote === 'string' ? quote.slice(0, 2000) : '',
+    onPicture: Boolean(onPicture)
+});
+ipcMain.handle('documentsOpen', async (event, { document, projectPath = null, page = 1, quote = '', onPicture = false }) => {
     requireDocumentsWindow(event);
-    const path = await resolveDocument(document?.link, projectPath);
-    if (!path) return false;
+    const linked = await resolveDocument(document?.link, projectPath);
+    if (!linked) return false;
+    // The file itself, a link followed: only a document of a kind read is opened, whatever a link in a shared folder names.
+    const path = await realpath(linked).catch(() => null);
+    if (!path || !documentKind(path)) return false;
+    const place = viewerPlace(page, quote, onPicture);
+    const open = [...documentViewers.entries()].find(([, held]) => held.path === path)?.[0];
+    if (open && !open.isDestroyed()) {
+        Object.assign(documentViewers.get(open), place);
+        open.webContents.send('documentViewerShow', place);
+        if (open.isMinimized()) open.restore();
+        open.show();
+        open.focus();
+        return true;
+    }
+    const projectWindow = getWindowFromEvent(event);
+    const name = typeof document?.name === 'string' && document.name ? document.name : basename(path);
     const viewer = new BrowserWindow({
-        icon: appIconPath, width: 900, height: 1000, title: document.name, backgroundColor: '#525659', ...windowShowOption(),
-        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true }
+        icon: appIconPath,
+        ...auxiliaryWindowBounds(projectWindow, 900, Math.min(1000, screen.getDisplayMatching(projectWindow.getBounds()).workArea.height - 40), null, screen),
+        ...auxiliaryWindowPresentation(projectWindow),
+        ...windowShowOption(),
+        minWidth: 480,
+        minHeight: 420,
+        frame: false,
+        backgroundColor: '#09131b',
+        title: name,
+        webPreferences: {
+            preload: join(currentDir, 'documentViewer', 'preload.cjs'),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true
+        }
     });
+    documentViewers.set(viewer, { path, name, ...place });
+    installCustomWindowState(viewer);
+    viewer.on('closed', () => documentViewers.delete(viewer));
+    viewer.on('page-title-updated', (titled) => titled.preventDefault());
     viewer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    viewer.webContents.on('will-navigate', (navigation) => { if (!navigation.url.startsWith(pathToFileURL(path).href)) navigation.preventDefault(); });
-    await viewer.loadURL(`${pathToFileURL(path).href}#page=${Math.max(1, Math.floor(Number(page) || 1))}`);
+    const own = pathToFileURL(join(currentDir, 'documentViewer', 'index.html')).href;
+    viewer.webContents.on('will-navigate', (navigation) => { if (navigation.url !== own) navigation.preventDefault(); });
+    await viewer.loadFile(join(currentDir, 'documentViewer', 'index.html'));
     return true;
+});
+
+function documentViewerOf(event) {
+    const held = documentViewers.get(getWindowFromEvent(event));
+    if (!held) throw new Error('Only a document viewer can read its document.'); // i18n-ignore: a fault in how the app calls it
+    return held;
+}
+
+// The document a viewer window shows: { name, kind, bytes, sha256, page, quote, onPicture }, or { name, error }. Asked again when the
+// window is reused, so a document changed since it opened is shown as it is now.
+ipcMain.handle('documentViewerFingerprint', async (event) => {
+    const held = documentViewerOf(event);
+    return (await documentBytesAt(held.path).catch(() => null))?.sha256 ?? null;
+});
+ipcMain.handle('documentViewerContent', async (event) => {
+    const held = documentViewerOf(event);
+    try {
+        const found = await documentBytesAt(held.path);
+        if (!found) return { name: held.name, error: t('documents.viewer.missing') };
+        return { name: held.name, kind: found.kind, bytes: found.bytes, sha256: found.sha256, page: held.page, quote: held.quote, onPicture: held.onPicture };
+    } catch (error) {
+        return { name: held.name, error: error?.code === 'ENOENT' ? t('documents.viewer.missing') : localizedMessage(error) };
+    }
+});
+
+// Open in another app: the document in the app this computer opens it with.
+ipcMain.handle('documentViewerOpenOutside', async (event) => {
+    const held = documentViewerOf(event);
+    const failed = await shell.openPath(held.path);
+    return !failed;
 });
 
 // Locate…: the same document chosen where it is now, read as it is.

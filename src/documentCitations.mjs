@@ -89,8 +89,10 @@ export function quoteHolds(quote, value, unit = '') {
 
 // Whether `text` holds `words` as whole words: a quote that begins or ends inside a number or a word ("5 bar" in "25 bar") does not.
 const wordCharacter = /[\p{L}\p{N}]/u;
-export function holdsWords(text, words) {
-    if (!words) return false;
+export const holdsWords = (text, words) => wordsAt(text, words) >= 0;
+// Where `text` first holds `words` as whole words, or -1 (the document viewer marks them there, src/documentQuoteMarks.mjs).
+export function wordsAt(text, words) {
+    if (!words) return -1;
     for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
         const before = text[at - 1];
         const after = text[at + words.length];
@@ -98,9 +100,9 @@ export function holdsWords(text, words) {
         const endsInside = after !== undefined && wordCharacter.test(after) && wordCharacter.test(words.at(-1));
         // A decimal point or comma before the quote's first digit, or after its last, is inside a number too ("2.5" in "12.5").
         const inNumber = (/\d/.test(words[0]) && /[.,]/.test(before ?? '') && /\d/.test(text[at - 2] ?? '')) || (/\d/.test(words.at(-1)) && /[.,]/.test(after ?? '') && /\d/.test(text[at + words.length + 1] ?? ''));
-        if (!startsInside && !endsInside && !inNumber) return true;
+        if (!startsInside && !endsInside && !inNumber) return at;
     }
-    return false;
+    return -1;
 }
 
 export function checkCitation({ source, value, unit }, text) {

@@ -14781,7 +14781,7 @@ function assistantCitationLine(citation) {
     line.className = `assistantCitation ${citation.status === 'found' ? 'found' : 'notFound'}`;
     if (citation.status === 'found') {
         const open = Object.assign(document.createElement('button'), { type: 'button', className: 'documentSource', textContent: t('documents.from', { name: citation.document, page: citation.page }) });
-        open.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(citation.documentId, citation.page); });
+        open.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(citation.documentId, citation.page, { quote: citation.quote }); });
         line.append(open, ' ', Object.assign(document.createElement('q'), { textContent: citation.quote }));
         if (citation.from) line.append(' ', Object.assign(document.createElement('small'), { textContent: t('documents.convertedFrom', { value: formatAssistantValue(citation.from.value), unit: citation.from.unit }) }));
         return line;
@@ -14790,7 +14790,7 @@ function assistantCitationLine(citation) {
     if (citation.status === 'onPicture') {
         line.className = 'assistantCitation onPicture';
         const open = Object.assign(document.createElement('button'), { type: 'button', className: 'documentSource', textContent: t('documents.openPage', { name: citation.document, page: citation.page }) });
-        open.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(citation.documentId, citation.page); });
+        open.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(citation.documentId, citation.page, { quote: citation.quote, onPicture: true }); });
         line.append(Object.assign(document.createElement('strong'), { textContent: t('documents.citation.onPicture', { name: citation.document, page: citation.page }) }), ' ',
             Object.assign(document.createElement('q'), { textContent: citation.quote }), ' ', open);
         line.append(citationChoice(citation, t('documents.checkedOnPage')));
@@ -20301,10 +20301,12 @@ async function documentTextsFor(proposal) {
     return texts;
 }
 
-function openDocumentAt(id, page = 1) {
+// The document opened in Konjugate's viewer at `page` (stage 4), `quote` marked on it, or, read from a picture of the page, said to be
+// checked there.
+function openDocumentAt(id, page = 1, { quote = '', onPicture = false } = {}) {
     const item = documentById(id);
     if (!item) return;
-    window.assistantDocuments.open(item, currentProjectPath, page).then((opened) => {
+    window.assistantDocuments.open(item, currentProjectPath, page, quote, onPicture).then((opened) => {
         if (!opened) sayDocuments(t('documents.missing', { name: item.name }));
     }).catch((error) => sayDocuments(localizedMessage(error)));
 }
@@ -20331,7 +20333,7 @@ function documentSourceButton(source, { name = documentById(source?.documentId)?
     if (source.changedByHand) return Object.assign(document.createElement('small'), { className: 'documentSource changedByHand', textContent: t('documents.changedByHand', { name }) });
     const button = Object.assign(document.createElement('button'), { type: 'button', className: 'documentSource', textContent: t(source.onPicture ? 'documents.fromPicture' : 'documents.from', { name, page: source.page }) });
     button.title = `“${source.quote}”`;
-    button.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(source.documentId, source.page); });
+    button.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(source.documentId, source.page, { quote: source.quote, onPicture: Boolean(source.onPicture) }); });
     return button;
 }
 
@@ -20360,7 +20362,7 @@ async function checkDocumentAgain(id) {
         // A value read from a picture is checked by the person, on the page, as it was when it was taken.
         if (again.status === 'picture') {
             const open = Object.assign(document.createElement('button'), { type: 'button', textContent: t('documents.openPage', { name: item.name, page: again.page }) });
-            open.addEventListener('click', () => openDocumentAt(id, again.page));
+            open.addEventListener('click', () => openDocumentAt(id, again.page, { quote: value.source.quote, onPicture: true }));
             row.append(open);
         }
         if (again.status === 'changed') {

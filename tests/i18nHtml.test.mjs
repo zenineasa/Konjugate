@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { english, englishText } from '../src/i18n.mjs';
 
-const pages = ['src/renderer/index.html', 'src/exampleGuide/index.html', 'src/twinWindow/index.html', 'src/providerEditor/index.html'];
+const pages = ['src/renderer/index.html', 'src/exampleGuide/index.html', 'src/twinWindow/index.html', 'src/providerEditor/index.html', 'src/documentViewer/index.html'];
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', hellip: '…', rarr: '→', middot: '·', apos: '\'' };
 const plain = (text) => text.replace(/&([a-z]+);/g, (whole, name) => entities[name] ?? whole).replace(/\s+/g, ' ').trim();
 const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);

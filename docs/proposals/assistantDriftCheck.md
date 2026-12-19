@@ -4,7 +4,7 @@ title: "The assistant keeps up: every project feature placed, checked by a test"
 description: Every field a project can hold is labelled for the model assistant as one it makes, one it reads, or one it leaves alone, in one list a test holds against the shipped examples, the operation schema, what the assistant is told and the evaluation cases, so a feature cannot ship without the assistant's part being decided; and the gaps found today closed, resets and additive kicks first.
 tags: [proposals, assistant, mcp, tests, resets]
 status: draft
-implementation: none
+implementation: partial
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
@@ -13,7 +13,7 @@ implementation: none
 
 ## Why
 
-The model assistant is told what a project is in rules written by hand (`src/assistantRules.mjs`, the instructions in `src/aiRemoteProviders.mjs`) and can change it through fourteen operations (`schemas/assistantOperations.schema.json`). Nothing ties either to the features the app has. Additive kicks shipped on 6 December 2026: the assistant sees a node's resets in its model context (`when`, `value`, `sets`), but it has no operation that makes one, nothing tells it that kicks of a state at one instant add up, and nothing said that it should. The same is true of a relationship's resets, crossings, subsystems and components, scenarios, run settings, relationship arrays (it may change one, not make one), FMU nodes and programs. Each was a reasonable thing to leave for later; none was decided, and no one could see the list.
+The model assistant is told what a project is in rules written by hand (`src/assistantRules.mjs`, the instructions in `src/aiRemoteProviders.mjs`) and can change it through fourteen operations (`schemas/assistantOperations.schema.json`). Nothing ties either to the features the app has. Additive kicks shipped on 6 December 2026: the assistant does not see a node's or a relationship's resets at all (its model context holds only a relationship array's resets, `when`, `value`, `sets`), it has no operation that makes one, nothing tells it that kicks of a state at one instant add up, and nothing said that it should. The same is true of a relationship's resets, crossings, subsystems and components, scenarios, run settings, relationship arrays (it may change one, not make one), FMU nodes and programs. Each was a reasonable thing to leave for later; none was decided, and no one could see the list.
 
 The MCP server gives an agent the same operations and the same rules (`src/mcpServer/tools.mjs`), so it falls behind with the assistant.
 
@@ -47,9 +47,19 @@ All in `npm test`, none calling a model:
 4. **Reads means read.** `summarizeDocumentForAssistant` of a project holding the field puts it where `context` says.
 5. **Told means told.** Each makes or reads entry has a rule, and the assembled instructions contain it.
 6. **Made means tried.** Each operation a makes entry names appears in at least one evaluation case (`evals/assistant/cases`), with a recorded reference answer, so the offline evaluation in `tests/assistantEval.test.mjs` keeps working. A live evaluation against a model stays one that is run when asked.
-7. **The MCP server serves the same.** Its `konjugate://schema/operations` and `konjugate://rules/equations` resources are built from the same list, and a test compares them.
+7. **The MCP server serves the same.** Its `konjugate://schema/operations` resource is the assistant's operation schema, and its `konjugate://rules/equations` resource holds every rule the list names; from stage 2 both are built from the list.
 
-On the day the list lands it describes things as they are: resets are `reads` without a rule, and check 5 fails for them. That failure is the first stage's work.
+On the day the list lands it describes things as they are: a node's and a relationship's resets are `leaves`, since the model context does not hold them, and a relationship array's resets are `reads` without a rule. Labelling them `makes` is the first stage's work.
+
+What the checks still find is named in the list itself (`assistantCoverageGaps`), each gap by the entry or operation it is about, and the test fails when that list and what it finds differ either way: a new gap is refused, and a gap closed must be taken off. On the day the list landed, 19 December 2026, it named:
+
+- **told**: the unit system, where a node goes (`position`: the MCP server tells an agent how nodes are placed, the panel's model is not told), a source term's and a relationship's program, a relationship array's resets;
+- **tried**: `updateArrayParameter`, in no recorded evaluation answer;
+- **served**: what the panel's model is told in the instructions' opening paragraph rather than in a rule (relationships, their parameters, several equations, relationship arrays and their parameters and detached members), which the MCP server does not serve. Stage 2 moves those into the list, and the server serves them from it.
+
+An entry the assistant makes or reads lists its fields one by one (a node's `name`, a state's `unit`), rather than naming a node and everything in it, so a field added to a node or a state later has no entry, and check 1 fails until someone decides; an entry names a field and everything beneath it only for what is one thing however it is spelled inside (an equation's model, an imported shape, the twin's setup).
+
+Check 2 reads the fields `docs/projectSchema.md` defines rather than every word in backticks, which are also values, validation codes and MathJSON heads: the top-level fields (the list at its top and the paragraphs that each describe one), and a node's, a relationship's and a parameter's own fields, as their paragraphs list them. Check 4 reads the shipped projects, the model the test builds operation by operation, and two documents of its own for what no shipped project holds yet (a relationship given by a program, a member taken out of a relationship array).
 
 ## Resets and additive kicks
 
@@ -73,7 +83,7 @@ Nothing new, beyond the assistant doing what it could not: asked for a bouncing 
 
 ## Stages
 
-0. The list, labelling every field as things are today, and checks 1 to 4 and 7; check 5 and 6 listed as known failures for the entries without a rule or case, each named.
+0. The list, labelling every field as things are today, and checks 1 to 7, with the gaps they find named (built: `src/assistantCoverage.mjs`, `tests/assistantCoverage.test.mjs`).
 1. Resets and additive kicks: the operations, the rule, the cases; their known failures cleared.
 2. The rules moved into the list: equations, Rates and Updates, relationship arrays, writing in C++; the instructions assembled from it, the hosted and local budgets choosing rules for the features the model holds and the request names, as the context is chosen now.
 3. Subsystems and components: placing a component from the library or a linked file, exposing a parameter, grouping nodes.

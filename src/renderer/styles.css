@@ -804,6 +804,9 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .assistantChange dl div { display: grid; grid-template-columns: 80px 1fr; gap: 8px; }
 .assistantChange dt { overflow: hidden; color: #617681; text-overflow: ellipsis; white-space: nowrap; }
 .assistantChange dd { overflow-wrap: anywhere; margin: 0; color: #899da6; }
+.assistantChangeCode { margin-top: 4px; }
+.assistantChangeCode summary { cursor: pointer; color: #77cfc7; font-size: var(--assistant-caption); }
+.assistantChangeCode pre { max-height: 320px; overflow: auto; margin: 6px 0 0; padding: 8px 10px; color: #c0cfd5; background: #071016; border: 1px solid #263943; border-radius: 5px; font: var(--assistant-caption)/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; user-select: text; }
 /* What must be fixed, first in the proposal, each naming what it is about. */
 .assistantProblems { background: rgb(134 52 62 / 8%); }
 .assistantProblems[hidden] { display: none; }

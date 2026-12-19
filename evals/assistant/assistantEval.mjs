@@ -6,7 +6,8 @@
 // Passing validation is necessary but not sufficient (a flipped edge or a wrong value validates), so a case
 // states what the model must look like afterwards, and that nothing it did not name changed.
 
-import { applyAssistantProposal, assistantComponentEntry, summarizeDocumentForAssistant } from '../../src/assistantOperations.mjs';
+import { applyAssistantProposal, assistantComponentEntry, assistantFmuEntry, summarizeDocumentForAssistant } from '../../src/assistantOperations.mjs';
+import { arrayMembers } from '../../src/relationshipArrays.mjs';
 import { sourceTermStateId, stateKinds } from '../../src/ratesAndUpdates.mjs';
 import { relationshipResetAdds, resetAdds } from '../../src/resets.mjs';
 import { scheduleValueAt } from '../../src/parameterSchedule.mjs';
@@ -157,6 +158,54 @@ const checks = {
         const wrong = values.find(([time, value]) => !numbersMatch(scheduleValueAt(parameter.schedule, time), value));
         return wrong ? `${symbol} is ${scheduleValueAt(parameter.schedule, wrong[0])} at ${wrong[0]} s, not ${wrong[1]}` : null;
     },
+    // A relationship array (docs/relationshipArrays.md): `count` 0 when the model must hold none; else one over `nodes` nodes (when given)
+    // with `members` members, its detached ones not counted.
+    array: ({ result }, { count, nodes, members }) => {
+        const arrays = result.relationshipArrays ?? [];
+        if (count === 0) return arrays.length ? `the model still holds ${arrays.length} relationship array(s)` : null;
+        const memberCount = (record) => {
+            const detached = new Set(record.detached ?? []);
+            let total = 0;
+            for (const member of arrayMembers(record)) if (!detached.has(member.id)) total += 1;
+            return total;
+        };
+        const listed = (record) => new Set(record.members.pattern === 'pairs' ? record.members.pairs.flat() : record.members.nodes.list).size;
+        const found = arrays.find((record) => (nodes === undefined || listed(record) === nodes) && (members === undefined || memberCount(record) === members));
+        return found ? null : `no relationship array${nodes !== undefined ? ` over ${nodes} nodes` : ''}${members !== undefined ? ` with ${members} members` : ''} (found: ${arrays.map((record) => `${listed(record)} nodes, ${memberCount(record)} members`).join('; ') || 'none'})`;
+    },
+    // A program (docs/programs.md) in `language`, in the program SDK's version 2, for the node or the relationship named like `node` or
+    // `relationship`.
+    program: ({ result }, { node, relationship, language }) => {
+        const owner = node !== undefined ? result.nodes.find((item) => nameMatches(item.name, node)) : result.edges.find((item) => nameMatches(item.name, relationship));
+        const name = node ?? relationship;
+        if (!owner) return `nothing named like “${name}”`;
+        const implementation = owner.implementation;
+        if (!implementation || !['cpp', 'python'].includes(implementation.kind)) return `“${name}” has no program`;
+        if (language !== undefined && implementation.kind !== language) return `“${name}”'s program is ${implementation.kind}, not ${language}`;
+        if (implementation.providerApiVersion !== 2) return `“${name}”'s program is not in the program SDK's version 2`;
+        return null;
+    },
+    // What the input `key` of the program or FMU of the node named like `node` reads: the state `reads.symbol` of the node named like
+    // `reads.node`, or `reads.value`.
+    programReads: ({ result }, { node, key, reads }) => {
+        const owner = result.nodes.find((item) => nameMatches(item.name, node));
+        const binding = owner?.implementation?.bindings?.find((item) => item.key === key);
+        if (!binding) return `the input ${key} of “${node}” reads nothing`;
+        if (reads.value !== undefined) return binding.kind === 'value' && numbersMatch(binding.value, reads.value) ? null : `the input ${key} of “${node}” is not given ${reads.value}`;
+        const source = result.nodes.find((item) => nameMatches(item.name, reads.node));
+        const state = source?.states.find((item) => item.symbol === reads.symbol);
+        return state && binding.kind === 'state' && binding.stateId === state.id ? null : `the input ${key} of “${node}” does not read “${reads.node}” ${reads.symbol}`;
+    },
+    // A node made from the FMU `fmu` (its id as the host offers it), whose inputs read as `reads` says ({ key: { node, symbol } }).
+    fmuNode: ({ result }, { fmu, reads = {} }) => {
+        const node = result.nodes.find((item) => item.implementation?.kind === 'fmi' && `${item.implementation.fmuId}@${item.implementation.fmuVersion}` === fmu);
+        if (!node) return `no node made from the FMU ${fmu}`;
+        for (const [key, wanted] of Object.entries(reads)) {
+            const failure = checks.programReads({ result }, { node: node.name, key, reads: wanted });
+            if (failure) return failure;
+        }
+        return null;
+    },
     // A port of the model (docs/proposals/rootPorts.md) on the state `state` of the node named like `node`: `count` 0 when it must be
     // gone, else there with `direction`, a name like `name`, and a constant test signal of `signal`.
     port: ({ result }, { node, state, count, direction, name, signal, tolerance }) => {
@@ -289,7 +338,9 @@ export function checkOutcome(base, result, { assertions = [], touches = [] } = {
 // blank one has no run configuration) is not blamed for them: only messages the proposal introduced count.
 // `components`: what the host offers to place (MODEL CONTEXT's components), a Map from id to `{ name, document, link }`, from the
 // case's own list (loadEvalComponents).
-export async function runEvalCase(evalCase, { base, registry, configuration, credential = '', validateNative = null, baselineErrors = [], components = new Map(), signal }) {
+// `fmus`: the FMUs the host offers (MODEL CONTEXT's fmus), a Map from id to `{ guid, version, ports }`, from the case's own list
+// (loadEvalFmus). A proposal that makes a node of one is not validated natively, which would need the FMU installed.
+export async function runEvalCase(evalCase, { base, registry, configuration, credential = '', validateNative = null, baselineErrors = [], components = new Map(), fmus = new Map(), signal }) {
     const started = performance.now();
     const outcome = { id: evalCase.id, family: evalCase.family, domain: evalCase.domain, style: evalCase.style, expectedKind: evalCase.expect?.kind ?? 'proposal', stage: 'pass', passed: false, attempts: 1, outputCharacters: 0, seconds: 0, messages: [], response: null, native: 'skipped' };
     const finish = (stage, messages = []) => {
@@ -307,7 +358,10 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
     try {
         response = await registry.generate({
             configuration, credential,
-            context: { ...summarizeDocumentForAssistant(base), ...(components.size ? { components: [...components].map(([id, offered]) => assistantComponentEntry(id, offered.document)) } : {}) },
+            context: {
+                ...summarizeDocumentForAssistant(base), ...(components.size ? { components: [...components].map(([id, offered]) => assistantComponentEntry(id, offered.document)) } : {}),
+                ...(fmus.size ? { fmus: [...fmus].map(([id, offered]) => assistantFmuEntry(id, offered.ports)) } : {})
+            },
             request: evalCase.request, history: evalCase.history ?? [], signal, onProgress
         });
     } catch (error) {
@@ -325,11 +379,11 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
     }
     let prepared;
     try {
-        prepared = applyAssistantProposal(structuredClone(base), response, { components });
+        prepared = applyAssistantProposal(structuredClone(base), response, { components, fmus });
     } catch (error) {
         return finish('apply', [String(error.message).slice(0, 400)]);
     }
-    if (validateNative) {
+    if (validateNative && !prepared.document.nodes.some((node) => node.implementation?.kind === 'fmi')) {
         const validation = await validateNative(prepared.document);
         if (validation.available) {
             const introduced = validation.errors.filter((message) => !baselineErrors.includes(message));

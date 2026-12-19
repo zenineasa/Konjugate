@@ -1,10 +1,16 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-import { arrayMemberById, canonicalJson, changeArrayDefinition, largestArrayId, detachArrayMembers, expandMember, setArrayMemberParameter } from './relationshipArrays.mjs';
+import {
+    arrayFromRelationship, arrayMemberById, arrayMembers, canonicalJson, changeArrayDefinition, definitionEndSymbols, largestArrayId, detachArrayMembers, expandMember, memberCount,
+    memberPatterns, relationshipsAlike, separateHeldArray, setArrayMemberParameter, storeHeldAsArray
+} from './relationshipArrays.mjs';
 import { modelRelationships } from './modelRelationships.mjs';
 import { reconcileEquationBindings, timeBinding, validateEquationLatex } from './equationModel.mjs';
 import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
+import { sourcePorts } from './providerEditor/sourcePorts.mjs';
+import { documentRequires, fmiNodeFromPorts, implementationForFile, nodeProgramKeyPattern } from './nodeProgram.mjs';
+import { bindPort as bindProgramKey } from './programBinding.mjs';
 import { nodeUpdates, sayKinds, saysKinds, sourceTermStateId, stateKinds } from './ratesAndUpdates.mjs';
 import { collectEntityIds } from './graphClipboard.mjs';
 import {
@@ -28,8 +34,23 @@ const referencePattern = /^[a-z][A-Za-z0-9]*$/;
 const operationKinds = new Set([
     'addNode', 'addState', 'addSourceTerm', 'addEdge', 'addParameter', 'addSharedParameter', 'setEdgeEquation',
     'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'updateArrayParameter', 'removeEntity', 'setProgram', 'addReset', 'updateReset',
-    'addSubsystem', 'updateSubsystem', 'placeComponent', 'exposeParameter', 'setPort', 'removePort', 'updateRun'
+    'addSubsystem', 'updateSubsystem', 'placeComponent', 'exposeParameter', 'setPort', 'removePort', 'updateRun', 'storeAsArray', 'separateArray',
+    'addFmuNode', 'writeProgram', 'bindPort'
 ]);
+
+// Relationship arrays the assistant makes (docs/relationshipArrays.md): as many members as a thousand nodes' every pair, and stored back as
+// separate relationships only while the model stays one a person can work with relationship by relationship.
+const maximumArrayMembers = 1_000_000;
+const maximumSeparatedMembers = 10_000;
+
+// Whether a version 2 program is a node's (`Node`) or a relationship's or source term's (`Relationship`), as its class says.
+function programClassOf(language, source) {
+    const text = String(source ?? '');
+    const match = language === 'python'
+        ? /^\s*class\s+\w+\s*\(\s*(?:[\w.]+\.)?(Node|Relationship)\s*\)\s*:/m.exec(text)
+        : /\bpublic\s+(?:k|konjugate::sdk::v2)::(Node|Relationship)\b/.exec(text);
+    return match?.[1] ?? null;
+}
 
 // Its message is the English, which is what the model is sent back to fix; the person reads it in their language
 // (localizedMessage). In an operation, "Operation 2: …", counted from 1.
@@ -166,6 +187,49 @@ const scenariosSummary = (document, fingerprint = null) => {
         }))
     };
 };
+// A program (docs/programs.md) as the model context gives it: its language, how many lines it has, what each port reads, and the state
+// each output reaches. Its source is never sent (docs/aiProviderArchitecture.md): the person's code goes to a model only when they ask for
+// it to be written in C++ (writeInCpp). An FMU (docs/projectSchema.md, `kind: "fmi"`) by the id the host offers it under, with what
+// each input reads (an input not listed keeps the FMU's own start value) and the state each output sets; an installed plugin's provider
+// by its plugin.
+const bindingSummary = (binding) => ({
+    key: binding.key,
+    ...(binding.kind === 'state' ? { state: binding.stateId } : binding.kind === 'parameter' ? { parameter: binding.parameterId ?? binding.sharedParameterId } : binding.kind === 'value' ? { value: binding.value } : { reads: binding.kind })
+});
+export function programSummary(implementation) {
+    if (!implementation) return null;
+    if (implementation.kind === 'fmi') {
+        return {
+            fmu: `${implementation.fmuId}@${implementation.fmuVersion}`,
+            inputs: (implementation.bindings ?? []).filter((binding) => binding.kind === 'value' || binding.stateId != null || binding.sharedParameterId != null).map(bindingSummary),
+            outputs: (implementation.outputs ?? []).map((output) => ({ key: output.key, state: output.stateId }))
+        };
+    }
+    if (implementation.kind === 'plugin') return { plugin: implementation.pluginId, provider: implementation.providerId };
+    const source = String(implementation.source ?? '');
+    const outputs = implementation.outputs ?? (implementation.output ? [implementation.output] : []);
+    return {
+        language: implementation.kind, ...(implementation.providerApiVersion === 1 ? { olderFormat: true } : {}),
+        lines: source ? source.split('\n').length : 0,
+        ...((implementation.bindings ?? []).length ? { reads: implementation.bindings.map(bindingSummary) } : {}),
+        outputs: outputs.map((output) => ({ key: output.key, state: output.stateId, ...(output.setsValue ? { setsValue: true } : {}) })),
+        ...(implementation.updates === 'settle' ? { updates: 'settle' } : {})
+    };
+}
+// An FMU the assistant may make a node of (one in the person's FMU library, which Add › FMU… and a drop on the canvas fill), as MODEL
+// CONTEXT lists it under `fmus`: `id` is what addFmuNode names; each input with its start value (kept when nothing is bound to it) and
+// each output, which becomes a state of the node.
+export function assistantFmuEntry(id, ports) {
+    const number = (value) => (Number.isFinite(value) ? value : undefined);
+    return {
+        id, name: ports.name ?? id, ...(ports.fmiVersion ? { fmiVersion: ports.fmiVersion } : {}),
+        inputs: (ports.inputs ?? []).map((port) => ({
+            key: port.key, name: port.name, causality: port.causality, ...(port.unit ? { unit: port.unit } : {}), ...(number(port.start) !== undefined ? { start: port.start } : {}),
+            ...(port.causality === 'parameter' && port.variability !== 'tunable' ? { fixed: true } : {}), ...(port.description ? { description: port.description } : {})
+        })),
+        outputs: (ports.outputs ?? []).map((port) => ({ key: port.key, name: port.name, ...(port.unit ? { unit: port.unit } : {}), ...(port.description ? { description: port.description } : {}) }))
+    };
+}
 // Rates and Updates (docs/projectSchema.md): a state the engine reads as an Update says `kind: "update"` (a Rate says nothing,
 // to keep the description short), as the engine reads the file, so a model that says no kinds is described as it runs. A node
 // holding an Update says how its Updates are worked out (`updates`, and `updatesLimit` when it is not the default). A
@@ -192,7 +256,7 @@ export function summarizeDocumentForAssistant(document, { modelFingerprint: fing
         nodes: document.nodes.map((node) => {
             const terms = (node.sourceTerms ?? []).map((term) => ({
                 id: term.id, state: term.state,
-                ...(term.implementation ? { program: term.implementation.kind } : { equation: equationText(term.expression ?? term.expressionModel?.latex) }),
+                ...(term.implementation ? { program: programSummary(term.implementation) } : { equation: equationText(term.expression ?? term.expressionModel?.latex) }),
                 ...(term.setsValue ? { setsValue: true } : {}),
                 ...((term.parameters ?? []).length ? { parameters: term.parameters.map((parameter) => parameterSummary(parameter, sharedById)) } : {})
             }));
@@ -210,6 +274,7 @@ export function summarizeDocumentForAssistant(document, { modelFingerprint: fing
                 })),
                 ...(updates ? { updates: updates.updates, ...(updates.updates === 'settle' && updates.limit !== 1000 ? { updatesLimit: updates.limit } : {}) } : {}),
                 ...(terms.length ? { sourceTerms: terms } : {}),
+                ...(node.implementation ? { program: programSummary(node.implementation) } : {}),
                 ...((node.resets ?? []).length ? { resets: node.resets.map((reset) => resetSummary(reset, resetAdds(node, reset), (reset.parameters ?? []).map((parameter) => parameterSummary(parameter, sharedById)))) } : {})
             };
         }),
@@ -222,13 +287,14 @@ export function summarizeDocumentForAssistant(document, { modelFingerprint: fing
             nodes: record.members.pattern === 'pairs' ? undefined : record.members.nodes.list.filter((id) => id != null),
             pairs: record.members.pattern === 'pairs' ? record.members.pairs.filter(([a, b]) => a != null && b != null).length : undefined,
             ...(record.definition.equationModel?.latex ? { equation: equationText(record.definition.equationModel.latex) } : {}),
+            ...(record.definition.implementation ? { program: programSummary(record.definition.implementation) } : {}),
             ...((record.definition.resets ?? []).length ? { resets: record.definition.resets.map((reset) => ({ when: reset.when?.latex, value: reset.value?.latex, sets: reset.stateId })) } : {}),
             ...((record.definition.parameters ?? []).length ? { parameters: record.definition.parameters.map((parameter) => parameterSummary(parameter, sharedById)) } : {}),
             ...((record.detached ?? []).length ? { detached: record.detached } : {})
         })) } : {}),
         edges: document.edges.map((edge) => {
             const outputStateId = edge.equationModel?.output?.stateId ?? null;
-            const program = edge.implementation?.kind ?? edge.equationModel?.implementation?.kind ?? null;
+            const program = programSummary(edge.implementation ?? edge.equationModel?.implementation ?? null);
             const outputs = edge.equationModel?.outputs ?? [];
             const definitions = edge.equationModel?.definitions ?? [];
             const several = !program && outputs.length > 0;
@@ -772,6 +838,79 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             throw new AssistantProposalError('assistant.proposal.notPosition', { field: 'position' }, operationIndex);
         }
         return [...position];
+    };
+
+
+    // Programs and FMUs (docs/programs.md): what a writeProgram or bindPort names, and a port of its bound as the code editor's Ports
+    // panel binds it (src/programBinding.mjs). A node's program reads any node's state or a shared parameter; a relationship's, its ends'
+    // states and its own parameters; a source term's, its node's states and its own parameters; an FMU's input may also be given a value.
+    let fmusChanged = false;
+    let programsChanged = false;
+    const programOwner = (operation, operationIndex) => {
+        const given = ['nodeRef', 'edgeRef', 'termRef'].filter((key) => operation[key] !== undefined);
+        if (given.length !== 1) throw new AssistantProposalError('assistant.proposal.programTarget', {}, operationIndex);
+        if (given[0] === 'nodeRef') {
+            const node = resolve(operation.nodeRef, 'node', operationIndex).value;
+            return { kind: 'node', value: node, node, name: node.name, focusId: node.id };
+        }
+        if (given[0] === 'edgeRef') {
+            const edge = resolve(operation.edgeRef, 'edge', operationIndex).value;
+            return { kind: 'edge', value: edge, name: edge.name, focusId: edge.id };
+        }
+        const term = resolve(operation.termRef, 'sourceTerm', operationIndex);
+        return { kind: 'term', value: term.value, node: term.parent, name: `${term.parent.name} · ${term.value.state}`, focusId: term.parent.id };
+    };
+    // A list of ports, each { key, ... }, each key once.
+    const portList = (list, field, operationIndex) => {
+        if (list === undefined) return [];
+        if (!Array.isArray(list) || list.some((item) => !item || typeof item !== 'object' || typeof item.key !== 'string')) throw new AssistantProposalError('assistant.proposal.notPortList', { field }, operationIndex);
+        const keys = list.map((item) => item.key);
+        const twice = keys.find((key, index) => keys.indexOf(key) !== index);
+        if (twice !== undefined) throw new AssistantProposalError('assistant.proposal.portTwice', { key: twice }, operationIndex);
+        return list;
+    };
+    const fmuPortsOf = (implementation) => options.fmus?.get?.(`${implementation.fmuId}@${implementation.fmuVersion}`)?.ports ?? null;
+    const bindProgramPort = (owner, key, spec, operationIndex, declared = null) => {
+        const implementation = owner.value.implementation;
+        const fmu = implementation?.kind === 'fmi';
+        const keys = fmu ? fmuPortsOf(implementation)?.inputs?.map((port) => port.key) ?? null : declared ? declared.inputs.map((port) => port.key) : null;
+        if (!nodeProgramKeyPattern.test(key) || (keys && !keys.includes(key))) {
+            throw new AssistantProposalError('assistant.proposal.programNoPort', { key, ports: keys?.length ? keys.join(', ') : '—' }, operationIndex);
+        }
+        let binding = null;
+        if (spec !== null) {
+            const given = spec && typeof spec === 'object' && !Array.isArray(spec) ? ['stateRef', 'parameterRef', 'value'].filter((field) => spec[field] !== undefined) : [];
+            if (given.length !== 1) throw new AssistantProposalError('assistant.proposal.notBinding', { key }, operationIndex);
+            if (given[0] === 'value') {
+                if (!fmu) throw new AssistantProposalError('assistant.proposal.valueOnlyFmu', { key }, operationIndex);
+                binding = { kind: 'value', value: requireNumber(spec.value, `${key}.value`, operationIndex) };
+            } else if (given[0] === 'stateRef') {
+                const state = resolve(spec.stateRef, 'state', operationIndex);
+                const stateId = state.value.id;
+                if (owner.kind === 'node') {
+                    const own = state.parent.id === owner.value.id;
+                    if (!own && state.parent.enabled === false) throw new AssistantProposalError('assistant.proposal.bindingSwitchedOff', { key, node: state.parent.name }, operationIndex);
+                    binding = own ? { kind: 'state', stateId } : { kind: 'state', nodeId: state.parent.id, stateId };
+                } else if (owner.kind === 'edge') {
+                    const role = state.parent.id === owner.value.source.nodeId ? 'source' : state.parent.id === owner.value.target.nodeId ? 'target' : null;
+                    if (!role) throw new AssistantProposalError('assistant.proposal.bindingNotEnd', { key, name: owner.name }, operationIndex);
+                    binding = { kind: 'state', role, nodeId: state.parent.id, stateId };
+                } else {
+                    if (state.parent.id !== owner.node.id) throw new AssistantProposalError('assistant.proposal.bindingNotOwnState', { key, node: owner.node.name }, operationIndex);
+                    binding = { kind: 'state', stateId };
+                }
+            } else {
+                const parameter = resolve(spec.parameterRef, 'parameter', operationIndex);
+                if (owner.kind === 'node') {
+                    if (!parameter.shared) throw new AssistantProposalError('assistant.proposal.bindingNotShared', { key }, operationIndex);
+                    binding = { kind: 'parameter', sharedParameterId: parameter.value.id };
+                } else {
+                    if (parameter.parent?.id !== owner.value.id) throw new AssistantProposalError('assistant.proposal.bindingNotOwnParameter', { key, name: owner.name }, operationIndex);
+                    binding = { kind: 'parameter', parameterId: parameter.value.id };
+                }
+            }
+        }
+        return bindProgramKey(implementation.bindings ?? [], key, binding);
     };
 
     proposal.operations.forEach((operation, operationIndex) => {
@@ -1547,6 +1686,261 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             changes.push({ kind: operation.kind, action: 'update', entityId: subsystemId, label: t('assistant.change.exposeParameter', { symbol: parameter.symbol, name: instanceName }) });
             break;
         }
+        case 'storeAsArray': {
+            // A relationship written once for many pairs of nodes (docs/relationshipArrays.md). Alone, as Store as one array: it and every
+            // relationship like it. With nodes (or pairs), it written once for every pair the pattern gives, the array in its place.
+            const edge = resolve(operation.edgeRef, 'edge', operationIndex).value;
+            const arrayName = operation.name === undefined ? null : requireText(operation.name, 'name', operationIndex);
+            const nodesById = new Map(document.nodes.map((node) => [node.id, node]));
+            let record;
+            let count;
+            if (operation.nodeRefs === undefined && operation.pairs === undefined) {
+                if (operation.pattern !== undefined) throw new AssistantProposalError('assistant.proposal.patternNeedsNodes', {}, operationIndex);
+                const alike = relationshipsAlike(document, edge.id);
+                if (alike.length < 2) throw new AssistantProposalError('assistant.proposal.nothingAlike', { name: edge.name }, operationIndex);
+                let stored;
+                try {
+                    stored = storeHeldAsArray(document, alike, { id: take(), ...(arrayName ? { name: arrayName } : {}) });
+                } catch (error) {
+                    if (!error?.key) throw error;
+                    throw new AssistantProposalError('assistant.proposal.notStored', { name: edge.name, reason: messagePart(error.key, error.values) }, operationIndex);
+                }
+                record = stored.record;
+                count = alike.length - (record.detached ?? []).filter((id) => alike.includes(id)).length;
+                adopt(stored.document);
+            } else {
+                if (edge.groupId != null || edge.arrayId != null) throw new AssistantProposalError('assistant.proposal.edgeInGroup', { name: edge.name }, operationIndex);
+                const pattern = operation.pattern ?? (operation.pairs !== undefined ? 'pairs' : 'unorderedPairs');
+                if (!memberPatterns.includes(pattern)) throw new AssistantProposalError('assistant.proposal.notPattern', { field: 'pattern' }, operationIndex);
+                let members;
+                if (pattern === 'pairs') {
+                    if (operation.nodeRefs !== undefined || !Array.isArray(operation.pairs) || operation.pairs.length < 2) throw new AssistantProposalError('assistant.proposal.pairsNeeded', {}, operationIndex);
+                    const seen = new Set();
+                    members = {
+                        pattern, pairs: operation.pairs.map((pair) => {
+                            if (!Array.isArray(pair) || pair.length !== 2) throw new AssistantProposalError('assistant.proposal.pairsNeeded', {}, operationIndex);
+                            const ids = pair.map((reference) => resolve(reference, 'node', operationIndex).value.id);
+                            if (ids[0] === ids[1]) throw new AssistantProposalError('assistant.proposal.edgeSameNode', {}, operationIndex);
+                            if (seen.has(`${ids[0]}>${ids[1]}`)) throw new AssistantProposalError('assistant.proposal.pairTwice', { pair: pair.join(', ') }, operationIndex);
+                            seen.add(`${ids[0]}>${ids[1]}`);
+                            return ids;
+                        })
+                    };
+                } else {
+                    if (operation.pairs !== undefined || !Array.isArray(operation.nodeRefs) || operation.nodeRefs.length < 2) throw new AssistantProposalError('assistant.proposal.nodesNeeded', {}, operationIndex);
+                    const list = operation.nodeRefs.map((reference) => resolve(reference, 'node', operationIndex).value.id);
+                    if (new Set(list).size !== list.length) throw new AssistantProposalError('assistant.proposal.nodeListedTwice', {}, operationIndex);
+                    members = { pattern, nodes: { list } };
+                }
+                count = memberCount(members);
+                if (count > maximumArrayMembers) throw new AssistantProposalError('assistant.proposal.tooManyMembers', { count, limit: maximumArrayMembers }, operationIndex);
+                // The relationship itself is one of the pairs, so that none of the model's goes unsaid.
+                const isMember = (from, to) => {
+                    if (pattern === 'pairs') return members.pairs.some(([a, b]) => a === from && b === to);
+                    const place = members.nodes.list.indexOf(from);
+                    const otherPlace = members.nodes.list.indexOf(to);
+                    return place >= 0 && otherPlace >= 0 && (pattern === 'orderedPairs' || place < otherPlace);
+                };
+                if (!isMember(edge.source.nodeId, edge.target.nodeId)) throw new AssistantProposalError('assistant.proposal.edgeNotMember', { name: edge.name }, operationIndex);
+                // A pair already joined by the same relationship would be joined twice, and act twice.
+                const twice = relationshipsAlike(document, edge.id).map((id) => document.edges.find((item) => item.id === id))
+                    .find((other) => other && other !== edge && isMember(other.source.nodeId, other.target.nodeId));
+                if (twice) throw new AssistantProposalError('assistant.proposal.pairAlreadyJoined', { name: edge.name, other: twice.name }, operationIndex);
+                // Its own ids (its parameters', its resets' and theirs) numbered after it, each member's after its own id.
+                const ownIds = [];
+                const collect = (value, key) => {
+                    if (Array.isArray(value)) value.forEach((item) => collect(item, key));
+                    else if (value && typeof value === 'object') Object.entries(value).forEach(([name, item]) => collect(item, name));
+                    else if (key === 'id' && Number.isSafeInteger(value) && value !== edge.id && !ownIds.includes(value)) ownIds.push(value);
+                };
+                collect(edge, '');
+                const arrayId = take();
+                const step = ownIds.length + 1;
+                let first = arrayId + 1;
+                for (const id of usedIds) if (id >= first) first = id + 1;
+                for (const id of entities.keys()) if (typeof id === 'number' && id >= first) first = id + 1;
+                const renumbered = new Map([[edge.id, first], ...ownIds.map((id, index) => [id, first + 1 + index])]);
+                const renumber = (value, key) => {
+                    if (Array.isArray(value)) return value.map((item) => renumber(item, key));
+                    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, renumber(item, name)]));
+                    return (key === 'id' || (key.endsWith('Id') && !['nodeId', 'stateId', 'sharedParameterId', 'groupId', 'subsystemId', 'definitionId'].includes(key))) && renumbered.has(value) ? renumbered.get(value) : value;
+                };
+                record = arrayFromRelationship(renumber(edge, ''), nodesById, { id: arrayId, name: arrayName ?? edge.name, members, memberIds: { first, step } });
+                // Every node has, in each role it takes, the states the relationship reads there.
+                const needed = definitionEndSymbols(record.definition);
+                const roles = new Map();
+                const note = (id, role) => roles.set(id, new Set([...(roles.get(id) ?? []), role]));
+                if (pattern === 'pairs') members.pairs.forEach(([a, b]) => { note(a, 'source'); note(b, 'target'); });
+                else members.nodes.list.forEach((id, index, list) => {
+                    if (pattern === 'orderedPairs' || index < list.length - 1) note(id, 'source');
+                    if (pattern === 'orderedPairs' || index > 0) note(id, 'target');
+                });
+                for (const [id, taken] of roles) {
+                    const node = nodesById.get(id);
+                    for (const role of taken) {
+                        for (const symbol of needed[role]) {
+                            if (!node.states.some((state) => state.symbol === symbol)) throw new AssistantProposalError('assistant.proposal.memberLacksState', { node: node.name, symbol }, operationIndex);
+                        }
+                    }
+                }
+                // Past every id the array now uses, for what the proposal makes next.
+                nextEntityId = Math.max(nextEntityId, largestArrayId(record) + 1);
+                document.edges = document.edges.filter((item) => item !== edge);
+                document.relationshipArrays = [...(document.relationshipArrays ?? []), record];
+                refreshEntities();
+            }
+            if (operation.ref) {
+                if (temporaryReferences.has(operation.ref)) throw new AssistantProposalError('assistant.proposal.referenceTaken', { reference: operation.ref }, operationIndex);
+                temporaryReferences.set(operation.ref, record.id);
+            }
+            changes.push({ kind: operation.kind, action: 'add', entityId: record.id, label: t('assistant.change.storeAsArray', { name: record.name, count }) });
+            break;
+        }
+        case 'separateArray': {
+            const arrayId = Number(temporaryReferences.get(operation.arrayRef) ?? operation.arrayRef);
+            const record = (document.relationshipArrays ?? []).find((entry) => entry.id === arrayId);
+            if (!record) throw missingReference(document, operation.arrayRef, operationIndex);
+            const detached = new Set(record.detached ?? []);
+            let count = 0;
+            for (const member of arrayMembers(record)) if (!detached.has(member.id)) count += 1;
+            if (count > maximumSeparatedMembers) throw new AssistantProposalError('assistant.proposal.tooManyToSeparate', { name: record.name, count, limit: maximumSeparatedMembers }, operationIndex);
+            adopt(separateHeldArray(document, arrayId));
+            changes.push({ kind: operation.kind, action: 'update', entityId: arrayId, label: t('assistant.change.separateArray', { name: record.name, count }) });
+            break;
+        }
+        case 'addFmuNode': {
+            // A node made from an FMU of the person's library, as Add › FMU… makes one (useFmuForNode): a state for each output, set by the
+            // FMU, each input keeping the FMU's own start value unless it is bound here.
+            const offered = options.fmus?.get?.(operation.fmu) ?? null;
+            if (!offered) throw new AssistantProposalError('assistant.proposal.notOfferedFmu', { fmu: String(operation.fmu ?? '') }, operationIndex);
+            const position = operation.position === undefined ? defaultPosition(document.nodes.length) : requirePosition(operation.position, operationIndex);
+            const node = {
+                name: '', type: t('cards.node.defaultType'), numerics: { substepsPerGlobalStep: 1 }, position, states: [], sourceTerms: [],
+                appearance: { type: 'primitive', shape: 'box', color: '#34727a' }
+            };
+            if (operation.subsystemRef != null) node.subsystemId = resolve(operation.subsystemRef, 'subsystem', operationIndex).value.id;
+            allocate(operation, 'node', node, null, operationIndex);
+            const built = fmiNodeFromPorts(node, { guid: offered.guid, version: offered.version, ports: offered.ports, newId: take, takenNames: document.nodes.map((item) => item.name) });
+            node.states = built.states;
+            node.implementation = built.implementation;
+            node.name = operation.name === undefined ? built.name || offered.ports.name || String(operation.fmu) : distinctPartName(requireText(operation.name, 'name', operationIndex), document.nodes.map((item) => item.name));
+            for (const state of node.states) entities.set(state.id, { kind: 'state', value: state, parent: node });
+            document.nodes.push(node);
+            const owner = { kind: 'node', value: node, node, name: node.name, focusId: node.id };
+            for (const spec of portList(operation.inputs, 'inputs', operationIndex)) node.implementation.bindings = bindProgramPort(owner, spec.key, spec, operationIndex);
+            // As the file keeps it: an input bound to nothing is left out, and keeps the FMU's start value.
+            node.implementation = implementationForFile(node.implementation);
+            fmusChanged = true;
+            changes.push({ kind: operation.kind, action: 'add', entityId: node.id, label: t('assistant.change.addFmuNode', { node: node.name, fmu: offered.ports.name ?? String(operation.fmu) }) });
+            break;
+        }
+        case 'writeProgram': {
+            const owner = programOwner(operation, operationIndex);
+            const language = operation.language;
+            if (language !== 'cpp' && language !== 'python') throw new AssistantProposalError('assistant.proposal.notImplementationKind', { field: 'language' }, operationIndex);
+            requireText(operation.source, 'source', operationIndex);
+            const source = operation.source;
+            if (programSourceVersion(language, source) !== 2) throw new AssistantProposalError('assistant.proposal.programOlderFormat', {}, operationIndex);
+            const programClass = programClassOf(language, source);
+            const wanted = owner.kind === 'node' ? 'Node' : 'Relationship';
+            if (programClass !== wanted) throw new AssistantProposalError('assistant.proposal.programClass', { wanted, name: owner.name }, operationIndex);
+            const declared = sourcePorts(language, source);
+            if (!declared.outputs.length) throw new AssistantProposalError('assistant.proposal.programNoOutput', {}, operationIndex);
+            const outputKeys = declared.outputs.map((port) => port.key);
+            const previous = owner.value.implementation ?? null;
+            // Its ports bound as given; a port it no longer declares is not kept.
+            const implementation = { kind: language, providerApiVersion: 2, source, bindings: [] };
+            const draft = { ...owner, value: { ...owner.value, implementation } };
+            for (const spec of portList(operation.inputs, 'inputs', operationIndex)) implementation.bindings = bindProgramPort(draft, spec.key, spec, operationIndex, declared);
+            for (const port of declared.inputs) {
+                if (port.default === undefined && !implementation.bindings.some((binding) => binding.key === port.key)) {
+                    throw new AssistantProposalError('assistant.proposal.programPortUnbound', { key: port.key }, operationIndex);
+                }
+            }
+            const outputSpecs = Object.fromEntries(portList(operation.outputs, 'outputs', operationIndex).map((spec) => [spec.key, spec]));
+            for (const key of Object.keys(outputSpecs)) {
+                if (!outputKeys.includes(key)) throw new AssistantProposalError('assistant.proposal.programNoPort', { key, ports: outputKeys.join(', ') }, operationIndex);
+            }
+            if (owner.kind === 'node') {
+                const node = owner.value;
+                implementation.outputs = outputKeys.map((key) => {
+                    const spec = outputSpecs[key];
+                    if (!spec) throw new AssistantProposalError('assistant.proposal.programOutputUnset', { key }, operationIndex);
+                    const state = resolve(spec.stateRef, 'state', operationIndex);
+                    if (state.parent !== node) throw new AssistantProposalError('assistant.proposal.outputNotOfNode', {}, operationIndex);
+                    if (spec.setsValue !== undefined && typeof spec.setsValue !== 'boolean') throw new AssistantProposalError('assistant.proposal.notBoolean', { field: `outputs.${key}.setsValue` }, operationIndex);
+                    return { key, stateId: state.value.id, ...(spec.setsValue ? { setsValue: true } : {}) };
+                });
+                // Settling with the Updates around it when its node settles them, as a program made on the node's card does; one the node
+                // had keeps what it said.
+                const settles = previous && previous.kind !== 'fmi' ? previous.updates === 'settle' : nodeUpdates(node, saysKinds(document.nodes), document.subsystems ?? []).updates === 'settle';
+                if (settles) implementation.updates = 'settle';
+                node.implementation = implementation;
+            } else if (owner.kind === 'edge') {
+                const edge = owner.value;
+                const sourceNode = resolve(edge.source.nodeId, 'node', operationIndex).value;
+                const targetNode = resolve(edge.target.nodeId, 'node', operationIndex).value;
+                const outputOf = (reference) => {
+                    const state = resolve(reference, 'state', operationIndex);
+                    const role = state.parent === targetNode ? 'target' : state.parent === sourceNode ? 'source' : null;
+                    if (!role) throw new AssistantProposalError('assistant.proposal.equationOutputNotEndpoint', {}, operationIndex);
+                    return { role, stateId: state.value.id };
+                };
+                if (outputKeys.length === 1) {
+                    const reference = outputSpecs[outputKeys[0]]?.stateRef ?? operation.outputStateRef;
+                    const reached = reference !== undefined ? outputOf(reference)
+                        : edge.equationModel?.output?.stateId != null ? { role: edge.equationModel.output.role ?? 'target', stateId: edge.equationModel.output.stateId }
+                            : { role: 'target', stateId: targetNode.states[0]?.id ?? null };
+                    if (reached.stateId == null) throw new AssistantProposalError('assistant.proposal.programOutputUnset', { key: outputKeys[0] }, operationIndex);
+                    implementation.output = { key: outputKeys[0], ...reached };
+                } else {
+                    implementation.outputs = outputKeys.map((key) => {
+                        if (!outputSpecs[key]) throw new AssistantProposalError('assistant.proposal.programOutputUnset', { key }, operationIndex);
+                        return { key, ...outputOf(outputSpecs[key].stateRef) };
+                    });
+                }
+                const first = implementation.output ?? implementation.outputs[0];
+                edge.source.stateId ??= sourceNode.states[0]?.id ?? '';
+                edge.target.stateId ??= targetNode.states[0]?.id ?? '';
+                edge.equation = '';
+                edge.equationModel = { latex: '', output: { role: first.role, stateId: first.stateId }, bindings: reconcileEquationBindings([], sourceNode, targetNode, edge.parameters), mathJson: null };
+                edge.implementation = implementation;
+            } else {
+                const term = owner.value;
+                if (outputKeys.length !== 1) throw new AssistantProposalError('assistant.proposal.programOneOutput', {}, operationIndex);
+                term.expression = '';
+                delete term.expressionModel;
+                implementation.output = { key: outputKeys[0], stateId: sourceTermStateId(owner.node, term) };
+                term.implementation = implementation;
+            }
+            programsChanged = true;
+            changes.push({
+                kind: operation.kind, action: previous ? 'update' : 'add', entityId: owner.value.id, focusEntityId: owner.focusId,
+                label: t('assistant.change.writeModelProgram', { program: owner.name }), code: { language, source }
+            });
+            break;
+        }
+        case 'bindPort': {
+            const owner = programOwner(operation, operationIndex);
+            const implementation = owner.value.implementation;
+            if (!implementation || !['cpp', 'python', 'fmi'].includes(implementation.kind)) throw new AssistantProposalError('assistant.proposal.noProgram', { name: owner.name }, operationIndex);
+            const key = requireText(operation.key, 'key', operationIndex);
+            if (operation.unbind !== undefined && operation.unbind !== true) throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'unbind' }, operationIndex);
+            const to = operation.unbind ? (['stateRef', 'parameterRef', 'value'].some((field) => operation[field] !== undefined) ? {} : null)
+                : { stateRef: operation.stateRef, parameterRef: operation.parameterRef, value: operation.value };
+            const declared = implementation.kind === 'fmi' ? null : sourcePorts(implementation.kind, implementation.source);
+            if (to === null && declared) {
+                const port = declared.inputs.find((item) => item.key === key);
+                if (port && port.default === undefined) throw new AssistantProposalError('assistant.proposal.programPortUnbound', { key }, operationIndex);
+            }
+            const before = JSON.stringify(implementation.bindings ?? []);
+            implementation.bindings = bindProgramPort(owner, key, to, operationIndex, declared);
+            if (implementation.kind === 'fmi') owner.value.implementation = implementationForFile(implementation);
+            if (JSON.stringify(implementation.bindings) === before) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'bindPort' }, operationIndex);
+            if (implementation.kind === 'fmi') fmusChanged = true;
+            changes.push({ kind: operation.kind, action: 'update', entityId: owner.value.id, focusEntityId: owner.focusId, label: t('assistant.change.bindPort', { key, program: owner.name }) });
+            break;
+        }
         case 'setProgram': {
             if (operation.programRef !== options.writeInCpp.programRef) {
                 throw new AssistantProposalError('assistant.proposal.notTheProgram', { reference: String(operation.programRef ?? '') }, operationIndex);
@@ -1594,8 +1988,13 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         else delete document.requires;
     }
 
-    // A file holding a reset lists "resets" in its `requires` (and "resetCrossings" when a condition crosses), as the canvas writes it.
-    if (resetsChanged) {
+    // A file holding an FMU that keeps a start value lists "fmuStartValues", one keeping its archive "fmuAttachments", and one whose node
+    // program settles "settlingNodePrograms", as the canvas writes them (documentRequires), resets with them.
+    if (fmusChanged || programsChanged) {
+        const requires = documentRequires(document.requires, document.nodes, (implementation) => fmuPortsOf(implementation), [...document.edges, ...(document.relationshipArrays ?? []).map((record) => record.definition)]);
+        if (requires.length) document.requires = requires;
+        else delete document.requires;
+    } else if (resetsChanged) {
         const requires = requiresWithResets(document.requires, document.nodes, [...document.edges, ...(document.relationshipArrays ?? []).map((record) => record.definition)]);
         if (requires.length) document.requires = requires;
         else delete document.requires;

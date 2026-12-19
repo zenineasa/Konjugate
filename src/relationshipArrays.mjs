@@ -348,6 +348,9 @@ function roomBetween(ids) {
 // explicit list of pairs, in id order, with arithmetic ids when they are and a list otherwise.
 function shapeOf(edges) {
     const sorted = [...edges].sort((a, b) => a.id - b.id);
+    // Member ids must leave room for each member's own ids (its parameters', its resets'), written "member+k" with k under the step: ids
+    // a step apart that leave none (members 7 and 9 at places 0 and 2, their parameters 8 and 10) are given as a list instead.
+    const span = Math.max(0, ...sorted.map((edge) => ownIdSpan(edge)));
     const appearance = [];
     const seen = new Set();
     for (const edge of sorted) for (const nodeId of [edge.source.nodeId, edge.target.nodeId]) if (!seen.has(nodeId)) { seen.add(nodeId); appearance.push(nodeId); }
@@ -363,7 +366,7 @@ function shapeOf(edges) {
         const [firstIndex, secondIndex] = [...byIndex.keys()].sort((a, b) => a - b);
         const step = secondIndex === undefined ? 1 : (byIndex.get(secondIndex).id - byIndex.get(firstIndex).id) / (secondIndex - firstIndex);
         const first = byIndex.get(firstIndex).id - step * firstIndex;
-        if (!isId(step) || !isId(first) || ![...byIndex].every(([index, edge]) => edge.id === first + step * index)) return null;
+        if (!isId(step) || !isId(first) || step <= span || ![...byIndex].every(([index, edge]) => edge.id === first + step * index)) return null;
         return { members, memberIds: { first, step }, byIndex };
     };
     const ascending = [...appearance].sort((a, b) => a - b);
@@ -373,15 +376,24 @@ function shapeOf(edges) {
     if (tried) return tried;
     return {
         members: { pattern: 'pairs', pairs: sorted.map((edge) => [edge.source.nodeId, edge.target.nodeId]) },
-        memberIds: arithmeticIds(sorted.map((edge) => edge.id)),
+        memberIds: arithmeticIds(sorted.map((edge) => edge.id), span),
         byIndex: new Map(sorted.map((edge, index) => [index, edge]))
     };
 }
 
-function arithmeticIds(ids) {
-    if (ids.length < 2) return { first: ids[0], step: 1 };
+function arithmeticIds(ids, span = 0) {
+    if (ids.length < 2) return { first: ids[0], step: span + 1 };
     const step = ids[1] - ids[0];
-    return step > 0 && ids.every((id, index) => id === ids[0] + step * index) ? { first: ids[0], step } : { list: ids };
+    return step > span && ids.every((id, index) => id === ids[0] + step * index) ? { first: ids[0], step } : { list: ids };
+}
+
+// How far past a relationship's id its own ids reach: the largest of its parameters', resets' and their parameters' ids less its own.
+function ownIdSpan(edge) {
+    let span = 0;
+    walk(edge, (value, key) => {
+        if (key === 'id' && Number.isSafeInteger(value) && value > edge.id) span = Math.max(span, value - edge.id);
+    });
+    return span;
 }
 
 // ---- The document ----------------------------------------------------------------------------------------------------------
@@ -710,6 +722,31 @@ export function storeAsRelationshipArray(document, edgeIds, { id, name } = {}) {
         document: withArrays(document, [...others, ...members], [...(document.relationshipArrays ?? []), best.record]),
         record: best.record
     };
+}
+
+// One relationship written once for every member of `members` ({ pattern, nodes } or { pattern: "pairs", pairs }), as the entry a
+// relationship array is: `edge`'s definition, its ends written as roles and its own ids as "member+k", over member ids `memberIds`
+// ({ first, step }, step past every id of its own). What the assistant makes when it writes a relationship once for many pairs of nodes
+// (docs/relationshipArrays.md, The assistant and agents). Throws, naming the array, when the entry cannot be read; returns the entry.
+export function arrayFromRelationship(edge, nodesById, { id, name, members, memberIds }) {
+    const ends = { source: nodesById.get(edge.source?.nodeId), target: nodesById.get(edge.target?.nodeId) };
+    if (!ends.source || !ends.target || ends.source === ends.target) throw invalid({ id, name }, 'ends');
+    const definition = definitionOf(edge, ends, memberIds.step);
+    // Each member named for the array and its nodes' places, "Pulses 3–17", as an array made from numbered relationships is.
+    delete definition.name;
+    const record = { id, name, members: structuredClone(members), memberIds: structuredClone(memberIds), definition };
+    checkRelationshipArray(record, nodesById);
+    return record;
+}
+
+// The states a definition reads at each end, by symbol: { source: Set, target: Set }, what every node in that role must have.
+export function definitionEndSymbols(definition) {
+    const symbols = { source: new Set(), target: new Set() };
+    walk(definition, (value, key) => {
+        const match = key === 'stateId' && typeof value === 'string' ? endStateToken.exec(value) : null;
+        if (match) symbols[match[1]].add(match[2]);
+    });
+    return symbols;
 }
 
 // The unpacked document with array `arrayId` stored as separate relationships: its members ordinary relationships, as they are.

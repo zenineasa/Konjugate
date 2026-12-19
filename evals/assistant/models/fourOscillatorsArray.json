@@ -1,0 +1,393 @@
+{
+    "format": "konjugate",
+    "version": 1,
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "metadata": {
+        "units": "SI"
+    },
+    "nodes": [
+        {
+            "name": "Oscillator A",
+            "type": "Phase oscillator",
+            "numerics": {
+                "substepsPerGlobalStep": 1
+            },
+            "position": [
+                0,
+                0,
+                0
+            ],
+            "states": [
+                {
+                    "name": "Phase",
+                    "symbol": "phase",
+                    "initialValue": 0,
+                    "unit": "rad",
+                    "id": 2
+                }
+            ],
+            "sourceTerms": [
+                {
+                    "state": "phase",
+                    "expression": "\\mathrm{omega}",
+                    "parameters": [
+                        {
+                            "name": "Natural frequency",
+                            "symbol": "omega",
+                            "value": 1,
+                            "unit": "rad/s",
+                            "mode": "constant",
+                            "id": 3
+                        }
+                    ],
+                    "expressionModel": {
+                        "latex": "\\mathrm{omega}",
+                        "bindings": [
+                            {
+                                "kind": "state",
+                                "nodeId": 1,
+                                "stateId": 2,
+                                "symbol": "phase",
+                                "label": "phase"
+                            },
+                            {
+                                "kind": "parameter",
+                                "parameterId": 3,
+                                "symbol": "omega",
+                                "label": "omega"
+                            },
+                            {
+                                "kind": "time",
+                                "symbol": "t",
+                                "label": "t (time)"
+                            }
+                        ],
+                        "output": {
+                            "stateId": 2
+                        },
+                        "mathJson": "omega"
+                    },
+                    "id": 4
+                }
+            ],
+            "appearance": {
+                "type": "primitive",
+                "shape": "box",
+                "color": "#34727a"
+            },
+            "id": 1
+        },
+        {
+            "name": "Oscillator B",
+            "type": "Phase oscillator",
+            "numerics": {
+                "substepsPerGlobalStep": 1
+            },
+            "position": [
+                4,
+                0,
+                0
+            ],
+            "states": [
+                {
+                    "name": "Phase",
+                    "symbol": "phase",
+                    "initialValue": 1,
+                    "unit": "rad",
+                    "id": 6
+                }
+            ],
+            "sourceTerms": [
+                {
+                    "state": "phase",
+                    "expression": "\\mathrm{omega}",
+                    "parameters": [
+                        {
+                            "name": "Natural frequency",
+                            "symbol": "omega",
+                            "value": 1.1,
+                            "unit": "rad/s",
+                            "mode": "constant",
+                            "id": 7
+                        }
+                    ],
+                    "expressionModel": {
+                        "latex": "\\mathrm{omega}",
+                        "bindings": [
+                            {
+                                "kind": "state",
+                                "nodeId": 5,
+                                "stateId": 6,
+                                "symbol": "phase",
+                                "label": "phase"
+                            },
+                            {
+                                "kind": "parameter",
+                                "parameterId": 7,
+                                "symbol": "omega",
+                                "label": "omega"
+                            },
+                            {
+                                "kind": "time",
+                                "symbol": "t",
+                                "label": "t (time)"
+                            }
+                        ],
+                        "output": {
+                            "stateId": 6
+                        },
+                        "mathJson": "omega"
+                    },
+                    "id": 8
+                }
+            ],
+            "appearance": {
+                "type": "primitive",
+                "shape": "box",
+                "color": "#34727a"
+            },
+            "id": 5
+        },
+        {
+            "name": "Oscillator C",
+            "type": "Phase oscillator",
+            "numerics": {
+                "substepsPerGlobalStep": 1
+            },
+            "position": [
+                8,
+                0,
+                0
+            ],
+            "states": [
+                {
+                    "name": "Phase",
+                    "symbol": "phase",
+                    "initialValue": 2,
+                    "unit": "rad",
+                    "id": 10
+                }
+            ],
+            "sourceTerms": [
+                {
+                    "state": "phase",
+                    "expression": "\\mathrm{omega}",
+                    "parameters": [
+                        {
+                            "name": "Natural frequency",
+                            "symbol": "omega",
+                            "value": 1.2,
+                            "unit": "rad/s",
+                            "mode": "constant",
+                            "id": 11
+                        }
+                    ],
+                    "expressionModel": {
+                        "latex": "\\mathrm{omega}",
+                        "bindings": [
+                            {
+                                "kind": "state",
+                                "nodeId": 9,
+                                "stateId": 10,
+                                "symbol": "phase",
+                                "label": "phase"
+                            },
+                            {
+                                "kind": "parameter",
+                                "parameterId": 11,
+                                "symbol": "omega",
+                                "label": "omega"
+                            },
+                            {
+                                "kind": "time",
+                                "symbol": "t",
+                                "label": "t (time)"
+                            }
+                        ],
+                        "output": {
+                            "stateId": 10
+                        },
+                        "mathJson": "omega"
+                    },
+                    "id": 12
+                }
+            ],
+            "appearance": {
+                "type": "primitive",
+                "shape": "box",
+                "color": "#34727a"
+            },
+            "id": 9
+        },
+        {
+            "name": "Oscillator D",
+            "type": "Phase oscillator",
+            "numerics": {
+                "substepsPerGlobalStep": 1
+            },
+            "position": [
+                12,
+                0,
+                0
+            ],
+            "states": [
+                {
+                    "name": "Phase",
+                    "symbol": "phase",
+                    "initialValue": 3,
+                    "unit": "rad",
+                    "id": 14
+                }
+            ],
+            "sourceTerms": [
+                {
+                    "state": "phase",
+                    "expression": "\\mathrm{omega}",
+                    "parameters": [
+                        {
+                            "name": "Natural frequency",
+                            "symbol": "omega",
+                            "value": 1.3,
+                            "unit": "rad/s",
+                            "mode": "constant",
+                            "id": 15
+                        }
+                    ],
+                    "expressionModel": {
+                        "latex": "\\mathrm{omega}",
+                        "bindings": [
+                            {
+                                "kind": "state",
+                                "nodeId": 13,
+                                "stateId": 14,
+                                "symbol": "phase",
+                                "label": "phase"
+                            },
+                            {
+                                "kind": "parameter",
+                                "parameterId": 15,
+                                "symbol": "omega",
+                                "label": "omega"
+                            },
+                            {
+                                "kind": "time",
+                                "symbol": "t",
+                                "label": "t (time)"
+                            }
+                        ],
+                        "output": {
+                            "stateId": 14
+                        },
+                        "mathJson": "omega"
+                    },
+                    "id": 16
+                }
+            ],
+            "appearance": {
+                "type": "primitive",
+                "shape": "box",
+                "color": "#34727a"
+            },
+            "id": 13
+        }
+    ],
+    "edges": [],
+    "relationshipArrays": [
+        {
+            "id": 19,
+            "name": "Coupling",
+            "members": {
+                "pattern": "orderedPairs",
+                "nodes": {
+                    "list": [
+                        1,
+                        5,
+                        9,
+                        13
+                    ]
+                }
+            },
+            "memberIds": {
+                "first": 20,
+                "step": 2
+            },
+            "definition": {
+                "source": {
+                    "nodeId": "source",
+                    "stateId": "source.phase"
+                },
+                "target": {
+                    "nodeId": "target",
+                    "stateId": "target.phase"
+                },
+                "directionality": "directed",
+                "equation": "\\mathrm{strength}\\cdot\\sin(\\mathrm{sourcePhase}-\\mathrm{targetPhase})",
+                "equationModel": {
+                    "latex": "\\mathrm{strength}\\cdot\\sin(\\mathrm{sourcePhase}-\\mathrm{targetPhase})",
+                    "output": {
+                        "role": "target",
+                        "stateId": "target.phase"
+                    },
+                    "bindings": [
+                        {
+                            "kind": "state",
+                            "role": "source",
+                            "nodeId": "source",
+                            "stateId": "source.phase",
+                            "symbol": "sourcePhase",
+                            "label": "source.phase"
+                        },
+                        {
+                            "kind": "state",
+                            "role": "target",
+                            "nodeId": "target",
+                            "stateId": "target.phase",
+                            "symbol": "targetPhase",
+                            "label": "target.phase"
+                        },
+                        {
+                            "kind": "parameter",
+                            "parameterId": "member+1",
+                            "symbol": "strength",
+                            "label": "strength"
+                        },
+                        {
+                            "kind": "time",
+                            "symbol": "t",
+                            "label": "t (time)"
+                        }
+                    ],
+                    "mathJson": [
+                        "Multiply",
+                        "strength",
+                        [
+                            "Sin",
+                            [
+                                "Add",
+                                "sourcePhase",
+                                [
+                                    "Negate",
+                                    "targetPhase"
+                                ]
+                            ]
+                        ]
+                    ]
+                },
+                "parameters": [
+                    {
+                        "name": "Coupling strength",
+                        "symbol": "strength",
+                        "value": 0.3,
+                        "unit": "rad/s",
+                        "mode": "constant",
+                        "id": "member+1"
+                    }
+                ],
+                "appearance": {
+                    "color": "#9c83c4",
+                    "offset": 0
+                }
+            }
+        }
+    ]
+}

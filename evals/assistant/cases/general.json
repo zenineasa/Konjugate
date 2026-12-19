@@ -1697,6 +1697,74 @@
           }
         ]
       }
+    },
+    {
+      "id": "coupleAllOscillators",
+      "family": "arrays",
+      "domain": "general",
+      "style": "conversational",
+      "split": "test",
+      "model": "fourOscillators",
+      "request": "Couple every oscillator to every other one, in both directions, the same way Oscillator A is coupled to Oscillator B.",
+      "expect": {
+        "touches": [
+          "Coupling"
+        ],
+        "assertions": [
+          {
+            "op": "array",
+            "nodes": 4,
+            "members": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "separateOscillatorCouplings",
+      "family": "arrays",
+      "domain": "general",
+      "style": "plain",
+      "split": "test",
+      "model": "fourOscillatorsArray",
+      "request": "Store the oscillator couplings back as separate relationships.",
+      "expect": {
+        "touches": [],
+        "assertions": [
+          {
+            "op": "array",
+            "count": 0
+          },
+          {
+            "op": "edgesAdded",
+            "count": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "heaterReadsBedroom",
+      "family": "programs",
+      "domain": "general",
+      "style": "conversational",
+      "split": "test",
+      "model": "heaterController",
+      "request": "Have the heater's thermostat program read the bedroom temperature instead of the living room's.",
+      "expect": {
+        "touches": [
+          "Heater"
+        ],
+        "assertions": [
+          {
+            "op": "programReads",
+            "node": "Heater",
+            "key": "temperature",
+            "reads": {
+              "node": "Bedroom",
+              "symbol": "temperature"
+            }
+          }
+        ]
+      }
     }
   ]
 }

@@ -164,7 +164,7 @@ import {
 import { endNode, membersMade, modelRelationships, resetMembersMade } from '../modelRelationships.mjs';
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
-import { applyAssistantProposal as buildAssistantProposal, assistantComponentEntry, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
+import { applyAssistantProposal as buildAssistantProposal, assistantComponentEntry, assistantContextBudget, assistantFmuEntry, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
 import { mapColumnsToNodes, parseCsv, suggestSymbol } from '../csvImport.mjs';
 import { looksLikeDataLog, readDataLog } from '../dataLog.mjs';
@@ -14754,6 +14754,18 @@ function renderAssistantProposal(proposal, prepared) {
             content.append(details);
         }
         item.append(content);
+        // A program the assistant wrote is read before it is applied: it runs on this computer when the model runs.
+        if (change.code) {
+            const code = document.createElement('details');
+            code.className = 'assistantChangeCode';
+            const summary = document.createElement('summary');
+            summary.textContent = t('assistant.showProgram');
+            const source = document.createElement('pre');
+            source.dataset.language = change.code.language;
+            source.textContent = change.code.source;
+            code.append(summary, source);
+            item.append(code);
+        }
         return item;
     };
     // A long proposal is folded into one group for each thing its changes touch (a node, a relationship), in the order the
@@ -15571,7 +15583,7 @@ function inspectAssistantEntity(entityId) {
 async function previewAssistantProposal(proposal, { recordOutcome = true } = {}) {
     if (activeResult) throw new LocalizedError('assistant.closeBeforePreparing');
     // A proposal placing a component is built with the library as it is now (one applied again, or an agent's, may come long after).
-    if (proposal?.operations?.some?.((operation) => operation?.kind === 'placeComponent')) await refreshAssistantComponents();
+    if (proposal?.operations?.some?.((operation) => ['placeComponent', 'addFmuNode', 'bindPort'].includes(operation?.kind))) await refreshAssistantComponents();
     let repairable = false;
     let problems = [];
     const revision = ++assistantPreviewRevision;
@@ -18395,12 +18407,34 @@ async function refreshAssistantComponents() {
     } catch {
         // The library could not be read: the components read before are offered.
     }
+    await refreshAssistantFmus();
     return assistantComponents;
 }
 const assistantComponentEntries = () => [...assistantComponents].map(([id, offered]) => assistantComponentEntry(id, offered.document));
+// The FMUs the assistant may make a node of: those in the person's FMU library (what Add › FMU… lists), each with its ports, by
+// "guid@version". The web edition has no FMU library, and offers none.
+let assistantFmus = new Map();
+async function refreshAssistantFmus() {
+    if (!window.extensions?.fmuPorts) return assistantFmus;
+    try {
+        const offered = new Map();
+        for (const fmu of await refreshInstalledFmus()) {
+            const key = `${fmu.packageId}@${fmu.version}`;
+            const ports = fmuPortsCache.get(key) && !fmuPortsCache.get(key).error ? fmuPortsCache.get(key) : await window.extensions.fmuPorts(fmu.packageId, fmu.version);
+            if (!ports || ports.error) continue;
+            rememberFmuPorts(key, ports);
+            offered.set(key, { guid: fmu.packageId, version: fmu.version, ports });
+        }
+        assistantFmus = offered;
+    } catch {
+        // The library could not be read: the FMUs read before are offered.
+    }
+    return assistantFmus;
+}
+const assistantFmuEntries = () => [...assistantFmus].map(([id, offered]) => assistantFmuEntry(id, offered.ports));
 // What the assistant's proposals are built with: the components offered, and this project, which a linked component must not contain.
 const assistantProposalOptions = () => ({
-    components: assistantComponents, here: { path: currentProjectPath ?? undefined },
+    components: assistantComponents, fmus: assistantFmus, here: { path: currentProjectPath ?? undefined },
     // A first port names the model as a component, and a component file keeps its block with its last port gone, as the Ports list does.
     componentName: projectComponentName(), keepComponentBlock: projectOpenedAsComponent
 });
@@ -18418,7 +18452,8 @@ function assistantModelSummary({ request = '', reference = null, configuration =
     // Write it in C++: that one program's source goes with the request, and only while the note says so.
     const writeInCpp = assistantWriteInCppContext();
     const components = assistantComponentEntries();
-    return { ...focused, ...(components.length ? { components } : {}), ...(writeInCpp ? { writeInCpp } : {}) };
+    const fmus = assistantFmuEntries();
+    return { ...focused, ...(components.length ? { components } : {}), ...(fmus.length ? { fmus } : {}), ...(writeInCpp ? { writeInCpp } : {}) };
 }
 
 // How much of a large model a request described in full, kept with its turn; nothing for a model described whole.
@@ -19943,7 +19978,7 @@ const agentHandlers = {
         await refreshAssistantComponents();
         return {
             title: agentProjectTitle(), file: currentProjectPath ? currentProjectPath.split(/[\\/]/).pop() : null, document: { ...serializeProjectDocument(), scenarios: projectScenarios }, result: agentResultInfo(),
-            components: assistantComponentEntries()
+            components: assistantComponentEntries(), fmus: assistantFmuEntries()
         };
     },
     // A change, as the panel's own assistant proposes one: checked by the engine, shown with its changes, and answered once the person

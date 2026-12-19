@@ -512,7 +512,7 @@ test('the model is described with each relationship\'s equation, output and para
         sharedParameters: [{ id: 10, name: 'Ambient', symbol: 'ambient', value: 293, unit: 'K' }]
     });
     assert.deepEqual(summary.nodes[0].sourceTerms, [{ id: 3, state: 'temperature', equation: '5', parameters: [{ id: 4, name: 'Heating', symbol: 'heating', value: 5, unit: 'W' }] }]);
-    assert.deepEqual(summary.nodes[1].sourceTerms, [{ id: 7, state: 'temperature', program: 'python' }]);
+    assert.deepEqual(summary.nodes[1].sourceTerms, [{ id: 7, state: 'temperature', program: { language: 'python', lines: 1, outputs: [] } }]);
     assert.ok(!JSON.stringify(summary).includes('secret()'), 'A program\'s source was sent.');
     const [edge] = summary.edges;
     assert.equal(edge.outputStateId, 6);

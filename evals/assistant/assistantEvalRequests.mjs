@@ -7,7 +7,7 @@
 
 export const evalFamilies = Object.freeze([
     'addNode', 'addState', 'addParameter', 'multiStep', 'setEquation', 'updateValue', 'updateParameter', 'updateNode',
-    'updateEdge', 'enableDisable', 'remove', 'units', 'reference', 'clarification', 'history', 'updates', 'sharedParameter', 'resets', 'subsystems', 'ports', 'running', 'schedules'
+    'updateEdge', 'enableDisable', 'remove', 'units', 'reference', 'clarification', 'history', 'updates', 'sharedParameter', 'resets', 'subsystems', 'ports', 'running', 'schedules', 'arrays', 'programs', 'fmus'
 ]);
 export const evalStyles = Object.freeze(['terse', 'plain', 'conversational', 'indirect', 'verbose', 'loose', 'typos', 'multiPart']);
 export const evalDomainModels = Object.freeze({
@@ -18,7 +18,7 @@ export const evalDomainModels = Object.freeze({
     fluid: ['pumpSuctionHydraulics', 'blank'],
     logistics: ['logisticsPortNetwork', 'blank'],
     finance: ['financeCompany', 'blank'],
-    general: ['blank', 'sirEpidemic', 'predatorPrey', 'webServiceQueue', 'solarHomeEnergy', 'drugDose', 'lakeCatchment', 'saasSubscribers', 'stirredReactor', 'vehicleCruise', 'cropField', 'twoNeurons']
+    general: ['blank', 'sirEpidemic', 'predatorPrey', 'webServiceQueue', 'solarHomeEnergy', 'drugDose', 'lakeCatchment', 'saasSubscribers', 'stirredReactor', 'vehicleCruise', 'cropField', 'twoNeurons', 'fourOscillators', 'fourOscillatorsArray', 'heaterController']
 });
 // Models whose requests belong to the test only, so that a model trained on the pool is judged on models it has not
 // seen. A domain with a single model (fluid, logistics, finance) cannot spare it, and its test scores are correspondingly

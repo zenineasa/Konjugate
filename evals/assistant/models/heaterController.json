@@ -1,0 +1,200 @@
+{
+    "format": "konjugate",
+    "version": 1,
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "metadata": {
+        "units": "SI"
+    },
+    "nodes": [
+        {
+            "name": "Living room",
+            "type": "Thermal zone",
+            "numerics": {
+                "substepsPerGlobalStep": 1
+            },
+            "position": [
+                -3,
+                0,
+                0
+            ],
+            "states": [
+                {
+                    "name": "Air temperature",
+                    "symbol": "temperature",
+                    "initialValue": 290.15,
+                    "unit": "K",
+                    "id": 2
+                }
+            ],
+            "sourceTerms": [],
+            "appearance": {
+                "type": "primitive",
+                "shape": "box",
+                "color": "#34727a"
+            },
+            "id": 1
+        },
+        {
+            "name": "Bedroom",
+            "type": "Thermal zone",
+            "numerics": {
+                "substepsPerGlobalStep": 1
+            },
+            "position": [
+                3,
+                0,
+                0
+            ],
+            "states": [
+                {
+                    "name": "Air temperature",
+                    "symbol": "temperature",
+                    "initialValue": 289.15,
+                    "unit": "K",
+                    "id": 4
+                }
+            ],
+            "sourceTerms": [],
+            "appearance": {
+                "type": "primitive",
+                "shape": "box",
+                "color": "#34727a"
+            },
+            "id": 3
+        },
+        {
+            "name": "Heater",
+            "type": "Electric heater",
+            "numerics": {
+                "substepsPerGlobalStep": 1
+            },
+            "position": [
+                0,
+                -3,
+                0
+            ],
+            "states": [
+                {
+                    "name": "Power",
+                    "symbol": "power",
+                    "initialValue": 0,
+                    "unit": "W",
+                    "kind": "update",
+                    "id": 6
+                }
+            ],
+            "sourceTerms": [],
+            "appearance": {
+                "type": "primitive",
+                "shape": "box",
+                "color": "#34727a"
+            },
+            "id": 5,
+            "implementation": {
+                "kind": "python",
+                "providerApiVersion": 2,
+                "source": "from konjugate.v2 import Input, Node, Output, Parameter\n\n\nclass Thermostat(Node):\n    \"\"\"Heats in proportion to how far the room is below the set point, up to the heater's power.\"\"\"\n\n    temperature = Input(\"K\")\n    set_point = Parameter(\"K\")\n    power = Output(\"W\")\n\n    def evaluate(self, t, x):\n        return self.outputs(power=min(max(500.0 * (x.set_point - x.temperature), 0.0), 2000.0))\n",
+                "bindings": [
+                    {
+                        "key": "temperature",
+                        "kind": "state",
+                        "nodeId": 1,
+                        "stateId": 2
+                    },
+                    {
+                        "key": "setPoint",
+                        "kind": "parameter",
+                        "sharedParameterId": 7
+                    }
+                ],
+                "outputs": [
+                    {
+                        "key": "power",
+                        "stateId": 6
+                    }
+                ]
+            }
+        }
+    ],
+    "edges": [
+        {
+            "name": "Heater warms the living room",
+            "source": {
+                "nodeId": 5,
+                "stateId": 6
+            },
+            "target": {
+                "nodeId": 1,
+                "stateId": 2
+            },
+            "directionality": "directed",
+            "equation": "\\frac{\\mathrm{sourcePower}}{\\mathrm{capacity}}",
+            "equationModel": {
+                "latex": "\\frac{\\mathrm{sourcePower}}{\\mathrm{capacity}}",
+                "output": {
+                    "role": "target",
+                    "stateId": 2
+                },
+                "bindings": [
+                    {
+                        "kind": "state",
+                        "role": "source",
+                        "nodeId": 5,
+                        "stateId": 6,
+                        "symbol": "sourcePower",
+                        "label": "source.power"
+                    },
+                    {
+                        "kind": "state",
+                        "role": "target",
+                        "nodeId": 1,
+                        "stateId": 2,
+                        "symbol": "targetTemperature",
+                        "label": "target.temperature"
+                    },
+                    {
+                        "kind": "parameter",
+                        "parameterId": 9,
+                        "symbol": "capacity",
+                        "label": "capacity"
+                    },
+                    {
+                        "kind": "time",
+                        "symbol": "t",
+                        "label": "t (time)"
+                    }
+                ],
+                "mathJson": [
+                    "Divide",
+                    "sourcePower",
+                    "capacity"
+                ]
+            },
+            "parameters": [
+                {
+                    "name": "Room heat capacity",
+                    "symbol": "capacity",
+                    "value": 500000,
+                    "unit": "J/K",
+                    "mode": "constant",
+                    "id": 9
+                }
+            ],
+            "appearance": {
+                "color": "#9c83c4",
+                "offset": 0
+            },
+            "id": 8
+        }
+    ],
+    "sharedParameters": [
+        {
+            "name": "Set point",
+            "symbol": "setPoint",
+            "value": 294.15,
+            "unit": "K",
+            "mode": "constant",
+            "id": 7
+        }
+    ]
+}

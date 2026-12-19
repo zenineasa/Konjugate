@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAIProviderRegistry } from '../src/aiProviderRegistry.mjs';
 import { checkOutcome, runEvalCase, summarizeEvalResults, untouchedChanges } from '../evals/assistant/assistantEval.mjs';
-import { loadEvalBase, loadEvalCases, loadEvalComponents, loadReferenceProvider } from '../evals/assistant/assistantEvalFiles.mjs';
+import { loadEvalBase, loadEvalCases, loadEvalComponents, loadEvalFmus, loadReferenceProvider } from '../evals/assistant/assistantEvalFiles.mjs';
 import { checkGeneratedRequests, evalDomainModels, evalFamilies, evalStyles, heldOutModels, reviewGeneratedRequests } from '../evals/assistant/assistantEvalRequests.mjs';
 
 const model = () => ({
@@ -165,7 +165,7 @@ test('every case can be passed: the recorded reference answers replay to a pass'
     assert.deepEqual(cases.filter((evalCase) => !caseIds.has(evalCase.id)).map((evalCase) => evalCase.id), [], 'a case without a reference answer');
     const registry = createAIProviderRegistry([provider]);
     for (const evalCase of cases) {
-        const result = await runEvalCase(evalCase, { base: await loadEvalBase(evalCase.model), registry, configuration: { provider: 'reference' }, components: await loadEvalComponents(evalCase) });
+        const result = await runEvalCase(evalCase, { base: await loadEvalBase(evalCase.model), registry, configuration: { provider: 'reference' }, components: await loadEvalComponents(evalCase), fmus: loadEvalFmus(evalCase) });
         assert.equal(result.passed, true, `${evalCase.id} [${result.stage}]: ${result.messages.join(' ')}`);
     }
 });

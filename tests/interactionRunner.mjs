@@ -3353,7 +3353,7 @@ export async function runInteractionTests(driver) {
 
     // docs/proposals/assistantDriftCheck.md, stage 3: the assistant's subsystem operations reach the app the way its other changes do. An
     // agent groups a node, the person keeps that subsystem in My library, and the agent, offered it, places it linked to the entry.
-    await run('An agent groups a node into a subsystem, places a component from the person\'s library, settles the subsystem, offers ports and sets how it runs, each a proposal the person applies', async () => {
+    await run('An agent groups a node into a subsystem, places a component from the person\'s library, settles the subsystem, offers ports, sets how it runs, writes a program and writes a relationship once for every pair of some nodes, each a proposal the person applies', async () => {
         await freshExample('thermalEquilibrium');
         const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
         const { call, close } = await startAgentServer(folder);
@@ -3425,6 +3425,34 @@ export async function runInteractionTests(driver) {
             const shown = await evaluate(window, `({ until: document.querySelector('#runTargetTime').value, method: document.querySelector('#runMethod').value, steps: document.querySelector('#runStepsPerGlobalStep').value })`);
             assert.deepEqual(shown, { until: '42', method: 'rungeKutta4', steps: '2' });
             await evaluate(window, `document.querySelector('#runLaunchDialog').close()`);
+            await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
+            // A program: the proposal shows its code, to be read before it is applied.
+            const source = 'from konjugate.v2 import Input, Node, Output\n\n\nclass Cooler(Node):\n    heat = Input("J")\n    loss = Output("J/s")\n\n    def evaluate(self, t, x):\n        return self.outputs(loss=-0.1 * x.heat)\n';
+            const pending = call('change_model', { model, summary: 'A cooler written as a program', operations: [
+                { kind: 'addNode', ref: 'cooler', name: 'Cooler' },
+                { kind: 'addState', ref: 'heat', nodeRef: 'cooler', name: 'Heat', symbol: 'heat', initialValue: 100, unit: 'J' },
+                { kind: 'writeProgram', nodeRef: 'cooler', language: 'python', source, inputs: [{ key: 'heat', stateRef: 'heat' }], outputs: [{ key: 'loss', stateRef: 'heat' }] }
+            ] }, 60000);
+            await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && Boolean(document.querySelector('#assistantChanges .assistantChangeCode'))`, 'The program was not shown in the proposal.', 20000);
+            const card = await evaluate(window, `(() => { const code = document.querySelector('#assistantChanges .assistantChangeCode'); code.open = true; return { summary: code.querySelector('summary').textContent, source: code.querySelector('pre').textContent, shown: code.querySelector('pre').getBoundingClientRect().height > 0 }; })()`);
+            assert.deepEqual(card, { summary: 'Show the program', source, shown: true });
+            await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
+            assert.equal((await pending).structuredContent?.applied, true);
+            const program = await evaluate(window, `(() => { const node = window.__debugProject.serialize().nodes.find((item) => item.name === 'Cooler'); return node?.implementation ? [node.implementation.kind, node.implementation.source] : null; })()`);
+            assert.deepEqual(program, ['python', source]);
+            // One relationship written once for every pair of three nodes: an array on the canvas, stored back by its card's own action.
+            await proposeAndApply([
+                ...['A', 'B', 'C'].flatMap((letter) => [
+                    { kind: 'addNode', ref: `cell${letter}`, name: `Cell ${letter}` },
+                    { kind: 'addState', ref: `v${letter}`, nodeRef: `cell${letter}`, name: 'Voltage', symbol: 'v', initialValue: 1, unit: 'V' }
+                ]),
+                { kind: 'addEdge', ref: 'coupling', sourceNodeRef: 'cellA', targetNodeRef: 'cellB', name: 'Coupling' },
+                { kind: 'addParameter', edgeRef: 'coupling', name: 'Gain', symbol: 'g', value: 0.5, unit: '1/s' },
+                { kind: 'setEdgeEquation', edgeRef: 'coupling', outputStateRef: 'vB', latex: '\\mathrm{g}\\cdot(\\mathrm{sourceV}-\\mathrm{targetV})' },
+                { kind: 'storeAsArray', edgeRef: 'coupling', nodeRefs: ['cellA', 'cellB', 'cellC'] }
+            ], 'Couple the three cells');
+            const arrays = await evaluate(window, `(window.__debugProject.serialize().relationshipArrays ?? []).map((record) => [record.name, record.members.pattern, record.members.nodes.list.length])`);
+            assert.deepEqual(arrays, [['Coupling', 'unorderedPairs', 3]]);
             await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
         } finally {
             if (entryId) await evaluate(window, `window.componentLibrary.removeUser(${JSON.stringify(entryId)})`).catch(() => {});

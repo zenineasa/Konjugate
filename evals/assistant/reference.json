@@ -14836,6 +14836,97 @@
           }
         }
       ]
+    },
+    "coupleAllOscillators": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Write the coupling once for every ordered pair of the four oscillators.",
+      "operations": [
+        {
+          "kind": "storeAsArray",
+          "edgeRef": 17,
+          "nodeRefs": [
+            1,
+            5,
+            9,
+            13
+          ],
+          "pattern": "orderedPairs"
+        }
+      ]
+    },
+    "separateOscillatorCouplings": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Store the coupling array back as separate relationships.",
+      "operations": [
+        {
+          "kind": "separateArray",
+          "arrayRef": 19
+        }
+      ]
+    },
+    "heaterReadsBedroom": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Bind the thermostat's temperature input to the bedroom.",
+      "operations": [
+        {
+          "kind": "bindPort",
+          "nodeRef": 5,
+          "key": "temperature",
+          "stateRef": 4
+        }
+      ]
+    },
+    "heatTransferInCpp": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Write the heat transfer to the bedroom as a C++ program.",
+      "operations": [
+        {
+          "kind": "writeProgram",
+          "edgeRef": 16,
+          "language": "cpp",
+          "source": "#include <konjugate/sdk/v2/program.hpp>\n\n#include <memory>\n\nnamespace k = konjugate::sdk::v2;\n\nnamespace {\n\n// Warms the bedroom at G (T_living - T_bedroom) / C.\nclass HeatTransfer final : public k::Relationship {\npublic:\n    k::Input     livingRoom {this, \"livingRoom\",  \"K\"};\n    k::Input     bedroom    {this, \"bedroom\",     \"K\"};\n    k::Parameter conductance{this, \"conductance\", \"W/K\"};\n    k::Parameter capacitance{this, \"capacitance\", \"J/K\"};\n    k::Output    warming    {this, \"warming\",     \"K/s\"};\n\n    double evaluate(double, const k::Inputs& x) const override {\n        return x[conductance] * (x[livingRoom] - x[bedroom]) / x[capacitance];\n    }\n};\n\n}\n\nstd::unique_ptr<k::Program> createProgram() { return std::make_unique<HeatTransfer>(); }\n",
+          "inputs": [
+            {
+              "key": "livingRoom",
+              "stateRef": 2
+            },
+            {
+              "key": "bedroom",
+              "stateRef": 4
+            },
+            {
+              "key": "conductance",
+              "parameterRef": 17
+            },
+            {
+              "key": "capacitance",
+              "parameterRef": 18
+            }
+          ]
+        }
+      ]
+    },
+    "addThermostatFmu": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Add a node made from the Thermostat FMU, reading the living room's temperature.",
+      "operations": [
+        {
+          "kind": "addFmuNode",
+          "ref": "thermostat",
+          "fmu": "{8c4e-thermostat}@1.0.0",
+          "inputs": [
+            {
+              "key": "temperature",
+              "stateRef": 2
+            }
+          ]
+        }
+      ]
     }
   }
 }

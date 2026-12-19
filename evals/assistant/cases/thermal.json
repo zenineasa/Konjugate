@@ -1547,6 +1547,94 @@
           }
         ]
       }
+    },
+    {
+      "id": "heatTransferInCpp",
+      "family": "programs",
+      "domain": "thermal",
+      "style": "plain",
+      "split": "test",
+      "model": "twoRoomHouse",
+      "request": "Write the heat transfer to the bedroom as a C++ program instead of its equation.",
+      "expect": {
+        "touches": [
+          "Heat transfer to bedroom"
+        ],
+        "assertions": [
+          {
+            "op": "program",
+            "relationship": "Heat transfer to bedroom",
+            "language": "cpp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "addThermostatFmu",
+      "family": "fmus",
+      "domain": "thermal",
+      "style": "conversational",
+      "split": "test",
+      "model": "twoRoomHouse",
+      "fmus": [
+        {
+          "id": "{8c4e-thermostat}@1.0.0",
+          "guid": "{8c4e-thermostat}",
+          "version": "1.0.0",
+          "ports": {
+            "name": "Thermostat",
+            "fmiVersion": "2.0",
+            "inputs": [
+              {
+                "key": "temperature",
+                "name": "temperature",
+                "causality": "input",
+                "type": "Real",
+                "unit": "K",
+                "start": 293.15
+              },
+              {
+                "key": "setPoint",
+                "name": "setPoint",
+                "causality": "parameter",
+                "type": "Real",
+                "variability": "tunable",
+                "unit": "K",
+                "start": 294.15
+              }
+            ],
+            "outputs": [
+              {
+                "key": "heaterOn",
+                "name": "heaterOn",
+                "type": "Real",
+                "start": 0,
+                "description": "1 while the heater should run, else 0"
+              }
+            ]
+          }
+        }
+      ],
+      "request": "Add the Thermostat FMU from my library and have it read the living room's air temperature.",
+      "expect": {
+        "touches": [],
+        "assertions": [
+          {
+            "op": "nodesAdded",
+            "count": 1
+          },
+          {
+            "op": "fmuNode",
+            "fmu": "{8c4e-thermostat}@1.0.0",
+            "reads": {
+              "temperature": {
+                "node": "Living room",
+                "symbol": "temperature"
+              }
+            }
+          }
+        ]
+      }
     }
   ]
 }

@@ -311,7 +311,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     async function appModel(id, { signal } = {}) {
         const described = await appRequest('describe', { window: id }, { signal });
         const entry = appModels.get(id) ?? { id, app: true, file: null, seenDocument: null, lastRun: null };
-        Object.assign(entry, { document: described.document, title: described.title, appFile: described.file, shownRun: described.result, components: described.components ?? [] });
+        Object.assign(entry, { document: described.document, title: described.title, appFile: described.file, shownRun: described.result, components: described.components ?? [], fmus: described.fmus ?? [] });
         appModels.set(id, entry);
         return entry;
     }
@@ -458,7 +458,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         const entry = await appModel(id, { signal });
         // A component of the app's library is the app's to place: the server holds what the app offers (describe_model), not the
         // components themselves, so such a proposal goes to the app as it is, which checks it as it checks any.
-        const placed = operations.some((operation) => operation?.kind === 'placeComponent' && operation.component !== undefined)
+        // So is an FMU of the app's library, which the server knows only by what describe_model gives of it.
+        const placed = operations.some((operation) => (operation?.kind === 'placeComponent' && operation.component !== undefined) || operation?.kind === 'addFmuNode')
             ? operations : prepareForApp(entry, operations);
         const outcome = await proposeToApp(id, { operations: placed, summary }, { signal, progress });
         if (!outcome?.applied) {
@@ -555,7 +556,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     tools.push({
         name: 'describe_model',
         title: 'Describe a model',
-        description: 'The model\'s nodes, states (with units and initial values), source terms, relationships, equations, parameters, subsystems and the states it offers outside as ports, with their ids, as JSON, and the components that may be placed in it (component files in Konjugate\'s folder, or for a project open in Konjugate the person\'s library). A large model is described in full only around the nodes "focus" names.',
+        description: 'The model\'s nodes, states (with units and initial values), source terms, relationships, equations, parameters, subsystems and the states it offers outside as ports, with their ids, as JSON, and the components that may be placed in it (component files in Konjugate\'s folder, or for a project open in Konjugate the person\'s library), and for a project open in Konjugate the FMUs of the person\'s library it may make nodes of. A large model is described in full only around the nodes "focus" names.',
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model'],
             properties: {
@@ -569,7 +570,9 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             const focused = focusAssistantSummary(summarizeDocumentForAssistant(entry.document, { modelFingerprint: modelFingerprint(entry.document) }), { request: focus, budget: assistantContextBudget.online });
             // What may be placed in it: the app's library for a project open there, the folder's component files for the server's own.
             const components = entry.app ? entry.components ?? [] : [...await workspaceComponents(entry)].map(([componentId, offered]) => assistantComponentEntry(componentId, offered.document));
-            const summary = components.length ? { ...focused, components } : focused;
+            // And for a project open in the app, the FMUs of the person's library it may make a node of.
+            const fmus = entry.app ? entry.fmus ?? [] : [];
+            const summary = { ...focused, ...(components.length ? { components } : {}), ...(fmus.length ? { fmus } : {}) };
             // A project in the app says which it is, and the run the person has on screen (show and fork_run use its time).
             const described = entry.app ? { project: { window: id, title: entry.title, file: entry.appFile, shownRun: entry.shownRun ?? null }, ...summary } : summary;
             return { text: JSON.stringify(described), structured: described };
@@ -579,7 +582,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     tools.push({
         name: 'change_model',
         title: 'Change a model',
-        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships, parameters and resets, set equations, group nodes into subsystems, place components, offer states outside as ports, set the run settings and schedules, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
+        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships, parameters and resets, set equations, group nodes into subsystems, place components, offer states outside as ports, set the run settings and schedules, write a relationship once for many pairs of nodes (relationship arrays), update or remove entities; for a project open in Konjugate only, write programs (C++ or Python) and make nodes from the FMUs of the person\'s library. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model', 'operations'],
             properties: {
@@ -594,6 +597,12 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             const entry = model(id);
             if (operations.some((operation) => operation?.kind === 'setProgram')) {
                 throw new ToolInputError('setProgram is not available to agents: a program runs as code on the person\'s computer. Write the behaviour as equations, or ask the person to write the program in the app.');
+            }
+            // A program or an FMU runs as native code on the person's computer: it is written only into a project open in Konjugate, where
+            // the person reads it in the proposal before applying it, and agrees before it runs.
+            const native = operations.find((operation) => operation?.kind === 'writeProgram' || operation?.kind === 'addFmuNode');
+            if (native) {
+                throw new ToolInputError(`${native.kind} is available only for a project open in Konjugate, where the person reads the program or FMU in the proposal and agrees before it runs. Save this model and open it there (open_in_app), then change it by its window ("w1"), or write the behaviour as equations.`);
             }
             let prepared;
             try {

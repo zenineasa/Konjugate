@@ -229,6 +229,39 @@ apply({ kind: 'removeEntity', entityRef: node('Pipe').id });
     const { document } = applyAssistantProposal(holding.document, { proposalVersion: 1, operations: [{ kind: 'updateArrayParameter', arrayRef: array.id, symbol: first.symbol, value: 0.25 }] });
     record('updateArrayParameter', holding.document, document);
 }
+// Relationship arrays made and stored back, programs and an FMU node, with the proposal's own ids.
+{
+    const own = {};
+    for (const name of ['Cell A', 'Cell B', 'Cell C']) {
+        apply({ kind: 'addNode', ref: `cell${name.at(-1)}`, name }, own);
+        apply({ kind: 'addState', ref: `voltage${name.at(-1)}`, nodeRef: node(name).id, name: 'Voltage', symbol: 'v', initialValue: 1 }, own);
+    }
+    apply({ kind: 'addEdge', ref: 'coupling', name: 'Coupling', sourceNodeRef: node('Cell A').id, targetNodeRef: node('Cell B').id }, own);
+    apply({ kind: 'addParameter', ref: 'gain', edgeRef: edge('Coupling').id, name: 'Gain', symbol: 'g', value: 0.5 }, own);
+    apply({ kind: 'setEdgeEquation', edgeRef: edge('Coupling').id, outputStateRef: state('Cell B', 'v').id, latex: '\\mathrm{g}\\cdot\\mathrm{sourceV}' }, own);
+    apply({ kind: 'storeAsArray', ref: 'couplings', edgeRef: edge('Coupling').id, nodeRefs: ['Cell A', 'Cell B', 'Cell C'].map((name) => node(name).id) }, own);
+    snapshots.push(structuredClone(model));
+    apply({ kind: 'separateArray', arrayRef: model.relationshipArrays.at(-1).id }, own);
+    apply({ kind: 'storeAsArray', edgeRef: model.edges.find((item) => item.name.startsWith('Coupling')).id }, own);
+    apply({ kind: 'addNode', ref: 'heater', name: 'Heater' }, own);
+    apply({ kind: 'addState', ref: 'heat', nodeRef: node('Heater').id, name: 'Heat', symbol: 'heat', initialValue: 0, unit: 'J' }, own);
+    apply({ kind: 'addSourceTerm', ref: 'loss', nodeRef: node('Heater').id, outputStateRef: state('Heater', 'heat').id, latex: '-\\mathrm{heat}' }, own);
+    const nodeSource = 'from konjugate.v2 import Input, Node, Output\n\n\nclass Heater(Node):\n    heat = Input("J")\n    power = Output("J/s")\n\n    def evaluate(self, t, x):\n        return self.outputs(power=1.0 - 0.1 * x.heat)\n';
+    apply({ kind: 'writeProgram', nodeRef: node('Heater').id, language: 'python', source: nodeSource, inputs: [{ key: 'heat', stateRef: state('Heater', 'heat').id }], outputs: [{ key: 'power', stateRef: state('Heater', 'heat').id }] }, own);
+    const termSource = 'from konjugate.v2 import Input, Output, Relationship\n\n\nclass Loss(Relationship):\n    heat = Input("J")\n    loss = Output("J/s")\n\n    def evaluate(self, t, x):\n        return -0.2 * x.heat\n';
+    apply({ kind: 'writeProgram', termRef: node('Heater').sourceTerms[0].id, language: 'python', source: termSource, inputs: [{ key: 'heat', stateRef: state('Heater', 'heat').id }] }, own);
+    apply({ kind: 'bindPort', nodeRef: node('Heater').id, key: 'heat', stateRef: state('Cell A', 'v').id }, own);
+    apply({ kind: 'addEdge', ref: 'warmth', name: 'Warmth', sourceNodeRef: node('Heater').id, targetNodeRef: node('Cell A').id }, own);
+    const edgeSource = termSource.replace('class Loss', 'class Warmth');
+    apply({ kind: 'writeProgram', edgeRef: edge('Warmth').id, language: 'python', source: edgeSource, inputs: [{ key: 'heat', stateRef: state('Heater', 'heat').id }], outputStateRef: state('Cell A', 'v').id }, own);
+    apply({ kind: 'bindPort', edgeRef: edge('Warmth').id, key: 'heat', stateRef: state('Cell A', 'v').id }, own);
+    apply({ kind: 'addState', ref: 'reserve', nodeRef: node('Heater').id, name: 'Reserve', symbol: 'reserve', initialValue: 1, unit: 'J' }, own);
+    apply({ kind: 'bindPort', termRef: node('Heater').sourceTerms[0].id, key: 'heat', stateRef: state('Heater', 'reserve').id }, own);
+    const fmus = new Map([['{guid}@1.0.0', { guid: '{guid}', version: '1.0.0', ports: { name: 'Valve', inputs: [{ key: 'opening', name: 'opening', causality: 'input', type: 'Real', start: 0 }], outputs: [{ key: 'flow', name: 'flow', type: 'Real', start: 0 }] } }]]);
+    apply({ kind: 'addFmuNode', ref: 'valve', fmu: '{guid}@1.0.0', inputs: [{ key: 'opening', stateRef: state('Heater', 'heat').id }] }, { fmus });
+    apply({ kind: 'bindPort', nodeRef: node('Valve').id, key: 'opening', value: 0.5 }, { fmus });
+    snapshots.push(structuredClone(model));
+}
 
 test('check 3: makes means made: each operation an entry names changes its fields', () => {
     const unmade = assistantCoverage.filter((entry) => entry.label === 'makes')

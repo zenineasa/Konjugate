@@ -42,6 +42,11 @@ export async function loadEvalComponents(evalCase) {
     return offered;
 }
 
+// The FMUs a case offers, as the host offers its library's: each { id, guid, version, ports }, ports as describeInstalledFmuPorts gives them.
+export function loadEvalFmus(evalCase) {
+    return new Map((evalCase.fmus ?? []).map(({ id, guid, version, ports }) => [id, { guid, version, ports }]));
+}
+
 export const evalReferencePath = join(root, 'evals', 'assistant', 'reference.json');
 
 // A provider that answers each case with its recorded known-good answer, so the cases that have one can be run through

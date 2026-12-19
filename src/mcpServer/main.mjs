@@ -25,7 +25,7 @@ export const serverInstructions = [
     'Konjugate simulates systems that change over time: nodes hold states (a temperature, a charge, a level) with units, source terms and relationships between nodes are equations in LaTeX, and its engine integrates them.',
     'To build a model: new_model, then read the resource konjugate://rules/equations, then change_model with operations in the format of konjugate://schema/operations. A change is checked by the engine and kept only if it is valid; if it is refused, fix the problems it lists and send it again.',
     'run_model returns a summary of every state with its unit; read_results gives values over time. save_model writes a .kjt file in Konjugate\'s folder, and open_in_app opens it in the Konjugate app for the person to see; open_model reads it back after they change it there.',
-    'Programs (C++ or Python), FMUs and password-protected projects are not available here: the person uses the app for those.',
+    'Programs (C++ or Python), FMUs and password-protected projects are not available in models of your own: a program or an FMU runs as native code, so it is written only into a project open in the app (change_model on its window), where the person reads it in the proposal and agrees before it runs.',
     'While the Konjugate app is open, list_app_projects lists the projects in its windows; a window\'s id ("w3") is a model id. change_model on one is shown to the person as a proposal, and returns once they apply or discard it. show points at parts of it while you explain, get_selection says what the person selected ("this one"), and fork_run branches the run they have on screen with changed values, for them to compare.'
 ].join('\n');
 

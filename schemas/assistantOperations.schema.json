@@ -43,7 +43,12 @@
                             { "$ref": "#/$defs/exposeParameter" },
                             { "$ref": "#/$defs/setPort" },
                             { "$ref": "#/$defs/removePort" },
-                            { "$ref": "#/$defs/updateRun" }
+                            { "$ref": "#/$defs/updateRun" },
+                            { "$ref": "#/$defs/storeAsArray" },
+                            { "$ref": "#/$defs/separateArray" },
+                            { "$ref": "#/$defs/addFmuNode" },
+                            { "$ref": "#/$defs/writeProgram" },
+                            { "$ref": "#/$defs/bindPort" }
                         ]
                     }
                 }
@@ -230,6 +235,71 @@
                 },
                 "jacobian": { "enum": ["analytic", "finiteDifference", "check"] },
                 "targetTime": { "anyOf": [{ "type": "number", "exclusiveMinimum": 0 }, { "type": "null" }] }
+            }
+        },
+        "storeAsArray": {
+            "description": "A relationship written once for many pairs of nodes (see RELATIONSHIP ARRAYS). Alone: it and every relationship like it stored as one array, as the app's Store as one array. With nodeRefs (every pair of them, once for unorderedPairs or both ways for orderedPairs) or pairs (pattern pairs): the relationship written once for each, the array in its place; its own pair must be one of them.",
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "edgeRef"],
+            "properties": {
+                "kind": { "const": "storeAsArray" }, "ref": { "$ref": "#/$defs/ref" }, "edgeRef": { "$ref": "#/$defs/entityRef" }, "name": { "type": "string", "minLength": 1 },
+                "nodeRefs": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/entityRef" } },
+                "pattern": { "enum": ["unorderedPairs", "orderedPairs", "pairs"] },
+                "pairs": { "type": "array", "minItems": 2, "items": { "type": "array", "prefixItems": [{ "$ref": "#/$defs/entityRef" }, { "$ref": "#/$defs/entityRef" }], "items": false, "minItems": 2 } }
+            }
+        },
+        "separateArray": {
+            "description": "A relationship array stored back as separate relationships, as the array's card does.",
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "arrayRef"],
+            "properties": { "kind": { "const": "separateArray" }, "arrayRef": { "$ref": "#/$defs/entityRef" } }
+        },
+        "portBinding": {
+            "description": "What a program's or an FMU's input reads: a state, a parameter, or (an FMU's only) a value of its own.",
+            "type": "object", "additionalProperties": false,
+            "required": ["key"], "minProperties": 2, "maxProperties": 2,
+            "properties": {
+                "key": { "$ref": "#/$defs/symbol" }, "stateRef": { "$ref": "#/$defs/entityRef" }, "parameterRef": { "$ref": "#/$defs/entityRef" }, "value": { "type": "number" }
+            }
+        },
+        "programOutput": {
+            "type": "object", "additionalProperties": false,
+            "required": ["key", "stateRef"],
+            "properties": { "key": { "$ref": "#/$defs/symbol" }, "stateRef": { "$ref": "#/$defs/entityRef" }, "setsValue": { "type": "boolean" } }
+        },
+        "addFmuNode": {
+            "description": "A node made from an FMU in MODEL CONTEXT's fmus (fmu: its id): a state for each of its outputs; each input keeps the FMU's start value unless inputs binds it.",
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "ref", "fmu"],
+            "properties": {
+                "kind": { "const": "addFmuNode" }, "ref": { "$ref": "#/$defs/ref" }, "fmu": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 },
+                "position": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }], "items": false },
+                "subsystemRef": { "$ref": "#/$defs/entityRef" },
+                "inputs": { "type": "array", "items": { "$ref": "#/$defs/portBinding" } }
+            }
+        },
+        "writeProgram": {
+            "description": "A program (see PROGRAMS) for one node (nodeRef, a Node), relationship (edgeRef) or source term (termRef, each a Relationship), in its place: inputs binds its ports, outputs gives a node's every output its state (a relationship's one output reaches outputStateRef, else the state its equation reached).",
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "language", "source"],
+            "properties": {
+                "kind": { "const": "writeProgram" },
+                "nodeRef": { "$ref": "#/$defs/entityRef" }, "edgeRef": { "$ref": "#/$defs/entityRef" }, "termRef": { "$ref": "#/$defs/entityRef" },
+                "language": { "enum": ["python", "cpp"] }, "source": { "type": "string", "minLength": 1 },
+                "inputs": { "type": "array", "items": { "$ref": "#/$defs/portBinding" } },
+                "outputs": { "type": "array", "items": { "$ref": "#/$defs/programOutput" } },
+                "outputStateRef": { "$ref": "#/$defs/entityRef" }
+            }
+        },
+        "bindPort": {
+            "description": "What one input of a program or an FMU reads, by its key: stateRef, parameterRef, value (an FMU's), or unbind (an FMU's input keeps its start value; a program's port must have a default).",
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "key"], "minProperties": 4,
+            "properties": {
+                "kind": { "const": "bindPort" },
+                "nodeRef": { "$ref": "#/$defs/entityRef" }, "edgeRef": { "$ref": "#/$defs/entityRef" }, "termRef": { "$ref": "#/$defs/entityRef" },
+                "key": { "$ref": "#/$defs/symbol" }, "stateRef": { "$ref": "#/$defs/entityRef" }, "parameterRef": { "$ref": "#/$defs/entityRef" }, "value": { "type": "number" },
+                "unbind": { "const": true }
             }
         },
         "updateArrayParameter": {

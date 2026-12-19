@@ -681,6 +681,7 @@
     "documents.readFolder": "이 폴더 읽기",
     "documents.readFolderTitle": "이 컴퓨터에서 {path}의 문서를 어시스턴트용으로 읽습니다",
     "documents.readingFolder": "{name}의 문서를 읽는 중…",
+    "documents.readingFolderProgress": "{name}의 문서를 읽는 중: {total}개 중 {done}개…",
     "documents.removeLabel": "{name} 지정 해제",
     "documents.removed": "{name} 지정을 해제했습니다.",
     "documents.severalNeedLooking": "확인이 필요한 문서 {count, plural, other {#개}}",

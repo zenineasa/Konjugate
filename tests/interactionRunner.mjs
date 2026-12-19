@@ -2355,6 +2355,21 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('.assistantDocumentFolder [data-document-action="confirmFolder"]').click()`);
             await waitFor(window, `!document.querySelector('[data-document-action="confirmFolder"]') && document.querySelectorAll('#assistantDocumentList .assistantDocument.inFolder').length === 3`, 'Read this folder did not read it.', 15000);
             await rm(join(supplierFolder, 'unread.pdf'));
+            // A document by itself the file says may go online, never allowed here: local only once found; allowed by the person here, it
+            // stays allowed when the project is opened again.
+            const datasheetEntry = savedDocuments.find((item) => item.name === 'BC-3-datasheet.pdf');
+            const singlePath = join(documentsFolder, 'single-datasheet.pdf');
+            await writeFile(singlePath, await readFile(join(supplierFolder, 'BC-3-datasheet.pdf')));
+            const withSingle = JSON.parse(saved);
+            withSingle.documents.push({ id: 90, name: 'single-datasheet.pdf', link: { path: singlePath }, sha256: datasheetEntry.sha256, size: datasheetEntry.size, pages: datasheetEntry.pages, sendTo: 'hosted' });
+            await evaluate(window, `localStorage.removeItem('konjugate.documents.hostedConsent')`);
+            await evaluate(window, `window.__debugProject.load(${JSON.stringify(withSingle)})`);
+            await waitFor(window, `window.konjugateAssistant.getDocuments().find((item) => item.id === 90)?.sendTo === 'local'`, 'A document the file said may go online was not made local only on a computer that never allowed it.', 15000);
+            await evaluate(window, `document.querySelector('.assistantDocument[data-document-id="90"] .assistantDocumentSend').click()`);
+            assert.equal(await evaluate(window, `window.konjugateAssistant.getDocuments().find((item) => item.id === 90).sendTo`), 'hosted');
+            await evaluate(window, `window.__debugProject.load(${JSON.stringify(withSingle)})`);
+            await waitFor(window, `document.querySelector('.assistantDocument[data-document-id="90"]')?.classList.contains('found')`, 'The document was not found again when the project was opened.', 15000);
+            assert.equal(await evaluate(window, `window.konjugateAssistant.getDocuments().find((item) => item.id === 90).sendTo`), 'hosted');
             await evaluate(window, `window.__debugProject.load(${saved})`);
             await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument.inFolder').length === 2`, 'The folder\'s documents were not listed again when the project was opened.', 15000);
             // A document added to the folder is listed when the window comes back to the front.

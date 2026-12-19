@@ -3417,7 +3417,14 @@ const documentsFolderSeen = new Map();
 // `confirmed`: the folders the person pointed to or agreed to read on this computer; another is found, not read.
 ipcMain.handle('documentsFolderScan', async (event, { folder, projectPath = null, keep = true, confirmed = [] }) => {
     requireDocumentsWindow(event);
-    const scanned = await scanFolder(folder?.link, { projectPath, cache: documentTextCache, keep, seen: documentsFolderSeen, confirmed: Array.isArray(confirmed) ? confirmed : [] });
+    // How far a long read has got, at most a few times a second, for the status line.
+    let said = 0;
+    const progress = ({ done, total }) => {
+        if (done < total && Date.now() - said < 250) return;
+        said = Date.now();
+        if (!event.sender.isDestroyed()) event.sender.send('documentsFolderProgress', { folderId: folder?.id ?? null, done, total });
+    };
+    const scanned = await scanFolder(folder?.link, { projectPath, cache: documentTextCache, keep, seen: documentsFolderSeen, confirmed: Array.isArray(confirmed) ? confirmed : [], progress });
     for (const document of scanned.documents) noteUnkept(event, keep, document.sha256);
     // The seen files are kept for a while, not for ever: at most four folders' worth.
     while (documentsFolderSeen.size > folderDocumentLimit * 4) documentsFolderSeen.delete(documentsFolderSeen.keys().next().value);
@@ -3443,7 +3450,7 @@ ipcMain.handle('documentsText', async (event, { document, projectPath = null, ke
     try {
         const text = await documentTextOf(document, { projectPath, cache: documentTextCache, keep });
         noteUnkept(event, keep, text?.sha256);
-        return text ? { sha256: text.sha256, pages: text.pages, title: text.title ?? '', firstLines: firstLines(text.pages), ...(text.picture ? { picture: true } : {}) } : null;
+        return text ? { sha256: text.sha256, pages: text.pages, title: text.title ?? '', firstLines: firstLines(text.pages), path: text.path, ...(text.picture ? { picture: true } : {}) } : null;
     } catch (error) {
         return { error: localizedMessage(error) };
     }

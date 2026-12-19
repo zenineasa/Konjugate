@@ -681,6 +681,7 @@
     "documents.readFolder": "Lire ce dossier",
     "documents.readFolderTitle": "Lire les documents de {path} sur cet ordinateur, pour l’assistant",
     "documents.readingFolder": "Lecture des documents de {name}…",
+    "documents.readingFolderProgress": "Lecture des documents de {name} : {done} sur {total}…",
     "documents.removeLabel": "Ne plus désigner {name}",
     "documents.removed": "{name} n’est plus désigné.",
     "documents.severalNeedLooking": "{count, plural, one {Un document demande} other {# documents demandent} many {# de documents demandent}} votre attention",

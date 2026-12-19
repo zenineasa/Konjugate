@@ -456,6 +456,7 @@
     "documents.pointToFolderTitle": "Tooltip of the Point to a folder… button.",
     "documents.chooseFolderTitle": "Title of the folder chooser.",
     "documents.readingFolder": "Status line while the documents of a folder are read; {name} is a folder's name.",
+    "documents.readingFolderProgress": "Status line while a folder's documents are read for the first time (or after they changed); {name} is the folder's name, {done} and {total} numbers of files. Like documents.readingFolder.",
     "documents.folderLinked": "Status line after a folder is pointed to; {name} is a folder's name.",
     "documents.folderMore": "A folder holds more documents than are read (200); said in the status line and beside the folder in the list.",
     "documents.folderMissing": "A linked folder is not found where it was; a Locate… button follows.",

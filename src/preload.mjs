@@ -199,6 +199,7 @@ contextBridge.exposeInMainWorld('assistantDocuments', {
     // Folders as sources (stage 3): one chosen; its documents as it is now; the same folder where it is now.
     chooseFolder: () => ipcRenderer.invoke('documentsChooseFolder'),
     scanFolder: (folder, projectPath, keep = true, confirmed = []) => ipcRenderer.invoke('documentsFolderScan', { folder, projectPath, keep, confirmed }),
+    onFolderProgress: (callback) => ipcRenderer.on('documentsFolderProgress', (_event, progress) => callback(progress)),
     locateFolder: (folder, projectPath) => ipcRenderer.invoke('documentsLocateFolder', { folder, projectPath }),
     link: (paths, projectPath, keep = true) => ipcRenderer.invoke('documentsLink', { paths, projectPath, keep }),
     status: (documents, projectPath) => ipcRenderer.invoke('documentsStatus', { documents, projectPath }),

@@ -681,6 +681,7 @@
     "documents.readFolder": "读取此文件夹",
     "documents.readFolderTitle": "在此计算机上为助手读取 {path} 中的文档",
     "documents.readingFolder": "正在读取 {name} 中的文档…",
+    "documents.readingFolderProgress": "正在读取 {name} 中的文档：{done}/{total}…",
     "documents.removeLabel": "不再指向 {name}",
     "documents.removed": "不再指向 {name}。",
     "documents.severalNeedLooking": "有 {count, plural, other {# 份文档}}需要查看",

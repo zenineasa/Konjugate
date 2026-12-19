@@ -780,6 +780,32 @@ function recordDocumentFolderConsent(path, { hosted = false } = {}) {
     const kept = Object.fromEntries(Object.entries(known).slice(-500));
     try { localStorage.setItem(documentFolderConsentKey, JSON.stringify(kept)); } catch { /* storage full: asked again next time */ }
 }
+// The same for documents by themselves: the paths of those the person allowed hosted models for on this computer. A project's
+// "hosted" counts only for one of them, or for a document of a folder allowed here; another is asked about first, as a local-only one.
+const documentHostedConsentKey = 'konjugate.documents.hostedConsent';
+const documentHostedConsent = () => { try { const kept = JSON.parse(localStorage.getItem(documentHostedConsentKey) ?? '[]'); return Array.isArray(kept) ? kept : []; } catch { return []; } };
+function recordDocumentHostedConsent(path, hosted) {
+    if (!path) return;
+    const kept = [...documentHostedConsent().filter((item) => item !== path), ...(hosted ? [path] : [])].slice(-2000);
+    try { localStorage.setItem(documentHostedConsentKey, JSON.stringify(kept)); } catch { /* storage full: asked again next time */ }
+}
+// Where a document is on this computer: as last found, else as linked.
+const documentPathHere = (item) => documentRuntime.get(item.id)?.path ?? item.link?.path ?? null;
+function documentHostedHere(item, consent = { folders: documentFolderConsent(), documents: documentHostedConsent() }) {
+    if (item.sendTo !== 'hosted') return false;
+    const path = documentRuntime.get(item.id)?.path;
+    if (!path) return false;
+    // A folder allowed here speaks for the documents found inside it, not for one a file only says is its.
+    const folderPath = item.folder ? folderRuntime.get(item.folder)?.path : null;
+    const inside = folderPath && path.length > folderPath.length && path.startsWith(folderPath) && /[\\/]/.test(path[folderPath.length]);
+    if (inside && consent.folders[folderPath]?.hosted) return true;
+    return consent.documents.includes(path);
+}
+// The documents as this computer may send them: "hosted" only where the person allowed it here.
+function documentsAsAllowedHere() {
+    const consent = { folders: documentFolderConsent(), documents: documentHostedConsent() };
+    return projectDocuments.map((item) => (item.sendTo === 'hosted' && !documentHostedHere(item, consent) ? { ...item, sendTo: 'local' } : item));
+}
 // The packages this project's Python programs use, { name, version } (docs/projectSchema.md, `python.packages`): kept beside the model
 // like the blocks above, added to when one is installed for it, offered where it is opened next (offerProjectPythonPackages).
 let projectPythonPackages = [];
@@ -19808,6 +19834,8 @@ function sayDocuments(text) {
     $('#assistantDocumentsStatus').textContent = text;
     $('#assistantDocumentsStatus').hidden = !text;
     if (text) $('#statusText').textContent = text;
+    // A folder's progress line, once done, leaves the status bar too, unless something else was said there since.
+    else if (folderProgressText && $('#statusText').textContent === folderProgressText) $('#statusText').textContent = '';
 }
 
 // The strip: a row for each document, with its pages, where it may be sent (a button, to change it) and whether it is found; then each
@@ -19887,7 +19915,7 @@ async function linkAssistantDocuments(paths) {
         if (already) { said.push(t('documents.alreadyLinked', { name: already.name })); continue; }
         const entry = documentEntry(nextSourceId(next, projectDocumentFolders), item);
         next = [...next, entry];
-        documentRuntime.set(entry.id, { state: 'found', firstLines: item.firstLines ?? [], text: null });
+        documentRuntime.set(entry.id, { state: 'found', firstLines: item.firstLines ?? [], text: null, path: item.link?.path ?? null });
         said.push(t('documents.linked', { name: item.name, count: item.pages }));
     }
     if (next !== projectDocuments) setProjectDocuments(next);
@@ -19917,53 +19945,61 @@ function setProjectDocumentFolders(next) {
 // comes back to the front, when a folder is pointed to and before a request reads the documents. One at a time; a call made while one
 // runs waits for it and runs again. `tell`: the status line says what was found.
 let folderSync = Promise.resolve();
+let folderProgressText = '';
 function syncDocumentFolders({ only = null, tell = false } = {}) {
     folderSync = folderSync.catch(() => {}).then(async () => {
         if (!documentsOffered()) return;
-        const generation = projectDocumentsGeneration;
-        for (const listed of projectDocumentFolders.filter((entry) => only === null || entry.id === only)) {
-            const consent = documentFolderConsent();
-            const scanned = await window.assistantDocuments.scanFolder(listed, currentProjectPath, documentsKeepText(), Object.keys(consent)).catch((error) => ({ found: false, error }));
-            // Another project opened meanwhile, or the folder taken out of the list or pointed elsewhere; otherwise the folder as it is now
-            // (where it may be sent changed during the scan).
-            if (generation !== projectDocumentsGeneration) return;
-            let folder = projectDocumentFolders.find((entry) => entry.id === listed.id);
-            if (!folder || JSON.stringify(folder.link) !== JSON.stringify(listed.link)) continue;
-            folderRuntime.set(folder.id, { state: !scanned.found ? 'missing' : scanned.unconfirmed ? 'unconfirmed' : 'found', more: scanned.more ?? 0, path: scanned.path ?? null });
-            // A folder not read on this computer, or one the person never allowed hosted models for here: it and its documents local only.
-            if (scanned.found && (scanned.unconfirmed || (folder.sendTo === 'hosted' && !consent[scanned.path]?.hosted))) {
-                const id = folder.id;
-                if (folder.sendTo === 'hosted') setProjectDocumentFolders(projectDocumentFolders.map((entry) => (entry.id === id ? { ...entry, sendTo: 'local' } : entry)));
-                if (scanned.unconfirmed && projectDocuments.some((entry) => entry.folder === id && entry.sendTo === 'hosted')) {
-                    setProjectDocuments(projectDocuments.map((entry) => (entry.folder === id ? { ...entry, sendTo: 'local' } : entry)));
-                }
-                folder = projectDocumentFolders.find((entry) => entry.id === id);
-            }
-            if (!scanned.found) { if (tell) sayDocuments(t('documents.folderMissing', { name: folder.name })); continue; }
-            if (scanned.unconfirmed) continue;
-            const cited = new Set(citedValues(serializeModelParts()).map((value) => value.documentId));
-            const merged = mergeFolderScan(projectDocuments, projectDocumentFolders, folder, scanned.documents, { cited });
-            for (const id of merged.removedIds) documentRuntime.delete(id);
-            for (const file of scanned.documents) {
-                const item = merged.documents.find((entry) => entry.folder === folder.id && entry.inFolder === file.inFolder);
-                if (!item) continue;
-                const runtime = documentRuntime.get(item.id) ?? {};
-                documentRuntime.set(item.id, { ...runtime, state: item.sha256 === file.sha256 ? 'found' : 'changed', firstLines: file.firstLines ?? [], text: runtime.text?.sha256 === file.sha256 ? runtime.text : null });
-            }
-            if (merged.documents !== projectDocuments) setProjectDocuments(merged.documents);
-            if (tell) {
-                const count = projectDocuments.filter((entry) => entry.folder === folder.id).length;
-                const said = [t('documents.folderLinked', { name: folder.name, count })];
-                if (scanned.more) said.push(t('documents.folderMore', { count: scanned.more }));
-                for (const item of scanned.errors ?? []) said.push(t('documents.notLinked', { name: item.name, reason: item.error }));
-                sayDocuments(said.join(' '));
-            } else if (merged.added.length || merged.removed.length) {
-                sayDocuments(t('documents.folderUpdated', { name: folder.name, added: merged.added.length, removed: merged.removed.length }));
-            }
+        try { await syncDocumentFoldersNow({ only, tell }); } finally {
+            // The progress line goes when the reading ends, however it ends, unless the reading said something else over it.
+            if (folderProgressText && $('#assistantDocumentsStatus').textContent === folderProgressText) sayDocuments('');
+            folderProgressText = '';
         }
-        renderAssistantDocuments();
     });
     return folderSync;
+}
+async function syncDocumentFoldersNow({ only, tell }) {
+    const generation = projectDocumentsGeneration;
+    for (const listed of projectDocumentFolders.filter((entry) => only === null || entry.id === only)) {
+        const consent = documentFolderConsent();
+        const scanned = await window.assistantDocuments.scanFolder(listed, currentProjectPath, documentsKeepText(), Object.keys(consent)).catch((error) => ({ found: false, error }));
+        // Another project opened meanwhile, or the folder taken out of the list or pointed elsewhere; otherwise the folder as it is now
+        // (where it may be sent changed during the scan).
+        if (generation !== projectDocumentsGeneration) return;
+        let folder = projectDocumentFolders.find((entry) => entry.id === listed.id);
+        if (!folder || JSON.stringify(folder.link) !== JSON.stringify(listed.link)) continue;
+        folderRuntime.set(folder.id, { state: !scanned.found ? 'missing' : scanned.unconfirmed ? 'unconfirmed' : 'found', more: scanned.more ?? 0, path: scanned.path ?? null });
+        // A folder not read on this computer, or one the person never allowed hosted models for here: it and its documents local only.
+        if (scanned.found && (scanned.unconfirmed || (folder.sendTo === 'hosted' && !consent[scanned.path]?.hosted))) {
+            const id = folder.id;
+            if (folder.sendTo === 'hosted') setProjectDocumentFolders(projectDocumentFolders.map((entry) => (entry.id === id ? { ...entry, sendTo: 'local' } : entry)));
+            if (scanned.unconfirmed && projectDocuments.some((entry) => entry.folder === id && entry.sendTo === 'hosted')) {
+                setProjectDocuments(projectDocuments.map((entry) => (entry.folder === id ? { ...entry, sendTo: 'local' } : entry)));
+            }
+            folder = projectDocumentFolders.find((entry) => entry.id === id);
+        }
+        if (!scanned.found) { if (tell) sayDocuments(t('documents.folderMissing', { name: folder.name })); continue; }
+        if (scanned.unconfirmed) continue;
+        const cited = new Set(citedValues(serializeModelParts()).map((value) => value.documentId));
+        const merged = mergeFolderScan(projectDocuments, projectDocumentFolders, folder, scanned.documents, { cited });
+        for (const id of merged.removedIds) documentRuntime.delete(id);
+        for (const file of scanned.documents) {
+            const item = merged.documents.find((entry) => entry.folder === folder.id && entry.inFolder === file.inFolder);
+            if (!item) continue;
+            const runtime = documentRuntime.get(item.id) ?? {};
+            documentRuntime.set(item.id, { ...runtime, state: item.sha256 === file.sha256 ? 'found' : 'changed', firstLines: file.firstLines ?? [], text: runtime.text?.sha256 === file.sha256 ? runtime.text : null, path: file.link?.path ?? runtime.path ?? null });
+        }
+        if (merged.documents !== projectDocuments) setProjectDocuments(merged.documents);
+        if (tell) {
+            const count = projectDocuments.filter((entry) => entry.folder === folder.id).length;
+            const said = [t('documents.folderLinked', { name: folder.name, count })];
+            if (scanned.more) said.push(t('documents.folderMore', { count: scanned.more }));
+            for (const item of scanned.errors ?? []) said.push(t('documents.notLinked', { name: item.name, reason: item.error }));
+            sayDocuments(said.join(' '));
+        } else if (merged.added.length || merged.removed.length) {
+            sayDocuments(t('documents.folderUpdated', { name: folder.name, added: merged.added.length, removed: merged.removed.length }));
+        }
+    }
+    renderAssistantDocuments();
 }
 
 // Where each document is now, looked at when the project opens and when its window comes back to the front, as linked components are;
@@ -19983,6 +20019,10 @@ async function refreshDocumentStatuses({ notify = true } = {}) {
         const text = runtime.text && runtime.text.sha256 === status.sha256 ? runtime.text : null;
         documentRuntime.set(status.id, { ...runtime, state: status.state, path: status.path ?? null, text });
     }
+    // A document the project file says may go online, found where the person never allowed that on this computer: local only, as shown.
+    const consent = { folders: documentFolderConsent(), documents: documentHostedConsent() };
+    const notHere = projectDocuments.filter((item) => item.sendTo === 'hosted' && documentRuntime.get(item.id)?.path && !documentHostedHere(item, consent)).map((item) => item.id);
+    if (notHere.length) setProjectDocuments(projectDocuments.map((entry) => (notHere.includes(entry.id) ? { ...entry, sendTo: 'local' } : entry)));
     renderAssistantDocuments();
     if (notify) renderDocumentsNotice();
 }
@@ -20021,7 +20061,7 @@ async function documentTextFor(id) {
     if (runtime.text) return runtime.text;
     const text = await window.assistantDocuments.text(item, currentProjectPath, documentsKeepText()).catch(() => null);
     if (!text || text.error) return null;
-    documentRuntime.set(id, { ...documentRuntime.get(id), text, firstLines: text.firstLines ?? [], state: text.sha256 === item.sha256 ? 'found' : 'changed' });
+    documentRuntime.set(id, { ...documentRuntime.get(id), text, firstLines: text.firstLines ?? [], state: text.sha256 === item.sha256 ? 'found' : 'changed', ...(text.path ? { path: text.path } : {}) });
     return text;
 }
 
@@ -20133,14 +20173,17 @@ async function assistantDocumentPages(request, configuration, { asked = null, se
     if (documentsOffered() && projectDocumentFolders.length && !asked) await syncDocumentFolders();
     if (!documentsOffered() || !projectDocuments.length) return { pages: [], withheld: [] };
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider) ?? null;
-    const sendable = documentsSendable(projectDocuments, { provider, endpoint: configuration?.endpoint ?? '', confidential: projectOwnership?.confidential === true });
-    const allowed = new Set(sendable.allowed);
+    const sendableNow = () => documentsSendable(documentsAsAllowedHere(), { provider, endpoint: configuration?.endpoint ?? '', confidential: projectOwnership?.confidential === true });
     const texts = new Map();
+    const refused = new Set(sendableNow().refused);
     for (const item of projectDocuments) {
-        if (!allowed.has(item.id) && !sendable.ask.includes(item.id)) continue;
+        if (refused.has(item.id)) continue;
         const text = await documentTextFor(item.id);
         if (text) texts.set(item.id, text);
     }
+    // Where each was allowed, worked out from where its text was read just now.
+    const sendable = sendableNow();
+    const allowed = new Set(sendable.allowed);
     const quantities = modelQuantityWords(serializeModelParts());
     const budget = provider?.locality === 'local' ? documentPageBudget.local : documentPageBudget.hosted;
     // Pages without text go as pictures to a model that reads them, within its count of pictures for the request; for one that does
@@ -20161,6 +20204,7 @@ async function assistantDocumentPages(request, configuration, { asked = null, se
     for (const id of [...new Set(wouldSend)].filter((item) => sendable.ask.includes(item))) {
         const item = documentById(id);
         if (window.confirm(t('documents.allowHosted', { name: item.name, provider: provider?.name ?? '' }))) {
+            recordDocumentHostedConsent(documentPathHere(item), true);
             setProjectDocuments(projectDocuments.map((entry) => (entry.id === id ? { ...entry, sendTo: 'hosted' } : entry)));
             allowed.add(id);
         } else withheld.push(item.name);
@@ -20318,8 +20362,10 @@ async function locateDocument(id) {
     const located = await window.assistantDocuments.locate(item, currentProjectPath, documentsKeepText());
     if (!located) return;
     if (located.error) { sayDocuments(t('documents.notLinked', { name: item.name, reason: located.error })); return; }
+    // Allowed hosted models here where it was, so where the person found it too.
+    if (documentHostedHere(item)) recordDocumentHostedConsent(located.link?.path, true);
     setProjectDocuments(projectDocuments.map((entry) => (entry.id === id ? { ...entry, link: located.link } : entry)));
-    documentRuntime.set(id, { state: located.sha256 === item.sha256 ? 'found' : 'changed', firstLines: located.firstLines ?? [], text: null });
+    documentRuntime.set(id, { state: located.sha256 === item.sha256 ? 'found' : 'changed', firstLines: located.firstLines ?? [], text: null, path: located.link?.path ?? null });
     renderAssistantDocuments();
     renderDocumentsNotice();
     sayDocuments(t('documents.located', { name: item.name, changed: String(located.sha256 !== item.sha256) }));
@@ -20371,6 +20417,13 @@ function applyDocumentSources(change) {
 
 if (window.assistantDocuments) {
     $('#pointToDocument').addEventListener('click', async () => linkAssistantDocuments(await window.assistantDocuments.choose()));
+    // A long read of a folder says how far it has got; the line is cleared after, unless the read has more to say.
+    window.assistantDocuments.onFolderProgress?.(({ folderId, done, total }) => {
+        const folder = projectDocumentFolders.find((entry) => entry.id === folderId);
+        if (!folder || (done >= total && !folderProgressText)) return;
+        folderProgressText = t('documents.readingFolderProgress', { name: folder.name, done, total });
+        sayDocuments(folderProgressText);
+    });
     $('#pointToFolder').addEventListener('click', async () => {
         const path = await window.assistantDocuments.chooseFolder();
         if (path) await linkAssistantDocuments([path]);
@@ -20384,7 +20437,10 @@ if (window.assistantDocuments) {
         const item = documentById(id);
         if (button.dataset.documentAction === 'open') openDocumentAt(id, 1);
         else if (button.dataset.documentAction === 'send') {
-            setProjectDocuments(projectDocuments.map((entry) => (entry.id === id ? { ...entry, sendTo: entry.sendTo === 'hosted' ? 'local' : 'hosted' } : entry)));
+            // As the button shows it: allowed here, or local only (one the file says hosted, not allowed here, is shown so once found).
+            const hosted = !(item.sendTo === 'hosted' && (documentHostedHere(item) || !documentRuntime.get(id)?.path));
+            recordDocumentHostedConsent(documentPathHere(item), hosted);
+            setProjectDocuments(projectDocuments.map((entry) => (entry.id === id ? { ...entry, sendTo: hosted ? 'hosted' : 'local' } : entry)));
             sayDocuments(documentById(id).sendTo === 'hosted' ? t('documents.nowHosted', { name: item.name }) : t('documents.nowLocal', { name: item.name }));
         } else if (button.dataset.documentAction === 'remove') {
             // A document values were taken from stays listed, so their sources keep a document to open.

@@ -688,6 +688,7 @@
     "documents.pointToFolderTitle": "Link a folder of documents, such as a project's docs folder or a vendor's package: its documents are read from it as it is, not copied",
     "documents.chooseFolderTitle": "Point to a folder of documents",
     "documents.readingFolder": "Reading the documents in {name}…",
+    "documents.readingFolderProgress": "Reading the documents in {name}: {done} of {total}…",
     "documents.folderLinked": "{name} is linked, not copied: {count, plural, =0 {it has no document the assistant reads} one {# document} other {# documents}}.",
     "documents.folderMore": "{count, plural, one {# more was} other {# more were}} not read: point to a folder inside it for those.",
     "documents.folderMissing": "The folder {name} is not where it was.",

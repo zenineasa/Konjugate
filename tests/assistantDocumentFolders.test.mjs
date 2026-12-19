@@ -157,8 +157,13 @@ test('a folder a project names is read only once the person pointed to it or agr
     const describe = (path, options) => { reads += 1; return describeDocument(path, options); };
     await scanFolder({ path: folder }, { cache, seen, describe });
     const before = reads;
-    const again = await scanFolder({ path: folder }, { cache, seen, describe });
+    const said = [];
+    const again = await scanFolder({ path: folder }, { cache, seen, describe, progress: (step) => said.push(step) });
     assert.equal(reads, before, 'the broken file is not read again');
+    assert.deepEqual(said, [], 'nothing read, nothing said');
+    await writeFile(join(folder, 'added.pdf'), simplePdf([['ADDED']]));
+    await scanFolder({ path: folder }, { cache, seen, describe, progress: (step) => said.push(step) });
+    assert.deepEqual(said, [{ done: 1, total: 6 }], 'only the file read is said, with how far the list it is');
     assert.deepEqual(again.errors.map((item) => item.name), ['broken.png']);
 }));
 

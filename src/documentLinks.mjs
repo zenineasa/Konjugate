@@ -28,7 +28,7 @@ export async function resolveDocument(link, projectPath = null) {
     if (link?.path) candidates.push(link.path);
     for (const candidate of candidates.filter(isDocument)) {
         try {
-            if ((await stat(candidate)).isFile()) return candidate;
+            if ((await stat(candidate)).isFile()) return resolve(candidate);
         } catch { /* not there: the next place */ }
     }
     return null;
@@ -133,14 +133,17 @@ export async function listFolderDocuments(folder, { depth = 4, limit = folderDoc
 // listed again reads only what changed. Returns { found, path, documents, more, errors: [{ name, error }] }.
 // `confirmed`, when given: the folders (absolute paths) the person pointed to or agreed to read on this computer; another is found but
 // not read (`unconfirmed`), so a project file cannot have any folder read by naming it.
-export async function scanFolder(folderLink, { projectPath = null, cache, keep = true, seen = new Map(), describe = describeDocument, confirmed = null } = {}) {
+// `progress({ done, total })` after each file a scan had to read (one unchanged since it was last listed is not read).
+export async function scanFolder(folderLink, { projectPath = null, cache, keep = true, seen = new Map(), describe = describeDocument, confirmed = null, progress = null } = {}) {
     const path = await resolveFolder(folderLink, projectPath);
     if (!path) return { found: false, path: null, documents: [], more: 0, errors: [] };
     if (confirmed && !confirmed.some((item) => typeof item === 'string' && resolve(item) === path)) return { found: true, unconfirmed: true, path, documents: [], more: 0, errors: [] };
     const { paths, more } = await listFolderDocuments(path);
     const documents = [];
     const errors = [];
+    let done = 0;
     for (const file of paths) {
+        done += 1;
         try {
             const details = await stat(file);
             const known = seen.get(file);
@@ -154,6 +157,8 @@ export async function scanFolder(folderLink, { projectPath = null, cache, keep =
                 } catch (error) {
                     seen.set(file, { size: details.size, mtimeMs: details.mtimeMs, keep, error });
                     throw error;
+                } finally {
+                    progress?.({ done, total: paths.length });
                 }
                 seen.set(file, { size: details.size, mtimeMs: details.mtimeMs, keep, described });
             } else described = { ...described, link: documentLink(file, projectPath) };

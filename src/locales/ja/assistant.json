@@ -681,6 +681,7 @@
     "documents.readFolder": "このフォルダーを読み取る",
     "documents.readFolderTitle": "このコンピューター上の {path} のドキュメントをアシスタント用に読み取ります",
     "documents.readingFolder": "{name} のドキュメントを読み取っています…",
+    "documents.readingFolderProgress": "{name} のドキュメントを読み取っています: {done} / {total}…",
     "documents.removeLabel": "{name} の指定を解除",
     "documents.removed": "{name} の指定を解除しました。",
     "documents.severalNeedLooking": "確認が必要な{count, plural, other {# 件のドキュメント}}",

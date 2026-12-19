@@ -223,6 +223,22 @@ Siemens SIMIT, Dymola, Wolfram System Modeler, COMSOL, Ansys and Chinese tools s
 - **Your choice:**
 - **Note:**
 
+### expose (a parameter)
+- **Meaning:** Offer a parameter inside a component outside it, so each instance can give it its own value.
+- **Where:** A subsystem’s card › Component › Expose a parameter, "Exposed in the component", and the assistant’s proposals ("Expose power of “Heater unit”").
+- **Candidates:** **对外提供**: the word the app uses today ("对外提供参数"), general usage. · **公开**: what the assistant’s messages first used, shorter. · **暴露**: a literal rendering, common in programming.
+- **Recommended:** 对外提供
+- **Your choice:**
+- **Note:**
+
+### dissolve (a subsystem)
+- **Meaning:** Undo a subsystem: its contents move to the level above and the subsystem is gone.
+- **Where:** A subsystem’s right-click menu and card › Dissolve subsystem, and the assistant’s proposals.
+- **Candidates:** **解散**: the word the app uses today ("解散子系统"), general usage. · **取消组合**: general usage in drawing programs for ungrouping. · **拆分**: general usage, suggests splitting rather than undoing.
+- **Recommended:** 解散
+- **Your choice:**
+- **Note:**
+
 ### input / output
 - **Meaning:** A port's direction.
 - **Where:** Ports, FMU details, export.

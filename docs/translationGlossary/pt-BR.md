@@ -223,6 +223,22 @@ Evidence is thinner here than for other languages. OpenModelica has no Portugues
 - **Your choice:**
 - **Note:**
 
+### expose (a parameter)
+- **Meaning:** Offer a parameter inside a component outside it, so each instance can give it its own value.
+- **Where:** A subsystem’s card › Component › Expose a parameter, "Exposed in the component", and the assistant’s proposals ("Expose power of “Heater unit”").
+- **Candidates:** **expor**: the word the app uses today ("Expor um parâmetro"), general usage. · **disponibilizar**: general usage, plainer. · **publicar**: general usage, suggests sharing beyond the model.
+- **Recommended:** expor
+- **Your choice:**
+- **Note:**
+
+### dissolve (a subsystem)
+- **Meaning:** Undo a subsystem: its contents move to the level above and the subsystem is gone.
+- **Where:** A subsystem’s right-click menu and card › Dissolve subsystem, and the assistant’s proposals.
+- **Candidates:** **desfazer**: the word the app uses today ("Desfazer subsistema"), general usage. · **dissolver**: the literal word. · **desagrupar**: general usage in drawing programs for ungrouping.
+- **Recommended:** desfazer
+- **Your choice:**
+- **Note:**
+
 ### input / output
 - **Meaning:** A port's direction.
 - **Where:** Ports, FMU details, export.

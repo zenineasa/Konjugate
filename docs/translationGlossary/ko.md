@@ -224,6 +224,22 @@ OpenModelica has no Korean translation. Siemens SIMIT, Dymola, Wolfram System Mo
 - **Your choice:**
 - **Note:**
 
+### expose (a parameter)
+- **Meaning:** Offer a parameter inside a component outside it, so each instance can give it its own value.
+- **Where:** A subsystem’s card › Component › Expose a parameter, "Exposed in the component", and the assistant’s proposals ("Expose power of “Heater unit”").
+- **Candidates:** **노출**: the word the app uses today ("파라미터 노출"), general usage. · **공개**: general usage, suggests sharing beyond the model. · **외부로 내보내기**: general usage, plainer.
+- **Recommended:** 노출
+- **Your choice:**
+- **Note:**
+
+### dissolve (a subsystem)
+- **Meaning:** Undo a subsystem: its contents move to the level above and the subsystem is gone.
+- **Where:** A subsystem’s right-click menu and card › Dissolve subsystem, and the assistant’s proposals.
+- **Candidates:** **해체**: the word the app uses today ("서브시스템 해체"), general usage. · **해제**: what the assistant’s messages first used; also means "unlock" or "cancel". · **그룹 해제**: general usage in drawing programs for ungrouping.
+- **Recommended:** 해체
+- **Your choice:**
+- **Note:**
+
 ### input / output
 - **Meaning:** A port's direction.
 - **Where:** Ports, FMU details, export.

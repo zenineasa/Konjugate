@@ -225,6 +225,22 @@ Siemens SIMIT, Dymola, Wolfram System Modeler, COMSOL and Ansys were looked for 
 - **Your choice:**
 - **Note:**
 
+### expose (a parameter)
+- **Meaning:** Offer a parameter inside a component outside it, so each instance can give it its own value.
+- **Where:** A subsystem’s card › Component › Expose a parameter, "Exposed in the component", and the assistant’s proposals ("Expose power of “Heater unit”").
+- **Candidates:** **exponer**: the word the app uses today ("Exponer un parámetro"), general usage. · **publicar**: general usage, suggests sharing beyond the model. · **hacer visible**: general usage, plainer.
+- **Recommended:** exponer
+- **Your choice:**
+- **Note:**
+
+### dissolve (a subsystem)
+- **Meaning:** Undo a subsystem: its contents move to the level above and the subsystem is gone.
+- **Where:** A subsystem’s right-click menu and card › Dissolve subsystem, and the assistant’s proposals.
+- **Candidates:** **disolver**: the word the app uses today ("Disolver subsistema"), general usage. · **desagrupar**: general usage in drawing programs for ungrouping.
+- **Recommended:** disolver
+- **Your choice:**
+- **Note:**
+
 ### input / output
 - **Meaning:** A port's direction.
 - **Where:** Ports, FMU details, export.

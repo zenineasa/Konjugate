@@ -68,7 +68,7 @@
     "assistant.change.addSubsystem": "노드 {count, plural, other {# 개}}를 서브시스템 “{name}”(으)로 묶기",
     "assistant.change.addTerm": "{symbol}에 대한 국소 항 추가",
     "assistant.change.defineEquation": "“{relationship}”의 방정식 정의",
-    "assistant.change.dissolveSubsystem": "서브시스템 “{name}”을(를) 해제하고 내용 유지",
+    "assistant.change.dissolveSubsystem": "서브시스템 “{name}”을(를) 해체하고 내용 유지",
     "assistant.change.exposeParameter": "“{name}”의 {symbol} 노출",
     "assistant.change.placeComponent": "컴포넌트 “{name}” 배치",
     "assistant.change.remove": "제거",

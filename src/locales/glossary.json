@@ -11,6 +11,8 @@
         { "term": "component", "meaning": "A reusable piece of a model, placed from the Component library or a file.", "de": null },
         { "term": "subsystem", "meaning": "A group of nodes shown as one, which can be opened.", "de": null },
         { "term": "port", "meaning": "A named input or output of a subsystem, component or FMU.", "de": null },
+        { "term": "expose", "meaning": "Offer a parameter inside a component outside it, so each instance can give it its own value.", "de": null },
+        { "term": "dissolve", "meaning": "Undo a subsystem: its contents move to the level above and the subsystem is gone.", "de": null },
         { "term": "parameter", "meaning": "A value a model takes that does not change by itself during a run.", "de": null },
         { "term": "shared parameter", "meaning": "A parameter of the project, read by many relationships.", "de": null },
         { "term": "source term", "meaning": "A part of a node's own equation, not from a relationship.", "de": null },

@@ -30,6 +30,8 @@
 // shares, so it is asked for per device, capped, and cancelled when the twin stops.
 
 import dgram from 'node:dgram';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import Bacnet from '@bacnet-js/client';
 // Imported, not required by path at run time, so that the packaged app's bundle carries them: it leaves no node_modules copy to find.
 import libraryApdu from '@bacnet-js/client/dist/lib/apdu.js';
@@ -173,6 +175,11 @@ export async function findBacnetDevices({ seconds = 3, lowLimit, highLimit, bbmd
             // Registered as a foreign device, renewed before the registration lapses for as long as Konjugate listens.
             const register = () => client.registerForeignDevice({ address: withPort(bbmd) }, 60);
             try {
+                await lookUpName(bbmd);
+            } catch {
+                throw new Error(t('liveTwin.source.bacnetNoComputer', { address: bbmd }));
+            }
+            try {
                 await register();
             } catch (error) {
                 throw new Error(t('liveTwin.bacnet.bbmdRefused', { address: bbmd, reason: String(error?.message ?? error) }));
@@ -200,6 +207,13 @@ export async function findBacnetDevices({ seconds = 3, lowLimit, highLimit, bbmd
         if (renewal) clearInterval(renewal);
         client.close();
     }
+}
+
+// A device's name looked up before anything is sent to it: the library sends to a name without saying it has none, so a name no computer
+// has would wait out the timeout and be called a device not answering. Looked up, it is said at once that there is no such computer.
+async function lookUpName(address) {
+    const host = String(address).trim().split(':')[0];
+    if (!net.isIP(host)) await dns.lookup(host);
 }
 
 const errorCode = (error) => Number(/Code:(\d+)/.exec(String(error?.message ?? error))?.[1] ?? NaN);
@@ -371,6 +385,7 @@ export async function browseBacnet(device, { maxObjects = 500, timeout = 3000, c
         let description;
         let list;
         try {
+            await lookUpName(device.address);
             description = await reader.describe();
             list = await reader.objectList(description.instance ?? 4194303);
         } catch (error) {
@@ -475,6 +490,7 @@ export function followBacnet(device, { signals, interval = routed(device) ? 3000
         }
     }
     async function openSession() {
+        await lookUpName(device.address);
         client = await connect({ timeout });
         reader = deviceReader(client, device);
         await reader.describe();

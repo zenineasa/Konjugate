@@ -93,6 +93,7 @@
     "liveTwin.bacnetTiming": "这些测量值的时间是 Konjugate 询问它们的时间，而不是设备测量它们的时间：每 {seconds} 秒一次。",
     "liveTwin.check.bacnetAddress": "“{address}”不是设备的地址：应为 IP 地址或名称，端口不是 47808 时在其后加 :端口。",
     "liveTwin.check.instance": "“{instance}”不是设备实例号：应为 0 到 4194302 的整数。留空则向设备询问它自己的实例号。",
+    "liveTwin.check.modbusAddress": "“{address}”不是设备的地址：应为 IP 地址或名称，不含空格。",
     "liveTwin.check.network": "“{network}”不是网络号：应为 1 到 65534 的整数。",
     "liveTwin.check.noHost": "请输入设备的地址：它的 IP 地址或在网络上的名称。",
     "liveTwin.check.noMac": "路由器之后的设备还需要填写它在该网络上的地址。",

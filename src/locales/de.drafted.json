@@ -359,6 +359,7 @@
     "liveTwin.bacnetTiming": "6cec7d3d6b46ec5fd8de3e20d87f5eca",
     "liveTwin.check.bacnetAddress": "c1e8a3853c9b95a2db21a3bbcd5a06ac",
     "liveTwin.check.instance": "466e232900e514cf4e8633be50949188",
+    "liveTwin.check.modbusAddress": "cd5466df68fc96248c191c3e5e545408",
     "liveTwin.check.network": "2ff105596d403856f98335ac206711f9",
     "liveTwin.check.noHost": "dc4d72a2272fe7122990cce513e0fbaf",
     "liveTwin.check.noMac": "66946caca55000aac45b5bf666c10797",

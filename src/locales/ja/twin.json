@@ -93,6 +93,7 @@
     "liveTwin.bacnetTiming": "これらの計測値の時刻は、機器が測定した時刻ではなく、Konjugate が問い合わせた時刻です。{seconds} 秒ごとです。",
     "liveTwin.check.bacnetAddress": "「{address}」は機器のアドレスではありません。IP アドレスまたは名前で、ポートが 47808 でないときは後ろに :ポート を付けます。",
     "liveTwin.check.instance": "「{instance}」はデバイスインスタンスではありません。0 から 4194302 の整数です。空にすると、機器自身のインスタンスを機器に問い合わせます。",
+    "liveTwin.check.modbusAddress": "「{address}」は機器のアドレスではありません。IP アドレスまたは名前を、空白なしで入力します。",
     "liveTwin.check.network": "「{network}」はネットワーク番号ではありません。1 から 65534 の整数です。",
     "liveTwin.check.noHost": "機器のアドレス（IP アドレスまたはネットワーク上の名前）を入力してください。",
     "liveTwin.check.noMac": "ルーターの向こうの機器には、そのネットワーク上のアドレスも必要です。",

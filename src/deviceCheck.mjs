@@ -16,6 +16,8 @@ export function modbusDeviceProblem(device) {
         return null;
     }
     if (!String(device.host ?? '').trim()) return t('liveTwin.check.noHost');
+    // No address has a space in it: a name typed for the device ("the controller") is said to be one at once.
+    if (/\s/.test(String(device.host).trim())) return t('liveTwin.check.modbusAddress', { address: String(device.host).trim() });
     if (!whole(device.port, 1, 65535)) return t('liveTwin.check.port', { port: String(device.port ?? '') });
     if (!whole(device.unitId, 0, 255)) return t('liveTwin.check.tcpUnit', { unit: String(device.unitId ?? '') });
     return null;
@@ -25,7 +27,7 @@ export function bacnetDeviceProblem(device) {
     const address = String(device.address ?? '').trim();
     if (!address) return t('twin.setup.source.noAddress');
     const parts = address.split(':');
-    if (parts.length > 2 || !parts[0]) return t('liveTwin.check.bacnetAddress', { address });
+    if (parts.length > 2 || !parts[0] || /\s/.test(address)) return t('liveTwin.check.bacnetAddress', { address });
     if (parts.length === 2 && !whole(Number(parts[1]), 1, 65535)) return t('liveTwin.check.port', { port: parts[1] });
     // 4194303 is the wildcard, which asks a device for its own instance: it is what an empty instance sends.
     if (device.instance !== undefined && device.instance !== null && !whole(device.instance, 0, 4194302)) return t('liveTwin.check.instance', { instance: String(device.instance) });

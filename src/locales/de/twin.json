@@ -93,6 +93,7 @@
     "liveTwin.bacnetTiming": "Diese Messwerte sind nach dem Zeitpunkt der Abfrage durch Konjugate gestempelt, nicht nach dem Zeitpunkt der Messung im Gerät: alle {seconds} s.",
     "liveTwin.check.bacnetAddress": "„{address}“ ist keine Geräteadresse: eine IP-Adresse oder ein Name, danach :port, wenn der Port nicht 47808 ist.",
     "liveTwin.check.instance": "„{instance}“ ist keine Geräteinstanz: eine ganze Zahl von 0 bis 4194302. Lassen Sie das Feld leer, um das Gerät nach seiner eigenen zu fragen.",
+    "liveTwin.check.modbusAddress": "„{address}“ ist keine Geräteadresse: eine IP-Adresse oder ein Name, ohne Leerzeichen.",
     "liveTwin.check.network": "„{network}“ ist keine Netzwerknummer: eine ganze Zahl von 1 bis 65534.",
     "liveTwin.check.noHost": "Geben Sie die Adresse des Geräts ein: seine IP-Adresse oder sein Name im Netzwerk.",
     "liveTwin.check.noMac": "Ein Gerät hinter einem Router braucht auch seine Adresse in diesem Netzwerk.",

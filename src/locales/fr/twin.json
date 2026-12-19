@@ -93,6 +93,7 @@
     "liveTwin.bacnetTiming": "Ces mesures sont datées du moment où Konjugate les a demandées, pas du moment où l’appareil les a mesurées : toutes les {seconds} s.",
     "liveTwin.check.bacnetAddress": "« {address} » n’est pas l’adresse d’un appareil : une adresse IP ou un nom, suivi de :port quand le port n’est pas 47808.",
     "liveTwin.check.instance": "« {instance} » n’est pas une instance d’appareil : un nombre entier de 0 à 4194302. Laissez vide pour demander à l’appareil la sienne.",
+    "liveTwin.check.modbusAddress": "« {address} » n’est pas l’adresse d’un appareil : une adresse IP ou un nom, sans espaces.",
     "liveTwin.check.network": "« {network} » n’est pas un numéro de réseau : un nombre entier de 1 à 65534.",
     "liveTwin.check.noHost": "Saisissez l’adresse de l’appareil : son adresse IP ou son nom sur le réseau.",
     "liveTwin.check.noMac": "Un appareil derrière un routeur a aussi besoin de son adresse sur ce réseau.",

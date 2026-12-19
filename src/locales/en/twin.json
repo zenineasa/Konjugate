@@ -973,5 +973,6 @@
     "twin.room.backToSetupStops": "The twin stops.",
     "twin.room.keepRunning": "Keep it running",
     "twin.room.stopAndGoBack": "Stop and go back",
-    "twin.setup.source.otherInUse": "The readings mapped below are still those from {source}, until this card finds its own."
+    "twin.setup.source.otherInUse": "The readings mapped below are still those from {source}, until this card finds its own.",
+    "liveTwin.check.modbusAddress": "\"{address}\" is not a device's address: an IP address or a name, without spaces."
 }

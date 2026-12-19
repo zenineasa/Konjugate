@@ -93,6 +93,7 @@
     "liveTwin.bacnetTiming": "이 측정값의 시각은 장치가 측정한 시각이 아니라 Konjugate가 요청한 시각입니다: {seconds}초마다.",
     "liveTwin.check.bacnetAddress": "\"{address}\"은(는) 장치의 주소가 아닙니다: IP 주소 또는 이름이며, 포트가 47808이 아니면 뒤에 :포트를 붙입니다.",
     "liveTwin.check.instance": "\"{instance}\"은(는) 장치 인스턴스가 아닙니다: 0부터 4194302까지의 정수입니다. 비워 두면 장치 자신의 인스턴스를 장치에 물어봅니다.",
+    "liveTwin.check.modbusAddress": "\"{address}\"은(는) 장치의 주소가 아닙니다: 공백 없는 IP 주소 또는 이름이어야 합니다.",
     "liveTwin.check.network": "\"{network}\"은(는) 네트워크 번호가 아닙니다: 1부터 65534까지의 정수입니다.",
     "liveTwin.check.noHost": "장치의 주소를 입력하십시오: IP 주소 또는 네트워크상의 이름입니다.",
     "liveTwin.check.noMac": "라우터 뒤의 장치에는 그 네트워크에서의 주소도 필요합니다.",

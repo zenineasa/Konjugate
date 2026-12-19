@@ -11556,9 +11556,13 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(twin, `document.querySelector('#modbusHost').value`), '127.0.0.1');
         await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'dcMotor'`, 'The motor\'s model did not open in the project window.', 15000);
         await waitFor(twin, `!document.querySelector('#room').hidden`, 'The motor did not go into the control room.', 20000);
-        await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 3`, 'The motor\'s twin made no moves.', 30000);
-        const { last } = await evaluate(twin, `window.__debugTwinWindow.summary()`);
-        assert.ok(Math.abs(last.jumps.motorSpeed.jump) < 0.67, `In step with the motor read from its drive (jump ${last.jumps.motorSpeed.jump}).`);
+        // In step over its first moves, not on one: the drive and the reader share the app's main process here, so a move made while the
+        // room and the model were still opening may hold a reading timed late, which on a motor settling in a third of a second is a jump.
+        await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 8`, 'The motor\'s twin made no moves.', 30000);
+        const motorJumps = JSON.parse(await evaluate(twin, `JSON.stringify(window.__debugTwinWindow.twin().cycles.slice(0, 8).map((cycle) => cycle.jumps?.motorSpeed?.jump ?? null))`)).filter(Number.isFinite).map(Math.abs);
+        const inStep = motorJumps.filter((jump) => jump < 0.67).length / motorJumps.length;
+        const middle = [...motorJumps].sort((a, b) => a - b)[Math.floor(motorJumps.length / 2)];
+        assert.ok(inStep >= 0.8 && middle < 0.335, `In step with the motor read from its drive (jumps ${motorJumps.map((jump) => jump.toFixed(2)).join(', ')}).`);
         const motorEvents = await twinEvents(twin);
         assert.ok(!motorEvents.some((text) => trPattern('liveTwin.demoClock', { speed: ANY }, { within: true }).test(text)), 'In real time, no clock of its own is said.');
         await evaluate(twin, `document.querySelector('#roomStop').click()`);

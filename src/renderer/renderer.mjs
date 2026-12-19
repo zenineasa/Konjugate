@@ -18680,7 +18680,7 @@ async function refreshAssistantPlanUsage({ force = false } = {}) {
     // A tool that cannot say how much of its plan is used (Copilot) shows only its account choice.
     if (!window.aiProviders?.planUsage || !assistantVendorToolProviders.has(configuration.provider)) {
         $('#assistantPlanMeters').replaceChildren();
-        box.hidden = $('#assistantAccountChoice').hidden && $('#assistantModelChoice').hidden;
+        box.hidden = $('#assistantAccountChoice').hidden;
         return;
     }
     // The limits of the account the panel asks with (Claude keeps one sign-in for each account).
@@ -18694,7 +18694,7 @@ async function refreshAssistantPlanUsage({ force = false } = {}) {
     if (activeConfigurationRecord()?.uuid !== configuration.uuid || (assistantChosenAccount(configuration)?.id ?? undefined) !== account) return;
     const meters = $('#assistantPlanMeters');
     meters.replaceChildren(...(value ? [Object.assign(document.createElement('span'), { className: 'assistantPlanUsageTitle', textContent: t('assistant.yourPlan') }), planUsageMeters(value, { compact: true })] : []));
-    box.hidden = !value && $('#assistantAccountChoice').hidden && $('#assistantModelChoice').hidden;
+    box.hidden = !value && $('#assistantAccountChoice').hidden;
 }
 
 // ---- Which account the assistant asks with, for a tool that keeps several (Claude's): chosen on the line under the prompt,
@@ -18832,7 +18832,6 @@ function renderAssistantModelChoice() {
     select.replaceChildren(...models.map((item) => new Option(assistantModelOptionLabel(configuration, item), item.id)));
     select.value = assistantChosenModel(configuration);
     select.title = t('assistant.modelChoiceTitle');
-    $('#assistantPlanUsage').hidden = false;
 }
 $('#assistantModel').addEventListener('change', async () => {
     const configuration = activeConfigurationRecord();

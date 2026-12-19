@@ -20416,6 +20416,8 @@ function applyDocumentSources(change) {
 }
 
 if (window.assistantDocuments) {
+    // Shown from the start, in a new window too, not only once a project is opened.
+    renderAssistantDocuments();
     $('#pointToDocument').addEventListener('click', async () => linkAssistantDocuments(await window.assistantDocuments.choose()));
     // A long read of a folder says how far it has got; the line is cleared after, unless the read has more to say.
     window.assistantDocuments.onFolderProgress?.(({ folderId, done, total }) => {

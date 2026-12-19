@@ -1544,6 +1544,8 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#assistantPanel').classList.contains('needsModel')`, 'The assistant did not say no model is set up.');
         assert.equal(await isRenderedVisible(window, '#assistantSetup'), true);
         assert.equal(await isRenderedVisible(window, '#assistantEmpty'), false);
+        // Point to a document… and Point to a folder… are there in a new window, before any project is opened.
+        assert.equal(await isRenderedVisible(window, '#pointToDocument') && await isRenderedVisible(window, '#pointToFolder'), true, 'The Documents strip is not shown in a new window.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantPrompt').disabled && document.querySelector('#generateAssistantProposal').disabled`), true, 'Nothing can be asked with no model.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantConfiguration').disabled && document.querySelector('#assistantConfiguration').value === ''`), true, 'There is no model to choose.');
 

@@ -6,13 +6,15 @@ import { reconcileEquationBindings, timeBinding, validateEquationLatex } from '.
 import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 import { nodeUpdates, sayKinds, saysKinds, sourceTermStateId, stateKinds } from './ratesAndUpdates.mjs';
+import { collectEntityIds } from './graphClipboard.mjs';
+import { readResetCondition, readResetValue, relationshipResetAdds, relationshipResetCandidates, relationshipResetFromFields, requiresWithResets, resetAdds, resetBindingCandidates, resetFromFields } from './resets.mjs';
 
 export const assistantProposalVersion = 1;
 const symbolPattern = /^[a-z][A-Za-z0-9]*$/;
 const referencePattern = /^[a-z][A-Za-z0-9]*$/;
 const operationKinds = new Set([
     'addNode', 'addState', 'addSourceTerm', 'addEdge', 'addParameter', 'addSharedParameter', 'setEdgeEquation',
-    'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'updateArrayParameter', 'removeEntity', 'setProgram'
+    'updateNode', 'updateState', 'updateEdge', 'updateParameter', 'updateArrayParameter', 'removeEntity', 'setProgram', 'addReset', 'updateReset'
 ]);
 
 // Its message is the English, which is what the model is sent back to fix; the person reads it in their language
@@ -63,6 +65,11 @@ function projectEntities(document) {
             entities.set(term.id, { kind: 'sourceTerm', value: term, parent: node });
             for (const parameter of term.parameters ?? []) entities.set(parameter.id, { kind: 'parameter', value: parameter, parent: term, owner: node });
         }
+        // Its resets (docs/projectSchema.md, Resets at events), and their own parameters.
+        for (const reset of node.resets ?? []) {
+            entities.set(reset.id, { kind: 'reset', value: reset, parent: node });
+            for (const parameter of reset.parameters ?? []) entities.set(parameter.id, { kind: 'parameter', value: parameter, parent: reset, owner: node });
+        }
     }
     // Shared parameters are addressable like any other parameter (a fitted value is applied to one
     // by id); their "owner" for labelling purposes is the project's shared list.
@@ -72,6 +79,7 @@ function projectEntities(document) {
     for (const edge of document.edges) {
         entities.set(edge.id, { kind: 'edge', value: edge });
         for (const parameter of edge.parameters ?? []) entities.set(parameter.id, { kind: 'parameter', value: parameter, parent: edge });
+        for (const reset of edge.resets ?? []) entities.set(reset.id, { kind: 'reset', value: reset, parent: edge });
     }
     return entities;
 }
@@ -103,7 +111,13 @@ const parameterSummary = (parameter, sharedById = new Map()) => {
 // Rates and Updates (docs/projectSchema.md): a state the engine reads as an Update says `kind: "update"` (a Rate says nothing,
 // to keep the description short), as the engine reads the file, so a model that says no kinds is described as it runs. A node
 // holding an Update says how its Updates are worked out (`updates`, and `updatesLimit` when it is not the default). A
-// relationship with several equations lists them (`equations`, and its `definitions`) in place of one equation.
+// relationship with several equations lists them (`equations`, and its `definitions`) in place of one equation. A node's and a
+// relationship's resets are listed with the state they set (a relationship's with its end, `role`), their condition and value as
+// typed, and `adds` for a kick, whose value adds to what the other resets at that instant give rather than setting it.
+const resetSummary = (reset, adds, parameters) => ({
+    id: reset.id, ...(reset.role ? { role: reset.role } : {}), state: reset.state, when: equationText(reset.when?.latex), value: equationText(reset.value?.latex),
+    ...(reset.fires === 'crosses' ? { fires: 'crosses' } : {}), ...(adds ? { adds: true } : {}), ...(parameters?.length ? { parameters } : {})
+});
 export function summarizeDocumentForAssistant(document) {
     const sharedById = new Map((document.sharedParameters ?? []).map((parameter) => [parameter.id, parameter]));
     const shared = (document.sharedParameters ?? []).map((parameter) => parameterSummary(parameter));
@@ -131,7 +145,8 @@ export function summarizeDocumentForAssistant(document) {
                     ...(isUpdate(state) ? { kind: 'update' } : {})
                 })),
                 ...(updates ? { updates: updates.updates, ...(updates.updates === 'settle' && updates.limit !== 1000 ? { updatesLimit: updates.limit } : {}) } : {}),
-                ...(terms.length ? { sourceTerms: terms } : {})
+                ...(terms.length ? { sourceTerms: terms } : {}),
+                ...((node.resets ?? []).length ? { resets: node.resets.map((reset) => resetSummary(reset, resetAdds(node, reset), (reset.parameters ?? []).map((parameter) => parameterSummary(parameter, sharedById)))) } : {})
             };
         }),
         // A relationship array (docs/relationshipArrays.md): one relationship written once for many pairs of nodes, said as such.
@@ -161,7 +176,8 @@ export function summarizeDocumentForAssistant(document) {
                     ...(definitions.length ? { definitions: definitions.map((definition) => ({ symbol: definition.symbol, equation: equationText(definition.latex) })) } : {}),
                     equations: outputs.map((output) => ({ outputStateId: output.stateId, equation: equationText(output.latex) }))
                 } : outputStateId !== null ? { outputStateId } : {}),
-                ...((edge.parameters ?? []).length ? { parameters: edge.parameters.map((parameter) => parameterSummary(parameter, sharedById)) } : {})
+                ...((edge.parameters ?? []).length ? { parameters: edge.parameters.map((parameter) => parameterSummary(parameter, sharedById)) } : {}),
+                ...((edge.resets ?? []).length ? { resets: edge.resets.map((reset) => resetSummary(reset, relationshipResetAdds(edge, document.nodes, reset))) } : {})
             };
         }),
         ...(shared.length ? { sharedParameters: shared } : {})
@@ -377,18 +393,22 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     // first, an ordinary relationship the operation then changes.
     const memberParameters = arrayMemberReferences(document, proposal.operations);
     const entities = projectEntities(document);
-    // After every id the document uses, a relationship array's members' included (their numbering's, written in no `id` field).
-    let nextEntityId = Math.max(0, ...entities.keys(), ...(document.relationshipArrays ?? []).map(largestArrayId)) + 1;
+    // After every id the document uses (a reset's and anything else with one, not only what an operation can name), a relationship
+    // array's members' included (their numbering's, written in no `id` field).
+    let nextEntityId = Math.max(0, ...entities.keys(), ...collectEntityIds(document), ...(document.relationshipArrays ?? []).map(largestArrayId)) + 1;
     const idFactory = options.idFactory ?? (() => nextEntityId++);
     const temporaryReferences = new Map();
     const changes = [];
+    const usedIds = new Set(collectEntityIds(document));
+    let resetsChanged = false;
 
     const allocate = (operation, kind, value, parent, operationIndex) => {
         const id = idFactory();
         if (!Number.isSafeInteger(id) || id <= 0) {
             throw new AssistantProposalError('assistant.proposal.idNotInteger', {}, operationIndex);
         }
-        if (entities.has(id)) throw new AssistantProposalError('assistant.proposal.idDuplicate', {}, operationIndex);
+        if (entities.has(id) || usedIds.has(id)) throw new AssistantProposalError('assistant.proposal.idDuplicate', {}, operationIndex);
+        usedIds.add(id);
         if (operation.ref) {
             if (temporaryReferences.has(operation.ref)) {
                 throw new AssistantProposalError('assistant.proposal.referenceTaken', { reference: operation.ref }, operationIndex);
@@ -458,6 +478,50 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         sayKinds(document.nodes, [...document.edges, ...modelRelationships(document).representatives()]);
         changes.push({ kind: 'sayKinds', action: 'update', label: t('assistant.change.sayKinds') });
     }
+
+    // Resets (docs/projectSchema.md, Resets at events): a node's sets one of its own Rate states and reads its states, its own parameters
+    // and the time; a relationship's sets a Rate state of one end and reads both ends' states, in the names its equation uses (sourceV,
+    // targetV), its parameters and the time. Built as the canvas builds them (src/resets.mjs), so the file is the one the canvas writes.
+    const kindsNow = () => stateKinds(document.nodes, [...document.edges, ...modelRelationships(document).representatives()]);
+    const problemText = (read) => (read.problems ?? []).map((problem) => problem.message).filter(Boolean).join(' ') || (read.errors ?? []).join(' ');
+    const readReset = (when, value, candidates, operationIndex) => {
+        const condition = readResetCondition(when, candidates);
+        if (!condition.valid) throw new AssistantProposalError('assistant.proposal.resetConditionInvalid', { problems: problemText(condition) }, operationIndex);
+        const becomes = readResetValue(value, candidates);
+        if (!becomes.valid) throw new AssistantProposalError('assistant.proposal.resetValueInvalid', { problems: problemText(becomes) }, operationIndex);
+    };
+    const isRelationship = (owner) => document.edges.includes(owner);
+    // A state made an Update (by its kind, or by a term setting its value in a file that says no kinds) while a reset sets it: only a
+    // Rate may be reset, so the change is refused, naming what to do, rather than leaving a model validation refuses.
+    // The kinds are worked out only for a state a reset sets: in a model with a large relationship array that reads every member.
+    const refuseUpdateUnderReset = (state, operationIndex) => {
+        const owners = [...document.nodes, ...document.edges];
+        if (!owners.some((owner) => (owner.resets ?? []).some((reset) => Number(reset.stateId) === Number(state.id)))) return;
+        if (kindsNow().get(Number(state.id))?.kind === 'update') throw new AssistantProposalError('assistant.proposal.updateUnderReset', { symbol: state.symbol }, operationIndex);
+    };
+    const resetReads = (reset, id) => (reset.bindings ?? []).some((binding) => binding.stateId === id || binding.parameterId === id);
+    // A reset reading something taken away no longer reads: its condition and value are left as typed, unread, for validation to
+    // name, as a source term's equation is.
+    const unreadResets = (owner, id) => {
+        for (const reset of owner.resets ?? []) {
+            if (!resetReads(reset, id)) continue;
+            reset.when = { ...reset.when, mathJson: null };
+            reset.value = { ...reset.value, mathJson: null };
+            resetsChanged = true;
+        }
+    };
+    // Resets taken away with what they set or read; an owner left with none says nothing.
+    const dropResets = (owner, drop) => {
+        const kept = (owner.resets ?? []).filter((reset) => {
+            if (!drop(reset)) return true;
+            entities.delete(reset.id);
+            for (const parameter of reset.parameters ?? []) entities.delete(parameter.id);
+            resetsChanged = true;
+            return false;
+        });
+        if (kept.length) owner.resets = kept;
+        else delete owner.resets;
+    };
 
     proposal.operations.forEach((operation, operationIndex) => {
         switch (operation.kind) {
@@ -564,6 +628,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.setsValue === true) term.setsValue = true;
             allocate(operation, 'sourceTerm', term, node, operationIndex);
             node.sourceTerms.push(term);
+            refuseUpdateUnderReset(output.value, operationIndex);
             changes.push({ kind: operation.kind, action: 'add', entityId: term.id, focusEntityId: node.id, label: t('assistant.change.addTerm', { symbol: output.value.symbol }) });
             break;
         }
@@ -654,6 +719,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.initialValue !== undefined) state.initialValue = requireNumber(operation.initialValue, 'initialValue', operationIndex);
             if (operation.unit !== undefined) state.unit = String(operation.unit).trim();
             if (operation.stateKind !== undefined) state.kind = requireStateKind(operation.stateKind, operationIndex);
+            refuseUpdateUnderReset(state, operationIndex);
             const fields = changedFields(before, state);
             if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateState' }, operationIndex);
             changes.push({ kind: operation.kind, action: 'update', entityId: state.id, focusEntityId: entity.parent.id, label: t('assistant.change.updateState', { symbol: state.symbol, owner: entity.parent.name }), fields });
@@ -679,7 +745,12 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 edge.target = { nodeId: target.id, stateId: target.states[0]?.id ?? '' };
             }
             if (edge.source.nodeId === edge.target.nodeId) throw new AssistantProposalError('assistant.proposal.edgeSameNode', {}, operationIndex);
-            if (endpointChanged) clearEdgeEquation(edge);
+            // Its equation and its resets read its ends by role (sourceX, targetX) and set a state of one: an end moved, they would read
+            // and set another node's, so they go, as the equation does.
+            if (endpointChanged) {
+                clearEdgeEquation(edge);
+                dropResets(edge, () => true);
+            }
             if (operation.enabled !== undefined) {
                 if (typeof operation.enabled !== 'boolean') throw new AssistantProposalError('assistant.proposal.notBoolean', { field: 'enabled' }, operationIndex);
                 edge.enabled = operation.enabled;
@@ -770,7 +841,8 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 document.edges = document.edges.filter((edge) => !edgeIds.includes(edge.id));
                 edgeIds.forEach((id) => entities.delete(id));
                 removedEdges.flatMap((edge) => edge.parameters).forEach((parameter) => entities.delete(parameter.id));
-                for (const item of [...entity.value.states, ...entity.value.sourceTerms]) entities.delete(item.id);
+                for (const owner of [entity.value, ...removedEdges]) dropResets(owner, () => true);
+                for (const item of [...entity.value.states, ...entity.value.sourceTerms, ...entity.value.sourceTerms.flatMap((term) => term.parameters ?? [])]) entities.delete(item.id);
                 document.nodes = document.nodes.filter((node) => node.id !== key);
                 // A relationship array keeps its other members: the node is a hole in its list (docs/relationshipArrays.md).
                 for (const record of document.relationshipArrays ?? []) {
@@ -781,6 +853,7 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 focusEntityId = key;
                 label = `Remove relationship “${entity.value.name}”`;
                 entity.value.parameters.forEach((parameter) => entities.delete(parameter.id));
+                dropResets(entity.value, () => true);
                 document.edges = document.edges.filter((edge) => edge.id !== key);
             } else if (entity.kind === 'state') {
                 focusEntityId = entity.parent.id;
@@ -796,6 +869,8 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                     if (edge.target.stateId === key) edge.target.stateId = null;
                     if (usesState) clearEdgeEquation(edge);
                 });
+                // The resets that set it or read it go with it, its node's and any relationship's.
+                for (const owner of [entity.parent, ...document.edges]) dropResets(owner, (reset) => Number(reset.stateId) === key || resetReads(reset, key));
             } else if (entity.kind === 'parameter' && entity.shared) {
                 // A shared parameter: each parameter linked to it keeps its value, as its own.
                 label = t('assistant.change.removeSharedParameter', { symbol: entity.value.symbol });
@@ -815,6 +890,13 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 if (entity.parent.expressionModel?.bindings?.some((binding) => binding.parameterId === key)) {
                     entity.parent.expressionModel.mathJson = null;
                 }
+                // A reset's own parameter, or a relationship's that its resets read.
+                const resetOwner = entities.get(entity.parent.id)?.kind === 'reset' ? entities.get(entity.parent.id).parent : entity.parent;
+                unreadResets(resetOwner, key);
+            } else if (entity.kind === 'reset') {
+                focusEntityId = entity.parent.id;
+                label = t('assistant.change.removeReset', { symbol: entity.value.state, owner: entity.parent.name });
+                dropResets(entity.parent, (reset) => reset.id === key);
             } else {
                 focusEntityId = entity.parent.id;
                 label = t('assistant.change.removeTerm', { owner: entity.parent.name });
@@ -849,6 +931,85 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             changes.push({ kind: operation.kind, action: 'update', entityId: edge.id, focusEntityId: edge.id, label: t('assistant.change.defineEquation', { relationship: edge.name }) });
             break;
         }
+        case 'addReset': {
+            const target = resolve(operation.stateRef, 'state', operationIndex);
+            const stateNode = target.parent;
+            const symbol = target.value.symbol;
+            const when = requireText(operation.when, 'when', operationIndex);
+            const value = requireText(operation.value, 'value', operationIndex);
+            if (stateNode.implementation) throw new AssistantProposalError('assistant.proposal.resetOfProgramNode', { node: stateNode.name }, operationIndex);
+            if (kindsNow().get(Number(target.value.id))?.kind === 'update') throw new AssistantProposalError('assistant.proposal.resetOfUpdate', { symbol }, operationIndex);
+            if (operation.edgeRef !== undefined) {
+                const edge = resolve(operation.edgeRef, 'edge', operationIndex).value;
+                const role = edge.source.nodeId === stateNode.id ? 'source' : edge.target.nodeId === stateNode.id ? 'target' : null;
+                if (!role) throw new AssistantProposalError('assistant.proposal.resetNotOfEnds', {}, operationIndex);
+                // A relationship's reset reads the relationship's parameters: what it names goes there. Added before the reset is read, which
+                // is safe because a refusal discards the whole proposal's copy of the model.
+                for (const spec of operation.parameters ?? []) {
+                    const parameter = buildParameter(spec, operationIndex, { linkable: false });
+                    ensureUniqueSymbol(edge.parameters ?? [], parameter.symbol, `Relationship “${edge.name}”`, operationIndex);
+                    allocate({ ref: spec.ref }, 'parameter', parameter, edge, operationIndex);
+                    edge.parameters = [...(edge.parameters ?? []), parameter];
+                }
+                const draft = { id: 0, role, stateId: target.value.id };
+                readReset(when, value, relationshipResetCandidates(edge, document.nodes, draft), operationIndex);
+                allocate(operation, 'reset', draft, edge, operationIndex);
+                const { reset } = relationshipResetFromFields(edge, document.nodes, draft, { condition: when, value });
+                entities.get(reset.id).value = reset;
+                edge.resets = [...(edge.resets ?? []), reset];
+                changes.push({ kind: operation.kind, action: 'add', entityId: reset.id, focusEntityId: edge.id, label: t('assistant.change.addReset', { symbol, owner: edge.name }) });
+            } else {
+                const draft = { id: 0, state: symbol, stateId: target.value.id, parameters: [] };
+                for (const spec of operation.parameters ?? []) {
+                    const parameter = buildParameter(spec, operationIndex, { linkable: false });
+                    ensureUniqueSymbol([...stateNode.states, ...draft.parameters], parameter.symbol, `Node “${stateNode.name}”`, operationIndex);
+                    allocate({ ref: spec.ref }, 'parameter', parameter, draft, operationIndex);
+                    entities.get(parameter.id).owner = stateNode;
+                    draft.parameters.push(parameter);
+                }
+                readReset(when, value, resetBindingCandidates(stateNode, draft), operationIndex);
+                allocate(operation, 'reset', draft, stateNode, operationIndex);
+                const reset = resetFromFields(stateNode, draft, { condition: when, value });
+                entities.get(reset.id).value = reset;
+                for (const parameter of reset.parameters) entities.get(parameter.id).parent = reset;
+                stateNode.resets = [...(stateNode.resets ?? []), reset];
+                changes.push({ kind: operation.kind, action: 'add', entityId: reset.id, focusEntityId: stateNode.id, label: t('assistant.change.addReset', { symbol, owner: stateNode.name }) });
+            }
+            resetsChanged = true;
+            break;
+        }
+        case 'updateReset': {
+            const entity = resolve(operation.resetRef, 'reset', operationIndex);
+            const owner = entity.parent;
+            const before = entity.value;
+            const when = operation.when !== undefined ? requireText(operation.when, 'when', operationIndex) : before.when?.latex ?? '';
+            const value = operation.value !== undefined ? requireText(operation.value, 'value', operationIndex) : before.value?.latex ?? '';
+            const relationship = isRelationship(owner);
+            // New parameters for what its new text reads: a node's reset keeps its own, a relationship's go to the relationship.
+            const added = [];
+            for (const spec of operation.parameters ?? []) {
+                const parameter = buildParameter(spec, operationIndex, { linkable: false });
+                const owned = relationship ? owner.parameters ?? [] : [...owner.states, ...(before.parameters ?? []), ...added];
+                ensureUniqueSymbol(owned, parameter.symbol, relationship ? `Relationship “${owner.name}”` : `Node “${owner.name}”`, operationIndex);
+                allocate({ ref: spec.ref }, 'parameter', parameter, relationship ? owner : before, operationIndex);
+                if (relationship) owner.parameters = [...(owner.parameters ?? []), parameter];
+                else {
+                    entities.get(parameter.id).owner = owner;
+                    added.push(parameter);
+                }
+            }
+            if (added.length) before.parameters = [...(before.parameters ?? []), ...added];
+            readReset(when, value, relationship ? relationshipResetCandidates(owner, document.nodes, before) : resetBindingCandidates(owner, before), operationIndex);
+            const after = relationship ? relationshipResetFromFields(owner, document.nodes, before, { condition: when, value }).reset : resetFromFields(owner, before, { condition: when, value });
+            const fields = changedFields(before, after);
+            if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateReset' }, operationIndex);
+            owner.resets = owner.resets.map((reset) => (reset === before ? after : reset));
+            entity.value = after;
+            for (const parameter of after.parameters ?? []) if (entities.has(parameter.id)) entities.get(parameter.id).parent = after;
+            changes.push({ kind: operation.kind, action: 'update', entityId: after.id, focusEntityId: owner.id, label: t('assistant.change.updateReset', { symbol: after.state, owner: owner.name }), fields });
+            resetsChanged = true;
+            break;
+        }
         case 'setProgram': {
             if (operation.programRef !== options.writeInCpp.programRef) {
                 throw new AssistantProposalError('assistant.proposal.notTheProgram', { reference: String(operation.programRef ?? '') }, operationIndex);
@@ -865,6 +1026,13 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
         }
         }
     });
+
+    // A file holding a reset lists "resets" in its `requires` (and "resetCrossings" when a condition crosses), as the canvas writes it.
+    if (resetsChanged) {
+        const requires = requiresWithResets(document.requires, document.nodes, [...document.edges, ...(document.relationshipArrays ?? []).map((record) => record.definition)]);
+        if (requires.length) document.requires = requires;
+        else delete document.requires;
+    }
 
     return {
         document,

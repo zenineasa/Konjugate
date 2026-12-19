@@ -164,7 +164,15 @@ apply({ kind: 'updateEdge', edgeRef: edge('Outflow').id, name: 'Drain', directio
 apply({ kind: 'updateParameter', parameterRef: parameter(edge('Drain'), 'c').id, value: 0.7 });
 apply({ kind: 'updateParameter', parameterRef: parameter(node('Main tank').sourceTerms[0], 'k').id, value: 0.2 });
 apply({ kind: 'updateParameter', parameterRef: model.sharedParameters.find((item) => item.symbol === 'g').id, value: 9.8 });
+apply({ kind: 'addReset', ref: 'refill', stateRef: state('Main tank', 'level').id, when: '\\mathrm{level} < 1', value: '\\mathrm{level} + \\mathrm{topUp}', parameters: [{ name: 'Top-up', symbol: 'topUp', value: 5, unit: 'cm' }] });
+apply({ kind: 'addReset', ref: 'stop', edgeRef: edge('Drain').id, stateRef: state('Pipe', 'flow').id, when: '\\mathrm{sourceLevel} \\searrow 0.5', value: '0' });
+apply({ kind: 'updateReset', resetRef: node('Main tank').resets[0].id, when: '\\mathrm{level} < 1.5' });
+apply({ kind: 'updateReset', resetRef: edge('Drain').resets[0].id, value: '\\mathrm{targetFlow} \\cdot 0.5' });
+apply({ kind: 'updateParameter', parameterRef: node('Main tank').resets[0].parameters[0].id, value: 6 });
 snapshots.push(structuredClone(model));
+apply({ kind: 'removeEntity', entityRef: node('Main tank').resets[0].parameters[0].id });
+apply({ kind: 'removeEntity', entityRef: node('Main tank').resets[0].id });
+apply({ kind: 'removeEntity', entityRef: edge('Drain').resets[0].id });
 apply({ kind: 'updateState', stateRef: state('Main tank', 'count').id, stateKind: 'rate' });
 apply({ kind: 'removeEntity', entityRef: node('Main tank').sourceTerms[0].id });
 apply({ kind: 'removeEntity', entityRef: parameter(edge('Drain'), 'spare').id });

@@ -8,6 +8,7 @@
 
 import { applyAssistantProposal, summarizeDocumentForAssistant } from '../../src/assistantOperations.mjs';
 import { sourceTermStateId, stateKinds } from '../../src/ratesAndUpdates.mjs';
+import { relationshipResetAdds, resetAdds } from '../../src/resets.mjs';
 
 export const evalStages = Object.freeze(['generate', 'kind', 'apply', 'native', 'outcome']);
 
@@ -70,6 +71,29 @@ const checks = {
         if (!shared.length) return `no shared parameter${value === undefined ? '' : ` = ${value}`}`;
         const followers = [...result.edges.flatMap((edge) => edge.parameters ?? []), ...result.nodes.flatMap((node) => (node.sourceTerms ?? []).flatMap((term) => term.parameters ?? []))];
         return shared.some((parameter) => followers.filter((candidate) => candidate.sharedParameterId === parameter.id).length >= linked) ? null : `fewer than ${linked} parameters follow the shared parameter`;
+    },
+    // A reset of the node's state, its own or a relationship's at one of the node's ends (docs/projectSchema.md, Resets at events):
+    // its condition holding every token of `whenUses`, its value every token of `valueUses`, adding to the state (a kick) or setting
+    // it as `adds` says, and `number` written in its value or given by one of its parameters (a relationship's reset reads the
+    // relationship's), for an amount the model may name as a parameter.
+    reset: ({ result }, { node, state, whenUses = [], valueUses = [], adds, number, tolerance }) => {
+        const nodes = nodesNamed(result, node);
+        if (!nodes.length) return `no node named like “${node}”`;
+        const found = nodes.flatMap((candidate) => {
+            const targets = new Set(statesNamed(candidate, state).map((item) => Number(item.id)));
+            const own = (candidate.resets ?? []).filter((reset) => targets.has(Number(reset.stateId)))
+                .map((reset) => ({ reset, kick: resetAdds(candidate, reset), parameters: reset.parameters ?? [] }));
+            const theirs = result.edges.flatMap((edge) => (edge.resets ?? []).filter((reset) => targets.has(Number(reset.stateId)) && edge[reset.role]?.nodeId === candidate.id)
+                .map((reset) => ({ reset, kick: relationshipResetAdds(edge, result.nodes, reset), parameters: edge.parameters ?? [] })));
+            return [...own, ...theirs];
+        });
+        if (!found.length) return `no reset of “${node}” ${state}`;
+        const holds = found.some(({ reset, kick, parameters }) =>
+            whenUses.every((token) => normalized(reset.when?.latex).includes(normalized(token))) &&
+            valueUses.every((token) => normalized(reset.value?.latex).includes(normalized(token))) &&
+            (adds === undefined || kick === adds) &&
+            (number === undefined || normalized(reset.value?.latex).includes(normalized(String(number))) || parameters.some((parameter) => numbersMatch(parameter.value, number, tolerance))));
+        return holds ? null : `no reset of “${node}” ${state}${adds === undefined ? '' : adds ? ' that adds' : ' that sets it'}${number === undefined ? '' : ` by ${number}`}${whenUses.length ? ` when ${whenUses.join(', ')}` : ''}`;
     },
     nodesAdded: ({ base, result }, { count }) => {
         const known = new Set(base.nodes.map((node) => node.id));

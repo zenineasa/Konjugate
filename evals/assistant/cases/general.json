@@ -1565,6 +1565,94 @@
           }
         ]
       }
+    },
+    {
+      "id": "lakeTopUp",
+      "family": "resets",
+      "domain": "general",
+      "style": "terse",
+      "split": "test",
+      "model": "lakeCatchment",
+      "request": "Whenever the lake drops below 1000 m³, top it up by 500 m³.",
+      "expect": {
+        "touches": [
+          "Lake"
+        ],
+        "assertions": [
+          {
+            "op": "reset",
+            "node": "Lake",
+            "state": "volume",
+            "adds": true,
+            "number": 500
+          }
+        ]
+      }
+    },
+    {
+      "id": "periodicDose",
+      "family": "resets",
+      "domain": "general",
+      "style": "plain",
+      "split": "test",
+      "model": "drugDose",
+      "request": "Give a 10 mg dose into the stomach every 8 hours.",
+      "expect": {
+        "touches": [
+          "Stomach"
+        ],
+        "assertions": [
+          {
+            "op": "reset",
+            "node": "Stomach",
+            "state": "amount",
+            "adds": true,
+            "number": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "pulseCoupledNeurons",
+      "family": "resets",
+      "domain": "general",
+      "style": "verbose",
+      "split": "test",
+      "model": "twoNeurons",
+      "request": "Neuron A should fire when its membrane voltage reaches 1: at that instant its voltage goes back to 0, and the spike kicks Neuron B's membrane voltage up by 0.2.",
+      "expect": {
+        "touches": [
+          "Neuron A",
+          "Neuron B"
+        ],
+        "assertions": [
+          {
+            "op": "reset",
+            "node": "Neuron A",
+            "state": "voltage",
+            "adds": false
+          },
+          {
+            "op": "reset",
+            "node": "Neuron B",
+            "state": "voltage",
+            "adds": true,
+            "number": 0.2
+          }
+        ]
+      }
+    },
+    {
+      "id": "resetAnUpdate",
+      "family": "resets",
+      "domain": "general",
+      "style": "indirect",
+      "split": "test",
+      "model": "twoNeurons",
+      "request": "Whenever Neuron B's voltage passes 1, its filtered voltage ought to drop straight back to 0.",
+      "expect": {
+        "kind": "clarification"
+      }
     }
   ]
 }

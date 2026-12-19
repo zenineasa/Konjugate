@@ -1,0 +1,134 @@
+{
+  "format": "konjugate",
+  "version": 1,
+  "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+  "metadata": {
+    "units": "SI"
+  },
+  "nodes": [
+    {
+      "name": "Ball",
+      "type": "Rigid body",
+      "numerics": {
+        "substepsPerGlobalStep": 1
+      },
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "states": [
+        {
+          "name": "Height",
+          "symbol": "height",
+          "initialValue": 2,
+          "unit": "m",
+          "kind": "rate",
+          "id": 2
+        },
+        {
+          "name": "Velocity",
+          "symbol": "velocity",
+          "initialValue": 0,
+          "unit": "m/s",
+          "kind": "rate",
+          "id": 3
+        }
+      ],
+      "sourceTerms": [
+        {
+          "state": "height",
+          "expression": "\\mathrm{velocity}",
+          "expressionModel": {
+            "latex": "\\mathrm{velocity}",
+            "bindings": [
+              {
+                "kind": "state",
+                "nodeId": 1,
+                "stateId": 2,
+                "symbol": "height",
+                "label": "height"
+              },
+              {
+                "kind": "state",
+                "nodeId": 1,
+                "stateId": 3,
+                "symbol": "velocity",
+                "label": "velocity"
+              },
+              {
+                "kind": "time",
+                "symbol": "t",
+                "label": "t (time)"
+              }
+            ],
+            "output": {
+              "stateId": 2
+            },
+            "mathJson": "velocity"
+          },
+          "id": 4
+        },
+        {
+          "state": "velocity",
+          "expression": "-\\mathrm{gravity}",
+          "parameters": [
+            {
+              "name": "Gravity",
+              "symbol": "gravity",
+              "value": 9.81,
+              "unit": "m/s^2",
+              "mode": "constant",
+              "id": 5
+            }
+          ],
+          "expressionModel": {
+            "latex": "-\\mathrm{gravity}",
+            "bindings": [
+              {
+                "kind": "state",
+                "nodeId": 1,
+                "stateId": 2,
+                "symbol": "height",
+                "label": "height"
+              },
+              {
+                "kind": "state",
+                "nodeId": 1,
+                "stateId": 3,
+                "symbol": "velocity",
+                "label": "velocity"
+              },
+              {
+                "kind": "parameter",
+                "parameterId": 5,
+                "symbol": "gravity",
+                "label": "gravity"
+              },
+              {
+                "kind": "time",
+                "symbol": "t",
+                "label": "t (time)"
+              }
+            ],
+            "output": {
+              "stateId": 3
+            },
+            "mathJson": [
+              "Negate",
+              "gravity"
+            ]
+          },
+          "id": 6
+        }
+      ],
+      "appearance": {
+        "type": "primitive",
+        "shape": "sphere",
+        "color": "#34727a"
+      },
+      "id": 1
+    }
+  ],
+  "edges": []
+}

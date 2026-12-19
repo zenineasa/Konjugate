@@ -499,6 +499,56 @@
           "Fixed support"
         ]
       }
+    },
+    {
+      "id": "bounceBallRestitution",
+      "family": "resets",
+      "domain": "mechanical",
+      "style": "plain",
+      "split": "test",
+      "model": "fallingBall",
+      "request": "Make the ball bounce off the floor at height 0, keeping 80% of its speed at each bounce.",
+      "expect": {
+        "touches": [
+          "Ball"
+        ],
+        "assertions": [
+          {
+            "op": "reset",
+            "node": "Ball",
+            "state": "velocity",
+            "whenUses": [
+              "height"
+            ],
+            "adds": false,
+            "number": 0.8
+          }
+        ]
+      }
+    },
+    {
+      "id": "raiseBounceFloor",
+      "family": "resets",
+      "domain": "mechanical",
+      "style": "conversational",
+      "split": "test",
+      "model": "bouncingBall",
+      "request": "Could you move the floor the ball bounces off up to a height of 0.5 m?",
+      "expect": {
+        "touches": [
+          "Ball"
+        ],
+        "assertions": [
+          {
+            "op": "reset",
+            "node": "Ball",
+            "state": "velocity",
+            "whenUses": [
+              "0.5"
+            ]
+          }
+        ]
+      }
     }
   ]
 }

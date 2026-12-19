@@ -65,7 +65,7 @@ Check 2 reads the fields `docs/projectSchema.md` defines rather than every word 
 
 The first gap closed, since the feature is new and the assistant half sees it.
 
-**Operations.** `addReset` (on a node: `nodeId`, `state` by symbol, `when`, `fires`, `value`, `parameters`; on a relationship: `edgeId`, `role`, the same), `updateReset` (any of those, by its id) and removal through `removeEntity`. The applier writes `requires: ["resets"]` as the canvas does, and validation's own refusals (`resetIntoUpdateState`, `resetConditionInvalid` and the rest) come back as a proposal's problems, as an equation's do now.
+**Operations.** `addReset` (the state it sets, `stateRef`, `when`, `value`, `parameters`; with `edgeRef` a relationship's, its `role` worked out from the state and its parameters added to the relationship), `updateReset` (its `when` or `value`, by its id) and removal through `removeEntity`. No operation writes `fires`: it is the older way to fire on a change either way, which a crossing, `\updownarrow`, now says, and the canvas drops it when such a reset is edited. The applier writes `requires: ["resets"]` as the canvas does, and validation's own refusals (`resetIntoUpdateState`, `resetConditionInvalid` and the rest) come back as a proposal's problems, as an equation's do now.
 
 **What the model is told** (the rule, in substance):
 
@@ -75,7 +75,7 @@ The first gap closed, since the feature is new and the assistant half sees it.
 - **A kick adds.** A reset whose value is its own state plus or minus a term that does not read it ($x + \Delta$) is a kick: every kick of a state at one instant is added, so two pulses arriving together give two increments, not one. To add to a state at an event, write it as a kick; to put a value in place, write the value. Nothing marks a kick but its form.
 - A reset is the way to model a bounce, a collision, a refill, a pulse, a dose, a switch that jumps a state. A schedule that only changes an input over time is an equation in t, not a reset.
 
-**Evaluation cases**: a bouncing ball with restitution 0.8; a tank topped up by 5 L whenever its level falls below 1 L; two neurons, one kicking the other when it fires; a dose of 10 mg every 8 h (a kick with a crossing of a sawtooth in t, or a schedule, and the case says which is right); and a request that should be a clarification (a reset of an Update).
+**Evaluation cases**: a bouncing ball with restitution 0.8; a lake topped up by 500 m³ whenever it falls below 1000 m³ (the evaluation's catchment model, in place of a tank); two neurons, one kicking the other when it fires; a dose of 10 mg every 8 h (a kick at each rising crossing of a sine of t with that period: a dose is an amount given at an instant, so a schedule, which changes a rate over time, is not right); a request that should be a clarification (a reset of an Update); and moving the floor of the shipped bouncing ball, which changes its reset (`updateReset`).
 
 ## What a person sees
 
@@ -84,7 +84,7 @@ Nothing new, beyond the assistant doing what it could not: asked for a bouncing 
 ## Stages
 
 0. The list, labelling every field as things are today, and checks 1 to 7, with the gaps they find named (built: `src/assistantCoverage.mjs`, `tests/assistantCoverage.test.mjs`).
-1. Resets and additive kicks: the operations, the rule, the cases; their known failures cleared.
+1. Resets and additive kicks: the operations, the rule, the cases; their known failures cleared (built: the operations in `src/assistantOperations.mjs` and the schema, resets in the model context, `resetsRules` given to the panel's model and the MCP server's agents, six evaluation cases with their reference answers, `tests/assistantResets.test.mjs`, and `tests/engine/assistantResets.mjs`, which runs the reference answers and finds the ball bouncing at the instant it lands with 80% of its speed, the kick arriving at the instant the first neuron fires, and the doses at 8 h and 16 h). Building it found that the applier did not count a reset's id, or its parameter's, when it chose a new one, so a proposal on a model with resets could give a new entity an id already in use; it now counts every id the model holds.
 2. The rules moved into the list: equations, Rates and Updates, relationship arrays, writing in C++; the instructions assembled from it, the hosted and local budgets choosing rules for the features the model holds and the request names, as the context is chosen now.
 3. Subsystems and components: placing a component from the library or a linked file, exposing a parameter, grouping nodes.
 4. Scenarios and run settings: a scenario's changes, a run's method, steps and end, a node's own steps.

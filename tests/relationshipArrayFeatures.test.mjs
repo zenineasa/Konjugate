@@ -219,7 +219,8 @@ test('a proposal that changes one member and its parameter both detaches it once
     assertAlike(onPacked, applyAssistantProposal(expanded, proposal(operations)).document, 'a member changed and its parameter');
     assert.equal(onPacked.edges.find((edge) => edge.id === member.id).parameters[0].value, 0.9);
     // Saying kinds (a proposal giving a state a kind in a model that says none) reads the array's members as the expanded model's relationships.
-    const kinds = [{ kind: 'updateState', stateRef: packed.nodes[0].states[0].id, stateKind: 'update' }];
+    // The kind given is Rate, with a new start value: the firefly's phase has a reset, which an Update may not have, and is a Rate already.
+    const kinds = [{ kind: 'updateState', stateRef: packed.nodes[0].states[0].id, stateKind: 'rate', initialValue: 0.25 }];
     assertAlike(applyAssistantProposal(packed, proposal(kinds)).document, applyAssistantProposal(expanded, proposal(kinds)).document, 'kinds said');
 });
 

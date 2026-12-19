@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { applyAssistantProposal, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
-import { equationRules, ratesAndUpdatesRules } from '../assistantRules.mjs';
+import { equationRules, ratesAndUpdatesRules, resetsRules } from '../assistantRules.mjs';
 import { applyRootPortSignals } from '../components.mjs';
 import { engineDocument } from '../edgeGroups.mjs';
 import { issueMessage, findingMessage } from '../engineMessages.mjs';
@@ -539,7 +539,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     tools.push({
         name: 'change_model',
         title: 'Change a model',
-        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships and parameters, set equations, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
+        description: 'Apply a list of operations to the model, all or none: add nodes, states, source terms, relationships, parameters and resets, set equations, update or remove entities. The format is the resource konjugate://schema/operations; equations follow konjugate://rules/equations. New entities get a "ref" the later operations use. Checked by Konjugate\'s engine before it is kept: if anything is wrong nothing changes, and the problems come back, each naming what it is about, to fix and send again. For a project open in Konjugate ("w3"), the change is shown to the person as a proposal in the assistant panel, and this returns once they apply or discard it, saying which.',
         inputSchema: {
             type: 'object', additionalProperties: false, required: ['model', 'operations'],
             properties: {
@@ -995,8 +995,8 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
     const resources = [
         {
             uri: 'konjugate://rules/equations', name: 'equation-rules', title: 'How equations are written',
-            description: 'The LaTeX equations Konjugate accepts, the symbols each may use, and Rates and Updates. Read before writing equations.',
-            mimeType: 'text/plain', read: async () => `${equationRules}\n\n${ratesAndUpdatesRules}\n\n${placementRules}`
+            description: 'The LaTeX equations Konjugate accepts, the symbols each may use, Rates and Updates, and resets and kicks. Read before writing equations.',
+            mimeType: 'text/plain', read: async () => `${equationRules}\n\n${ratesAndUpdatesRules}\n\n${resetsRules}\n\n${placementRules}`
         },
         {
             uri: 'konjugate://schema/operations', name: 'operation-schema', title: 'The change format',

@@ -34,7 +34,9 @@
                             { "$ref": "#/$defs/updateParameter" },
                             { "$ref": "#/$defs/updateArrayParameter" },
                             { "$ref": "#/$defs/removeEntity" },
-                            { "$ref": "#/$defs/setProgram" }
+                            { "$ref": "#/$defs/setProgram" },
+                            { "$ref": "#/$defs/addReset" },
+                            { "$ref": "#/$defs/updateReset" }
                         ]
                     }
                 }
@@ -119,6 +121,33 @@
             "properties": {
                 "ref": { "$ref": "#/$defs/ref" }, "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "value": { "type": "number" },
                 "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] }, "sharedParameterRef": { "$ref": "#/$defs/entityRef" }
+            }
+        },
+        "resetParameter": {
+            "type": "object", "additionalProperties": false,
+            "required": ["name", "symbol", "value"],
+            "properties": {
+                "ref": { "$ref": "#/$defs/ref" }, "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "value": { "type": "number" },
+                "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] }
+            }
+        },
+        "addReset": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "ref", "stateRef", "when", "value"],
+            "properties": {
+                "kind": { "const": "addReset" }, "ref": { "$ref": "#/$defs/ref" }, "stateRef": { "$ref": "#/$defs/entityRef" },
+                "edgeRef": { "$ref": "#/$defs/entityRef" },
+                "when": { "type": "string", "minLength": 1 }, "value": { "type": "string", "minLength": 1 },
+                "parameters": { "type": "array", "items": { "$ref": "#/$defs/resetParameter" } }
+            }
+        },
+        "updateReset": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "resetRef"], "minProperties": 3,
+            "properties": {
+                "kind": { "const": "updateReset" }, "resetRef": { "$ref": "#/$defs/entityRef" },
+                "when": { "type": "string", "minLength": 1 }, "value": { "type": "string", "minLength": 1 },
+                "parameters": { "type": "array", "items": { "$ref": "#/$defs/resetParameter" } }
             }
         },
         "setEdgeEquation": {

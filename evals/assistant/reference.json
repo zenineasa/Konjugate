@@ -14451,6 +14451,136 @@
           ]
         }
       ]
+    },
+    "bounceBallRestitution": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Reverse the velocity at the floor, keeping 80% of the speed.",
+      "operations": [
+        {
+          "kind": "addReset",
+          "ref": "bounce",
+          "stateRef": 3,
+          "when": "\\mathrm{height} < 0",
+          "value": "-\\mathrm{restitution} \\cdot \\mathrm{velocity}",
+          "parameters": [
+            {
+              "name": "Coefficient of restitution",
+              "symbol": "restitution",
+              "value": 0.8,
+              "unit": ""
+            }
+          ]
+        }
+      ]
+    },
+    "raiseBounceFloor": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "The bounce now happens at 0.5 m.",
+      "operations": [
+        {
+          "kind": "updateReset",
+          "resetRef": 7,
+          "when": "\\mathrm{height} < 0.5"
+        }
+      ]
+    },
+    "lakeTopUp": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "A kick of 500 m³ whenever the volume falls below 1000 m³.",
+      "operations": [
+        {
+          "kind": "addReset",
+          "ref": "topUp",
+          "stateRef": 4,
+          "when": "\\mathrm{volume} < 1000",
+          "value": "\\mathrm{volume} + \\mathrm{topUp}",
+          "parameters": [
+            {
+              "name": "Top-up volume",
+              "symbol": "topUp",
+              "value": 500,
+              "unit": "m^3"
+            }
+          ]
+        }
+      ]
+    },
+    "periodicDose": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "A 10 mg kick every 8 hours, at each rising crossing of a sine of period 8 h.",
+      "operations": [
+        {
+          "kind": "addReset",
+          "ref": "dose",
+          "stateRef": 2,
+          "when": "\\sin(\\frac{2 \\pi t}{\\mathrm{interval}}) \\nearrow 0",
+          "value": "\\mathrm{amount} + \\mathrm{dose}",
+          "parameters": [
+            {
+              "name": "Dose",
+              "symbol": "dose",
+              "value": 10,
+              "unit": "mg"
+            },
+            {
+              "name": "Dosing interval",
+              "symbol": "interval",
+              "value": 28800,
+              "unit": "s"
+            }
+          ]
+        }
+      ]
+    },
+    "pulseCoupledNeurons": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Neuron A resets to 0 at its threshold, and a synapse kicks Neuron B by 0.2 at the same instant.",
+      "operations": [
+        {
+          "kind": "addEdge",
+          "ref": "synapse",
+          "name": "Synapse",
+          "sourceNodeRef": 1,
+          "targetNodeRef": 6,
+          "directionality": "directed"
+        },
+        {
+          "kind": "addReset",
+          "ref": "fire",
+          "stateRef": 2,
+          "when": "\\mathrm{voltage} \\nearrow 1",
+          "value": "0"
+        },
+        {
+          "kind": "addReset",
+          "ref": "kick",
+          "edgeRef": "synapse",
+          "stateRef": 7,
+          "when": "\\mathrm{sourceVoltage} \\nearrow 1",
+          "value": "\\mathrm{targetVoltage} + \\mathrm{weight}",
+          "parameters": [
+            {
+              "name": "Synaptic weight",
+              "symbol": "weight",
+              "value": 0.2,
+              "unit": ""
+            }
+          ]
+        }
+      ]
+    },
+    "resetAnUpdate": {
+      "responseKind": "clarification",
+      "question": "Neuron B's filtered voltage is an Update, worked out again every step, so a value set at an event would last only one step. Should it become a Rate that only changes at its resets?",
+      "suggestions": [
+        "Make it a Rate",
+        "Leave it as it is"
+      ]
     }
   }
 }

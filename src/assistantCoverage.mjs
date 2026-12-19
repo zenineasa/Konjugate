@@ -25,6 +25,11 @@
 
 // A parameter's own fields, wherever the parameter is (its live range, fitting bounds and typeset symbol are entries of their own).
 const parameterFields = (parameters) => [parameters, ...['id', 'name', 'symbol', 'value', 'unit', 'mode', 'sharedParameterId'].map((field) => `${parameters}[].${field}`)];
+// A reset's own fields (docs/projectSchema.md, Resets at events), and what is one thing however it is spelled inside: its condition,
+// its value and what they read.
+const resetFields = (resets) => [resets, ...['id', 'state', 'stateId', 'fires'].map((field) => `${resets}[].${field}`)];
+const resetPaths = (resets) => ['when', 'value', 'bindings'].map((field) => `${resets}[].${field}`);
+const ruleOfResets = 'A reset gives a Rate state a new value at the instant a condition becomes true';
 const ruleOfEdges = 'A relationship equation (setEdgeEquation) may only reference';
 const ruleOfTerms = 'A local source-term equation (addSourceTerm) may only reference';
 
@@ -74,7 +79,14 @@ export const assistantCoverage = Object.freeze([
     { id: 'termParameters', fields: parameterFields('nodes[].sourceTerms[].parameters'), label: 'makes', operations: ['addSourceTerm', 'updateParameter', 'removeEntity'], context: 'nodes[].sourceTerms[].parameters[].value', rule: ruleOfTerms },
     { id: 'termProgram', paths: ['nodes[].sourceTerms[].implementation'], label: 'reads', context: 'nodes[].sourceTerms[].program', where: 'the source term\'s card › Edit program' },
     { id: 'nodeProgram', paths: ['nodes[].implementation'], label: 'leaves', why: 'not yet: stage 5 of the drift check', where: 'the node\'s card › Edit program, or Add › FMU…' },
-    { id: 'nodeResets', paths: ['nodes[].resets'], label: 'leaves', why: 'not yet: stage 1 of the drift check', where: 'the state\'s card › Resets' },
+    {
+        id: 'nodeResets', fields: resetFields('nodes[].resets'), paths: resetPaths('nodes[].resets'), label: 'makes', operations: ['addReset', 'updateReset', 'removeEntity'],
+        context: 'nodes[].resets[].when', rule: ruleOfResets
+    },
+    {
+        id: 'nodeResetParameters', fields: parameterFields('nodes[].resets[].parameters').filter((field) => !field.endsWith('sharedParameterId')), label: 'makes',
+        operations: ['addReset', 'updateParameter', 'removeEntity'], context: 'nodes[].resets[].parameters[].value', rule: ruleOfResets
+    },
     { id: 'subsystemOfNode', paths: ['nodes[].subsystemId'], label: 'leaves', why: 'not yet: stage 3 of the drift check', where: 'Create subsystem' },
 
     // Relationships.
@@ -93,7 +105,10 @@ export const assistantCoverage = Object.freeze([
     },
     { id: 'edgeParameters', fields: parameterFields('edges[].parameters'), label: 'makes', operations: ['addParameter', 'updateParameter', 'removeEntity'], context: 'edges[].parameters[].value', rule: 'change a value with updateParameter on that parameter\'s id' },
     { id: 'edgeProgram', paths: ['edges[].implementation', 'edges[].equationModel.implementation'], label: 'reads', context: 'edges[].program', where: 'the relationship\'s card › Edit program' },
-    { id: 'edgeResets', paths: ['edges[].resets'], label: 'leaves', why: 'not yet: stage 1 of the drift check', where: 'the relationship\'s card › Resets' },
+    {
+        id: 'edgeResets', fields: [...resetFields('edges[].resets'), 'edges[].resets[].role'], paths: resetPaths('edges[].resets'), label: 'makes',
+        operations: ['addReset', 'updateReset', 'removeEntity'], context: 'edges[].resets[].when', rule: ruleOfResets
+    },
 
     // A parameter's live range and fitting bounds, wherever the parameter is.
     ...['edges[].parameters[]', 'nodes[].sourceTerms[].parameters[]', 'sharedParameters[]', 'nodes[].resets[].parameters[]', 'edges[].resets[].parameters[]', 'relationshipArrays[].definition.parameters[]']
@@ -122,7 +137,7 @@ export const assistantCoverage = Object.freeze([
         context: 'relationshipArrays[].parameters', rule: 'change a parameter for every member with updateArrayParameter'
     },
     { id: 'arrayLook', paths: ['relationshipArrays[].definition.appearance'], label: 'leaves', why: 'how the array\'s relationships are drawn on the canvas', where: 'the array\'s card' },
-    { id: 'arrayResets', paths: ['relationshipArrays[].definition.resets'], label: 'reads', context: 'relationshipArrays[].resets', where: 'the array\'s card › Resets' },
+    { id: 'arrayResets', paths: ['relationshipArrays[].definition.resets'], label: 'reads', context: 'relationshipArrays[].resets', rule: ruleOfResets, where: 'the array\'s card › Resets' },
     { id: 'arrayDetached', paths: ['relationshipArrays[].detached'], label: 'reads', context: 'relationshipArrays[].detached', where: 'the member\'s card', rule: 'MODEL CONTEXT\'s relationshipArrays are each one relationship written once for many pairs of nodes' },
     { id: 'edgeGroups', paths: ['edgeGroups'], label: 'leaves', why: 'not yet decided', where: 'the edge group\'s card' },
 
@@ -142,7 +157,7 @@ export const assistantCoverage = Object.freeze([
 // labelled makes or reads that the model is not told about, an operation no evaluation case tries, and a rule the MCP server
 // does not serve.
 export const assistantCoverageGaps = Object.freeze({
-    told: Object.freeze(['units', 'nodePosition', 'termProgram', 'edgeProgram', 'arrayResets']),
+    told: Object.freeze(['units', 'nodePosition', 'termProgram', 'edgeProgram']),
     tried: Object.freeze(['updateArrayParameter']),
     served: Object.freeze(['edges', 'edgeEquations', 'edgeParameters', 'relationshipArrays', 'arrayParameters', 'arrayDetached'])
 });

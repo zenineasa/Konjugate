@@ -3289,7 +3289,8 @@ export async function runInteractionTests(driver) {
             // The model setup comes back only where the person has no model of their own.
             const noModel = await evaluate(window, `document.querySelector('#assistantPanel').classList.contains('needsModel')`);
             assert.deepEqual(await evaluate(window, agentPanel), { agentOnly: false, prompt: true, regenerate: false, setup: noModel, ask: null });
-            assert.equal(await evaluate(window, `document.querySelectorAll('#assistantTranscript [data-turn-action="regenerate"]').length`), 0);
+            // The agent's own turn, the last: an earlier scenario's turns with the person's model keep theirs.
+            assert.equal(await evaluate(window, `[...document.querySelectorAll('#assistantTranscript .assistantTranscriptTurn')].at(-1)?.querySelectorAll('[data-turn-action="regenerate"]').length ?? 0`), 0);
 
             // Discarded: the agent hears it, and the model stays as it was.
             const discarding = call('change_model', { model, operations: [{ kind: 'updateNode', nodeRef: 3, name: 'Room' }] }, 60000);

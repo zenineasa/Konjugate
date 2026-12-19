@@ -1,0 +1,266 @@
+{
+  "format": "konjugate",
+  "version": 1,
+  "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+  "metadata": {
+    "units": "SI"
+  },
+  "nodes": [
+    {
+      "name": "Neuron A",
+      "type": "Integrate-and-fire neuron",
+      "numerics": {
+        "substepsPerGlobalStep": 1
+      },
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "states": [
+        {
+          "name": "Membrane voltage",
+          "symbol": "voltage",
+          "initialValue": 0,
+          "unit": "",
+          "kind": "rate",
+          "id": 2
+        }
+      ],
+      "sourceTerms": [
+        {
+          "state": "voltage",
+          "expression": "\\frac{\\mathrm{drive} - \\mathrm{voltage}}{\\mathrm{tau}}",
+          "parameters": [
+            {
+              "name": "Drive",
+              "symbol": "drive",
+              "value": 1.2,
+              "unit": "",
+              "mode": "constant",
+              "id": 3
+            },
+            {
+              "name": "Time constant",
+              "symbol": "tau",
+              "value": 0.02,
+              "unit": "s",
+              "mode": "constant",
+              "id": 4
+            }
+          ],
+          "expressionModel": {
+            "latex": "\\frac{\\mathrm{drive} - \\mathrm{voltage}}{\\mathrm{tau}}",
+            "bindings": [
+              {
+                "kind": "state",
+                "nodeId": 1,
+                "stateId": 2,
+                "symbol": "voltage",
+                "label": "voltage"
+              },
+              {
+                "kind": "parameter",
+                "parameterId": 3,
+                "symbol": "drive",
+                "label": "drive"
+              },
+              {
+                "kind": "parameter",
+                "parameterId": 4,
+                "symbol": "tau",
+                "label": "tau"
+              },
+              {
+                "kind": "time",
+                "symbol": "t",
+                "label": "t (time)"
+              }
+            ],
+            "output": {
+              "stateId": 2
+            },
+            "mathJson": [
+              "Divide",
+              [
+                "Add",
+                "drive",
+                [
+                  "Negate",
+                  "voltage"
+                ]
+              ],
+              "tau"
+            ]
+          },
+          "id": 5
+        }
+      ],
+      "appearance": {
+        "type": "primitive",
+        "shape": "box",
+        "color": "#34727a"
+      },
+      "id": 1
+    },
+    {
+      "name": "Neuron B",
+      "type": "Integrate-and-fire neuron",
+      "numerics": {
+        "substepsPerGlobalStep": 1
+      },
+      "position": [
+        3.6,
+        0,
+        0
+      ],
+      "states": [
+        {
+          "name": "Membrane voltage",
+          "symbol": "voltage",
+          "initialValue": 0,
+          "unit": "",
+          "kind": "rate",
+          "id": 7
+        },
+        {
+          "name": "Filtered voltage",
+          "symbol": "filtered",
+          "initialValue": 0,
+          "unit": "",
+          "kind": "update",
+          "id": 8
+        }
+      ],
+      "sourceTerms": [
+        {
+          "state": "voltage",
+          "expression": "\\frac{\\mathrm{drive} - \\mathrm{voltage}}{\\mathrm{tau}}",
+          "parameters": [
+            {
+              "name": "Drive",
+              "symbol": "drive",
+              "value": 0.8,
+              "unit": "",
+              "mode": "constant",
+              "id": 9
+            },
+            {
+              "name": "Time constant",
+              "symbol": "tau",
+              "value": 0.02,
+              "unit": "s",
+              "mode": "constant",
+              "id": 10
+            }
+          ],
+          "expressionModel": {
+            "latex": "\\frac{\\mathrm{drive} - \\mathrm{voltage}}{\\mathrm{tau}}",
+            "bindings": [
+              {
+                "kind": "state",
+                "nodeId": 6,
+                "stateId": 7,
+                "symbol": "voltage",
+                "label": "voltage"
+              },
+              {
+                "kind": "state",
+                "nodeId": 6,
+                "stateId": 8,
+                "symbol": "filtered",
+                "label": "filtered"
+              },
+              {
+                "kind": "parameter",
+                "parameterId": 9,
+                "symbol": "drive",
+                "label": "drive"
+              },
+              {
+                "kind": "parameter",
+                "parameterId": 10,
+                "symbol": "tau",
+                "label": "tau"
+              },
+              {
+                "kind": "time",
+                "symbol": "t",
+                "label": "t (time)"
+              }
+            ],
+            "output": {
+              "stateId": 7
+            },
+            "mathJson": [
+              "Divide",
+              [
+                "Add",
+                "drive",
+                [
+                  "Negate",
+                  "voltage"
+                ]
+              ],
+              "tau"
+            ]
+          },
+          "id": 11
+        },
+        {
+          "state": "filtered",
+          "expression": "0.9 \\cdot \\mathrm{filtered} + 0.1 \\cdot \\mathrm{voltage}",
+          "expressionModel": {
+            "latex": "0.9 \\cdot \\mathrm{filtered} + 0.1 \\cdot \\mathrm{voltage}",
+            "bindings": [
+              {
+                "kind": "state",
+                "nodeId": 6,
+                "stateId": 7,
+                "symbol": "voltage",
+                "label": "voltage"
+              },
+              {
+                "kind": "state",
+                "nodeId": 6,
+                "stateId": 8,
+                "symbol": "filtered",
+                "label": "filtered"
+              },
+              {
+                "kind": "time",
+                "symbol": "t",
+                "label": "t (time)"
+              }
+            ],
+            "output": {
+              "stateId": 8
+            },
+            "mathJson": [
+              "Add",
+              [
+                "Multiply",
+                0.9,
+                "filtered"
+              ],
+              [
+                "Multiply",
+                0.1,
+                "voltage"
+              ]
+            ]
+          },
+          "setsValue": true,
+          "id": 12
+        }
+      ],
+      "appearance": {
+        "type": "primitive",
+        "shape": "box",
+        "color": "#34727a"
+      },
+      "id": 6
+    }
+  ],
+  "edges": []
+}

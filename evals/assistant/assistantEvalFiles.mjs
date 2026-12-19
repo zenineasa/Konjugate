@@ -6,6 +6,9 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { blankEvalDocument } from './assistantEval.mjs';
 import { decodeProjectFile } from '../../src/projectFile.mjs';
+import { firstLines, readPdfText } from '../../src/documentText.mjs';
+import { documentEntry } from '../../src/assistantDocumentList.mjs';
+import { createHash } from 'node:crypto';
 
 const root = join(import.meta.dirname, '..', '..');
 export const evalCasesPath = join(root, 'evals', 'assistant', 'cases');
@@ -47,6 +50,23 @@ export function loadEvalFmus(evalCase) {
     return new Map((evalCase.fmus ?? []).map(({ id, guid, version, ports }) => [id, { guid, version, ports }]));
 }
 
+// The documents a case points to (its `documents`, each `{ id, file }`, a PDF in evals/assistant/documents/), as a project keeps them and
+// with each one's text, for runEvalCase: `{ list, texts }`, or null for a case that points to none.
+export const evalDocumentsPath = join(root, 'evals', 'assistant', 'documents');
+export async function loadEvalDocuments(evalCase) {
+    if (!evalCase.documents?.length) return null;
+    const list = [];
+    const texts = new Map();
+    for (const { id, file } of evalCase.documents) {
+        const bytes = await readFile(join(evalDocumentsPath, file));
+        const { pages } = await readPdfText(new Uint8Array(bytes));
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        list.push({ ...documentEntry(id, { name: file, link: { path: join(evalDocumentsPath, file), relativePath: file }, sha256, size: bytes.length, pages: pages.length }), sendTo: 'hosted' });
+        texts.set(id, { pages, sha256, firstLines: firstLines(pages, 3) });
+    }
+    return { list, texts };
+}
+
 export const evalReferencePath = join(root, 'evals', 'assistant', 'reference.json');
 
 // A provider that answers each case with its recorded known-good answer, so the cases that have one can be run through
@@ -54,12 +74,20 @@ export const evalReferencePath = join(root, 'evals', 'assistant', 'reference.jso
 export async function loadReferenceProvider(cases) {
     const { responses } = JSON.parse(await readFile(evalReferencePath, 'utf8'));
     const byRequest = new Map(cases.filter((evalCase) => responses[evalCase.id]).map((evalCase) => [evalCase.request, responses[evalCase.id]]));
+    // An answer recorded as a list is one answer for each round of the same request, as a pages answer and then the proposal given them.
+    const rounds = new Map();
     return {
         provider: {
             id: 'reference', name: 'Reference answers',
             async generateProposal({ request }) {
                 if (!byRequest.has(request)) throw new Error('No reference answer for this request.');
-                return structuredClone(byRequest.get(request));
+                const recorded = byRequest.get(request);
+                if (!Array.isArray(recorded)) return structuredClone(recorded);
+                // The round after a pages answer is the next; any other answer ends the request, so a repeated run starts again.
+                const round = Math.min(rounds.get(request) ?? 0, recorded.length - 1);
+                const answer = recorded[round];
+                rounds.set(request, answer.responseKind === 'pages' ? round + 1 : 0);
+                return structuredClone(answer);
             }
         },
         caseIds: new Set(cases.filter((evalCase) => responses[evalCase.id]).map((evalCase) => evalCase.id))

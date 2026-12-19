@@ -4,7 +4,7 @@ title: "Pointing the assistant at an engineer's documents: datasheets, drawings 
 description: A person points the model assistant at the documents a model comes from (a datasheet, a manual, a test report, a paper, a drawing) where they already are on the computer, never copied into the project; the assistant takes values from them with the page and the words they came from, Konjugate checks every citation against the document before it is shown, and each value keeps its source, so a reviewer can follow every number back.
 tags: [proposals, assistant, documents, pdf, provenance, privacy]
 status: draft
-implementation: none
+implementation: partial
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
@@ -73,7 +73,7 @@ A browser cannot follow a path. In Chrome and Edge a file chosen with the file s
 
 ## Stages
 
-1. Linking and the Documents strip on the desktop; PDF text with page numbers, kept in the cache with Clear in Settings; the search; citations proposed, checked and kept on values; sources on the parameter card; changed and missing documents, Check again and Locate; where each document may be sent; Share with documents.
+1. Linking and the Documents strip on the desktop; PDF text with page numbers, kept in the cache with Clear in Settings; the search; citations proposed, checked and kept on values; sources on the parameter card; changed and missing documents, Check again and Locate; where each document may be sent; Share with documents (built: `documents` and a value's `source` in the project ([Project schema](../projectSchema.md)); `src/documentLinks.mjs`, links relative to the project then absolute, status by fingerprint, Locate… and the copies of Share with documents; `src/documentText.mjs`, PDF.js text by page with a table's row as one line, the cache and its Clear; `src/documentSearch.mjs`, the pages a request sends and those asked for; `src/documentCitations.mjs`, the check of a quote and Check again's search; the `pages` answer and `source` on the operations that set a value, checked by the applier; the Documents strip, the notice, Check again, the source on the proposal card, a parameter's row, a state's fields and the Parameters table, and Settings' Text kept from documents; the documents rule for the panel's model and the MCP server's agents, which get each document's path; three evaluation cases with two invented PDFs, `tests/assistantDocuments.test.mjs`, and an interaction step that points to a datasheet, sees the checked source and applies it. The packaged app loads PDF.js only when a document is first read, keeping its two minified builds, character maps and standard fonts, and leaving out its optional native canvas.)
 2. Pages without text as images, for models that read them; photos and scans as documents.
 3. Folders as sources; the assistant searching every document linked when a request names none.
 4. Konjugate's own document viewer (PDF.js), opening at the page with the quote marked.

@@ -220,6 +220,8 @@ test('an agent builds a model, runs it, opens it in the app, and reads back what
     assert.match((await server.call('change_model', { model, operations: [{ kind: 'setProgram', programRef: 'x', language: 'python', source: '' }] })).content[0].text, /setProgram is not available/);
     // A program or an FMU, native code, only in a project open in the app, where the person reads it first.
     assert.match((await server.call('change_model', { model, operations: [{ kind: 'writeProgram', nodeRef: 1, language: 'python', source: 'x' }] })).content[0].text, /writeProgram is available only for a project open in Konjugate/);
+    // A value's source names a document a project in the app points to, which a model of the server's own has none of.
+    assert.match((await server.call('change_model', { model, operations: [{ kind: 'updateState', stateRef: 1, initialValue: 2, source: { document: 1, page: 1, quote: 'Level 2 m' } }] })).content[0].text, /Operation 1 gives its value a source/);
     assert.match((await server.call('change_model', { model, operations: [{ kind: 'addFmuNode', ref: 'valve', fmu: 'any@1' }] })).content[0].text, /addFmuNode is available only for a project open in Konjugate/);
     assert.equal(JSON.parse((await server.call('describe_model', { model })).content[0].text).nodes.length, 0, 'a refused change changes nothing');
 

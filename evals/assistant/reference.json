@@ -14972,6 +14972,69 @@
           "initialValue": 291.15
         }
       ]
-    }
+    },
+    "tankPressureFromDatasheet": {
+      "responseKind": "proposal",
+      "proposalVersion": 1,
+      "summary": "Start the tank at the datasheet suction tank pressure, 1.2 bar.",
+      "assumptions": [],
+      "operations": [
+        {
+          "kind": "updateState",
+          "stateRef": 2,
+          "initialValue": 120000,
+          "unit": "Pa",
+          "source": {
+            "document": 1,
+            "page": 2,
+            "quote": "Suction tank pressure 1.2 bar"
+          }
+        }
+      ]
+    },
+    "capacitanceInNoDocument": {
+      "responseKind": "clarification",
+      "question": "The pump datasheet gives no tank capacitance. What capacitance should the tank have, in m³/Pa?",
+      "suggestions": []
+    },
+    "inertanceFromGuidePage": [
+      {
+        "responseKind": "pages",
+        "pages": [
+          {
+            "document": 2,
+            "lookingFor": "Line S-3 fluid inertance"
+          }
+        ]
+      },
+      {
+        "responseKind": "proposal",
+        "proposalVersion": 1,
+        "summary": "Set Suction Line 3 inertance to the installation guide figure, 1.05E7 kg/m4.",
+        "assumptions": [],
+        "operations": [
+          {
+            "kind": "updateParameter",
+            "parameterRef": 34,
+            "value": 10500000,
+            "source": {
+              "document": 2,
+              "page": 4,
+              "quote": "Line S-3 fluid inertance 1.05E7 kg/m4"
+            }
+          },
+          {
+            "kind": "updateParameter",
+            "parameterRef": 36,
+            "value": 10500000,
+            "source": {
+              "document": 2,
+              "page": 4,
+              "quote": "Line S-3 fluid inertance 1.05E7 kg/m4"
+            }
+          }
+        ]
+      }
+    ]
   }
 }

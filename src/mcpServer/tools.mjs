@@ -436,7 +436,10 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
         let prepared;
         try {
             // Only to place new nodes: the app checks the proposal itself, with its own component name and block.
-            prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations }, { keepComponentBlock: true });
+            // A value's source is checked by the app against the document's text; here it is taken as given, only to place the nodes.
+            prepared = applyAssistantProposal(entry.document, { responseKind: 'proposal', proposalVersion: 1, operations }, {
+                keepComponentBlock: true, documents: entry.document?.documents ?? [], acceptUncited: operations.map((_, index) => index)
+            });
         } catch (error) {
             if (error.name === 'AssistantProposalError') throw new ToolInputError(`Nothing was proposed. ${error.message}`);
             throw error;
@@ -601,6 +604,12 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             // A program or an FMU runs as native code on the person's computer: it is written only into a project open in Konjugate, where
             // the person reads it in the proposal before applying it, and agrees before it runs.
             const native = operations.find((operation) => operation?.kind === 'writeProgram' || operation?.kind === 'addFmuNode');
+            // A value's source names one of the documents a project in Konjugate points to, and is checked there against the document.
+            const valueKinds = new Set(['addState', 'addParameter', 'addSharedParameter', 'updateState', 'updateParameter']);
+            const sourced = operations.findIndex((operation) => valueKinds.has(operation?.kind) && operation.source !== undefined);
+            if (sourced >= 0) {
+                throw new ToolInputError(`Operation ${sourced + 1} gives its value a source, and a source names one of the documents a project open in Konjugate points to, where the app checks the quote against the document. Leave source out here, and say where the value came from in the summary, or open the model in Konjugate (open_in_app) and point it at the document there.`);
+            }
             if (native) {
                 throw new ToolInputError(`${native.kind} is available only for a project open in Konjugate, where the person reads the program or FMU in the proposal and agrees before it runs. Save this model and open it there (open_in_app), then change it by its window ("w1"), or write the behaviour as equations.`);
             }

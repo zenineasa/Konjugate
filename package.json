@@ -155,6 +155,7 @@
         "node-opcua-certificate-manager": "^2.187.23",
         "node-opcua-client": "^2.187.23",
         "occt-import-js": "^0.0.23",
+        "pdfjs-dist": "6.5.438",
         "plotly.js-dist-min": "^4.3.1",
         "protobufjs": "^8.8.1",
         "pyodide": "^314.0.8",

@@ -1,0 +1,96 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Title (P-101 datasheet) /Producer (Konjugate tests) >>
+endobj
+5 0 obj
+<< /Length 315 >>
+stream
+BT /F1 14 Tf 50 800 Td (P-101 CENTRIFUGAL PUMP) Tj ET
+BT /F1 10 Tf 50 780 Td (Datasheet, revision C) Tj ET
+BT /F1 10 Tf 50 764 Td () Tj ET
+BT /F1 10 Tf 50 748 Td (End-suction centrifugal pump for clean water at ambient temperature.) Tj ET
+BT /F1 10 Tf 50 732 Td (Casing: cast iron. Impeller: bronze, closed.) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 753 >>
+stream
+BT /F1 14 Tf 50 800 Td (OPERATING CONDITIONS) Tj ET
+BT /F1 10 Tf 50 780 Td (Quantity) Tj ET
+BT /F1 10 Tf 210 780 Td (Value) Tj ET
+BT /F1 10 Tf 370 780 Td (Unit) Tj ET
+BT /F1 10 Tf 50 764 Td (Rated flow) Tj ET
+BT /F1 10 Tf 210 764 Td (2.5) Tj ET
+BT /F1 10 Tf 370 764 Td (m≥/h) Tj ET
+BT /F1 10 Tf 50 748 Td (Rated head) Tj ET
+BT /F1 10 Tf 210 748 Td (18) Tj ET
+BT /F1 10 Tf 370 748 Td (m) Tj ET
+BT /F1 10 Tf 50 732 Td (Suction tank pressure) Tj ET
+BT /F1 10 Tf 210 732 Td (1.2) Tj ET
+BT /F1 10 Tf 370 732 Td (bar) Tj ET
+BT /F1 10 Tf 50 716 Td (Liquid temperature) Tj ET
+BT /F1 10 Tf 210 716 Td (20) Tj ET
+BT /F1 10 Tf 370 716 Td (∞C) Tj ET
+BT /F1 10 Tf 50 700 Td (NPSH required) Tj ET
+BT /F1 10 Tf 210 700 Td (3.1) Tj ET
+BT /F1 10 Tf 370 700 Td (m) Tj ET
+
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 485 >>
+stream
+BT /F1 14 Tf 50 800 Td (MOTOR) Tj ET
+BT /F1 10 Tf 50 780 Td (Quantity) Tj ET
+BT /F1 10 Tf 210 780 Td (Value) Tj ET
+BT /F1 10 Tf 370 780 Td (Unit) Tj ET
+BT /F1 10 Tf 50 764 Td (Rated power) Tj ET
+BT /F1 10 Tf 210 764 Td (0.55) Tj ET
+BT /F1 10 Tf 370 764 Td (kW) Tj ET
+BT /F1 10 Tf 50 748 Td (Speed) Tj ET
+BT /F1 10 Tf 210 748 Td (2900) Tj ET
+BT /F1 10 Tf 370 748 Td (rpm) Tj ET
+BT /F1 10 Tf 50 732 Td (Supply) Tj ET
+BT /F1 10 Tf 210 732 Td (400) Tj ET
+BT /F1 10 Tf 370 732 Td (V) Tj ET
+
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000134 00000 n 
+0000000231 00000 n 
+0000000305 00000 n 
+0000000671 00000 n 
+0000000797 00000 n 
+0000001601 00000 n 
+0000001727 00000 n 
+0000002263 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R /Info 4 0 R >>
+startxref
+2390
+%%EOF

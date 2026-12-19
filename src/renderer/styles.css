@@ -3254,3 +3254,39 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .arrayToast { position: fixed; left: 50%; bottom: 46px; z-index: 50; display: flex; align-items: center; gap: 12px; padding: 8px 12px; color: #e6eef1; background: #102227; border: 1px solid #31525a; border-radius: 7px; font-size: 11px; transform: translateX(-50%); }
 .arrayToast[hidden] { display: none; }
 .arrayToast button { color: #62e1d5; background: none; border: 1px solid #31525a; border-radius: 5px; padding: 3px 9px; font-size: 10px; }
+
+/* Documents the assistant reads (docs/proposals/assistantDocuments.md): the strip above the request, a value's source, the notice and Check again. */
+.assistantDocuments { display: grid; gap: 6px; margin: 0 12px 8px; padding: 8px 10px; background: #0a161e; border: 1px solid #263943; border-radius: 6px; }
+.assistantDocuments[hidden] { display: none; }
+.assistantDocumentsBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.assistantDocumentsTitle { color: #8ea1aa; font-size: var(--assistant-caption); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.assistantDocumentsBar button { padding: 3px 8px; color: #74ddd3; background: transparent; border: 1px solid #2b4a50; border-radius: 4px; font-size: var(--assistant-caption); cursor: pointer; }
+.assistantDocumentsBar button:hover { background: rgb(66 201 188 / 9%); }
+.assistantPanel ul.assistantDocumentList { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.assistantPanel ul.assistantDocumentList:empty { display: none; }
+.assistantDocument { display: flex; align-items: center; gap: 6px; min-width: 0; color: #aab9c1; font-size: var(--assistant-caption); }
+.assistantDocument > button { min-width: 0; padding: 2px 4px; color: #8ea1aa; background: transparent; border: 0; border-radius: 3px; font-size: var(--assistant-caption); cursor: pointer; }
+.assistantDocument > button:first-child { flex: 1; overflow: hidden; color: #c0cfd5; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.assistantDocument > button:hover { background: #12232c; }
+.assistantDocument small { flex: none; color: #617681; }
+.assistantDocument .assistantDocumentState { flex: none; color: #617681; }
+.assistantDocument.changed .assistantDocumentState { padding: 1px 6px; color: #e0c07a; background: rgb(214 170 80 / 10%); border-radius: 8px; }
+.assistantDocument.missing .assistantDocumentState { padding: 1px 6px; color: #d68a91; background: rgb(185 75 85 / 10%); border-radius: 8px; }
+.assistantDocument .assistantDocumentSend[aria-pressed="true"] { color: #83bfe0; }
+.assistantDocumentsStatus { margin: 0; color: #8ea1aa; font-size: var(--assistant-caption); }
+.assistantDocumentsStatus[hidden] { display: none; }
+.assistantPanel.showingHistory > .assistantDocuments { display: none; }
+.documentSource { padding: 0; color: #74ddd3; background: transparent; border: 0; font: inherit; text-align: left; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+.documentSource:hover { color: #9cefe6; }
+.documentSource.changedByHand { color: #8a9ca5; text-decoration: none; cursor: default; }
+.valueSourceLine { grid-column: 1 / -1; margin: 2px 0 0; font-size: 11px; line-height: 1.4; }
+td > .valueSourceLine { font-size: 10px; }
+.assistantCitation { margin: 4px 0 0; padding: 0 10px; color: #899da6; font-size: var(--assistant-caption); line-height: 1.45; user-select: text; }
+.assistantCitation q { color: #aab9c1; font-style: italic; }
+.assistantCitation.notFound strong { color: #e0c07a; font-weight: 650; }
+.assistantCitationChoice { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: #c0cfd5; cursor: pointer; }
+.documentsNoticeLines li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.documentsNoticeLines li button { flex: none; }
+.documentCheckList { display: grid; gap: 8px; max-height: 50vh; margin: 8px 0; padding: 0; overflow: auto; list-style: none; }
+.documentCheckList li { display: grid; gap: 6px; padding: 8px 10px; background: rgb(255 255 255 / 2%); border: 1px solid #22343e; border-radius: 5px; user-select: text; }
+.documentCheckList li button { justify-self: start; }

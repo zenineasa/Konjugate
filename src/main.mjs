@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { access, copyFile, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
-import { basename, delimiter, dirname, join, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeProjectBundle, encodeProjectFile, inspectProjectFile, ProjectFileError } from './projectFile.mjs';
 import { requireAppBundleContent } from './projectFileForms.mjs';
@@ -113,6 +113,8 @@ import { controllerFocus } from './inputFocus.mjs';
 import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
+import { copyDocumentsInto, describeDocument, documentStatus, documentTextOf, resolveDocument } from './documentLinks.mjs';
+import { createDocumentTextCache, documentExtensions, firstLines } from './documentText.mjs';
 import { currentLanguage, englishText, errorForWindow, formatDateTime, languageEntry, listSeparator, LocalizedError, localizedMessage, messagePart, t, useLanguage } from './i18n.mjs';
 import { untitledFilename } from './untitledProject.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
@@ -3347,6 +3349,134 @@ ipcMain.handle('componentResolve', async (_event, { relativePath, path, projectP
         }
     }
     return null;
+});
+
+// ---- Documents the assistant is pointed at (docs/proposals/assistantDocuments.md) ----------------------------------------------
+// Linked where they are, never copied into the project; their text read here, through PDF.js, and kept in the system's temporary folder
+// unless the project is confidential or encrypted (`keep: false`), when it stays in memory. Only a project window asks.
+const documentTextCache = createDocumentTextCache();
+const documentsSeen = new Map();
+const requireDocumentsWindow = (event) => requireProjectWindow(event, 'Only a project window can read its documents.'); // i18n-ignore: a fault in how the app calls it
+// The text of a confidential or encrypted project's documents, kept in memory only, by window: forgotten when the window closes.
+const documentsUnkept = new Map();
+function noteUnkept(event, keep, sha256) {
+    if (keep || !sha256) return;
+    const contents = event.sender;
+    if (!documentsUnkept.has(contents.id)) {
+        documentsUnkept.set(contents.id, new Set());
+        contents.once('destroyed', () => {
+            for (const fingerprint of documentsUnkept.get(contents.id) ?? []) documentTextCache.forget(fingerprint);
+            documentsUnkept.delete(contents.id);
+        });
+    }
+    documentsUnkept.get(contents.id).add(sha256);
+}
+// The folder each window's Share with documents chose: the only one its documents are copied into.
+const documentsShareFolders = new Map();
+
+ipcMain.handle('documentsChoose', async (event) => {
+    requireDocumentsWindow(event);
+    const result = await dialog.showOpenDialog(getWindowFromEvent(event), {
+        title: t('documents.chooseTitle'), properties: ['openFile', 'multiSelections'],
+        filters: [{ name: t('documents.filterDocuments'), extensions: [...documentExtensions, 'fmu'] }, { name: t('dialog.filter.allFiles'), extensions: ['*'] }]
+    });
+    return result.canceled ? [] : result.filePaths;
+});
+
+// Each path as the project would link it, or an FMU to go into the FMU library, or why it cannot be linked.
+ipcMain.handle('documentsLink', async (event, { paths, projectPath = null, keep = true }) => {
+    requireDocumentsWindow(event);
+    const linked = [];
+    for (const path of paths ?? []) {
+        if (typeof path !== 'string' || !path) continue;
+        if (extname(path).toLowerCase() === '.fmu') { linked.push({ fmu: path, name: basename(path) }); continue; }
+        try {
+            const described = await describeDocument(path, { projectPath, cache: documentTextCache, keep });
+            noteUnkept(event, keep, described.sha256);
+            linked.push(described);
+        } catch (error) {
+            linked.push({ name: basename(path), error: localizedMessage(error) });
+        }
+    }
+    return linked;
+});
+
+ipcMain.handle('documentsStatus', async (event, { documents, projectPath = null }) => {
+    requireDocumentsWindow(event);
+    return documentStatus(documents, { projectPath, seen: documentsSeen });
+});
+
+// The pages of a linked document as it is now, with what its first page says; null when it cannot be found.
+ipcMain.handle('documentsText', async (event, { document, projectPath = null, keep = true }) => {
+    requireDocumentsWindow(event);
+    try {
+        const text = await documentTextOf(document, { projectPath, cache: documentTextCache, keep });
+        noteUnkept(event, keep, text?.sha256);
+        return text ? { sha256: text.sha256, pages: text.pages, title: text.title ?? '', firstLines: firstLines(text.pages) } : null;
+    } catch (error) {
+        return { error: localizedMessage(error) };
+    }
+});
+
+// A document opened at a page, in Electron's own PDF viewer, which takes #page=.
+ipcMain.handle('documentsOpen', async (event, { document, projectPath = null, page = 1 }) => {
+    requireDocumentsWindow(event);
+    const path = await resolveDocument(document?.link, projectPath);
+    if (!path) return false;
+    const viewer = new BrowserWindow({
+        icon: appIconPath, width: 900, height: 1000, title: document.name, backgroundColor: '#525659', ...windowShowOption(),
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true }
+    });
+    viewer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    viewer.webContents.on('will-navigate', (navigation) => { if (!navigation.url.startsWith(pathToFileURL(path).href)) navigation.preventDefault(); });
+    await viewer.loadURL(`${pathToFileURL(path).href}#page=${Math.max(1, Math.floor(Number(page) || 1))}`);
+    return true;
+});
+
+// Locate…: the same document chosen where it is now, read as it is.
+ipcMain.handle('documentsLocate', async (event, { document, projectPath = null, keep = true }) => {
+    requireDocumentsWindow(event);
+    const result = await dialog.showOpenDialog(getWindowFromEvent(event), {
+        title: t('documents.locateTitle', { name: document?.name ?? '' }), properties: ['openFile'],
+        filters: [{ name: t('documents.filterDocuments'), extensions: documentExtensions }]
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    try {
+        const described = await describeDocument(result.filePaths[0], { projectPath, cache: documentTextCache, keep });
+        noteUnkept(event, keep, described.sha256);
+        return described;
+    } catch (error) {
+        return { error: localizedMessage(error) };
+    }
+});
+
+ipcMain.handle('documentsCacheUsage', (event) => {
+    requireDocumentsWindow(event);
+    return documentTextCache.usage();
+});
+ipcMain.handle('documentsCacheClear', async (event) => {
+    requireDocumentsWindow(event);
+    await documentTextCache.clear();
+    return documentTextCache.usage();
+});
+
+// Share with documents…: a new folder, named by the person, with a copy of each document the project links; the project is then saved
+// into it by the window, with the links this returns.
+ipcMain.handle('documentsShareFolder', async (event, { suggestedName }) => {
+    requireDocumentsWindow(event);
+    const result = await dialog.showSaveDialog(getWindowFromEvent(event), {
+        title: t('documents.shareTitle'), message: t('documents.shareMessage'), defaultPath: suggestedName || 'Project with documents', buttonLabel: t('documents.shareButton')
+    });
+    if (result.canceled) return null;
+    documentsShareFolders.set(event.sender.id, result.filePath);
+    return result.filePath;
+});
+ipcMain.handle('documentsCopyInto', async (event, { folder, documents, projectPath = null }) => {
+    requireDocumentsWindow(event);
+    // Only into the folder the person chose for it, once.
+    if (typeof folder !== 'string' || !folder || documentsShareFolders.get(event.sender.id) !== folder) throw new Error('Documents are copied only into the folder Share with documents chose.'); // i18n-ignore: a fault in how the app calls it
+    documentsShareFolders.delete(event.sender.id);
+    return copyDocumentsInto(folder, documents, { projectPath });
 });
 
 ipcMain.handle('componentSave', async (event, { suggestedFilename, content, path: existingPath = null }) => {

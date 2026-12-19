@@ -214,6 +214,24 @@ function writeInCppAnswer({ programRef, python, cpp }) {
     };
 }
 
+// A temperature taken from a datasheet (docs/proposals/assistantDocuments.md): the first line of the pages sent that gives a temperature in
+// K, cited by its document, page and words; with none sent, which page.
+function datasheetAnswer(context, text) {
+    const target = explicitTarget(context, text) ?? temperatureCandidates(context)[0];
+    const state = target && temperatureState(target);
+    if (!state) throw new AssistantProviderError('There is no temperature state to set.', 'missingContext');
+    for (const page of context.documentPages ?? []) {
+        const line = page.text.split('\n').find((candidate) => /temperature\D*?-?\d+(?:\.\d+)?\s*K\b/i.test(candidate));
+        if (!line) continue;
+        const value = Number.parseFloat(/(-?\d+(?:\.\d+)?)\s*K\b/.exec(line)[1]);
+        return {
+            responseKind: 'proposal', proposalVersion: 1, summary: `Start ${target.name} at the datasheet's temperature.`, assumptions: [],
+            operations: [{ kind: 'updateState', stateRef: state.id, initialValue: value, unit: 'K', source: { document: page.document, page: page.page, quote: line.replace(/\s+/g, ' ').trim() } }]
+        };
+    }
+    return { responseKind: 'clarification', question: 'Which page of the datasheet gives the temperature?' };
+}
+
 export function demonstrationAnswer({ context, request: asked, history: earlier, repairing = false, alternative = null }) {
     const request = inEnglish(asked);
     const history = earlier?.map((turn) => ({ ...turn, request: inEnglish(turn.request ?? '') }));
@@ -223,6 +241,7 @@ export function demonstrationAnswer({ context, request: asked, history: earlier,
     if (context?.writeInCpp) return writeInCppAnswer(context.writeInCpp);
     // A node's description is the person's to write, in its card (assistantElsewhere in src/assistantCoverage.mjs).
     if (/\bdescription\b/i.test(text)) return { responseKind: 'elsewhere', topics: ['nodeDescription'] };
+    if (/\bdatasheet\b/i.test(text) && /temperature/i.test(text)) return datasheetAnswer(context, text);
     try {
         const direct = attemptResolve(context, text);
         if (direct.responseKind !== 'clarification' || !history?.length) return direct;

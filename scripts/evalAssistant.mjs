@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { createAIProviderRegistry } from '../src/aiProviderRegistry.mjs';
 import { createRemoteAIProviders } from '../src/aiRemoteProviders.mjs';
 import { blankEvalDocument, runEvalCase, summarizeEvalResults } from '../evals/assistant/assistantEval.mjs';
-import { loadEvalBase, loadEvalCases, loadEvalComponents, loadEvalFmus, loadReferenceProvider } from '../evals/assistant/assistantEvalFiles.mjs';
+import { loadEvalBase, loadEvalCases, loadEvalComponents, loadEvalDocuments, loadEvalFmus, loadReferenceProvider } from '../evals/assistant/assistantEvalFiles.mjs';
 import { validateWithEngine } from '../src/engineAdapter.mjs';
 
 const root = join(import.meta.dirname, '..');
@@ -152,7 +152,7 @@ for (let round = 1; round <= repeat; round += 1) {
     for (const evalCase of cases) {
         const { document, baselineErrors } = await baseFor(evalCase.model);
         const result = await runEvalCase(evalCase, {
-            base: document, registry, configuration, credential, baselineErrors, components: await loadEvalComponents(evalCase), fmus: loadEvalFmus(evalCase),
+            base: document, registry, configuration, credential, baselineErrors, components: await loadEvalComponents(evalCase), fmus: loadEvalFmus(evalCase), documents: await loadEvalDocuments(evalCase),
             validateNative: nativeAvailable ? nativeValidator : null,
             signal: AbortSignal.timeout(timeoutSeconds * 1000)
         });

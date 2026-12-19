@@ -38,6 +38,7 @@ import { readDataLog } from '../src/dataLog.mjs';
 import { existsSync } from 'node:fs';
 import { packedFileName, platformKey, zigPin } from '../src/toolchainPins.mjs';
 import { createPackageArchive } from '../src/packageArchive.mjs';
+import { simplePdf } from './fixtures/simplePdf.mjs';
 import { startRigServer } from './fixtures/opcuaRigServer.mjs';
 import { startModbusDevice } from './fixtures/modbusDevice.mjs';
 import { freeUdpPort, startBacnetDevice } from './fixtures/bacnetDevice.mjs';
@@ -2235,6 +2236,35 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `!document.querySelector('#assistantProposal').hidden && !document.querySelector('#applyAssistantProposal').disabled`), true, 'The proposal under review was hidden by an answer that it is done in the app.');
         assert.match(await evaluate(window, `document.querySelectorAll('.assistantTranscriptOutcome')[3].textContent`), trPattern('assistant.outcome.proposed', { text: ANY }, { within: true }));
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click()`);
+
+        // A datasheet pointed to where it is (docs/proposals/assistantDocuments.md): the value taken from it shows its source in the proposal,
+        // which the app checked against the page, and the value keeps it once applied; a document a value cites stays in the list.
+        const documentsFolder = await mkdtemp(join(tmpdir(), 'konjugate-documents-'));
+        try {
+            const datasheetPath = join(documentsFolder, 'battery-datasheet.pdf');
+            await writeFile(datasheetPath, simplePdf([['BATTERY MODULE BM-48', 'Datasheet'], ['OPERATING LIMITS', ['Rated temperature', '318 K'], ['Cells', '16']]]));
+            await evaluate(window, `window.konjugateAssistant.linkDocuments([${JSON.stringify(datasheetPath)}])`);
+            await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument').length === 1`, 'Pointing to a document did not list it.');
+            assert.equal(await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentName').textContent`), 'battery-datasheet.pdf');
+            assert.equal(await evaluate(window, `document.querySelector('#assistantDocumentList small').textContent`), tr('documents.pages', { count: 2 }));
+            await evaluate(window, `(() => {
+                document.querySelector('#assistantPrompt').value = 'Set the Battery module temperature from the battery datasheet.';
+                document.querySelector('#assistantPromptForm').requestSubmit();
+            })()`);
+            await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && Boolean(document.querySelector('.assistantCitation.found'))`, 'The value taken from the datasheet was not shown with its source.');
+            assert.equal(await evaluate(window, `document.querySelector('.assistantCitation.found .documentSource').textContent`), tr('documents.from', { name: 'battery-datasheet.pdf', page: 2 }));
+            assert.equal(await evaluate(window, `window.konjugateAssistant.applyProposal()`), true);
+            const cited = await evaluate(window, `window.konjugateAssistant.getModelSummary().nodes.flatMap((node) => node.states).find((state) => state.source)`);
+            assert.equal(cited?.initialValue, 318);
+            assert.deepEqual(cited?.source, { document: 1, page: 2 });
+            await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentRemove').click()`);
+            assert.equal(await evaluate(window, `window.konjugateAssistant.getDocuments().length`), 1, 'A document a value cites was taken out of the list.');
+            await evaluate(window, `document.querySelector('#undoButton').click()`);
+            await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentRemove').click()`);
+            await waitFor(window, `window.konjugateAssistant.getDocuments().length === 0 && !document.querySelector('#assistantDocumentList .assistantDocument')`, 'A document no value cites could not be taken out of the list.');
+        } finally {
+            await rm(documentsFolder, { recursive: true, force: true });
+        }
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 

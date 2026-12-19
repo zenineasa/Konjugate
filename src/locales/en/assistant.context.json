@@ -450,5 +450,13 @@
     "assistant.elsewhere.twin.what": "In the assistant panel, when the model answers that a request is done in the app, not by the assistant: what the request asked for, in bold, before where in the app it is done (the .where message). Name controls as the app's own labels are translated.",
     "assistant.elsewhere.twin.where": "In the assistant panel: where in the app a person does what the .what message names, after it. › separates the steps a person takes; each step is a label of the app, and must be that label as it is translated (a card, a tab, a button, a field).",
     "assistant.elsewhere.scenarios.what": "In the assistant panel, when the model answers that a request is done in the app, not by the assistant: what the request asked for, in bold, before where in the app it is done (the .where message). Name controls as the app's own labels are translated.",
-    "assistant.elsewhere.scenarios.where": "In the assistant panel: where in the app a person does what the .what message names, after it. › separates the steps a person takes; each step is a label of the app, and must be that label as it is translated (a card, a tab, a button, a field)."
+    "assistant.elsewhere.scenarios.where": "In the assistant panel: where in the app a person does what the .what message names, after it. › separates the steps a person takes; each step is a label of the app, and must be that label as it is translated (a card, a tab, a button, a field).",
+    "documents.from": "A button that opens the document at the page; {name} is a file name.",
+    "documents.located": "{changed} is true or false.",
+    "documents.again.request": "Sent to the assistant as the person's request, in this language.",
+    "documents.textKeptUsage": "{size} is a size such as 3.2 MB.",
+    "documents.hostedAllowed": "A short toggle label: the document's pages may go to online models.",
+    "documents.localOnly": "A short toggle label: the document's pages stay on this computer.",
+    "assistant.elsewhere.documents.what": "In the assistant panel, when the model answers that a request is done in the app, not by the assistant: what the request asked for, in bold, before where in the app it is done (the .where message). Name controls as the app's own labels are translated.",
+    "assistant.elsewhere.documents.where": "In the assistant panel: where in the app a person does what the .what message names, after it. › separates the steps a person takes; each step is a label of the app, and must be that label as it is translated (a card, a tab, a button, a field)."
 }

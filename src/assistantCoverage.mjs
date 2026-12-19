@@ -60,6 +60,7 @@ export const assistantElsewhere = Object.freeze([
     { id: 'componentBlock', what: 'the model\'s name and description as a component in the library', where: 'Ports › Save to my library, its Name and Description', asks: /\bsave (it |this |the model )?(to|in) (my |the )?library\b|\bcomponent(\'s)? (name|description)\b|\bpublish (it |the model )?as a component\b/i },
     { id: 'runConfigurations', what: 'how a run is shared across the computer\'s cores, and whether array members\' parts are recorded', where: 'Run › Execution, and Run › Record array members\' parts', asks: /\brun configurations?\b|\b(another|new|second) (run )?configuration\b|\b(all|more|several|\d+) (of )?(the |my )?(cpu |processor )?cores\b|\bmulti-?thread|\bthreads\b|\b(runs?|simulat\w*)\b.*\bin parallel\b|\bin parallel\b.*\b(runs?|cores|threads)\b|\brecord (only )?(some|which) (members|parts)\b/i },
     { id: 'twin', what: 'the live twin\'s connection to a device, a broker or a file', where: 'Live twin › Where the readings come from', asks: /\blive twin\b|\bdigital twin\b|\bconnect\b.*\b(device|sensor|plc|broker|mqtt|opc|modbus|bacnet|stream)\b|\breal-?time data\b/i },
+    { id: 'documents', what: 'pointing the assistant at a document, or changing where one may be sent', where: 'Model assistant › Documents › Point to a document…', asks: /\b(link|attach|upload|point (you |it )?(at|to))\b.*\b(pdf|datasheet|document|manual|drawing|paper|report|file)s?\b|\bsend (the |this |my )?(document|datasheet|pdf)s? to\b|\b(hosted|local) only\b/i },
     { id: 'scenarios', what: 'running a scenario again or changing what it tried', where: 'Live twin, while it runs › Scenarios', asks: /\bscenarios?\b|\bsandbox\b/i }
 ]);
 const elsewhereLines = (line) => assistantElsewhere.map((topic) => `- ${line(topic)}`).join('\n');
@@ -145,6 +146,17 @@ ${elsewhereLines((topic) => `${topic.id}: ${topic.what}`)}`
         text: `DONE IN THE APP:
 - These are changed by the person in Konjugate, not by change_model. When asked for one, tell the person where it is done, in these words:
 ${elsewhereLines((topic) => `${topic.what}: ${topic.where}`)}`
+    },
+    {
+        id: 'documents', panel: true, mcp: true, holds: (context) => (context?.documents ?? []).length > 0,
+        asks: /\bdatasheets?\b|\bdata sheets?\b|\bdocuments?\b|\bpdfs?\b|\bmanuals?\b|\bdrawings?\b|\bpapers?\b|\breports?\b|\bspecs?\b|\bspecifications?\b|\bcatalog(ue)?s?\b|\bvendor\b|\bcit(e|ation)|\bnameplate\b/i,
+        text: `DOCUMENTS:
+- MODEL CONTEXT's documents are files the person pointed you at (a datasheet, a drawing, a test report, a paper): each with its id, name, number of pages and firstLines, what its first page says. Their text is never kept in the project. For a request that uses them, MODEL CONTEXT's documentPages gives the pages that match it, as text with their page numbers.
+- Every value you take from a document carries "source": {"document": its id, "page": the page's number, "quote": the words on that page it came from, copied exactly as they are written there, at most a sentence or a table's row, holding the number and its unit}. Konjugate checks every quote against its page before the person sees it: a quote that is not on that page, or does not hold the value, is shown as not found, and a changed value it cites is not applied. Set the value in the unit you choose (2.5 m³/h as 0.000694444 with unit "m^3/s"): the quote keeps the document's own number and unit.
+- A value the documents do not give is asked for (a clarification) or stated as an assumption, never given a source. Never write a quote that is not in documentPages.
+- source goes on addParameter, addSharedParameter and updateParameter (with value), and on addState and updateState (with initialValue). A value with a source in MODEL CONTEXT says where it came from; changing it without a source takes the source away.
+- When the pages sent do not hold what the request needs, answer {"responseKind": "pages", "pages": [{"document": 1, "page": 7}, {"document": 2, "lookingFor": "rated power"}]} in place of a proposal: Konjugate sends those pages and asks again, once. Only for documents listed, and never for a page documentPages already gives.
+- An agent working on a project open in Konjugate is given each document's path on this computer: read it yourself if you can, and cite it the same way; Konjugate checks the quote in the person's window.`
     },
     { id: 'writeInCpp', panel: true, holds: (context) => Boolean(context?.writeInCpp), text: `WRITE IT IN C++:\n- Only when MODEL CONTEXT has writeInCpp: the user is writing the C++ version of that one Python program (writeInCpp.python) and asks you to write its body. Answer with a proposal of exactly one setProgram operation, { "kind": "setProgram", "programRef": writeInCpp.programRef, "language": "cpp", "source": the whole C++ program }, and no other operation.\n- Start from writeInCpp.cpp, the C++ draft: keep every line outside the method bodies exactly as it is (the includes, the class, every k::Input, k::Parameter, k::Constant, k::Output, k::Memory and k::Clock declaration, and createProgram()), and replace each method body, which gives zeros, with C++20 that computes what the Python method above it computes, the same operations in the same order so the numbers agree to the bit.\n- The C++ SDK (namespace k = konjugate::sdk::v2): an input, parameter, constant or memory value is read as x[member]; a node program sets each output as y[member] = value; a relationship program returns its one output; advance() changes memory only as m[member] = value and draws from a Random as m[member].normal() or m[member].uniform(); step.size and step.first are the Python step.size and step.first; throw k::OutOfDomain("why") where Python raises OutOfDomain. Use std::min, std::max, std::clamp, std::exp, std::log, std::sqrt, std::pow and the like from <algorithm> and <cmath>.\n- Never send setProgram without writeInCpp, and never change the model in the same proposal.` },
     { id: 'placement', mcp: true, always: true, text: 'WHERE NODES GO:\n- The person sees the model on a canvas. An addNode without "position" is placed by the server: in columns by the relationships between the new nodes, a source left of what it reaches, to the right of the nodes already there. To place a node yourself, give "position": [x, y, 0], x to the right and y up, nodes about 3.6 apart across and 3.2 apart down.' }
@@ -255,6 +267,14 @@ export const assistantCoverage = Object.freeze([
         operations: ['addReset', 'updateReset', 'removeEntity'], context: 'edges[].resets[].when', rule: 'resets'
     },
 
+    // A value's source in a document (docs/proposals/assistantDocuments.md): on a parameter wherever it is, and on a state's initial value.
+    {
+        id: 'parameterSource', paths: ['edges[].parameters[].source', 'nodes[].sourceTerms[].parameters[].source', 'sharedParameters[].source', 'nodes[].resets[].parameters[].source', 'edges[].resets[].parameters[].source'],
+        label: 'makes', operations: ['addParameter', 'addSharedParameter', 'updateParameter'], context: 'edges[].parameters[].source', rule: 'documents'
+    },
+    { id: 'arrayParameterSource', paths: ['relationshipArrays[].definition.parameters[].source'], label: 'leaves', why: 'a value written once for every member of an array, which no request takes from a document' },
+    { id: 'stateSource', paths: ['nodes[].states[].source'], label: 'makes', operations: ['addState', 'updateState'], context: 'nodes[].states[].source', rule: 'documents' },
+
     // A parameter's live range and fitting bounds, wherever the parameter is.
     ...['edges[].parameters[]', 'nodes[].sourceTerms[].parameters[]', 'sharedParameters[]', 'nodes[].resets[].parameters[]', 'edges[].resets[].parameters[]', 'relationshipArrays[].definition.parameters[]']
         .flatMap((parameter) => [
@@ -331,6 +351,8 @@ export const assistantCoverage = Object.freeze([
 
     // The live twin.
     { id: 'twin', paths: ['twin'], label: 'leaves', why: 'the twin\'s connection to a device or file', topic: 'twin' },
+    // The documents the person pointed the assistant at: the list, with each one's link and fingerprint, never its text.
+    { id: 'documents', paths: ['documents'], label: 'reads', context: 'documents[].name', rule: 'documents', topic: 'documents' },
     { id: 'scenarios', paths: ['scenarios'], label: 'reads', context: 'scenarios[].name', rule: 'scenarios', topic: 'scenarios' }
 ]);
 

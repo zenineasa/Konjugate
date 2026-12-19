@@ -7,6 +7,7 @@
 // states what the model must look like afterwards, and that nothing it did not name changed.
 
 import { applyAssistantProposal, assistantComponentEntry, assistantFmuEntry, summarizeDocumentForAssistant } from '../../src/assistantOperations.mjs';
+import { documentPageBudget, documentPages, modelQuantityWords, pagesAskedFor } from '../../src/documentSearch.mjs';
 import { arrayMembers } from '../../src/relationshipArrays.mjs';
 import { sourceTermStateId, stateKinds } from '../../src/ratesAndUpdates.mjs';
 import { relationshipResetAdds, resetAdds } from '../../src/resets.mjs';
@@ -42,6 +43,24 @@ function edgesBetween(document, from, to, either = false) {
 const statesNamed = (node, state) => (node.states ?? []).filter((candidate) => nameMatches(candidate.name, state) || candidate.symbol === state);
 
 const checks = {
+    // A value taken from a document (docs/proposals/assistantDocuments.md): a state's start value or a parameter, named like `name` (or by
+    // symbol), of the node named like `node` or anywhere, with `value` and a source in document `document` on `page`, which the applier
+    // kept only because its quote held there. `none: true`: such a value is there with no source (it was in no document).
+    source: ({ result }, { node, name, value, document, page, none = false, tolerance }) => {
+        const nodes = node === undefined ? result.nodes : nodesNamed(result, node);
+        if (node !== undefined && !nodes.length) return `no node named like “${node}”`;
+        const holders = [
+            ...nodes.flatMap((candidate) => [...statesNamed(candidate, name).map((state) => ({ item: state, value: state.initialValue })),
+                ...(candidate.sourceTerms ?? []).flatMap((term) => term.parameters ?? []).filter((parameter) => nameMatches(parameter.name, name) || parameter.symbol === name).map((parameter) => ({ item: parameter, value: parameter.value }))]),
+            ...result.edges.filter((edge) => node === undefined || nodes.some((candidate) => edge.source?.nodeId === candidate.id || edge.target?.nodeId === candidate.id))
+                .flatMap((edge) => edge.parameters ?? []).filter((parameter) => nameMatches(parameter.name, name) || parameter.symbol === name).map((parameter) => ({ item: parameter, value: parameter.value })),
+            ...(result.sharedParameters ?? []).filter((parameter) => nameMatches(parameter.name, name) || parameter.symbol === name).map((parameter) => ({ item: parameter, value: parameter.value }))
+        ].filter((holder) => value === undefined || numbersMatch(holder.value, value, tolerance));
+        if (!holders.length) return `no value named like “${name}”${value === undefined ? '' : ` = ${value}`}${node === undefined ? '' : ` on “${node}”`}`;
+        if (none) return holders.some((holder) => !holder.item.source) ? null : `“${name}” has a source, though no document gives it`;
+        return holders.some((holder) => holder.item.source && !holder.item.source.changedByHand && (document === undefined || holder.item.source.documentId === document) && (page === undefined || holder.item.source.page === page))
+            ? null : `“${name}” has no source in document ${document ?? 'any'}${page === undefined ? '' : `, page ${page}`}`;
+    },
     // A state is a Rate or an Update as the engine reads it (docs/projectSchema.md, Rates and updates).
     stateKind: ({ result }, { node, state, kind }) => {
         const nodes = nodesNamed(result, node);
@@ -340,7 +359,10 @@ export function checkOutcome(base, result, { assertions = [], touches = [] } = {
 // case's own list (loadEvalComponents).
 // `fmus`: the FMUs the host offers (MODEL CONTEXT's fmus), a Map from id to `{ guid, version, ports }`, from the case's own list
 // (loadEvalFmus). A proposal that makes a node of one is not validated natively, which would need the FMU installed.
-export async function runEvalCase(evalCase, { base, registry, configuration, credential = '', validateNative = null, baselineErrors = [], components = new Map(), fmus = new Map(), signal }) {
+// `documents`: the documents the case points to (loadEvalDocuments), `{ list, texts }`: the list as a project keeps it, each one's text by id.
+// Their pages are chosen as the panel chooses them, a pages answer is given what it asked for once, and each source is checked.
+export async function runEvalCase(evalCase, { base, registry, configuration, credential = '', validateNative = null, baselineErrors = [], components = new Map(), fmus = new Map(), documents = null, signal }) {
+    if (documents?.list.length) base = { ...base, documents: documents.list };
     const started = performance.now();
     const outcome = { id: evalCase.id, family: evalCase.family, domain: evalCase.domain, style: evalCase.style, expectedKind: evalCase.expect?.kind ?? 'proposal', stage: 'pass', passed: false, attempts: 1, outputCharacters: 0, seconds: 0, messages: [], response: null, native: 'skipped' };
     const finish = (stage, messages = []) => {
@@ -356,14 +378,26 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
     };
     let response;
     try {
-        response = await registry.generate({
-            configuration, credential,
-            context: {
-                ...summarizeDocumentForAssistant(base), ...(components.size ? { components: [...components].map(([id, offered]) => assistantComponentEntry(id, offered.document)) } : {}),
-                ...(fmus.size ? { fmus: [...fmus].map(([id, offered]) => assistantFmuEntry(id, offered.ports)) } : {})
-            },
-            request: evalCase.request, history: evalCase.history ?? [], signal, onProgress
-        });
+        let context = {
+            ...summarizeDocumentForAssistant(base), ...(components.size ? { components: [...components].map(([id, offered]) => assistantComponentEntry(id, offered.document)) } : {}),
+            ...(fmus.size ? { fmus: [...fmus].map(([id, offered]) => assistantFmuEntry(id, offered.ports)) } : {})
+        };
+        const pageChoice = documents?.list.length ? {
+            documents: documents.list.map((item) => ({ ...item, firstLines: documents.texts.get(item.id)?.firstLines ?? [] })), texts: documents.texts,
+            quantities: modelQuantityWords(base), budget: configuration.provider === 'ollama' ? documentPageBudget.local : documentPageBudget.hosted
+        } : null;
+        if (pageChoice) {
+            const pages = documentPages({ ...pageChoice, request: evalCase.request });
+            context = { ...context, documents: context.documents.map((item) => ({ ...item, firstLines: documents.texts.get(item.id)?.firstLines ?? [] })), ...(pages.length ? { documentPages: pages } : {}) };
+        }
+        const ask = (given) => registry.generate({ configuration, credential, context: given, request: evalCase.request, history: evalCase.history ?? [], signal, onProgress });
+        response = await ask(context);
+        if (response?.responseKind === 'pages') {
+            outcome.askedForPages = true;
+            const more = pageChoice ? pagesAskedFor({ ...pageChoice, asked: response.pages, sent: context.documentPages ?? [] }) : [];
+            response = await ask({ ...context, documentPages: [...(context.documentPages ?? []), ...more] });
+            if (response?.responseKind === 'pages') return finish('kind', ['asked for pages a second time']);
+        }
     } catch (error) {
         outcome.errorCode = error.code ?? error.name;
         return finish('generate', [String(error.message).slice(0, 400)]);
@@ -372,6 +406,7 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
     const kind = ['clarification', 'elsewhere'].includes(response?.responseKind) ? response.responseKind : 'proposal';
     const expectedKind = evalCase.expect?.kind ?? 'proposal';
     if (kind !== expectedKind) return finish('kind', [`expected a ${expectedKind}, got a ${kind}`]);
+    if (evalCase.expect?.asksForPages && !outcome.askedForPages) return finish('outcome', ['did not ask for the pages it needed']);
     if (kind === 'clarification') {
         const wanted = evalCase.expect?.suggestionsInclude ?? [];
         const missing = wanted.filter((name) => !(response.suggestions ?? []).some((suggestion) => nameMatches(suggestion, name)));
@@ -384,7 +419,7 @@ export async function runEvalCase(evalCase, { base, registry, configuration, cre
     }
     let prepared;
     try {
-        prepared = applyAssistantProposal(structuredClone(base), response, { components, fmus });
+        prepared = applyAssistantProposal(structuredClone(base), response, { components, fmus, ...(documents ? { documents: documents.list, documentText: documents.texts } : {}) });
     } catch (error) {
         return finish('apply', [String(error.message).slice(0, 400)]);
     }

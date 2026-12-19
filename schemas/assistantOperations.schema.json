@@ -6,7 +6,8 @@
     "oneOf": [
         { "$ref": "#/$defs/proposal" },
         { "$ref": "#/$defs/clarification" },
-        { "$ref": "#/$defs/elsewhere" }
+        { "$ref": "#/$defs/elsewhere" },
+        { "$ref": "#/$defs/pages" }
     ],
     "$defs": {
         "proposal": {
@@ -76,7 +77,33 @@
                 "note": { "type": "string", "minLength": 1, "maxLength": 300 }
             }
         },
-        "elsewhereTopics": { "type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true, "items": { "enum": ["units", "projectName", "ownership", "intendedGrowth", "python", "nodeDescription", "shortName", "importedShape", "nodeTurn", "displaySymbol", "edgeDescription", "relationshipLook", "severalEquations", "liveRange", "tuning", "arrayResets", "arrayDetached", "edgeGroups", "terminalPositions", "componentBlock", "runConfigurations", "twin", "scenarios"] } },
+        "pages": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["responseKind", "pages"],
+            "properties": {
+                "responseKind": { "const": "pages" },
+                "pages": {
+                    "type": "array", "minItems": 1, "maxItems": 10,
+                    "items": {
+                        "type": "object", "additionalProperties": false, "minProperties": 2,
+                        "properties": {
+                            "document": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 },
+                            "lookingFor": { "type": "string", "minLength": 1, "maxLength": 200 }
+                        }
+                    }
+                }
+            }
+        },
+        "valueSource": {
+            "type": "object", "additionalProperties": false,
+            "required": ["document", "page", "quote"],
+            "properties": {
+                "document": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 },
+                "quote": { "type": "string", "minLength": 1, "maxLength": 300 }
+            }
+        },
+        "elsewhereTopics": { "type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true, "items": { "enum": ["units", "projectName", "ownership", "intendedGrowth", "python", "nodeDescription", "shortName", "importedShape", "nodeTurn", "displaySymbol", "edgeDescription", "relationshipLook", "severalEquations", "liveRange", "tuning", "arrayResets", "arrayDetached", "edgeGroups", "terminalPositions", "componentBlock", "runConfigurations", "twin", "documents", "scenarios"] } },
         "ref": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
         "entityRef": {
             "oneOf": [
@@ -100,7 +127,7 @@
             "type": "object", "additionalProperties": false,
             "required": ["kind", "ref", "nodeRef", "name", "symbol", "initialValue"],
             "properties": {
-                "kind": { "const": "addState" }, "ref": { "$ref": "#/$defs/ref" }, "nodeRef": { "$ref": "#/$defs/entityRef" },
+                "kind": { "const": "addState" }, "source": { "$ref": "#/$defs/valueSource" }, "ref": { "$ref": "#/$defs/ref" }, "nodeRef": { "$ref": "#/$defs/entityRef" },
                 "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "initialValue": { "type": "number" }, "unit": { "type": "string" },
                 "stateKind": { "enum": ["rate", "update"] }
             }
@@ -127,7 +154,7 @@
             "type": "object", "additionalProperties": false,
             "required": ["kind", "ref", "edgeRef", "name", "symbol", "value"],
             "properties": {
-                "kind": { "const": "addParameter" }, "ref": { "$ref": "#/$defs/ref" }, "edgeRef": { "$ref": "#/$defs/entityRef" },
+                "kind": { "const": "addParameter" }, "source": { "$ref": "#/$defs/valueSource" }, "ref": { "$ref": "#/$defs/ref" }, "edgeRef": { "$ref": "#/$defs/entityRef" },
                 "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "value": { "type": "number" },
                 "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] }, "sharedParameterRef": { "$ref": "#/$defs/entityRef" }
             }
@@ -136,7 +163,7 @@
             "type": "object", "additionalProperties": false,
             "required": ["kind", "ref", "name", "symbol", "value"],
             "properties": {
-                "kind": { "const": "addSharedParameter" }, "ref": { "$ref": "#/$defs/ref" },
+                "kind": { "const": "addSharedParameter" }, "source": { "$ref": "#/$defs/valueSource" }, "ref": { "$ref": "#/$defs/ref" },
                 "name": { "type": "string", "minLength": 1 }, "symbol": { "$ref": "#/$defs/symbol" }, "value": { "type": "number" },
                 "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] }, "schedule": { "$ref": "#/$defs/schedule" }
             }
@@ -201,7 +228,7 @@
             "type": "object", "additionalProperties": false,
             "required": ["kind", "stateRef"], "minProperties": 3,
             "properties": {
-                "kind": { "const": "updateState" }, "stateRef": { "$ref": "#/$defs/entityRef" },
+                "kind": { "const": "updateState" }, "source": { "$ref": "#/$defs/valueSource" }, "stateRef": { "$ref": "#/$defs/entityRef" },
                 "name": { "type": "string", "minLength": 1 }, "initialValue": { "type": "number" }, "unit": { "type": "string" },
                 "stateKind": { "enum": ["rate", "update"] },
                 "absoluteTolerance": { "anyOf": [{ "type": "number", "exclusiveMinimum": 0 }, { "type": "null" }] }
@@ -221,7 +248,7 @@
             "type": "object", "additionalProperties": false,
             "required": ["kind", "parameterRef"], "minProperties": 3,
             "properties": {
-                "kind": { "const": "updateParameter" }, "parameterRef": { "$ref": "#/$defs/entityRef" },
+                "kind": { "const": "updateParameter" }, "source": { "$ref": "#/$defs/valueSource" }, "parameterRef": { "$ref": "#/$defs/entityRef" },
                 "name": { "type": "string", "minLength": 1 }, "value": { "type": "number" },
                 "unit": { "type": "string" }, "mode": { "enum": ["constant", "live"] },
                 "schedule": { "anyOf": [{ "$ref": "#/$defs/schedule" }, { "type": "null" }] }

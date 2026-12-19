@@ -165,6 +165,9 @@ import { endNode, membersMade, modelRelationships, resetMembersMade } from '../m
 import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTouching } from '../relationshipArrayView.mjs';
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { elsewhereTopic } from '../assistantCoverage.mjs';
+import { citedValues, documentEntry, documentsSendable, nextDocumentId, normalizeDocuments, markSourcesChangedByHand, sameDocument } from '../assistantDocumentList.mjs';
+import { findQuoteAgain } from '../documentCitations.mjs';
+import { documentPageBudget, documentPages, modelQuantityWords, pagesAskedFor } from '../documentSearch.mjs';
 import { applyAssistantProposal as buildAssistantProposal, assistantComponentEntry, assistantContextBudget, assistantFmuEntry, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
 import { mapColumnsToNodes, parseCsv, suggestSymbol } from '../csvImport.mjs';
@@ -753,6 +756,9 @@ let projectTwinSetup = null;
 // Scenarios tried in a live twin's sandbox (src/scenarios.mjs), kept with the project the same way: read on open, written on save,
 // and counted as unsaved work when one is added, renamed or deleted.
 let projectScenarios = [];
+// The documents the assistant is pointed at (docs/projectSchema.md, `documents`), and what this window knows of each (Documents, below).
+let projectDocuments = [];
+const documentRuntime = new Map();
 // The packages this project's Python programs use, { name, version } (docs/projectSchema.md, `python.packages`): kept beside the model
 // like the blocks above, added to when one is installed for it, offered where it is opened next (offerProjectPythonPackages).
 let projectPythonPackages = [];
@@ -3995,6 +4001,7 @@ function changeNodeModel(node, mutate, describe = null) {
             : t('cards.node.error.uniqueSymbols');
         return;
     }
+    markSourcesChangedByHand(before, after);
     const validStateIds = new Set(after.states.map((state) => state.id));
     after.bindings.forEach((binding) => {
         const edge = ownRelationshipById(binding.id);
@@ -5178,6 +5185,8 @@ function stateFieldsRow(node, state, index) {
     $('[data-port-offer]', offer).value = port ? port.direction ?? 'both' : '';
     $('[data-port-offer]', offer).addEventListener('change', (event) => offerStateOutside(state.id, event.target.value));
     row.appendChild(offer);
+    const source = valueSourceLine(state);
+    if (source) row.appendChild(source);
     return row;
 }
 
@@ -5930,6 +5939,8 @@ function renderSourceTermParameters(node, term, container = $('#termParameters')
         $(':scope > button', row).addEventListener('click', () => changeSourceTermModel(node, term.id, (snapshotTerm) => {
             snapshotTerm.parameters = snapshotTerm.parameters.filter((candidate) => candidate.id !== parameter.id);
         }, (after) => cardEdit.removed('parameter', cardEdit.itemName(parameter), after.title)));
+        const source = valueSourceLine(linkedShared ?? ownParameter);
+        if (source) row.appendChild(source);
         container.appendChild(row);
     });
 }
@@ -6433,6 +6444,7 @@ function changeEdgeModel(definition, mutate, describe = null) {
             : t('cards.parameter.duplicateSymbol');
         return;
     }
+    markSourcesChangedByHand(before, after);
     applyEdgeModel(definition, after);
     recordHistory({
         undo: () => applyEdgeModel(definition, before),
@@ -6722,6 +6734,8 @@ function renderEdgeEditor(definition) {
         $(':scope > button', row).addEventListener('click', () => changeEdgeModel(definition, (snapshot) => {
             snapshot.parameters = snapshot.parameters.filter((candidate) => candidate.id !== parameter.id);
         }, (after) => cardEdit.removed('parameter', cardEdit.itemName(parameter), after.title)));
+        const source = valueSourceLine(linkedShared ?? ownParameter);
+        if (source) row.appendChild(source);
         parameterContainer.appendChild(row);
     });
     const implementationKind = definition.implementation?.kind ?? 'equation';
@@ -10392,6 +10406,7 @@ function changeSharedParameter(id, mutate) {
     const before = structuredClone(model.sharedParameters);
     const after = structuredClone(before);
     mutate(after.find((candidate) => candidate.id === id));
+    markSourcesChangedByHand(before, after);
     const apply = (list) => {
         model.sharedParameters = structuredClone(list);
         updateValidationStatus();
@@ -10461,7 +10476,9 @@ function parameterRowCells(entry, { locked, indent = false }) {
         cell(link);
         return row;
     }
-    cell(parameter.name);
+    const nameCell = cell(parameter.name);
+    const source = valueSourceLine(parameter);
+    if (source) nameCell.append(source);
     cell(parameter.symbol).className = 'symbolCell';
 
     const showError = (control, message) => {
@@ -14391,6 +14408,9 @@ async function loadProjectDocumentNow(document, {
     projectIntendedGrowth = normalizeIntendedGrowth(document?.intendedGrowth);
     projectTwinSetup = normalizeTwinSetup(document?.twin);
     projectScenarios = normalizeScenarios(document?.scenarios);
+    projectDocuments = normalizeDocuments(document?.documents);
+    documentRuntime.clear();
+    refreshDocumentStatuses().catch(() => {});
     projectPythonPackages = normalizePythonPackages(document?.python?.packages);
     setAssistantWriteInCpp(null);
     projectOwnership = normalizeOwnership(document?.ownership, document?.copyright);
@@ -14704,6 +14724,42 @@ const assistantPanelLayout = createAssistantPanelLayout({
     }
 });
 
+// A value's source in the proposal card (docs/proposals/assistantDocuments.md): the document, page and quote, which open the page; or why
+// the quote did not hold, and for a changed value held back for it, the choice to apply it all the same.
+function assistantCitationLine(citation) {
+    const line = document.createElement('p');
+    line.className = `assistantCitation ${citation.status === 'found' ? 'found' : 'notFound'}`;
+    if (citation.status === 'found') {
+        const open = Object.assign(document.createElement('button'), { type: 'button', className: 'documentSource', textContent: t('documents.from', { name: citation.document, page: citation.page }) });
+        open.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(citation.documentId, citation.page); });
+        line.append(open, ' ', Object.assign(document.createElement('q'), { textContent: citation.quote }));
+        if (citation.from) line.append(' ', Object.assign(document.createElement('small'), { textContent: t('documents.convertedFrom', { value: formatAssistantValue(citation.from.value), unit: citation.from.unit }) }));
+        return line;
+    }
+    const reason = t(`documents.citation.${citation.status}`, { name: citation.document, page: citation.page, foundOnPage: citation.foundOnPage ?? '' });
+    line.append(Object.assign(document.createElement('strong'), { textContent: t('documents.notFoundInDocument') }), ' ', reason, ' ', Object.assign(document.createElement('q'), { textContent: citation.quote }));
+    if (citation.adding) {
+        line.append(' ', Object.assign(document.createElement('small'), { textContent: t('documents.appliedWithoutSource') }));
+        return line;
+    }
+    const choice = document.createElement('label');
+    choice.className = 'assistantCitationChoice';
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: Boolean(citation.chosen) });
+    box.addEventListener('change', () => {
+        const accepted = new Set(assistantCitationChoices.accepted);
+        if (box.checked) accepted.add(citation.operationIndex);
+        else accepted.delete(citation.operationIndex);
+        assistantCitationChoices = { ...assistantCitationChoices, accepted: [...accepted] };
+        if (assistantCitationChoices.proposal) previewAssistantProposal(assistantCitationChoices.proposal);
+    });
+    choice.append(box, ' ', t('documents.useAnyway'));
+    line.append(choice);
+    return line;
+}
+
+// The values of the proposal on screen whose citations failed and that the person chose to apply all the same, by operation.
+let assistantCitationChoices = { proposal: null, accepted: [] };
+
 // A note shown once at the top of the next proposal (one applied again from another project), then cleared.
 let assistantProposalNote = '';
 
@@ -14744,9 +14800,11 @@ function renderAssistantProposal(proposal, prepared) {
         label.textContent = change.label;
         heading.append(badge, label);
         content.append(heading);
-        if (change.fields?.length) {
+        // A value's source is said in its own line, below, not as a field.
+        const shownFields = (change.fields ?? []).filter((field) => field.field !== 'source');
+        if (shownFields.length) {
             const details = document.createElement('dl');
-            change.fields.forEach((field) => {
+            shownFields.forEach((field) => {
                 const row = document.createElement('div');
                 const name = document.createElement('dt');
                 const values = document.createElement('dd');
@@ -14758,6 +14816,7 @@ function renderAssistantProposal(proposal, prepared) {
             content.append(details);
         }
         item.append(content);
+        if (change.citation) item.append(assistantCitationLine(change.citation));
         // A program the assistant wrote is read before it is applied: it runs on this computer when the model runs.
         if (change.code) {
             const code = document.createElement('details');
@@ -15553,6 +15612,9 @@ async function deleteAssistantConversation(id) {
 
 // Settings › Model assistant › History: how much is kept, and clearing it all.
 async function renderAssistantHistorySettings() {
+    // The documents' text kept to search them again (docs/proposals/assistantDocuments.md): desktop only, beside the history.
+    $('#documentTextSettings').hidden = $('#documentTextNote').hidden = !window.assistantDocuments;
+    if (window.assistantDocuments) window.assistantDocuments.cacheUsage().then(renderDocumentTextUsage, () => {});
     $('#assistantHistorySettings').hidden = !historyStore;
     if (!historyStore) return;
     try {
@@ -15619,11 +15681,17 @@ async function previewAssistantProposal(proposal, { recordOutcome = true } = {})
     let problems = [];
     const revision = ++assistantPreviewRevision;
     showAssistantPanel();
+    // A new proposal starts with no value chosen in spite of its citation; the same one, prepared again, keeps the choices made on its card.
+    if (proposal !== assistantCitationChoices.proposal) assistantCitationChoices = { proposal, accepted: [] };
     try {
+        // Each source is checked against the document as it is now (docs/proposals/assistantDocuments.md, decision 3).
+        const documentText = await documentTextsFor(proposal);
+        if (revision !== assistantPreviewRevision) return { valid: false, superseded: true };
         const baseDocument = serializeModelParts();
         repairable = true;
         const prepared = buildAssistantProposal(baseDocument, proposal, {
             ...assistantProposalOptions(),
+            documents: projectDocuments, documentText, acceptUncited: assistantCitationChoices.accepted,
             ...(assistantWriteInCpp ? { writeInCpp: { programRef: assistantWriteInCpp.programRef, focusEntityId: assistantWriteInCpp.focusEntityId, title: assistantWriteInCpp.title } } : {})
         });
         renderAssistantProposal(proposal, prepared);
@@ -18473,7 +18541,7 @@ const assistantProposalOptions = () => ({
 function assistantModelSummary({ request = '', reference = null, configuration = activeConfigurationRecord() } = {}) {
     // As stage 1 held it: a small array's members relationships, a large array's entry (docs/relationshipArrays.md).
     // With the scenarios tried in the live twin, which the project keeps beside the model, compared as the Scenarios card compares them.
-    const summary = summarizeDocumentForAssistant({ ...serializeModelParts(), scenarios: projectScenarios }, { modelFingerprint: modelFingerprint(serializeProjectDocument()) });
+    const summary = summarizeDocumentForAssistant({ ...serializeModelParts(), scenarios: projectScenarios, documents: projectDocuments }, { modelFingerprint: modelFingerprint(serializeProjectDocument()) });
     const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider);
     const budget = provider?.locality === 'local' ? assistantContextBudget.local : assistantContextBudget.online;
     const referenceIds = (reference?.operations ?? []).flatMap((operation) => Object.entries(operation ?? {})
@@ -19566,7 +19634,7 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         const askedModel = assistantChosenModel(configuration);
         const onModel = (id) => { context.model.answeredBy = id; rememberAssistantResolvedModel(configuration, askedModel, id); };
         await refreshAssistantComponents();
-        const summary = assistantModelSummary({ request, reference, configuration });
+        let summary = await assistantSummaryWithDocuments({ request, reference, configuration });
         const described = assistantDescribed(summary);
         const history = assistantModelHistory();
         // The same request, about the same model, after the same turns, to the same model: its earlier answer is shown again and
@@ -19577,9 +19645,13 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         const earlier = key && !askModel ? await historyStore.findAnswer(key).catch(() => null) : null;
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         const reusedFrom = earlier ? { conversationId: earlier.conversationId, turnId: earlier.turnId, createdAt: earlier.createdAt } : null;
-        const response = earlier ? structuredClone(earlier.reply) : await window.aiProviders.generateProposal(
-            requestUuid, configuration?.uuid ?? configurationUuid, request, summary, history, undefined, reference ?? undefined, { onUsage, onFailure, onModel, account: askAs ?? undefined, model: askedModel ?? undefined }
+        const generate = (uuid, given, repair = undefined) => window.aiProviders.generateProposal(
+            uuid, configuration?.uuid ?? configurationUuid, request, given, history, repair, reference ?? undefined, { onUsage, onFailure, onModel, account: askAs ?? undefined, model: askedModel ?? undefined }
         );
+        let response = earlier ? structuredClone(earlier.reply) : await generate(requestUuid, summary);
+        if (controller.signal.aborted) return { valid: false, cancelled: true };
+        // More of the documents, when the model asked for them: sent, and the request asked again, once.
+        if (!earlier) ({ response, summary } = await answerWithPages(response, { summary, request, configuration, again: (next) => generate(linkedRequestUuid(controller), next) }));
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         // Clear the prompt only once a response has actually arrived, not before sending --
         // losing what was typed to a network hiccup or timeout would be worse than a stale
@@ -19618,10 +19690,14 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
         const repairUuid = crypto.randomUUID();
         controller.signal.addEventListener('abort', () => { window.aiProviders.cancelRequest(repairUuid).catch(() => {}); }, { once: true });
         startAssistantProgress(repairUuid, request);
-        const fixed = await window.aiProviders.generateProposal(
-            repairUuid, configuration?.uuid ?? configurationUuid, request, assistantModelSummary({ request, reference, configuration }), assistantModelHistory(assistantTurnHistory.slice(0, -1)),
+        const repairWith = (uuid, given) => window.aiProviders.generateProposal(
+            uuid, configuration?.uuid ?? configurationUuid, request, given, assistantModelHistory(assistantTurnHistory.slice(0, -1)),
             { error: preview.error.slice(0, 4000), proposal: response }, reference ?? undefined, { onUsage, onFailure, onModel, account: askAs ?? undefined, model: askedModel ?? undefined }
         );
+        let fixed = await repairWith(repairUuid, summary);
+        if (controller.signal.aborted) return { valid: false, cancelled: true };
+        // The repair may ask for pages too (a quote not found, say): given them, once, as the first round is.
+        ({ response: fixed } = await answerWithPages(fixed, { summary, request, configuration, again: (next) => repairWith(linkedRequestUuid(controller), next) }));
         if (controller.signal.aborted) return { valid: false, cancelled: true };
         stopAssistantProgress();
         if (fixed.responseKind === 'elsewhere') {
@@ -19662,6 +19738,433 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
                     : t('assistant.generateAssistantProposal');
         }
     }
+}
+
+// ---- Documents the assistant is pointed at (docs/proposals/assistantDocuments.md, stage 1) ----------------------------------------
+// The project keeps the list (projectDocuments) and, on each value taken from one, its source; never a document, its text or its pages.
+// This window knows more of each, by id (documentRuntime): whether it is found as it was, changed or missing, where it was found, what
+// its first page says, and its text as it is now, read when a request or a check needs it.
+const documentsOffered = () => Boolean(window.assistantDocuments) && !document.documentElement.hasAttribute('data-web-edition');
+// A confidential or encrypted project's documents leave nothing in the temporary folder: their text stays in memory.
+const documentsKeepText = () => !(projectOwnership?.confidential === true || Boolean(currentProjectPassword));
+const documentById = (id) => projectDocuments.find((item) => item.id === id) ?? null;
+// The values taken from a document, as they stand (one changed by hand since is not among them).
+const documentCitations = (id) => citedValues(serializeModelParts()).filter((value) => value.documentId === id && !value.source.changedByHand);
+
+function setProjectDocuments(next) {
+    projectDocuments = next;
+    addonDataUnsaved = true;
+    updateHistoryControls();
+    renderAssistantDocuments();
+}
+
+function sayDocuments(text) {
+    $('#assistantDocumentsStatus').textContent = text;
+    $('#assistantDocumentsStatus').hidden = !text;
+    if (text) $('#statusText').textContent = text;
+}
+
+// The strip: a row for each document, with its pages, where it may be sent (a button, to change it) and whether it is found.
+function renderAssistantDocuments() {
+    $('#assistantDocuments').hidden = !documentsOffered();
+    $('#shareWithDocumentsButton').hidden = !documentsOffered() || !projectDocuments.length;
+    $('#assistantDocumentList').replaceChildren(...projectDocuments.map((item) => {
+        const runtime = documentRuntime.get(item.id) ?? {};
+        const row = document.createElement('li');
+        row.className = `assistantDocument ${runtime.state ?? ''}`;
+        row.dataset.documentId = String(item.id);
+        const name = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentName', textContent: item.name });
+        name.dataset.documentAction = 'open';
+        name.title = [t('documents.openTitle'), ...(runtime.firstLines ?? [])].join('\n');
+        const pages = Object.assign(document.createElement('small'), { textContent: t('documents.pages', { count: item.pages ?? 0 }) });
+        const send = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentSend', textContent: item.sendTo === 'hosted' ? t('documents.hostedAllowed') : t('documents.localOnly') });
+        send.dataset.documentAction = 'send';
+        send.title = item.sendTo === 'hosted' ? t('documents.hostedAllowedTitle') : t('documents.localOnlyTitle');
+        send.setAttribute('aria-pressed', String(item.sendTo === 'hosted'));
+        const state = Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.state === 'missing' ? t('documents.state.missing') : runtime.state === 'changed' ? t('documents.state.changed') : runtime.state === 'found' ? t('documents.state.found') : '' });
+        const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentRemove', textContent: '×' });
+        remove.dataset.documentAction = 'remove';
+        remove.ariaLabel = t('documents.removeLabel', { name: item.name });
+        row.append(name, pages, send, state, remove);
+        return row;
+    }));
+}
+
+// Each path linked (a document) or put into the FMU library (an FMU), as Point to a document… and a drop on the panel do; the status
+// line says what happened.
+async function linkAssistantDocuments(paths) {
+    if (!paths?.length) return;
+    const linked = await window.assistantDocuments.link(paths, currentProjectPath, documentsKeepText());
+    const said = [];
+    let next = projectDocuments;
+    for (const item of linked) {
+        if (item.error) { said.push(t('documents.notLinked', { name: item.name, reason: item.error })); continue; }
+        if (item.fmu) {
+            const added = await window.extensions.addFmu(item.fmu);
+            if (added && !added.error) {
+                installedFmus = null;
+                said.push(t('documents.fmuToLibrary', { name: added.name ?? item.name }));
+            } else said.push(t('documents.notLinked', { name: item.name, reason: added?.error ?? t('notices.fmu.notAdded') }));
+            continue;
+        }
+        const already = sameDocument(next, item);
+        if (already) { said.push(t('documents.alreadyLinked', { name: already.name })); continue; }
+        const entry = documentEntry(nextDocumentId(next), item);
+        next = [...next, entry];
+        documentRuntime.set(entry.id, { state: 'found', firstLines: item.firstLines ?? [], text: null });
+        said.push(t('documents.linked', { name: item.name, count: item.pages }));
+    }
+    if (next !== projectDocuments) setProjectDocuments(next);
+    sayDocuments(said.join(' '));
+}
+
+// Where each document is now, looked at when the project opens and when its window comes back to the front, as linked components are;
+// a change since values were taken from one, or one not found, is said in the notice.
+async function refreshDocumentStatuses({ notify = true } = {}) {
+    if (!documentsOffered() || !projectDocuments.length) {
+        renderAssistantDocuments();
+        $('#documentsNotice').hidden = true;
+        return;
+    }
+    const statuses = await window.assistantDocuments.status(projectDocuments, currentProjectPath).catch(() => []);
+    for (const status of statuses) {
+        const runtime = documentRuntime.get(status.id) ?? {};
+        // A document read before, now another version, is read again when it is needed.
+        const text = runtime.text && runtime.text.sha256 === status.sha256 ? runtime.text : null;
+        documentRuntime.set(status.id, { ...runtime, state: status.state, path: status.path ?? null, text });
+    }
+    renderAssistantDocuments();
+    if (notify) renderDocumentsNotice();
+}
+
+function renderDocumentsNotice() {
+    const lines = [];
+    for (const item of projectDocuments) {
+        const state = documentRuntime.get(item.id)?.state;
+        const cited = documentCitations(item.id).length;
+        if (state === 'changed' && cited) lines.push({ item, text: t('documents.changedSince', { name: item.name, count: cited }), action: 'check', label: t('documents.checkAgain') });
+        else if (state === 'missing') lines.push({ item, text: cited ? t('documents.missingCited', { name: item.name, count: cited }) : t('documents.missing', { name: item.name }), action: 'locate', label: t('documents.locate') });
+    }
+    $('#documentsNotice').hidden = !lines.length;
+    if (!lines.length) return;
+    $('#documentsNoticeTitle').textContent = lines.length === 1 ? lines[0].text : t('documents.severalNeedLooking', { count: lines.length });
+    $('#documentsNoticeLines').replaceChildren(...lines.map((line) => {
+        const row = document.createElement('li');
+        const button = Object.assign(document.createElement('button'), { type: 'button', textContent: line.label });
+        button.dataset.documentAction = line.action;
+        button.dataset.documentId = String(line.item.id);
+        row.append(Object.assign(document.createElement('span'), { textContent: line.text }), button);
+        return row;
+    }));
+}
+
+// A document's text as it is now ({ sha256, pages, firstLines }), read once in this window; null when it cannot be read.
+async function documentTextFor(id) {
+    const item = documentById(id);
+    if (!item) return null;
+    const runtime = documentRuntime.get(id) ?? {};
+    if (runtime.text) return runtime.text;
+    const text = await window.assistantDocuments.text(item, currentProjectPath, documentsKeepText()).catch(() => null);
+    if (!text || text.error) return null;
+    documentRuntime.set(id, { ...documentRuntime.get(id), text, firstLines: text.firstLines ?? [], state: text.sha256 === item.sha256 ? 'found' : 'changed' });
+    return text;
+}
+
+// What the model context says of the documents: each with what its first page says, and whether it is not found or has changed.
+function assistantDocumentsContext(summary) {
+    if (!summary.documents?.length) return summary;
+    return {
+        ...summary,
+        documents: summary.documents.map((item) => {
+            const runtime = documentRuntime.get(item.id) ?? {};
+            return { ...item, ...(runtime.firstLines?.length ? { firstLines: runtime.firstLines } : {}), ...(runtime.state && runtime.state !== 'found' ? { state: runtime.state } : {}) };
+        })
+    };
+}
+
+// The pages a request sends (decisions 4 and 5): of the documents it may send to this provider, those that match it, within the
+// provider's budget. A document still local only is asked about, once, the first time a request would send it to a hosted model;
+// a confidential project's documents go to no hosted model but the person's own vendor account. `asked`: pages the model asked for
+// in a first round ({ document, page } or { document?, lookingFor }), with those already sent.
+async function assistantDocumentPages(request, configuration, { asked = null, sent = [] } = {}) {
+    if (!documentsOffered() || !projectDocuments.length) return { pages: [], withheld: [] };
+    const provider = assistantConfigurationCatalog.providers.find((item) => item.id === configuration?.provider) ?? null;
+    const sendable = documentsSendable(projectDocuments, { provider, endpoint: configuration?.endpoint ?? '', confidential: projectOwnership?.confidential === true });
+    const allowed = new Set(sendable.allowed);
+    const texts = new Map();
+    for (const item of projectDocuments) {
+        if (!allowed.has(item.id) && !sendable.ask.includes(item.id)) continue;
+        const text = await documentTextFor(item.id);
+        if (text) texts.set(item.id, text);
+    }
+    const quantities = modelQuantityWords(serializeModelParts());
+    const budget = provider?.locality === 'local' ? documentPageBudget.local : documentPageBudget.hosted;
+    const offered = projectDocuments.filter((item) => texts.has(item.id)).map((item) => ({ ...item, firstLines: documentRuntime.get(item.id)?.firstLines ?? [] }));
+    const choose = () => (asked
+        ? pagesAskedFor({ asked, documents: offered.filter((item) => allowed.has(item.id)), texts, sent, quantities, budget })
+        : documentPages({ documents: offered.filter((item) => allowed.has(item.id)), texts, request, quantities, budget }));
+    // A local-only document whose pages this request would send is asked about first; refused, it is left out of this request.
+    const wouldSend = (asked
+        ? pagesAskedFor({ asked, documents: offered, texts, sent, quantities, budget })
+        : documentPages({ documents: offered, texts, request, quantities, budget })).map((page) => page.document);
+    const withheld = [];
+    for (const id of [...new Set(wouldSend)].filter((item) => sendable.ask.includes(item))) {
+        const item = documentById(id);
+        if (window.confirm(t('documents.allowHosted', { name: item.name, provider: provider?.name ?? '' }))) {
+            setProjectDocuments(projectDocuments.map((entry) => (entry.id === id ? { ...entry, sendTo: 'hosted' } : entry)));
+            allowed.add(id);
+        } else withheld.push(item.name);
+    }
+    for (const id of sendable.refused) if (texts.has(id) || documentById(id)) withheld.push(documentById(id).name);
+    return { pages: choose(), withheld: [...new Set(withheld)] };
+}
+
+// The model summary for a request, with the documents and the pages it sends; the turn says which documents were not sent.
+async function assistantSummaryWithDocuments({ request, reference, configuration }) {
+    const summary = assistantDocumentsContext(assistantModelSummary({ request, reference, configuration }));
+    const { pages, withheld } = await assistantDocumentPages(request, configuration);
+    if (withheld.length) sayDocuments(t('documents.notSent', { names: formatList(withheld), count: withheld.length }));
+    return pages.length ? { ...summary, documentPages: pages } : summary;
+}
+
+// A model's answer asking for more of the documents ({ responseKind: 'pages' }) is given them, once: the pages it named or looked for,
+// and the same request asked again with them (`again(summary)`). Returns the answer and the summary it was given.
+async function answerWithPages(response, { summary, request, configuration, again }) {
+    if (response?.responseKind !== 'pages') return { response, summary };
+    const { pages, withheld } = await assistantDocumentPages(request, configuration, { asked: response.pages, sent: summary.documentPages ?? [] });
+    if (withheld.length) sayDocuments(t('documents.notSent', { names: formatList(withheld), count: withheld.length }));
+    const next = { ...summary, documentPages: [...(summary.documentPages ?? []), ...pages] };
+    const second = await again(next);
+    if (second?.responseKind === 'pages') throw new LocalizedError('documents.pagesTwice');
+    return { response: second, summary: next };
+}
+// A second request's id, cancelled with the first.
+function linkedRequestUuid(controller) {
+    const uuid = crypto.randomUUID();
+    controller.signal.addEventListener('abort', () => { window.aiProviders.cancelRequest(uuid).catch(() => {}); }, { once: true });
+    return uuid;
+}
+
+// The texts a proposal's sources are checked against: of each document a source names.
+async function documentTextsFor(proposal) {
+    const ids = new Set((proposal?.operations ?? []).map((operation) => operation?.source?.document).filter((id) => Number.isInteger(id)));
+    const texts = new Map();
+    // Each checked against the file as it is now: one changed since the window was last in front is read again.
+    if (ids.size) await refreshDocumentStatuses({ notify: false });
+    for (const id of ids) {
+        const text = await documentTextFor(id);
+        if (text) texts.set(id, text);
+    }
+    return texts;
+}
+
+function openDocumentAt(id, page = 1) {
+    const item = documentById(id);
+    if (!item) return;
+    window.assistantDocuments.open(item, currentProjectPath, page).then((opened) => {
+        if (!opened) sayDocuments(t('documents.missing', { name: item.name }));
+    }).catch((error) => sayDocuments(localizedMessage(error)));
+}
+
+// The project's documents as an agent reads them (docs/proposals/assistantDocuments.md): each with where it is on this computer now, so
+// the agent reads it itself and cites it by its id in change_model; the app checks each citation against the document's text.
+function agentDocuments() {
+    if (!projectDocuments.length) return {};
+    return { documents: projectDocuments.map((item) => ({ ...item, path: documentRuntime.get(item.id)?.path ?? null, state: documentRuntime.get(item.id)?.state ?? null })) };
+}
+
+// A value's source on its card (a parameter's row, a state's fields): "From pump-datasheet.pdf, page 4", which opens the page, the quote
+// on hover; or that it was changed by hand since. Null for a value with no source.
+function valueSourceLine(holder) {
+    if (!holder?.source) return null;
+    const line = document.createElement('p');
+    line.className = 'valueSourceLine';
+    line.append(documentSourceButton(holder.source));
+    return line;
+}
+
+// A value's source as a button: "From pump.pdf, page 4", the quote on hover, opening the page; or a note that it was changed by hand.
+function documentSourceButton(source, { name = documentById(source?.documentId)?.name ?? t('documents.aDocument') } = {}) {
+    if (source.changedByHand) return Object.assign(document.createElement('small'), { className: 'documentSource changedByHand', textContent: t('documents.changedByHand', { name }) });
+    const button = Object.assign(document.createElement('button'), { type: 'button', className: 'documentSource', textContent: t('documents.from', { name, page: source.page }) });
+    button.title = `“${source.quote}”`;
+    button.addEventListener('click', (event) => { event.stopPropagation(); openDocumentAt(source.documentId, source.page); });
+    return button;
+}
+
+// Check again: each value taken from a changed document looked for in its new version; what moved takes its new page, what changed is
+// shown with the new text to take (through the assistant) or leave, and what vanished loses its source. Use the new version keeps the
+// document's new fingerprint.
+async function checkDocumentAgain(id) {
+    const item = documentById(id);
+    if (!item) return;
+    documentRuntime.set(id, { ...documentRuntime.get(id), text: null });
+    const text = await documentTextFor(id);
+    if (!text) { sayDocuments(t('documents.missing', { name: item.name })); return; }
+    const cited = documentCitations(id);
+    const found = cited.map((value) => ({ value, again: findQuoteAgain(value.source, text) }));
+    $('#documentCheckTitle').textContent = item.name;
+    $('#documentCheckIntro').textContent = t('documents.checkAgainIntro', { count: cited.length });
+    $('#documentCheckList').replaceChildren(...found.map(({ value, again }) => {
+        const row = document.createElement('li');
+        const what = value.owner ? `${value.symbol} (${value.owner})` : value.symbol;
+        const said = again.status === 'same' ? t('documents.again.same', { what, page: again.page })
+            : again.status === 'moved' ? t('documents.again.moved', { what, from: value.source.page, page: again.page })
+                : again.status === 'changed' ? t('documents.again.changed', { what, page: again.page, quote: value.source.quote, text: again.text })
+                    : t('documents.again.vanished', { what, quote: value.source.quote });
+        row.append(Object.assign(document.createElement('span'), { textContent: said }));
+        if (again.status === 'changed') {
+            const ask = Object.assign(document.createElement('button'), { type: 'button', textContent: t('documents.again.askAssistant') });
+            ask.addEventListener('click', () => {
+                $('#documentCheckDialog').close();
+                showAssistantPanel();
+                $('#assistantPrompt').value = t('documents.again.request', { what, name: item.name, page: again.page, text: again.text });
+                fitAssistantPrompt();
+                $('#assistantPrompt').focus();
+            });
+            row.append(ask);
+        }
+        return row;
+    }));
+    const dialog = $('#documentCheckDialog');
+    const choice = await new Promise((resolve) => {
+        const finish = (value) => { dialog.removeEventListener('close', onClose); resolve(value); };
+        const onClose = () => finish(dialog.returnValue === 'use');
+        dialog.addEventListener('close', onClose);
+        $('#documentCheckDone').value = 'use';
+        dialog.returnValue = '';
+        dialog.showModal();
+    });
+    if (!choice) return;
+    // The new version: sources that moved take their new page; those whose words changed or vanished lose theirs (the value stays).
+    const updates = new Map(found.map(({ value, again }) => [`${value.kind}:${value.id}`, again]));
+    applyDocumentSources((kind, id_, source) => {
+        if (source.documentId !== id || source.changedByHand) return source;
+        const again = updates.get(`${kind}:${id_}`);
+        if (!again || again.status === 'same') return source;
+        if (again.status === 'moved') return { ...source, page: again.page };
+        return null;
+    });
+    setProjectDocuments(projectDocuments.map((entry) => (entry.id === id ? { ...entry, sha256: text.sha256, pages: text.pages.length } : entry)));
+    documentRuntime.set(id, { ...documentRuntime.get(id), state: 'found' });
+    renderAssistantDocuments();
+    renderDocumentsNotice();
+    sayDocuments(t('documents.checkedAgain', { name: item.name }));
+}
+
+async function locateDocument(id) {
+    const item = documentById(id);
+    if (!item) return;
+    const located = await window.assistantDocuments.locate(item, currentProjectPath, documentsKeepText());
+    if (!located) return;
+    if (located.error) { sayDocuments(t('documents.notLinked', { name: item.name, reason: located.error })); return; }
+    setProjectDocuments(projectDocuments.map((entry) => (entry.id === id ? { ...entry, link: located.link } : entry)));
+    documentRuntime.set(id, { state: located.sha256 === item.sha256 ? 'found' : 'changed', firstLines: located.firstLines ?? [], text: null });
+    renderAssistantDocuments();
+    renderDocumentsNotice();
+    sayDocuments(t('documents.located', { name: item.name, changed: String(located.sha256 !== item.sha256) }));
+}
+
+// Share with documents…: a folder with the project and a copy of each document it links, side by side, the links written relative to it,
+// so the folder opens with every source on another computer. The one copy of a document Konjugate makes, and only when asked.
+async function shareWithDocuments() {
+    if (!projectDocuments.length) return;
+    const stem = shownFilename(currentProjectFilename).replace(/\.kjt$/i, '');
+    const folder = await window.assistantDocuments.shareFolder(t('documents.shareFolderName', { name: stem }));
+    if (!folder) return;
+    const { documents, missing } = await window.assistantDocuments.copyInto(folder, projectDocuments, currentProjectPath);
+    syncComponents();
+    const content = await projectFileForSaving(projectFileDocument(serializeProjectDocument(), stampOwnership(projectOwnership, { now: new Date(), version: runningVersion }), { documents }));
+    const separator = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
+    const result = await window.projectFiles.save(`${folder}${separator}${stem}.kjt`, content, `${stem}.kjt`, currentProjectPassword, null);
+    if (!result) return;
+    sayDocuments(missing.length ? t('documents.sharedMissing', { folder, names: formatList(missing), count: missing.length }) : t('documents.shared', { folder, count: documents.length }));
+}
+
+// Every value source in the model rewritten by `change(kind, id, source)` (null takes it away), as one change that Undo takes back.
+function applyDocumentSources(change) {
+    const before = serializeModelParts();
+    const document_ = structuredClone(before);
+    let changed = false;
+    const visit = (holder, kind) => {
+        if (!holder?.source) return;
+        const next = change(kind, holder.id, holder.source);
+        if (next === holder.source) return;
+        changed = true;
+        if (next) holder.source = next;
+        else delete holder.source;
+    };
+    for (const node of document_.nodes) {
+        for (const state of node.states ?? []) visit(state, 'state');
+        for (const term of node.sourceTerms ?? []) for (const parameter of term.parameters ?? []) visit(parameter, 'parameter');
+        for (const reset of node.resets ?? []) for (const parameter of reset.parameters ?? []) visit(parameter, 'parameter');
+    }
+    for (const edge of document_.edges) {
+        for (const parameter of edge.parameters ?? []) visit(parameter, 'parameter');
+        for (const reset of edge.resets ?? []) for (const parameter of reset.parameters ?? []) visit(parameter, 'parameter');
+    }
+    for (const parameter of document_.sharedParameters ?? []) visit(parameter, 'parameter');
+    if (!changed) return;
+    replaceModelContents(document_);
+    recordHistory({ undo: () => replaceModelContents(before), redo: () => replaceModelContents(document_) });
+}
+
+if (window.assistantDocuments) {
+    $('#pointToDocument').addEventListener('click', async () => linkAssistantDocuments(await window.assistantDocuments.choose()));
+    $('#assistantDocumentList').addEventListener('click', (event) => {
+        const button = event.target.closest('[data-document-action]');
+        const id = Number(button?.closest('[data-document-id]')?.dataset.documentId);
+        if (!button || !documentById(id)) return;
+        const item = documentById(id);
+        if (button.dataset.documentAction === 'open') openDocumentAt(id, 1);
+        else if (button.dataset.documentAction === 'send') {
+            setProjectDocuments(projectDocuments.map((entry) => (entry.id === id ? { ...entry, sendTo: entry.sendTo === 'hosted' ? 'local' : 'hosted' } : entry)));
+            sayDocuments(documentById(id).sendTo === 'hosted' ? t('documents.nowHosted', { name: item.name }) : t('documents.nowLocal', { name: item.name }));
+        } else if (button.dataset.documentAction === 'remove') {
+            // A document values were taken from stays listed, so their sources keep a document to open.
+            const cited = documentCitations(id).length;
+            if (cited) { sayDocuments(t('documents.cannotRemove', { name: item.name, count: cited })); return; }
+            setProjectDocuments(projectDocuments.filter((entry) => entry.id !== id));
+            documentRuntime.delete(id);
+            sayDocuments(t('documents.removed', { name: item.name }));
+        }
+    });
+    $('#documentsNoticeLines').addEventListener('click', (event) => {
+        const button = event.target.closest('[data-document-action]');
+        if (!button) return;
+        const id = Number(button.dataset.documentId);
+        if (button.dataset.documentAction === 'check') checkDocumentAgain(id);
+        else if (button.dataset.documentAction === 'locate') locateDocument(id);
+    });
+    $('#closeDocumentsNotice').addEventListener('click', () => { $('#documentsNotice').hidden = true; });
+    $('#documentCheckCancel').addEventListener('click', () => $('#documentCheckDialog').close());
+    $('#shareWithDocumentsButton').addEventListener('click', () => shareWithDocuments().catch((error) => sayDocuments(localizedMessage(error))));
+    // A file dropped on the panel is linked as Point to a document… links it; an FMU goes into the FMU library.
+    $('#assistantPanel').addEventListener('dragover', (event) => {
+        if (!documentsOffered() || ![...(event.dataTransfer?.items ?? [])].some((item) => item.kind === 'file')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'link';
+    });
+    $('#assistantPanel').addEventListener('drop', (event) => {
+        if (!documentsOffered() || !event.dataTransfer?.files?.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        linkAssistantDocuments([...event.dataTransfer.files].map((file) => window.assistantDocuments.pathOf(file)).filter(Boolean));
+    });
+    let documentsFocusTimer = null;
+    window.addEventListener('focus', () => {
+        clearTimeout(documentsFocusTimer);
+        documentsFocusTimer = setTimeout(() => { if (projectDocuments.length) refreshDocumentStatuses(); }, 400);
+    });
+    $('#clearDocumentText').addEventListener('click', async () => { renderDocumentTextUsage(await window.assistantDocuments.clearCache()); });
+}
+
+function renderDocumentTextUsage(usage) {
+    const megabytes = (usage?.bytes ?? 0) / (1024 * 1024);
+    $('#documentTextUsage').textContent = usage?.documents
+        ? t('documents.textKeptUsage', { size: megabytes < 1 ? `${Math.max(1, Math.round((usage.bytes ?? 0) / 1024))} KB` : `${megabytes.toFixed(1)} MB`, count: usage.documents })
+        : t('documents.textKeptNone');
+    $('#clearDocumentText').disabled = !usage?.documents;
 }
 
 // ---- Another answer to the same request (docs/aiAssistantGuide.md, "Another proposal"): Regenerate asks the model again,
@@ -19769,11 +20272,16 @@ async function regenerateAssistantProposal(note = '', configurationUuid = $('#as
     let answeredBy = '';
     const onModel = (id) => { answeredBy = id; rememberAssistantResolvedModel(chosen, assistantChosenModel(chosen), id); };
     await refreshAssistantComponents();
-    const summary = assistantModelSummary({ request: `${turn.request} ${note}`, reference: turn.referenceSource ?? null, configuration: chosen });
+    let summary = await assistantSummaryWithDocuments({ request: `${turn.request} ${note}`, reference: turn.referenceSource ?? null, configuration: chosen });
     const history = assistantModelHistory(assistantTurnHistory.slice(0, assistantTurnHistory.indexOf(turn)));
     const configuration = chosen?.uuid ?? configurationUuid;
     const alternatives = { earlier: versions.map((version) => version.reply).filter((reply) => reply?.responseKind === 'proposal'), note: note.trim() };
-    const ask = (uuid, repair) => window.aiProviders.generateProposal(uuid, configuration, turn.request, summary, history, repair, turn.referenceSource ?? undefined, { onUsage, alternatives, onModel, account: assistantChosenAccount(chosen)?.id, model: assistantChosenModel(chosen) ?? undefined });
+    const askWith = (uuid, given, repair) => window.aiProviders.generateProposal(uuid, configuration, turn.request, given, history, repair, turn.referenceSource ?? undefined, { onUsage, alternatives, onModel, account: assistantChosenAccount(chosen)?.id, model: assistantChosenModel(chosen) ?? undefined });
+    const ask = async (uuid, repair) => {
+        const answered = await answerWithPages(await askWith(uuid, summary, repair), { summary, request: turn.request, configuration: chosen, again: (next) => askWith(linkedRequestUuid(controller), next, repair) });
+        summary = answered.summary;
+        return answered.response;
+    };
     // Back to the version that was on screen, after a cancel or a failure, with what went wrong said under it.
     const restore = async (message = '') => {
         if (used) updateAssistantTurnOutcome(turn, turn.outcome, { usage: addUsage(turn.usage ?? null, used) });
@@ -20030,9 +20538,10 @@ const agentHandlers = {
     },
     async describe(_params, agent) {
         requireAgentConsent(agent);
+        await refreshDocumentStatuses({ notify: false }).catch(() => {});
         await refreshAssistantComponents();
         return {
-            title: agentProjectTitle(), file: currentProjectPath ? currentProjectPath.split(/[\\/]/).pop() : null, document: { ...serializeProjectDocument(), scenarios: projectScenarios }, result: agentResultInfo(),
+            title: agentProjectTitle(), file: currentProjectPath ? currentProjectPath.split(/[\\/]/).pop() : null, document: { ...serializeProjectDocument(), scenarios: projectScenarios, ...agentDocuments() }, result: agentResultInfo(),
             components: assistantComponentEntries(), fmus: assistantFmuEntries()
         };
     },
@@ -20383,7 +20892,10 @@ window.konjugateAssistant = Object.freeze({
     discardProposal: discardAssistantProposal,
     dismissClarification: dismissAssistantClarification,
     getTurnHistory: () => structuredClone(assistantTurnHistory),
-    resetConversation: resetAssistantConversation
+    resetConversation: resetAssistantConversation,
+    // Point to documents as Point to a document… does, with the paths it would have chosen.
+    linkDocuments: linkAssistantDocuments,
+    getDocuments: () => structuredClone(projectDocuments)
 });
 
 
@@ -24504,11 +25016,12 @@ function projectFileContent(projectDocument, ownership) {
 }
 
 // The document a project file holds, before it is made text.
-function projectFileDocument(projectDocument, ownership) {
+// `documents`: the documents the assistant is pointed at, as written (Share with documents writes them linked beside the copy).
+function projectFileDocument(projectDocument, ownership, { documents = projectDocuments } = {}) {
     // Relationship arrays packed as the file holds them, a member compared with its array as saving writes a relationship; a model without
     // arrays is written as it is.
     projectDocument = fileFormOfHeld(heldRelationshipArrays(projectDocument));
-    return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectIntendedGrowth ? { intendedGrowth: projectIntendedGrowth } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
+    return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(documents.length ? { documents } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectIntendedGrowth ? { intendedGrowth: projectIntendedGrowth } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
 }
 
 function projectFileText(fileDocument) {

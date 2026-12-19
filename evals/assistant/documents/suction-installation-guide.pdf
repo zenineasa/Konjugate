@@ -1,0 +1,97 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R 12 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Title (Suction line installation guide) /Producer (Konjugate tests) >>
+endobj
+5 0 obj
+<< /Length 236 >>
+stream
+BT /F1 14 Tf 50 800 Td (SUCTION LINE INSTALLATION GUIDE) Tj ET
+BT /F1 10 Tf 50 780 Td (For pump P-101 and its suction header.) Tj ET
+BT /F1 10 Tf 50 764 Td () Tj ET
+BT /F1 10 Tf 50 748 Td (Read the whole guide before installing.) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 205 >>
+stream
+BT /F1 14 Tf 50 800 Td (GENERAL) Tj ET
+BT /F1 10 Tf 50 780 Td (Lay suction lines with a steady rise towards the pump.) Tj ET
+BT /F1 10 Tf 50 764 Td (Support every line within 0.5 m of each fitting.) Tj ET
+
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 207 >>
+stream
+BT /F1 14 Tf 50 800 Td (FLUSHING) Tj ET
+BT /F1 10 Tf 50 780 Td (Flush each line with clean water before first start.) Tj ET
+BT /F1 10 Tf 50 764 Td (Check the strainer after the first hour of running.) Tj ET
+
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+11 0 obj
+<< /Length 688 >>
+stream
+BT /F1 14 Tf 50 800 Td (LINE DATA) Tj ET
+BT /F1 10 Tf 50 780 Td (Line) Tj ET
+BT /F1 10 Tf 210 780 Td (Quantity) Tj ET
+BT /F1 10 Tf 370 780 Td (Value) Tj ET
+BT /F1 10 Tf 530 780 Td (Unit) Tj ET
+BT /F1 10 Tf 50 764 Td (Line S-1) Tj ET
+BT /F1 10 Tf 210 764 Td (fluid inertance) Tj ET
+BT /F1 10 Tf 370 764 Td (1.39E5) Tj ET
+BT /F1 10 Tf 530 764 Td (kg/m4) Tj ET
+BT /F1 10 Tf 50 748 Td (Line S-2) Tj ET
+BT /F1 10 Tf 210 748 Td (fluid inertance) Tj ET
+BT /F1 10 Tf 370 748 Td (9.76E6) Tj ET
+BT /F1 10 Tf 530 748 Td (kg/m4) Tj ET
+BT /F1 10 Tf 50 732 Td (Line S-3) Tj ET
+BT /F1 10 Tf 210 732 Td (fluid inertance) Tj ET
+BT /F1 10 Tf 370 732 Td (1.05E7) Tj ET
+BT /F1 10 Tf 530 732 Td (kg/m4) Tj ET
+
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 11 0 R >>
+endobj
+xref
+0 13
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000141 00000 n 
+0000000238 00000 n 
+0000000328 00000 n 
+0000000615 00000 n 
+0000000741 00000 n 
+0000000997 00000 n 
+0000001123 00000 n 
+0000001381 00000 n 
+0000001508 00000 n 
+0000002248 00000 n 
+trailer
+<< /Size 13 /Root 1 0 R /Info 4 0 R >>
+startxref
+2376
+%%EOF

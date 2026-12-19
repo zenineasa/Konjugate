@@ -26,6 +26,7 @@ import {
 } from './integrationMethods.mjs';
 import { scheduleProblem } from './parameterSchedule.mjs';
 import { elsewhereTopic } from './assistantCoverage.mjs';
+import { checkCitation } from './documentCitations.mjs';
 import { modelFingerprint } from './scenarios.mjs';
 import { readResetCondition, readResetValue, relationshipResetAdds, relationshipResetCandidates, relationshipResetFromFields, requiresWithResets, resetAdds, resetBindingCandidates, resetFromFields } from './resets.mjs';
 
@@ -151,8 +152,22 @@ const parameterSummary = (parameter, sharedById = new Map()) => {
         id: parameter.id, name: parameter.name, symbol: parameter.symbol, value: shared ? shared.value : parameter.value, unit: parameter.unit ?? '',
         ...(mode && mode !== 'constant' ? { mode } : {}),
         ...(parameter.sharedParameterId !== undefined ? { sharedParameterId: parameter.sharedParameterId } : {}),
-        ...(parameter.schedule ? { schedule: scheduleSummaryFor(parameter.schedule) } : shared?.schedule ? { scheduled: true } : {})
+        ...(parameter.schedule ? { schedule: scheduleSummaryFor(parameter.schedule) } : shared?.schedule ? { scheduled: true } : {}),
+        ...sourceSummary(shared ?? parameter)
     };
+};
+// Where a value was taken from (docs/proposals/assistantDocuments.md): the document by its id and the page; a value changed by hand since
+// says so, without them.
+const sourceSummary = (holder) => {
+    const source = holder?.source;
+    if (!source || typeof source !== 'object') return {};
+    return { source: source.changedByHand ? { document: source.documentId, changedByHand: true } : { document: source.documentId, page: source.page } };
+};
+// The documents the person pointed the assistant at (docs/projectSchema.md, `documents`): each by its id, name and number of pages, and
+// whether it may go to a hosted model. Konjugate adds what its first page says and the pages a request needs (assistantDocuments.md).
+const documentsSummary = (document) => {
+    const documents = Array.isArray(document.documents) ? document.documents : [];
+    return documents.length ? { documents: documents.map((item) => ({ id: item.id, name: item.name, pages: item.pages, sendTo: item.sendTo === 'hosted' ? 'hosted' : 'local', ...(item.path ? { path: item.path } : {}) })) } : {};
 };
 // A shared parameter's schedule (docs/projectSchema.md, `schedule`): its samples as they are, or for a long one how many, the first and the
 // last, so a schedule of a year's hours does not fill the model context.
@@ -271,7 +286,8 @@ export function summarizeDocumentForAssistant(document, { modelFingerprint: fing
                 states: node.states.map((state) => ({
                     id: state.id, name: state.name, symbol: state.symbol, initialValue: state.initialValue, unit: state.unit,
                     ...(isUpdate(state) ? { kind: 'update' } : {}),
-                    ...(state.numerics?.absoluteTolerance !== undefined ? { absoluteTolerance: state.numerics.absoluteTolerance } : {})
+                    ...(state.numerics?.absoluteTolerance !== undefined ? { absoluteTolerance: state.numerics.absoluteTolerance } : {}),
+                    ...sourceSummary(state)
                 })),
                 ...(updates ? { updates: updates.updates, ...(updates.updates === 'settle' && updates.limit !== 1000 ? { updatesLimit: updates.limit } : {}) } : {}),
                 ...(terms.length ? { sourceTerms: terms } : {}),
@@ -315,7 +331,8 @@ export function summarizeDocumentForAssistant(document, { modelFingerprint: fing
         ...((document.subsystems ?? []).length ? { subsystems: document.subsystems.map((record) => subsystemSummary(document, record)) } : {}),
         ...(portsSummary(document)),
         run: runSummary(document),
-        ...scenariosSummary(document, fingerprint)
+        ...scenariosSummary(document, fingerprint),
+        ...documentsSummary(document)
     };
 }
 
@@ -514,6 +531,18 @@ function validElsewhereTopics(topics) {
     if (!known) throw new AssistantProposalError('assistant.proposal.notElsewhereTopics', { topics: JSON.stringify(topics ?? null).slice(0, 200) });
 }
 
+// An answer asking for more of the person's documents (docs/proposals/assistantDocuments.md): pages by number of a document, or what to
+// look for, in one document or all; one to ten. Never applied: Konjugate sends them and asks again, once.
+export function validateAssistantPagesRequest(answer) {
+    const pages = answer?.pages;
+    const valid = Array.isArray(pages) && pages.length >= 1 && pages.length <= 10 && pages.every((item) => item && typeof item === 'object' && !Array.isArray(item)
+        && (item.document === undefined || (Number.isInteger(item.document) && item.document >= 1))
+        && ((Number.isInteger(item.page) && item.page >= 1 && item.document !== undefined && item.lookingFor === undefined)
+            || (item.page === undefined && typeof item.lookingFor === 'string' && item.lookingFor.trim())));
+    if (!valid) throw new AssistantProposalError('assistant.proposal.notPagesRequest', { field: 'pages' });
+    return true;
+}
+
 // An answer that the request is done in the app: the topics it names, and an optional note. Like a clarification, never applied.
 export function validateAssistantElsewhere(answer) {
     if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw new AssistantProposalError('assistant.proposal.elsewhereNotObject');
@@ -666,6 +695,26 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             parameter.mode = shared.value.mode ?? 'constant';
         }
         return parameter;
+    };
+    // A value's source (docs/proposals/assistantDocuments.md, decision 3): { document, page, quote }, checked against the document's text
+    // (`options.documentText`, a Map of document id → { pages }) before it is kept. Returns null with no source; else { held, citation },
+    // `held` true when the citation failed and the value is not to be applied: an update held back unless the person chose it
+    // (`options.acceptUncited`, the operations' indices); a value of something new is applied whatever, as it needs one, but without a
+    // source. `citation` goes on the change, for the proposal card: the document's name, page, quote, status and what the quote said.
+    const accepted = new Set(options.acceptUncited ?? []);
+    const citeValue = (operation, operationIndex, value, unit, { adding = false } = {}) => {
+        const source = operation.source;
+        if (source === undefined) return null;
+        if (!source || typeof source !== 'object' || Array.isArray(source)) throw new AssistantProposalError('assistant.proposal.notSource', { field: 'source' }, operationIndex);
+        const linked = (options.documents ?? []).find((item) => item.id === source.document);
+        if (!linked) throw new AssistantProposalError('assistant.proposal.noDocument', { reference: String(source.document ?? '') }, operationIndex);
+        const result = checkCitation({ source, value, unit }, options.documentText?.get?.(linked.id) ?? null);
+        const quote = String(source.quote ?? '').trim();
+        const found = result.status === 'found';
+        const citation = { documentId: linked.id, document: linked.name, page: Number(source.page), quote, status: result.status,
+            ...(result.from ? { from: result.from } : {}), ...(result.foundOnPage ? { foundOnPage: result.foundOnPage } : {}),
+            ...(found ? {} : { operationIndex, chosen: accepted.has(operationIndex), adding }) };
+        return { record: found ? { documentId: linked.id, page: Number(source.page), quote } : null, held: !found && !adding && !accepted.has(operationIndex), citation };
     };
     const clearEdgeEquation = (edge) => {
         edge.equation = '';
@@ -971,9 +1020,11 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 unit: typeof operation.unit === 'string' ? operation.unit.trim() : '',
                 ...(operation.stateKind !== undefined ? { kind: requireStateKind(operation.stateKind, operationIndex) } : {})
             };
+            const cited = citeValue(operation, operationIndex, state.initialValue, state.unit, { adding: true });
+            if (cited?.record) state.source = cited.record;
             allocate(operation, 'state', state, node, operationIndex);
             node.states.push(state);
-            changes.push({ kind: operation.kind, action: 'add', entityId: state.id, focusEntityId: node.id, label: t('assistant.change.addState', { symbol, node: node.name }) });
+            changes.push({ kind: operation.kind, action: 'add', entityId: state.id, focusEntityId: node.id, label: t('assistant.change.addState', { symbol, node: node.name }), ...(cited ? { citation: cited.citation } : {}) });
             break;
         }
         case 'addSourceTerm': {
@@ -1070,9 +1121,13 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             const parameter = buildParameter(operation, operationIndex);
             const { symbol } = parameter;
             ensureUniqueSymbol(edge.parameters, symbol, `Relationship “${edge.name}”`, operationIndex);
+            // A linked parameter's value is its shared parameter's, so its source is the shared one's too.
+            if (operation.source !== undefined && parameter.sharedParameterId !== undefined) throw new AssistantProposalError('assistant.proposal.parameterIsShared', { reference: String(parameter.sharedParameterId) }, operationIndex);
+            const cited = citeValue(operation, operationIndex, parameter.value, parameter.unit, { adding: true });
+            if (cited?.record) parameter.source = cited.record;
             allocate(operation, 'parameter', parameter, edge, operationIndex);
             edge.parameters.push(parameter);
-            changes.push({ kind: operation.kind, action: 'add', entityId: parameter.id, focusEntityId: edge.id, label: t('assistant.change.addParameter', { symbol, owner: edge.name }) });
+            changes.push({ kind: operation.kind, action: 'add', entityId: parameter.id, focusEntityId: edge.id, label: t('assistant.change.addParameter', { symbol, owner: edge.name }), ...(cited ? { citation: cited.citation } : {}) });
             break;
         }
         case 'addSharedParameter': {
@@ -1080,10 +1135,12 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
             if (operation.schedule !== undefined && operation.schedule !== null) parameter.schedule = requireSchedule(operation.schedule, operationIndex);
             document.sharedParameters ??= [];
             ensureUniqueSymbol(document.sharedParameters, parameter.symbol, 'The shared parameters', operationIndex);
+            const cited = citeValue(operation, operationIndex, parameter.value, parameter.unit, { adding: true });
+            if (cited?.record) parameter.source = cited.record;
             allocate(operation, 'parameter', parameter, { name: 'shared parameters' }, operationIndex);
             entities.get(parameter.id).shared = true;
             document.sharedParameters.push(parameter);
-            changes.push({ kind: operation.kind, action: 'add', entityId: parameter.id, label: t('assistant.change.addSharedParameter', { symbol: parameter.symbol }) });
+            changes.push({ kind: operation.kind, action: 'add', entityId: parameter.id, label: t('assistant.change.addSharedParameter', { symbol: parameter.symbol }), ...(cited ? { citation: cited.citation } : {}) });
             break;
         }
         case 'updateNode': {
@@ -1163,10 +1220,18 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                 if (next.numerics) state.numerics = next.numerics;
                 else delete state.numerics;
             }
+            // Its initial value's source: kept when the citation holds; a value held back is not changed; any other change of the value or
+            // its unit takes the old source away.
+            const cited = citeValue(operation, operationIndex, state.initialValue, state.unit);
+            if (cited?.held) {
+                state.initialValue = before.initialValue;
+                state.unit = before.unit;
+            } else if (cited?.record) state.source = cited.record;
+            else if (state.initialValue !== before.initialValue || state.unit !== before.unit) delete state.source;
             const fields = changedFields(before, state);
             for (const field of Object.keys(before)) if (!(field in state)) fields.push({ field, before: before[field], after: undefined });
-            if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateState' }, operationIndex);
-            changes.push({ kind: operation.kind, action: 'update', entityId: state.id, focusEntityId: entity.parent.id, label: t('assistant.change.updateState', { symbol: state.symbol, owner: entity.parent.name }), fields });
+            if (!fields.length && !cited?.held) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateState' }, operationIndex);
+            changes.push({ kind: operation.kind, action: 'update', entityId: state.id, focusEntityId: entity.parent.id, label: t('assistant.change.updateState', { symbol: state.symbol, owner: entity.parent.name }), fields, ...(cited ? { citation: cited.citation } : {}) });
             break;
         }
         case 'updateEdge': {
@@ -1274,11 +1339,18 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
                     delete parameter.tuning;
                 }
             }
+            if (operation.source !== undefined && parameter.sharedParameterId !== undefined) throw new AssistantProposalError('assistant.proposal.parameterIsShared', { reference: String(parameter.sharedParameterId) }, operationIndex);
+            const cited = citeValue(operation, operationIndex, parameter.value, parameter.unit);
+            if (cited?.held) {
+                parameter.value = before.value;
+                parameter.unit = before.unit;
+            } else if (cited?.record) parameter.source = cited.record;
+            else if (parameter.value !== before.value || parameter.unit !== before.unit) delete parameter.source;
             const fields = changedFields(before, parameter);
             for (const field of Object.keys(before)) if (!(field in parameter)) fields.push({ field, before: before[field], after: undefined });
-            if (!fields.length) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateParameter' }, operationIndex);
+            if (!fields.length && !cited?.held) throw new AssistantProposalError('assistant.proposal.changesNothing', { operation: 'updateParameter' }, operationIndex);
             const owner = entity.owner ?? entity.parent;
-            changes.push({ kind: operation.kind, action: 'update', entityId: parameter.id, focusEntityId: owner.id, label: t('assistant.change.updateParameter', { symbol: parameter.symbol, owner: owner.name }), fields });
+            changes.push({ kind: operation.kind, action: 'update', entityId: parameter.id, focusEntityId: owner.id, label: t('assistant.change.updateParameter', { symbol: parameter.symbol, owner: owner.name }), fields, ...(cited ? { citation: cited.citation } : {}) });
             break;
         }
         case 'removeEntity': {

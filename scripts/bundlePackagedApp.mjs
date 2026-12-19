@@ -39,6 +39,13 @@ const externalPackages = ['electron', 'bufferutil', 'utf-8-validate', 'proper-lo
 // Dependencies the renderer pages load anyway and whose Node entry is that same file, so the main
 // process shares the one copy rather than carrying another inside its bundle (5 MB for the compute engine).
 const sharedPackages = ['@cortex-js/compute-engine'];
+// Dependencies the main process loads only when a feature is used, by path (so the bundle neither holds them nor parses them at start):
+// kept with only the files named, and none of their optional dependencies. PDF.js, for the documents the assistant reads
+// (src/documentText.mjs): its two minified builds, its character maps and standard fonts' data, and not @napi-rs/canvas (28 MB native),
+// which only drawing a page needs.
+export const onDemandPackages = Object.freeze({
+    'pdfjs-dist': ['package.json', 'LICENSE', 'legacy/build/pdf.min.mjs', 'legacy/build/pdf.worker.min.mjs', 'cmaps/', 'standard_fonts/']
+});
 const testModules = ['../tests/interactionRunner.mjs', '../tests/drivers/electronWindowDriver.mjs', '../tests/exploreRunner.mjs'];
 const devToolModules = ['../tests/generateExampleThumbnails.mjs'];
 // Dependencies loaded as ES modules from a renderer whose unreached script files are removed. The
@@ -47,6 +54,15 @@ const trimmedPackages = ['three', '@cortex-js/compute-engine'];
 
 const scriptPattern = /\.(?:mjs|cjs|js)$/;
 const copyrightHeader = /^\s*(\/\*[^]*?Copyright[^]*?\*\/|\/\/[^\n]*Copyright[^\n]*)/;
+
+async function removeEmptyDirectories(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const path = join(directory, entry.name);
+        await removeEmptyDirectories(path);
+        if ((await readdir(path)).length === 0) await rm(path, { recursive: true });
+    }
+}
 
 async function listFiles(directory) {
     const files = [];
@@ -116,7 +132,7 @@ async function bundleMainProcess(buildPath, includeTests) {
         minify: true,
         keepNames: true,
         legalComments: 'none',
-        external: [...externalPackages, ...sharedPackages],
+        external: [...externalPackages, ...sharedPackages, ...Object.keys(onDemandPackages)],
         plugins: [mainProcessBesideEntry(), ...(includeTests ? [leaveAlone(devToolModules), testDependenciesFromCheckout()] : [leaveAlone([...testModules, ...devToolModules])])],
         // CommonJS dependencies call require() for Node's built-in modules.
         banner: { js: "/* Copyright © 2026 Zenin Easa Panthakkalakath */\nimport{createRequire as __konjugateCreateRequire}from'node:module';const require=__konjugateCreateRequire(import.meta.url);" },
@@ -234,12 +250,23 @@ export async function bundlePackagedApp(buildPath, { includeTests = false } = {}
     };
     for (const file of rendererFiles) if (file.startsWith(nodeModules + sep)) await keep(packageNameOf(file, nodeModules));
     for (const name of [...externalPackages, ...sharedPackages]) await keep(name);
+    for (const name of Object.keys(onDemandPackages)) if (existsSync(join(nodeModules, name))) kept.add(name);
     for (const entry of await readdir(nodeModules)) {
         const names = entry.startsWith('@') ? (await readdir(join(nodeModules, entry))).map((name) => `${entry}/${name}`) : [entry];
         for (const name of names) if (!kept.has(name)) await rm(join(nodeModules, name), { recursive: true, force: true });
         if (entry.startsWith('@') && (await readdir(join(nodeModules, entry))).length === 0) await rm(join(nodeModules, entry), { recursive: true });
     }
     if (existsSync(join(nodeModules, '.bin'))) await rm(join(nodeModules, '.bin'), { recursive: true, force: true });
+
+    for (const [name, wanted] of Object.entries(onDemandPackages)) {
+        const packageDirectory = join(nodeModules, name);
+        if (!existsSync(packageDirectory)) continue;
+        for (const file of await listFiles(packageDirectory)) {
+            const path = toPosix(relative(packageDirectory, file));
+            if (!wanted.some((keptPath) => (keptPath.endsWith('/') ? path.startsWith(keptPath) : path === keptPath))) await rm(file);
+        }
+        await removeEmptyDirectories(packageDirectory);
+    }
 
     for (const name of trimmedPackages) {
         const packageDirectory = join(nodeModules, name);

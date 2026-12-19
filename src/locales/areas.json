@@ -105,7 +105,8 @@
                 "assistant",
                 "signIn",
                 "localModels",
-                "vendorTools"
+                "vendorTools",
+                "documents"
             ]
         },
         {

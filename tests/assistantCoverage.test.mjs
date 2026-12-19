@@ -263,6 +263,24 @@ apply({ kind: 'removeEntity', entityRef: node('Pipe').id });
     snapshots.push(structuredClone(model));
 }
 
+// Values taken from a document the project points to (docs/proposals/assistantDocuments.md): each sourced operation checked against its text.
+{
+    model = { ...model, documents: [{ id: 1, name: 'pump-datasheet.pdf', link: { path: '/documents/pump-datasheet.pdf', relativePath: 'pump-datasheet.pdf' }, sha256: 'a'.repeat(64), size: 1000, pages: 2, sendTo: 'local' }] };
+    const datasheet = { pages: ['Pump P-101', 'Rated flow 2.5 m3/s\nTank level at start 3 m\nDrain coefficient 0.2 1/s\nGravity 9.81 m/s^2\nLoss 0.7\nStart flow 0.5 m3/s\nSpare 4'] };
+    const sourced = { documents: model.documents, documentText: new Map([[1, datasheet]]) };
+    const quote = (text) => ({ document: 1, page: 2, quote: text });
+    apply({ kind: 'addNode', ref: 'pumpP101', name: 'Pump P-101' }, sourced);
+    apply({ kind: 'addState', ref: 'start', nodeRef: node('Pump P-101').id, name: 'Start flow', symbol: 'startFlow', initialValue: 0.5, unit: 'm3/s', source: quote('Start flow 0.5 m3/s') }, sourced);
+    apply({ kind: 'addState', ref: 'pumpLevel', nodeRef: node('Pump P-101').id, name: 'Level', symbol: 'level', initialValue: 1, unit: 'm' }, sourced);
+    apply({ kind: 'updateState', stateRef: state('Pump P-101', 'level').id, initialValue: 3, source: quote('Tank level at start 3 m') }, sourced);
+    apply({ kind: 'addNode', ref: 'sump', name: 'Sump' }, sourced);
+    apply({ kind: 'addEdge', ref: 'suction', name: 'Suction', sourceNodeRef: node('Sump').id, targetNodeRef: node('Pump P-101').id }, sourced);
+    apply({ kind: 'addParameter', ref: 'loss', edgeRef: edge('Suction').id, name: 'Loss', symbol: 'loss', value: 0.7, source: quote('Loss 0.7') }, sourced);
+    apply({ kind: 'addParameter', ref: 'drainC', edgeRef: edge('Suction').id, name: 'Drain', symbol: 'c', value: 1, unit: '1/s' }, sourced);
+    apply({ kind: 'updateParameter', parameterRef: parameter(edge('Suction'), 'c').id, value: 0.2, source: quote('Drain coefficient 0.2 1/s') }, sourced);
+    apply({ kind: 'addSharedParameter', ref: 'spareSourced', name: 'Spare sourced', symbol: 'spareSourced', value: 4, source: quote('Spare 4') }, sourced);
+    snapshots.push(structuredClone(model));
+}
 test('check 3: makes means made: each operation an entry names changes its fields', () => {
     const unmade = assistantCoverage.filter((entry) => entry.label === 'makes')
         .flatMap((entry) => entry.operations.filter((operation) => !changedBy.has(`${entry.id} ${operation}`)).map((operation) => `${entry.id}: ${operation}`));
@@ -330,7 +348,7 @@ test('check 5: told means told: each entry it makes or reads has a rule the inst
 
 test('check 6: made means tried: each operation a makes entry names is in a recorded evaluation answer', async () => {
     const reference = JSON.parse(await readFile(join(root, 'evals', 'assistant', 'reference.json'), 'utf8'));
-    const answered = new Set(Object.values(reference.responses).flatMap((response) => (response.operations ?? []).map((operation) => operation.kind)));
+    const answered = new Set(Object.values(reference.responses).flat().flatMap((response) => (response.operations ?? []).map((operation) => operation.kind)));
     const named = [...new Set(assistantCoverage.flatMap((entry) => entry.operations ?? []))];
     assert.deepEqual(named.filter((operation) => !answered.has(operation)), [...assistantCoverageGaps.tried], 'The operations no evaluation case tries differ from assistantCoverageGaps.tried.');
 });

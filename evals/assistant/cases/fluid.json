@@ -464,6 +464,93 @@
           }
         ]
       }
+    },
+    {
+      "id": "tankPressureFromDatasheet",
+      "family": "documents",
+      "domain": "fluid",
+      "style": "plain",
+      "split": "test",
+      "model": "pumpSuctionHydraulics",
+      "documents": [
+        {
+          "id": 1,
+          "file": "pump-p101-datasheet.pdf"
+        }
+      ],
+      "request": "Take the tank surface pressure from the pump datasheet.",
+      "expect": {
+        "touches": [
+          "Tank"
+        ],
+        "assertions": [
+          {
+            "op": "source",
+            "node": "Tank",
+            "name": "pressure",
+            "value": 120000,
+            "tolerance": 1,
+            "document": 1,
+            "page": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "capacitanceInNoDocument",
+      "family": "documents",
+      "domain": "fluid",
+      "style": "conversational",
+      "split": "test",
+      "model": "pumpSuctionHydraulics",
+      "documents": [
+        {
+          "id": 1,
+          "file": "pump-p101-datasheet.pdf"
+        }
+      ],
+      "request": "Could you set the tank capacitance to what the pump datasheet says?",
+      "expect": {
+        "kind": "clarification"
+      }
+    },
+    {
+      "id": "inertanceFromGuidePage",
+      "family": "documents",
+      "domain": "fluid",
+      "style": "terse",
+      "split": "test",
+      "model": "pumpSuctionHydraulics",
+      "documents": [
+        {
+          "id": 1,
+          "file": "pump-p101-datasheet.pdf"
+        },
+        {
+          "id": 2,
+          "file": "suction-installation-guide.pdf"
+        }
+      ],
+      "request": "suction line 3 inertance per the installation guide",
+      "expect": {
+        "asksForPages": true,
+        "touches": [
+          "Suction Line 3",
+          "Branch Junction",
+          "Pump"
+        ],
+        "assertions": [
+          {
+            "op": "source",
+            "node": "Suction Line 3",
+            "name": "inertance",
+            "value": 10500000,
+            "tolerance": 1,
+            "document": 2,
+            "page": 4
+          }
+        ]
+      }
     }
   ]
 }

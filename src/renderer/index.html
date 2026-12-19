@@ -56,6 +56,9 @@
                 <button id="saveEncryptedButton" type="button" aria-label="Save encrypted project" data-tooltip="Save encrypted…" data-i18n-attr="aria-label:frame.saveEncryptedButton;data-tooltip:frame.saveEncryptedButtonTooltip">
                     <img class="documentActionIcon" src="../../assets/saveEncrypted.svg" alt="">
                 </button>
+                <button id="shareWithDocumentsButton" type="button" aria-label="Share with documents" data-tooltip="Share with documents: a folder with the project and a copy of each document it links" hidden data-i18n-attr="aria-label:documents.shareButtonLabel;data-tooltip:documents.shareButtonTooltip">
+                    <svg class="documentActionIcon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.8 4.2h4l1.3 1.4h7v7.6H1.8z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M6.2 8.2h4.6M6.2 10.4h3.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+                </button>
                 <button id="exportCsvButton" type="button" aria-label="Export results as CSV" data-tooltip="Export results as CSV" disabled data-i18n-attr="aria-label:frame.exportCsvButton;data-tooltip:frame.exportCsvButton">
                     <img class="documentActionIcon" src="../../assets/exportCsv.svg" alt="">
                 </button>
@@ -177,6 +180,16 @@
         <label><span data-i18n="dialogs.ownership.noticeShownOnAn">Notice shown on an encrypted file</span><input name="publicNotice" autocomplete="off" maxlength="300" placeholder="Optional: for example Contact models@example.com for the password" data-i18n-attr="placeholder:dialogs.ownership.optionalForExampleContact"></label>
     </template>
 
+    <!-- Check again: each value taken from a document that changed, looked for in its new version (docs/proposals/assistantDocuments.md). -->
+    <dialog id="documentCheckDialog" class="passwordDialog documentCheckDialog" aria-labelledby="documentCheckTitle">
+        <form method="dialog">
+            <span class="contextKicker" data-i18n="documents.checkAgainKicker">Check again</span>
+            <strong id="documentCheckTitle"></strong>
+            <p id="documentCheckIntro"></p>
+            <ul id="documentCheckList" class="documentCheckList"></ul>
+            <footer><button id="documentCheckCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="documentCheckDone" class="doneButton" type="submit" data-i18n="documents.checkAgainUse">Use the new version</button></footer>
+        </form>
+    </dialog>
     <dialog id="ownershipDialog" class="passwordDialog ownershipDialog" aria-labelledby="ownershipTitle">
         <form method="dialog">
             <span class="contextKicker" data-i18n="dialogs.ownership.projectProperties">Project properties</span>
@@ -620,6 +633,8 @@
                             <section id="assistantHistorySettings" data-assistant-tab="history" role="tabpanel" class="settingsSection" aria-labelledby="assistantHistorySettingsTitle" hidden>
                                 <h3 id="assistantHistorySettingsTitle" class="settingsSectionTitle visuallyHidden" data-i18n="settings.assistant.assistantHistorySettingsTitle">History</h3>
                                 <div class="settingsCard"><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="settings.assistant.conversationsKeptOnThis">Conversations kept on this computer</span><small id="assistantHistoryUsage" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="clearAssistantHistory" class="settingsButton danger" type="button" data-i18n="settings.assistant.clearAssistantHistory">Clear history…</button></div></div></div>
+                                <div id="documentTextSettings" class="settingsCard" hidden><div class="settingsItem"><div class="settingsItemText"><span class="settingsItemLabel" data-i18n="documents.textKept">Text kept from documents</span><small id="documentTextUsage" class="settingsItemHint"></small></div><div class="settingsItemControl"><button id="clearDocumentText" class="settingsButton" type="button" data-i18n="documents.clearText">Clear</button></div></div></div>
+                                <p id="documentTextNote" class="settingsNote" data-i18n="documents.textKeptNote" hidden>The text read from the documents you point the assistant at is kept in this computer's temporary folder, so a long manual is read once. It is a copy of their words only; the documents stay where they are. A confidential or encrypted project's documents are never kept there.</p>
                                 <p class="settingsNote" data-i18n="settings.assistant.everyConversationWithThe">Every conversation with the assistant is kept for you, whichever project it was about, with the proposals it made. Open one from History in the assistant's panel. Deleting removes it from Konjugate's history.</p>
                             </section>
                         </div>
@@ -1185,6 +1200,12 @@
                 <ol id="assistantHistoryList" class="assistantHistoryList"></ol>
                 <p id="assistantHistoryEmpty" class="assistantHistoryEmpty" hidden></p>
             </section>
+            <!-- The documents the assistant is pointed at (docs/proposals/assistantDocuments.md): linked where they are, never copied. -->
+            <section id="assistantDocuments" class="assistantDocuments" aria-label="Documents" hidden data-i18n-attr="aria-label:documents.heading">
+                <div class="assistantDocumentsBar"><span class="assistantDocumentsTitle" data-i18n="documents.heading">Documents</span><button id="pointToDocument" type="button" title="Link a datasheet, a drawing, a report or a paper where it is on this computer: it is read, not copied" data-i18n="documents.pointTo" data-i18n-attr="title:documents.pointToTitle">Point to a document…</button></div>
+                <ul id="assistantDocumentList" class="assistantDocumentList"></ul>
+                <p id="assistantDocumentsStatus" class="assistantDocumentsStatus" role="status" hidden></p>
+            </section>
             <form id="assistantPromptForm" class="assistantPromptForm">
                 <div class="assistantPromptHeading"><label for="assistantPrompt" data-i18n="assistant.whatShouldChange">What should change?</label><small id="assistantSendShortcut" class="assistantSendShortcut" data-i18n="assistant.assistantSendShortcut">⌘↩ to send</small></div>
                 <p id="assistantReference" class="assistantReference" hidden><span data-i18n="assistant.about">About <b id="assistantReferenceSummary"></b></span><button id="clearAssistantReference" type="button" aria-label="Stop referring to that proposal" data-i18n-attr="aria-label:assistant.clearAssistantReferenceLabel">×</button></p>
@@ -1245,6 +1266,11 @@
             <header><div><span class="contextKicker" data-i18n="settings.providers.pythonPackages">Python packages</span><strong id="pythonPackagesNoticeTitle"></strong></div><button id="closePythonPackagesNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <ul id="pythonPackagesNoticeLines" class="runFailureLines"></ul>
             <div class="runFailureActions"><button id="pythonPackagesNoticeInstall" type="button"></button></div>
+        </aside>
+        <!-- A linked document changed since values were taken from it, or not found (docs/proposals/assistantDocuments.md). -->
+        <aside id="documentsNotice" class="validationPanel runFailurePanel" role="status" aria-label="Documents" hidden data-i18n-attr="aria-label:documents.heading">
+            <header><div><span class="contextKicker" data-i18n="documents.heading">Documents</span><strong id="documentsNoticeTitle"></strong></div><button id="closeDocumentsNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
+            <ul id="documentsNoticeLines" class="runFailureLines documentsNoticeLines"></ul>
         </aside>
         <!-- Why the last run stopped, in words (src/runFailure.mjs): shown when a run fails, until it is closed or the next run starts. -->
         <aside id="runFailurePanel" class="validationPanel runFailurePanel" role="alert" aria-label="Why the run stopped" hidden data-i18n-attr="aria-label:results.runFailure.runFailurePanel">

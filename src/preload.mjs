@@ -193,6 +193,22 @@ contextBridge.exposeInMainWorld('agentConnection', {
 
 // Component files (docs/subsystems.md#component-files): a subsystem saved as a .kjt of its own, placed from one, and, for a
 // linked component, read again by path and refreshed when it changes.
+// Documents the assistant is pointed at (docs/proposals/assistantDocuments.md): linked where they are, read in the main process.
+contextBridge.exposeInMainWorld('assistantDocuments', {
+    choose: () => ipcRenderer.invoke('documentsChoose'),
+    link: (paths, projectPath, keep = true) => ipcRenderer.invoke('documentsLink', { paths, projectPath, keep }),
+    status: (documents, projectPath) => ipcRenderer.invoke('documentsStatus', { documents, projectPath }),
+    text: (document, projectPath, keep = true) => ipcRenderer.invoke('documentsText', { document, projectPath, keep }),
+    open: (document, projectPath, page) => ipcRenderer.invoke('documentsOpen', { document, projectPath, page }),
+    locate: (document, projectPath, keep = true) => ipcRenderer.invoke('documentsLocate', { document, projectPath, keep }),
+    cacheUsage: () => ipcRenderer.invoke('documentsCacheUsage'),
+    clearCache: () => ipcRenderer.invoke('documentsCacheClear'),
+    shareFolder: (suggestedName) => ipcRenderer.invoke('documentsShareFolder', { suggestedName }),
+    copyInto: (folder, documents, projectPath) => ipcRenderer.invoke('documentsCopyInto', { folder, documents, projectPath }),
+    // A file dropped on the panel: its path on this computer (Electron gives a dropped File's path only through webUtils).
+    pathOf: (file) => webUtils.getPathForFile(file)
+});
+
 contextBridge.exposeInMainWorld('componentFiles', {
     open: () => ipcRenderer.invoke('componentOpen'),
     unlock: (path, password) => ipcRenderer.invoke('componentUnlock', { path, password }),

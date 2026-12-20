@@ -54,9 +54,29 @@ jobs:
                   node node_modules/electron/install.js
                   sudo chown root:root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
             - run: npm run setup
+            # The add-ons part of the interaction suite drives (Results Analysis, Pose Visualizer), as their latest releases give them to
+            # people: without them those scenarios are skipped and the add-on host reads as not run (scripts/interactionAddons.mjs).
+            - name: Fetch the add-ons the interaction suite drives
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  mkdir -p out/interactionAddons
+                  gh release download --repo zenineasa/konjugate-resultplotviewer --pattern '*.kja' --dir out/interactionAddons
+                  gh release download --repo zenineasa/konjugate-posevisualizer --pattern '*.kja' --dir out/interactionAddons
+            # The web edition's engine, so the web edition's suite is measured too (scripts/coverageReport.mjs assembles its shell from
+            # today's src/ and runs it); without it the web shims and the web edition's paths read as not run. As webEdition.yml builds it.
+            - name: Build the web engine
+              run: |
+                  make iconsWeb
+                  npm run setup:web
+                  npm run build:web:threads
             # The interaction suite drives the app's windows, which need a display; a run that hangs is stopped by the suite's own
             # limits (KONJUGATE_INTERACTION_PASS_MINUTES) before this job's timeout.
             - name: Measure the JavaScript
+              env:
+                  KONJUGATE_INTERACTION_ADDONS: ${{ github.workspace }}/out/interactionAddons
+                  # The web edition's suite in the runner image's own Google Chrome, as it is tried locally, rather than a downloaded Chromium.
+                  KONJUGATE_CHROMIUM_PATH: /usr/bin/google-chrome
               run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run coverage:js
             - name: Show the report in the job summary
               if: always()

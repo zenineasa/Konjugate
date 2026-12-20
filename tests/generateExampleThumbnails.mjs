@@ -3,6 +3,7 @@
 import { dialog } from 'electron';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pageLiteral } from './pageLiteral.mjs';
 
 async function evaluate(window, expression) {
     return window.webContents.executeJavaScript(expression, true);
@@ -37,7 +38,7 @@ export async function generateExampleThumbnails(window) {
             await waitFor(window, `document.querySelector('#examplesExplorerDialog').open`, `Examples explorer did not open for ${id}.`);
             // It opens on its category tiles, or on every example where the last load left it.
             await evaluate(window, `(() => { if (document.querySelector('#examplesExplorerNav').hidden) document.querySelector('.examplesCategoryTile[data-facet="all"]').click(); })()`);
-            await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.dataset.exampleId === ${JSON.stringify(id)}).click()`);
+            await evaluate(window, `[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.dataset.exampleId === ${pageLiteral(id)}).click()`);
             await evaluate(window, `document.querySelector('#examplesExplorerLoad').click()`);
             await waitFor(window, `!document.querySelector('#examplesExplorerDialog').open`, `Examples explorer did not close after loading ${id}.`);
             await waitFor(window, `document.querySelectorAll('.node-label-container').length > 0`, `${id} did not load for thumbnail capture.`);

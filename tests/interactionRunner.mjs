@@ -4,12 +4,13 @@ import strictAssert from 'node:assert/strict';
 import { ANY, copyWord, escapeForPattern, tr, trAnyCount, trAnyCountIn, trIn, trNumber, trPattern, trPatternIn, trShown } from './interactionWords.mjs';
 import { formatList, languages, loadCatalog, messageIn, shownMessages } from '../src/i18n.mjs';
 import { pickerName } from '../src/languageChoice.mjs';
+import { pageLiteral } from './pageLiteral.mjs';
 
 // The " · 1 shared" a parameters summary ends with (cards.parameters.summary), in the language the scenarios run in.
 const sharedSummaryEnd = (shared) => tr('cards.parameters.summary', { count: 1, shared }).slice(tr('cards.parameters.summary', { count: 1, shared: 0 }).length);
 // What a turn's usage says it sent, cached or not (assistant.usage.tokensIn: "1,234 tokens in"), in the language the scenarios run in.
 // A RegExp as code for a page; one that matches at the start of the text.
-const inPage = (pattern) => `new RegExp(${JSON.stringify(pattern.source)})`;
+const inPage = (pattern) => `new RegExp(${pageLiteral(pattern.source)})`;
 const atStart = (pattern) => new RegExp(`^(?:${pattern.source.replace(/^\^|\$$/g, '')})`);
 const tokensIn = new RegExp(`${trPattern('assistant.usage.tokensIn', { tokens: ANY }, { within: true }).source}|${trPattern('assistant.usage.tokensInCached', { tokens: ANY, cached: ANY }, { within: true }).source}`);
 import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, screenshotPrefix, softAssert } from './interactionLanguage.mjs';
@@ -100,7 +101,7 @@ async function evaluate(window, expression) {
 // waits for the window to close.
 async function clickToClose(window, selector) {
     const found = await evaluate(window, `(() => {
-        const button = document.querySelector(${JSON.stringify(selector)});
+        const button = document.querySelector(${pageLiteral(selector)});
         if (button) setTimeout(() => button.click(), 0);
         return Boolean(button);
     })()`);
@@ -274,7 +275,7 @@ async function writeOwnPart(window, symbol, latex) {
     const field = `document.querySelector('#nodeEditorStates .stateCard[data-symbol="${symbol}"] .ownPart')`;
     if (!await evaluate(window, `Boolean(${field})`)) await evaluate(window, `document.querySelector('#nodeEditorStates .stateFold[data-symbols~="${symbol}"] .stateSummary')?.click()`);
     await waitFor(window, `Boolean(${field})`, `The ${symbol} state has no own field.`);
-    await evaluate(window, `(() => { const field = ${field}; field.focus(); field.setValue(${JSON.stringify(latex)}); field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await evaluate(window, `(() => { const field = ${field}; field.focus(); field.setValue(${pageLiteral(latex)}); field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
 }
 
 // A state's fields, opened from its line as a person opens them (its folded line first, when nothing changes it).
@@ -304,14 +305,14 @@ async function addOwnParameter(window, symbol, fields) {
     const before = await evaluate(window, `${ownParameterGroup(symbol)}.querySelectorAll('.editorParameterRow').length`);
     await evaluate(window, `${ownParameterGroup(symbol)}.querySelector('.addOwnParameter').click()`);
     await waitFor(window, `${ownParameterGroup(symbol)}.querySelectorAll('.editorParameterRow').length > ${before}`, 'The parameter was not added.');
-    await evaluate(window, `(() => { const row = [...${ownParameterGroup(symbol)}.querySelectorAll('.editorParameterRow')].at(-1); for (const [field, value] of Object.entries(${JSON.stringify(fields)})) row.querySelector('[data-field="' + field + '"]').value = value; row.querySelector('[data-field="symbol"]').dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await evaluate(window, `(() => { const row = [...${ownParameterGroup(symbol)}.querySelectorAll('.editorParameterRow')].at(-1); for (const [field, value] of Object.entries(${pageLiteral(fields)})) row.querySelector('[data-field="' + field + '"]').value = value; row.querySelector('[data-field="symbol"]').dispatchEvent(new Event('change', { bubbles: true })); })()`);
 }
 
 // What the own field on a state says of what is written in it, and the references it offers.
 // How a relationship's part is written, set as a person sets it at the top of its Equations tab: Equation, Equations or
 // "{ } Program" pressed, then, for a program, its language chosen beside the switch.
 const writeRelationshipAs = (kind) => `(() => {
-    const kind = ${JSON.stringify(kind)};
+    const kind = ${pageLiteral(kind)};
     const language = ['cpp', 'python', 'plugin'].includes(kind);
     document.querySelector('#editEdgeWrittenAs [data-written-as="' + (language ? 'program' : kind) + '"]').click();
     const select = document.querySelector('#editEdgeProgramLanguage');
@@ -467,7 +468,7 @@ export async function runInteractionTests(driver) {
         const scenario = { name, status, message, checks: checksNotHeld };
         checksNotHeld = [];
         try {
-            if (!await window.isDestroyed()) scenario.audit = await evaluate(window, `(${auditPage.toString()})(${JSON.stringify(interactionLanguage)})`);
+            if (!await window.isDestroyed()) scenario.audit = await evaluate(window, `(${auditPage.toString()})(${pageLiteral(interactionLanguage)})`);
         } catch (error) {
             scenario.auditError = String(error?.message ?? error).split('\n')[0];
         }
@@ -644,7 +645,7 @@ export async function runInteractionTests(driver) {
     // after a failure, and by freshExample() before a scenario that starts from an example.
     // An empty project in the window, for a scenario to leave before it uninstalls what its project used (an FMU): the scenario after it
     // then starts from nothing that refers to what is gone, whichever runs next (KONJUGATE_INTERACTION_ONLY, a retry).
-    const leaveCleanProject = () => evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [], sharedParameters: [] })}, 'Untitled.kjt')`).catch(() => {});
+    const leaveCleanProject = () => evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [], sharedParameters: [] })}, 'Untitled.kjt')`).catch(() => {});
     // A code editor left with unsaved changes (a scenario that failed after editing) asks before it closes, in a card of its own that
     // nobody answers here, so it stayed open and every later scenario that opens the editor failed for want of a new window (2.1.4's
     // Windows run lost ten that way): its changes are discarded first, by its Cancel, or by "Don't apply" when it is already asking.
@@ -690,9 +691,9 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `(async () => {
             if (window.__debugTour?.active()) window.__debugTour.stop();
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${content}, ${JSON.stringify(`${name}.kjt`)});
+            await window.__debugProject.load(${content}, ${pageLiteral(`${name}.kjt`)});
         })()`);
-        await waitFor(window, `document.querySelectorAll('.node-label-container').length === ${nodes} && document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(name)} && !window.__debugTour.blockers().dirty`, `The ${name} example did not load.`);
+        await waitFor(window, `document.querySelectorAll('.node-label-container').length === ${nodes} && document.querySelector('.documentTitle')?.textContent === ${pageLiteral(name)} && !window.__debugTour.blockers().dirty`, `The ${name} example did not load.`);
     };
     // The thermal example, fresh, with its Battery module relationship's editor open, as a left-click on its label leaves it.
     const freshRelationshipEditor = async () => {
@@ -1002,7 +1003,7 @@ export async function runInteractionTests(driver) {
     await run('opening an example over a changed project asks to discard the changes, and Cancel keeps them', async () => {
         await putAwayLeftovers();
         const emptyDocument = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [], edges: [], subsystems: [], edgeGroups: [] };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(emptyDocument)}, 'discardPrompt.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(emptyDocument)}, 'discardPrompt.kjt')`);
         await waitFor(window, `document.querySelector('.modelStatus span')?.dataset.count === '0' && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
         await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="node"]').click()`);
         await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '1' && window.__debugTour.blockers().dirty`, 'Adding a node did not change the project.');
@@ -1045,7 +1046,7 @@ export async function runInteractionTests(driver) {
             await putAwayLeftovers();
             if (await evaluate(window, `window.__debugTour.active()`)) await evaluate(window, `window.__debugTour.stop()`);
             const emptyDocument = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [], edges: [], subsystems: [], edgeGroups: [] };
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(emptyDocument)}, 'welcome.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(emptyDocument)}, 'welcome.kjt')`);
             await waitFor(window, `document.querySelector('.modelStatus span')?.dataset.count === '0' && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
         };
         await clean();
@@ -1105,13 +1106,13 @@ export async function runInteractionTests(driver) {
         assert.equal(opened.listInside, true, 'The language list reached past the Welcome window.');
         assert.deepEqual([opened.left, opened.top], [before.left, before.top], 'Opening the language list moved the picker.');
         const other = languages.find((language) => language.code !== 'en' && language.code !== before.current)?.code;
-        await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('[role="option"][data-code=${JSON.stringify(other)}]').click()`);
+        await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('[role="option"][data-code=${pageLiteral(other)}]').click()`);
         await waitFor(welcomeWindow, `!document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('.languageRestart').hidden`, 'Picking a language did not offer Restart now.');
         const picked = await pickerState();
         assert.equal(picked.besideHeading, before.besideHeading, 'Restart now and its note moved the picker off the heading\'s line.');
         assert.deepEqual([picked.top, picked.scrolled], [before.top, 0], 'Picking a language moved the picker.');
         await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').click()`);
-        await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('[role="option"][data-code=${JSON.stringify(before.current)}]').click()`);
+        await evaluate(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('[role="option"][data-code=${pageLiteral(before.current)}]').click()`);
         await waitFor(welcomeWindow, `document.querySelector('#welcomeLanguagePicker').closest('.languagePicker').querySelector('.languageRestart').hidden`, 'Picking the language back still offered Restart now.');
         if (welcomeSize) await welcomeWindow.resize(welcomeSize.width, welcomeSize.height);
 
@@ -1122,7 +1123,7 @@ export async function runInteractionTests(driver) {
         // Start: the Welcome window gives way to the tutorial, in the project window.
         if (page.suggested.length) {
             await evaluate(welcomeWindow, `setTimeout(() => document.querySelector('[data-start-tutorial]').click(), 0)`);
-            await waitFor(window, `window.__debugTour.tutorial() === ${JSON.stringify(page.suggested[0])}`, 'Start did not start the suggested tutorial.');
+            await waitFor(window, `window.__debugTour.tutorial() === ${pageLiteral(page.suggested[0])}`, 'Start did not start the suggested tutorial.');
             assert.equal(await welcomeWindow.isDestroyed(), true, 'The Welcome window closed for the tutorial.');
             await evaluate(window, `window.__debugTour.stop()`);
             await clean();
@@ -1205,7 +1206,7 @@ export async function runInteractionTests(driver) {
                 const opened = await driver.waitForNewHandle(before);
                 const title = basename(copy).replace(/\.kjt$/, '');
                 // A large project (the spiking network, the thousand fireflies) takes more than the usual few seconds on a slow runner.
-                await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(title)}`, `${name} did not open.`, 60000);
+                await waitFor(opened, `document.querySelector('.documentTitle')?.textContent === ${pageLiteral(title)}`, `${name} did not open.`, 60000);
                 await settle(opened, 'validation', `${name}'s validation`);
                 // Saved where it is, as Save does for a file that has a place: with its results, when it has some, as it was saved.
                 const saveOnce = async () => {
@@ -1450,7 +1451,7 @@ export async function runInteractionTests(driver) {
             const startedAt = Date.now();
             while (Date.now() - startedAt < 20000) {
                 for (const handle of driver.allHandles().filter((each) => !before.includes(each))) {
-                    if (await evaluate(handle, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(documentTitle)} && document.querySelectorAll('.node-label-container').length > 0`).catch(() => false)) return handle;
+                    if (await evaluate(handle, `document.querySelector('.documentTitle')?.textContent === ${pageLiteral(documentTitle)} && document.querySelectorAll('.node-label-container').length > 0`).catch(() => false)) return handle;
                 }
                 await new Promise((resolve) => setTimeout(resolve, 100));
             }
@@ -1530,7 +1531,7 @@ export async function runInteractionTests(driver) {
     await run('a newer model validation cancels the one it supersedes', async () => {
         const content = await decodeProjectFile(await readFile(join(process.cwd(), 'examples', 'heatedWaterTank.kjt')));
         const outcomes = await evaluate(window, `(async () => {
-            const content = ${JSON.stringify(content)};
+            const content = ${pageLiteral(content)};
             const first = window.engine.validate(content, { supersede: 'interactionTest' });
             const second = window.engine.validate(content, { supersede: 'interactionTest' });
             return Promise.all([first, second]);
@@ -1568,7 +1569,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `window.localModels.openPage('https://example.com/installer.pkg')`), false, 'Only Ollama\'s download page and a model\'s page are opened.');
 
         // Ollama starts (its configuration is pointed at the fake one), and Check again finds it.
-        await evaluate(window, `window.aiProviders.saveConfiguration({ ...${JSON.stringify(elsewhere)}, endpoint: ${JSON.stringify(fakeOllama?.endpoint)} })`);
+        await evaluate(window, `window.aiProviders.saveConfiguration({ ...${pageLiteral(elsewhere)}, endpoint: ${pageLiteral(fakeOllama?.endpoint)} })`);
         await evaluate(window, `window.confirm = () => true; document.querySelector('#settingsClose').click()`);
         await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
         await evaluate(window, `document.querySelector('#manageAssistantConfigurations').click()`);
@@ -1611,7 +1612,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `window.__asked`), 0, 'Leaving a configuration nobody changed asked to discard changes.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantConfigurationForm').hidden`), true, 'Back did not return to the list.');
 
-        await evaluate(window, `window.aiProviders.removeConfiguration(${JSON.stringify(elsewhere.uuid)})`);
+        await evaluate(window, `window.aiProviders.removeConfiguration(${pageLiteral(elsewhere.uuid)})`);
         await evaluate(window, `document.querySelector('#settingsClose').click()`);
         await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click(); document.querySelector('#assistantButton').click()`);
@@ -1675,7 +1676,7 @@ export async function runInteractionTests(driver) {
         // Plain HTTP is taken to any address. One on the network is not flagged; across the internet it is flagged as unencrypted, and
         // an Ollama on the internet over HTTPS as outside the network.
         const typeEndpoint = async (endpoint) => {
-            await evaluate(window, `(() => { const field = document.querySelector('#assistantConfigurationEndpoint'); field.value = ${JSON.stringify(endpoint)}; field.dispatchEvent(new Event('input')); })()`);
+            await evaluate(window, `(() => { const field = document.querySelector('#assistantConfigurationEndpoint'); field.value = ${pageLiteral(endpoint)}; field.dispatchEvent(new Event('input')); })()`);
             return evaluate(window, `(() => { const flag = document.querySelector('#assistantEndpointFlag'); return flag.hidden ? null : [flag.dataset.flag, flag.textContent]; })()`);
         };
         assert.equal(await typeEndpoint('http://192.168.1.20:11434'), null, 'An Ollama on the network was flagged.');
@@ -1695,7 +1696,7 @@ export async function runInteractionTests(driver) {
             [tr('settings.assistant.addKey'), 'anthropic', 'Anthropic (Claude)', false]);
         // A configuration with a key says where its provider's keys are made, and opens only that page.
         assert.equal(await evaluate(window, `[...document.querySelector('#assistantConfigurationProvider').options].some((option) => option.value === 'chatGpt')`), false, 'ChatGPT, reached only by signing in, was offered for a key.');
-        const chooseProvider = (id) => evaluate(window, `(() => { const select = document.querySelector('#assistantConfigurationProvider'); select.value = ${JSON.stringify(id)}; select.dispatchEvent(new Event('change')); })()`);
+        const chooseProvider = (id) => evaluate(window, `(() => { const select = document.querySelector('#assistantConfigurationProvider'); select.value = ${pageLiteral(id)}; select.dispatchEvent(new Event('change')); })()`);
         await chooseProvider('gemini');
         assert.equal(await evaluate(window, `document.querySelector('#assistantConfigurationName').value`), 'Google Gemini', 'The name Konjugate gave did not follow the provider.');
         assert.equal(await evaluate(window, `document.querySelector('#assistantKeyPage').textContent`), 'Get a free key from Google AI Studio ›');
@@ -1864,8 +1865,8 @@ export async function runInteractionTests(driver) {
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.assistantToolAccount .settingsItemLabel')].map((item) => item.textContent)`), ['person@example.com', 'me@work.example']);
             await waitFor(window, `Boolean(document.querySelector('[data-tool-account="${work}"] .planUsage'))`, 'The new account showed no limits of its own.');
             assert.ok(usageAsked.includes(work), 'The new account\'s limits were not asked of it.');
-            await evaluate(window, `(() => { const select = document.querySelector('[data-tool-confidential="claudeCode"]'); select.value = ${JSON.stringify(work)}; select.dispatchEvent(new Event('change')); })()`);
-            await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.confidential === ${JSON.stringify(work)})`, 'The account for confidential projects was not kept.');
+            await evaluate(window, `(() => { const select = document.querySelector('[data-tool-confidential="claudeCode"]'); select.value = ${pageLiteral(work)}; select.dispatchEvent(new Event('change')); })()`);
+            await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.confidential === ${pageLiteral(work)})`, 'The account for confidential projects was not kept.');
             // Signed out, an account offers Sign in again on its own row.
             claude.accounts[0].signedIn = false;
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
@@ -1884,19 +1885,19 @@ export async function runInteractionTests(driver) {
             // In the panel: which account asks, chosen on the line with its limits; the first to begin with, then the one chosen.
             const made = (await evaluate(window, `window.aiProviders.listConfigurations()`)).configurations.find((item) => item.provider === 'claudeCode');
             await evaluate(window, `(() => { document.querySelector('#closeAssistantPanel').click(); document.querySelector('#assistantButton').click(); })()`);
-            await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(made.uuid)}; select.dispatchEvent(new Event('change')); })()`);
+            await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${pageLiteral(made.uuid)}; select.dispatchEvent(new Event('change')); })()`);
             await waitFor(window, `document.querySelector('#assistantAccountChoice')?.checkVisibility() && document.querySelectorAll('#assistantAccount option').length === 2`, 'The panel offered no choice of account.');
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#assistantAccount option')].map((option) => option.textContent)`), ['person@example.com', 'me@work.example']);
             assert.equal(await evaluate(window, `document.querySelector('#assistantAccount').value`), personal);
             await waitFor(window, `document.querySelectorAll('#assistantPlanUsage .planUsageWindow').length === 2`, 'The panel showed no plan limits while Claude answers.');
-            await evaluate(window, `(() => { const select = document.querySelector('#assistantAccount'); select.value = ${JSON.stringify(work)}; select.dispatchEvent(new Event('change')); })()`);
-            await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.last === ${JSON.stringify(work)})`, 'The account chosen was not kept.');
+            await evaluate(window, `(() => { const select = document.querySelector('#assistantAccount'); select.value = ${pageLiteral(work)}; select.dispatchEvent(new Event('change')); })()`);
+            await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.last === ${pageLiteral(work)})`, 'The account chosen was not kept.');
             assert.ok(usageAsked.includes(work));
             // Which Claude model asks is chosen on the same line, Fable among them.
             await waitFor(window, `document.querySelector('#assistantModelChoice')?.checkVisibility()`, 'The panel offered no choice of Claude model.');
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#assistantModel option')].map((option) => option.value)`), ['default', 'fable', 'opus', 'sonnet', 'haiku']);
             // Each with its version, before anything is asked.
-            await waitFor(window, `[...document.querySelectorAll('#assistantModel option')].map((option) => option.textContent).join('|') === ${JSON.stringify([tr('assistant.defaultModel', { model: 'Sonnet 5.5' }), 'Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'].join('|'))}`, 'The Model menu did not show each version before a request.');
+            await waitFor(window, `[...document.querySelectorAll('#assistantModel option')].map((option) => option.textContent).join('|') === ${pageLiteral([tr('assistant.defaultModel', { model: 'Sonnet 5.5' }), 'Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'].join('|'))}`, 'The Model menu did not show each version before a request.');
             await evaluate(window, `(() => { const select = document.querySelector('#assistantModel'); select.value = 'fable'; select.dispatchEvent(new Event('change')); })()`);
             await waitFor(window, `window.aiProviders.listConfigurations().then((list) => list.toolAccountChoices?.claudeCode?.model === 'fable')`, 'The model chosen was not kept.');
             // A request asks as the account chosen. Its plan's limit is reached: when it resets is said, Try again waits for
@@ -1915,7 +1916,7 @@ export async function runInteractionTests(driver) {
             const offered = await evaluate(window, `[...document.querySelectorAll('#assistantAnotherModel option')].map((option) => [option.value, option.textContent])`);
             assert.deepEqual(offered[0], [`account:${personal}`, tr('assistant.failure.modelAs', { model: 'Claude', account: 'person@example.com' })], JSON.stringify(offered));
             assert.ok(!offered.some(([value]) => value === `account:${work}`), 'The account whose limit was reached was offered again.');
-            await evaluate(window, `(() => { document.querySelector('#assistantAnotherModel').value = ${JSON.stringify(`account:${personal}`)}; document.querySelector('#assistantAnotherModelForm').requestSubmit(); })()`);
+            await evaluate(window, `(() => { document.querySelector('#assistantAnotherModel').value = ${pageLiteral(`account:${personal}`)}; document.querySelector('#assistantAnotherModelForm').requestSubmit(); })()`);
             await waitFor(window, `!document.querySelector('#assistantClarification').hidden`, 'The other account was not asked.');
             assert.deepEqual(asked.slice(-1), [personal]);
             assert.deepEqual(modelsAsked.slice(-1), ['fable'], 'The request did not ask the model chosen.');
@@ -1923,7 +1924,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `/Claude Fable 5\\.2/.test(document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? '')`, 'The turn did not say which exact model answered.');
             await waitFor(window, `document.querySelector('#assistantModel option[value="fable"]')?.textContent === 'Fable 5.2'`, 'The Model menu did not say which version Fable is.');
             assert.equal(await evaluate(window, `document.querySelector('#assistantFailureActions').hidden`), true);
-            await waitFor(window, `document.querySelector('#assistantAccount').value === ${JSON.stringify(personal)}`, 'The account asked with was not the panel\'s from then on.');
+            await waitFor(window, `document.querySelector('#assistantAccount').value === ${pageLiteral(personal)}`, 'The account asked with was not the panel\'s from then on.');
             assert.match(await evaluate(window, `document.querySelector('.assistantTranscriptTurn:last-child .assistantTranscriptUsage')?.textContent ?? ''`), /person@example\.com/);
             await evaluate(window, `document.querySelector('#dismissAssistantClarification')?.click()`);
             // Signed out since: Sign in again signs that account in, right in the panel, and Try again then sends the request.
@@ -1942,11 +1943,11 @@ export async function runInteractionTests(driver) {
             assert.ok(turns >= 1);
             const otherModel = before.activeConfigurationUuid;
             if (otherModel) {
-                await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(otherModel)}; select.dispatchEvent(new Event('change')); })()`);
+                await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${pageLiteral(otherModel)}; select.dispatchEvent(new Event('change')); })()`);
                 await new Promise((resolve) => setTimeout(resolve, 300));
                 assert.equal(await evaluate(window, `document.querySelectorAll('.assistantTranscriptTurn').length`), turns, 'Changing model ended the conversation.');
                 assert.equal(await evaluate(window, `document.querySelector('#assistantModelChoice').hidden`), true, 'A model with no choice of its own showed one.');
-                await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(made.uuid)}; select.dispatchEvent(new Event('change')); })()`);
+                await evaluate(window, `(() => { const select = document.querySelector('#assistantConfiguration'); select.value = ${pageLiteral(made.uuid)}; select.dispatchEvent(new Event('change')); })()`);
             }
 
             // Removed, after asking: its row goes, and it is no one's choice.
@@ -1967,12 +1968,12 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `localStorage.removeItem('konjugate.assistant.resolvedModels.v2')`).catch(() => {});
             const after = await evaluate(window, `window.aiProviders.listConfigurations()`);
             for (const configuration of after.configurations) {
-                if (!before.configurations.some((item) => item.uuid === configuration.uuid)) await evaluate(window, `window.aiProviders.removeConfiguration(${JSON.stringify(configuration.uuid)})`);
+                if (!before.configurations.some((item) => item.uuid === configuration.uuid)) await evaluate(window, `window.aiProviders.removeConfiguration(${pageLiteral(configuration.uuid)})`);
             }
             if (before.activeConfigurationUuid) {
-                await evaluate(window, `window.aiProviders.setActiveConfiguration(${JSON.stringify(before.activeConfigurationUuid)})`);
+                await evaluate(window, `window.aiProviders.setActiveConfiguration(${pageLiteral(before.activeConfigurationUuid)})`);
                 // And the panel's own choice back, as the person had it.
-                await evaluate(window, `(async () => { const select = document.querySelector('#assistantConfiguration'); select.value = ${JSON.stringify(before.activeConfigurationUuid)}; select.dispatchEvent(new Event('change')); })()`);
+                await evaluate(window, `(async () => { const select = document.querySelector('#assistantConfiguration'); select.value = ${pageLiteral(before.activeConfigurationUuid)}; select.dispatchEvent(new Event('change')); })()`);
             }
             await evaluate(window, `(() => { if (document.querySelector('#settingsDialog').open) document.querySelector('#settingsClose').click(); document.querySelector('#discardAssistantProposal')?.click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); document.querySelector('#assistantPrompt').value = ''; })()`);
         }
@@ -1982,14 +1983,14 @@ export async function runInteractionTests(driver) {
         await freshExample();
         const confidential = await evaluate(window, `(() => { const document = window.__debugProject.serialize(); document.ownership = { ...(document.ownership ?? {}), confidential: true }; return document; })()`);
         const open = async () => {
-            await evaluate(window, `(async () => { await window.__debugProject.load(${JSON.stringify(confidential)}, 'confidential.kjt'); })()`);
+            await evaluate(window, `(async () => { await window.__debugProject.load(${pageLiteral(confidential)}, 'confidential.kjt'); })()`);
             await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'confidential'`, 'The confidential project did not open.');
         };
         await open();
         await evaluate(window, `(() => { window.__asked = []; window.confirm = (text) => { window.__asked.push(text); return window.__answer; }; })()`);
         const send = async (provider, answer = true, endpoint = '') => {
             await evaluate(window, `window.__answer = ${answer}`);
-            return evaluate(window, `window.__debugConfidentialAssistant.confirm(${JSON.stringify(provider)}, ${JSON.stringify(endpoint)})`);
+            return evaluate(window, `window.__debugConfidentialAssistant.confirm(${pageLiteral(provider)}, ${pageLiteral(endpoint)})`);
         };
         // Declined: not sent, and asked again next time.
         assert.equal(await send('claudeCode', false), false);
@@ -2024,7 +2025,7 @@ export async function runInteractionTests(driver) {
         ipcMain.handle('assistantLaunchGet', async () => ({ opens: true, greets: true }));
         const chats = () => fakeOllama.requests.filter((request) => request.path === '/api/chat').length;
         try {
-            await evaluate(window, `(async () => { if (!document.querySelector('#assistantPanel').hidden) document.querySelector('#closeAssistantPanel').click(); document.querySelector('#newAssistantConversation').click(); await window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [], sharedParameters: [] })}, 'Untitled.kjt'); })()`);
+            await evaluate(window, `(async () => { if (!document.querySelector('#assistantPanel').hidden) document.querySelector('#closeAssistantPanel').click(); document.querySelector('#newAssistantConversation').click(); await window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [], sharedParameters: [] })}, 'Untitled.kjt'); })()`);
             await evaluate(window, `document.querySelectorAll('.assistantWhereHint').forEach((hint) => hint.remove())`);
             await evaluate(window, `window.__debugAssistantLaunch.openByItself()`);
             await waitFor(window, `!document.querySelector('#assistantPanel').hidden`, 'The assistant did not open by itself.');
@@ -2117,7 +2118,7 @@ export async function runInteractionTests(driver) {
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
     await run('local assistant can disable and enable a node and a relationship', async () => {
-        const nodeLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
+        const nodeLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${pageLiteral(copyWord)}))`;
         await evaluate(window, `document.querySelector('#assistantButton').click(); (() => {
             document.querySelector('#assistantPrompt').value = 'Disable the battery module.';
             document.querySelector('#assistantPromptForm').requestSubmit();
@@ -2206,7 +2207,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#assistantClarification').hidden`), false);
 
         await evaluate(window, `(() => {
-            document.querySelector('#assistantPrompt').value = ${JSON.stringify(`${firstSuggestion}, 310 K`)};
+            document.querySelector('#assistantPrompt').value = ${pageLiteral(`${firstSuggestion}, 310 K`)};
             document.querySelector('#assistantPromptForm').requestSubmit();
         })()`);
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled`, 'The clarification reply did not resolve into an appliable proposal.');
@@ -2231,7 +2232,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#generateAssistantProposal').disabled`), false);
         // A proposal under review stays so when the next request is answered that way.
         await evaluate(window, `(() => {
-            document.querySelector('#assistantPrompt').value = ${JSON.stringify(`${firstSuggestion}, 312 K`)};
+            document.querySelector('#assistantPrompt').value = ${pageLiteral(`${firstSuggestion}, 312 K`)};
             document.querySelector('#assistantPromptForm').requestSubmit();
         })()`);
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelectorAll('.assistantTranscriptTurn').length === 4`, 'The request did not resolve into an appliable proposal.');
@@ -2250,7 +2251,7 @@ export async function runInteractionTests(driver) {
         try {
             const datasheetPath = join(documentsFolder, 'battery-datasheet.pdf');
             await writeFile(datasheetPath, simplePdf([['BATTERY MODULE BM-48', 'Datasheet'], ['OPERATING LIMITS', ['Rated temperature', '318 K'], ['Cells', '16']]]));
-            await evaluate(window, `window.konjugateAssistant.linkDocuments([${JSON.stringify(datasheetPath)}])`);
+            await evaluate(window, `window.konjugateAssistant.linkDocuments([${pageLiteral(datasheetPath)}])`);
             await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument').length === 1`, 'Pointing to a document did not list it.');
             assert.equal(await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentName').textContent`), 'battery-datasheet.pdf');
             assert.equal(await evaluate(window, `document.querySelector('#assistantDocumentList small').textContent`), tr('documents.pages', { count: 2 }));
@@ -2297,7 +2298,7 @@ export async function runInteractionTests(driver) {
             // as a table under the sheet's name and rows, the row's cells marked.
             const limitsPath = join(documentsFolder, 'battery-limits.xlsx');
             await writeFile(limitsPath, simpleXlsx([{ name: 'Limits', rows: [['Part', 'Rated temperature [K]', 'Cells'], ['BM-48', 319, 16]] }]));
-            await evaluate(window, `window.konjugateAssistant.linkDocuments([${JSON.stringify(limitsPath)}])`);
+            await evaluate(window, `window.konjugateAssistant.linkDocuments([${pageLiteral(limitsPath)}])`);
             await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument').length === 1`, 'Pointing to a spreadsheet did not list it.');
             await evaluate(window, `(() => {
                 document.querySelector('#assistantPrompt').value = 'Set the Battery module temperature from the battery limits in the documents.';
@@ -2326,7 +2327,7 @@ export async function runInteractionTests(driver) {
             // Its second page is a drawing with only a section mark on it, too little text to search, so it is drawn as a picture, with
             // PDF.js reading its standard font's data in the window.
             await writeFile(drawingPath, simplePdf([['BATTERY CELL BC-3 DRAWING', 'Sheet 1 of 2, general arrangement'], ['A-A']]));
-            await evaluate(window, `window.konjugateAssistant.linkDocuments([${JSON.stringify(nameplatePath)}, ${JSON.stringify(drawingPath)}])`);
+            await evaluate(window, `window.konjugateAssistant.linkDocuments([${pageLiteral(nameplatePath)}, ${pageLiteral(drawingPath)}])`);
             await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument').length === 2`, 'Pointing to a photo and a drawing did not list them.');
             assert.equal(await evaluate(window, `document.querySelector('#assistantDocumentList small').textContent`), tr('documents.picture'));
             const chatsBeforePictures = fakeOllama.requests.filter((request) => request.path === '/api/chat').length;
@@ -2344,7 +2345,7 @@ export async function runInteractionTests(driver) {
             for (const file of ['standard_fonts/FoxitFixed.pfb', 'cmaps/78-EUC-H.bcmap', 'wasm/openjpeg.wasm']) {
                 const read = await evaluate(window, `new Promise((resolve) => {
                     const request = new XMLHttpRequest();
-                    request.open('GET', new URL(${JSON.stringify(`../../node_modules/pdfjs-dist/${file}`)}, location.href).href);
+                    request.open('GET', new URL(${pageLiteral(`../../node_modules/pdfjs-dist/${file}`)}, location.href).href);
                     request.responseType = 'arraybuffer';
                     request.onload = () => resolve(request.response?.byteLength ?? 0);
                     request.onerror = () => resolve(-1);
@@ -2380,7 +2381,7 @@ export async function runInteractionTests(driver) {
             await mkdir(join(supplierFolder, 'manuals'), { recursive: true });
             await writeFile(join(supplierFolder, 'BC-3-datasheet.pdf'), simplePdf([['BATTERY CELL BC-3', 'Datasheet'], ['THERMAL LIMITS', ['Rated temperature', '322 K'], ['Storage', 'dry']]]));
             await writeFile(join(supplierFolder, 'manuals', 'installation.pdf'), simplePdf([['INSTALLATION MANUAL', 'Mount the cells upright on the rail.']]));
-            await evaluate(window, `window.konjugateAssistant.linkDocuments([${JSON.stringify(supplierFolder)}])`);
+            await evaluate(window, `window.konjugateAssistant.linkDocuments([${pageLiteral(supplierFolder)}])`);
             await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocumentFolder').length === 1 && document.querySelectorAll('#assistantDocumentList .assistantDocument.inFolder').length === 2`, 'Pointing to a folder did not list it with its documents.', 15000);
             assert.equal(await evaluate(window, `document.querySelector('.assistantDocumentFolder .assistantDocumentName').textContent`), 'cell-supplier');
             assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('.assistantDocument.inFolder .assistantDocumentName')].map((item) => item.textContent)`), ['BC-3-datasheet.pdf', 'manuals/installation.pdf']);
@@ -2411,7 +2412,7 @@ export async function runInteractionTests(driver) {
             fromElsewhere.documentFolders[0].sendTo = 'hosted';
             for (const item of fromElsewhere.documents) if (item.folder) item.sendTo = 'hosted';
             await evaluate(window, `localStorage.removeItem('konjugate.documentFolders.consent')`);
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(fromElsewhere)})`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(fromElsewhere)})`);
             await waitFor(window, `Boolean(document.querySelector('.assistantDocumentFolder [data-document-action="confirmFolder"]')) && Boolean(document.querySelector('#documentsNoticeLines [data-document-action="confirmFolder"]'))`, 'A folder not read on this computer did not offer Read this folder.', 15000);
             assert.deepEqual(await evaluate(window, `[window.konjugateAssistant.getDocumentFolders()[0].sendTo, ...window.konjugateAssistant.getDocuments().filter((item) => item.folder).map((item) => item.sendTo)]`), ['local', 'local', 'local']);
             await writeFile(join(supplierFolder, 'unread.pdf'), simplePdf([['NOT READ UNTIL ASKED']]));
@@ -2426,11 +2427,11 @@ export async function runInteractionTests(driver) {
             const withSingle = JSON.parse(saved);
             withSingle.documents.push({ id: 90, name: 'single-datasheet.pdf', link: { path: singlePath }, sha256: datasheetEntry.sha256, size: datasheetEntry.size, pages: datasheetEntry.pages, sendTo: 'hosted' });
             await evaluate(window, `localStorage.removeItem('konjugate.documents.hostedConsent')`);
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(withSingle)})`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(withSingle)})`);
             await waitFor(window, `window.konjugateAssistant.getDocuments().find((item) => item.id === 90)?.sendTo === 'local'`, 'A document the file said may go online was not made local only on a computer that never allowed it.', 15000);
             await evaluate(window, `document.querySelector('.assistantDocument[data-document-id="90"] .assistantDocumentSend').click()`);
             assert.equal(await evaluate(window, `window.konjugateAssistant.getDocuments().find((item) => item.id === 90).sendTo`), 'hosted');
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(withSingle)})`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(withSingle)})`);
             await waitFor(window, `document.querySelector('.assistantDocument[data-document-id="90"]')?.classList.contains('found')`, 'The document was not found again when the project was opened.', 15000);
             assert.equal(await evaluate(window, `window.konjugateAssistant.getDocuments().find((item) => item.id === 90).sendTo`), 'hosted');
             await evaluate(window, `window.__debugProject.load(${saved})`);
@@ -2460,7 +2461,7 @@ export async function runInteractionTests(driver) {
         const datasheet = Buffer.from(simplePdf([['BATTERY MODULE BM-48', 'Datasheet'], ['OPERATING LIMITS', ['Rated temperature', '318 K'], ['Cells', '16']]])).toString('base64');
         assert.equal(await evaluate(window, `window.assistantDocuments.capabilities.kept`), 'handles');
         await evaluate(window, `(async () => {
-            const bytes = Uint8Array.from(atob(${JSON.stringify(datasheet)}), (character) => character.charCodeAt(0));
+            const bytes = Uint8Array.from(atob(${pageLiteral(datasheet)}), (character) => character.charCodeAt(0));
             const root = await navigator.storage.getDirectory();
             const handle = await root.getFileHandle('battery-datasheet.pdf', { create: true });
             const writable = await handle.createWritable();
@@ -2498,7 +2499,7 @@ export async function runInteractionTests(driver) {
             }],
             documents: [linked]
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'battery.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'battery.kjt')`);
         await waitFor(window, `Boolean(document.querySelector('#assistantDocumentList .assistantDocument.found'))`, 'The project\'s document was not found as this browser keeps it.', 15000);
         if (await evaluate(window, `document.querySelector('#parametersPanel').hidden`)) await evaluate(window, `document.querySelector('#parametersButton').click()`);
         await waitFor(window, `Boolean(document.querySelector('#parametersTable .documentSource'))`, 'The value\'s source is not shown in the parameters table.');
@@ -2544,7 +2545,7 @@ export async function runInteractionTests(driver) {
         }
         operations.push({ kind: 'addNode', ref: 'ambient', name: 'Ambient' }, { kind: 'addEdge', ref: 'loss', name: 'Heat Loss', sourceNodeRef: 'shell6', targetNodeRef: 'ambient', directionality: 'directed' });
         await evaluate(window, `document.querySelector('#assistantButton').click()`);
-        const result = await evaluate(window, `window.konjugateAssistant.previewProposal(${JSON.stringify({ responseKind: 'proposal', proposalVersion: 1, summary: 'Cells', operations })})`);
+        const result = await evaluate(window, `window.konjugateAssistant.previewProposal(${pageLiteral({ responseKind: 'proposal', proposalVersion: 1, summary: 'Cells', operations })})`);
         assert.equal(result.valid, false);
         assert.match(result.error, /Heat Loss: /, 'The problem did not name the relationship it is about.');
         assert.equal(await isRenderedVisible(window, '#assistantProblemsSection'), true, 'The problems were not listed.');
@@ -2624,8 +2625,8 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `window.assistantHistory.list().then((list) => list.length === 1 && list[0].turnCount === 1)`, 'The conversation was not kept in the history.');
         const [summary] = await evaluate(window, `window.assistantHistory.list()`);
         assert.equal(summary.title, 'Add a heat sink connected to the battery.');
-        await waitFor(window, `window.assistantHistory.get(${JSON.stringify(summary.id)}).then((c) => c.turns[0].outcome.kind === 'discarded')`, 'Discarding was not kept as the turn\'s outcome.');
-        const kept = await evaluate(window, `window.assistantHistory.get(${JSON.stringify(summary.id)})`);
+        await waitFor(window, `window.assistantHistory.get(${pageLiteral(summary.id)}).then((c) => c.turns[0].outcome.kind === 'discarded')`, 'Discarding was not kept as the turn\'s outcome.');
+        const kept = await evaluate(window, `window.assistantHistory.get(${pageLiteral(summary.id)})`);
         assert.equal(kept.turns[0].reply.summary, 'Add a heat sink with a temperature state.', 'The fixed reply was not kept in place of the first one.');
         assert.equal(kept.turns[0].model.provider, 'ollama');
         assert.ok(kept.turns[0].usage?.inputTokens > 0, 'What the request used was not kept with its turn.');
@@ -2714,11 +2715,11 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `window.assistantHistory.clear()`);
         await freshExample();
         // A second model of the person's, for Try with…; the same fake Ollama, under another model name.
-        const second = await evaluate(window, `window.aiProviders.saveConfiguration({ name: 'Second model', provider: 'ollama', endpoint: ${JSON.stringify(fakeOllama?.endpoint)}, model: 'second:1b', timeoutSeconds: 120, think: false })`);
+        const second = await evaluate(window, `window.aiProviders.saveConfiguration({ name: 'Second model', provider: 'ollama', endpoint: ${pageLiteral(fakeOllama?.endpoint)}, model: 'second:1b', timeoutSeconds: 120, think: false })`);
         await evaluate(window, `(() => { if (!document.querySelector('#assistantPanel').hidden) document.querySelector('#closeAssistantPanel').click(); })()`);
         try {
         // Rendered, in an open menu and a shown form, not only display other than none.
-        const shown = (selector) => evaluate(window, `document.querySelector(${JSON.stringify(selector)})?.checkVisibility() ?? false`);
+        const shown = (selector) => evaluate(window, `document.querySelector(${pageLiteral(selector)})?.checkVisibility() ?? false`);
         const chats = () => fakeOllama.requests.filter((request) => request.path === '/api/chat');
         await evaluate(window, `(() => { window.confirm = () => true; if (document.querySelector('#assistantPanel').hidden) document.querySelector('#assistantButton').click(); document.querySelector('#newAssistantConversation').click(); })()`);
         await evaluate(window, `(() => {
@@ -2737,7 +2738,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await shown('#assistantRegenerateModel'), true, 'Regenerate offered no other model to try.');
         const firstModel = await evaluate(window, `document.querySelector('#assistantConfiguration').value`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantRegenerateModel').value`), firstModel, 'Try with did not begin with the panel\'s model.');
-        await evaluate(window, `(() => { document.querySelector('#assistantRegenerateNote').value = 'a stronger coupling'; document.querySelector('#assistantRegenerateModel').value = ${JSON.stringify(second.uuid)}; document.querySelector('#assistantRegenerateForm').requestSubmit(); })()`);
+        await evaluate(window, `(() => { document.querySelector('#assistantRegenerateNote').value = 'a stronger coupling'; document.querySelector('#assistantRegenerateModel').value = ${pageLiteral(second.uuid)}; document.querySelector('#assistantRegenerateForm').requestSubmit(); })()`);
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && /twice as strongly/.test(document.querySelector('#assistantProposalSummary').textContent)`, 'Regenerating gave no other proposal.', 20000);
         const asked = chats().slice(before);
         assert.ok(asked.length >= 1, 'Regenerate sent nothing to the model.');
@@ -2763,7 +2764,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#applyAssistantProposal').click()`);
         await waitFor(window, `/twice as strongly/.test(document.querySelector('.assistantTranscriptOutcome').textContent) && ${trPatternIn('assistant.outcome.applied', { text: ANY }, { within: true })}.test(document.querySelector('.assistantTranscriptOutcome').textContent)`, 'The second version was not applied.');
         const [summary] = await evaluate(window, `window.assistantHistory.list()`);
-        await waitFor(window, `window.assistantHistory.get(${JSON.stringify(summary.id)}).then((c) => c.turns[0].versions?.length === 2 && c.turns[0].version === 1 && c.turns[0].outcome.kind === 'applied')`, 'The versions and the one applied were not kept.');
+        await waitFor(window, `window.assistantHistory.get(${pageLiteral(summary.id)}).then((c) => c.turns[0].versions?.length === 2 && c.turns[0].version === 1 && c.turns[0].outcome.kind === 'applied')`, 'The versions and the one applied were not kept.');
 
         // The applied turn has more to do than fits in a row: two in sight, the rest under More.
         await waitFor(window, `Boolean(document.querySelector('.assistantTranscriptTurn [data-turn-action="restoreBefore"]'))`, 'The applied turn offered no checkpoints.');
@@ -2804,7 +2805,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && document.querySelector('#assistantProposalVersionText').textContent === ${trIn('assistant.version.short', { version: 2, count: 3 })}`, 'The fork\'s earlier version did not come back.');
         await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('#newAssistantConversation').click(); document.querySelector('#closeAssistantPanel').click(); window.assistantHistory.clear()`);
         } finally {
-            await evaluate(window, `window.aiProviders.removeConfiguration(${JSON.stringify(second.uuid)})`);
+            await evaluate(window, `window.aiProviders.removeConfiguration(${pageLiteral(second.uuid)})`);
         }
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
@@ -2866,7 +2867,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `[...document.querySelectorAll('.assistantTranscriptTurn [data-turn-action="applyAgain"]')].at(-2).click()`);
         await waitFor(window, `!document.querySelector('#assistantProposalNote').hidden`, 'A proposal made for another project was not warned about.');
         assert.match(await evaluate(window, `document.querySelector('#assistantProposalNote').textContent`), trPattern('assistant.otherProject', { project: ANY }, { within: true }));
-        await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('.documentTitle').textContent = ${JSON.stringify(title)}`);
+        await evaluate(window, `document.querySelector('#discardAssistantProposal').click(); document.querySelector('.documentTitle').textContent = ${pageLiteral(title)}`);
 
         // Referred to: shown above the prompt, sent to the model with the request, and kept with the turn.
         await evaluate(window, `[...document.querySelectorAll('.assistantTranscriptTurn [data-turn-action="askAbout"]')].at(-1).click()`);
@@ -2918,8 +2919,8 @@ export async function runInteractionTests(driver) {
         // Each fork is its own copy: deleting where it came from leaves the fork whole.
         const forkId = (await evaluate(window, `window.assistantHistory.list()`)).find((item) => trPattern('assistant.history.forkTitle', { conversation: ANY }).test(item.title) && item.turnCount === 1).id;
         const sourceId = (await evaluate(window, `window.assistantHistory.list()`)).find((item) => item.title === sourceTitle).id;
-        await evaluate(window, `window.assistantHistory.remove(${JSON.stringify(sourceId)})`);
-        assert.equal((await evaluate(window, `window.assistantHistory.get(${JSON.stringify(forkId)})`)).turns.length, 1, 'Deleting where a fork came from changed the fork.');
+        await evaluate(window, `window.assistantHistory.remove(${pageLiteral(sourceId)})`);
+        assert.equal((await evaluate(window, `window.assistantHistory.get(${pageLiteral(forkId)})`)).turns.length, 1, 'Deleting where a fork came from changed the fork.');
         await evaluate(window, `document.querySelector('#closeAssistantPanel').click()`);
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
@@ -2949,7 +2950,7 @@ export async function runInteractionTests(driver) {
 
         // Deleting the conversation leaves the saved prompt; removing it from the list removes it.
         const conversationId = (await evaluate(window, `window.assistantHistory.list()`))[0].id;
-        await evaluate(window, `window.assistantHistory.remove(${JSON.stringify(conversationId)})`);
+        await evaluate(window, `window.assistantHistory.remove(${pageLiteral(conversationId)})`);
         assert.equal((await evaluate(window, `window.assistantHistory.listPrompts()`)).length, 1, 'Deleting a conversation deleted a saved prompt.');
         await evaluate(window, `document.querySelector('#assistantSavedPromptsButton').click()`);
         await waitFor(window, `Boolean(document.querySelector('#assistantSavedPromptsList [data-prompt-remove]'))`, 'The saved prompt was not listed to remove.');
@@ -3148,7 +3149,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await zoom(), 100, 'Settings does not follow the titlebar.');
 
         // A search narrows the pages, by what a page is about as well as its title; Enter opens the first.
-        const search = (text) => evaluate(window, `(() => { const field = document.querySelector('#settingsSearch'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        const search = (text) => evaluate(window, `(() => { const field = document.querySelector('#settingsSearch'); field.value = ${pageLiteral(text)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await search('midi');
         assert.deepEqual(await sidebar(), [tr('settings.page.controllers')]);
         await evaluate(window, `document.querySelector('#settingsSearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
@@ -3185,7 +3186,7 @@ export async function runInteractionTests(driver) {
         const pick = async (code) => {
             await evaluate(window, `document.querySelector('#settingsLanguage').click()`);
             await waitFor(window, `!${picker}.querySelector('[role="listbox"]').hidden`, 'The language list did not open.');
-            await evaluate(window, `${picker}.querySelector('[role="option"][data-code=${JSON.stringify(code)}]').click()`);
+            await evaluate(window, `${picker}.querySelector('[role="option"][data-code=${pageLiteral(code)}]').click()`);
             await waitFor(window, `${picker}.querySelector('[role="listbox"]').hidden`, 'The language list did not close on a pick.');
         };
         await evaluate(window, `document.querySelector('#settingsButton').click()`);
@@ -3203,7 +3204,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#settingsLanguage').textContent`), driver.kind === 'electron' ? `${pickerName(inUse)}${inUse.reviewed ? '' : unreviewed}` : tr('language.browser', { language: english }));
         assert.deepEqual(await options(), [['', tr(driver.kind === 'electron' ? 'language.system' : 'language.browser', { language: english }), null],
             ...languages.map((language) => [language.code, pickerName(language), language.reviewed ? null : unreviewed])]);
-        assert.equal(await evaluate(window, `${picker}.querySelector('[data-code=${JSON.stringify(other.code)}] sub.languageUnreviewed') !== null`), true, `${other.englishName}'s mark was not set low beside it.`);
+        assert.equal(await evaluate(window, `${picker}.querySelector('[data-code=${pageLiteral(other.code)}] sub.languageUnreviewed') !== null`), true, `${other.englishName}'s mark was not set low beside it.`);
 
         // A pick waits for a restart, and says so; picking the language in use again takes the offer back.
         await pick(other.code);
@@ -3264,7 +3265,7 @@ export async function runInteractionTests(driver) {
 
     await run('an update to an installed extension is shown on both Extensions buttons, the rail\'s and the titlebar\'s, and goes when there is none', async () => {
         // The registry's answer, replaced for this test: one installed package with a newer release. Opening the Explorer asks again.
-        const answer = (updates) => evaluate(window, `(() => { window.__realCheckUpdates ??= window.extensions.checkUpdates; window.extensions.checkUpdates = async () => (${JSON.stringify(updates)}); })()`);
+        const answer = (updates) => evaluate(window, `(() => { window.__realCheckUpdates ??= window.extensions.checkUpdates; window.extensions.checkUpdates = async () => (${pageLiteral(updates)}); })()`);
         const badges = () => evaluate(window, `({
             rail: document.querySelector('#extensionsUpdateBadge').hidden ? null : document.querySelector('#extensionsUpdateBadge').textContent,
             title: document.querySelector('#extensionsTitleBadge').hidden ? null : document.querySelector('#extensionsTitleBadge').textContent,
@@ -3301,7 +3302,7 @@ export async function runInteractionTests(driver) {
         const installedPackage = (packageId, name, version) => ({ packageType: 'addon', packageId, name, version, source: 'installed', permissions: [], manifest: {}, installPath: null, enabled: true });
         await evaluate(window, `(() => {
             window.__realExtensions = { list: window.extensions.list, checkUpdates: window.extensions.checkUpdates, installFromRegistry: window.extensions.installFromRegistry };
-            window.__fakeInstalled = ${JSON.stringify([
+            window.__fakeInstalled = ${pageLiteral([
                 installedPackage('konjugate.helloWorld', 'Hello World', '1.0.0'),
                 installedPackage('konjugate.resultPlotViewer', 'Results Analysis', '1.0.0'),
                 { ...installedPackage('konjugate.fintech.engine', 'Fintech Engine', '1.0.0'), packageType: 'plugin' }
@@ -3358,13 +3359,13 @@ export async function runInteractionTests(driver) {
             assert.equal(await evaluate(window, `document.querySelector('#extensionsDiscoverInstall').disabled`), false, 'The button is usable again after a failure.');
 
             // Two installed packages with newer releases: listed under Updates.
-            const updatesFor = (...prefixes) => evaluate(window, `window.__updates = ${JSON.stringify([
+            const updatesFor = (...prefixes) => evaluate(window, `window.__updates = ${pageLiteral([
                 { prefix: 'konjugate.helloWorld', latestVersion: '1.1.0', outdated: [{ packageId: 'konjugate.helloWorld', installedVersion: '1.0.0' }] },
                 { prefix: 'konjugate.resultPlotViewer', latestVersion: '2.0.0', outdated: [{ packageId: 'konjugate.resultPlotViewer', installedVersion: '1.0.0' }] }
-            ])}.filter((update) => ${JSON.stringify(prefixes)}.includes(update.prefix))`);
+            ])}.filter((update) => ${pageLiteral(prefixes)}.includes(update.prefix))`);
             // An install of an entry moves its stand-in package to `version`, and the update it answered goes.
             const installAs = (versions) => evaluate(window, `window.__installAnswer = (entry) => {
-                const answer = ${JSON.stringify(versions)}[entry.prefix];
+                const answer = ${pageLiteral(versions)}[entry.prefix];
                 if (answer instanceof Object && answer.error) throw new Error(answer.error);
                 const packageId = entry.packages[0].packageId;
                 window.__fakeInstalled.find((item) => item.packageId === packageId).version = answer;
@@ -3395,7 +3396,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `${trPatternIn('dialogs.extensions.staleTag', { tag: ANY, found: ANY }, { within: true })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'A release that did not change the version was reported as an update.');
 
             // Update all: each entry in turn, one failure said and the others still done.
-            for (const item of ['konjugate.helloWorld', 'konjugate.resultPlotViewer']) await evaluate(window, `window.__fakeInstalled.find((entry) => entry.packageId === ${JSON.stringify(item)}).version = '1.0.0'`);
+            for (const item of ['konjugate.helloWorld', 'konjugate.resultPlotViewer']) await evaluate(window, `window.__fakeInstalled.find((entry) => entry.packageId === ${pageLiteral(item)}).version = '1.0.0'`);
             await updatesFor('konjugate.helloWorld', 'konjugate.resultPlotViewer');
             await evaluate(window, `window.__installCalls = []`);
             await installAs({ 'konjugate.helloWorld': '1.1.0', 'konjugate.resultPlotViewer': { error: 'The release has no package for this platform.' } });
@@ -3427,7 +3428,7 @@ export async function runInteractionTests(driver) {
         };
         const choose = (value) => evaluate(window, `(() => {
             const select = document.querySelector('#providerExecutionMode');
-            select.value = ${JSON.stringify(value)};
+            select.value = ${pageLiteral(value)};
             select.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
         const close = async () => {
@@ -3460,7 +3461,7 @@ export async function runInteractionTests(driver) {
         const before = driver.allHandles();
         await evaluate(window, `window.applicationInfo.openWelcome()`);
         const welcomeWindow = await driver.waitForNewHandle(before, { titleIncludes: tr('guide.kind.welcome') });
-        await waitFor(welcomeWindow, `document.querySelector('[data-agent-settings]')?.textContent === ${JSON.stringify(tr('welcome.community.agents'))}`, 'The Welcome window has no "Use with an AI agent".');
+        await waitFor(welcomeWindow, `document.querySelector('[data-agent-settings]')?.textContent === ${pageLiteral(tr('welcome.community.agents'))}`, 'The Welcome window has no "Use with an AI agent".');
         await evaluate(welcomeWindow, `setTimeout(() => document.querySelector('[data-agent-settings]').click(), 0)`);
         await waitFor(window, `document.querySelector('#settingsDialog').open && !document.querySelector('[data-settings-page="agents"]').hidden && document.querySelector('#agentsConfiguration').textContent !== ''`, 'Settings › AI agents did not open.');
         assert.equal(await welcomeWindow.isDestroyed(), true, 'The Welcome window closed for Settings.');
@@ -3581,7 +3582,7 @@ export async function runInteractionTests(driver) {
             assert.equal(listed.structuredContent.open, true, listed.content[0].text);
             const project = listed.structuredContent.projects.find((item) => item.title === 'thermalEquilibrium');
             assert.ok(project, `The window's project is listed: ${listed.content[0].text}`);
-            await waitFor(window, `document.querySelector('#agentsLinkStatus').textContent === ${JSON.stringify(tr('settings.agents.connected', { agents: 'interaction-agent' }))}`, 'Settings did not say the agent is connected.');
+            await waitFor(window, `document.querySelector('#agentsLinkStatus').textContent === ${pageLiteral(tr('settings.agents.connected', { agents: 'interaction-agent' }))}`, 'Settings did not say the agent is connected.');
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
             await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
             const model = project.window;
@@ -3654,7 +3655,7 @@ export async function runInteractionTests(driver) {
 
             // A confidential project: listed without its name, and shown only once the person agrees, once for this agent.
             const confidential = await evaluate(window, `(() => { const document = window.__debugProject.serialize(); document.ownership = { ...(document.ownership ?? {}), confidential: true }; return document; })()`);
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(confidential)}, 'secret.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(confidential)}, 'secret.kjt')`);
             await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'secret'`, 'The confidential project did not load.');
             const hidden = (await call('list_app_projects', {})).structuredContent.projects.find((item) => item.window === model);
             assert.equal(hidden.title, null, 'A confidential project is not named before the person agrees.');
@@ -3678,7 +3679,7 @@ export async function runInteractionTests(driver) {
         await freshExample('thermalEquilibrium');
         const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
         const { call, close } = await startAgentServer(folder);
-        const proxy = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${JSON.stringify(name)} && getComputedStyle(label.parentElement).display !== 'none')`;
+        const proxy = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${pageLiteral(name)} && getComputedStyle(label.parentElement).display !== 'none')`;
         let entryId = null;
         try {
             await evaluate(window, `document.querySelector('#settingsClose').click()`);
@@ -3776,7 +3777,7 @@ export async function runInteractionTests(driver) {
             assert.deepEqual(arrays, [['Coupling', 'unorderedPairs', 3]]);
             await evaluate(window, `document.querySelector('#closeAssistantPanel')?.click()`);
         } finally {
-            if (entryId) await evaluate(window, `window.componentLibrary.removeUser(${JSON.stringify(entryId)})`).catch(() => {});
+            if (entryId) await evaluate(window, `window.componentLibrary.removeUser(${pageLiteral(entryId)})`).catch(() => {});
             await close();
             await rm(folder, { recursive: true, force: true });
         }
@@ -3797,7 +3798,7 @@ export async function runInteractionTests(driver) {
         };
         const choose = (value) => evaluate(window, `(() => {
             const select = document.querySelector('#toolchainCppChoice');
-            select.value = ${JSON.stringify(value)};
+            select.value = ${pageLiteral(value)};
             select.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
         // Settings › General › About: what Konjugate carries from others, per toolchain, each text opened on its own.
@@ -3835,7 +3836,7 @@ export async function runInteractionTests(driver) {
         };
         try {
             await evaluate(window, `(() => { window.__noticesSeen = []; window.providerToolchains.onToolchainProgress((detail) => window.__noticesSeen.push(detail.phase)); })()`);
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Conduction.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Conduction.kjt')`);
             await openRunDialog(window);
             await evaluate(window, `(() => {
                 document.querySelector('#runTargetTime').value = '1';
@@ -3880,12 +3881,12 @@ export async function runInteractionTests(driver) {
             }],
             edges: []
         };
-        const key = (type, code) => evaluate(window, `window.dispatchEvent(new KeyboardEvent(${JSON.stringify(type)}, { code: ${JSON.stringify(code)}, bubbles: true, cancelable: true }))`);
+        const key = (type, code) => evaluate(window, `window.dispatchEvent(new KeyboardEvent(${pageLiteral(type)}, { code: ${pageLiteral(code)}, bubbles: true, cancelable: true }))`);
         const rows = (within = '#controllerParameters') => evaluate(window, `[...document.querySelectorAll('${within} .controllerBindingRow')].map((row) => row.textContent.replace(/\\s+/g, ' ').trim())`);
         const drive = '#controllerParameters .controllerParameter[data-symbol="k"]';
         // The model the scenarios after this one carry on with, put back at the end.
         const previous = await evaluate(window, `({ document: window.__debugProject.serialize(), name: document.querySelector('.documentTitle').textContent })`);
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Keys.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Keys.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The integrator did not load.');
         await evaluate(window, `window.__debugSteering.steering.save({ bindings: [] })`);
 
@@ -3903,13 +3904,13 @@ export async function runInteractionTests(driver) {
         // A gamepad laid out as the standard one is drawn as a gamepad, its buttons, triggers and sticks following it.
         const gamepad = 'Test gamepad (simulated)';
         const pad = (code) => evaluate(window, `(() => { const devices = window.__debugSteering.devices; ${code}; devices.poll(); })()`);
-        await pad(`devices.connectGamepad(${JSON.stringify(gamepad)})`);
+        await pad(`devices.connectGamepad(${pageLiteral(gamepad)})`);
         await waitFor(window, `Boolean(document.querySelector('#controllerDevices [data-device-id="Test gamepad (simulated)"] .controllerOutline.gamepad'))`, 'The gamepad was not drawn.');
         assert.equal(await evaluate(window, `document.querySelector('#controllerHelp').open`), false, 'The steps for connecting a controller stayed open with one seen.');
         assert.equal(await evaluate(window, `document.querySelectorAll('#controllerDevices .controllerOutline.gamepad .controllerKnob').length`), 2);
-        await pad(`devices.setButton(${JSON.stringify(gamepad)}, 0, 1); devices.setButton(${JSON.stringify(gamepad)}, 7, 0.5); devices.moveAxis(${JSON.stringify(gamepad)}, 2, -1)`);
+        await pad(`devices.setButton(${pageLiteral(gamepad)}, 0, 1); devices.setButton(${pageLiteral(gamepad)}, 7, 0.5); devices.moveAxis(${pageLiteral(gamepad)}, 2, -1)`);
         await waitFor(window, `document.querySelector('.controllerOutline.gamepad [data-button="0"]').classList.contains('active') && Number(document.querySelector('.controllerOutline.gamepad [data-trigger="7"]').getAttribute('width')) > 10 && document.querySelector('.controllerOutline.gamepad [data-stick="2,3"]').classList.contains('moved')`, 'The drawn gamepad did not follow its button, trigger and stick.');
-        await pad(`devices.disconnectGamepad(${JSON.stringify(gamepad)})`);
+        await pad(`devices.disconnectGamepad(${pageLiteral(gamepad)})`);
         await waitFor(window, `!document.querySelector('#controllerDevices .controllerOutline')`, 'The gamepad was still drawn once disconnected.');
 
         // Bound before any run: the next key pressed drives Drive, and the key does nothing else meanwhile.
@@ -3955,12 +3956,12 @@ export async function runInteractionTests(driver) {
 
         // A stick bound as another control for Drive maps across its range, and Invert, in its row, turns it round at once.
         const stick = 'Stick pad (simulated)';
-        await pad(`devices.connectGamepad(${JSON.stringify(stick)})`);
+        await pad(`devices.connectGamepad(${pageLiteral(stick)})`);
         await evaluate(window, `document.querySelector('${drive} [data-bind-symbol]').click()`);
         await waitFor(window, `document.querySelector('${drive}').classList.contains('listening')`, 'Add another did not wait for a control.');
-        await pad(`devices.moveAxis(${JSON.stringify(stick)}, 0, 0.9)`);
+        await pad(`devices.moveAxis(${pageLiteral(stick)}, 0, 0.9)`);
         await waitFor(window, `document.querySelectorAll('${drive} .controllerBindingRow').length === 2`, 'The stick was not bound.');
-        await pad(`devices.moveAxis(${JSON.stringify(stick)}, 0, 0)`);
+        await pad(`devices.moveAxis(${pageLiteral(stick)}, 0, 0)`);
         const stickRow = `${drive} .controllerBindingRow:nth-child(2)`;
         assert.equal(await evaluate(window, `document.querySelector('${stickRow} [data-invert]').getAttribute('aria-pressed')`), 'false');
         await evaluate(window, `document.querySelector('${stickRow} [data-invert]').click()`);
@@ -3968,7 +3969,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('${stickRow} [data-invert]')?.textContent === ${trIn('steering.inverted')} && document.querySelector('${stickRow} .controllerAxisMeter').dataset.inverted === 'true'`, 'The row did not show the binding inverted.');
         await evaluate(window, `document.querySelector('${stickRow} [data-remove]').click()`);
         await waitFor(window, `window.__debugSteering.steering.document.bindings.length === 1`, 'The stick binding was not removed.');
-        await pad(`devices.disconnectGamepad(${JSON.stringify(stick)})`);
+        await pad(`devices.disconnectGamepad(${pageLiteral(stick)})`);
 
         // A binding for a parameter this model does not have waits, and says so; the threshold is kept as a fraction.
         await evaluate(window, `window.__debugSteering.steering.save({ ...window.__debugSteering.steering.document, bindings: [...window.__debugSteering.steering.document.bindings, { id: 'elsewhere', device: { kind: 'keyboard' }, control: { type: 'key', code: 'KeyH' }, parameter: { symbol: 'heaterPower', name: 'Heater power' } }] })`);
@@ -3984,14 +3985,14 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `window.__debugSteering.steering.save({ bindings: [] })`);
         await evaluate(window, `document.querySelector('#settingsClose').click()`);
         await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(previous.document)}, ${JSON.stringify(`${previous.name}.kjt`)})`);
-        await waitFor(window, `document.querySelector('.documentTitle').textContent === ${JSON.stringify(previous.name)}`, 'The model from before was not put back.');
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(previous.document)}, ${pageLiteral(`${previous.name}.kjt`)})`);
+        await waitFor(window, `document.querySelector('.documentTitle').textContent === ${pageLiteral(previous.name)}`, 'The model from before was not put back.');
     });
 
     await run('project properties edit the ownership details, and the defaults for new projects are kept', async () => {
         const setField = (host, name, value) => evaluate(window, `(() => {
             const control = document.querySelector('${host} [name="${name}"]');
-            control.value = ${JSON.stringify(value)};
+            control.value = ${pageLiteral(value)};
             control.dispatchEvent(new Event('input', { bubbles: true }));
             control.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
@@ -4069,7 +4070,7 @@ export async function runInteractionTests(driver) {
     await run('saving a new project offers its ownership details for that copy alone', async () => {
         const setField = (host, name, value) => evaluate(window, `(() => {
             const control = document.querySelector('${host} [name="${name}"]');
-            control.value = ${JSON.stringify(value)};
+            control.value = ${pageLiteral(value)};
             control.dispatchEvent(new Event('input', { bubbles: true }));
             control.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
@@ -4116,7 +4117,7 @@ export async function runInteractionTests(driver) {
         };
         const setField = (host, name, value) => evaluate(window, `(() => {
             const control = document.querySelector('${host} [name="${name}"]');
-            control.value = ${JSON.stringify(value)};
+            control.value = ${pageLiteral(value)};
             control.dispatchEvent(new Event('input', { bubbles: true }));
             control.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
@@ -4194,7 +4195,7 @@ export async function runInteractionTests(driver) {
     await run('exports carry the project\'s owner, copyright and license into the generated code and the FMU description', async () => {
         const setField = (host, name, value) => evaluate(window, `(() => {
             const control = document.querySelector('${host} [name="${name}"]');
-            control.value = ${JSON.stringify(value)};
+            control.value = ${pageLiteral(value)};
             control.dispatchEvent(new Event('input', { bubbles: true }));
             control.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
@@ -4416,7 +4417,7 @@ export async function runInteractionTests(driver) {
         // The summary is drawn from the finished result, a moment after the run is shown as finished; until then it may still hold an earlier
         // result's (another scenario's run), so it is waited for as this run's.
         const rungeKutta4Summary = tr('results.execution.method', { method: tr('results.execution.methods.rungeKutta4'), stepsShown: 'no', toleranceShown: 'no' });
-        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent === ${JSON.stringify(rungeKutta4Summary)}`,
+        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent === ${pageLiteral(rungeKutta4Summary)}`,
             'The execution summary did not name Runge–Kutta 4.', 10000);
         await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
     });
@@ -4429,7 +4430,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The mass did not open.');
         await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="numerics"]').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#nodeVerletCouplingNote').hidden`), true, 'No note under Explicit Euler.');
-        const choose = (integration) => evaluate(window, `(() => { const select = document.querySelector('#editNodeIntegration'); select.value = ${JSON.stringify(integration)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const choose = (integration) => evaluate(window, `(() => { const select = document.querySelector('#editNodeIntegration'); select.value = ${pageLiteral(integration)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await choose('verlet');
         await waitFor(window, `!document.querySelector('#nodeVerletCouplingNote').hidden`, 'Choosing Verlet did not show the note.');
         assert.equal(await evaluate(window, `document.querySelector('#nodeVerletCouplingNote').textContent`), tr('cards.node.verletCouplingNote'));
@@ -4533,7 +4534,7 @@ export async function runInteractionTests(driver) {
         await freshExample();
         const activeConfiguration = `(() => { const project = window.__debugProject.serialize(); return project.runConfigurations.find((item) => item.id === project.activeRunConfigurationId); })()`;
         const warning = `(() => { const note = document.querySelector('#runToleranceWarning'); return note.hidden ? null : note.textContent; })()`;
-        const type = (value) => evaluate(window, `(() => { const field = document.querySelector('#runRelativeTolerance'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        const type = (value) => evaluate(window, `(() => { const field = document.querySelector('#runRelativeTolerance'); field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await openRunDialog(window);
         await evaluate(window, `(() => { const method = document.querySelector('#runMethod'); method.value = 'dormandPrince54'; method.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         assert.equal(await evaluate(window, warning), null, 'The default tolerance is not warned of.');
@@ -4564,8 +4565,8 @@ export async function runInteractionTests(driver) {
             await putAwayLeftovers();
             await waitFor(window, `!window.__debugTour.blockers().simulationRunning && !window.__debugTour.blockers().hasResult`, 'The result before did not close.', 15000);
             const content = await decodeProjectFile(await readFile(join(process.cwd(), 'examples', path)));
-            await evaluate(window, `(async () => { await window.__debugProject.load(${content}, ${JSON.stringify(`${name}.kjt`)}); })()`);
-            await waitFor(window, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(name)}`, `${name} did not open.`);
+            await evaluate(window, `(async () => { await window.__debugProject.load(${content}, ${pageLiteral(`${name}.kjt`)}); })()`);
+            await waitFor(window, `document.querySelector('.documentTitle')?.textContent === ${pageLiteral(name)}`, `${name} did not open.`);
             return JSON.parse(content).runConfigurations;
         };
         const runUntilShown = async () => {
@@ -4573,7 +4574,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `(() => { const box = document.querySelector('#runOnlineMode'); box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
             return evaluate(window, `document.querySelector('#runTargetTime').value`);
         };
-        const setRunUntil = (value) => evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        const setRunUntil = (value) => evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         const start = async (what) => {
             await evaluate(window, `document.querySelector('#startRun').click()`);
             await waitFor(window, `!window.__debugTour.blockers().simulationRunning && window.__debugTour.blockers().hasResult && !document.querySelector('#continueRun').hidden`,
@@ -4788,7 +4789,7 @@ export async function runInteractionTests(driver) {
         // The cursor line itself, not just its presence -- seeking must actually move it.
         const cursorXBefore = await evaluate(analysisWindow, `document.querySelector('#analysisPlot').layout.shapes[0].x0`);
         await evaluate(analysisWindow, `(() => { const timeline = document.querySelector('#timeline'); timeline.value = String(Number(timeline.max) / 2); timeline.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-        await waitFor(analysisWindow, `document.querySelector('#analysisPlot').layout.shapes[0].x0 !== ${JSON.stringify(cursorXBefore)}`,
+        await waitFor(analysisWindow, `document.querySelector('#analysisPlot').layout.shapes[0].x0 !== ${pageLiteral(cursorXBefore)}`,
             'Time series cursor line did not move when seeking on a completed run.', 3000);
 
         assert.equal(await evaluate(analysisWindow, `document.querySelector('#exportCsv').disabled`), false);
@@ -4871,7 +4872,7 @@ export async function runInteractionTests(driver) {
         // Excludes "... copy" labels: a soft-deleted "Battery module copy" from an earlier test
         // can still be present (hidden) in the DOM, and a plain .includes('Battery module')
         // would match it too.
-        await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)})).click()`);
+        await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${pageLiteral(copyWord)})).click()`);
         await waitFor(window, `document.querySelectorAll('.node-label-container.selected').length === 1`, 'Node selection did not register before the copy shortcut.');
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', metaKey: true, ctrlKey: true, bubbles: true }))`);
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', metaKey: true, ctrlKey: true, bubbles: true }))`);
@@ -4892,7 +4893,7 @@ export async function runInteractionTests(driver) {
         // this can still be settling when we read the label rects below, silently skewing the
         // computed drag rectangle. Wait for it to actually settle, like that test does.
         const labelRectsSelector = `[...document.querySelectorAll('.node-label-container')]
-            .filter((label) => (label.textContent.includes('Battery module') || label.textContent.includes('Enclosed air')) && !label.textContent.includes(${JSON.stringify(copyWord)}))
+            .filter((label) => (label.textContent.includes('Battery module') || label.textContent.includes('Enclosed air')) && !label.textContent.includes(${pageLiteral(copyWord)}))
             .map((label) => label.getBoundingClientRect())`;
         await waitForCanvasAtRest(window, 'The node labels');
         const bounds = await evaluate(window, `(() => {
@@ -4900,8 +4901,8 @@ export async function runInteractionTests(driver) {
             // paste-undo test can still be present (hidden) in the DOM, and getBoundingClientRect()
             // on a display:none element returns all zeros, which would wreck these bounds.
             const labels = [...document.querySelectorAll('.node-label-container')];
-            const battery = labels.find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)})).getBoundingClientRect();
-            const air = labels.find((label) => label.textContent.includes('Enclosed air') && !label.textContent.includes(${JSON.stringify(copyWord)})).getBoundingClientRect();
+            const battery = labels.find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${pageLiteral(copyWord)})).getBoundingClientRect();
+            const air = labels.find((label) => label.textContent.includes('Enclosed air') && !label.textContent.includes(${pageLiteral(copyWord)})).getBoundingClientRect();
             return {
                 start: { x: Math.round(Math.min(battery.left, air.left) - 220), y: Math.round(Math.min(battery.top, air.top) - 100) },
                 end: { x: Math.round(Math.max(battery.right, air.right) + 20), y: Math.round(Math.max(battery.bottom, air.bottom) + 100) }
@@ -4927,14 +4928,14 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `document.querySelector('#subsystemDialog').open`, 'Subsystem dialog did not open.');
         await evaluate(window, `(() => { document.querySelector('#subsystemName').value = 'Thermal enclosure'; document.querySelector('#subsystemCreate').click(); })()`);
         await waitFor(window, `[...document.querySelectorAll('.subsystemLabel')].some((label) => label.textContent.includes('Thermal enclosure'))`, 'Subsystem proxy did not appear.');
-        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => /Battery module|Enclosed air/.test(label.textContent) && !label.textContent.includes(${JSON.stringify(copyWord)})).every((label) => getComputedStyle(label).display === 'none')`, 'Wrapped nodes remained visible outside the subsystem.');
+        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => /Battery module|Enclosed air/.test(label.textContent) && !label.textContent.includes(${pageLiteral(copyWord)})).every((label) => getComputedStyle(label).display === 'none')`, 'Wrapped nodes remained visible outside the subsystem.');
         // A click on the box selects it and opens its card; its Open button steps inside.
         await clickElement(window, `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.textContent.includes('Thermal enclosure')).querySelector('strong')`);
         await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === 'Thermal enclosure'`, 'Clicking the subsystem did not open its card.');
         assert.equal(await evaluate(window, `document.querySelector('#subsystemBreadcrumb').hidden`), true, 'A single click stepped inside.');
         await clickElement(window, `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.textContent.includes('Thermal enclosure')).querySelector('.subsystemOpen')`);
         await waitFor(window, `!document.querySelector('#subsystemBreadcrumb').hidden`, 'Subsystem navigation did not enter the subsystem.');
-        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => /Battery module|Enclosed air/.test(label.textContent) && !label.textContent.includes(${JSON.stringify(copyWord)})).every((label) => getComputedStyle(label).display !== 'none')`, 'Subsystem members did not appear after entering.');
+        await waitFor(window, `[...document.querySelectorAll('.node-label-container')].filter((label) => /Battery module|Enclosed air/.test(label.textContent) && !label.textContent.includes(${pageLiteral(copyWord)})).every((label) => getComputedStyle(label).display !== 'none')`, 'Subsystem members did not appear after entering.');
         await evaluate(window, `document.querySelector('[data-subsystem-parent]').click()`);
         await waitFor(window, `document.querySelector('#subsystemBreadcrumb').hidden`, 'Subsystem navigation did not return to the model.');
         await evaluate(window, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, ctrlKey: true, bubbles: true }))`);
@@ -5069,7 +5070,7 @@ export async function runInteractionTests(driver) {
     const closeProgramEditor = (editor) => clickToClose(editor, programEditorWeb ? '.webProgramEditorClose' : '#close');
     const setEditorSource = (editor, source) => evaluate(editor, `(() => {
         const view = window.__providerEditorView;
-        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: ${JSON.stringify(source)} } });
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: ${pageLiteral(source)} } });
     })()`);
     const leaveQuestionShown = `!document.querySelector('#programEditorLeave').hidden`;
     // Template ▾, then one of its choices; a program with code first shows the two side by side, and the choice is used from there.
@@ -5100,7 +5101,7 @@ export async function runInteractionTests(driver) {
         let editor = await openProgramEditor();
         await setEditorSource(editor, source);
         await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
-        await waitFor(window, `${edgeCardSource} === ${JSON.stringify(source)}`, 'Apply did not reach the card.');
+        await waitFor(window, `${edgeCardSource} === ${pageLiteral(source)}`, 'Apply did not reach the card.');
         await clickToClose(editor, '#programEditorCancel');
         await programEditorClosed(editor);
         assert.equal(await evaluate(window, `document.querySelector('#editEdgeProviderSection .programPreviewLine code').textContent`), source);
@@ -5121,7 +5122,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(editor, `document.querySelector('#programEditorTemplates').hidden`), false);
         await chooseTemplate(editor, 'blankRelationship');
         await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
-        await waitFor(window, `${edgeCardSource} !== ${JSON.stringify(source)}`, 'The blank template did not reach the card.');
+        await waitFor(window, `${edgeCardSource} !== ${pageLiteral(source)}`, 'The blank template did not reach the card.');
         await clickToClose(editor, '#programEditorCancel');
         await programEditorClosed(editor);
         const regeneratedSource = await evaluate(window, edgeCardSource);
@@ -5179,13 +5180,13 @@ export async function runInteractionTests(driver) {
 
         await evaluate(editorWindow, `(() => {
             const view = window.__providerEditorView;
-            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: ${JSON.stringify(validCpp)} } });
+            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: ${pageLiteral(validCpp)} } });
         })()`);
         await waitFor(editorWindow, `document.querySelector('#programEditorProblems').classList.contains('valid')`,
             'Restoring valid C++ source did not clear the invalid status.', compileCheckTimeout);
 
         await evaluate(editorWindow, `document.querySelector('#programEditorApply').click()`);
-        await waitFor(window, `window.__debugProgramCards.edge() === ${JSON.stringify(validCpp)}`,
+        await waitFor(window, `window.__debugProgramCards.edge() === ${pageLiteral(validCpp)}`,
             'Applying from the provider editor window did not update the relationship editor.');
 
         await clickToClose(editorWindow, '#close');
@@ -5245,7 +5246,7 @@ export async function runInteractionTests(driver) {
     await run('an FMU export refuses a node program in the older format under Stiff, with Convert to version 2 beside the reason, which opens its conversion', async () => {
         await putAwayLeftovers();
         const { olderNodeProgramDocument } = await import('./engine/fixtures/olderNodeProgramFixture.mjs');
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(olderNodeProgramDocument({ method: 'rodas4' }))}, 'Older node program.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(olderNodeProgramDocument({ method: 'rodas4' }))}, 'Older node program.kjt')`);
         await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'Older node program' && document.querySelectorAll('.node-label-container').length === 2`, 'The model did not load.');
         await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
         await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
@@ -5253,7 +5254,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
         // Refused before anything is built or saved: the node by its name, the method, and what to do.
         const reason = tr('fmiExport.olderNodeProgramUnder', { node: 'Controller', method: tr('codeExport.method.rodas4') });
-        await waitFor(window, `document.querySelector('#exportCodeError').textContent.includes(${JSON.stringify(reason)})`, 'The FMU export did not refuse the node program in the older format.', 30000);
+        await waitFor(window, `document.querySelector('#exportCodeError').textContent.includes(${pageLiteral(reason)})`, 'The FMU export did not refuse the node program in the older format.', 30000);
         assert.equal(await evaluate(window, `document.querySelector('#exportCodeError .exportConvertLink')?.textContent`), tr('run.convert'));
         // The way out opens the node's program in the code editor, on its conversion to the current format.
         const before = driver.allHandles();
@@ -5293,7 +5294,7 @@ export async function runInteractionTests(driver) {
     await run('An agent runs a project holding a Python program in its window only after the person reads the program and agrees', async () => {
         await putAwayLeftovers();
         const { python, document: conduction } = await pythonConductionDocument();
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(conduction)}, 'Python conduction.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(conduction)}, 'Python conduction.kjt')`);
         await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'Python conduction' && document.querySelector('#validationSummary').dataset.validationSource === 'engine'`, 'The model did not load.', 30000);
         const folder = await mkdtemp(join(tmpdir(), 'konjugate-agent-'));
         const { call, close } = await startAgentServer(folder);
@@ -5350,7 +5351,7 @@ export async function runInteractionTests(driver) {
     await run('an FMU export refuses a Python program by name; Write it in C++ opens its C++ version beside it, Test says they agree, and Use the C++ program swaps it in, keeping the Python one', async () => {
         await putAwayLeftovers();
         const { python, document: document_ } = await pythonConductionDocument();
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(document_)}, 'Python conduction.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(document_)}, 'Python conduction.kjt')`);
         await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'Python conduction' && document.querySelectorAll('.node-label-container').length === 2`, 'The model did not load.');
         await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
         await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
@@ -5402,11 +5403,11 @@ export async function runInteractionTests(driver) {
         fakeOllama.models.add('qwen3.5:4b');
         await evaluate(window, `(async () => {
             const { configurations } = await window.aiProviders.listConfigurations();
-            const kept = configurations.find((configuration) => configuration.model === 'qwen3.5:4b' && configuration.endpoint === ${JSON.stringify(fakeOllama.endpoint)})
-                ?? await window.aiProviders.saveConfiguration({ name: 'Qwen3.5 4B', provider: 'ollama', endpoint: ${JSON.stringify(fakeOllama.endpoint)}, model: 'qwen3.5:4b', timeoutSeconds: 120, think: false });
+            const kept = configurations.find((configuration) => configuration.model === 'qwen3.5:4b' && configuration.endpoint === ${pageLiteral(fakeOllama.endpoint)})
+                ?? await window.aiProviders.saveConfiguration({ name: 'Qwen3.5 4B', provider: 'ollama', endpoint: ${pageLiteral(fakeOllama.endpoint)}, model: 'qwen3.5:4b', timeoutSeconds: 120, think: false });
             await window.aiProviders.setActiveConfiguration(kept.uuid);
         })()`);
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(document_)}, 'Python conduction.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(document_)}, 'Python conduction.kjt')`);
         await waitFor(window, `document.querySelector('.documentTitle')?.textContent === 'Python conduction' && document.querySelectorAll('.node-label-container').length === 2`, 'The model did not load.');
         await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
         await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
@@ -5470,7 +5471,7 @@ export async function runInteractionTests(driver) {
         project.nodes[0].implementation.source = '';
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(project)}, 'emptyProgram.kjt');
+            await window.__debugProject.load(${pageLiteral(project)}, 'emptyProgram.kjt');
         })()`);
         const tankLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Tank'))`;
         await waitFor(window, `Boolean(${tankLabel})`, 'The tank was not on the canvas.');
@@ -5505,7 +5506,7 @@ export async function runInteractionTests(driver) {
         const project = JSON.parse(await readFile(join(process.cwd(), 'examples', 'providers', 'piControlledTank.json'), 'utf8'));
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(project)}, 'piControlledTank.kjt');
+            await window.__debugProject.load(${pageLiteral(project)}, 'piControlledTank.kjt');
         })()`);
         const tankLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Tank'))`;
         await waitFor(window, `Boolean(${tankLabel})`, 'The tank was not on the canvas.');
@@ -5678,7 +5679,7 @@ export async function runInteractionTests(driver) {
             const firstDisabled = choices.findIndex((choice) => !choice.enabled);
             if (firstDisabled >= 0) assert.ok(choices.slice(firstDisabled).every((choice) => !choice.enabled), 'An incompatible choice came before a compatible one.');
             await evaluate(editor, `${row(key)}.querySelectorAll('.portChoice')[${index}].click()`);
-            await waitFor(editor, `${row(key)}?.querySelector('.portBindButton')?.textContent.startsWith(${JSON.stringify(label)})`, `${key} was not bound to ${label}.`);
+            await waitFor(editor, `${row(key)}?.querySelector('.portBindButton')?.textContent.startsWith(${pageLiteral(label)})`, `${key} was not bound to ${label}.`);
         };
         await bind('hot', 'source.temperature');
         await bind('cold', 'target.temperature');
@@ -5752,7 +5753,7 @@ export async function runInteractionTests(driver) {
         const type = (text, at) => evaluate(editor, `(() => {
             const view = window.__providerEditorView;
             const position = ${at === undefined ? 'view.state.doc.length' : at};
-            view.dispatch({ changes: { from: position, insert: ${JSON.stringify(text)} }, selection: { anchor: position + ${text.length} }, userEvent: 'input.type' });
+            view.dispatch({ changes: { from: position, insert: ${pageLiteral(text)} }, selection: { anchor: position + ${text.length} }, userEvent: 'input.type' });
             view.focus();
         })()`);
         const offered = () => evaluate(editor, `[...document.querySelectorAll('.cm-tooltip-autocomplete li .cm-completionLabel')].map((label) => label.textContent)`);
@@ -5793,7 +5794,7 @@ export async function runInteractionTests(driver) {
         const pythonEditor = await openProgramEditor();
         await evaluate(pythonEditor, `(() => {
             const view = window.__providerEditorView;
-            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: ${JSON.stringify(['from konjugate.v2 import Input, Output, Relationship', '', '', 'class Gain(Relationship):', '    level_now = Input("m")', '    output = Output()', '', '    def evaluate(self, t, x):', '        return ', ''].join('\n'))} } });
+            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: ${pageLiteral(['from konjugate.v2 import Input, Output, Relationship', '', '', 'class Gain(Relationship):', '    level_now = Input("m")', '    output = Output()', '', '    def evaluate(self, t, x):', '        return ', ''].join('\n'))} } });
         })()`);
         await evaluate(pythonEditor, `(() => {
             const view = window.__providerEditorView;
@@ -5848,13 +5849,13 @@ export async function runInteractionTests(driver) {
         await waitFor(editor, leaveQuestionShown, 'Closing with unsaved changes did not ask.');
         await evaluate(editor, `document.querySelector('#programEditorLeaveApply').click()`);
         await programEditorClosed(editor);
-        await waitFor(window, `window.__debugProgramCards.edge() === ${JSON.stringify(edited)}`, 'Apply on leaving did not reach the card.');
+        await waitFor(window, `window.__debugProgramCards.edge() === ${pageLiteral(edited)}`, 'Apply on leaving did not reach the card.');
 
         // Apply keeps the editor open, with nothing left to apply.
         editor = await openProgramEditor();
         await setEditorSource(editor, original);
         await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
-        await waitFor(window, `window.__debugProgramCards.edge() === ${JSON.stringify(original)}`, 'Apply did not reach the card.');
+        await waitFor(window, `window.__debugProgramCards.edge() === ${pageLiteral(original)}`, 'Apply did not reach the card.');
         await waitFor(editor, `document.querySelector('#programEditorApply').disabled`, 'Apply left something to apply.');
         await closeProgramEditor(editor);
         await programEditorClosed(editor);
@@ -5874,7 +5875,7 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, `document.querySelector('#validationIssues').textContent`), /randomCharacters/);
         await evaluate(window, `(() => {
             const field = document.querySelector('#editEdgeMathField');
-            field.setValue(${JSON.stringify(originalEquation)});
+            field.setValue(${pageLiteral(originalEquation)});
             field.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         await settle(window, 'validation');
@@ -5891,7 +5892,7 @@ export async function runInteractionTests(driver) {
         const originalEquation = await evaluate(window, `document.querySelector('#editEdgeMathField').value`);
         await evaluate(window, `(() => {
             const field = document.querySelector('#editEdgeMathField');
-            field.setValue(${JSON.stringify('\\operatorname{Max}(1, 2)')});
+            field.setValue(${pageLiteral('\\operatorname{Max}(1, 2)')});
             field.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         await settle(window, 'validation');
@@ -5902,7 +5903,7 @@ export async function runInteractionTests(driver) {
         // just papering over the shape of the LaTeX regardless of what it actually names.
         await evaluate(window, `(() => {
             const field = document.querySelector('#editEdgeMathField');
-            field.setValue(${JSON.stringify('\\operatorname{Bogus}(1, 2)')});
+            field.setValue(${pageLiteral('\\operatorname{Bogus}(1, 2)')});
             field.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         await settle(window, 'validation');
@@ -5911,7 +5912,7 @@ export async function runInteractionTests(driver) {
 
         await evaluate(window, `(() => {
             const field = document.querySelector('#editEdgeMathField');
-            field.setValue(${JSON.stringify(originalEquation)});
+            field.setValue(${pageLiteral(originalEquation)});
             field.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         await settle(window, 'validation');
@@ -5943,7 +5944,7 @@ export async function runInteractionTests(driver) {
         // A function neither the parser nor the engine runs is still refused.
         await evaluate(window, `(() => {
             const field = document.querySelector('#editEdgeMathField');
-            field.setValue(${JSON.stringify('\\coth(0.5)')});
+            field.setValue(${pageLiteral('\\coth(0.5)')});
             field.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         await settle(window, 'validation');
@@ -5951,7 +5952,7 @@ export async function runInteractionTests(driver) {
 
         await evaluate(window, `(() => {
             const field = document.querySelector('#editEdgeMathField');
-            field.setValue(${JSON.stringify(originalEquation)});
+            field.setValue(${pageLiteral(originalEquation)});
             field.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         await settle(window, 'validation');
@@ -5974,11 +5975,11 @@ export async function runInteractionTests(driver) {
         })()`);
         await window.keyDown('Backspace');
         await window.keyUp('Backspace');
-        await waitFor(window, `document.querySelector('#editEdgeMathField').value !== ${JSON.stringify(equationBefore)}`, 'Backspace did not edit the equation.');
+        await waitFor(window, `document.querySelector('#editEdgeMathField').value !== ${pageLiteral(equationBefore)}`, 'Backspace did not edit the equation.');
         assert.equal(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`), '3');
         await evaluate(window, `(() => {
             const field = document.querySelector('#editEdgeMathField');
-            field.setValue(${JSON.stringify(equationBefore)});
+            field.setValue(${pageLiteral(equationBefore)});
             field.dispatchEvent(new Event('input', { bubbles: true }));
             document.querySelector('#edgeEditor [data-close-card]').click();
         })()`);
@@ -5993,7 +5994,7 @@ export async function runInteractionTests(driver) {
             parameters: [{ id: 9002, name: 'Source gain', symbol: 'sourceGain', value: 2, mode: 'constant' }],
             implementation: { kind: 'cpp', providerApiVersion: 1, source: '', bindings: [], output: { key: '', stateId: air.states[0].id } }
         });
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(document_)})`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(document_)})`);
         await waitFor(window, `Boolean([...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Enclosed air')))`, 'The model did not load.');
         await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Enclosed air')).click()`);
         await waitFor(window, `Boolean(document.querySelector('#nodeEditorStates .partChip.own.program'))`, 'The own program has no chip in its state\'s equation.');
@@ -6033,7 +6034,7 @@ export async function runInteractionTests(driver) {
         const choices = await evaluate(editor, `[...${temperature}.querySelectorAll('.portChoice .portChoiceLabel')].map((label) => label.textContent)`);
         assert.ok(choices.includes('sourceGain'), `The program's own parameter is not offered to its inputs: ${choices.join(', ')}`);
         await evaluate(editor, `[...${temperature}.querySelectorAll('.portChoice')].find((choice) => choice.querySelector('.portChoiceLabel').textContent === 'sourceGain').click()`);
-        await waitFor(window, `JSON.stringify(window.__debugProject.serialize().nodes.find((node) => node.name === 'Enclosed air').sourceTerms.find((term) => term.id === 9001).implementation.bindings) === ${JSON.stringify(JSON.stringify([{ key: 'temperature', kind: 'parameter', parameterId: 9002 }]))}`,
+        await waitFor(window, `JSON.stringify(window.__debugProject.serialize().nodes.find((node) => node.name === 'Enclosed air').sourceTerms.find((term) => term.id === 9001).implementation.bindings) === ${pageLiteral(JSON.stringify([{ key: 'temperature', kind: 'parameter', parameterId: 9002 }]))}`,
             'Binding from Ports did not write the part\'s binding.');
         await clickToClose(editor, '#programEditorCancel');
         await programEditorClosed(editor);
@@ -6099,18 +6100,18 @@ export async function runInteractionTests(driver) {
         await waitFor(win, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${trIn('cards.node.defaultName')}`, 'New node did not open its card.');
         await evaluate(win, `(() => {
             const set = (selector, value) => { const input = document.querySelector(selector); input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); };
-            set('#editNodeName', ${JSON.stringify(name)});
-            for (const [field, value] of Object.entries(${JSON.stringify(state)})) set('#nodeEditorStates .editorStateRow [data-field="' + field + '"]', value);
+            set('#editNodeName', ${pageLiteral(name)});
+            for (const [field, value] of Object.entries(${pageLiteral(state)})) set('#nodeEditorStates .editorStateRow [data-field="' + field + '"]', value);
         })()`);
-        await waitFor(win, `document.querySelector('#editNodeName').value === ${JSON.stringify(name)} && Boolean(document.querySelector('#nodeEditorStates .stateCard[data-symbol=${JSON.stringify(state.symbol)}]'))`, `${name} was not made as asked.`);
+        await waitFor(win, `document.querySelector('#editNodeName').value === ${pageLiteral(name)} && Boolean(document.querySelector('#nodeEditorStates .stateCard[data-symbol=${pageLiteral(state.symbol)}]'))`, `${name} was not made as asked.`);
     };
     const savedProject = async () => JSON.parse(await evaluate(window, `JSON.stringify(window.__debugProject.serialize())`));
-    const typeInto = (selector, value, event = 'change') => evaluate(window, `(() => { const input = ${selector}; input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true })); })()`);
+    const typeInto = (selector, value, event = 'change') => evaluate(window, `(() => { const input = ${selector}; input.value = ${pageLiteral(value)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event(${pageLiteral(event)}, { bubbles: true })); })()`);
     const undoRedo = async (which) => {
         await evaluate(window, `document.activeElement?.blur()`);
         const before = await evaluate(window, `JSON.stringify(window.__debugProject.serialize())`);
         await clickElement(window, `document.querySelector('#${which}Button')`);
-        await waitFor(window, `JSON.stringify(window.__debugProject.serialize()) !== ${JSON.stringify(before)}`, `${which === 'undo' ? 'Undo' : 'Redo'} changed nothing.`);
+        await waitFor(window, `JSON.stringify(window.__debugProject.serialize()) !== ${pageLiteral(before)}`, `${which === 'undo' ? 'Undo' : 'Redo'} changed nothing.`);
     };
 
     await run('shape library searches, filters by domain and previews and applies a shape', async () => {
@@ -6279,10 +6280,10 @@ export async function runInteractionTests(driver) {
     // Excludes "... copy" matches: a soft-deleted "... copy" node from an earlier paste test can
     // still be present (hidden) in the DOM, and a plain .includes() would match it too, since
     // e.g. "Enclosed air copy" contains "Enclosed air" as a substring.
-    const electricalLossesLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Electrical losses') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
-    const batteryModuleLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
-    const enclosedAirLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Enclosed air') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
-    const batteryBundleLabel = `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
+    const electricalLossesLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Electrical losses') && !label.textContent.includes(${pageLiteral(copyWord)}))`;
+    const batteryModuleLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${pageLiteral(copyWord)}))`;
+    const enclosedAirLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Enclosed air') && !label.textContent.includes(${pageLiteral(copyWord)}))`;
+    const batteryBundleLabel = `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes('Battery module') && !label.textContent.includes(${pageLiteral(copyWord)}))`;
 
     await run('right-clicking a node opens a context menu with connect, disable and delete', async () => {
         await freshExample();
@@ -6429,7 +6430,7 @@ export async function runInteractionTests(driver) {
         for (const name of [from, to]) {
             await evaluate(window, `(() => {
                 const list = document.querySelector('#endpointPickList');
-                const option = [...list.querySelectorAll('option')].find((candidate) => candidate.textContent === ${JSON.stringify(name)});
+                const option = [...list.querySelectorAll('option')].find((candidate) => candidate.textContent === ${pageLiteral(name)});
                 list.value = option.value;
                 list.dispatchEvent(new Event('change', { bubbles: true }));
             })()`);
@@ -6439,7 +6440,7 @@ export async function runInteractionTests(driver) {
     const typeRelationshipPart = (latex) => evaluate(window, `(() => {
         const field = document.querySelector('#editEdgeMathField');
         field.focus();
-        field.setValue(${JSON.stringify(latex)});
+        field.setValue(${pageLiteral(latex)});
         field.dispatchEvent(new Event('input', { bubbles: true }));
         field.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
@@ -6449,7 +6450,7 @@ export async function runInteractionTests(driver) {
         await newRelationship('Electrical losses', 'Enclosed air');
         await evaluate(window, `document.querySelector('#edgeEditor [data-editor-tab="details"]').click()`);
         await typeInto(`document.querySelector('#editEdgeName')`, name);
-        await waitFor(window, `window.__debugProject.serialize().edges.some((edge) => edge.name === ${JSON.stringify(name)})`, `The new relationship was not named ${name}.`);
+        await waitFor(window, `window.__debugProject.serialize().edges.some((edge) => edge.name === ${pageLiteral(name)})`, `The new relationship was not named ${name}.`);
         await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
     };
     const nodeCount = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`);
@@ -6641,7 +6642,7 @@ export async function runInteractionTests(driver) {
 
     const createWaypointTestEdge = async (name) => {
         await newNamedRelationship(name);
-        assert.deepEqual(await evaluate(window, `window.__relationshipWaypoints(${JSON.stringify(name)})`), []);
+        assert.deepEqual(await evaluate(window, `window.__relationshipWaypoints(${pageLiteral(name)})`), []);
     };
 
     // Right-clicks the edge's line itself, until its menu offers to add a waypoint there. Its label (at the middle) and its direction
@@ -6652,7 +6653,7 @@ export async function runInteractionTests(driver) {
         let attempt = 0;
         return retryGesture(window, async () => {
             const t = [0.75, 0.85, 0.3, 0.2, 0.9][attempt++ % 5];
-            const linePoint = await canvasPoint(window, `window.__relationshipScreenPoint(${JSON.stringify(name)}, ${t})`);
+            const linePoint = await canvasPoint(window, `window.__relationshipScreenPoint(${pageLiteral(name)}, ${t})`);
             await window.mouseMove(linePoint);
             await window.mouseDown(linePoint, { button: 'right', clickCount: 1 });
             await new Promise((resolve) => setTimeout(resolve, 60));
@@ -6680,7 +6681,7 @@ export async function runInteractionTests(driver) {
 
     const deleteWaypointTestEdge = async (name) => {
         const cleanedUp = await retryGesture(window, async () => {
-            const cleanupPoint = await canvasPoint(window, `window.__relationshipScreenPoint(${JSON.stringify(name)})`);
+            const cleanupPoint = await canvasPoint(window, `window.__relationshipScreenPoint(${pageLiteral(name)})`);
             await window.mouseMove(cleanupPoint);
             await window.mouseDown(cleanupPoint, { button: 'left', clickCount: 1 });
             await new Promise((resolve) => setTimeout(resolve, 60));
@@ -6756,14 +6757,14 @@ export async function runInteractionTests(driver) {
             await window.mouseMove(dragTo);
             await new Promise((resolve) => setTimeout(resolve, 60));
             await window.mouseUp(dragTo, { button: 'left', clickCount: 1 });
-        }, `JSON.stringify(window.__relationshipWaypoints('Waypoint drag test edge')[0]) !== ${JSON.stringify(initialWaypointJson)}`);
+        }, `JSON.stringify(window.__relationshipWaypoints('Waypoint drag test edge')[0]) !== ${pageLiteral(initialWaypointJson)}`);
         assert.ok(dragged, 'Dragging the waypoint handle did not move it after 5 attempts.');
         const draggedWaypoint = (await evaluate(window, `window.__relationshipWaypoints('Waypoint drag test edge')`))[0];
 
         await evaluate(window, `document.querySelector('#undoButton').click()`);
-        await waitFor(window, `JSON.stringify(window.__relationshipWaypoints('Waypoint drag test edge')[0]) === ${JSON.stringify(JSON.stringify(initialWaypoints[0]))}`, 'Undo did not revert the dragged waypoint.');
+        await waitFor(window, `JSON.stringify(window.__relationshipWaypoints('Waypoint drag test edge')[0]) === ${pageLiteral(JSON.stringify(initialWaypoints[0]))}`, 'Undo did not revert the dragged waypoint.');
         await evaluate(window, `document.querySelector('#redoButton').click()`);
-        await waitFor(window, `JSON.stringify(window.__relationshipWaypoints('Waypoint drag test edge')[0]) === ${JSON.stringify(JSON.stringify(draggedWaypoint))}`, 'Redo did not restore the dragged waypoint.');
+        await waitFor(window, `JSON.stringify(window.__relationshipWaypoints('Waypoint drag test edge')[0]) === ${pageLiteral(JSON.stringify(draggedWaypoint))}`, 'Redo did not restore the dragged waypoint.');
 
         await deleteWaypointTestEdge('Waypoint drag test edge');
     });
@@ -6825,7 +6826,7 @@ export async function runInteractionTests(driver) {
     await run('camera controls provide button and keyboard panning', async () => {
         const before = await evaluate(window, `document.querySelector('#viewCube').dataset.cameraTarget`);
         await evaluate(window, `document.querySelector('[data-nav-pan="left"]').click()`);
-        await waitFor(window, `document.querySelector('#viewCube').dataset.cameraTarget !== ${JSON.stringify(before)}`, 'Pan control did not move the camera target.');
+        await waitFor(window, `document.querySelector('#viewCube').dataset.cameraTarget !== ${pageLiteral(before)}`, 'Pan control did not move the camera target.');
         assert.equal(await evaluate(window, `document.querySelectorAll('[data-nav-pan]').length`), 4);
         assert.equal(await evaluate(window, `document.querySelector('.webglSurface').getAttribute('aria-label')`), tr('canvas.surfaceLabel'));
     });
@@ -6863,7 +6864,7 @@ export async function runInteractionTests(driver) {
 
         const targetBeforeLockedDrag = await readTarget();
         await drag();
-        await waitFor(window, `${cameraTargetExpression} !== ${JSON.stringify(targetBeforeLockedDrag.map((v) => v.toFixed(4)).join(','))}`, 'A left-drag while 2D-locked did not pan the camera.');
+        await waitFor(window, `${cameraTargetExpression} !== ${pageLiteral(targetBeforeLockedDrag.map((v) => v.toFixed(4)).join(','))}`, 'A left-drag while 2D-locked did not pan the camera.');
         await targetAtRest('The locked drag\'s pan did not come to rest.');
         assert.ok(!targetsClose(targetBeforeLockedDrag, await readTarget()), 'A left-drag while 2D-locked did not pan the camera by a meaningful amount.');
 
@@ -6911,7 +6912,7 @@ export async function runInteractionTests(driver) {
                 await evaluate(opened, `(() => {
                     for (const selector of ['#projectPassword', ${confirm ? `'#confirmProjectPassword'` : ''}].filter(Boolean)) {
                         const field = document.querySelector(selector);
-                        field.value = ${JSON.stringify(password)};
+                        field.value = ${pageLiteral(password)};
                         field.dispatchEvent(new Event('input', { bubbles: true }));
                     }
                     document.querySelector('#passwordDialog form').requestSubmit();
@@ -6936,7 +6937,7 @@ export async function runInteractionTests(driver) {
                     await new Promise((resolve) => setTimeout(resolve, 100));
                 }
             }, { fileName: 'locked.kjt', maxAttempts: saveLimitMs / 25 });
-            await waitFor(opened, `${JSON.stringify([tr('dialogs.save.saved', { encrypted: 'yes', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'yes', results: 'yes' })])}.includes(document.querySelector('#statusText').textContent)`, 'The encrypted save was not reported.', saveLimitMs);
+            await waitFor(opened, `${pageLiteral([tr('dialogs.save.saved', { encrypted: 'yes', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'yes', results: 'yes' })])}.includes(document.querySelector('#statusText').textContent)`, 'The encrypted save was not reported.', saveLimitMs);
             assert.equal(await readsWith(encrypted.path, null), false, 'The saved file must not open without its password.');
             assert.equal(await readsWith(encrypted.path, 'firstPassword1'), true);
 
@@ -6951,7 +6952,7 @@ export async function runInteractionTests(driver) {
             await waitFor(opened, `document.querySelector('#passwordDialog').open && document.querySelector('#passwordError').textContent !== ''`, 'A wrong current password was not refused.');
             await answerPassword('firstPassword1');
             await answerPassword('secondPassword2', { confirm: true });
-            await waitFor(opened, `${JSON.stringify([tr('dialogs.save.saved', { encrypted: 'yes', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'yes', results: 'yes' })])}.includes(document.querySelector('#statusText').textContent) && !document.querySelector('#passwordDialog').open`, 'The new password was not saved.', saveLimitMs);
+            await waitFor(opened, `${pageLiteral([tr('dialogs.save.saved', { encrypted: 'yes', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'yes', results: 'yes' })])}.includes(document.querySelector('#statusText').textContent) && !document.querySelector('#passwordDialog').open`, 'The new password was not saved.', saveLimitMs);
             assert.equal(await readsWith(encrypted.path, 'firstPassword1'), false, 'The old password must no longer open it.');
             assert.equal(await readsWith(encrypted.path, 'secondPassword2'), true);
 
@@ -6968,7 +6969,7 @@ export async function runInteractionTests(driver) {
             await evaluate(opened, `document.querySelector('#saveEncryptedButton').click()`);
             await evaluate(opened, `document.querySelector('#removeEncryptionButton').click()`);
             await answerPassword('secondPassword2');
-            await waitFor(opened, `${JSON.stringify([tr('dialogs.save.saved', { encrypted: 'no', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'no', results: 'yes' })])}.includes(document.querySelector('#statusText').textContent)`, 'Removing the encryption did not save the project.', saveLimitMs);
+            await waitFor(opened, `${pageLiteral([tr('dialogs.save.saved', { encrypted: 'no', results: 'no' }), tr('dialogs.save.saved', { encrypted: 'no', results: 'yes' })])}.includes(document.querySelector('#statusText').textContent)`, 'Removing the encryption did not save the project.', saveLimitMs);
             assert.equal(await readsWith(encrypted.path, null), true, 'With its encryption removed, the file opens without a password.');
         } finally {
             if (!await opened.isDestroyed()) await closeWhenValidated(opened).catch(() => opened.close());
@@ -6984,15 +6985,15 @@ export async function runInteractionTests(driver) {
             nodes: [{ id: 1, name: 'Locked', position: [0, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, states: [{ id: 2, name: 'X', symbol: 'x', initialValue: 1, unit: '' }] }]
         };
         const bytes = await encodeProjectFile(JSON.stringify(project), { password: 'rightPassword1', scryptCost: 2 ** 14 });
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({ ...project, nodes: [] })}, 'Empty.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({ ...project, nodes: [] })}, 'Empty.kjt')`);
         await evaluate(window, `(() => {
-            const file = new File([new Uint8Array(${JSON.stringify([...bytes])})], 'locked.kjt');
+            const file = new File([new Uint8Array(${pageLiteral([...bytes])})], 'locked.kjt');
             window.__savedOpenFilePicker = window.showOpenFilePicker;
             window.showOpenFilePicker = async () => [{ kind: 'file', name: file.name, getFile: async () => file }];
         })()`);
         const answer = (password) => evaluate(window, `(() => {
             const field = document.querySelector('#projectPassword');
-            field.value = ${JSON.stringify(password)};
+            field.value = ${pageLiteral(password)};
             field.dispatchEvent(new Event('input', { bubbles: true }));
             document.querySelector('#passwordDialog form').requestSubmit();
         })()`);
@@ -7034,7 +7035,7 @@ export async function runInteractionTests(driver) {
     });
 
     await run('a node description can be written, saved, cleared and undone', async () => {
-        const describe = async (selector, text) => evaluate(window, `(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const describe = async (selector, text) => evaluate(window, `(() => { const input = document.querySelector(${pageLiteral(selector)}); input.value = ${pageLiteral(text)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         const savedNode = () => evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.name === 'Described node')`);
 
         await makeNode(window, 'Described node', { name: 'Pressure', symbol: 'pressure', value: '101325', unit: 'Pa' });
@@ -7088,7 +7089,7 @@ export async function runInteractionTests(driver) {
         assert.notEqual(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`), nodesBefore);
         assert.equal(await evaluate(window, `!document.querySelector('#componentLibraryPanel').hidden`), true, 'The library panel closed itself after placing a node.');
         // The template's own description travels with the node it places, so the library's explanation survives onto the canvas.
-        const templateDescription = (id) => evaluate(window, `window.componentLibrary.list().then((templates) => templates.find((template) => template.id === ${JSON.stringify(id)}).description)`);
+        const templateDescription = (id) => evaluate(window, `window.componentLibrary.list().then((templates) => templates.find((template) => template.id === ${pageLiteral(id)}).description)`);
         const thermalMassDescription = await templateDescription('thermalMass');
         assert.ok(thermalMassDescription.length > 60, 'The Thermal mass template has no real description to carry.');
         assert.deepEqual(await evaluate(window, `window.__debugProject.serialize().nodes.filter((node) => node.name === 'Thermal mass').map((node) => node.description)`), [thermalMassDescription, thermalMassDescription]);
@@ -7100,11 +7101,11 @@ export async function runInteractionTests(driver) {
         // Where a relationship made from a template lands, read from the document: "target.temperature".
         const landsOn = (name) => evaluate(window, `(() => {
             const project = window.__debugProject.serialize();
-            const edge = project.edges.filter((item) => item.name === ${JSON.stringify(name)}).at(-1);
+            const edge = project.edges.filter((item) => item.name === ${pageLiteral(name)}).at(-1);
             const { role, stateId } = edge.equationModel.output;
             return role + '.' + project.nodes.find((node) => node.id === edge[role].nodeId).states.find((state) => state.id === stateId).symbol;
         })()`);
-        const templateMade = (name, message) => waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === ${JSON.stringify(name)}`, message);
+        const templateMade = (name, message) => waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === ${pageLiteral(name)}`, message);
         const equationValid = () => evaluate(window, `document.querySelector('#equationDiagnostics').classList.contains('valid')`);
 
         // Endpoint picking is wired to the CSS2D label's own click listener (not 3D raycasting),
@@ -7171,7 +7172,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
 
         const clickLabelContaining = async (text) => {
-            await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((l) => l.textContent.includes(${JSON.stringify(text)}))?.click()`);
+            await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((l) => l.textContent.includes(${pageLiteral(text)}))?.click()`);
         };
 
         await evaluate(window, `document.querySelector('[data-template-id="rotationalDrive"]').click()`);
@@ -7204,7 +7205,7 @@ export async function runInteractionTests(driver) {
         // (.node-label-container, what CSS2DRenderer actually toggles display:none on), matching
         // the same distinction the multi-selection and Cmd/Ctrl+V paste tests above are careful
         // about for the same reason.
-        const visibleLabelsWith = (text) => `[...document.querySelectorAll('.objectLabel')].filter((l) => l.textContent.includes(${JSON.stringify(text)}) && getComputedStyle(l.closest('.node-label-container')).display !== 'none')`;
+        const visibleLabelsWith = (text) => `[...document.querySelectorAll('.objectLabel')].filter((l) => l.textContent.includes(${pageLiteral(text)}) && getComputedStyle(l.closest('.node-label-container')).display !== 'none')`;
         await evaluate(window, `document.querySelector('[data-template-id="motor"]').click()`);
         await waitFor(window, `${visibleLabelsWith('Motor')}.length === 1`, 'The motor node template was not placed.');
         await evaluate(window, `document.querySelector('[data-template-id="voltageSource"]').click()`);
@@ -7535,7 +7536,7 @@ export async function runInteractionTests(driver) {
         const stlContent = 'solid uploadTest\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid uploadTest\n';
         await evaluate(window, `(() => {
             const dataTransfer = new DataTransfer();
-            dataTransfer.items.add(new File([${JSON.stringify(stlContent)}], 'uploadTest.stl', { type: 'model/stl' }));
+            dataTransfer.items.add(new File([${pageLiteral(stlContent)}], 'uploadTest.stl', { type: 'model/stl' }));
             const input = document.querySelector('#editNodeGeometryFile');
             input.files = dataTransfer.files;
             input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -7825,7 +7826,7 @@ export async function runInteractionTests(driver) {
     });
 
     await run('edge group meshes a selection, edits its shared definition (parameters, a program, bindings), and supports detach, add, delete and undo', async () => {
-        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
+        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${pageLiteral(name)}) && !label.textContent.includes(${pageLiteral(copyWord)}))`;
         const nodeIdFor = (name) => `Number(${nodeLabel(name)}.closest('.node-label-container').dataset.node)`;
         // The move tool is active so New node's own "attach the gizmo to whatever was just
         // created" behavior lets simulateDragTo spread each node to a distinct position --
@@ -7842,7 +7843,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `Boolean(${nodeLabel(name)})`, `The label for "${name}" did not render.`);
             await evaluate(window, `window.__debugTransform.simulateDragTo(${x}, 0, 0)`);
         };
-        const bundleLabel = (name) => `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}))`;
+        const bundleLabel = (name) => `[...document.querySelectorAll('.bundleLabel')].find((label) => label.textContent.includes(${pageLiteral(name)}))`;
         const relationshipCount = async () => Number(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`));
         // Real Shift-click's own screen-coordinate targeting is already covered by the
         // multi-selection copy/paste and bulk-disable tests above; this test's own subject is
@@ -7854,10 +7855,10 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('[data-tool="select"]').click()`);
             const ids = [];
             for (const name of names) ids.push(await evaluate(window, nodeIdFor(name)));
-            await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(ids)})`);
+            await evaluate(window, `window.__debugTransform.selectExactly(${pageLiteral(ids)})`);
             await waitFor(window, `(() => {
                 const selected = [...document.querySelectorAll('.node-label-container.selected')].map((label) => Number(label.dataset.node));
-                return selected.length === ${ids.length} && ${JSON.stringify(ids)}.every((id) => selected.includes(id));
+                return selected.length === ${ids.length} && ${pageLiteral(ids)}.every((id) => selected.includes(id));
             })()`, `The selection is not exactly ${names.join(', ')}.`);
         };
 
@@ -7921,16 +7922,16 @@ export async function runInteractionTests(driver) {
         const groupName = await evaluate(window, `document.querySelector('#groupName').value`);
         const savedGroup = () => evaluate(window, `(() => {
             const document_ = window.__debugProject.serialize();
-            const group = document_.edgeGroups.find((candidate) => candidate.name === ${JSON.stringify(groupName)} && !candidate.deleted);
+            const group = document_.edgeGroups.find((candidate) => candidate.name === ${pageLiteral(groupName)} && !candidate.deleted);
             return { group, members: document_.edges.filter((edge) => edge.groupId === group.id) };
         })()`);
         const setField = (selector, value) => evaluate(window, `(() => {
-            const field = document.querySelector(${JSON.stringify(selector)});
-            field.value = ${JSON.stringify(value)};
+            const field = document.querySelector(${pageLiteral(selector)});
+            field.value = ${pageLiteral(value)};
             field.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
         const parameterField = (field) => `#groupParameterRows .parameterRow [data-field="${field}"]`;
-        const isHidden = (selector) => evaluate(window, `document.querySelector(${JSON.stringify(selector)}).hidden`);
+        const isHidden = (selector) => evaluate(window, `document.querySelector(${pageLiteral(selector)}).hidden`);
         assert.equal((await savedGroup()).members.length, 6);
 
         await evaluate(window, `document.querySelector('#groupAddParameter').click()`);
@@ -7944,7 +7945,7 @@ export async function runInteractionTests(driver) {
         // A symbol the model cannot use is refused, with the reason, and the one it had is kept.
         await setField(parameterField('symbol'), 'Gain');
         assert.notEqual(await evaluate(window, `document.querySelector('#editGroupError').textContent`), '', 'A symbol that is not valid should be refused with a reason.');
-        assert.equal(await evaluate(window, `document.querySelector(${JSON.stringify(parameterField('symbol'))}).value`), 'gain');
+        assert.equal(await evaluate(window, `document.querySelector(${pageLiteral(parameterField('symbol'))}).value`), 'gain');
         assert.equal((await savedGroup()).group.definition.parameters[0].symbol, 'gain');
         // Live: its range fields show, and it is kept with a range.
         await setField(parameterField('mode'), 'live');
@@ -8068,7 +8069,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `(async () => {
             if (window.__debugTour?.active()) window.__debugTour.stop();
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(file)}, 'fireflies.kjt');
+            await window.__debugProject.load(${pageLiteral(file)}, 'fireflies.kjt');
         })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === ${count} && window.__arrayMembersDrawn() === ${count * (count - 1) / 2}`, 'The array of pulses did not open.');
         await settle(window, 'validation', 'The array\'s validation');
@@ -8089,9 +8090,9 @@ export async function runInteractionTests(driver) {
             // A third of the way along it, not its middle: in a ring every diameter's middle is the same point, where the member nearer
             // the eye is the one picked. Where a label covers that place (a node's, in a small window such as the web edition's), a
             // place further along that only the canvas covers.
-            point = await canvasPoint(window, `[0.3, 0.38, 0.22, 0.62, 0.7, 0.78].map((along) => window.__arrayMemberScreenPoint(${JSON.stringify(array)}, ${index}, along))
+            point = await canvasPoint(window, `[0.3, 0.38, 0.22, 0.62, 0.7, 0.78].map((along) => window.__arrayMemberScreenPoint(${pageLiteral(array)}, ${index}, along))
                 .find((place) => place && document.elementFromPoint(place.x, place.y)?.classList.contains('webglSurface'))
-                ?? window.__arrayMemberScreenPoint(${JSON.stringify(array)}, ${index}, 0.3)`);
+                ?? window.__arrayMemberScreenPoint(${pageLiteral(array)}, ${index}, 0.3)`);
             await window.mouseMove({ x: point.x + 1, y: point.y });
             await window.mouseMove(point);
         }, `!document.querySelector('#arrayMemberHover').hidden`);
@@ -8205,7 +8206,7 @@ export async function runInteractionTests(driver) {
         assert.ok(await evaluate(window, `${listed}.every((row) => row.querySelector('.arrayMembersName').textContent.includes('Firefly 3'))`), 'The list holds a member that was not found.');
         const clicked = await evaluate(window, `${listed}[4].querySelector('.arrayMembersName').textContent`);
         await clickElement(window, `${listed}[4]`);
-        await waitFor(window, `document.querySelector('#arrayMemberName').textContent === ${JSON.stringify(clicked)}`, 'A click on a row of the list did not pick its member.');
+        await waitFor(window, `document.querySelector('#arrayMemberName').textContent === ${pageLiteral(clicked)}`, 'A click on a row of the list did not pick its member.');
         assert.equal(await evaluate(window, `${listed}[4].getAttribute('aria-selected')`), 'true');
         // Enter steps to the next one found.
         const first = (await evaluate(window, `window.__arrayPicked()`)).index;
@@ -8252,7 +8253,7 @@ export async function runInteractionTests(driver) {
         const file = packRelationshipArrays(plain);
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(file)}, 'conduction.kjt');
+            await window.__debugProject.load(${pageLiteral(file)}, 'conduction.kjt');
         })()`);
         const members = (await evaluate(window, `window.__arrayMembersDrawn()`));
         assert.ok(members > 2, 'The array of equations did not open.');
@@ -8292,7 +8293,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `${boxes}.length`), 8, 'The dialog does not list the node\'s eight members.');
         assert.equal(await evaluate(window, `document.querySelector('#arrayMembersPlotConfirm').disabled`), true, 'Plot is offered with nothing chosen.');
         // One member acting on Body 2 (one way, into it) and one acting on its other end only.
-        const choose = (name) => evaluate(window, `(() => { const box = ${boxes}.find((candidate) => candidate.parentElement.textContent.startsWith(${JSON.stringify(name)})); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const choose = (name) => evaluate(window, `(() => { const box = ${boxes}.find((candidate) => candidate.parentElement.textContent.startsWith(${pageLiteral(name)})); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await choose('Body 1 → Body 2');
         await choose('Body 2 → Body 3');
         assert.equal(await evaluate(window, `document.querySelector('#arrayMembersPlotCount').textContent`), tr('dialogs.arrayMembersPlot.count', { count: 2, total: 8, limit: 20 }));
@@ -8321,7 +8322,7 @@ export async function runInteractionTests(driver) {
         assert.match(await evaluate(window, `document.querySelector('#arrayDetachedLink').textContent`), new RegExp(escapeForPattern(tr('cards.relationshipArray.detached', { count: 1 }))));
         // Pointed at, the detached member's own line is the relationship it is now: no member of the array is named over it.
         const [first, second] = named.split(/ [↔→] /);
-        const ends = await evaluate(window, `[window.__nodeScreenPoint(${JSON.stringify(first)}), window.__nodeScreenPoint(${JSON.stringify(second)})]`);
+        const ends = await evaluate(window, `[window.__nodeScreenPoint(${pageLiteral(first)}), window.__nodeScreenPoint(${pageLiteral(second)})]`);
         await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
         await window.mouseMove({ x: (ends[0].x + ends[1].x) / 2 + 1, y: (ends[0].y + ends[1].y) / 2 });
         await window.mouseMove({ x: (ends[0].x + ends[1].x) / 2, y: (ends[0].y + ends[1].y) / 2 });
@@ -8359,7 +8360,7 @@ export async function runInteractionTests(driver) {
         assert.equal(pulses.length, 2, `The array's card does not show its two pulses: ${JSON.stringify(pulses)}`);
         for (const pulse of pulses) assert.match(pulse.replace(/\s+/g, ''), /(target|source)X\+?=\1X\+epsilon/, `A pulse does not say which end it sets: ${pulse}`);
         // Three fireflies copied and pasted: the three pulses between them come along, as relationships of their own.
-        await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
+        await evaluate(window, `window.__debugTransform.selectExactly(${pageLiteral(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
         await clickElement(window, `document.querySelector('#copySelection')`);
         await clickElement(window, `document.querySelector('#pasteSelection')`);
         await waitFor(window, `window.__debugProject.nodeCount() === 13`, 'The fireflies were not pasted.');
@@ -8386,7 +8387,7 @@ export async function runInteractionTests(driver) {
         const file = packRelationshipArrays(conductionGroup().arrayed);
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(file)}, 'conduction.kjt');
+            await window.__debugProject.load(${pageLiteral(file)}, 'conduction.kjt');
         })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === 5 && document.querySelectorAll('.relationshipRow[data-relationship]').length === 20`, 'The group\'s array did not open as its group\'s relationships.');
         assert.equal(await evaluate(window, `window.__arrayMembersDrawn()`), 0, 'A group\'s array is drawn as an array, not as its group.');
@@ -8394,7 +8395,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `window.__debugArrays.openGroup(600)`);
         await waitFor(window, `!document.querySelector('#edgeGroupEditor').classList.contains('hidden')`, 'The group\'s card did not open.');
         await clickElement(window, `document.querySelector('#toggleEdgeGroupEnabled')`);
-        await waitFor(window, `window.__debugProject.fileContent() !== ${JSON.stringify(before)}`, 'Disabling the group did not change the file.');
+        await waitFor(window, `window.__debugProject.fileContent() !== ${pageLiteral(before)}`, 'Disabling the group did not change the file.');
         const saved = JSON.parse(await fileContent());
         assert.equal(saved.relationshipArrays.length, 1, 'The group is no longer saved as one array.');
         assert.deepEqual(saved.edges.map((edge) => edge.sentinel), ['relationshipArrays']);
@@ -8411,7 +8412,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `(async () => {
             if (window.__debugTour?.active()) window.__debugTour.stop();
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(file)}, 'thousand.kjt');
+            await window.__debugProject.load(${pageLiteral(file)}, 'thousand.kjt');
         })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === 1000 && window.__arrayMembersDrawn() === 499500`, 'The thousand fireflies did not open.', 120000);
         await settle(window, 'validation', 'The thousand fireflies\' validation');
@@ -8421,7 +8422,7 @@ export async function runInteractionTests(driver) {
         await window.click(await canvasPoint(window, `window.__nodeScreenPoint('Firefly 17')`));
         // Its own chip, not one a card before it left (a chip of another model's array): the card is filled once the click is taken in.
         const pulses = tr('cards.relationshipArray.members', { count: 999 });
-        await waitFor(window, `document.querySelector('.relationshipResetChip[data-array-id]')?.textContent.includes(${JSON.stringify(pulses)}) === true`, 'The firefly\'s card does not show its 999 pulses.', 15000);
+        await waitFor(window, `document.querySelector('.relationshipResetChip[data-array-id]')?.textContent.includes(${pageLiteral(pulses)}) === true`, 'The firefly\'s card does not show its 999 pulses.', 15000);
         // Its card names the array it is in, plainly, and the link opens the array's card on its first member.
         const link = `document.querySelector('#nodeEditorArrays .nodeArrayLink')`;
         await waitFor(window, `!document.querySelector('#nodeEditorArrays').hidden && ${link} !== null`, 'The firefly\'s card does not name the array it is in.');
@@ -8457,7 +8458,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `(async () => {
                 if (window.__debugTour?.active()) window.__debugTour.stop();
                 document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-                await window.__debugProject.load(${JSON.stringify(file)}, 'fireflies.kjt');
+                await window.__debugProject.load(${pageLiteral(file)}, 'fireflies.kjt');
             })()`);
             await waitFor(window, `window.__debugProject.nodeCount() === ${count} && window.__arrayMembersDrawn() === ${count * (count - 1) / 2}`, `The ${count} fireflies did not open.`, 120000);
             await settle(window, 'validation', `The ${count} fireflies' validation`);
@@ -8539,7 +8540,7 @@ export async function runInteractionTests(driver) {
         const before = await fileContent();
         const idOf = (name) => opened.nodes.find((node) => node.name === name).id;
         const count = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`);
-        await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
+        await evaluate(window, `window.__debugTransform.selectExactly(${pageLiteral(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
         assert.equal(await evaluate(window, `window.__debugArrays.createSubsystem('Trio')`), true);
         const made = await savedProject();
         const trio = made.subsystems.find((subsystem) => subsystem.name === 'Trio');
@@ -8590,7 +8591,7 @@ export async function runInteractionTests(driver) {
             while (now[at] === then[at]) at += 1;
             assert.fail(`${what} It differs at ${at}: …${now.slice(Math.max(0, at - 300), at + 200)}… where it was …${then.slice(Math.max(0, at - 300), at + 200)}…`);
         };
-        await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(opened.nodes.map((node) => node.id))})`);
+        await evaluate(window, `window.__debugTransform.selectExactly(${pageLiteral(opened.nodes.map((node) => node.id))})`);
         assert.equal(await evaluate(window, `window.__debugArrays.createSubsystem('Swarm')`), true);
         await evaluate(window, `window.__debugArrays.sync()`);
         const made = await savedProject();
@@ -8620,7 +8621,7 @@ export async function runInteractionTests(driver) {
         assert.equal(component.relationshipArrays.length, 1);
         assert.ok(component.requires.includes('relationshipArrays'));
         assert.ok(component.edges[0].sentinel !== undefined);
-        const copyId = await evaluate(window, `window.__debugArrays.placeComponentFile(${JSON.stringify(file)}, 'Swarm')`);
+        const copyId = await evaluate(window, `window.__debugArrays.placeComponentFile(${pageLiteral(file)}, 'Swarm')`);
         await waitFor(window, `window.__debugProject.nodeCount() === 20`, 'The component file was not placed.');
         assert.equal(await count(), '90');
         const copyFile = JSON.parse(await evaluate(window, `window.__debugArrays.componentFile(${copyId})`));
@@ -8686,7 +8687,7 @@ export async function runInteractionTests(driver) {
         const file = packRelationshipArrays(diffusionArray(0.2).arrayed);
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(file)}, 'bodies.kjt');
+            await window.__debugProject.load(${pageLiteral(file)}, 'bodies.kjt');
         })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === 3 && window.__arrayMembersDrawn() === 6`, 'The bodies did not open.');
         await evaluate(window, `if (document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
@@ -8714,7 +8715,7 @@ export async function runInteractionTests(driver) {
         };
         // Its live control, named with the array and its members, set to 0.5 while the run is held before its first step.
         await runOnline();
-        const liveRow = `[...document.querySelectorAll('#liveParameterRows > *')].find((row) => row.textContent.includes(${JSON.stringify(`Diffusion · ${tr('cards.relationshipArray.members', { count: 6 })}`)}))`;
+        const liveRow = `[...document.querySelectorAll('#liveParameterRows > *')].find((row) => row.textContent.includes(${pageLiteral(`Diffusion · ${tr('cards.relationshipArray.members', { count: 6 })}`)}))`;
         await waitFor(window, `!document.querySelector('#liveParameterPanel').hidden && Boolean(${liveRow})`, 'The array\'s conductance is not among the live controls.');
         await evaluate(window, `(() => { const input = ${liveRow}.querySelector('input[type="number"]:not([data-wave]):not([data-schedule-duration])'); input.value = '0.5'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         // Forked at 1 s with the conductance 0.9 for every member: the fork holds the change until 1 s, as for any live parameter.
@@ -8726,7 +8727,7 @@ export async function runInteractionTests(driver) {
                 await evaluate(window, `document.querySelector('#branchesButton').click()`);
                 await waitFor(window, `!document.querySelector('#branchesPanel').hidden && ${trPatternIn('results.branches.forkAt', { time: `1${ANY}` })}.test(document.querySelector('#forkHereLabel').textContent)`, 'The branches panel did not offer a fork at 1 s.');
                 await evaluate(window, `document.querySelector('#forkHereButton').click()`);
-                const forkRow = `[...document.querySelectorAll('#forkParameterRows > *')].find((row) => row.textContent.includes(${JSON.stringify(`Diffusion · ${tr('cards.relationshipArray.members', { count: 6 })}`)}))`;
+                const forkRow = `[...document.querySelectorAll('#forkParameterRows > *')].find((row) => row.textContent.includes(${pageLiteral(`Diffusion · ${tr('cards.relationshipArray.members', { count: 6 })}`)}))`;
                 await waitFor(window, `!document.querySelector('#forkParameterPanel').hidden && Boolean(${forkRow})`, 'The fork does not offer the array\'s conductance.');
                 await evaluate(window, `(() => { const input = ${forkRow}.querySelector('input[type="number"]:not([data-wave]):not([data-schedule-duration])'); input.value = '0.9'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
                 await evaluate(window, `document.querySelector('#confirmForkParameters').click()`);
@@ -8761,11 +8762,11 @@ export async function runInteractionTests(driver) {
         await putAwayLeftovers();
         // Ten fireflies as separate relationships, each node with a reset of its own (whose key once never reached the canvas).
         const flat = allToAllFireflies(10, 2).flat;
-        await evaluate(window, `(async () => { document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden')); await window.__debugProject.load(${JSON.stringify(flat)}, 'fireflies.kjt'); })()`);
+        await evaluate(window, `(async () => { document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden')); await window.__debugProject.load(${pageLiteral(flat)}, 'fireflies.kjt'); })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === 10`, 'The fireflies did not open.');
         const before = await fileContent();
         const idOf = (name) => flat.nodes.find((node) => node.name === name).id;
-        await evaluate(window, `window.__debugTransform.selectExactly(${JSON.stringify(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
+        await evaluate(window, `window.__debugTransform.selectExactly(${pageLiteral(['Firefly 1', 'Firefly 2', 'Firefly 3'].map(idOf))})`);
         assert.equal(await evaluate(window, `window.__debugArrays.createSubsystem('Trio')`), true);
         const trio = (await savedProject()).subsystems.find((subsystem) => subsystem.name === 'Trio');
         // Made a component's instance (a moment after, as every subsystem is): its nodes take their definition's keys, and it stays so.
@@ -8790,7 +8791,7 @@ export async function runInteractionTests(driver) {
         assert.ok(['resets', 'resetCrossings'].every((name) => file.requires.includes(name)));
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(file)}, 'pulses.kjt');
+            await window.__debugProject.load(${pageLiteral(file)}, 'pulses.kjt');
         })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === 10 && window.__arrayMembersDrawn() === 45`, 'The pulses did not open.');
         assert.deepEqual(JSON.parse(await fileContent()).requires, file.requires, 'Saved, the model does not require what its array\'s resets need.');
@@ -8812,7 +8813,7 @@ export async function runInteractionTests(driver) {
         const { flat } = conductionGroup();
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(flat)}, 'conduction.kjt');
+            await window.__debugProject.load(${pageLiteral(flat)}, 'conduction.kjt');
         })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === 5 && document.querySelectorAll('.relationshipRow[data-relationship]').length === 20`, 'The group did not open.');
         await evaluate(window, `window.__debugArrays.openGroup(600)`);
@@ -8829,7 +8830,7 @@ export async function runInteractionTests(driver) {
         // A file whose array's definition links a shared parameter it does not have is refused, as a relationship linking one is.
         const broken = packRelationshipArrays(allToAllFireflies(4, 1).arrayed);
         broken.sharedParameters = broken.sharedParameters.filter((shared) => shared.id !== broken.relationshipArrays[0].definition.parameters[0].sharedParameterId);
-        const refused = await evaluate(window, `(async () => { try { await window.__debugProject.load(${JSON.stringify(broken)}, 'broken.kjt'); return null; } catch (error) { return error.key ?? error.message; } })()`);
+        const refused = await evaluate(window, `(async () => { try { await window.__debugProject.load(${pageLiteral(broken)}, 'broken.kjt'); return null; } catch (error) { return error.key ?? error.message; } })()`);
         assert.ok(refused !== null || await evaluate(window, `window.__debugProject.nodeCount()`) !== 4, 'A file whose array links a missing shared parameter was opened.');
     });
 
@@ -8845,7 +8846,7 @@ export async function runInteractionTests(driver) {
         four.edges = four.edges.filter((edge) => edge.source.nodeId !== outside && edge.target.nodeId !== outside);
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(four)}, 'conduction.kjt');
+            await window.__debugProject.load(${pageLiteral(four)}, 'conduction.kjt');
         })()`);
         const count = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`);
         await waitFor(window, `window.__debugProject.nodeCount() === 5 && document.querySelectorAll('.modelStatus span')[1].dataset.count === '12'`, 'The group did not open.');
@@ -8936,7 +8937,7 @@ export async function runInteractionTests(driver) {
         await putAwayLeftovers();
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(file)}, 'Python bodies.kjt');
+            await window.__debugProject.load(${pageLiteral(file)}, 'Python bodies.kjt');
         })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === 4 && window.__arrayMembersDrawn() === 12`, 'The bodies did not open.');
         await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
@@ -8987,8 +8988,8 @@ export async function runInteractionTests(driver) {
         fakeOllama.models.add('qwen3.5:4b');
         await evaluate(window, `(async () => {
             const { configurations } = await window.aiProviders.listConfigurations();
-            const kept = configurations.find((configuration) => configuration.model === 'qwen3.5:4b' && configuration.endpoint === ${JSON.stringify(fakeOllama.endpoint)})
-                ?? await window.aiProviders.saveConfiguration({ name: 'Qwen3.5 4B', provider: 'ollama', endpoint: ${JSON.stringify(fakeOllama.endpoint)}, model: 'qwen3.5:4b', timeoutSeconds: 120, think: false });
+            const kept = configurations.find((configuration) => configuration.model === 'qwen3.5:4b' && configuration.endpoint === ${pageLiteral(fakeOllama.endpoint)})
+                ?? await window.aiProviders.saveConfiguration({ name: 'Qwen3.5 4B', provider: 'ollama', endpoint: ${pageLiteral(fakeOllama.endpoint)}, model: 'qwen3.5:4b', timeoutSeconds: 120, think: false });
             await window.aiProviders.setActiveConfiguration(kept.uuid);
         })()`);
         const editor = await exportArrayAsFmu(file);
@@ -9020,7 +9021,7 @@ export async function runInteractionTests(driver) {
         const file = packRelationshipArrays(programArray('python', source).arrayed);
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(file)}, 'bodies.kjt');
+            await window.__debugProject.load(${pageLiteral(file)}, 'bodies.kjt');
         })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === 4 && window.__arrayMembersDrawn() === 12`, 'The bodies did not open.');
         const before = await fileContent();
@@ -9033,7 +9034,7 @@ export async function runInteractionTests(driver) {
         let editor = window;
         if (programEditorWeb) await waitFor(window, programEditorShown, 'The code editor panel did not open.', 30000);
         else editor = await driver.waitForNewHandle(handles, { titleIncludes: tr('codeEditor.windowTitle') });
-        await waitFor(editor, `window.__providerEditorView?.state.doc.toString() === ${JSON.stringify(source)}`, 'The code editor did not open on the array\'s program.');
+        await waitFor(editor, `window.__providerEditorView?.state.doc.toString() === ${pageLiteral(source)}`, 'The code editor did not open on the array\'s program.');
         // Tested as its first member has it, through the engine a run uses.
         await evaluate(editor, `document.querySelector('#programEditorTest').click()`);
         await waitFor(editor, `/passed|failed/.test(document.querySelector('#programEditorTestSummary').className)`, 'Test did not answer.', 90000);
@@ -9043,7 +9044,7 @@ export async function runInteractionTests(driver) {
         const edited = source.replace('/ x.capacity', '/ (2 * x.capacity)');
         await setEditorSource(editor, edited);
         await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
-        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.source === ${JSON.stringify(edited)}`,
+        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.source === ${pageLiteral(edited)}`,
             'Apply did not change the array\'s program.');
         assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('cards.relationshipArray.programChanged', { array: 'Conduction' }));
         const saved = await savedProject();
@@ -9054,7 +9055,7 @@ export async function runInteractionTests(driver) {
         // A port bound as the Ports panel binds it, on the member the program is read by: by role and the member's own ids, for every member.
         const arrayId = saved.relationshipArrays[0].id;
         assert.equal(await evaluate(window, `window.__debugArrays.bindProgramPort(${arrayId}, 'conductance', 'capacity')`), true,
-            `No port to bind to capacity among ${JSON.stringify(await evaluate(window, `window.__debugArrays.programPortLabels(${arrayId})`))}.`);
+            `No port to bind to capacity among ${pageLiteral(await evaluate(window, `window.__debugArrays.programPortLabels(${arrayId})`))}.`);
         const bound = (await savedProject()).relationshipArrays[0].definition.implementation.bindings.find((binding) => binding.key === 'conductance');
         assert.equal(bound.parameterId, 'member+2', 'The port was not bound to every member\'s own capacity.');
         assert.equal((await savedProject()).edges.length, 0);
@@ -9067,7 +9068,7 @@ export async function runInteractionTests(driver) {
         const detached = fileFormOfHeld(detachArrayMember(held, record.id, record.memberIds.first + 2 * record.memberIds.step));
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(detached)}, 'bodies.kjt');
+            await window.__debugProject.load(${pageLiteral(detached)}, 'bodies.kjt');
         })()`);
         await waitFor(window, `window.__debugProject.nodeCount() === 4 && window.__arrayMembersDrawn() === 11`, 'The bodies with a detached member did not open.');
         await pickArrayMember(0, { array: 'Conduction', anyMember: true });
@@ -9080,7 +9081,7 @@ export async function runInteractionTests(driver) {
         const openArrayProgram = async (file, name) => {
             await evaluate(window, `(async () => {
                 document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-                await window.__debugProject.load(${JSON.stringify(file)}, ${JSON.stringify(name)});
+                await window.__debugProject.load(${pageLiteral(file)}, ${pageLiteral(name)});
             })()`);
             await waitFor(window, `window.__debugProject.nodeCount() === 4 && window.__arrayMembersDrawn() === 12`, 'The bodies did not open.');
             await pickArrayMember(1, { array: 'Conduction', anyMember: true });
@@ -9119,7 +9120,7 @@ export async function runInteractionTests(driver) {
         await waitFor(editor, `document.querySelector('#programEditorFormat').textContent === ${trIn('codeEditor.version2', { language: 'Python' })}`, 'The converted program is not in the current format.');
         const converted = await evaluate(editor, `window.__providerEditorView.state.doc.toString()`);
         await evaluate(editor, `document.querySelector('#programEditorApply').click()`);
-        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.source === ${JSON.stringify(converted)}`, 'The conversion did not reach the array\'s program.');
+        await waitFor(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.source === ${pageLiteral(converted)}`, 'The conversion did not reach the array\'s program.');
         // Saying the format its source is in: left at the older one, every member would be refused as a program in the newer format.
         assert.equal(await evaluate(window, `window.__debugProject.serialize().relationshipArrays[0].definition.implementation.providerApiVersion`), 2, 'The converted program still says it is in the older format.');
         assert.equal((await savedProject()).edges.length, 0, 'A member was detached instead of the array changed.');
@@ -9143,7 +9144,7 @@ export async function runInteractionTests(driver) {
             return `${lines.join('\n')}\n`;
         }
 
-        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
+        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${pageLiteral(name)}) && !label.textContent.includes(${pageLiteral(copyWord)}))`;
         const nodeCount = async () => Number(await evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`));
         const relationshipCount = async () => Number(await evaluate(window, `document.querySelectorAll('.modelStatus span')[1].dataset.count`));
 
@@ -9164,7 +9165,7 @@ export async function runInteractionTests(driver) {
         // A real OS file-picker dialog can't be driven by this harness (no Playwright
         // setInputFiles/CDP bridge) -- window.__debugCausalInference.loadCsv exercises the exact
         // same code path the real file input's change handler calls.
-        await evaluate(window, `window.__debugCausalInference.loadCsv(${JSON.stringify(buildLaggedPairCsv())})`);
+        await evaluate(window, `window.__debugCausalInference.loadCsv(${pageLiteral(buildLaggedPairCsv())})`);
         await waitFor(window, `!document.querySelector('#causalInferenceMappingSection').hidden`, 'The column mapping section did not appear.');
         assert.equal(await evaluate(window, `document.querySelectorAll('#causalInferenceMappingRows .causalInferenceMappingRow').length`), 2);
         const mappingSelectValue = (index) => evaluate(window, `document.querySelectorAll('#causalInferenceMappingRows select')[${index}].value`);
@@ -9240,7 +9241,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#causalInferenceButton').click()`);
         await waitFor(window, `!document.querySelector('#causalInference').classList.contains('hidden')`, 'The causal inference card did not open.');
 
-        await evaluate(window, `window.__debugCausalInference.loadCsv(${JSON.stringify(buildQuadraticPairCsv())})`);
+        await evaluate(window, `window.__debugCausalInference.loadCsv(${pageLiteral(buildQuadraticPairCsv())})`);
         await waitFor(window, `!document.querySelector('#causalInferenceMappingSection').hidden`, 'The column mapping section did not appear.');
 
         // Checks actual rendered visibility (getComputedStyle), not just the hidden DOM property --
@@ -9288,7 +9289,7 @@ export async function runInteractionTests(driver) {
 
         // A node created by causal inference should default to a sphere (commitCausalInference's
         // addNode operations), not the generic assistant/manual default of a box.
-        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}) && !label.textContent.includes(${JSON.stringify(copyWord)}))`;
+        const nodeLabel = (name) => `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${pageLiteral(name)}) && !label.textContent.includes(${pageLiteral(copyWord)}))`;
         await waitFor(window, `Boolean(${nodeLabel('columnP')})`, 'The label for the newly-created "columnP" node did not render.');
         // Its label clicked directly, as openNode does: this is about what inference made, not about aiming at the screen.
         await evaluate(window, `${nodeLabel('columnP')}.click()`);
@@ -9352,7 +9353,7 @@ export async function runInteractionTests(driver) {
 
         await evaluate(window, `document.querySelector('#causalInferenceButton').click()`);
         await waitFor(window, `!document.querySelector('#causalInference').classList.contains('hidden')`, 'The causal inference card did not open.');
-        await evaluate(window, `window.__debugCausalInference.loadCsv(${JSON.stringify(buildThermalSystemCsv())})`);
+        await evaluate(window, `window.__debugCausalInference.loadCsv(${pageLiteral(buildThermalSystemCsv())})`);
         await waitFor(window, `!document.querySelector('#causalInferenceMappingSection').hidden`, 'The column mapping section did not appear.');
         assert.equal(await evaluate(window, `document.querySelectorAll('#causalInferenceMappingRows .causalInferenceMappingRow').length`), 8,
             'Expected one mapping row per CSV column.');
@@ -9410,7 +9411,7 @@ export async function runInteractionTests(driver) {
         for (const candidate of otherCandidates) {
             await evaluate(window, `(() => {
                 const row = [...document.querySelectorAll('#causalInferenceCandidateRows .causalInferenceCandidateRow')]
-                    .find((r) => r.querySelector('.causalInferenceCandidateMain').textContent.includes(${JSON.stringify(`${candidate.sourceColumn} → ${candidate.targetColumn}`)}));
+                    .find((r) => r.querySelector('.causalInferenceCandidateMain').textContent.includes(${pageLiteral(`${candidate.sourceColumn} → ${candidate.targetColumn}`)}));
                 row.querySelector('input[type="checkbox"]').click();
             })()`);
         }
@@ -9541,7 +9542,7 @@ export async function runInteractionTests(driver) {
         const renderedBackendIds = await evaluate(window, `[...document.querySelectorAll('#parameterTuningBackend option')].map((option) => option.value)`);
         assert.deepEqual(renderedBackendIds, reportedBackendIds,
             'The backend dropdown should list exactly the ids the engine binary itself reports supporting.');
-        await evaluate(window, `window.__debugParameterTuning.loadCsv(${JSON.stringify(csvLines.join('\n'))})`);
+        await evaluate(window, `window.__debugParameterTuning.loadCsv(${pageLiteral(csvLines.join('\n'))})`);
         await waitFor(window, `!document.querySelector('#parameterTuningParametersSection').hidden`, 'Tunable parameters section did not appear.', 5000);
         assert.equal(await evaluate(window, `document.querySelectorAll('#parameterTuningParameterRows input[data-field="tune"]:checked').length`), 2);
 
@@ -9612,7 +9613,7 @@ export async function runInteractionTests(driver) {
         await waitFor(window, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'Tuning panel did not reopen.');
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningObjectiveSection').hidden`), true, 'The objective editor belongs to the objective goal only.');
         // Measured data chosen first is still there after the goal changes, and the other way round.
-        await evaluate(window, `window.__debugParameterTuning.loadCsv(${JSON.stringify(csvLines.join('\n'))})`);
+        await evaluate(window, `window.__debugParameterTuning.loadCsv(${pageLiteral(csvLines.join('\n'))})`);
         await waitFor(window, `!document.querySelector('#parameterTuningMappingSection').hidden`, 'The measured data did not map to a state.', 5000);
         await evaluate(window, `document.querySelector('#parameterTuningGoalObjective').click()`);
         await waitFor(window, `!document.querySelector('#parameterTuningMeasuredPicker').hidden`, 'The measured data chosen before the goal changed was dropped.', 5000);
@@ -9648,10 +9649,10 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#runParameterTuning').disabled`), true);
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningTuneHint').textContent`), tr('tuning.notReady.writeObjective'));
         // The objective is written in the equation editor an edge uses: a summary button opens an empty summary, a state button fills it.
-        const stateName = await evaluate(window, `window.__debugParameterTuning.vocabulary().states.find((state) => state.label.includes(${JSON.stringify(targetState.name)})).name`);
-        const setLatex = (selector, latex) => evaluate(window, `(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(latex)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        const stateName = await evaluate(window, `window.__debugParameterTuning.vocabulary().states.find((state) => state.label.includes(${pageLiteral(targetState.name)})).name`);
+        const setLatex = (selector, latex) => evaluate(window, `(() => { const field = document.querySelector(${pageLiteral(selector)}); field.value = ${pageLiteral(latex)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await evaluate(window, `[...document.querySelectorAll('#parameterTuningSummaryButtons button')].find((button) => button.textContent === 'final').click()`);
-        await evaluate(window, `[...document.querySelectorAll('#parameterTuningStateChips button')].find((button) => button.textContent.includes(${JSON.stringify(targetState.name)})).click()`);
+        await evaluate(window, `[...document.querySelectorAll('#parameterTuningStateChips button')].find((button) => button.textContent.includes(${pageLiteral(targetState.name)})).click()`);
         const objectiveLatex = await evaluate(window, `document.querySelector('#parameterTuningMathField').value`);
         assert.ok(objectiveLatex.includes('lim') && objectiveLatex.includes(stateName), `The buttons should have written a final value of the state: ${objectiveLatex}`);
         await waitFor(window, `document.querySelector('#parameterTuningObjectiveDiagnostics').dataset.verdict === 'valid'`, 'A final value of a state should read as a valid objective.', 10000);
@@ -9699,7 +9700,7 @@ export async function runInteractionTests(driver) {
         // The setup of that run was kept with the project: opening the card again finds the objective as it was written.
         assert.equal((await evaluate(window, `window.__debugParameterTuning.setup()`)).objective.expression, `final(${stateName})`);
         await evaluate(window, `document.querySelector('#parameterTuningButton').click()`);
-        await waitFor(window, `document.querySelector('#parameterTuningMathField').value === ${JSON.stringify(objectiveLatex)}`, 'The card did not restore the last objective.', 5000);
+        await waitFor(window, `document.querySelector('#parameterTuningMathField').value === ${pageLiteral(objectiveLatex)}`, 'The card did not restore the last objective.', 5000);
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningDirection').value`), 'maximise');
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningMaxSimulations').value`), '30');
         assert.equal(await evaluate(window, `document.querySelector('#parameterTuningConstraintRows [data-field="limit"]').value`), '1000000000', 'The limit comes back with the objective.');
@@ -10005,10 +10006,10 @@ export async function runInteractionTests(driver) {
         const opened = await driver.waitForNewHandle(before);
         try {
             await waitFor(opened, `document.querySelector('.documentTitle')`, 'The new window did not finish loading.');
-            await evaluate(opened, `window.__debugProject.load(${JSON.stringify(document_)}, 'issues.kjt')`);
+            await evaluate(opened, `window.__debugProject.load(${pageLiteral(document_)}, 'issues.kjt')`);
             await settle(opened, 'validation');
             await waitFor(opened, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && document.querySelectorAll('#validationIssues .validationIssue').length === 3`, 'The three issues were not listed.', 15000);
-            const issue = (kind) => `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => item.querySelector('small').textContent.startsWith(${JSON.stringify(kind)}))`;
+            const issue = (kind) => `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => item.querySelector('small').textContent.startsWith(${pageLiteral(kind)}))`;
             const follow = async (kind) => {
                 if (await evaluate(opened, `document.querySelector('#validationPanel').hidden`)) await evaluate(opened, `document.querySelector('#validationSummary').click()`);
                 await waitFor(opened, `!document.querySelector('#validationPanel').hidden && Boolean(${issue(kind)})`, `The ${kind} issue was not listed.`);
@@ -10149,7 +10150,7 @@ export async function runInteractionTests(driver) {
 
         const setEdgeEquation = (latex) => evaluate(opened, `(() => {
             const field = document.querySelector('#editEdgeMathField');
-            field.setValue(${JSON.stringify(latex)});
+            field.setValue(${pageLiteral(latex)});
             field.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         const diagnostics = () => evaluate(opened, `document.querySelector('#equationDiagnostics').textContent`);
@@ -10237,7 +10238,7 @@ export async function runInteractionTests(driver) {
         await waitFor(opened, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
 
         // Chosen while the card is set to fit data, a data log moves the card to replaying it, and its signals are matched by name.
-        await evaluate(opened, `window.__debugParameterTuning.loadCsv(${JSON.stringify(log)}, 'tankRun.csv')`);
+        await evaluate(opened, `window.__debugParameterTuning.loadCsv(${pageLiteral(log)}, 'tankRun.csv')`);
         await waitFor(opened, `!document.querySelector('#parameterTuningReplaySection').hidden`, 'The replay section did not appear for a data log.');
         assert.equal(await evaluate(opened, `document.querySelector('#parameterTuningGoalReplay').getAttribute('aria-pressed')`), 'true');
         assert.equal(await evaluate(opened, `document.querySelector('#parameterTuningParametersSection').hidden`), true, 'Replaying tunes nothing.');
@@ -10267,7 +10268,7 @@ export async function runInteractionTests(driver) {
         await waitFor(opened, `window.__debugParameterTuning.replay()[0].stretches.length > 0`, 'A tighter tolerance was not applied to the last run.');
 
         // A stretch the recording does not reach is refused before anything runs, and says why.
-        const setReplayField = (selector, value) => evaluate(opened, `(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const setReplayField = (selector, value) => evaluate(opened, `(() => { const field = document.querySelector(${pageLiteral(selector)}); field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await setReplayField('#parameterTuningReplayFrom', '5');
         await setReplayField('#parameterTuningReplayTo', '6');
         await evaluate(opened, `document.querySelector('#runParameterTuningReplay').click()`);
@@ -10305,7 +10306,7 @@ export async function runInteractionTests(driver) {
     // a menu opened then is closed by the resize (a menu is placed where its button was). Used once its size holds still.
     const twinWindowSettled = (twin) => waitForStableRect(twin, `innerWidth + 'x' + innerHeight`, 'The twin window did not settle at its size.', 5000);
     const twinEvents = (twin) => evaluate(twin, `[...document.querySelectorAll('#eventsList li')].map((item) => item.className + ': ' + item.innerText.replace(/\\s+/g, ' '))`);
-    const setField = (handle, selector, value, kind = 'change') => evaluate(handle, `(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('${kind}', { bubbles: true })); })()`);
+    const setField = (handle, selector, value, kind = 'change') => evaluate(handle, `(() => { const field = document.querySelector(${pageLiteral(selector)}); field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('${kind}', { bubbles: true })); })()`);
 
     // A robot with contact, 44 MB of equations, held its window for minutes: each of its hundreds of own parts was kept with a binding for
     // each of its node's thousands of states, and the whole model was handed to the twin's process at every change, with no twin open.
@@ -10315,7 +10316,7 @@ export async function runInteractionTests(driver) {
         const opened = await driver.waitForNewHandle(before);
         await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
         const sends = () => evaluate(opened, `window.__debugTwin.modelSends()`);
-        const change = (name) => evaluate(opened, `(() => { const model = window.__debugProject.serialize(); model.nodes[0].name = ${JSON.stringify(name)}; return window.__debugProject.load(model, 'twinChanged.kjt'); })()`);
+        const change = (name) => evaluate(opened, `(() => { const model = window.__debugProject.serialize(); model.nodes[0].name = ${pageLiteral(name)}; return window.__debugProject.load(model, 'twinChanged.kjt'); })()`);
         await change('Changed with no twin');
         await new Promise((resolve) => setTimeout(resolve, 900));
         assert.equal(await sends(), 0, 'With no twin window open, the model is handed to none.');
@@ -10339,7 +10340,7 @@ export async function runInteractionTests(driver) {
             }
         }));
         const many = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [{ id: 1, name: 'Many', type: 'custom', position: [0, 0, 0], states, sourceTerms, appearance: { type: 'primitive', shape: 'box', color: '#34727a' } }], edges: [], subsystems: [], edgeGroups: [], sharedParameters: [], runConfigurations: [] };
-        await evaluate(opened, `window.__debugProject.load(${JSON.stringify(many)}, 'manyStates.kjt')`);
+        await evaluate(opened, `window.__debugProject.load(${pageLiteral(many)}, 'manyStates.kjt')`);
         // Said as a count and text, compared cheaply: a failing deepEqual of every binding is a diff of tens of thousands of lines, gigabytes.
         const kept = await evaluate(opened, `(() => {
             const read = window.__debugProject.serialize().nodes[0].sourceTerms.map((term) => term.expressionModel.bindings.filter(({ kind }) => kind === 'state').map(({ stateId }) => stateId));
@@ -10385,7 +10386,7 @@ export async function runInteractionTests(driver) {
         await evaluate(opened, `document.querySelector('#nodeEditor [data-close-card]').click()`);
 
         const twin = await openTwinWindow(opened);
-        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'tankRun.csv')`);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${pageLiteral(log)}, 'tankRun.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 2`, 'The log\'s signals were not matched by name.');
         const summary = () => evaluate(twin, `window.__debugTwinWindow.summary()`);
         const playedThrough = (message, timeout = 120000) => waitFor(twin, `window.__debugTwinWindow.summary()?.ended === 'played'`, message, timeout);
@@ -10393,7 +10394,7 @@ export async function runInteractionTests(driver) {
         const restartAndPlay = async (message, timeout = 120000) => {
             const { startedAt } = await summary();
             await evaluate(twin, `document.querySelector('#restartTwin').click()`);
-            await waitFor(twin, `window.__debugTwinWindow.summary()?.startedAt !== ${JSON.stringify(startedAt)} && window.__debugTwinWindow.summary()?.ended === 'played'`, message, timeout);
+            await waitFor(twin, `window.__debugTwinWindow.summary()?.startedAt !== ${pageLiteral(startedAt)} && window.__debugTwinWindow.summary()?.ended === 'played'`, message, timeout);
         };
 
         // As fast as it can go: every move of the window, then the end.
@@ -10511,7 +10512,7 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `document.querySelector('#refitRows').children.length > 0`, 'The second refit did not finish.', 60000);
         await evaluate(twin, `document.querySelector('#roomStop').click()`);
         await waitFor(twin, `window.__debugTwinWindow.summary()?.running === false`, 'The live twin did not stop.', 15000);
-        await waitFor(twin, `document.querySelector('#refitApply').hidden && document.querySelector('#refitStatus').textContent.startsWith(${JSON.stringify(tr('twin.engineer.stoppedValues', { parameters: 'none' }).slice(0, -1))})`, 'Apply was still offered with the twin stopped.');
+        await waitFor(twin, `document.querySelector('#refitApply').hidden && document.querySelector('#refitStatus').textContent.startsWith(${pageLiteral(tr('twin.engineer.stoppedValues', { parameters: 'none' }).slice(0, -1))})`, 'Apply was still offered with the twin stopped.');
         assert.equal(await evaluate(twin, `document.querySelector('#refitKeep').textContent`), tr('twin.engineer.keepInModel'));
 
         // The scenario renamed and deleted from the room's list.
@@ -10539,7 +10540,7 @@ export async function runInteractionTests(driver) {
         await evaluate(opened, `document.querySelector('#parameterTuningButton').click()`);
         await waitFor(opened, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
         await evaluate(opened, `document.querySelector('#parameterTuningGoalObjective').click()`);
-        await evaluate(opened, `window.__debugParameterTuning.loadCsv(${JSON.stringify(measured)}, 'tankCalibrationMeasured.csv')`);
+        await evaluate(opened, `window.__debugParameterTuning.loadCsv(${pageLiteral(measured)}, 'tankCalibrationMeasured.csv')`);
         await waitFor(opened, `${trPatternIn('tuning.addedMeasured', { count: 1, rows: ANY, span: ANY, step: ANY }, { within: true })}.test(document.querySelector('#parameterTuningStatus').textContent)`, 'The measured data was not added.');
 
         // Written as a Python program: the expression gives way to the program, its keys and its templates.
@@ -10610,7 +10611,7 @@ export async function runInteractionTests(driver) {
         const beforeCppEditor = driver.allHandles();
         await evaluate(opened, `document.querySelector('#parameterTuningProgramEditor').click()`);
         const cppEditor = await driver.waitForNewHandle(beforeCppEditor, { titleIncludes: tr('tuning.program.editorTitle') });
-        await waitFor(cppEditor, `document.querySelector('#programEditorFormat')?.textContent === ${JSON.stringify(`C++ · ${tr('codeEditor.objective')}`)}`, 'The C++ objective did not open in the code editor.');
+        await waitFor(cppEditor, `document.querySelector('#programEditorFormat')?.textContent === ${pageLiteral(`C++ · ${tr('codeEditor.objective')}`)}`, 'The C++ objective did not open in the code editor.');
         await evaluate(cppEditor, `document.querySelector('#programEditorTest').click()`);
         await waitFor(cppEditor, `/passed|failed/.test(document.querySelector('#programEditorObjectiveSummary').className)`, 'The C++ objective\'s Test did not answer.', 120000);
         assert.match(await evaluate(cppEditor, `document.querySelector('#programEditorObjectiveSummary').textContent`), trPattern('codeEditor.objectiveValue', { value: ANY }),
@@ -10629,7 +10630,7 @@ export async function runInteractionTests(driver) {
         const reason = 'The stance leg falls forward until each heel strike catches it.';
         const load = (document_) => evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(document_)}, 'simplestWalker.kjt');
+            await window.__debugProject.load(${pageLiteral(document_)}, 'simplestWalker.kjt');
         })()`);
         const growthRow = `document.querySelector('#validationIssues .intendedGrowthIssue')`;
         const warned = `${growthRow}?.querySelector('[data-action="meantToGrow"]') && document.querySelector('#validationSummary').classList.contains('warning')`;
@@ -10649,7 +10650,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await kept(), null, 'Nothing was marked without a reason.');
 
         // Marked: a note with the reason, no longer a warning, kept in what Save writes.
-        await evaluate(window, `(() => { const field = ${growthRow}.querySelector('.intendedGrowthForm textarea'); field.value = ${JSON.stringify(reason)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await evaluate(window, `(() => { const field = ${growthRow}.querySelector('.intendedGrowthForm textarea'); field.value = ${pageLiteral(reason)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         assert.equal(await evaluate(window, `${growthRow}.querySelector('.intendedGrowthProblem').textContent`), '', 'What was said of an empty reason stayed while one was written.');
         await evaluate(window, `${growthRow}.querySelector('.intendedGrowthForm').requestSubmit()`);
         await waitFor(window, noted, 'Marked, the growth did not become a note.');
@@ -10667,7 +10668,7 @@ export async function runInteractionTests(driver) {
 
         // Saved and opened again, the note and its reason are still there.
         await load(JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`)));
-        await waitFor(window, `${noted} && ${growthRow}.querySelector('.validationIssue.note strong').textContent.endsWith(${JSON.stringify(reason)})`, 'Opened again, the mark was lost.', 30000);
+        await waitFor(window, `${noted} && ${growthRow}.querySelector('.validationIssue.note strong').textContent.endsWith(${pageLiteral(reason)})`, 'Opened again, the mark was lost.', 30000);
 
         // Not intended takes the mark away.
         await evaluate(window, `${growthRow}.querySelector('[data-action="notIntended"]').click()`);
@@ -10693,10 +10694,10 @@ export async function runInteractionTests(driver) {
             assert.ok(shipped.intendedGrowth?.reason, `${name} ships without its growth marked.`);
             await evaluate(window, `(async () => {
                 document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-                await window.__debugProject.load(${JSON.stringify(shipped)}, ${JSON.stringify(`${name}.kjt`)});
+                await window.__debugProject.load(${pageLiteral(shipped)}, ${pageLiteral(`${name}.kjt`)});
             })()`);
             const note = `document.querySelector('#validationIssues .intendedGrowthIssue .validationIssue.note strong')`;
-            await waitFor(window, `${note}?.textContent.endsWith(${JSON.stringify(shipped.intendedGrowth.reason)})`, `${name} did not list its growth as a note with its reason.`, 60000);
+            await waitFor(window, `${note}?.textContent.endsWith(${pageLiteral(shipped.intendedGrowth.reason)})`, `${name} did not list its growth as a note with its reason.`, 60000);
             assert.equal(await evaluate(window, `document.querySelector('#validationSummary').classList.contains('warning')`), false, `${name} still counts a warning.`);
             assert.equal(await evaluate(window, `document.querySelector('#statusText').textContent`), tr('canvas.validation.valid'), `${name} does not open as valid.`);
         }
@@ -10713,7 +10714,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#parameterTuningButton').click()`);
         await waitFor(window, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
         await evaluate(window, `document.querySelector('#parameterTuningGoalObjective').click()`);
-        await evaluate(window, `window.__debugParameterTuning.loadCsv(${JSON.stringify(measured)}, 'tankCalibrationMeasured.csv')`);
+        await evaluate(window, `window.__debugParameterTuning.loadCsv(${pageLiteral(measured)}, 'tankCalibrationMeasured.csv')`);
         await waitFor(window, `${trPatternIn('tuning.addedMeasured', { count: 1, rows: ANY, span: ANY, step: ANY }, { within: true })}.test(document.querySelector('#parameterTuningStatus').textContent)`, 'The measured data was not added.');
         await evaluate(window, `document.querySelector('#parameterTuningObjectiveKind [data-objective-kind="python"]').click()`);
         await evaluate(window, `[...document.querySelectorAll('#parameterTuningProgramTemplates button')].find((button) => button.textContent === ${trIn('tuning.program.template.squaredError')}).click()`);
@@ -10744,7 +10745,7 @@ export async function runInteractionTests(driver) {
         await evaluate(opened, `document.querySelector('#parameterTuningButton').click()`);
         await waitFor(opened, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
         await evaluate(opened, `document.querySelector('#parameterTuningGoalReplay').click()`);
-        await evaluate(opened, `window.__debugParameterTuning.loadCsv(${JSON.stringify(text)}, 'vessel.csv')`);
+        await evaluate(opened, `window.__debugParameterTuning.loadCsv(${pageLiteral(text)}, 'vessel.csv')`);
         await waitFor(opened, `!document.querySelector('#parameterTuningLoggerSection').hidden`, 'Another logger\'s file was not offered to describe.');
         assert.match(await evaluate(opened, `document.querySelector('#parameterTuningStatus').textContent`), trPattern('tuning.logger.otherTableNamed', { fileName: 'vessel.csv', saved: 'false' }, { within: true }));
         assert.equal(await evaluate(opened, `document.querySelector('#loggerDelimiter').value`), ';');
@@ -10753,7 +10754,7 @@ export async function runInteractionTests(driver) {
         const column = (name) => `#loggerColumns .loggerColumn[data-column="${name}"]`;
         assert.equal(await evaluate(opened, `document.querySelector('${column('Datum')} select').value`), 'time', 'The date and time columns are guessed.');
         assert.equal(await evaluate(opened, `document.querySelector('${column('Uhrzeit')} select').value`), 'time');
-        const set = (selector, value) => evaluate(opened, `(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const set = (selector, value) => evaluate(opened, `(() => { const field = document.querySelector(${pageLiteral(selector)}); field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await set('#loggerTimeZone', 'Europe/Berlin');
         const describe = async (name, use, fields) => {
             await set(`${column(name)} select`, use);
@@ -10831,7 +10832,7 @@ export async function runInteractionTests(driver) {
         await setField(twin, '#timingHorizon', '60');
         await waitFor(twin, `!document.querySelector('#restartTwin').disabled`, 'The trial\'s timing was not taken.');
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
-        await waitFor(twin, `window.__debugTwinWindow.summary()?.startedAt !== ${JSON.stringify(startedAt)} && window.__debugTwinWindow.summary()?.ended === 'played'`, 'The live twin did not play the logger\'s file through at the trial\'s timing.', 120000);
+        await waitFor(twin, `window.__debugTwinWindow.summary()?.startedAt !== ${pageLiteral(startedAt)} && window.__debugTwinWindow.summary()?.ended === 'played'`, 'The live twin did not play the logger\'s file through at the trial\'s timing.', 120000);
         const live = await evaluate(twin, `window.__debugTwinWindow.summary()`);
         assert.equal(live.moves, 43);
         assert.equal(live.last.trend.direction, 'above', 'By the end the model runs warmer than the vessel: the heater has scaled up.');
@@ -10861,10 +10862,10 @@ export async function runInteractionTests(driver) {
         await evaluate(opened, `document.querySelector('#parameterTuningButton').click()`);
         await waitFor(opened, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
         await evaluate(opened, `document.querySelector('#parameterTuningGoalReplay').click()`);
-        await evaluate(opened, `window.__debugParameterTuning.loadCsv(${JSON.stringify(text)}, 'vessel.csv')`);
+        await evaluate(opened, `window.__debugParameterTuning.loadCsv(${pageLiteral(text)}, 'vessel.csv')`);
         await waitFor(opened, `!document.querySelector('#parameterTuningLoggerSection').hidden`, 'Another logger\'s file was not offered to describe.');
         const column = (name) => `#loggerColumns .loggerColumn[data-column="${name}"]`;
-        const set = (selector, value) => evaluate(opened, `(() => { const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const set = (selector, value) => evaluate(opened, `(() => { const field = document.querySelector(${pageLiteral(selector)}); field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await set('#loggerTimeZone', 'Europe/Berlin');
         for (const [name, use, fields] of [
             ['TC1 (°C)', 'output', { name: 'waterTemperature', unit: 'K', offset: '273.15' }],
@@ -11052,7 +11053,7 @@ export async function runInteractionTests(driver) {
             await setField(twin, '#modbusPort', String(device.port));
             await evaluate(twin, `document.querySelector('#modbusRead').click()`);
             await waitFor(twin, `document.querySelector('#sourceStatus').textContent === ${trIn('twin.setup.source.noMap')}`, 'Reading without a map did not ask for one.');
-            await evaluate(twin, `(() => { const transfer = new DataTransfer(); transfer.items.add(new File([${JSON.stringify(map)}], 'rigMeter.csv', { type: 'text/csv' })); const input = document.querySelector('#modbusMapInput'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await evaluate(twin, `(() => { const transfer = new DataTransfer(); transfer.items.add(new File([${pageLiteral(map)}], 'rigMeter.csv', { type: 'text/csv' })); const input = document.querySelector('#modbusMapInput'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
             await waitFor(twin, `document.querySelector('#modbusMapName').textContent === 'rigMeter.csv' && !document.querySelector('#modbusEditMap').hidden`, 'The register map was not taken.');
             await evaluate(twin, `document.querySelector('#modbusRead').click()`);
             await waitFor(twin, `document.querySelector('#sourceStatus').textContent.startsWith(${trIn('twin.setup.source.readRegisters', { count: 2, failed: 0 })})`, 'Reading the registers did not find the map\'s two signals.');
@@ -11237,7 +11238,7 @@ export async function runInteractionTests(driver) {
         const opened = await driver.waitForNewHandle(before);
         await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'forty' && document.querySelector('#statusText').textContent === ${trIn('projectFile.loaded')}`, 'The model did not load.', 60000);
         const twin = await openTwinWindow(opened);
-        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'forty.csv')`);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${pageLiteral(log)}, 'forty.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 3 && !document.querySelector('#stepFollow').hidden`, 'The log was not matched, or step 4 not shown.');
         assert.equal(await evaluate(twin, `document.querySelector('#followSummary').textContent`), tr('twin.follow.noneYet', { count: 39 }));
         // Scrolled from the top of the setup to its foot, each step is marked on the left in turn, none passed over, the last at the foot.
@@ -11269,7 +11270,7 @@ export async function runInteractionTests(driver) {
         // chosen glows. Cancel changes nothing; Back to the twin brings the choice back.
         // A node whose label is drawn (the project window draws those in view), neither measured nor chosen yet: its name.
         const taken = new Set(['Mass 1', 'Mass 20', 'Mass 3', 'Mass 13']);
-        const pickable = await evaluate(opened, `[...document.querySelectorAll('.node-label-container')].map((label) => label.querySelector('strong').textContent).find((name) => !${JSON.stringify([...taken])}.includes(name))`);
+        const pickable = await evaluate(opened, `[...document.querySelectorAll('.node-label-container')].map((label) => label.querySelector('strong').textContent).find((name) => !${pageLiteral([...taken])}.includes(name))`);
         assert.ok(pickable, 'A node to pick is in view.');
         const pickNode = async () => {
             const label = `document.querySelector('.node-label-container[data-node="${nodes.find((node) => node.name === pickable).id}"]')`;
@@ -11335,7 +11336,7 @@ export async function runInteractionTests(driver) {
         // A followed state drawn as a strip, from beside it under What the twin infers: drawn with its model line, gone from the list while
         // it is a strip, kept with the setup; removed, it is listed again.
         const mass3 = nodes[2].states[0].id;
-        const inferredRow = (label) => `[...document.querySelectorAll('#inferredRows .inferredRow')].find((row) => row.querySelector('strong')?.textContent.includes(${JSON.stringify(label)}))`;
+        const inferredRow = (label) => `[...document.querySelectorAll('#inferredRows .inferredRow')].find((row) => row.querySelector('strong')?.textContent.includes(${pageLiteral(label)}))`;
         await evaluate(twin, `${inferredRow('Mass 3 · Temperature')}.querySelector('.stripButton').click()`);
         await waitFor(twin, `Boolean(document.querySelector('#tiles .tile.followed[data-signal="state:${mass3}"] .plot')?.data?.find((trace) => trace.name === ${trIn('twin.room.model')})?.x.length)`, 'The followed state was not drawn as a strip.', 10000);
         assert.equal(await evaluate(twin, `Boolean(${inferredRow('Mass 3 · Temperature')})`), false, 'A state drawn as a strip leaves the list.');
@@ -11386,7 +11387,7 @@ export async function runInteractionTests(driver) {
         const opened = await driver.waitForNewHandle(before);
         await waitFor(opened, `document.querySelector('.documentTitle').textContent === 'plant' && document.querySelector('#statusText').textContent === ${trIn('projectFile.loaded')}`, 'The model did not load.', 60000);
         const twin = await openTwinWindow(opened);
-        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'plant.csv')`);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${pageLiteral(log)}, 'plant.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 13 && !document.querySelector('#stepTabs').hidden`, 'The log was not matched, or step 5 not shown.');
         assert.equal(await evaluate(twin, `document.querySelector('#tabsSummary').textContent`), tr('twin.setup.tabsSummary', { count: 2, names: ['Boiler', 'Cooling'].join(tr('common.listSeparator')) }));
         // A large model's first step gives its counts and a search, not a chip for every state.
@@ -11410,7 +11411,7 @@ export async function runInteractionTests(driver) {
         await waitFor(opened, `${heaterPower} !== null`, 'The parameters table did not open.');
         await evaluate(opened, `(() => { const input = ${heaterPower}; input.value = '1001'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await evaluate(opened, `document.querySelector('#undoButton').click(); document.querySelector('#parametersButton').click()`);
-        await waitFor(twin, `![null, ${JSON.stringify(revision)}].includes(window.__debugTwinWindow.revision())`, 'The model\'s change did not reach the twin window.', 15000);
+        await waitFor(twin, `![null, ${pageLiteral(revision)}].includes(window.__debugTwinWindow.revision())`, 'The model\'s change did not reach the twin window.', 15000);
         assert.equal(await evaluate(twin, `document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] select[data-field="target"]').value`), `state:${nodes[21].states[0].id}`,
             'A change to the model put the match chosen by hand back to the suggestion.');
         await evaluate(twin, `(() => { const target = document.querySelector('#mappingRows .mappingRow[data-signal="mass21"] select[data-field="target"]'); target.value = 'state:${nodes[20].states[0].id}'; target.dispatchEvent(new Event('change')); })()`);
@@ -11460,7 +11461,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('.pickerSearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
         await waitFor(twin, `!document.querySelector('.pickerPopover') && ${boilerItems}.length === 7 && ${boilerItems}.includes('mass23')`, 'The picker did not add to the tab.');
         await evaluate(twin, `(() => { const name = document.querySelector('#arrangeTabsList .arrangeName'); name.value = 'Furnace'; name.dispatchEvent(new Event('input')); document.querySelector('#arrangeDone').click(); })()`);
-        await waitFor(twin, `JSON.stringify(${tabs}) === ${JSON.stringify(JSON.stringify([`${tr('twin.room.overviewTab')}*`, 'Furnace', 'Cooling']))}`, 'The renamed tab did not reach the room.');
+        await waitFor(twin, `JSON.stringify(${tabs}) === ${pageLiteral(JSON.stringify([`${tr('twin.room.overviewTab')}*`, 'Furnace', 'Cooling']))}`, 'The renamed tab did not reach the room.');
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().layout.tabs.map((tab) => tab.name)`), ['Furnace', 'Cooling']);
         const furnace = await evaluate(opened, `window.__debugTwin.setup().layout.tabs[0].items`);
         assert.ok(furnace.includes('mass23') && !furnace.includes(takenOff), `Kept as arranged: ${furnace.join(', ')}.`);
@@ -11469,10 +11470,10 @@ export async function runInteractionTests(driver) {
         const tabItems = async () => evaluate(opened, `Object.fromEntries(window.__debugTwin.setup().layout.tabs.map((tab) => [tab.name, tab.items]))`);
         const [first, second, third] = await evaluate(twin, `[...document.querySelectorAll('#tiles .tile')].map((tile) => tile.querySelector('header small').textContent)`);
         const choose = async (name, ...labels) => {
-            await evaluate(twin, `[...document.querySelectorAll('#tiles .tile')].find((tile) => tile.querySelector('header small').textContent === ${JSON.stringify(name)}).querySelector('.tileMenuButton').click()`);
+            await evaluate(twin, `[...document.querySelectorAll('#tiles .tile')].find((tile) => tile.querySelector('header small').textContent === ${pageLiteral(name)}).querySelector('.tileMenuButton').click()`);
             for (const label of labels) {
-                await waitFor(twin, `[...document.querySelectorAll('.tileMenu button')].some((item) => item.textContent === ${JSON.stringify(label)})`, `The menu did not offer ${label}.`);
-                await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${JSON.stringify(label)}).click()`);
+                await waitFor(twin, `[...document.querySelectorAll('.tileMenu button')].some((item) => item.textContent === ${pageLiteral(label)})`, `The menu did not offer ${label}.`);
+                await evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${pageLiteral(label)}).click()`);
             }
         };
         await choose(first, tr('twin.room.menu.alsoShowIn'), 'Cooling');
@@ -11481,7 +11482,7 @@ export async function runInteractionTests(driver) {
         await choose(second, tr('twin.room.menu.moveTo'), 'Cooling');
         items = await tabItems();
         assert.ok(!items.Furnace.includes(second) && items.Cooling.includes(second), 'Moved to Cooling.');
-        await evaluate(twin, `(() => { const data = new DataTransfer(); data.setData('text/plain', ${JSON.stringify(third)}); document.querySelector('#roomTabs [data-tab="Cooling"]').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); })()`);
+        await evaluate(twin, `(() => { const data = new DataTransfer(); data.setData('text/plain', ${pageLiteral(third)}); document.querySelector('#roomTabs [data-tab="Cooling"]').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); })()`);
         items = await tabItems();
         assert.ok(!items.Furnace.includes(third) && items.Cooling.includes(third), 'Dropped on Cooling, moved there.');
         // The engineer's rows for each signal are the tab's, with All.
@@ -11514,7 +11515,7 @@ export async function runInteractionTests(driver) {
         const opened = await driver.waitForNewHandle(before);
         await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
         const twin = await openTwinWindow(opened);
-        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'longRun.csv')`);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${pageLiteral(log)}, 'longRun.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 2`, 'The log\'s signals were not matched by name.');
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
@@ -11561,7 +11562,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(twin, `document.querySelector('#lateAmountField').hidden`), false);
         const startedBefore = await evaluate(twin, `window.__debugTwinWindow.summary().startedAt`);
         await evaluate(twin, `document.querySelector('#restartTwin').click()`);
-        await waitFor(twin, `window.__debugTwinWindow.summary()?.startedAt !== ${JSON.stringify(startedBefore)} && (window.__debugTwinWindow.summary()?.moves ?? 0) >= 2`, 'The twin did not start again.', 60000);
+        await waitFor(twin, `window.__debugTwinWindow.summary()?.startedAt !== ${pageLiteral(startedBefore)} && (window.__debugTwinWindow.summary()?.moves ?? 0) >= 2`, 'The twin did not start again.', 60000);
         assert.deepEqual(await evaluate(twin, `window.__debugTwinWindow.twin().settings.late`), { mode: 'within', seconds: 5400 });
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup().live.late`), { mode: 'within', seconds: 5400 });
         assert.deepEqual(await evaluate(twin, `[document.querySelector('#lateMode').value, document.querySelector('#lateAmount').value]`), ['within', '90']);
@@ -11605,7 +11606,7 @@ export async function runInteractionTests(driver) {
         const drifted = await evaluate(twin, driftedMove);
         await setField(twin, '#timeScrub', String(drifted), 'input');
         assert.equal(await evaluate(twin, `document.querySelector('#tiles').classList.contains('past')`), true);
-        const tileState = (name) => evaluate(twin, `[...document.querySelectorAll('#tiles .tile')].find((tile) => tile.querySelector('strong').textContent === ${JSON.stringify(name)}).className`);
+        const tileState = (name) => evaluate(twin, `[...document.querySelectorAll('#tiles .tile')].find((tile) => tile.querySelector('strong').textContent === ${pageLiteral(name)}).className`);
         assert.match(await tileState('Bedroom · Air temperature'), /\bbad\b/);
         assert.doesNotMatch(await tileState('Living room · Air temperature'), /\bbad\b/);
         assert.doesNotMatch(await tileState('Kitchen · Air temperature'), /\bbad\b/);
@@ -11616,7 +11617,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
         assert.deepEqual(await evaluate(twin, `[...document.querySelectorAll('#inputForecastRows .forecastChoice')].map((choice) => [choice.dataset.input, choice.value])`),
             [['outdoorTemperature', 'hold'], ['solarGain', 'hold'], ['livingRoomHeater', 'hold'], ['bedroomHeater', 'hold'], ['kitchenHeater', 'hold']]);
-        const scoreOf = (name) => evaluate(twin, `[...document.querySelectorAll('#inputForecastRows .forecastRow')].find((row) => row.querySelector('.forecastChoice').dataset.input === ${JSON.stringify(name)}).querySelector('.forecastScore').textContent`);
+        const scoreOf = (name) => evaluate(twin, `[...document.querySelectorAll('#inputForecastRows .forecastRow')].find((row) => row.querySelector('.forecastChoice').dataset.input === ${pageLiteral(name)}).querySelector('.forecastScore').textContent`);
         const score = await scoreOf('livingRoomHeater');
         assert.ok(['inputForecast.score.holding', 'inputForecast.score.matched', 'inputForecast.score.closer'].some((key) => trPattern(key, { count: ANY, n: ANY, name: ANY, ratio: ANY, error: ANY, hold: ANY, zero: ANY }).test(score)), `The living room heater's score: ${score}`);
         await setField(twin, '#inputForecastRows .forecastChoice[data-input="outdoorTemperature"]', 'mean');
@@ -11644,7 +11645,7 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `[...document.querySelectorAll('#eventsList li')].some((item) => ${trPatternIn('twin.setup.event.restarted', {}, { within: true })}.test(item.textContent) && ${trPatternIn('twin.setup.event.restartedAhead', { inputs: [['Outdoor temperature', 'mean'], ['Solar gain', 'plan'], ['Living room heater', 'automatic']].map(([name, forecast]) => `${name} ${labelInSentence(tr(`inputForecast.label.${forecast}`), interactionLanguage)}`).join(tr('common.listSeparator')) }, { within: true })}.test(item.textContent))`, 'The twin was not started again with the inputs\' forecasts.', 30000);
         await waitFor(opened, `JSON.stringify(window.__debugTwin.setup()?.live?.inputs) === JSON.stringify({ outdoorTemperature: { forecast: 'mean' }, solarGain: { forecast: 'plan', plan: { repeat: 'daily', timeZone: 'UTC', points: [{ at: 27000, value: 0 }, { at: 43200, value: 1500 }, { at: 63000, value: 0 }] } }, livingRoomHeater: { forecast: 'automatic' } })`, 'The inputs\' forecasts were not kept with the project.');
         await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 12`, 'The twin did not move on after starting again.', 60000);
-        const kindOf = (name) => evaluate(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === ${JSON.stringify(name)}).querySelector('.inputKind').textContent`);
+        const kindOf = (name) => evaluate(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === ${pageLiteral(name)}).querySelector('.inputKind').textContent`);
         // Said at the room's next drawing, which may come a moment after the move.
         await waitFor(twin, `[...document.querySelectorAll('#inputRows .inputRow')].find((row) => row.querySelector('strong').textContent === 'Outdoor temperature')?.querySelector('.inputKind').textContent === ${trIn('twin.room.inputAhead', { assumed: labelInSentence(tr('inputForecast.label.mean'), interactionLanguage), automatic: false })}`, 'The outdoor temperature\'s forecast was not said beside it.').catch(async (error) => { throw new Error(`${error.message} It said: ${await kindOf('Outdoor temperature')}`); });
         assert.match(await kindOf('Living room heater'), trPattern('twin.room.inputAhead', { assumed: ANY, automatic: true }));
@@ -11692,7 +11693,7 @@ export async function runInteractionTests(driver) {
         const opened = await driver.waitForNewHandle(before);
         await waitFor(opened, `document.querySelectorAll('.node-label-container').length > 0`, 'The house with thermostats did not load.');
         const twin = await openTwinWindow(opened);
-        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(formatDataLog(houseDay({ days: 1, setpoints: true })))}, 'house with thermostats.csv')`);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${pageLiteral(formatDataLog(houseDay({ days: 1, setpoints: true })))}, 'house with thermostats.csv')`);
         await waitFor(twin, `!document.querySelector('#openRoom').disabled`, 'The kept mapping did not come back with the log.', 15000);
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('600')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
@@ -11736,7 +11737,7 @@ export async function runInteractionTests(driver) {
         assert.deepEqual(await evaluate(opened, `window.__debugTwin.setup()?.live?.inputs`), { bedroomHeater: { forecast: 'model', state: 2 } }, 'The kept choice was read with the project.');
         const twin = await openTwinWindow(opened);
         const log = await readFile(join(process.cwd(), 'examples', 'dataSources', 'smartHouse.csv'), 'utf8');
-        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(log)}, 'smartHouse.csv')`);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${pageLiteral(log)}, 'smartHouse.csv')`);
         await waitFor(twin, `!document.querySelector('#openRoom').disabled`, 'The kept mapping did not come back with the log.', 15000);
         await evaluate(twin, `window.__debugTwinWindow.setSpeed('Infinity')`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
@@ -11744,7 +11745,7 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `document.querySelector('#healthTwin').textContent === ${trIn('twin.room.stoppedBecause', { message: refusal })}`, 'The twin did not stop and say why.', 15000);
         assert.equal(await evaluate(twin, `document.querySelector('#room').hidden`), false, 'The room stays open, saying why.');
         assert.doesNotMatch(await evaluate(twin, `document.querySelector('#setupStatus').textContent`), /could not start|ReferenceError/);
-        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#eventsList li.bad')].some((item) => item.textContent.includes(${JSON.stringify(refusal)}))`), 'The refusal is an event.');
+        assert.ok(await evaluate(twin, `[...document.querySelectorAll('#eventsList li.bad')].some((item) => item.textContent.includes(${pageLiteral(refusal)}))`), 'The refusal is an event.');
         assert.equal(await evaluate(twin, `window.__debugTwinWindow.summary()?.moves ?? 0`), 0);
         // The engineer's view shows the kept choice as one it may not follow, and why; held instead, the twin starts again and moves.
         await evaluate(twin, `document.querySelector('#engineerToggle').click()`);
@@ -12019,7 +12020,7 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `/Water temperature/.test(document.querySelector('#modelSummary').textContent)`, 'The twin window did not show the model.');
         // The drifting rig's recording, handed over as a file would be (the demonstration button goes into the room at 600× at once).
         const drifting = await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRigDrifting.csv'), 'utf8');
-        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(drifting)}, 'simulatedTankRigDrifting.csv')`);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${pageLiteral(drifting)}, 'simulatedTankRigDrifting.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 2`, 'The rig\'s readings were not matched.');
         // Slow enough to work in the room while the recording plays (six hours in 36 seconds), quick enough to make its first move in six.
         await evaluate(twin, `window.__debugTwinWindow.setSpeed(600)`);
@@ -12083,8 +12084,8 @@ export async function runInteractionTests(driver) {
             await evaluate(twin, `document.querySelector('#tiles .tile .tileMenuButton').click()`);
             await waitFor(twin, `Boolean(document.querySelector('.tileMenu')) && document.querySelector('#tiles .tile .tileMenuButton').getAttribute('aria-expanded') === 'true'`, 'The tile\'s options did not open.');
         };
-        const choose = (label) => evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${JSON.stringify(label)}).click()`);
-        const checked = (label) => evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${JSON.stringify(label)}).getAttribute('aria-checked')`);
+        const choose = (label) => evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${pageLiteral(label)}).click()`);
+        const checked = (label) => evaluate(twin, `[...document.querySelectorAll('.tileMenu button')].find((item) => item.textContent === ${pageLiteral(label)}).getAttribute('aria-checked')`);
         await tileMenu();
         assert.equal(await checked(tr('twin.room.menu.taller')), 'false');
         await choose(tr('twin.room.menu.taller'));
@@ -12180,7 +12181,7 @@ export async function runInteractionTests(driver) {
         await waitFor(twin, `/Water temperature/.test(document.querySelector('#modelSummary').textContent)`, 'The twin window did not show the model.');
         await evaluate(twin, `window.__debugSteering.steering.save({ bindings: [] })`);
         const recording = await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRigDrifting.csv'), 'utf8');
-        await evaluate(twin, `window.__debugTwinWindow.offerLog(${JSON.stringify(recording)}, 'simulatedTankRigDrifting.csv')`);
+        await evaluate(twin, `window.__debugTwinWindow.offerLog(${pageLiteral(recording)}, 'simulatedTankRigDrifting.csv')`);
         await waitFor(twin, `document.querySelectorAll('#mappingRows .mappingRow.confident').length === 2`, 'The rig\'s readings were not matched.');
         await evaluate(twin, `window.__debugTwinWindow.setSpeed(1200)`);
         await evaluate(twin, `document.querySelector('#openRoom').click()`);
@@ -12197,7 +12198,7 @@ export async function runInteractionTests(driver) {
         await evaluate(twin, `document.querySelector('#sandboxInputs [data-bind]').click()`);
         await fader(0);
         await fader(20);
-        await waitFor(twin, `document.querySelector('#sandboxInputs .inputBindingChip')?.textContent === ${JSON.stringify(`🎛 ${tr('controls.midi.control', { number: 7 })}`)}`, 'The fader was not bound.');
+        await waitFor(twin, `document.querySelector('#sandboxInputs .inputBindingChip')?.textContent === ${pageLiteral(`🎛 ${tr('controls.midi.control', { number: 7 })}`)}`, 'The fader was not bound.');
         await waitFor(twin, `!document.querySelector('#sandboxFollowControls').hidden`, 'Follow the controls was not offered once the fader was bound.');
         const [kept] = (await evaluate(twin, `window.__debugSteering.steering.document`)).bindings;
         assert.deepEqual([kept.device.kind, kept.control, kept.parameter.symbol], ['midi', { type: 'cc', channel: 1, number: 7 }, 'heaterPower']);
@@ -12295,7 +12296,7 @@ export async function runInteractionTests(driver) {
             assert.ok(recorded.observations.length >= 61, `The recording holds at least the hour of readings the first move needed: ${recorded.observations.length}.`);
             // The recording opens again in one click, as the twin's log, from MQTT's broker.
             await evaluate(twin, `[...document.querySelectorAll('#eventsList button')].find((button) => button.textContent === ${trIn('twin.room.event.replay')}).click()`);
-            await waitFor(twin, `!document.querySelector('#setup').hidden && new RegExp(${JSON.stringify(trPattern('twin.setup.source.logFrom', { signals: ANY, fileName: ANY, readings: ANY, source: 'SOURCE' }).source.replace('SOURCE', 'MQTT [\\s\\S]*'))}).test(document.querySelector('#sourceStatus').textContent)`, 'The recording did not open as the twin\'s log.', 15000);
+            await waitFor(twin, `!document.querySelector('#setup').hidden && new RegExp(${pageLiteral(trPattern('twin.setup.source.logFrom', { signals: ANY, fileName: ANY, readings: ANY, source: 'SOURCE' }).source.replace('SOURCE', 'MQTT [\\s\\S]*'))}).test(document.querySelector('#sourceStatus').textContent)`, 'The recording did not open as the twin\'s log.', 15000);
             await waitFor(twin, `!document.querySelector('#openRoom').disabled`, 'The recording\'s signals were not matched again.');
             await twin.close();
             await evaluate(opened, `window.confirm = () => true; undefined`);
@@ -12337,7 +12338,7 @@ export async function runInteractionTests(driver) {
             await driver.simulateOsFileOpen(projectPath);
             const opened = await driver.waitForNewHandle(before);
             await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
-            const set = (selector, value) => evaluate(opened, `(() => { const field = document.querySelector('${selector}'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            const set = (selector, value) => evaluate(opened, `(() => { const field = document.querySelector('${selector}'); field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
 
             // Settings › Push service: started on the chosen port, gRPC on the next, the chip saying so.
             assert.equal(await evaluate(opened, `document.querySelector('#connectionsButton')`), null, 'The push service has no titlebar button of its own: it is a page of Settings.');
@@ -12350,7 +12351,7 @@ export async function runInteractionTests(driver) {
             await set('#pushServicePort', String(port));
             assert.equal(await evaluate(opened, `document.querySelector('#pushServiceGrpcPort').textContent`), tr('settings.push.grpcPort', { port: String(port + 1) }));
             await evaluate(opened, `document.querySelector('#pushServiceToggle').click()`);
-            await waitFor(opened, `document.querySelector('#pushServiceState').textContent.startsWith(${JSON.stringify(tr('settings.push.listeningHere', { host: '127.0.0.1', port: String(port), grpcPort: 'GRPC' }).split('GRPC')[0])})`, 'The push service did not start.', 15000);
+            await waitFor(opened, `document.querySelector('#pushServiceState').textContent.startsWith(${pageLiteral(tr('settings.push.listeningHere', { host: '127.0.0.1', port: String(port), grpcPort: 'GRPC' }).split('GRPC')[0])})`, 'The push service did not start.', 15000);
             await waitFor(opened, `!document.querySelector('#pushServiceChip').hidden`, 'The chip did not say the service is listening.');
             assert.equal(await evaluate(opened, `document.querySelector('#pushServiceChipText').textContent`), tr('settings.push.chip.on', { address: `127.0.0.1:${port}`, clients: tr('settings.push.clients', { count: 0 }) }));
 
@@ -12431,7 +12432,7 @@ export async function runInteractionTests(driver) {
             const probe = createServer();
             probe.listen(0, '127.0.0.1', () => { const { port: found } = probe.address(); probe.close(() => resolve(found)); });
         });
-        const set = (selector, value) => evaluate(window, `(() => { const field = document.querySelector('${selector}'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const set = (selector, value) => evaluate(window, `(() => { const field = document.querySelector('${selector}'); field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await evaluate(window, `document.querySelector('#settingsButton').click()`);
         await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
         await evaluate(window, `document.querySelector('[data-settings-target="pushService"]').click()`);
@@ -12492,12 +12493,12 @@ export async function runInteractionTests(driver) {
         const opened = await driver.waitForNewHandle(before);
         await waitFor(opened, `document.querySelectorAll('.node-label-container').length > 0`, 'The shared-parameter project did not load.');
         const openEdge = async (name) => {
-            const point = await canvasPoint(opened, `window.__relationshipScreenPoint(${JSON.stringify(name)})`);
+            const point = await canvasPoint(opened, `window.__relationshipScreenPoint(${pageLiteral(name)})`);
             assert.ok(point, `Could not locate ${name} on screen.`);
             await opened.mouseMove(point);
             await opened.mouseDown(point, { button: 'left', clickCount: 1 });
             await opened.mouseUp(point, { button: 'left', clickCount: 1 });
-            await waitFor(opened, `document.querySelector('#editEdgeName').value === ${JSON.stringify(name)}`, `The ${name} edge editor did not open.`);
+            await waitFor(opened, `document.querySelector('#editEdgeName').value === ${pageLiteral(name)}`, `The ${name} edge editor did not open.`);
         };
         const row = `document.querySelector('#edgeEditorParameters .editorParameterRow')`;
         await openEdge('Feed X');
@@ -12648,18 +12649,18 @@ export async function runInteractionTests(driver) {
     // in through the browser's own editing (execCommand), as typing does, and a typed or pasted comma as the beforeinput event
     // typing and pasting send.
     await run('a number field takes a comma as the decimal point and refuses what it cannot read', async () => {
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(sharedParameterTestProject())}, 'numberFields.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(sharedParameterTestProject())}, 'numberFields.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length > 0`, 'The project did not load.');
         await evaluate(window, `document.querySelector('#parametersButton').click()`);
         await waitFor(window, `!document.querySelector('#parametersPanel').hidden && document.querySelector('#parametersBody tr.sharedRow input[data-field="value"]')`, 'The parameters panel did not open.');
         const field = `document.querySelector('#parametersBody tr.sharedRow input[data-field="value"]')`;
         const sharedValue = () => evaluate(window, `window.__debugProject.serialize().sharedParameters[0].value`);
-        const type = (text) => evaluate(window, `(() => { const input = ${field}; input.focus(); document.execCommand('insertText', false, ${JSON.stringify(text)}); })()`);
+        const type = (text) => evaluate(window, `(() => { const input = ${field}; input.focus(); document.execCommand('insertText', false, ${pageLiteral(text)}); })()`);
         const send = (data, inputType = 'insertText') => evaluate(window, `(() => {
             const input = ${field};
             input.focus();
-            const event = new InputEvent('beforeinput', { data: ${JSON.stringify(data)}, inputType: ${JSON.stringify(inputType)}, bubbles: true, cancelable: true });
-            if (input.dispatchEvent(event)) document.execCommand('insertText', false, ${JSON.stringify(data)});
+            const event = new InputEvent('beforeinput', { data: ${pageLiteral(data)}, inputType: ${pageLiteral(inputType)}, bubbles: true, cancelable: true });
+            if (input.dispatchEvent(event)) document.execCommand('insertText', false, ${pageLiteral(data)});
         })()`);
         const clear = () => evaluate(window, `(() => { const input = ${field}; input.value = ''; input.setCustomValidity(''); })()`);
         const commit = () => evaluate(window, `${field}.dispatchEvent(new Event('change', { bubbles: true }))`);
@@ -12849,7 +12850,7 @@ export async function runInteractionTests(driver) {
             }));
             return path;
         };
-        const installed = () => evaluate(window, `window.extensions.list().then((all) => all.filter((entry) => entry.packageId === ${JSON.stringify(packageId)}).map((entry) => entry.version))`);
+        const installed = () => evaluate(window, `window.extensions.list().then((all) => all.filter((entry) => entry.packageId === ${pageLiteral(packageId)}).map((entry) => entry.version))`);
         const notice = () => evaluate(window, `document.querySelector('#extensionsRestartNotice').textContent`);
         const plugin = await pluginFile('installedNode.kjp');
         try {
@@ -12897,7 +12898,7 @@ export async function runInteractionTests(driver) {
             assert.equal(await evaluate(window, `document.querySelector('#extensionsRestartPendingNotice').hidden`), false, 'A plugin loads at the next start, which the dialog says.');
 
             // Disabled and enabled again from its detail, each at once; the state is the main process's, not only the dialog's.
-            const enabled = () => evaluate(window, `window.extensions.list().then((all) => all.find((entry) => entry.packageId === ${JSON.stringify(packageId)})?.enabled)`);
+            const enabled = () => evaluate(window, `window.extensions.list().then((all) => all.find((entry) => entry.packageId === ${pageLiteral(packageId)})?.enabled)`);
             await evaluate(window, `document.querySelector('#extensionsToggleEnabled').click()`);
             await waitFor(window, `${inPage(atStart(trPattern('dialogs.extensions.toggled', { change: 'disabled', name: 'interaction.installedNode 1.0.0' }, { within: true })))}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Disabling was not reported.');
             assert.equal(await enabled(), false);
@@ -12918,7 +12919,7 @@ export async function runInteractionTests(driver) {
             await assert.rejects(readFile(join(process.env.KONJUGATE_INTERACTION_USER_DATA, 'packages', 'plugins', packageId, '1.0.0', 'package.json')), 'Its files should be gone.');
         } finally {
             await evaluate(window, `delete window.confirm; delete window.__askedToConfirm; delete window.__confirmAnswer`).catch(() => {});
-            await evaluate(window, `window.extensions.uninstall('plugin', ${JSON.stringify(packageId)}, '1.0.0').catch(() => {})`);
+            await evaluate(window, `window.extensions.uninstall('plugin', ${pageLiteral(packageId)}, '1.0.0').catch(() => {})`);
             await evaluate(window, `document.querySelector('#extensionsDialog').open && document.querySelector('#extensionsDialog').close()`);
             await rm(directory, { recursive: true, force: true });
         }
@@ -13270,8 +13271,8 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('${button}').click()`);
         await waitFor(window, `document.querySelector('#rootPortDialog').open`, 'The port dialog did not open.');
         await evaluate(window, `(() => {
-            document.querySelector('#rootPortName').value = ${JSON.stringify(name)};
-            document.querySelector('#rootPortUnit').value = ${JSON.stringify(unit)};
+            document.querySelector('#rootPortName').value = ${pageLiteral(name)};
+            document.querySelector('#rootPortUnit').value = ${pageLiteral(unit)};
             document.querySelector('#rootPortCreate').click();
         })()`);
         await waitFor(window, `!document.querySelector('#rootPortDialog').open`, 'The port dialog did not close.');
@@ -13279,7 +13280,7 @@ export async function runInteractionTests(driver) {
     // The bug hunt: the bar still said "a component: no ports yet" once the only port's node was deleted, while the file was no longer one.
     await run('a project made a component by its one port is no longer one when that port\'s node is deleted, and the bar says so; undone, both come back', async () => {
         await putAwayLeftovers();
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [], subsystems: [], edgeGroups: [],
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [], subsystems: [], edgeGroups: [],
             nodes: [{ id: 1, name: 'Room', position: [0, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, states: [{ id: 2, name: 'Temperature', symbol: 'temperature', initialValue: 18, unit: '°C', kind: 'rate' }], sourceTerms: [] }] })}, 'Room.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The room did not load.');
         await addPortFromMenu('#addInputPort', 'setpoint', '°C');
@@ -13306,7 +13307,7 @@ export async function runInteractionTests(driver) {
             nodes: [{ id: 1, name: 'Room', position: [0, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, states: [{ id: 2, name: 'Temperature', symbol: 'temperature', initialValue: 18, unit: '°C' }], sourceTerms: [] }],
             edges: [], subsystems: [], edgeGroups: []
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Room controller.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Room controller.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The room did not load.');
         assert.equal(await evaluate(window, `document.querySelectorAll('.rootPortTerminal').length`), 0, 'A model without ports draws no terminals.');
         assert.equal((await savedProject()).component, undefined, 'and writes no component block.');
@@ -13428,11 +13429,11 @@ export async function runInteractionTests(driver) {
             // Sent once, without the file's indentation, and saved, opened again and compared in the page: a large example (the
             // 1,000-neuron network's 54 MB of text) sent back and forth as script source, again and again, ran the page out of memory.
             const content = JSON.stringify(JSON.parse(await decodeProjectFile(await readFile(join(directory, path)))));
-            await evaluate(window, `window.__debugProject.load(${content}, ${JSON.stringify(file)})`);
-            await waitFor(window, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(file.replace(/\.kjt$/, ''))}`, `${file} did not open.`);
+            await evaluate(window, `window.__debugProject.load(${content}, ${pageLiteral(file)})`);
+            await waitFor(window, `document.querySelector('.documentTitle')?.textContent === ${pageLiteral(file.replace(/\.kjt$/, ''))}`, `${file} did not open.`);
             assert.equal(await evaluate(window, `(() => { window.__savedOnce = JSON.stringify(window.__debugProject.serialize()); return 'component' in JSON.parse(window.__savedOnce); })()`), false, `${file} was given a component block.`);
             assert.equal(await evaluate(window, `document.querySelectorAll('.rootPortTerminal').length`), 0, `${file} draws port terminals.`);
-            await evaluate(window, `window.__debugProject.load(JSON.parse(window.__savedOnce), ${JSON.stringify(file)})`);
+            await evaluate(window, `window.__debugProject.load(JSON.parse(window.__savedOnce), ${pageLiteral(file)})`);
             const difference = await evaluate(window, `(() => {
                 const once = window.__savedOnce;
                 const twice = JSON.stringify(window.__debugProject.serialize());
@@ -13460,14 +13461,14 @@ export async function runInteractionTests(driver) {
         // A Rate in port is refused, naming it and why, before anything is built.
         const rate = structuredClone(portsDocument);
         rate.nodes[0].states[0].kind = 'rate';
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(rate)}, 'Ported controller.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(rate)}, 'Ported controller.kjt')`);
         await openFmuExport();
         assert.match((await summary())[0], trPattern('dialogs.exportCode.notExported', { problem: tr('fmuInterface.inPortOnRate', { name: 'setpoint', symbol: ANY }) }));
         await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
         await waitFor(window, `${trPatternIn('fmuInterface.inPortOnRate', { name: 'setpoint', symbol: ANY }, { within: true })}.test(document.querySelector('#exportCodeError').textContent)`, 'Exporting a Rate in port was not refused.');
         await evaluate(window, `document.querySelector('#exportCodeDialog').close()`);
 
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(portsDocument)}, 'Ported controller.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(portsDocument)}, 'Ported controller.kjt')`);
         await waitFor(window, `document.querySelectorAll('.rootPortTerminal').length === 3`, 'The ported controller did not load.');
         await openFmuExport();
         const lines = await summary();
@@ -13497,7 +13498,7 @@ export async function runInteractionTests(driver) {
     await run('a controller is step-tested on its own: its in ports get a schedule and a constant from the Ports list, used only when it runs here', async () => {
         await putAwayLeftovers();
         const { portsDocument } = await import('./engine/fixtures/fmuPortsFixture.mjs');
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(portsDocument)}, 'Ported controller.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(portsDocument)}, 'Ported controller.kjt')`);
         await waitFor(window, `document.querySelectorAll('.rootPortTerminal').length === 3`, 'The ported controller did not load.');
         await evaluate(window, `(() => { if (document.querySelector('#portsPanel').hidden) document.querySelector('#portsButton').click(); })()`);
         await waitFor(window, `Boolean(document.querySelector('#portsList [data-port-key="1"] [data-port-signal]'))`, 'The setpoint has no "When run here".');
@@ -13528,7 +13529,7 @@ export async function runInteractionTests(driver) {
         const saved = await savedProject();
         assert.deepEqual(saved.component.ports[0].signal, { kind: 'schedule', interpolation: 'hold', samples: [[0, 20], [1, 21]] });
         assert.deepEqual(saved.requires, ['rootPortSignals'], 'The file says it needs a Konjugate that applies port signals.');
-        await waitFor(window, `new RegExp(${JSON.stringify(trPattern('ports.status.runHere', { signal: 'SIGNAL' }, { within: true }).source.replace('SIGNAL', `(?:${trAnyCount('ports.signal.followsSchedule', {}, 'count', { within: true }).source})`))}).test(${rootPortTerminal(1)}?.textContent ?? '') && ${trPatternIn('ports.status.runHere', { signal: tr('ports.signal.setTo', { value: '17 degC' }) }, { within: true })}.test(${rootPortTerminal(2)}?.textContent ?? '')`, 'The terminals do not say what their signals do.');
+        await waitFor(window, `new RegExp(${pageLiteral(trPattern('ports.status.runHere', { signal: 'SIGNAL' }, { within: true }).source.replace('SIGNAL', `(?:${trAnyCount('ports.signal.followsSchedule', {}, 'count', { within: true }).source})`))}).test(${rootPortTerminal(1)}?.textContent ?? '') && ${trPatternIn('ports.status.runHere', { signal: tr('ports.signal.setTo', { value: '17 degC' }) }, { within: true })}.test(${rootPortTerminal(2)}?.textContent ?? '')`, 'The terminals do not say what their signals do.');
         // Run on its own: the setpoint has stepped to 21 and the measurement holds 17; the command has risen.
         await evaluate(window, `document.querySelector('#closePortsPanel').click()`);
         await openRunDialog(window);
@@ -13555,7 +13556,7 @@ export async function runInteractionTests(driver) {
     };
     const centreOf = (win, expression) => evaluate(win, `(() => { const element = ${expression}; if (!element) return null; const r = element.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
     const boxTerminal = (role, key) => `document.querySelector('.boxPort[data-box-port="${role}"][data-port-key="${key}"]')`;
-    const stateRow = (title, index) => `[...document.querySelectorAll('.node-label-container')].find((label) => label.querySelector('strong')?.textContent === ${JSON.stringify(title)})?.querySelectorAll('dl > div')[${index}]`;
+    const stateRow = (title, index) => `[...document.querySelectorAll('.node-label-container')].find((label) => label.querySelector('strong')?.textContent === ${pageLiteral(title)})?.querySelectorAll('dl > div')[${index}]`;
 
     await run('a component instance is a box with ports: dragging connects a value into its in port and its out port to an Update, and a Rate is refused', async () => {
         await putAwayLeftovers();
@@ -13576,7 +13577,7 @@ export async function runInteractionTests(driver) {
             edges: [], subsystems: [], edgeGroups: []
         };
         const { document: placed } = placeComponent(room, controller, { position: [4, 0, 0], name: 'Room controller' });
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(placed)}, 'Heated room.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(placed)}, 'Heated room.kjt')`);
         await evaluate(window, `(() => { const button = document.querySelector('[data-detail="nodes"]'); for (let guard = 0; guard < 3 && button.dataset.mode !== 'expanded'; guard += 1) button.click(); })()`);
         await waitFor(window, `Boolean(${boxTerminal('input', 1)}) && Boolean(${boxTerminal('output', 2)})`, 'The instance\'s box has no terminals.');
         await evaluate(window, `document.querySelector('[data-nav-action="fit"]').click()`);
@@ -13608,7 +13609,7 @@ export async function runInteractionTests(driver) {
         const { portsDocument } = await import('./engine/fixtures/fmuPortsFixture.mjs');
         let tried = null;
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(portsDocument)}, 'Ported controller.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(portsDocument)}, 'Ported controller.kjt')`);
             await openRunDialog(window);
             await evaluate(window, `(() => { const box = document.querySelector('#runOnlineMode'); if (box.checked) { box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); } const field = document.querySelector('#runTargetTime'); field.value = '2'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
             await evaluate(window, `document.querySelector('#startRun').click()`);
@@ -13668,7 +13669,7 @@ export async function runInteractionTests(driver) {
             // What this scenario put on screen and in the library goes again: the Ports list its run opened, and the FMU it tried.
             await evaluate(window, `document.querySelector('#closePortsPanel')?.click()`).catch(() => {});
             const fmus = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu' && /ported/i.test(entry.name ?? '')).map((entry) => ({ guid: entry.packageId, version: entry.version })))`).catch(() => []);
-            for (const fmu of fmus) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`).catch(() => {});
+            for (const fmu of fmus) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
         }
     }, { skip: !driver.capabilities.fmuExport && 'FMU export is not available in the web edition' });
 
@@ -13678,7 +13679,7 @@ export async function runInteractionTests(driver) {
     await run('an instance is replaced by its FMU: exported as FMI 2.0 and 3.0, each runs to the instance\'s numbers bit for bit, and undo brings the instance and its connections back', async () => {
         await putAwayLeftovers();
         const { replacementComponent, replacementHost } = await import('./fixtures/fmuReplacementHost.mjs');
-        const label = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((item) => item.querySelector('strong').textContent === ${JSON.stringify(name)} && getComputedStyle(item.parentElement).display !== 'none')`;
+        const label = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((item) => item.querySelector('strong').textContent === ${pageLiteral(name)} && getComputedStyle(item.parentElement).display !== 'none')`;
         const serialize = () => evaluate(window, `window.__debugProject.serialize()`);
         const isFmu = `(node) => node.implementation?.kind === 'fmi'`;
         const runTwoSeconds = async (what) => {
@@ -13691,7 +13692,7 @@ export async function runInteractionTests(driver) {
         const closeResults = async (keep) => {
             await evaluate(window, `document.querySelector('#closeResults').click()`);
             await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing did not ask.');
-            await evaluate(window, `document.querySelector(${JSON.stringify(keep ? '#keepCloseResults' : '#confirmCloseResults')}).click()`);
+            await evaluate(window, `document.querySelector(${pageLiteral(keep ? '#keepCloseResults' : '#confirmCloseResults')}).click()`);
             await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
         };
         const series = (samples, stateId) => samples.map((sample) => sample.states.find((state) => state.stateId === stateId)?.value);
@@ -13699,11 +13700,11 @@ export async function runInteractionTests(driver) {
         const exported = {};
         try {
             // The component opened as a project, exported with its ports.
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(replacementComponent)}, 'Ported controller.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(replacementComponent)}, 'Ported controller.kjt')`);
             for (const [format, version] of [['fmu', '2.0'], ['fmu3', '3.0']]) {
                 await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
                 await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
-                await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = ${JSON.stringify(format)}; format.dispatchEvent(new Event('change')); })()`);
+                await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = ${pageLiteral(format)}; format.dispatchEvent(new Event('change')); })()`);
                 const { path } = await driver.captureExport(async () => {
                     await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
                     await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, `The FMI ${version} FMU was not written.`, 120000);
@@ -13714,7 +13715,7 @@ export async function runInteractionTests(driver) {
 
             // The model using it, run once and its results kept to compare with.
             const { document: host, subsystemId } = replacementHost();
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(host)}, 'Controlled valve.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(host)}, 'Controlled valve.kjt')`);
             await waitFor(window, `Boolean(${label('Ported controller')})`, 'The instance is not drawn.');
             const before = await serialize();
             const commandStateId = before.nodes.find((node) => node.subsystemId === subsystemId && node.name === 'Controller').states[0].id;
@@ -13784,7 +13785,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
             await evaluate(window, `document.querySelector('#closePortsPanel')?.click()`).catch(() => {});
             const fmus = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu' && /ported/i.test(entry.name ?? '')).map((entry) => ({ guid: entry.packageId, version: entry.version })))`).catch(() => []);
-            for (const fmu of fmus) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`).catch(() => {});
+            for (const fmu of fmus) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             for (const path of Object.values(exported)) await rm(join(path, '..'), { recursive: true, force: true }).catch(() => {});
         }
     }, { skip: !driver.capabilities.fmuExport && 'FMU export is not available in the web edition' });
@@ -13808,22 +13809,22 @@ export async function runInteractionTests(driver) {
             }],
             ...overrides
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)})`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)})`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 2`, 'The authoring project did not load.');
     };
     const openNode = async (title) => {
-        const label = `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${JSON.stringify(title)}))`;
+        const label = `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${pageLiteral(title)}))`;
         await waitFor(window, `Boolean(${label})`, `The ${title} label was not on the canvas.`);
         await evaluate(window, `${label}.click()`);
-        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${JSON.stringify(title)}`, `The ${title} node editor did not open.`);
+        await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${pageLiteral(title)}`, `The ${title} node editor did not open.`);
     };
     // Opened by its row on the label the canvas draws for it, clicked directly: the scenarios below are about the editor, not about
     // where on screen the line runs, which "clicking a relationship after replacing a deleted one" checks with a real click.
     const openRelationship = async (title) => {
-        const row = `(() => { const edge = window.__debugProject.serialize().edges.find((item) => item.name === ${JSON.stringify(title)}); return edge ? document.querySelector('.relationshipRow[data-relationship="' + edge.id + '"]') : null; })()`;
+        const row = `(() => { const edge = window.__debugProject.serialize().edges.find((item) => item.name === ${pageLiteral(title)}); return edge ? document.querySelector('.relationshipRow[data-relationship="' + edge.id + '"]') : null; })()`;
         await waitFor(window, `Boolean(${row})`, `The ${title} relationship has no row on its label.`);
         await evaluate(window, `${row}.click()`);
-        await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === ${JSON.stringify(title)}`, `The ${title} edge editor did not open.`);
+        await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === ${pageLiteral(title)}`, `The ${title} edge editor did not open.`);
     };
 
     // A model of subsystems for the scenarios below, each loading it afresh, as the scenarios after them load models of their own. Model: Heater and Ambient at the top level; Plant holds Tank and the nested Pump (holding Pump motor); Controls,
@@ -13857,7 +13858,7 @@ export async function runInteractionTests(driver) {
             ]
         };
         // A box shown in the current view, by name (a hidden one keeps its label in the page, out of sight).
-        const proxy = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${JSON.stringify(name)} && getComputedStyle(label.parentElement).display !== 'none')`;
+        const proxy = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${pageLiteral(name)} && getComputedStyle(label.parentElement).display !== 'none')`;
         const open = (name) => `${proxy(name)}.querySelector('.subsystemOpen')`;
         const proxyText = (name) => evaluate(window, `${proxy(name)}.querySelector('small').textContent`);
         // A terminal's whole text, its detail line included, which compact labels show only when expanded.
@@ -13868,7 +13869,7 @@ export async function runInteractionTests(driver) {
     })();
     const loadHierarchyProject = async () => {
         const { project, proxy } = hierarchy;
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Hierarchy.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Hierarchy.kjt')`);
         await waitFor(window, `Boolean(${proxy('Plant')}) && Boolean(${proxy('Controls')})`, 'The hierarchy project did not load.');
         // A card an earlier scenario left open would sit over the boxes.
         await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
@@ -13896,7 +13897,7 @@ export async function runInteractionTests(driver) {
         ]);
         assert.equal(await evaluate(window, `document.querySelector('.subsystemTerminal[data-terminal-edge="11"]').classList.contains('left') && document.querySelector('.subsystemTerminal[data-terminal-edge="12"]').classList.contains('right')`), true, 'Incoming terminals stand on the left and outgoing ones on the right.');
         for (const title of ['Heating', 'Sense level', 'Drive', 'Fill', 'Loss out', 'Loss in']) {
-            assert.equal(await evaluate(window, `window.__relationshipVisible(${JSON.stringify(title)})`), true, `${title} is drawn inside Plant.`);
+            assert.equal(await evaluate(window, `window.__relationshipVisible(${pageLiteral(title)})`), true, `${title} is drawn inside Plant.`);
         }
 
         // A terminal selects its relationship.
@@ -13942,13 +13943,13 @@ export async function runInteractionTests(driver) {
     await run('a subsystem is selected by a click and renamed, dissolved and deleted from its card and menu, and nodes move in and out of it, each undoable', async () => {
         const { proxy, open, proxyText } = hierarchy;
         await loadHierarchyProject();
-        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${JSON.stringify(init)} })); })()`);
+        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${pageLiteral(init)} })); })()`);
         const undo = () => key({ key: 'z', metaKey: true, ctrlKey: true });
         const redo = () => key({ key: 'z', shiftKey: true, metaKey: true, ctrlKey: true });
         const saved = () => evaluate(window, `window.__debugProject.serialize()`);
         const where = async (nodeId) => (await saved()).nodes.find((item) => item.id === nodeId).subsystemId ?? null;
         const names = async () => (await saved()).subsystems.map((subsystem) => subsystem.name).sort();
-        const label = (title) => `[...document.querySelectorAll('.node-label-container')].find((container) => getComputedStyle(container).display !== 'none' && container.querySelector('.objectLabel strong, .objectLabel')?.textContent.includes(${JSON.stringify(title)}))?.querySelector('.objectLabel')`;
+        const label = (title) => `[...document.querySelectorAll('.node-label-container')].find((container) => getComputedStyle(container).display !== 'none' && container.querySelector('.objectLabel strong, .objectLabel')?.textContent.includes(${pageLiteral(title)}))?.querySelector('.objectLabel')`;
         const box = (name) => `${proxy(name)}.querySelector('strong')`;
 
         // A click on the box selects it and opens its card, without stepping inside.
@@ -14063,14 +14064,14 @@ export async function runInteractionTests(driver) {
     await run('subsystem boxes and boundary terminals follow the Nodes label control and the declutter pass, and terminals are dragged and keep their place', async () => {
         const { proxy, open } = hierarchy;
         await loadHierarchyProject();
-        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${JSON.stringify(init)} })); })()`);
+        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${pageLiteral(init)} })); })()`);
         const undo = () => key({ key: 'z', metaKey: true, ctrlKey: true });
         const redo = () => key({ key: 'z', shiftKey: true, metaKey: true, ctrlKey: true });
         const saved = () => evaluate(window, `window.__debugProject.serialize()`);
         const placed = async (name) => (await saved()).subsystems.find((subsystem) => subsystem.name === name).terminalPositions ?? [];
-        const nodeLabels = (mode) => evaluate(window, `(() => { const button = document.querySelector('[data-detail="nodes"]'); for (let guard = 0; guard < 3 && button.dataset.mode !== ${JSON.stringify(mode)}; guard += 1) button.click(); return button.dataset.mode; })()`);
+        const nodeLabels = (mode) => evaluate(window, `(() => { const button = document.querySelector('[data-detail="nodes"]'); for (let guard = 0; guard < 3 && button.dataset.mode !== ${pageLiteral(mode)}; guard += 1) button.click(); return button.dataset.mode; })()`);
         // A box's or terminal's label, shown or not (a label left out keeps its element in the page, out of sight).
-        const boxLabel = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${JSON.stringify(name)})`;
+        const boxLabel = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${pageLiteral(name)})`;
         const terminalLabel = (edgeId) => `document.querySelector('.subsystemTerminal[data-terminal-edge="${edgeId}"]')`;
         const onScreen = (element) => `(() => { const element = ${element}; return Boolean(element) && getComputedStyle(element.parentElement).display !== 'none' && getComputedStyle(element).visibility !== 'hidden'; })()`;
         const detailShown = (element) => evaluate(window, `getComputedStyle(${element}.querySelector('small')).display !== 'none'`);
@@ -14141,21 +14142,21 @@ export async function runInteractionTests(driver) {
             assert.ok(!near(moved, before), 'The terminal did not move.');
             assert.deepEqual(await placed('Plant'), [{ edgeId: 11, position: moved }]);
             await undo();
-            await waitFor(window, `JSON.stringify(window.__terminalPosition(11)) === ${JSON.stringify(JSON.stringify(before))}`, 'Undo did not put the terminal back.');
+            await waitFor(window, `JSON.stringify(window.__terminalPosition(11)) === ${pageLiteral(JSON.stringify(before))}`, 'Undo did not put the terminal back.');
             assert.deepEqual(await placed('Plant'), []);
             await redo();
-            await waitFor(window, `JSON.stringify(window.__terminalPosition(11)) === ${JSON.stringify(JSON.stringify(moved))}`, 'Redo did not move the terminal again.');
+            await waitFor(window, `JSON.stringify(window.__terminalPosition(11)) === ${pageLiteral(JSON.stringify(moved))}`, 'Redo did not move the terminal again.');
 
             // Leaving and coming back, and saving and opening, keep it there.
             await evaluate(window, `document.querySelector('[data-subsystem-parent]').click()`);
             await waitFor(window, `document.querySelector('#subsystemBreadcrumb').hidden`, 'Did not leave Plant.');
             await clickElement(window, open('Plant'));
-            await waitFor(window, `JSON.stringify(window.__terminalPosition(11)) === ${JSON.stringify(JSON.stringify(moved))}`, 'The terminal did not keep its place on coming back.');
+            await waitFor(window, `JSON.stringify(window.__terminalPosition(11)) === ${pageLiteral(JSON.stringify(moved))}`, 'The terminal did not keep its place on coming back.');
             const document_ = await saved();
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(document_)}, 'Hierarchy.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(document_)}, 'Hierarchy.kjt')`);
             await waitFor(window, `Boolean(${proxy('Plant')})`, 'The saved project did not open.');
             await clickElement(window, open('Plant'));
-            await waitFor(window, `JSON.stringify(window.__terminalPosition(11)) === ${JSON.stringify(JSON.stringify(moved))}`, 'The terminal did not keep its place through save and open.');
+            await waitFor(window, `JSON.stringify(window.__terminalPosition(11)) === ${pageLiteral(JSON.stringify(moved))}`, 'The terminal did not keep its place through save and open.');
 
             // A terminal whose edge no longer crosses the boundary is not saved; undoing the delete brings it back.
             await waitForCanvasAtRest(window);
@@ -14183,7 +14184,7 @@ export async function runInteractionTests(driver) {
             subsystems: Array.from({ length: 31 }, (unused, index) => ({ id: 200 + index, name: `Crowd ${index + 1}`, parentSubsystemId: null, position: [0, 0, 0] }))
         };
         const boxesShown = `[...document.querySelectorAll('.subsystemLabel')].filter((label) => getComputedStyle(label.parentElement).display !== 'none' && getComputedStyle(label).visibility !== 'hidden')`;
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(crowd)}, 'Crowd.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(crowd)}, 'Crowd.kjt')`);
         await waitFor(window, `Number(document.querySelector('#canvas').dataset.labelsLeftOut) >= 30 && ${boxesShown}.length === 1`, 'Overlapping box labels were not left out.', 10000);
         await waitForCanvasAtRest(window);
         const crowdBox = await evaluate(window, `window.__subsystemScreenPoint('Crowd 1')`);
@@ -14241,12 +14242,12 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
             await waitFor(window, `Boolean(${proxy(name)})`, `${name}'s box is not shown.`);
             await clickElement(window, box(name));
-            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === ${JSON.stringify(name)}`, `${name}'s card did not open.`);
+            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === ${pageLiteral(name)}`, `${name}'s card did not open.`);
         };
         // A file chosen in the picker: on the desktop the open dialog is answered with it; in the browser it is handed to the page.
         const choosing = async (path, content, trigger) => {
             if (desktop) return driver.answerDialogs({ open: path }, trigger);
-            await evaluate(window, `window.__debugComponentFiles.provide(${JSON.stringify(content)}, ${JSON.stringify(path.split('/').at(-1))})`);
+            await evaluate(window, `window.__debugComponentFiles.provide(${pageLiteral(content)}, ${pageLiteral(path.split('/').at(-1))})`);
             return trigger();
         };
 
@@ -14264,7 +14265,7 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `Boolean(window.__debugComponentFiles.lastSaved())`, 'The component was not saved.');
             componentContent = (await evaluate(window, `window.__debugComponentFiles.lastSaved()`)).content;
         }
-        await waitFor(window, `${JSON.stringify(['cards.subsystem.saved', 'cards.subsystem.savedLinked'].map((key) => tr(key, { subsystem: 'Plant', file: 'Plant.kjt' })))}.includes(document.querySelector('#statusText').textContent)`, 'Saving did not say so.');
+        await waitFor(window, `${pageLiteral(['cards.subsystem.saved', 'cards.subsystem.savedLinked'].map((key) => tr(key, { subsystem: 'Plant', file: 'Plant.kjt' })))}.includes(document.querySelector('#statusText').textContent)`, 'Saving did not say so.');
         const component = JSON.parse(componentContent);
         assert.equal(component.component.name, 'Plant');
         // A port is a state: the five relationships crossing Plant reach two (Tank's level and Pump motor's speed).
@@ -14275,7 +14276,7 @@ export async function runInteractionTests(driver) {
         }
 
         // Opened as a project, a component file says what it is, and runs on its own.
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(component)}, 'Plant.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(component)}, 'Plant.kjt')`);
         await waitFor(window, `!document.querySelector('#componentProjectBar').hidden`, 'A component opened as a project does not say so.');
         assert.equal((await saved()).component.name, 'Plant', 'Saved again, it stays a component.');
 
@@ -14363,14 +14364,14 @@ export async function runInteractionTests(driver) {
             await driver.answerDialogs({ open: filePath }, () => evaluate(window, `document.querySelector('#addComponentFromFile').click()`));
             await waitFor(window, `document.querySelector('#componentPlaceDialog').open`, 'The review card did not open.');
             await evaluate(window, `(() => { document.querySelector('#componentPlaceCopy').checked = false; document.querySelector('#componentPlaceConfirm').click(); })()`);
-            await waitFor(window, `window.__debugProject.serialize().subsystemDefinitions.some((definition) => definition.link?.path === ${JSON.stringify(filePath)})`, 'The component was not placed linked.');
+            await waitFor(window, `window.__debugProject.serialize().subsystemDefinitions.some((definition) => definition.link?.path === ${pageLiteral(filePath)})`, 'The component was not placed linked.');
 
             // Changed compatibly in its file, it is taken in when the window comes back to the front.
             const changed = structuredClone(fileDocument);
             changed.nodes.find((item) => item.name === 'Tank').states[0].initialValue = 42;
             await writeFile(filePath, await encodeProjectFile(JSON.stringify(changed)));
             await focus();
-            await waitFor(window, `document.querySelector('#statusText').textContent.startsWith(${trIn('components.link.updatedFrom', { component: 'Plant', link: 'Plant.kjt' })}) || document.querySelector('#statusText').textContent.startsWith(${JSON.stringify(tr('components.link.updatedFromSaved', { component: 'Plant', link: 'Plant.kjt', date: ANY }).split(ANY)[0])})`, 'The changed file was not taken in.');
+            await waitFor(window, `document.querySelector('#statusText').textContent.startsWith(${trIn('components.link.updatedFrom', { component: 'Plant', link: 'Plant.kjt' })}) || document.querySelector('#statusText').textContent.startsWith(${pageLiteral(tr('components.link.updatedFromSaved', { component: 'Plant', link: 'Plant.kjt', date: ANY }).split(ANY)[0])})`, 'The changed file was not taken in.');
             assert.equal((await tankOf()).states[0].initialValue, 42);
 
             // An edit inside a linked instance is put back: it is changed in its file.
@@ -14384,7 +14385,7 @@ export async function runInteractionTests(driver) {
             const tank = withEdge.nodes.find((item) => item.subsystemId === linked.instance.id && item.name === 'Tank');
             const template = withEdge.edges.find((item) => item.name === 'Heating');
             withEdge.edges.push({ ...structuredClone(template), id: 970, name: 'Feed', target: { nodeId: tank.id, stateId: tank.states[0].id }, equationModel: { ...template.equationModel, output: { role: 'target', stateId: tank.states[0].id } }, parameters: [] });
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(withEdge)}, 'Hierarchy.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(withEdge)}, 'Hierarchy.kjt')`);
             await waitFor(window, `window.__debugProject.serialize().edges.some((item) => item.name === 'Feed')`, 'The relationship to the port was not loaded.');
             const portless = structuredClone(changed);
             portless.component.ports = portless.component.ports.filter((port) => portless.nodes.flatMap((item) => item.states).find((state) => state.id === port.stateId)?.symbol !== 'level');
@@ -14414,13 +14415,13 @@ export async function runInteractionTests(driver) {
             await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBar').dataset.state === 'missing'`, 'The missing file was not reported.');
             assert.deepEqual(await shownButtons(), [tr('canvas.componentLink.componentLinkLocate'), tr('canvas.componentLink.componentLinkKeep'), tr('canvas.componentLink.componentLinkDetach')]);
             await driver.answerDialogs({ open: movedPath }, () => evaluate(window, `document.querySelector('#componentLinkLocate').click()`));
-            await waitFor(window, `window.__debugProject.serialize().subsystemDefinitions.some((definition) => definition.link?.path === ${JSON.stringify(movedPath)})`, 'Locate did not follow the file.');
+            await waitFor(window, `window.__debugProject.serialize().subsystemDefinitions.some((definition) => definition.link?.path === ${pageLiteral(movedPath)})`, 'Locate did not follow the file.');
 
             // Open in new window opens the file in a window of its own.
             await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
             const plantInstance = (await linkedPlant()).instance;
             await evaluate(window, `document.querySelector('[data-subsystem-parent]')?.click()`);
-            await clickElement(window, `[...document.querySelectorAll('.subsystemLabel')].filter((label) => getComputedStyle(label.parentElement).display !== 'none').find((label) => label.querySelector('strong').textContent === ${JSON.stringify(plantInstance.name)} && label === [...document.querySelectorAll('.subsystemLabel')].filter((other) => other.querySelector('strong').textContent === ${JSON.stringify(plantInstance.name)}).at(-1)).querySelector('.subsystemOpen')`);
+            await clickElement(window, `[...document.querySelectorAll('.subsystemLabel')].filter((label) => getComputedStyle(label.parentElement).display !== 'none').find((label) => label.querySelector('strong').textContent === ${pageLiteral(plantInstance.name)} && label === [...document.querySelectorAll('.subsystemLabel')].filter((other) => other.querySelector('strong').textContent === ${pageLiteral(plantInstance.name)}).at(-1)).querySelector('.subsystemOpen')`);
             await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBar').dataset.state === 'linked'`, 'Inside the linked instance, the bar does not say it is linked.');
             // A node's card inside it reads only, saying why, with Open in new window, instead of taking edits that are put back.
             await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.getClientRects().length && label.querySelector('strong')?.textContent.startsWith('Tank'))`);
@@ -14460,8 +14461,8 @@ export async function runInteractionTests(driver) {
         try {
             await evaluate(window, `(async () => { const template = (await window.componentLibrary.list()).find((item) => item.name === 'Sensing'); document.querySelector('#templateDialog').close(); window.__debugPlaceLibrary = template; })()`);
             await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
-            await waitFor(window, `Boolean(document.querySelector('[data-template-id=${JSON.stringify(entry.id)}]'))`, 'The component is not in the library panel.');
-            await evaluate(window, `document.querySelector('[data-template-id=${JSON.stringify(entry.id)}]').click()`);
+            await waitFor(window, `Boolean(document.querySelector('[data-template-id=${pageLiteral(entry.id)}]'))`, 'The component is not in the library panel.');
+            await evaluate(window, `document.querySelector('[data-template-id=${pageLiteral(entry.id)}]').click()`);
             await waitFor(window, `document.querySelector('#componentPlaceDialog').open && document.querySelector('#componentPlaceSource').textContent.startsWith(${trIn('dialogs.componentPlace.fromLibrary')})`, 'Placing from the library did not review it first.');
             await evaluate(window, `(() => { document.querySelector('#componentPlaceCopy').checked = false; document.querySelector('#componentPlaceConfirm').click(); })()`);
             await waitFor(window, `window.__debugProject.serialize().subsystemDefinitions.some((definition) => definition.link?.kind === 'library')`, 'The component was not placed linked to the library.');
@@ -14471,7 +14472,7 @@ export async function runInteractionTests(driver) {
             // The entry changed (as another window saving it would): the instance follows.
             const changedDocument = structuredClone(entry.document);
             changedDocument.nodes[0].states[0].initialValue = 7;
-            await evaluate(window, `window.componentLibrary.updateUser(${JSON.stringify(entry.id)}, { document: ${JSON.stringify(changedDocument)} })`);
+            await evaluate(window, `window.componentLibrary.updateUser(${pageLiteral(entry.id)}, { document: ${pageLiteral(changedDocument)} })`);
             await focus();
             await waitFor(window, `(() => { const document_ = window.__debugProject.serialize(); const definition = document_.subsystemDefinitions.find((item) => item.link?.kind === 'library'); const instance = document_.subsystems.find((item) => item.definitionId === definition.id); return document_.nodes.some((item) => item.subsystemId === instance.id && item.states[0].initialValue === 7); })()`, 'The instance did not follow its library entry.');
 
@@ -14483,7 +14484,7 @@ export async function runInteractionTests(driver) {
             })();
             await evaluate(window, `document.querySelectorAll('.contextCard, #componentLibraryPanel').forEach((card) => { if (card.classList.contains('contextCard')) card.classList.add('hidden'); })`);
             await evaluate(window, `(() => { document.querySelector('#closeComponentLibraryPanel')?.click(); })()`);
-            const openPoint = `[...document.querySelectorAll('.subsystemLabel')].filter((label) => getComputedStyle(label.parentElement).display !== 'none' && label.querySelector('strong').textContent === ${JSON.stringify(instance.name)}).at(-1).querySelector('.subsystemOpen')`;
+            const openPoint = `[...document.querySelectorAll('.subsystemLabel')].filter((label) => getComputedStyle(label.parentElement).display !== 'none' && label.querySelector('strong').textContent === ${pageLiteral(instance.name)}).at(-1).querySelector('.subsystemOpen')`;
             await waitFor(window, `Boolean(${openPoint})`, 'The library instance\'s box is not shown.');
             await clickElement(window, openPoint);
             await waitFor(window, `!document.querySelector('#componentLinkBar').hidden && document.querySelector('#componentLinkBar').dataset.linkKind === 'library'`, 'Inside the library instance, the bar does not name the library.');
@@ -14497,7 +14498,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `(() => { const input = document.querySelector('#nodeEditorStates .editorStateRow:not([hidden]) input[data-field="value"]'); input.value = '9'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); input.blur(); })()`);
             await waitFor(window, `window.__debugProject.serialize().nodes.some((item) => item.subsystemId === ${instance.id} && item.states[0].initialValue === 9)`, 'The value was not changed.');
             await evaluate(window, `document.querySelector('#componentLinkSave').click()`);
-            await waitFor(window, `window.componentLibrary.list().then((templates) => templates.find((template) => template.id === ${JSON.stringify(entry.id)})?.document.nodes[0].states[0].initialValue === 9)`, 'Saving did not change the library entry.');
+            await waitFor(window, `window.componentLibrary.list().then((templates) => templates.find((template) => template.id === ${pageLiteral(entry.id)})?.document.nodes[0].states[0].initialValue === 9)`, 'Saving did not change the library entry.');
             await waitFor(window, `document.querySelector('#componentLinkBar').dataset.state !== 'editing'`, 'Saving did not end editing.');
             // The library is listed by the panel and the link checks at once: no listing reports another's templates as duplicates.
             assert.equal(await evaluate(window, `window.diagnostics.list().then((entries) => entries.filter((entry) => entry.message.includes('Duplicate template ID')).length)`), 0, 'Overlapping library listings reported duplicate templates.');
@@ -14575,13 +14576,13 @@ export async function runInteractionTests(driver) {
         await clickElement(window, open(tr('canvas.paste.copyName', { name: 'Plant' })));
         await waitFor(window, `[...document.querySelectorAll('.subsystemLabel')].some((label) => label.querySelector('strong').textContent === 'Pump' && getComputedStyle(label.parentElement).display !== 'none')`, 'The copy was not entered.');
         await clickElement(window, open('Pump'));
-        await waitFor(window, `JSON.stringify(window.__terminalPosition(${copiedFill.id})) === ${JSON.stringify(JSON.stringify(moved))}`, 'Inside the copy, the terminal is not where it was moved.');
+        await waitFor(window, `JSON.stringify(window.__terminalPosition(${copiedFill.id})) === ${pageLiteral(JSON.stringify(moved))}`, 'Inside the copy, the terminal is not where it was moved.');
     });
 
     await run('a subsystem is a component: another instance follows edits, ports are named, parameters exposed per instance, and copies are separate', async () => {
         const { proxy, open } = hierarchy;
         await loadHierarchyProject();
-        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${JSON.stringify(init)} })); })()`);
+        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${pageLiteral(init)} })); })()`);
         const undo = () => key({ key: 'z', metaKey: true, ctrlKey: true });
         const saved = () => evaluate(window, `window.__debugProject.serialize()`);
         const instancesOf = async (name) => (await saved()).subsystems.filter((subsystem) => subsystem.name === name);
@@ -14591,9 +14592,9 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
             await waitFor(window, `Boolean(${proxy(name)})`, `${name}'s box is not shown.`);
             await clickElement(window, box(name));
-            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === ${JSON.stringify(name)}`, `${name}'s card did not open.`);
+            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === ${pageLiteral(name)}`, `${name}'s card did not open.`);
         };
-        const typeIn = (selector, value) => evaluate(window, `(() => { const input = ${selector}; input.value = ${JSON.stringify(String(value))}; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); input.blur(); })()`);
+        const typeIn = (selector, value) => evaluate(window, `(() => { const input = ${selector}; input.value = ${pageLiteral(String(value))}; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); input.blur(); })()`);
 
         // Every subsystem opens as an instance of a component of its own.
         const first = await saved();
@@ -14677,7 +14678,7 @@ export async function runInteractionTests(driver) {
         assert.equal(afterPaste.nodes.filter((item) => item.subsystemId === copy.id).length, 1, 'The copy holds Tank (Pump motor is in its nested Pump).');
 
         // Saved and opened, the components are kept.
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify('__SAVED__')}, 'Hierarchy.kjt')`.replace(JSON.stringify('__SAVED__'), JSON.stringify(afterPaste)));
+        await evaluate(window, `window.__debugProject.load(${pageLiteral('__SAVED__')}, 'Hierarchy.kjt')`.replace(JSON.stringify('__SAVED__'), JSON.stringify(afterPaste)));
         await waitFor(window, `Boolean(${proxy(tr('canvas.paste.copyName', { name: 'Plant' }))})`, 'The saved project did not open.');
         const reopened = await saved();
         assert.deepEqual(reopened.subsystemDefinitions.map((definition) => definition.id).sort(), afterPaste.subsystemDefinitions.map((definition) => definition.id).sort());
@@ -14699,12 +14700,12 @@ export async function runInteractionTests(driver) {
             edges: [edge(5, 'Fill', [1, 11, 'flow'], [2, 21], 'flow'), edge(6, 'Back pressure', [2, 21, 'head'], [1, 11], ['Add', ['Divide', 'head', 2], 1])],
             subsystems: [{ id: 8, name: 'Loop', parentSubsystemId: null, position: [0, 0, 0], updates: 'settle' }]
         };
-        const proxy = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${JSON.stringify(name)} && getComputedStyle(label.parentElement).display !== 'none')`;
+        const proxy = (name) => `[...document.querySelectorAll('.subsystemLabel')].find((label) => label.querySelector('strong').textContent === ${pageLiteral(name)} && getComputedStyle(label.parentElement).display !== 'none')`;
         const saved = () => evaluate(window, `window.__debugProject.serialize()`);
-        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${JSON.stringify(init)} })); })()`);
+        const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${pageLiteral(init)} })); })()`);
         const undo = () => key({ key: 'z', metaKey: true, ctrlKey: true });
-        const choose = (selector, value) => evaluate(window, `(() => { const select = document.querySelector(${JSON.stringify(selector)}); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Loop.kjt')`);
+        const choose = (selector, value) => evaluate(window, `(() => { const select = document.querySelector(${pageLiteral(selector)}); select.value = ${pageLiteral(value)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Loop.kjt')`);
         await waitFor(window, `Boolean(${proxy('Loop')})`, 'The project did not load.');
         await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
         await clickElement(window, `${proxy('Loop')}.querySelector('.subsystemOpen')`);
@@ -14786,7 +14787,7 @@ export async function runInteractionTests(driver) {
             if (await evaluate(window, `document.querySelector('#validationPanel').hidden`)) await evaluate(window, `document.querySelector('#validationSummary').click()`);
             await waitFor(window, `!document.querySelector('#validationPanel').hidden`, 'The issues list did not open.');
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Ring.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Ring.kjt')`);
         await settle(window, 'validation');
         await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${ringIssue})`, 'The ring was not warned of.', 15000);
         await openIssues();
@@ -14852,9 +14853,9 @@ export async function runInteractionTests(driver) {
             ],
             edges: [edge(5, 'Copy', [1, 11, 'a'], [2, 21], 'a'), edge(6, 'Fill', [3, 31, 'flow'], [4, 41], 'flow'), edge(7, 'Back pressure', [4, 41, 'head'], [3, 31], ['Add', ['Divide', 'head', 2], 1])]
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Late.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Late.kjt')`);
         await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
-        const label = (title) => `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${JSON.stringify(title)}))`;
+        const label = (title) => `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${pageLiteral(title)}))`;
         await waitFor(window, `Boolean(${label('Second')})`, 'Second\'s label was not on the canvas.');
         await evaluate(window, `${label('Second')}.click()`);
         await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Second'`, 'Second\'s card did not open.');
@@ -14889,7 +14890,7 @@ export async function runInteractionTests(driver) {
 
         // A second project: First, and a program in the older format and an FMU (not installed: only its card is looked at), each
         // settling and reading First's a, so everything they read is a step late.
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({ ...project, edges: [], nodes: [project.nodes[0],
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({ ...project, edges: [], nodes: [project.nodes[0],
                 { id: 8, name: 'Older', position: [4, 3, 0], appearance, states: [update(81, 'O', 'o')], sourceTerms: [], updates: 'settle',
                     implementation: { kind: 'python', providerApiVersion: 1, source: '# older', bindings: [{ key: 'a', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'o', stateId: 81, setsValue: true }] } },
                 { id: 9, name: 'Imported', position: [8, 3, 0], appearance, states: [update(91, 'F', 'f')], sourceTerms: [], updates: 'settle',
@@ -14904,7 +14905,7 @@ export async function runInteractionTests(driver) {
         ]) {
             await waitFor(window, `Boolean(${label(title)})`, `${title}'s label was not on the canvas.`);
             await evaluate(window, `${label(title)}.click()`);
-            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${JSON.stringify(title)}`, `${title}'s card did not open.`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${pageLiteral(title)}`, `${title}'s card did not open.`);
             const lateRead = `document.querySelector('#nodeEditorStates .stateCard[data-state-id="${stateId}"] .lateRead')`;
             await waitFor(window, `Boolean(${lateRead})`, `${title}'s late read was not marked.`);
             assert.equal(await evaluate(window, `${lateRead}.title`), why);
@@ -14942,13 +14943,13 @@ class Heater(Node):
             edges: []
         };
         const saved = () => evaluate(window, `window.__debugProject.serialize()`);
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Heater.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Heater.kjt')`);
         await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
-        const label = (title) => `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${JSON.stringify(title)}))`;
+        const label = (title) => `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${pageLiteral(title)}))`;
         const openNumerics = async (title) => {
             await waitFor(window, `Boolean(${label(title)})`, `${title}'s label was not on the canvas.`);
             await evaluate(window, `${label(title)}.click()`);
-            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${JSON.stringify(title)}`, `${title}'s card did not open.`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${pageLiteral(title)}`, `${title}'s card did not open.`);
             await evaluate(window, `document.querySelector('[data-editor-tab="numerics"]').click()`);
             await waitFor(window, `document.querySelector('#editNodeUpdates').offsetParent !== null`, 'The Numerics tab did not open.');
         };
@@ -15027,12 +15028,12 @@ class Heater(Node):
         const nodeCount = () => evaluate(window, `document.querySelectorAll('.modelStatus span')[0].dataset.count`);
         const fillAndSubmit = async (fields) => {
             await evaluate(window, `(() => {
-                const fields = ${JSON.stringify(fields)};
+                const fields = ${pageLiteral(fields)};
                 for (const [id, value] of Object.entries(fields)) { const input = document.querySelector('#' + id); input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); }
                 document.querySelector('#templateSubmit').click();
             })()`);
         };
-        const action = (label) => `document.querySelector('.componentLibraryRowAction[aria-label=${JSON.stringify(label)}]').click()`;
+        const action = (label) => `document.querySelector('.componentLibraryRowAction[aria-label=${pageLiteral(label)}]').click()`;
 
         await loadAuthoringProject();
         assert.equal(await evaluate(window, `document.querySelector('#saveTemplateButton').disabled`), true, 'Saving is offered with nothing selected.');
@@ -15116,7 +15117,7 @@ class Heater(Node):
         const saveSelection = async (name) => {
             await evaluate(window, `document.querySelector('#saveTemplateButton').click()`);
             await waitFor(window, `document.querySelector('#templateDialog').open`, 'The save dialog did not open.');
-            await evaluate(window, `(() => { const input = document.querySelector('#templateName'); input.value = ${JSON.stringify(name)}; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#templateSubmit').click(); })()`);
+            await evaluate(window, `(() => { const input = document.querySelector('#templateName'); input.value = ${pageLiteral(name)}; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#templateSubmit').click(); })()`);
         };
 
         // Only Mass selected: refused, and the dialog stays open saying what is missing and whose it is.
@@ -15141,7 +15142,7 @@ class Heater(Node):
         const probe = saved.fragment.nodes.find((node) => node.name === 'Probe');
         assert.deepEqual([mass.implementation.bindings[0].nodeId, mass.implementation.bindings[0].stateId], [probe.id, probe.states[0].id], 'The saved program does not read the saved probe.');
 
-        await evaluate(window, `(async () => { await window.componentLibrary.removeUser(${JSON.stringify(saved.id)}); })()`);
+        await evaluate(window, `(async () => { await window.componentLibrary.removeUser(${pageLiteral(saved.id)}); })()`);
         await evaluate(window, `document.querySelector('#closeComponentLibraryPanel').click()`);
     });
 
@@ -15162,12 +15163,12 @@ class Heater(Node):
             edges: []
         };
         const pad = 'Test pad (STANDARD GAMEPAD Vendor: 0000 Product: 0000)';
-        const stick = (value) => evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.moveAxis(${JSON.stringify(pad)}, 1, ${value}); devices.poll(); })()`);
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Steered.kjt')`);
+        const stick = (value) => evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.moveAxis(${pageLiteral(pad)}, 1, ${value}); devices.poll(); })()`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Steered.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The integrator did not load.');
         await evaluate(window, `window.__debugSteering.steering.save({ bindings: [] })`);
         // The pad is seen once before it is moved: a pad that turns up reads as where it is, not as a move.
-        await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.connectGamepad(${JSON.stringify(pad)}); devices.poll(); })()`);
+        await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.connectGamepad(${pageLiteral(pad)}); devices.poll(); })()`);
 
         // Started paused, and moved on by its own time (window.__debugRun.advanceTo) between the stick's moves: the run is going
         // throughout, and each reading reaches it before the step it is meant for, however slowly this machine sends them. A run
@@ -15181,7 +15182,7 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#liveParameterRows [data-bind]').click()`);
         await waitFor(window, `document.querySelector('#liveParameterRows [data-bind]').textContent.startsWith(${trIn('steering.moveControl')})`, 'Bind… did not wait for a control.');
         await stick(-1);
-        await waitFor(window, `document.querySelector('#liveParameterRows .inputBindingChip')?.textContent === ${JSON.stringify(`🎮 ${tr('controls.gamepad.leftStickY')}`)}`, 'The stick was not bound.');
+        await waitFor(window, `document.querySelector('#liveParameterRows .inputBindingChip')?.textContent === ${pageLiteral(`🎮 ${tr('controls.gamepad.leftStickY')}`)}`, 'The stick was not bound.');
         const [kept] = (await evaluate(window, `window.__debugSteering.steering.document`)).bindings;
         assert.deepEqual([kept.device.kind, kept.control, kept.parameter, kept.model], ['gamepad', { type: 'axis', index: 1 }, { symbol: 'k', name: 'Drive' }, null]);
 
@@ -15232,12 +15233,12 @@ class Heater(Node):
         } else {
             if (await evaluate(window, `document.querySelector('#controlHistoryPanel').hidden`)) await evaluate(window, `document.querySelector('#controlHistoryButton').click()`);
             await waitFor(window, `!document.querySelector('#repeatFromRecord').hidden`, 'Repeat from the record was not offered for a finished run.');
-            await evaluate(window, `window.__debugSteering.devices.disconnectGamepad(${JSON.stringify(pad)}); window.__debugSteering.devices.poll()`);
+            await evaluate(window, `window.__debugSteering.devices.disconnectGamepad(${pageLiteral(pad)}); window.__debugSteering.devices.poll()`);
             await evaluate(window, `document.querySelector('#repeatFromRecord').click()`);
             await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'Repeating did not open the Run dialog.');
             assert.ok((await evaluate(window, `document.querySelector('#runLaunchDescription').textContent`)).startsWith(tr('run.repeatDescription', { count: values.length })), 'The Run dialog did not say it repeats the run from its record.');
             await evaluate(window, `(() => { document.querySelector('#runOnlineMode').checked = false; document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#startRun').click(); })()`);
-            await waitFor(window, `(() => { const result = window.__debugSteering.result(); return result && result.jobId !== ${JSON.stringify(steered.jobId)} && result.lifecycle === 'completed'; })()`, 'The repeat did not finish.', 15000);
+            await waitFor(window, `(() => { const result = window.__debugSteering.result(); return result && result.jobId !== ${pageLiteral(steered.jobId)} && result.lifecycle === 'completed'; })()`, 'The repeat did not finish.', 15000);
             await waitFor(window, `document.querySelector('.resultMode')?.dataset.state === 'locked'`, 'The window did not leave the repeat\'s run.', 15000);
             const repeated = await evaluate(window, `window.__debugSteering.result()`);
             assert.deepEqual(repeated.interventions, steered.interventions, 'The repeat did not make the same changes at the same steps.');
@@ -15270,11 +15271,11 @@ class Heater(Node):
             }],
             edges: []
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)})`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)})`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The integrator did not load.');
         const field = (name) => `document.querySelector('#liveParameterRows [data-wave="${name}"]')`;
-        const choose = (mode) => evaluate(window, `(() => { const select = document.querySelector('#liveParameterRows [data-schedule-mode]'); select.value = ${JSON.stringify(mode)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-        const set = (name, value) => evaluate(window, `(() => { const input = ${field(name)}; input.value = ${JSON.stringify(String(value))}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        const choose = (mode) => evaluate(window, `(() => { const select = document.querySelector('#liveParameterRows [data-schedule-mode]'); select.value = ${pageLiteral(mode)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const set = (name, value) => evaluate(window, `(() => { const input = ${field(name)}; input.value = ${pageLiteral(String(value))}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 
         // Started paused: the controls below are used on a run that is going but held at its start, so none of them races the run
         // to its end; it is moved on by its own time (window.__debugRun.advanceTo) once the waveform is started.
@@ -15284,9 +15285,9 @@ class Heater(Node):
         await waitFor(window, `!document.querySelector('#liveParameterPanel').hidden && Boolean(document.querySelector('#liveParameterRows [data-schedule-mode]'))`, 'The live parameter has no transition controls.', 10000);
 
         // The menu offers the waveforms, each with the fields that shape it and no others.
-        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#liveParameterRows [data-schedule-mode] optgroup[label=${JSON.stringify(tr('results.live.waveform'))}] option')].map((option) => option.value)`),
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#liveParameterRows [data-schedule-mode] optgroup[label=${pageLiteral(tr('results.live.waveform'))}] option')].map((option) => option.value)`),
             ['waveform:sine', 'waveform:square', 'waveform:triangle', 'waveform:sawtooth', 'waveform:noise']);
-        const visible = (names) => evaluate(window, `${JSON.stringify(names)}.map((name) => document.querySelector('#liveParameterRows [data-wave="' + name + '"]').getBoundingClientRect().width > 0)`);
+        const visible = (names) => evaluate(window, `${pageLiteral(names)}.map((name) => document.querySelector('#liveParameterRows [data-wave="' + name + '"]').getBoundingClientRect().width > 0)`);
         const labelsShown = () => evaluate(window, `[...document.querySelectorAll('#liveParameterRows .scheduleField > span')].filter((label) => label.getBoundingClientRect().width > 0).map((label) => label.textContent)`);
         assert.equal(await evaluate(window, `document.querySelector('#liveParameterRows .parameterWaveformFields').hidden`), true, 'Waveform fields are shown before a waveform is chosen.');
         await choose('waveform:sine');
@@ -15305,7 +15306,7 @@ class Heater(Node):
 
         // The live range (-10 to 10) is a limit: a value typed outside it is held to it, and the row says so.
         const centre = `document.querySelector('#liveParameterRows input[type="number"]:not([data-wave]):not([data-schedule-duration])')`;
-        const type = (value) => evaluate(window, `(() => { const input = ${centre}; input.value = ${JSON.stringify(String(value))}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const type = (value) => evaluate(window, `(() => { const input = ${centre}; input.value = ${pageLiteral(String(value))}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await type(100);
         assert.equal(await evaluate(window, `${centre}.value`), '10');
         assert.match(await evaluate(window, `document.querySelector('#statusText').textContent`), trPattern('results.live.limited', { parameter: ANY, minimum: trNumber(-10), maximum: trNumber(10) }, { within: true }));
@@ -15372,7 +15373,7 @@ class Heater(Node):
         const project = (nodes) => ({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes, edges: [] });
         const saved = () => evaluate(window, `window.__debugProject.serialize()`);
         const load = async (nodes) => {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(project(nodes))})`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(project(nodes))})`);
             await waitFor(window, `document.querySelectorAll('.node-label-container').length === ${nodes.length}`, 'The thermal bodies did not load.');
         };
         const openLibrary = async () => {
@@ -15411,7 +15412,7 @@ class Heater(Node):
         await openLibrary();
         await evaluate(window, `document.querySelector('[data-template-id="oneWayConduction"]').click()`);
         await waitFor(window, `!document.querySelector('#endpointPickBanner').hidden`, 'Applying the edge template did not arm endpoint picking.');
-        const pick = (name) => evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(name)}))?.click()`);
+        const pick = (name) => evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${pageLiteral(name)}))?.click()`);
         await pick('Boundary');
         await waitFor(window, `document.querySelector('#endpointPickTitle').textContent === ${trIn('canvas.endpointPick.target')}`, 'Picking did not move on to the target.');
         await pick('Mass');
@@ -15441,7 +15442,7 @@ class Heater(Node):
             }],
             edges: []
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)})`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)})`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The integrator did not load.');
         const shownValue = async () => Number((await evaluate(window, `document.querySelector('.node-label-container dd').textContent`)).replace(/[^0-9eE+.-]/g, ''));
 
@@ -15488,11 +15489,11 @@ class Heater(Node):
             }],
             edges: []
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)})`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)})`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The integrator did not load.');
         const centre = `document.querySelector('#liveParameterRows input[type="number"]:not([data-wave]):not([data-schedule-duration])')`;
-        const type = (value) => evaluate(window, `(() => { const input = ${centre}; input.value = ${JSON.stringify(String(value))}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-        const visible = (selector) => evaluate(window, `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width > 0`);
+        const type = (value) => evaluate(window, `(() => { const input = ${centre}; input.value = ${pageLiteral(String(value))}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const visible = (selector) => evaluate(window, `document.querySelector(${pageLiteral(selector)}).getBoundingClientRect().width > 0`);
 
         // Entering live mode opens the panel at once, with nothing in it yet, and says so.
         await openRunDialog(window);
@@ -15562,12 +15563,12 @@ class Heater(Node):
     // ---- Making nodes, states, terms and relationships, each undone and redone ----------------------------------------
     // Each through the button a person presses, with a real click: the scenarios further on use these as steps. A real click
     // lands a moment after it is sent, so each step waits for what it does.
-    const nodeLabel = (title) => `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${JSON.stringify(title)}))`;
+    const nodeLabel = (title) => `[...document.querySelectorAll('.objectLabel')].find((item) => item.textContent.includes(${pageLiteral(title)}))`;
     // Found as a person finds one in a long list, by searching for its name; the search is cleared once it is placed (`placed`,
     // an expression), not before the click lands, which would redraw the list under it.
     const placeFromLibrary = async (id, name, placed) => {
         if (await evaluate(window, `document.querySelector('#componentLibraryPanel').hidden`)) await clickElement(window, `document.querySelector('#componentLibraryButton')`);
-        const search = (text) => evaluate(window, `(() => { const input = document.querySelector('#componentLibrarySearch'); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        const search = (text) => evaluate(window, `(() => { const input = document.querySelector('#componentLibrarySearch'); input.value = ${pageLiteral(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await waitFor(window, `!document.querySelector('#componentLibraryPanel').hidden`, 'The library did not open.');
         await search(name);
         await waitFor(window, `Boolean(document.querySelector('[data-template-id="${id}"]'))`, `Searching the library for ${name} did not find it.`);
@@ -15606,7 +15607,7 @@ class Heater(Node):
 
     await run('a model with ports is saved to my library as a component and placed from it, linked, with its ports', async () => {
         await putAwayLeftovers();
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(roomController)}, 'Room controller.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(roomController)}, 'Room controller.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 2`, 'The controller did not load.');
         assert.equal(await evaluate(window, `document.querySelector('#componentProjectBar').hidden`), true, 'A model without ports is not a component.');
         await offerControllerPorts(window);
@@ -15625,7 +15626,7 @@ class Heater(Node):
         assert.deepEqual(template.document.component.ports.map(({ key, direction }) => [key, direction]), [[1, 'in'], [2, 'out']]);
         try {
             // Placed from the library into another model, through the review card, linked.
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(heatedRoom)}, 'Heated room.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(heatedRoom)}, 'Heated room.kjt')`);
             await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1 && document.querySelector('#componentProjectBar').hidden`, 'The room did not load.');
             await placeFromLibrary(template.id, 'Room controller', `document.querySelector('#componentPlaceDialog').open || window.__debugProject.serialize().subsystems.some((item) => item.name === 'Room controller')`);
             if (await evaluate(window, `document.querySelector('#componentPlaceDialog').open`)) {
@@ -15639,14 +15640,14 @@ class Heater(Node):
             assert.deepEqual(definition.document.component.ports.map(({ key, direction }) => [key, direction]), [[1, 'in'], [2, 'out']]);
             assert.equal(placed.component, undefined, 'The model it was placed in is not a component.');
         } finally {
-            await evaluate(window, `window.componentLibrary.removeUser(${JSON.stringify(template.id)})`);
+            await evaluate(window, `window.componentLibrary.removeUser(${pageLiteral(template.id)})`);
             await evaluate(window, `document.querySelector('#closeComponentLibraryPanel')?.click()`);
         }
     });
 
     await run('a model authored as a component is saved, placed linked in another window and run there; a port renamed in its file reaches it, a changed one is asked about', async () => {
         await putAwayLeftovers();
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(roomController)}, 'Room controller.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(roomController)}, 'Room controller.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 2`, 'The controller did not load.');
         await offerControllerPorts(window);
         const { path } = await driver.captureExport(() => evaluate(window, `document.querySelector('#saveButton').click()`), { fileName: 'Room controller.kjt' });
@@ -15658,7 +15659,7 @@ class Heater(Node):
         const second = await driver.waitForNewHandle(before);
         try {
             await waitFor(second, `Boolean(window.__debugProject) && Boolean(document.querySelector('.documentTitle'))`, 'The second window did not finish loading.', 15000);
-            await evaluate(second, `(async () => { if (window.__debugTour?.active()) window.__debugTour.stop(); await window.__debugProject.load(${JSON.stringify(heatedRoom)}, 'Heated room.kjt'); })()`);
+            await evaluate(second, `(async () => { if (window.__debugTour?.active()) window.__debugTour.stop(); await window.__debugProject.load(${pageLiteral(heatedRoom)}, 'Heated room.kjt'); })()`);
             await waitFor(second, `document.querySelectorAll('.node-label-container').length === 1`, 'The room did not load in the second window.');
 
             // Place in another model…: the open models listed, the second chosen, its review card placing it linked to the file.
@@ -15670,7 +15671,7 @@ class Heater(Node):
             assert.equal(await evaluate(second, `document.querySelector('#componentPlaceName').textContent`), 'Room controller');
             assert.equal(await evaluate(second, `document.querySelector('#componentPlaceCopy').checked`), false, 'It is placed linked to its file.');
             await evaluate(second, `document.querySelector('#componentPlaceConfirm').click()`);
-            await waitFor(second, `window.__debugProject.serialize().subsystemDefinitions?.some((definition) => definition.link?.path === ${JSON.stringify(path)})`, 'The controller was not placed linked to its file.');
+            await waitFor(second, `window.__debugProject.serialize().subsystemDefinitions?.some((definition) => definition.link?.path === ${pageLiteral(path)})`, 'The controller was not placed linked to its file.');
 
             // Connected: the room's model sets the controller's setpoint; run there.
             const placed = JSON.parse(await evaluate(second, `JSON.stringify(window.__debugProject.serialize())`));
@@ -15679,7 +15680,7 @@ class Heater(Node):
             const setpointState = setpoint.states.find((state) => state.definitionKey === 2).id;
             placed.edges.push({ id: 900, name: 'Wanted temperature', source: { nodeId: 1, stateId: 2 }, target: { nodeId: setpoint.id, stateId: setpointState }, directionality: 'directed',
                 equation: '21', equationModel: { latex: '21', output: { role: 'target', stateId: setpointState }, bindings: [], mathJson: 21 }, parameters: [], appearance: { color: '#888888', offset: 0 } });
-            await evaluate(second, `window.__debugProject.load(${JSON.stringify(placed)}, 'Heated room.kjt')`);
+            await evaluate(second, `window.__debugProject.load(${pageLiteral(placed)}, 'Heated room.kjt')`);
             await openRunDialog(second);
             await evaluate(second, `(() => { const box = document.querySelector('#runOnlineMode'); if (box.checked) { box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); } const field = document.querySelector('#runTargetTime'); field.value = '1'; field.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#startRun').click(); })()`);
             await waitFor(second, `!window.__debugTour.blockers().simulationRunning && window.__debugTour.blockers().hasResult`, `The placed controller did not run. ${await evaluate(second, `document.querySelector('#runLaunchError').textContent`)}`, 60000);
@@ -15726,12 +15727,12 @@ class Heater(Node):
     await run('every editor card has one order of tabs, one width, its actions on every tab, the tab last chosen for its kind, and nothing to change while results are open', async () => {
         await freshExample();
         const openNode = async (title) => {
-            await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${JSON.stringify(title)}) && !label.textContent.includes(${JSON.stringify(copyWord)}))`);
-            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${JSON.stringify(title)}`, `${title} did not open.`);
+            await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${pageLiteral(title)}) && !label.textContent.includes(${pageLiteral(copyWord)}))`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${pageLiteral(title)}`, `${title} did not open.`);
         };
         const openRelationship = async (title) => {
-            await evaluate(window, `(() => { const edge = window.__debugProject.serialize().edges.find((item) => item.name === ${JSON.stringify(title)}); document.querySelector('.relationshipRow[data-relationship="' + edge.id + '"]').click(); })()`);
-            await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === ${JSON.stringify(title)}`, `${title} did not open.`);
+            await evaluate(window, `(() => { const edge = window.__debugProject.serialize().edges.find((item) => item.name === ${pageLiteral(title)}); document.querySelector('.relationshipRow[data-relationship="' + edge.id + '"]').click(); })()`);
+            await waitFor(window, `!document.querySelector('#edgeEditor').classList.contains('hidden') && document.querySelector('#editEdgeName').value === ${pageLiteral(title)}`, `${title} did not open.`);
         };
         const tabs = (card) => evaluate(window, `[...document.querySelectorAll('#${card} [data-editor-tab]')].map((tab) => tab.dataset.editorTab)`);
         const activeTab = (card) => evaluate(window, `document.querySelector('#${card} [data-editor-tab].active').dataset.editorTab`);
@@ -15881,7 +15882,7 @@ class Heater(Node):
     });
     const kindsProject = (nodes) => ({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes, edges: [] });
     const loadKinds = async (nodes) => {
-        await evaluate(window, `(async () => { document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden')); await window.__debugProject.load(${JSON.stringify(kindsProject(nodes))}); })()`);
+        await evaluate(window, `(async () => { document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden')); await window.__debugProject.load(${pageLiteral(kindsProject(nodes))}); })()`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === ${nodes.length}`, 'The model did not load.');
     };
     const kindsOf = (node) => [node.updates ?? null, ...node.states.map((state) => state.kind ?? null), ...node.sourceTerms.map((term) => term.setsValue ?? null)];
@@ -15891,7 +15892,7 @@ class Heater(Node):
         const copyNode = async (id, name) => {
             await evaluate(window, `window.__debugTransform.selectExactly([${id}])`);
             await clickElement(window, `document.querySelector('#copySelection')`);
-            await waitFor(window, `window.modelClipboard.read()?.nodes?.[0]?.name === ${JSON.stringify(name)}`, `${name} was not copied.`);
+            await waitFor(window, `window.modelClipboard.read()?.nodes?.[0]?.name === ${pageLiteral(name)}`, `${name} was not copied.`);
         };
         const paste = async (count) => {
             await evaluate(window, `window.__debugTransform.selectExactly([])`);
@@ -16035,7 +16036,7 @@ class Heater(Node):
         // a state the node's program sets reads "set by program", saying which output it is.
         const box = { type: 'primitive', shape: 'box', color: '#888888' };
         const term = (id, latex, mathJson, parameters) => ({ id, state: 'level', expression: latex, parameters, expressionModel: { latex, mathJson, bindings: [], output: { stateId: 2 } } });
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({
             format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [],
             nodes: [{
                 id: 1, name: 'Tank', position: [0, 0, 0], appearance: box,
@@ -16076,7 +16077,7 @@ class Heater(Node):
         const stored = async () => (await savedProject()).edges.find((edge) => edge.name === 'Crank drive X').equationModel.latex;
         const before = await stored();
         await evaluate(window, `(() => { const field = document.querySelector('#editEdgeMathField'); field.focus(); field.setValue('y_B-y_A'); field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-        await waitFor(window, `window.__debugProject.serialize().edges.find((edge) => edge.name === 'Crank drive X').equationModel.latex === ${JSON.stringify(String.raw`\mathrm{targetY}-\mathrm{sourceY}`)}`, 'What was typed in both ends\' names was not stored in the relationship\'s own.');
+        await waitFor(window, `window.__debugProject.serialize().edges.find((edge) => edge.name === 'Crank drive X').equationModel.latex === ${pageLiteral(String.raw`\mathrm{targetY}-\mathrm{sourceY}`)}`, 'What was typed in both ends\' names was not stored in the relationship\'s own.');
         await undoRedo('undo');
         assert.equal(await stored(), before, 'Undo did not bring the part back.');
         // Crank drive X runs one way: one row.
@@ -16113,7 +16114,7 @@ class Heater(Node):
         await openRelationship(conduction);
         assert.equal(await evaluate(window, `document.querySelector('#edgeOtherEndRow').hidden`), false, 'Undo did not bring the other end\'s row back.');
         // A right-click on its label offers the other way: "Make it one way" here, then "Make it act both ways", each one undoable step.
-        const conductionRow = `document.querySelector('.relationshipRow[data-relationship="' + window.__debugProject.serialize().edges.find((edge) => edge.name === ${JSON.stringify(conduction)}).id + '"]').closest('.bundleLabel')`;
+        const conductionRow = `document.querySelector('.relationshipRow[data-relationship="' + window.__debugProject.serialize().edges.find((edge) => edge.name === ${pageLiteral(conduction)}).id + '"]').closest('.bundleLabel')`;
         await rightClickElement(window, conductionRow);
         await waitFor(window, `!document.querySelector('#edgeContextMenu').classList.contains('hidden')`, 'Right-clicking the relationship did not open its menu.');
         assert.equal(await evaluate(window, `document.querySelector('#edgeContextDirectionLabel').textContent`), tr('canvas.edgeMenu.oneWay'));
@@ -16131,7 +16132,7 @@ class Heater(Node):
 
         // A node's program writing two states: each of its chips says which output it is.
         const box = { type: 'primitive', shape: 'box', color: '#888888' };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({
             format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [],
             nodes: [{
                 id: 1, name: 'Mixer', position: [0, 0, 0], appearance: box,
@@ -16174,7 +16175,7 @@ class Heater(Node):
         await openStateFields(window, 'position');
         await openStateFields(window, 'speed');
         const order = async () => (await savedProject()).nodes[0].states.map(({ symbol }) => symbol);
-        const row = (symbol) => `[...document.querySelectorAll('#nodeEditorStates .editorStateRow')].find((item) => item.querySelector('[data-field="symbol"]').value === ${JSON.stringify(symbol)})`;
+        const row = (symbol) => `[...document.querySelectorAll('#nodeEditorStates .editorStateRow')].find((item) => item.querySelector('[data-field="symbol"]').value === ${pageLiteral(symbol)})`;
         assert.equal(await evaluate(window, `${row('position')}.querySelector('[data-move="-1"]').disabled`), true, 'The first state cannot move up.');
         // By button: the speed moves before the position it changes, as semi-implicit integration wants.
         await evaluate(window, `${row('speed')}.querySelector('[data-move="-1"]').click()`);
@@ -16212,7 +16213,7 @@ class Heater(Node):
         const several = () => savedProject().then((project) => project.edges[0]);
         const rowSelector = (kind, index) => `document.querySelector('#editEdgeEquationsList .severalRow[data-kind="${kind}"][data-index="${index}"]')`;
         const setRowLatex = (kind, index, latex) => typeInto(`${rowSelector(kind, index)}.querySelector('textarea')`, latex);
-        const select = (selector, value) => evaluate(window, `(() => { const element = ${selector}; element.value = ${JSON.stringify(value)}; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const select = (selector, value) => evaluate(window, `(() => { const element = ${selector}; element.value = ${pageLiteral(value)}; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
 
         // The one equation becomes the first of several, setting its state; the relationship becomes directed.
         await evaluate(window, writeRelationshipAs('equations'));
@@ -16300,7 +16301,7 @@ class Heater(Node):
         const ofWhole = (series) => series.map(({ samples }) => ({ first: samples[0].time, last: samples.at(-1).time, low: Math.min(...samples.map(({ value }) => value)), high: Math.max(...samples.map(({ value }) => value)), count: samples.length }));
         const jobId = await evaluate(window, `window.__debugResults.jobId()`);
         const states = await evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.name === 'Enclosed air').states.map((state) => state.id)`);
-        const whole = ofWhole(await evaluate(window, `window.engine.readResultSeries(${JSON.stringify(jobId)}, ${JSON.stringify(states)}, { startTime: 0, endTime: Infinity, maxPoints: Infinity })`));
+        const whole = ofWhole(await evaluate(window, `window.engine.readResultSeries(${pageLiteral(jobId)}, ${pageLiteral(states)}, { startTime: 0, endTime: Infinity, maxPoints: Infinity })`));
         assert.ok(whole[0].count > 4000, `The run has more samples than are drawn (${whole[0].count}).`);
         await openNode('Enclosed air');
         await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="results"]').click()`);
@@ -16313,7 +16314,7 @@ class Heater(Node):
         await waitFor(window, `document.querySelector('.edgeResultsPanel').classList.contains('hasResults') && document.querySelector('#edgeResultPlot').data?.[0]?.x.length > 100`, 'The relationship\'s plot was not drawn.', 10000);
         const parts = await evaluate(window, `window.__debugResults.partsOf('Air convection gain')`);
         const edgePoints = await pointsFor('.edgeResultsPanel');
-        const stored = await evaluate(window, `window.engine.readResultPartSeries(${JSON.stringify(jobId)}, ${JSON.stringify(parts)}, { startTime: 0, endTime: Infinity, maxPoints: ${edgePoints} })`);
+        const stored = await evaluate(window, `window.engine.readResultPartSeries(${pageLiteral(jobId)}, ${pageLiteral(parts)}, { startTime: 0, endTime: Infinity, maxPoints: ${edgePoints} })`);
         assert.deepEqual(await evaluate(window, `document.querySelector('#edgeResultPlot').data.map((trace) => [...trace.y])`), stored.map(({ samples }) => samples.map(({ value }) => value)), 'Read from the record.');
     });
 
@@ -16381,7 +16382,7 @@ class Heater(Node):
         const word = tr('cards.equation.otherwise');
         // Its field shows the language's word, and gives back the English one, as the file keeps it.
         const field = `${line}.querySelector('.resetValue')`;
-        await waitFor(window, `${field}.shadowRoot?.textContent.includes(${JSON.stringify(word)})`, `The reset's value does not say "${word}".`);
+        await waitFor(window, `${field}.shadowRoot?.textContent.includes(${pageLiteral(word)})`, `The reset's value does not say "${word}".`);
         assert.ok((await evaluate(window, `${field}.value`)).includes('\\text{otherwise}'), 'The field does not give back \\text{otherwise}.');
         // Edited and left, the file still says \text{otherwise}, and the reader takes it.
         await evaluate(window, `(() => { const f = ${field}; f.focus(); f.executeCommand('moveToMathfieldEnd'); f.executeCommand(['insert', '+0']); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -16449,7 +16450,7 @@ class Heater(Node):
         assert.equal(await evaluate(window, `${line('height')}.querySelector('.resetCondition').value`), '\\mathrm{height} < 0', 'The new reset starts with the node\'s first condition.');
         await evaluate(window, `(() => { const field = ${line('height')}.querySelector('.resetValue'); field.setValue('0'); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         const heightWords = tr('cards.reset.words.line', { when: tr('cards.reset.words.fallsBelow', { quantity: 'Height', value: '0' }), then: tr('cards.reset.words.becomes', { state: 'Height', value: '0' }) });
-        await waitFor(window, `${line('height')}?.querySelector('.resetWords').textContent === ${JSON.stringify(heightWords)}`, 'The new reset was not said in words.');
+        await waitFor(window, `${line('height')}?.querySelector('.resetWords').textContent === ${pageLiteral(heightWords)}`, 'The new reset was not said in words.');
         const saved = await evaluate(window, `window.__debugProject.serialize()`);
         assert.deepEqual(saved.nodes[0].resets.map((reset) => [reset.state, reset.when.mathJson, reset.value.mathJson]), [['velocity', ['Less', 'height', 0], saved.nodes[0].resets[0].value.mathJson], ['height', ['Less', 'height', 0], 0]]);
         assert.ok(saved.requires.includes('resets'), 'The file says it requires resets.');
@@ -16466,7 +16467,7 @@ class Heater(Node):
         await waitFor(window, `${line('height')}.querySelector('.resetCondition').value.includes('\\\\searrow')`, 'The ↘ chip did not type its arrow into the condition.');
         await evaluate(window, `(() => { const field = ${line('height')}.querySelector('.resetCondition'); field.setValue('\\\\mathrm{height}\\\\searrow 0'); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         const crossingWords = tr('cards.reset.words.line', { when: tr('cards.reset.words.fallsThrough', { quantity: 'Height', value: '0' }), then: tr('cards.reset.words.becomes', { state: 'Height', value: '0' }) });
-        await waitFor(window, `${line('height')}?.querySelector('.resetWords').textContent === ${JSON.stringify(crossingWords)}`, 'The crossing was not said in words.');
+        await waitFor(window, `${line('height')}?.querySelector('.resetWords').textContent === ${pageLiteral(crossingWords)}`, 'The crossing was not said in words.');
         const crossingSaved = await evaluate(window, `window.__debugProject.serialize()`);
         assert.deepEqual(crossingSaved.nodes[0].resets[1].when.mathJson, ['FallsThrough', 'height', 0], 'The condition is kept as a crossing.');
         assert.ok(crossingSaved.requires.includes('resetCrossings'), 'The file says it requires crossings.');
@@ -16516,7 +16517,7 @@ class Heater(Node):
                 bindings: [{ kind: 'state', nodeId: id, stateId: velocityId, symbol: 'v' }] }, parameters: [] }]
         });
         const parameter = (id, symbol, value) => ({ id, name: symbol, symbol, value, unit: '', mode: 'constant' });
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({
             format: 'konjugate', version: 1, metadata: { units: 'SI' }, subsystems: [], edgeGroups: [], sharedParameters: [],
             runConfigurations: [{ id: 9, name: 'Run', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 2, method: 'rungeKutta4' }], activeRunConfigurationId: 9,
             nodes: [cart(1, 'Cart A', [-2, 0, 0], [11, 12], { x: 0, v: 2 }), cart(2, 'Cart B', [2, 0, 0], [21, 22], { x: 2, v: 0 })],
@@ -16530,7 +16531,7 @@ class Heater(Node):
         const add = `document.querySelector('#edgeResets .addRelationshipReset')`;
         await waitFor(window, `Boolean(${add})`, 'A relationship\'s card offers no "+ Add a reset".');
         const line = (index) => `document.querySelectorAll('#edgeResets .resetLine')[${index}]`;
-        const type = (index, field, latex) => evaluate(window, `(() => { const field = ${line(index)}.querySelector('${field}'); field.setValue(${JSON.stringify(latex)}); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const type = (index, field, latex) => evaluate(window, `(() => { const field = ${line(index)}.querySelector('${field}'); field.setValue(${pageLiteral(latex)}); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         // The first line: Cart A's velocity, chosen from either end's states; a condition reading both carts; a value from the masses and e.
         await evaluate(window, `${add}.click()`);
         await waitFor(window, `Boolean(${line(0)})`, 'The first reset line was not added.');
@@ -16594,7 +16595,7 @@ class Heater(Node):
         const lines = (symbol) => `[...document.querySelectorAll('#nodeEditorStates .stateCard[data-symbol="${symbol}"] .resetLine')]`;
         const note = (symbol) => `document.querySelector('#nodeEditorStates .stateCard[data-symbol="${symbol}"] .resetFirstTaken')`;
         const values = `window.__debugProject.serialize().nodes[0].resets.map((reset) => reset.value.latex)`;
-        const type = (line, latex) => evaluate(window, `(() => { const field = ${line}.querySelector('.resetValue'); field.setValue(${JSON.stringify(latex)}); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const type = (line, latex) => evaluate(window, `(() => { const field = ${line}.querySelector('.resetValue'); field.setValue(${pageLiteral(latex)}); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         const choose = (line, mode) => evaluate(window, `${line}.querySelector('.resetModeChoice[data-mode="${mode}"]').click()`);
         // The bounce sets Velocity, the only reset that does: no ↑ ↓, no note.
         await waitFor(window, `${lines('velocity')}.length === 1`, 'Velocity\'s reset has no line.');
@@ -16610,7 +16611,7 @@ class Heater(Node):
         assert.equal(await evaluate(window, `${height}.querySelector('.resetTarget').textContent.split('height').length`), 3, 'The line reads height⁺ = height + …');
         await type(height, '2');
         await waitFor(window, `${values}[1] === '\\\\mathrm{height}+2'`, 'The amount was not written as height + 2.');
-        await waitFor(window, `${height}?.querySelector('.resetWords').textContent.endsWith(${JSON.stringify(tr('cards.reset.words.kicksUp', { state: 'Height', amount: '2' }))}) && ${height}.querySelector('.resetValue').value === '2'`,
+        await waitFor(window, `${height}?.querySelector('.resetWords').textContent.endsWith(${pageLiteral(tr('cards.reset.words.kicksUp', { state: 'Height', amount: '2' }))}) && ${height}.querySelector('.resetValue').value === '2'`,
             'The kick is not said in words, or its field does not hold the amount alone.');
         // Subtracts keeps the amount and takes it off; sets makes the amount the value.
         await choose(height, 'subtracts');
@@ -16638,7 +16639,7 @@ class Heater(Node):
         assert.equal(await evaluate(window, `${note('velocity')}.textContent`), tr('cards.reset.firstTaken', { state: 'Velocity' }));
         const bounce = await evaluate(window, `${values}[0]`);
         await evaluate(window, `${lines('velocity')}[0].querySelector('.resetDown').click()`);
-        await waitFor(window, `JSON.stringify(${values}) === ${JSON.stringify(JSON.stringify(['0', '2', bounce]))}`, '↓ did not move the bounce past the other that sets Velocity.');
+        await waitFor(window, `JSON.stringify(${values}) === ${pageLiteral(JSON.stringify(['0', '2', bounce]))}`, '↓ did not move the bounce past the other that sets Velocity.');
         // The first made a kick: the one left setting Velocity has no ↑ ↓, and the note goes.
         await openNode('Ball');
         await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
@@ -16740,7 +16741,7 @@ class Heater(Node):
         assert.deepEqual(await evaluate(window, invitations), [], 'A field of an editor invites typing while results are open.');
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('[data-entity-editor] math-field[placeholder]:not([placeholder=""])')].map((field) => field.id || field.className)`), [], 'An equation field invites typing while results are open.');
         await evaluate(window, `(() => { const slider = document.querySelector('#resultTimeline'); slider.value = slider.min; slider.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-        await waitFor(window, `${badge}.textContent !== ${JSON.stringify(atEnd)}`, 'A chip\'s value did not follow the timeline.');
+        await waitFor(window, `${badge}.textContent !== ${pageLiteral(atEnd)}`, 'A chip\'s value did not follow the timeline.');
 
         // Results closed: no values.
         await evaluate(window, `document.querySelector('#closeResults').click()`);
@@ -16833,7 +16834,7 @@ class Heater(Node):
         await loadAuthoringProject({ sharedParameters: [{ id: 100, name: 'Setpoint', symbol: 'setpoint', value: 10, unit: '', mode: 'constant' }] });
         await openNode('Mass');
         const program = async () => (await savedProject()).nodes[0].implementation;
-        const select = (selector, value) => evaluate(window, `(() => { const element = ${selector}; element.value = ${JSON.stringify(value)}; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        const select = (selector, value) => evaluate(window, `(() => { const element = ${selector}; element.value = ${pageLiteral(value)}; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await select(`document.querySelector('#editNodeProgramKind')`, 'python');
         await waitFor(window, `!document.querySelector('#nodeProgramFields').hidden`, 'The program fields did not open.');
         assert.match((await program()).source, /class Mass\(Node\)/, 'A new program starts from a template.');
@@ -16909,7 +16910,7 @@ class Heater(Node):
         project.nodes[0].states[0].initialValue = 120;
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
-            await window.__debugProject.load(${JSON.stringify(project)}, 'piControlledTank.kjt');
+            await window.__debugProject.load(${pageLiteral(project)}, 'piControlledTank.kjt');
         })()`);
         await openNode('Tank');
         await waitFor(window, `!document.querySelector('#nodeProgramFields').hidden`, 'The node\'s program section did not show.');
@@ -16972,7 +16973,7 @@ class Heater(Node):
             await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '${seconds}'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
             await evaluate(window, `document.querySelector('#startRun').click()`);
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(reciprocal(0))}, 'Reciprocal.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(reciprocal(0))}, 'Reciprocal.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The model did not load.');
         assert.equal(await evaluate(window, `document.querySelector('#runFailurePanel').hidden`), true, 'Nothing is shown before a run.');
         await runTo(1);
@@ -16982,12 +16983,12 @@ class Heater(Node):
         const said = tr('runFailure.engineSaid', { said: tr('engine.failure.contributionNonFinite', { source: tr('engine.part.ownPart', { node: 'Reciprocal' }), state: 'Reciprocal · X' }) });
         assert.equal(await evaluate(window, `document.querySelector('#runFailureTitle').textContent`), said);
         // The Run button's tooltip says the same, never the engine's raw English.
-        await waitFor(window, `document.querySelector('#runButton').title === ${JSON.stringify(said)}`, 'The Run button\'s tooltip does not say why the run stopped.');
+        await waitFor(window, `document.querySelector('#runButton').title === ${pageLiteral(said)}`, 'The Run button\'s tooltip does not say why the run stopped.');
         assert.match(await evaluate(window, `document.querySelector('#runFailureLines').textContent`), trPattern('runFailure.nonFinite', {}, { within: true }));
         assert.equal(await evaluate(window, `document.querySelector('#runFailureOpenNode').hidden`), true, 'No one node is named, so none is offered.');
         assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#runFailurePanel')).display !== 'none' && document.querySelector('#runFailurePanel').getBoundingClientRect().height > 0`), true, 'The panel is on screen.');
         // Fixed (x starts at 1), the project loaded again clears the panel, and the run completes.
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(reciprocal(1))}, 'Reciprocal.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(reciprocal(1))}, 'Reciprocal.kjt')`);
         await waitFor(window, `document.querySelector('#runFailurePanel').hidden`, 'Loading a project did not clear the panel.');
         await runTo(1);
         await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The fixed model did not run.', 60000);
@@ -17010,7 +17011,7 @@ class Heater(Node):
             runConfigurations: [{ id: 9, name: 'Run', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 5 }], activeRunConfigurationId: 9
         };
         const value = (selector, property = 'textContent') => evaluate(window, `document.querySelector('${selector}').${property}`);
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(square)}, 'Square.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(square)}, 'Square.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The model did not load.');
         await openRunDialog(window);
         await evaluate(window, `document.querySelector('#startRun').click()`);
@@ -17028,7 +17029,7 @@ class Heater(Node):
         assert.ok(read.count > 100 && read.count < 200 && read.last.value > 10, `Read from its file: ${JSON.stringify(read)}.`);
         await evaluate(window, `document.querySelector('#closeRunFailurePanel').click()`);
         // Again, with its results on screen before it fails: they end there, and nothing is offered.
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(square)}, 'Square.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(square)}, 'Square.kjt')`);
         await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results were not closed.');
         await openRunDialog(window);
         await evaluate(window, `document.querySelector('#runOnlineMode').checked = true; document.querySelector('#runOnlineMode').dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#startRunPaused').click()`);
@@ -17042,7 +17043,7 @@ class Heater(Node):
         assert.equal(whole, read.count);
         await evaluate(window, `document.querySelector('#closeRunFailurePanel').click()`);
         assert.equal(await value('#resultTransport', 'hidden'), false, 'Closing the panel leaves the results.');
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(square)}, 'Square.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(square)}, 'Square.kjt')`);
     }, { skip: !driver.capabilities.forks && 'the web engine writes its result when the run ends' });
 
     // An imported FMU that refuses a value is named by its node, with the value the input started from: the Reference FMU
@@ -17056,14 +17057,14 @@ class Heater(Node):
         let version = null;
         try {
             // Put in the library as Add › FMU… puts it there (FMUs are no longer installed from Extensions).
-            const added = await evaluate(window, `window.extensions.addFmu(${JSON.stringify(fmuPath)})`);
+            const added = await evaluate(window, `window.extensions.addFmu(${pageLiteral(fmuPath)})`);
             assert.ok(added && !added.error, `The FMU was not put in the library: ${JSON.stringify(added)}`);
             // The FMU just added, by what adding it says: the library may hold another of that name from scenarios before.
             ({ guid, version } = added);
-            const ports = await evaluate(window, `window.extensions.fmuPorts(${JSON.stringify(guid)}, ${JSON.stringify(version)})`);
+            const ports = await evaluate(window, `window.extensions.fmuPorts(${pageLiteral(guid)}, ${pageLiteral(version)})`);
             // Every input at 0, as a new state starts.
             const project = referenceHostDocument({ guid, version, ports, values: {}, stepSize: 0.1 });
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Feedthrough.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Feedthrough.kjt')`);
             await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The FMU project did not load.');
             await openRunDialog(window);
             await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '1'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -17081,7 +17082,7 @@ class Heater(Node):
             assert.equal(await evaluate(window, `document.querySelector('#runFailurePanel').hidden`), true, 'Close hides the panel.');
         } finally {
             await leaveCleanProject();
-            if (guid) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            if (guid) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
@@ -17098,7 +17099,7 @@ class Heater(Node):
         let version = null;
         try {
             // Put in the library as Add › FMU… puts it there (FMUs are no longer installed from Extensions).
-            const added = await evaluate(window, `window.extensions.addFmu(${JSON.stringify(fmuPath)})`);
+            const added = await evaluate(window, `window.extensions.addFmu(${pageLiteral(fmuPath)})`);
             assert.ok(added && !added.error, `The FMU was not put in the library: ${JSON.stringify(added)}`);
             // The FMU just added, by what adding it says: the library may hold another Dahlquist (FMI 2.0, or an earlier build) from scenarios before.
             ({ guid, version } = added);
@@ -17112,7 +17113,7 @@ class Heater(Node):
                     implementation: { kind: 'fmi', fmuId: guid, fmuVersion: version, bindings: [], outputs: [{ key: 'x', stateId: 2, setsValue: true }] }
                 }]
             };
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Dahlquist.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Dahlquist.kjt')`);
             await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The FMU project did not load.');
             await openRunDialog(window);
             await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '1'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -17151,7 +17152,7 @@ class Heater(Node):
             assert.deepEqual(saved.requires, ['fmuStartValues']);
         } finally {
             await leaveCleanProject();
-            if (guid) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            if (guid) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
@@ -17167,9 +17168,9 @@ class Heater(Node):
         let guid = null;
         let version = null;
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
             // Put in the library as Add › FMU… puts it there (FMUs are no longer installed from Extensions).
-            const added = await evaluate(window, `window.extensions.addFmu(${JSON.stringify(fmuPath)})`);
+            const added = await evaluate(window, `window.extensions.addFmu(${pageLiteral(fmuPath)})`);
             assert.ok(added && !added.error, `The FMU was not put in the library: ${JSON.stringify(added)}`);
             // The FMU just added, by what adding it says: the library may hold another Dahlquist (FMI 2.0, or an earlier build) from scenarios before.
             ({ guid, version } = added);
@@ -17179,12 +17180,12 @@ class Heater(Node):
             await evaluate(window, `(() => { const element = document.querySelector('#editNodeProgramKind'); element.value = 'fmi'; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
             // Chosen from the library, where scenarios before may have put other FMUs, and the node is built from it.
             // Once the node takes an FMU (chosen at once when the library holds only this one), as the card then offers the library's.
-            const option = JSON.stringify(JSON.stringify([guid, version]));
+            const option = pageLiteral(JSON.stringify([guid, version]));
             await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.kind === 'fmi'`, 'The node does not take an FMU.');
             await waitFor(window, `[...document.querySelector('#editNodeProgramFmu').options].some((item) => item.value === ${option})`, 'The FMU is not offered in the node\'s card.');
-            await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramFmu'); if (window.__debugProject.serialize().nodes[0].implementation.fmuId !== ${JSON.stringify(guid)} || select.value !== ${option}) { select.value = ${option}; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+            await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramFmu'); if (window.__debugProject.serialize().nodes[0].implementation.fmuId !== ${pageLiteral(guid)} || select.value !== ${option}) { select.value = ${option}; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
             // Failing, it says what the card said and what the node holds.
-            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.fmuId === ${JSON.stringify(guid)}`, 'The FMU was not chosen.', 10000).catch(async (error) => {
+            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.fmuId === ${pageLiteral(guid)}`, 'The FMU was not chosen.', 10000).catch(async (error) => {
                 const seen = await evaluate(window, `JSON.stringify({ cardError: document.querySelector('#nodeProgramError')?.textContent ?? null, chosen: document.querySelector('#editNodeProgramFmu')?.value ?? null,
                     implementation: (({ kind, fmuId, fmuVersion } = {}) => ({ kind, fmuId, fmuVersion }))(window.__debugProject.serialize().nodes[0]?.implementation ?? {}) })`).catch(() => 'unknown');
                 throw new Error(`${error.message} Wanted ${guid} ${version}; ${seen}`);
@@ -17203,7 +17204,7 @@ class Heater(Node):
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramInputs .fmuPortRow [data-field="key"]').value`), 'k');
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramInputs .fmuPortAbout').textContent`), `${tr('nodeProgram.role.fixed')} · ${tr('nodeProgram.hint.setOnce')}`);
             // Written once the FMU's ports are read, which can come after the rows (under load, a moment after).
-            await waitFor(window, `document.querySelector('#nodeProgramFmuAboutLines').textContent.includes(${JSON.stringify(tr('nodeProgram.about.kindGenerated', { version: '3.0', tool: 'Reference FMUs' }))})`, 'About this FMU does not say what it is and what made it.', 10000);
+            await waitFor(window, `document.querySelector('#nodeProgramFmuAboutLines').textContent.includes(${pageLiteral(tr('nodeProgram.about.kindGenerated', { version: '3.0', tool: 'Reference FMUs' }))})`, 'About this FMU does not say what it is and what made it.', 10000);
             assert.match(await evaluate(window, `document.querySelector('#nodeEditor .setByProgram').textContent`), new RegExp(`^${tr('cards.node.setByFmu')} x ›$`));
             assert.equal(await evaluate(window, `[...document.querySelectorAll('#nodeProgramInputs .nodeProgramRowError, #nodeProgramOutputs .nodeProgramRowError')].map((element) => element.textContent).join('')`), '');
 
@@ -17227,7 +17228,7 @@ class Heater(Node):
             })()`);
         } finally {
             await leaveCleanProject();
-            if (guid) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            if (guid) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
@@ -17243,10 +17244,10 @@ class Heater(Node):
         const fmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`);
         // On the web, which has no FMUs, it says they run in the desktop app instead, as its Add › FMU… does.
         const said = driver.kind === 'electron' ? '#extensionsFmuNoticeDesktop' : '#extensionsFmuNoticeWeb';
-        const fmuNotice = `!document.querySelector('#extensionsFmuNotice').hidden && !document.querySelector('${said}').hidden && document.querySelector('${said}').textContent.startsWith(${JSON.stringify(tr(driver.kind === 'electron' ? 'dialogs.extensions.extensionsFmuNoticeDesktop' : 'dialogs.extensions.extensionsFmuNoticeWeb'))})`;
+        const fmuNotice = `!document.querySelector('#extensionsFmuNotice').hidden && !document.querySelector('${said}').hidden && document.querySelector('${said}').textContent.startsWith(${pageLiteral(tr(driver.kind === 'electron' ? 'dialogs.extensions.extensionsFmuNoticeDesktop' : 'dialogs.extensions.extensionsFmuNoticeWeb'))})`;
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
-            for (const [guid, version] of await fmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
+            for (const [guid, version] of await fmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`);
             await evaluate(window, `document.querySelector('#extensionsButton').click()`);
             await waitFor(window, `document.querySelector('#extensionsDialog').open`, 'Extensions did not open.');
             // Dropped on the dialog: said, nothing installed.
@@ -17280,7 +17281,7 @@ class Heater(Node):
             await evaluate(window, `document.querySelector('#extensionsDialog').open && document.querySelector('#extensionsDialog').close()`).catch(() => {});
             await evaluate(window, `document.querySelector('#fmuNotice').hidden = true`).catch(() => {});
             await leaveCleanProject();
-            for (const [guid, version] of await fmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            for (const [guid, version] of await fmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     });
@@ -17297,9 +17298,9 @@ class Heater(Node):
         const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
         const nodes = async () => (await evaluate(window, `window.__debugProject.serialize()`)).nodes;
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
             // An empty library, whatever the scenarios before left in it.
-            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`);
+            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
             assert.deepEqual(await installedFmus(), []);
             // 1. Add  2. FMU…  3. the file.
             await evaluate(window, `document.querySelector('#addButton').click()`);
@@ -17359,7 +17360,7 @@ class Heater(Node):
 
             // Dropped where it lands: right of the middle of the canvas, the node is right of where Add puts one.
             const rect = await evaluate(window, `(() => { const r = document.querySelector('#canvas').getBoundingClientRect(); return { x: r.left + r.width * 0.8, y: r.top + r.height / 2 }; })()`);
-            await evaluate(window, `window.__debugFmuDrop(${JSON.stringify(fmuPath)}, ${rect.x}, ${rect.y})`);
+            await evaluate(window, `window.__debugFmuDrop(${pageLiteral(fmuPath)}, ${rect.x}, ${rect.y})`);
             await waitFor(window, `window.__debugProject.serialize().nodes.length === 5`, 'The dropped FMU was not added.', 10000);
             added = await nodes();
             assert.ok(added[4].position[0] > added[0].position[0] + 0.5, `The dropped node lands where it was dropped (x ${added[4].position[0]} against ${added[0].position[0]}).`);
@@ -17374,9 +17375,9 @@ class Heater(Node):
             assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeDownload').hidden`), true);
             await evaluate(window, `document.querySelector('#closeFmuNotice').click()`);
             assert.equal((await nodes()).length, 5);
-            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`);
+            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
         } finally {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only; the web edition\'s Add › FMU… is checked on its own' });
@@ -17397,12 +17398,12 @@ class Heater(Node):
         const folder = await mkdtemp(join(tmpdir(), 'konjugate-interaction-fmu-library-'));
         const fmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`);
         try {
-            for (const [guid, version] of await fmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`);
+            for (const [guid, version] of await fmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`);
             const added = {};
             for (const name of ['Dahlquist', 'Feedthrough']) {
                 const path = join(folder, `${name}.fmu`);
                 await writeFile(path, await referenceFmuArchive('3.0', name));
-                added[name] = await evaluate(window, `window.extensions.addFmu(${JSON.stringify(path)})`);
+                added[name] = await evaluate(window, `window.extensions.addFmu(${pageLiteral(path)})`);
                 assert.ok(added[name] && !added[name].error, `${name} was not put in the library: ${JSON.stringify(added[name])}`);
             }
             // A project using Dahlquist is open; Feedthrough is in no open model.
@@ -17412,7 +17413,7 @@ class Heater(Node):
                     states: [{ id: 2, name: 'x', symbol: 'x', initialValue: 1, unit: '' }], sourceTerms: [],
                     implementation: { kind: 'fmi', fmuId: added.Dahlquist.guid, fmuVersion: added.Dahlquist.version, bindings: [], outputs: [{ key: 'x', stateId: 2, setsValue: true }] } }]
             };
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Decay.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Decay.kjt')`);
             await evaluate(window, `document.querySelector('#settingsButton').click()`);
             await waitFor(window, `document.querySelector('#settingsDialog').open`, 'Settings did not open.');
             await evaluate(window, `document.querySelector('[data-settings-target="providers"]').click()`);
@@ -17438,7 +17439,7 @@ class Heater(Node):
             await evaluate(window, `(() => { if (window.__realConfirm) window.confirm = window.__realConfirm; })()`).catch(() => {});
             await evaluate(window, `document.querySelector('#settingsDialog').open && document.querySelector('#settingsClose').click()`).catch(() => {});
             await leaveCleanProject();
-            for (const [guid, version] of await fmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            for (const [guid, version] of await fmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     });
@@ -17467,7 +17468,7 @@ class Heater(Node):
                 await waitFor(window, allInView, `With ${count} nodes, a label stood outside the view: ${await evaluate(window, `JSON.stringify([...document.querySelectorAll('.objectLabel')].map((label) => [label.textContent.trim().split('\\n')[0], Math.round(label.getBoundingClientRect().right)]))`)}`);
             }
         } finally {
-            for (const fmu of await installed()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`).catch(() => {});
+            for (const fmu of await installed()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
@@ -17487,13 +17488,13 @@ class Heater(Node):
         };
         const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU from sources.kjt')`);
-            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU from sources.kjt')`);
+            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
 
             // Cancel: nothing is built and no node is made.
             const feedthrough = await sourcesOnly('Feedthrough');
             const declined = await driver.answerDialogs({ button: tr('common.cancel') }, async () => {
-                assert.equal(await evaluate(window, `window.__debugFmuDrop(${JSON.stringify(feedthrough)}, 400, 300)`), false);
+                assert.equal(await evaluate(window, `window.__debugFmuDrop(${pageLiteral(feedthrough)}, 400, 300)`), false);
             });
             assert.deepEqual(declined.map((dialog) => [dialog.kind, dialog.message]), [['message', tr('dialog.fmuBuild.message', { name: 'Feedthrough' })]]);
             assert.equal((await evaluate(window, `window.__debugProject.serialize()`)).nodes.length, 0, 'Cancel makes no node.');
@@ -17513,7 +17514,7 @@ class Heater(Node):
             assert.equal(await evaluate(window, `document.querySelector('#fmuBuildNotice').hidden`), true, 'The build notice goes once it is built.');
 
             // About this FMU says how it was built, with Rebuild and its log.
-            await waitFor(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${JSON.stringify(builtHere)}))`, 'About this FMU does not say it was built here.', 20000);
+            await waitFor(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${pageLiteral(builtHere)}))`, 'About this FMU does not say it was built here.', 20000);
             assert.equal(await evaluate(window, `!document.querySelector('#nodeProgramFmuBuildActions').hidden && document.querySelector('#nodeProgramFmuBuild').textContent`), tr('cards.node.fmu.rebuild'));
             await evaluate(window, `document.querySelector('#nodeProgramFmuBuildLog').click()`);
             await waitFor(window, `!document.querySelector('#fmuBuildNotice').hidden && /Compiling /.test(document.querySelector('#fmuBuildNoticeLog').textContent)`, 'The build log is not shown.');
@@ -17530,7 +17531,7 @@ class Heater(Node):
         } finally {
             await evaluate(window, `document.querySelector('#closeFmuBuildNotice')?.click()`).catch(() => {});
             await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
-            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app' });
@@ -17556,16 +17557,16 @@ class Heater(Node):
         const aboutLines = () => evaluate(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].map((item) => item.textContent)`);
         let savedFolder = null;
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU rebuilt.kjt')`);
-            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`);
-            assert.equal(await evaluate(window, `window.__debugFmuDrop(${JSON.stringify(fmuPath)}, 400, 300)`), true);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU rebuilt.kjt')`);
+            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
+            assert.equal(await evaluate(window, `window.__debugFmuDrop(${pageLiteral(fmuPath)}, 400, 300)`), true);
             await waitFor(window, `!document.querySelector('#nodeProgramFmuBuildActions').hidden && document.querySelector('#nodeProgramFmuBuild').textContent === ${trIn('cards.node.nodeProgramFmuBuild')}`, 'Build from its sources is not offered for an FMU with its own binary.', 20000);
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuUseOwn').hidden && document.querySelector('#nodeProgramFmuSaveWithBinary').hidden`), true, 'Nothing built yet: neither Use its own binary nor Save is offered.');
 
             // Build from its sources: asked, saying it has a binary of its own, then run in its place.
             const asked = await driver.answerDialogs({ button: tr('dialog.fmuBuild.build') }, async () => {
                 await evaluate(window, `document.querySelector('#nodeProgramFmuAbout').open = true; document.querySelector('#nodeProgramFmuBuild').click()`);
-                await waitFor(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${JSON.stringify(builtHere)}) && item.textContent.includes(${JSON.stringify(builtInPlace)}))`, 'About does not say its build runs in place of its own binary.', 120000);
+                await waitFor(window, `[...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${pageLiteral(builtHere)}) && item.textContent.includes(${pageLiteral(builtInPlace)}))`, 'About does not say its build runs in place of its own binary.', 120000);
             });
             assert.deepEqual(asked.map((dialog) => dialog.message), [tr('dialog.fmuBuild.message', { name: 'Dahlquist' })]);
             assert.match(asked[0].detail, trPattern('dialog.fmuBuild.hasOwnBinary', { files: ANY, compiler: ANY }, { within: true }));
@@ -17583,7 +17584,7 @@ class Heater(Node):
             await evaluate(window, `document.querySelector('.node-label-container[data-node="${node.id}"] .objectLabel')?.click()`);
             await waitFor(window, `!document.querySelector('#nodeProgramFmuUseOwn').hidden`, 'Use its own binary is not offered.', 20000);
             await evaluate(window, `document.querySelector('#nodeProgramFmuUseOwn').click()`);
-            await waitFor(window, `![...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${JSON.stringify(builtHere)})) && document.querySelector('#nodeProgramFmuUseOwn').hidden`, 'Use its own binary did not go back to it.', 20000);
+            await waitFor(window, `![...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${pageLiteral(builtHere)})) && document.querySelector('#nodeProgramFmuUseOwn').hidden`, 'Use its own binary did not go back to it.', 20000);
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuBuild').textContent`), tr('cards.node.nodeProgramFmuBuild'));
             assert.ok(!(await aboutLines()).some((line) => line.startsWith(builtHere)));
             const { path, bytes } = await driver.captureExport(async () => {
@@ -17608,7 +17609,7 @@ class Heater(Node):
             await evaluate(window, `document.querySelector('#settingsDialog').open && document.querySelector('#settingsClose').click()`).catch(() => {});
             await evaluate(window, `document.querySelector('#closeFmuBuildNotice')?.click()`).catch(() => {});
             await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
-            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             if (savedFolder) await rm(savedFolder, { recursive: true, force: true });
         }
     }, {
@@ -17619,7 +17620,7 @@ class Heater(Node):
     });
 
     await run('Add › FMU… in the web edition says FMUs run in the desktop app, and where to get it', async () => {
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'FMU.kjt')`);
         await evaluate(window, `document.querySelector('#addButton').click()`);
         await waitFor(window, `!document.querySelector('#addPalette').classList.contains('hidden')`, 'The Add menu did not open.');
         assert.equal(await evaluate(window, `document.querySelector('#addFmuRecent').hidden`), true);
@@ -17644,7 +17645,7 @@ class Heater(Node):
     await run('Replace with its FMU in the web edition says FMUs run in the desktop app', async () => {
         const { replacementHost } = await import('./fixtures/fmuReplacementHost.mjs');
         const { document: host } = replacementHost();
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(host)}, 'Controlled valve.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(host)}, 'Controlled valve.kjt')`);
         const label = `[...document.querySelectorAll('.subsystemLabel')].find((item) => item.querySelector('strong').textContent === 'Ported controller' && getComputedStyle(item.parentElement).display !== 'none')`;
         await waitFor(window, `Boolean(${label})`, 'The instance is not drawn.');
         await clickElement(window, `${label}.querySelector('strong')`);
@@ -17675,7 +17676,7 @@ class Heater(Node):
                 }
             ]
         };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'Reads.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Reads.kjt')`);
         await waitFor(window, `document.querySelectorAll('.programReadLabel').length === 1`, 'The program\'s read was not drawn.');
         assert.equal(await evaluate(window, `document.querySelector('.programReadLabel').textContent`), '→ level');
         assert.equal(await evaluate(window, `document.querySelector('.programReadLabel').title`), tr('cards.node.reads.oneStepLate', { node: 'Controller', input: 'level', source: 'Tank', symbol: 'level' }));
@@ -17683,7 +17684,7 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('.programReadLabel').click()`);
         await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === 'Controller'`, 'The label did not open the reading node.');
         // Reading its own state, it is not drawn.
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({ ...project, nodes: [project.nodes[0], { ...project.nodes[1], implementation: { ...project.nodes[1].implementation, bindings: [{ key: 'level', kind: 'state', stateId: 4 }] } }] })}, 'Reads.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({ ...project, nodes: [project.nodes[0], { ...project.nodes[1], implementation: { ...project.nodes[1].implementation, bindings: [{ key: 'level', kind: 'state', stateId: 4 }] } }] })}, 'Reads.kjt')`);
         await waitFor(window, `document.querySelectorAll('.programReadLabel').length === 0`, 'A read of its own state was drawn.');
     });
 
@@ -17699,7 +17700,7 @@ class Heater(Node):
         }
         const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Two FMUs.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Two FMUs.kjt')`);
             for (const [index, name] of ['Dahlquist', 'Feedthrough'].entries()) {
                 await driver.answerDialogs({ open: paths[name] }, async () => {
                     await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('#addFmuFromFile').click()`);
@@ -17738,8 +17739,8 @@ class Heater(Node):
                 document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
             })()`);
         } finally {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
-            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
@@ -17754,7 +17755,7 @@ class Heater(Node):
         await writeFile(fmuPath, await referenceFmuArchive('3.0', 'Dahlquist'));
         const field = (id, value) => evaluate(window, `(() => { const element = document.querySelector('${id}'); element.value = '${value}'; element.dispatchEvent(new Event('input', { bubbles: true })); element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Steps.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Steps.kjt')`);
             await driver.answerDialogs({ open: fmuPath }, async () => {
                 await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('#addFmuFromFile').click()`);
                 await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.kind === 'fmi'`, 'The FMU was not added.', 20000);
@@ -17787,9 +17788,9 @@ class Heater(Node):
                 document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
             })()`);
         } finally {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
-            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
@@ -17865,11 +17866,11 @@ class Heater(Node):
             assert.ok(await evaluate(tried, `JSON.stringify(document.querySelector('#nodeResultPlot').data.map((trace) => trace.name ?? trace.legendgroup ?? '')).includes(${trIn('cards.node.results.original')})`), 'The original run is on the plot.');
         } finally {
             if (tried && !tried.isDestroyed()) {
-                await evaluate(tried, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
+                await evaluate(tried, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
                 await tried.close();
             }
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
-            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
             await evaluate(window, `document.querySelector('#closeExportFmuNotice').click()`).catch(() => {});
         }
     }, { skip: !driver.capabilities.fmuExport && 'FMU export is in the desktop app only' });
@@ -17886,14 +17887,14 @@ class Heater(Node):
         const replacementPath = join(folder, 'VanDerPol.fmu');
         await writeFile(replacementPath, await referenceFmuArchive('3.0', 'VanDerPol'));
         const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version, name: entry.name })))`);
-        const uninstallAll = async () => { for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(fmu.guid)}, ${JSON.stringify(fmu.version)})`); };
+        const uninstallAll = async () => { for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`); };
         const save = async (fileName) => driver.captureExport(async () => {
             await evaluate(window, `document.querySelector('#saveButton').click()`);
-            await waitFor(window, `${JSON.stringify(['no', 'yes'].map((results) => tr('dialogs.save.saved', { encrypted: 'no', results })))}.some((said) => document.querySelector('#statusText').textContent.startsWith(said))`, 'The project was not saved.', 20000);
+            await waitFor(window, `${pageLiteral(['no', 'yes'].map((results) => tr('dialogs.save.saved', { encrypted: 'no', results })))}.some((said) => document.querySelector('#statusText').textContent.startsWith(said))`, 'The project was not saved.', 20000);
         }, { fileName, maxAttempts: 400 });
         try {
             await uninstallAll();
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Kept.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Kept.kjt')`);
             await driver.answerDialogs({ open: fmuPath }, async () => {
                 await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('#addFmuFromFile').click()`);
                 await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.kind === 'fmi'`, 'The FMU was not added.', 20000);
@@ -17901,7 +17902,7 @@ class Heater(Node):
             await waitFor(window, `!document.querySelector('#nodeProgramFmuKeep').hidden`, 'The card does not say where the FMU is kept.', 10000);
             // Its size is said once the FMU's ports are read, which comes after the line (under load, a moment after).
             const keptSized = trPattern('cards.node.fmu.keptSized', { size: ANY });
-            await waitFor(window, `new RegExp(${JSON.stringify(keptSized.source)}).test(document.querySelector('#nodeProgramFmuKeepText').textContent)`, 'The card does not say the FMU is kept in the file, with its size.', 10000)
+            await waitFor(window, `new RegExp(${pageLiteral(keptSized.source)}).test(document.querySelector('#nodeProgramFmuKeepText').textContent)`, 'The card does not say the FMU is kept in the file, with its size.', 10000)
                 .catch(async (error) => { throw new Error(`${error.message} It says: ${await evaluate(window, `document.querySelector('#nodeProgramFmuKeepText').textContent`)}`); });
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuKeepToggle').textContent`), tr('cards.node.fmu.linkInstead'));
             const archive = await referenceFmuArchive('3.0', 'Dahlquist');
@@ -17919,7 +17920,7 @@ class Heater(Node):
 
             // Another computer: the library without it. Opening the file puts it back, and the project runs.
             await uninstallAll();
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`);
             await driver.answerDialogs({ open: kept.path }, async () => {
                 await evaluate(window, `document.querySelector('#loadButton').click()`);
                 await waitFor(window, `window.__debugProject.serialize().nodes.length === 1`, 'The saved project did not open.', 20000);
@@ -17959,7 +17960,7 @@ class Heater(Node):
             const before = (await evaluate(window, `window.__debugProject.serialize()`)).nodes[0];
             await driver.answerDialogs({ open: replacementPath }, async () => {
                 await evaluate(window, `document.querySelector('#nodeProgramFmuReplace').click()`);
-                await waitFor(window, `window.__debugProject.serialize().nodes[0].implementation.fmuId !== ${JSON.stringify(before.implementation.fmuId)}`, 'The FMU was not replaced.', 20000);
+                await waitFor(window, `window.__debugProject.serialize().nodes[0].implementation.fmuId !== ${pageLiteral(before.implementation.fmuId)}`, 'The FMU was not replaced.', 20000);
             });
             const after = (await evaluate(window, `window.__debugProject.serialize()`)).nodes[0];
             assert.equal(after.name, 'Dahlquist', 'A name the node already has is kept.');
@@ -17969,7 +17970,7 @@ class Heater(Node):
             assert.equal(after.implementation.fmuLink, true, 'Still linked, as the person left it.');
             assert.notEqual(after.implementation.fmuSha256, before.implementation.fmuSha256);
         } finally {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Empty.kjt')`).catch(() => {});
             await uninstallAll().catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
@@ -18052,7 +18053,7 @@ class Heater(Node):
         })()`);
         try {
             await loadAuthoringProject({ edges: [{ ...singleSense, directionality: 'directed' }] });
-            const select = (selector, value) => evaluate(window, `(() => { const element = ${selector}; element.value = ${JSON.stringify(value)}; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            const select = (selector, value) => evaluate(window, `(() => { const element = ${selector}; element.value = ${pageLiteral(value)}; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
             const reference = JSON.stringify(['example.helloProvider', '0.1.0', 'example.helloWorld']);
             await openRelationship('Sense');
             await evaluate(window, writeRelationshipAs('plugin'));
@@ -18091,28 +18092,28 @@ class Heater(Node):
     // buttons are disabled: a click then is lost, as a person's would be, and the test waited for a step that never came.
     const waitForTourButton = async (selector) => {
         if (!selector.startsWith('.tourFloating')) return;
-        await waitFor(window, `(() => { const button = document.querySelector(${JSON.stringify(selector)}); return Boolean(button) && !button.hidden && !button.disabled; })()`,
+        await waitFor(window, `(() => { const button = document.querySelector(${pageLiteral(selector)}); return Boolean(button) && !button.hidden && !button.disabled; })()`,
             `The tour's ${selector} was not there to press.`, 15000);
     };
 
     await run('the guided tour takes a new user from an empty canvas to a first run, and can be skipped or gone back in', async () => {
         const step = () => evaluate(window, `window.__debugTour.step()`);
         const waitForStep = async (id) => {
-            try { await waitFor(window, `window.__debugTour.step() === ${JSON.stringify(id)}`, `The tour did not reach "${id}".`, 15000); } catch (error) {
+            try { await waitFor(window, `window.__debugTour.step() === ${pageLiteral(id)}`, `The tour did not reach "${id}".`, 15000); } catch (error) {
                 const facts = await evaluate(window, `JSON.stringify({ step: window.__debugTour.step(), error: document.querySelector('#editNodeError').textContent, dialog: document.querySelector('#runLaunchDialog').open, runError: document.querySelector('#runLaunchError').textContent, status: document.querySelector('#statusText').textContent, nodeCard: !document.querySelector('#nodeEditor').classList.contains('hidden'), nodes: window.__debugProject.serialize().nodes.map((node) => [node.name, node.states.length]), blockers: window.__debugTour.blockers() })`);
                 throw new Error(`${error.message} ${facts}`);
             }
         };
         const press = async (selector) => {
             await waitForTourButton(selector);
-            await evaluate(window, `document.querySelector(${JSON.stringify(selector)}).click()`);
+            await evaluate(window, `document.querySelector(${pageLiteral(selector)}).click()`);
         };
         const fill = () => press('.tourFloating .tourSecondary');
         const emptyDocument = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [], edges: [], subsystems: [], edgeGroups: [] };
         const start = async () => {
             // A run an earlier test started may still be finishing, and would put its result back after the project is replaced.
             await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'An earlier simulation did not finish.', 30000);
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(emptyDocument)}, 'tour.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(emptyDocument)}, 'tour.kjt')`);
             await waitFor(window, `document.querySelector('.modelStatus span')?.dataset.count === '0' && !window.__debugTour.blockers().hasResult && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
             await evaluate(window, `window.__debugTour.start()`);
             await waitForStep('welcome').catch(async (error) => { throw new Error(`${error.message} ${JSON.stringify(await evaluate(window, 'window.__debugTour.blockers()'))}`); });
@@ -18134,7 +18135,7 @@ class Heater(Node):
         await press('[data-add-kind="node"]');
         await waitForStep('firstNode');
         // The card never sits over what the person is working in: the card of the node or relationship just made, at the side.
-        const cardOverlaps = (selector) => evaluate(window, `(() => { const a = document.querySelector('.tourFloating').getBoundingClientRect(); const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top); })()`);
+        const cardOverlaps = (selector) => evaluate(window, `(() => { const a = document.querySelector('.tourFloating').getBoundingClientRect(); const b = document.querySelector(${pageLiteral(selector)}).getBoundingClientRect(); return Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top); })()`);
         await waitFor(window, `document.querySelector('.tourFloating .tourTitle').textContent.match(${trPatternIn('tutorials.firstModel.firstNode.title', { sourceInSentence: ANY })})`, 'The card did not describe the new node.');
         assert.equal(await evaluate(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`), true, 'New node did not open its card.');
         assert.equal(await cardOverlaps('#nodeEditor'), false, 'The tour card covers the new node\'s card.');
@@ -18174,9 +18175,9 @@ class Heater(Node):
         // Undoing an earlier step is noticed: a model with its second node gone sends a person at "run" back to it.
         await start();
         await press('.tourFloating .tourPrimary');
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(saved)}, 'tour.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(saved)}, 'tour.kjt')`);
         await waitForStep('run');
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({ ...saved, nodes: saved.nodes.slice(0, 1), edges: [] })}, 'tour.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({ ...saved, nodes: saved.nodes.slice(0, 1), edges: [] })}, 'tour.kjt')`);
         await waitFor(window, `!document.querySelector('.tourFloating .tourNotice').hidden`, 'The tour did not notice the missing node.');
         await press('.tourFloating > .tourLink');
         await waitForStep('secondNode');
@@ -18194,24 +18195,24 @@ class Heater(Node):
         };
         const empty = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], subsystems: [], nodes: [], edges: [], edgeGroups: [] };
         await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'An earlier simulation did not finish.', 30000);
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(grouped)}, 'grouped.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(grouped)}, 'grouped.kjt')`);
         await waitFor(window, `window.__debugProject.serialize().edgeGroups.length === 1`, 'The project\'s edge group was not loaded.');
         // Opened without one (a project saved before edge groups had none to write): none is left from the project before.
         const { edgeGroups: _dropped, ...withoutGroups } = { ...empty, nodes: [body(7, 'C')] };
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(withoutGroups)}, 'plain.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(withoutGroups)}, 'plain.kjt')`);
         await waitFor(window, `document.querySelector('.modelStatus span')?.dataset.count === '1'`, 'The second project did not load.');
         assert.deepEqual(await evaluate(window, `window.__debugProject.serialize().edgeGroups`), [], 'The edge group of the project before was kept.');
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(empty)}, 'empty.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(empty)}, 'empty.kjt')`);
     });
 
     // ---- Tutorials (docs/proposals/tutorials.md): the list, and each tutorial that starts from an example, played the whole way.
     const tutorialHelpers = () => {
         const press = async (selector) => {
             await waitForTourButton(selector);
-            await evaluate(window, `document.querySelector(${JSON.stringify(selector)}).click()`);
+            await evaluate(window, `document.querySelector(${pageLiteral(selector)}).click()`);
         };
         const waitForStep = async (id, timeout = 15000) => {
-            try { await waitFor(window, `window.__debugTour.step() === ${JSON.stringify(id)}`, `The tutorial did not reach "${id}".`, timeout); } catch (error) {
+            try { await waitFor(window, `window.__debugTour.step() === ${pageLiteral(id)}`, `The tutorial did not reach "${id}".`, timeout); } catch (error) {
                 const facts = await evaluate(window, `JSON.stringify({ tutorial: window.__debugTour.tutorial(), step: window.__debugTour.step(), status: document.querySelector('#statusText').textContent, tuning: document.querySelector('#parameterTuningStatus')?.textContent, blockers: window.__debugTour.blockers() })`);
                 throw new Error(`${error.message} ${facts}`);
             }
@@ -18219,25 +18220,25 @@ class Heater(Node):
         // A node's label by its exact name ("Thermal mass", not "Thermal mass copy"), among those on screen.
         // Waited for: a label joins the page with the frame after its node is made, which a costly frame before it puts off.
         const clickLabel = async (name) => {
-            const found = `(() => { const labels = [...document.querySelectorAll('.objectLabel')].filter((label) => label.getClientRects().length); return labels.find((label) => label.querySelector('strong')?.textContent === ${JSON.stringify(name)}) ?? labels.find((label) => label.textContent.includes(${JSON.stringify(name)})); })()`;
+            const found = `(() => { const labels = [...document.querySelectorAll('.objectLabel')].filter((label) => label.getClientRects().length); return labels.find((label) => label.querySelector('strong')?.textContent === ${pageLiteral(name)}) ?? labels.find((label) => label.textContent.includes(${pageLiteral(name)})); })()`;
             await waitFor(window, `Boolean(${found})`, `The label of ${name} was not on the canvas to click.`);
             await evaluate(window, `${found}.click()`);
         };
-        const cardOverlaps = (selector) => evaluate(window, `(() => { const a = document.querySelector('.tourFloating').getBoundingClientRect(); const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top); })()`);
+        const cardOverlaps = (selector) => evaluate(window, `(() => { const a = document.querySelector('.tourFloating').getBoundingClientRect(); const b = document.querySelector(${pageLiteral(selector)}).getBoundingClientRect(); return Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top); })()`);
         // A clean, empty project, so starting a tutorial asks nothing (the question about unsaved work is a native dialog on the desktop).
         const clean = async () => {
             await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'An earlier simulation did not finish.', 30000);
             if (await evaluate(window, `window.__debugTour.active()`)) await evaluate(window, `window.__debugTour.stop()`);
             const emptyDocument = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [], edges: [], subsystems: [], edgeGroups: [] };
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(emptyDocument)}, 'tutorial.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(emptyDocument)}, 'tutorial.kjt')`);
             // Empty by the model itself, not by the status line, which is in the app's language.
             await waitFor(window, `window.__debugCausalInference.document().nodes.length === 0 && !window.__debugTour.blockers().hasResult && !window.__debugTour.blockers().dirty`, 'The empty project did not load.');
         };
         // A step with something to read once it is done (a plot, the record of a run) waits for Next, as a person reads it and goes on.
         const readAndGoOn = async (id, timeout = 30000) => {
-            await waitFor(window, `window.__debugTour.step() === ${JSON.stringify(id)} && !document.querySelector('.tourFloating .tourPrimary').hidden`, `"${id}" did not offer Next once done.`, timeout);
+            await waitFor(window, `window.__debugTour.step() === ${pageLiteral(id)} && !document.querySelector('.tourFloating .tourPrimary').hidden`, `"${id}" did not offer Next once done.`, timeout);
             await press('.tourFloating .tourPrimary');
-            await waitFor(window, `window.__debugTour.step() !== ${JSON.stringify(id)}`, `Next on "${id}" did not move on.`);
+            await waitFor(window, `window.__debugTour.step() !== ${pageLiteral(id)}`, `Next on "${id}" did not move on.`);
         };
         return { press, waitForStep, clickLabel, cardOverlaps, clean, readAndGoOn };
     };
@@ -18258,7 +18259,7 @@ class Heater(Node):
         assert.equal(await evaluate(window, `Boolean(document.querySelector('.tutorialEntry[data-tutorial="liveTwin"] .tutorialEditionNote'))`), !driver.capabilities.multiWindow);
         assert.equal(await evaluate(window, `Boolean(document.querySelector('.tutorialEntry[data-tutorial="controllerFromAnotherTool"] .tutorialEditionNote'))`), !driver.capabilities.multiWindow, 'The controller tutorial runs an FMU: the desktop app only.');
         assert.match(await evaluate(window, `document.querySelector('.tutorialEntry[data-tutorial="calibrateTank"] .tutorialEntryMeta').textContent`), trPattern('tutorials.start.example', { example: 'Tank Calibration' }, { within: true }));
-        const search = (text) => evaluate(window, `(() => { const field = document.querySelector('#tutorialsSearch'); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        const search = (text) => evaluate(window, `(() => { const field = document.querySelector('#tutorialsSearch'); field.value = ${pageLiteral(text)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         await search('pid');
         // The two PID tutorials first, its title's match then a tag's; another language's words may match "pid" further down (Spanish "pida").
         assert.deepEqual((await evaluate(window, `[...document.querySelectorAll('.tutorialEntry')].map((entry) => entry.dataset.tutorial)`)).slice(0, 2), ['tuneController', 'controllerFromAnotherTool'], 'Its title first, then a tag.');
@@ -18316,7 +18317,7 @@ class Heater(Node):
         await new Promise((resolve) => setTimeout(resolve, 400));
         assert.equal(await evaluate(window, `window.__debugTour.step()`), 'addData', 'Downloading the file is not choosing it.');
         // Choosing it through "Choose CSV file" (the file picker cannot be driven, so its file is handed over as the picker would).
-        await evaluate(window, `window.__debugParameterTuning.loadCsv(${JSON.stringify(shipped)}, 'tankCalibrationMeasured.csv')`);
+        await evaluate(window, `window.__debugParameterTuning.loadCsv(${pageLiteral(shipped)}, 'tankCalibrationMeasured.csv')`);
         await waitForStep('runFit');
         assert.match(await evaluate(window, `document.querySelector('#parameterTuningStatus').textContent`), trPattern('tuning.parsedMatched', { columns: 1, rows: ANY, matched: 1 }, { within: true }));
         await waitFor(window, `!document.querySelector('#runParameterTuning').disabled && !document.querySelector('#runParameterTuning').hidden`, 'Run fit was not offered.');
@@ -18603,7 +18604,7 @@ class Heater(Node):
         coupled.edges = [spring, back];
         coupled.runConfigurations = [{ id: 30, name: 'Default', globalTimeStep: 0.03125, outputInterval: 0.03125 }];
         coupled.activeRunConfigurationId = 30;
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify(coupled)}, 'coupledVerlet.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(coupled)}, 'coupledVerlet.kjt')`);
         await waitFor(window, `document.querySelectorAll('.node-label-container').length === 2 && document.querySelector('.documentTitle')?.textContent === 'coupledVerlet'`, 'The two masses did not load.');
 
         // Before the run: one warning, on the left mass, naming the right one, with Runge–Kutta 4 beside it and nothing else.
@@ -18689,7 +18690,7 @@ class Heater(Node):
         await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The Euler run did not end.', 60000);
         assert.equal((await evaluate(window, `window.__debugResults.summary()`)).resetsAtSubsteps.fired, 26, 'The card\'s 26 resets.');
         await press('#executionSummaryButton');
-        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent.includes(${JSON.stringify(tr('results.execution.resetsAtSubsteps', { count: 26, late: '0.01 s' }))})`, 'The execution summary did not say the resets were applied at substep ends, up to 0.01 s late.');
+        await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent.includes(${pageLiteral(tr('results.execution.resetsAtSubsteps', { count: 26, late: '0.01 s' }))})`, 'The execution summary did not say the resets were applied at substep ends, up to 0.01 s late.');
         await readAndGoOn('eulerSummary');
         // Back to Runge–Kutta 4 by the link under Method: the ring moves from it to Start.
         await waitForStep('runLocated');
@@ -18699,7 +18700,7 @@ class Heater(Node):
         await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not ready.', 15000);
         await press('#runButton');
         await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The Run dialog did not open.');
-        const ringOn = (selector) => `!document.querySelector('.tourRing').hidden && Math.abs(document.querySelector('.tourRing').getBoundingClientRect().top - document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top) < 8`;
+        const ringOn = (selector) => `!document.querySelector('.tourRing').hidden && Math.abs(document.querySelector('.tourRing').getBoundingClientRect().top - document.querySelector(${pageLiteral(selector)}).getBoundingClientRect().top) < 8`;
         await waitFor(window, ringOn('#runMethodParticipation .runUseRungeKutta4'), 'The ring was not on Use Runge–Kutta 4.');
         await evaluate(window, `document.querySelector('#runMethodParticipation .runUseRungeKutta4').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'rungeKutta4');
@@ -18814,7 +18815,7 @@ class Heater(Node):
             assert.equal(downloaded.bytes.toString('utf8'), recording);
         }
         // Chosen through "Choose CSV file" (handed over as the file picker would).
-        await evaluate(window, `window.__debugCausalInference.loadCsv(${JSON.stringify(recording)})`);
+        await evaluate(window, `window.__debugCausalInference.loadCsv(${pageLiteral(recording)})`);
         await waitForStep('runInference');
         await waitFor(window, `!document.querySelector('#runCausalInference').disabled`, 'Run inference was not offered.');
         await press('#runCausalInference');
@@ -18846,7 +18847,7 @@ class Heater(Node):
 
     // A tutorial's card is moved out of the way by dragging it anywhere but on its buttons (src/dragCard.mjs), and stays where it is put.
     const dragCard = (handle, selector, [dx, dy] = [-60, -120]) => evaluate(handle, `(() => {
-        const card = document.querySelector(${JSON.stringify(selector)});
+        const card = document.querySelector(${pageLiteral(selector)});
         const before = card.getBoundingClientRect();
         const at = { x: before.left + 40, y: before.top + 8 };
         const fire = (type, x, y, target = card) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1 }));
@@ -18895,8 +18896,8 @@ class Heater(Node):
         const { waitForStep, clean, readAndGoOn } = tutorialHelpers();
         // A real click at an element's centre, in whichever window it is.
         const clickAt = async (handle, selector) => {
-            await waitFor(handle, `(() => { const element = document.querySelector(${JSON.stringify(selector)}); return Boolean(element && element.getClientRects().length && !element.disabled); })()`, `${selector} was not there to press.`, 15000);
-            const point = await evaluate(handle, `(() => { const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }; })()`);
+            await waitFor(handle, `(() => { const element = document.querySelector(${pageLiteral(selector)}); return Boolean(element && element.getClientRects().length && !element.disabled); })()`, `${selector} was not there to press.`, 15000);
+            const point = await evaluate(handle, `(() => { const rect = document.querySelector(${pageLiteral(selector)}).getBoundingClientRect(); return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }; })()`);
             await handle.click(point);
         };
         for (const id of ['liveTwin', 'refitTwin']) {
@@ -18910,7 +18911,7 @@ class Heater(Node):
             else await twin.hide();
             await waitFor(twin, `document.hidden`, minimizes ? 'The twin window was not minimized.' : 'The twin window was not hidden.');
             await window.focus();
-            assert.equal(await evaluate(window, `window.__debugTour.startTutorial(${JSON.stringify(id)})`), true);
+            assert.equal(await evaluate(window, `window.__debugTour.startTutorial(${pageLiteral(id)})`), true);
             await waitForStep('welcome');
             for (const until = Date.now() + 10000; !await twin.isDestroyed() && Date.now() < until;) await new Promise((resolve) => setTimeout(resolve, 100));
             assert.equal(await twin.isDestroyed(), true, `${id}: the twin window left from before was not closed as the tutorial started.`);
@@ -18923,7 +18924,7 @@ class Heater(Node):
             twin = await driver.waitForNewHandle(beforeSkip, { titleIncludes: tr('twin.titleBar.liveTwin') }, 15000);
             await waitFor(twin, `!document.hidden`, `${id}: the twin window was not brought up.`);
             const title = tr(id === 'refitTwin' ? 'tutorials.refitTwin.chooseDemo.title' : 'tutorials.liveTwin.chooseDemo.title');
-            await waitFor(twin, `!document.querySelector('#tutorialBanner').hidden && document.querySelector('#tutorialBannerTitle').textContent === ${JSON.stringify(title)}`, `${id}: the next step was not shown in the twin window.`);
+            await waitFor(twin, `!document.querySelector('#tutorialBanner').hidden && document.querySelector('#tutorialBannerTitle').textContent === ${pageLiteral(title)}`, `${id}: the next step was not shown in the twin window.`);
             assert.equal(await evaluate(window, `document.querySelector('.tourFloating .tourNotice').hidden`), true, `${id}: the skip was reported undone.`);
             if (id === 'refitTwin') {
                 // Step 2 by hand, as its text says: "See a demonstration", "Data arrives" at 60×, "A rig that drifts".
@@ -19005,7 +19006,7 @@ class Heater(Node):
 
     await run('the steering tutorial binds W and S to the joint\'s target angle in Settings and steers it with them in a real-time run', async () => {
         const { press, waitForStep, clickLabel, clean, readAndGoOn } = tutorialHelpers();
-        const key = (type, code) => evaluate(window, `window.dispatchEvent(new KeyboardEvent(${JSON.stringify(type)}, { code: ${JSON.stringify(code)}, bubbles: true, cancelable: true }))`);
+        const key = (type, code) => evaluate(window, `window.dispatchEvent(new KeyboardEvent(${pageLiteral(type)}, { code: ${pageLiteral(code)}, bubbles: true, cancelable: true }))`);
         await clean();
         await evaluate(window, `window.__debugSteering.steering.save({ bindings: [] })`);
         try {
@@ -19117,7 +19118,7 @@ class Heater(Node):
             await waitForStep(step, step === 'library' ? 120000 : 20000);
             await waitFor(window, `!document.querySelector('.tourFloating .tourSkipStep').hidden && !document.querySelector('.tourFloating .tourSkipStep').disabled`, `${step} offered no Skip this step.`);
             await press('.tourFloating .tourSkipStep');
-            await waitFor(window, `window.__debugTour.step() !== ${JSON.stringify(step)}`, `Skipping ${step} did not move on.`, 180000);
+            await waitFor(window, `window.__debugTour.step() !== ${pageLiteral(step)}`, `Skipping ${step} did not move on.`, 180000);
             assert.equal(await evaluate(window, `document.querySelector('.tourFloating .tourNotice').hidden`), true, `After skipping ${step}, a step was reported undone.`);
         }
         assert.equal(await evaluate(window, `window.__debugTour.step()`), 'finish');
@@ -19142,7 +19143,7 @@ class Heater(Node):
         const { press, waitForStep, clean, readAndGoOn } = tutorialHelpers();
         const left = 'Left joystick (simulated)';
         const right = 'Right joystick (simulated)';
-        const axis = (pad, index, value) => evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.moveAxis(${JSON.stringify(pad)}, ${index}, ${value}); devices.poll(); })()`);
+        const axis = (pad, index, value) => evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.moveAxis(${pageLiteral(pad)}, ${index}, ${value}); devices.poll(); })()`);
         const tipHeight = () => evaluate(window, `(() => { const project = window.__debugProject.serialize(); const tip = project.nodes.find((node) => node.name === 'Bucket tip'); const id = tip.states.find((state) => state.symbol === 'height').id; return window.__debugSteering.result()?.samples.at(-1)?.states.find((entry) => entry.stateId === id)?.value ?? null; })()`);
         await clean();
         await evaluate(window, `window.__debugSteering.steering.save({ bindings: [] })`);
@@ -19168,14 +19169,14 @@ class Heater(Node):
             // the row names it and says to press a button, and so does the card.
             await evaluate(window, `window.__debugSteering.setConnectedControllers([])`);
             await waitFor(window, `document.querySelector('#controllerDevices .controllerNoDevice').textContent.includes(${trIn('settings.controllers.noneConnected')})`, 'Settings did not say nothing is connected to the computer.');
-            await evaluate(window, `window.__debugSteering.setConnectedControllers([{ name: ${JSON.stringify(left)}, vendorId: 0, productId: 0 }])`);
+            await evaluate(window, `window.__debugSteering.setConnectedControllers([{ name: ${pageLiteral(left)}, vendorId: 0, productId: 0 }])`);
             await waitFor(window, `(document.querySelector('#controllerDevices .controllerNotSeen')?.textContent ?? '').includes(${trIn('settings.controllers.notSeenHint')})`, 'Settings did not name the controller that is connected but not seen.');
             await waitFor(window, `document.querySelector('.tourFloating .tourStatus').textContent.includes(${trIn('tutorials.driveWithJoysticks.connect.status.connectedNotSeen', { names: left })})`, 'The card did not say to press a button on the connected joystick.');
-            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.connectGamepad(${JSON.stringify(left)}, { axes: 2, buttons: 4 }); devices.poll(); })()`);
+            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.connectGamepad(${pageLiteral(left)}, { axes: 2, buttons: 4 }); devices.poll(); })()`);
             await waitFor(window, `!document.querySelector('#controllerDevices .controllerNotSeen')`, 'The joystick, once seen, was still listed as not seen.');
             await waitFor(window, `[${trPatternIn('tutorials.driveWithJoysticks.connect.status.tooFew', { count: 1, names: gamepadName(left), axes: 2 }, { within: true })}, ${trPatternIn('tutorials.driveWithJoysticks.connect.status.tooFewAnotherConnected', { count: 1, names: gamepadName(left), axes: 2, notSeen: ANY }, { within: true })}].some((pattern) => pattern.test(document.querySelector('.tourFloating .tourStatus').textContent))`, 'The card did not say one joystick is not enough.').catch(async (error) => { throw new Error(`${error.message} It said: ${await evaluate(window, `document.querySelector('.tourFloating .tourStatus').textContent`)}`); });
             assert.equal(await evaluate(window, `window.__debugTour.step()`), 'connect', 'One joystick of two axes is not four.');
-            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.connectGamepad(${JSON.stringify(right)}, { axes: 2, buttons: 4 }); devices.poll(); })()`);
+            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.connectGamepad(${pageLiteral(right)}, { axes: 2, buttons: 4 }); devices.poll(); })()`);
             await waitForStep('bind');
             // Settings › Controllers lists both, each with its two axes and four buttons, moving as they are moved.
             await waitFor(window, `document.querySelectorAll('#controllerDevices .controllerDevice[data-device-id]').length === 2`, 'Settings did not list the two joysticks.');
@@ -19184,9 +19185,9 @@ class Heater(Node):
             assert.equal(await evaluate(window, `document.querySelectorAll('#controllerDevices [data-device-id="Left joystick (simulated)"] .controllerOutline [data-button]').length`), 4);
             await axis(left, 0, 0.8);
             await waitFor(window, `document.querySelector('#controllerDevices .controllerKnob[data-pad="Left joystick (simulated)"]').classList.contains('moved')`, 'The drawn stick did not follow the joystick.');
-            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.setButton(${JSON.stringify(left)}, 2, 1); devices.poll(); })()`);
+            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.setButton(${pageLiteral(left)}, 2, 1); devices.poll(); })()`);
             await waitFor(window, `document.querySelector('#controllerDevices .controllerOutline [data-pad="Left joystick (simulated)"][data-button="2"]').classList.contains('active')`, 'The drawn button did not light up.');
-            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.setButton(${JSON.stringify(left)}, 2, 0); devices.poll(); })()`);
+            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.setButton(${pageLiteral(left)}, 2, 0); devices.poll(); })()`);
             await axis(left, 0, 0);
             // Bound by hand, as the card says: Bind beside Swing command, the left joystick moved, and the page goes on to each command not
             // bound yet by itself, the card saying which control to move for it.
@@ -19203,7 +19204,7 @@ class Heater(Node):
             const order = [['swingCommand', left, 0, 'boomCommand'], ['boomCommand', right, 1, 'stickCommand'], ['stickCommand', left, 1, 'bucketCommand']];
             for (const [symbol, pad, index, next] of order) {
                 await axis(pad, index, 0.9);
-                await waitFor(window, `window.__debugSteering.steering.document.bindings.some((binding) => binding.parameter.symbol === ${JSON.stringify(symbol)})`, `${symbol} was not bound.`);
+                await waitFor(window, `window.__debugSteering.steering.document.bindings.some((binding) => binding.parameter.symbol === ${pageLiteral(symbol)})`, `${symbol} was not bound.`);
                 // Still held over, the control just bound is not taken again for the next command.
                 await waitFor(window, `document.querySelector('.controllerParameter[data-symbol="${next}"]')?.classList.contains('listening')`, `The page did not go on to ${next}.`);
                 await new Promise((resolve) => setTimeout(resolve, 150));
@@ -19216,7 +19217,7 @@ class Heater(Node):
             // The last by skipping: bound to its axis the same way, the three made by hand kept as they are, and nothing listened for.
             await press('.tourFloating .tourSkipStep');
             await waitForStep('startRun');
-            assert.deepEqual(await evaluate(window, `window.__debugSteering.steering.document.bindings.filter((binding) => binding.device.id === ${JSON.stringify(right)}).map((binding) => [binding.parameter.symbol, binding.control.index])`), [['boomCommand', 1], ['bucketCommand', 0]]);
+            assert.deepEqual(await evaluate(window, `window.__debugSteering.steering.document.bindings.filter((binding) => binding.device.id === ${pageLiteral(right)}).map((binding) => [binding.parameter.symbol, binding.control.index])`), [['boomCommand', 1], ['bucketCommand', 0]]);
             assert.equal(await evaluate(window, `Boolean(document.querySelector('.controllerParameter.listening'))`), false, 'Skipping left the page waiting for a control.');
             await press('#settingsClose');
             await press('.tourFloating .tourSkipStep');
@@ -19277,7 +19278,7 @@ class Heater(Node):
             // The real-time run is stopped rather than left to play out its minute, for the scenarios after.
             await evaluate(window, `document.querySelector('#simulationStop')?.click()`);
             await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The run did not stop.', 15000).catch(() => {});
-            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.disconnectGamepad(${JSON.stringify(left)}); devices.disconnectGamepad(${JSON.stringify(right)}); devices.poll(); window.__debugSteering.setConnectedControllers(undefined); return window.__debugSteering.steering.save({ bindings: [] }); })()`);
+            await evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.disconnectGamepad(${pageLiteral(left)}); devices.disconnectGamepad(${pageLiteral(right)}); devices.poll(); window.__debugSteering.setConnectedControllers(undefined); return window.__debugSteering.steering.save({ bindings: [] }); })()`);
         }
     }, { skip: !driver.capabilities.multiWindow && 'the joystick tutorial is for the desktop app' });
 
@@ -19325,12 +19326,12 @@ class Heater(Node):
                 fakeOllama.models.add('qwen3.5:4b');
                 await evaluate(window, `(async () => {
                     const { configurations } = await window.aiProviders.listConfigurations();
-                    const kept = configurations.find((configuration) => configuration.model === 'qwen3.5:4b' && configuration.endpoint === ${JSON.stringify(fakeOllama.endpoint)})
-                        ?? await window.aiProviders.saveConfiguration({ name: 'Qwen3.5 4B', provider: 'ollama', endpoint: ${JSON.stringify(fakeOllama.endpoint)}, model: 'qwen3.5:4b', timeoutSeconds: 120, think: false });
+                    const kept = configurations.find((configuration) => configuration.model === 'qwen3.5:4b' && configuration.endpoint === ${pageLiteral(fakeOllama.endpoint)})
+                        ?? await window.aiProviders.saveConfiguration({ name: 'Qwen3.5 4B', provider: 'ollama', endpoint: ${pageLiteral(fakeOllama.endpoint)}, model: 'qwen3.5:4b', timeoutSeconds: 120, think: false });
                     await window.aiProviders.setActiveConfiguration(kept.uuid);
                 })()`);
             }
-            assert.equal(await evaluate(window, `window.__debugTour.startTutorial(${JSON.stringify(id)})`), true);
+            assert.equal(await evaluate(window, `window.__debugTour.startTutorial(${pageLiteral(id)})`), true);
             await waitFor(window, `window.__debugTour.step() === 'welcome'`, `${id} did not start.`);
             await press('.tourFloating .tourPrimary');
             await waitFor(window, `window.__debugTour.step() !== 'welcome'`, `${id}: Start did not move on.`);
@@ -19346,7 +19347,7 @@ class Heater(Node):
                 // A step with nothing to do (something to read) waits for Next.
                 if (!await evaluate(window, `document.querySelector('.tourFloating .tourPrimary').hidden`)) {
                     await press('.tourFloating .tourPrimary');
-                    await waitFor(window, `window.__debugTour.step() !== ${JSON.stringify(step)}`, `${id}: Next on ${step} did not move on.`);
+                    await waitFor(window, `window.__debugTour.step() !== ${pageLiteral(step)}`, `${id}: Next on ${step} did not move on.`);
                     await checkNextStep(id, step);
                     continue;
                 }
@@ -19356,7 +19357,7 @@ class Heater(Node):
                 else await press('.tourFloating .tourSkipStep');
                 // Skipping a restart loads the window again, and the tutorial carries on a moment after: until then there is no step, which
                 // is not the next one.
-                await waitFor(window, `Boolean(window.__debugTour?.active()) && ![null, ${JSON.stringify(step)}].includes(window.__debugTour.step())`, `${id}: skipping ${step} did not move on.`, 300000);
+                await waitFor(window, `Boolean(window.__debugTour?.active()) && ![null, ${pageLiteral(step)}].includes(window.__debugTour.step())`, `${id}: skipping ${step} did not move on.`, 300000);
                 assert.equal(await evaluate(window, `document.querySelector('.tourFloating .tourNotice').hidden`), true, `${id}: after skipping ${step}, a step was reported undone: ${await evaluate(window, `document.querySelector('.tourFloating .tourNotice').textContent`)}`);
                 await checkNextStep(id, step);
             }
@@ -19479,7 +19480,7 @@ class Heater(Node):
             if (id === 'fmuRoundTrip' || id === 'controllerFromAnotherTool') {
                 await evaluate(window, `document.querySelector('#closeCompareOriginal')?.click()`);
                 const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`);
-                for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+                for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
             }
         }
     }, { buildsFmusWhenAsked: true });
@@ -19563,7 +19564,7 @@ class Heater(Node):
             await putAwayLeftovers();
             await leaveCleanProject();
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
-            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
         }
     }, { skip: !driver.capabilities.fmuExport && 'the controller tutorial is for the desktop app, which runs FMUs', buildsFmusWhenAsked: true });
 
@@ -19580,16 +19581,16 @@ class Heater(Node):
             ]
         };
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(room)}, 'Room.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(room)}, 'Room.kjt')`);
             await waitFor(window, `document.querySelectorAll('.node-label-container').length === 2`, 'The room did not load.');
             const path = await evaluate(window, `window.tutorials.fmuPath('pidController/PidController.fmu')`);
-            assert.ok(await evaluate(window, `window.__debugFmuDrop(${JSON.stringify(path)}, 900, 400)`), 'The FMU was not added.');
+            assert.ok(await evaluate(window, `window.__debugFmuDrop(${pageLiteral(path)}, 900, 400)`), 'The FMU was not added.');
             await waitFor(window, `window.__debugProject.serialize().nodes.some((node) => node.name === 'PidController')`, 'The FMU node was not made.', 30000);
             // As a file keeps it: setpoint connected first, then measurement; the rest left to the FMU.
             const document_ = await savedProject();
             const pid = document_.nodes.find((node) => node.name === 'PidController');
             pid.implementation.bindings = [{ key: 'setpoint', kind: 'state', nodeId: 1, stateId: 2 }, { key: 'measurement', kind: 'state', nodeId: 10, stateId: 11 }];
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(document_)}, 'Room.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(document_)}, 'Room.kjt')`);
             await waitFor(window, `document.querySelectorAll('.node-label-container').length === 3`, 'The reopened project did not load.');
             const implementationNow = async () => (await savedProject()).nodes.find((node) => node.name === 'PidController').implementation;
             const before = JSON.stringify(await implementationNow());
@@ -19617,7 +19618,7 @@ class Heater(Node):
             await putAwayLeftovers();
             await leaveCleanProject();
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
-            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
         }
     }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app', buildsFmusWhenAsked: true });
 
@@ -19639,13 +19640,13 @@ class Heater(Node):
             await waitFor(window, `document.querySelector('#statusText').textContent.startsWith(${trIn('notices.fmu.added', { name: 'PidController', reused: 'false', beside: '', built: 'false' })})`, 'The FMU was not said to be added.', 15000);
         };
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(room)}, 'Room.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(room)}, 'Room.kjt')`);
             await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The room did not load.');
             // The labels at their fullest, as in the bug hunt's screen.
             await evaluate(window, `(() => { const button = document.querySelector('[data-detail="nodes"]'); for (let guard = 0; guard < 3 && button.dataset.mode !== 'expanded'; guard += 1) button.click(); })()`);
             const path = await evaluate(window, `window.tutorials.fmuPath('pidController/PidController.fmu')`);
             // Into the library first, as the tutorial's "Put it in my library" does, then added twice from Add (+).
-            assert.ok(await evaluate(window, `window.extensions.addFmu(${JSON.stringify(path)}).then((added) => Boolean(added && !added.error))`), 'The FMU was not put in the library.');
+            assert.ok(await evaluate(window, `window.extensions.addFmu(${pageLiteral(path)}).then((added) => Boolean(added && !added.error))`), 'The FMU was not put in the library.');
             await addFromMenu(1);
             await addFromMenu(2);
             const names = (await savedProject()).nodes.filter((node) => node.implementation?.kind === 'fmi').map((node) => node.name);
@@ -19674,7 +19675,7 @@ class Heater(Node):
             await putAwayLeftovers();
             await leaveCleanProject();
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
-            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
         }
     }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app', buildsFmusWhenAsked: true });
 
@@ -19694,13 +19695,13 @@ class Heater(Node):
         };
         const fmuIdOf = async () => (await savedProject()).nodes.find((node) => node.name === 'PidController').id;
         const terminal = (id, role, key) => `document.querySelector('.boxPort[data-box="n${id}"][data-box-port="${role}"][data-port-key="${key}"]')`;
-        const labelOf = (name) => `[...document.querySelectorAll('.node-label-container')].find((label) => label.querySelector('strong')?.textContent === ${JSON.stringify(name)})?.querySelector('.objectLabel')`;
+        const labelOf = (name) => `[...document.querySelectorAll('.node-label-container')].find((label) => label.querySelector('strong')?.textContent === ${pageLiteral(name)})?.querySelector('.objectLabel')`;
         const setLabels = (mode) => evaluate(window, `(() => { const button = document.querySelector('[data-detail="nodes"]'); for (let guard = 0; guard < 4 && button.dataset.mode !== '${mode}'; guard += 1) button.click(); })()`);
         try {
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(room)}, 'Room.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(room)}, 'Room.kjt')`);
             await waitFor(window, `document.querySelectorAll('.node-label-container').length === 3`, 'The room did not load.');
             const path = await evaluate(window, `window.tutorials.fmuPath('pidController/PidController.fmu')`);
-            assert.ok(await evaluate(window, `window.__debugFmuDrop(${JSON.stringify(path)}, 900, 400)`), 'The FMU was not added.');
+            assert.ok(await evaluate(window, `window.__debugFmuDrop(${pageLiteral(path)}, 900, 400)`), 'The FMU was not added.');
             await waitFor(window, `window.__debugProject.serialize().nodes.some((node) => node.name === 'PidController')`, 'The FMU node was not made.', 30000);
             // Measurement reads the room (below), setpoint the setpoint (above): the bug hunt's picture. Both sources are on the left, so each
             // read ends at its terminal's left edge, the one facing it (a blog writer's reading of HeatedRoomPid.kjt).
@@ -19708,7 +19709,7 @@ class Heater(Node):
             const pid = document_.nodes.find((node) => node.name === 'PidController');
             pid.position = [4, 0, 0];
             pid.implementation.bindings = [{ key: 'measurement', kind: 'state', nodeId: 10, stateId: 11 }, { key: 'setpoint', kind: 'state', nodeId: 1, stateId: 2 }];
-            await evaluate(window, `window.__debugProject.load(${JSON.stringify(document_)}, 'Room.kjt')`);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(document_)}, 'Room.kjt')`);
             await setLabels('expanded');
             const id = await fmuIdOf();
             await waitFor(window, `Boolean(${terminal(id, 'input', 'measurement')}) && Boolean(${terminal(id, 'input', 'setpoint')})`, 'The FMU has no terminals.', 15000);
@@ -19745,7 +19746,7 @@ class Heater(Node):
             // The FMU's own output to its own input, as Connect to… offers "this.command": accepted, the same entry the card writes.
             await dragBetween(window, await centreOf(window, terminal(id, 'output', 'command')), await centreOf(window, terminal(id, 'input', 'measurement')));
             const commandId = (await savedProject()).nodes.find((node) => node.id === id).states.find((state) => state.symbol === 'command').id;
-            await waitFor(window, `JSON.stringify(window.__debugProject.serialize().nodes.find((node) => node.id === ${id}).implementation.bindings.find((binding) => binding.key === 'measurement')) === ${JSON.stringify(JSON.stringify({ key: 'measurement', kind: 'state', stateId: commandId }))}`, `The FMU's own output was not connected to its input. ${await evaluate(window, `document.querySelector('#statusText').textContent`)}`);
+            await waitFor(window, `JSON.stringify(window.__debugProject.serialize().nodes.find((node) => node.id === ${id}).implementation.bindings.find((binding) => binding.key === 'measurement')) === ${pageLiteral(JSON.stringify({ key: 'measurement', kind: 'state', stateId: commandId }))}`, `The FMU's own output was not connected to its input. ${await evaluate(window, `document.querySelector('#statusText').textContent`)}`);
             // Compact labels: a drop at the middle of the room's name asks which of its two states, whatever row grew under the pointer.
             await setLabels('compact');
             await waitForCanvasAtRest(window);
@@ -19763,7 +19764,7 @@ class Heater(Node):
             await putAwayLeftovers();
             await leaveCleanProject();
             const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
-            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+            for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
         }
     }, { skip: !driver.capabilities.fmuExport && 'FMUs run in the desktop app', buildsFmusWhenAsked: true });
 
@@ -19771,8 +19772,8 @@ class Heater(Node):
     await run('a long status message is shortened on the bar, whole on hover, and never pushes Run or Add off screen', async () => {
         await putAwayLeftovers();
         const message = `Setpoint.${'heaterPowerDeliveredByTheVeryLongNamedUpstreamSupplyNetworkSegmentNumberFortyTwo'.repeat(3)} is already set by "${'x'.repeat(200)}": remove that relationship first.`;
-        await evaluate(window, `document.querySelector('#statusText').textContent = ${JSON.stringify(message)}`);
-        await waitFor(window, `document.querySelector('#validationSummary').title === ${JSON.stringify(message)}`, 'The whole message is not given on hover.');
+        await evaluate(window, `document.querySelector('#statusText').textContent = ${pageLiteral(message)}`);
+        await waitFor(window, `document.querySelector('#validationSummary').title === ${pageLiteral(message)}`, 'The whole message is not given on hover.');
         const layout = await evaluate(window, `(() => { const run = document.querySelector('#runButton').getBoundingClientRect(); const add = document.querySelector('#addButton').getBoundingClientRect(); return { runRight: run.right, addLeft: add.left, addWidth: add.width, width: window.innerWidth }; })()`);
         assert.ok(layout.runRight <= layout.width && layout.addWidth > 0 && layout.addLeft >= 0, `Run or Add left the screen: ${JSON.stringify(layout)}`);
         await putAwayLeftovers();
@@ -19786,7 +19787,7 @@ class Heater(Node):
             await evaluate(window, `(() => { window.__realExtensionsList = window.__realExtensionsList ?? window.extensions.list; window.extensions.list = async () => [{ packageType: 'fmu', packageId: 'pid', version: '1.0.0', name: 'PidController', manifest: { fmiVersion: '2.0' } }]; })()`);
         } else {
             const path = await evaluate(window, `window.tutorials.fmuPath('pidController/PidController.fmu')`);
-            assert.ok(await evaluate(window, `window.extensions.addFmu(${JSON.stringify(path)}).then((added) => Boolean(added && !added.error))`), 'The FMU was not put in the library.');
+            assert.ok(await evaluate(window, `window.extensions.addFmu(${pageLiteral(path)}).then((added) => Boolean(added && !added.error))`), 'The FMU was not put in the library.');
         }
         try {
             await evaluate(window, `document.querySelector('#addButton').click()`);
@@ -19809,7 +19810,7 @@ class Heater(Node):
             if (driver.kind !== 'playwright') {
                 await leaveCleanProject();
                 const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`).catch(() => []);
-                for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${JSON.stringify(guid)}, ${JSON.stringify(version)})`).catch(() => {});
+                for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
             }
         }
     }, { buildsFmusWhenAsked: true });
@@ -19887,7 +19888,7 @@ class Heater(Node):
         // Its choices, not the language picker's own buttons beside them.
         assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#emptyCanvasState section > div button')].filter((button) => !button.closest('#emptyCanvasLanguage')).map((button) => button.textContent)`), ['firstSteps.emptyCanvasTutorial', 'firstSteps.emptyCanvasExample', 'firstSteps.emptyCanvasLater', 'firstSteps.emptyCanvasDismiss'].map((key) => tr(key)));
         // Over a model it steps aside, and is back on an empty canvas while it has not been dismissed.
-        await evaluate(window, `window.__debugProject.load(${JSON.stringify({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [{ id: 1, name: 'Heater', position: [0, 0, 0], sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, states: [{ id: 2, name: 'Temperature', symbol: 'temperature', initialValue: 300 }] }], edges: [], subsystems: [], edgeGroups: [] })}, 'one node.kjt')`);
+        await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [{ id: 1, name: 'Heater', position: [0, 0, 0], sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#888888' }, states: [{ id: 2, name: 'Temperature', symbol: 'temperature', initialValue: 300 }] }], edges: [], subsystems: [], edgeGroups: [] })}, 'one node.kjt')`);
         await waitFor(window, `document.querySelector('.modelStatus span').dataset.count === '1' && ${cardHidden}`, 'The empty canvas card stayed over a model.');
         await clean();
         await waitFor(window, `!${cardHidden}`, 'The first steps were not offered again on an empty canvas before being dismissed.');
@@ -19953,7 +19954,7 @@ class Heater(Node):
         const opened = [];
         const openLink = async (path) => {
             const before = driver.allHandles();
-            await evaluate(window, `(() => { window.open(new URL(${JSON.stringify(path)}, location.href).href, '_blank'); })()`);
+            await evaluate(window, `(() => { window.open(new URL(${pageLiteral(path)}, location.href).href, '_blank'); })()`);
             const page = await driver.waitForNewHandle(before, {}, 15000);
             opened.push(page);
             for (let tries = 0; tries < 150; tries += 1) {

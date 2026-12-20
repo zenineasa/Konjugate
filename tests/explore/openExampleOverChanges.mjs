@@ -7,6 +7,8 @@
 // Changes the new project, then opens an example over it, which asks the native "Discard unsaved changes?". Answered Cancel first
 // (the change is kept), then Discard changes (the example opens), with a screenshot after each.
 
+import { pageLiteral } from '../pageLiteral.mjs';
+
 const nodeCount = `document.querySelectorAll('.node-label-container').length`;
 
 async function openExample(window, waitFor, title) {
@@ -14,8 +16,8 @@ async function openExample(window, waitFor, title) {
     // The explorer opens on its category tiles (or where it was left): every example is one tile away.
     await waitFor(window, `document.querySelector('#examplesExplorerDialog').open && (!document.querySelector('#examplesExplorerNav').hidden || document.querySelector('.examplesCategoryTile[data-facet="all"]'))`, 'The examples did not open.');
     await window.evaluate(`(() => { if (!document.querySelector('#examplesExplorerNav').hidden) document.querySelector('#examplesExplorerBack').click(); document.querySelector('.examplesCategoryTile[data-facet="all"]').click(); })()`);
-    await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === ${JSON.stringify(title)}))`, 'The examples did not show.');
-    await window.evaluate(`[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === ${JSON.stringify(title)}).click()`);
+    await waitFor(window, `Boolean([...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === ${pageLiteral(title)}))`, 'The examples did not show.');
+    await window.evaluate(`[...document.querySelectorAll('.examplesExplorerItem')].find((item) => item.querySelector('b').textContent === ${pageLiteral(title)}).click()`);
     await window.evaluate(`document.querySelector('#examplesExplorerLoad').click()`);
 }
 

@@ -8,11 +8,12 @@
 
 import { formatNumber, languageEntry, t, useLanguage } from '../src/i18n.mjs';
 import { interactionLanguage } from './interactionLanguage.mjs';
+import { pageLiteral } from './pageLiteral.mjs';
 
 await useLanguage(interactionLanguage, { unreviewed: !languageEntry(interactionLanguage)?.reviewed });
 
 export const tr = (key, values = {}) => t(key, values);
-export const trIn = (key, values = {}) => JSON.stringify(t(key, values));
+export const trIn = (key, values = {}) => pageLiteral(t(key, values));
 // A message that places elements (<0>…</0>, src/i18n.mjs) as its words read on screen: each placed part's own words, or what
 // `parts` gives for it by number (a name the app fills in there).
 const placed = (text, parts) => text.replace(/<(\d+)>([\s\S]*?)<\/\1>/g, (whole, index, inner) => (index in parts ? parts[index] : inner));
@@ -39,7 +40,7 @@ const patternSource = (key, values, within, parts = {}) => {
     return within ? source : `^${source}$`;
 };
 export const trPattern = (key, values = {}, { within = false, parts = {} } = {}) => new RegExp(patternSource(key, values, within, parts));
-export const trPatternIn = (key, values = {}, { within = false, parts = {} } = {}) => `new RegExp(${JSON.stringify(patternSource(key, values, within, parts))})`;
+export const trPatternIn = (key, values = {}, { within = false, parts = {} } = {}) => `new RegExp(${pageLiteral(patternSource(key, values, within, parts))})`;
 // A message whose count (the value `name`) is not known to the check: a RegExp for each plural form it may take, the count any number.
 // The other words given stand aside while the count is found, so a number in them is not taken for it.
 const anyCountSource = (key, values, name, options) => [1, 2, 5].map((count) => {
@@ -50,7 +51,7 @@ const anyCountSource = (key, values, name, options) => [1, 2, 5].map((count) => 
     return `(?:${source})`;
 }).join('|');
 export const trAnyCount = (key, values, name, options = {}) => new RegExp(anyCountSource(key, values, name, options));
-export const trAnyCountIn = (key, values, name, options = {}) => `new RegExp(${JSON.stringify(anyCountSource(key, values, name, options))})`;
+export const trAnyCountIn = (key, values, name, options = {}) => `new RegExp(${pageLiteral(anyCountSource(key, values, name, options))})`;
 
 // The word a pasted copy's name adds to the copied one's (canvas.paste.copyName with no name): "copy", "Kopie", ... so a
 // check can tell the original from its copy in any language.

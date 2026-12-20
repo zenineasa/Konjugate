@@ -12,6 +12,7 @@
 import { readFile, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { t } from '../../src/i18n.mjs';
+import { pageLiteral } from '../../tests/pageLiteral.mjs';
 
 const WIDTH = 1280;
 const HEIGHT = 800;
@@ -72,20 +73,20 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
     driver.setDialogPolicy((dialog) => (dialog.buttons?.includes(discard) ? { button: discard } : undefined));
 
     const evaluate = (expression) => window.evaluate(expression);
-    const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
-    const waitForSelectorOpen = (selector, timeout) => waitFor(window, `document.querySelector(${JSON.stringify(selector)})?.open`, `${selector} did not open.`, timeout);
+    const click = (selector) => evaluate(`document.querySelector(${pageLiteral(selector)}).click()`);
+    const waitForSelectorOpen = (selector, timeout) => waitFor(window, `document.querySelector(${pageLiteral(selector)})?.open`, `${selector} did not open.`, timeout);
     const complete = t('run.complete');
     // A parameter's value field, whatever the parameter: its label in this language, split where the name goes.
     const valueLabel = t('results.parameters.valueOf', { parameter: '\u0000' }).split('\u0000');
-    const statusSays = (text) => `document.querySelector('#statusText')?.textContent.startsWith(${JSON.stringify(text)})`;
+    const statusSays = (text) => `document.querySelector('#statusText')?.textContent.startsWith(${pageLiteral(text)})`;
 
     log(`language ${await evaluate('document.documentElement.lang')}: "${complete}"`);
     async function openExample(id) {
         await click('#exampleButton');
         await waitForSelectorOpen('#examplesExplorerDialog');
         await evaluate(`(() => { if (!document.querySelector('#examplesExplorerNav').hidden) document.querySelector('#examplesExplorerBack').click(); document.querySelector('.examplesCategoryTile[data-facet="all"]').click(); })()`);
-        await waitFor(window, `[...document.querySelectorAll('.examplesExplorerItem')].some((item) => (item.dataset.exampleId ?? '').includes(${JSON.stringify(id)}))`, `${id} is not listed among ${await evaluate(`[...document.querySelectorAll('.examplesExplorerItem')].map((item) => item.dataset.exampleId).join(', ')`)}.`);
-        await evaluate(`[...document.querySelectorAll('.examplesExplorerItem')].find((item) => (item.dataset.exampleId ?? '').includes(${JSON.stringify(id)})).click()`);
+        await waitFor(window, `[...document.querySelectorAll('.examplesExplorerItem')].some((item) => (item.dataset.exampleId ?? '').includes(${pageLiteral(id)}))`, `${id} is not listed among ${await evaluate(`[...document.querySelectorAll('.examplesExplorerItem')].map((item) => item.dataset.exampleId).join(', ')`)}.`);
+        await evaluate(`[...document.querySelectorAll('.examplesExplorerItem')].find((item) => (item.dataset.exampleId ?? '').includes(${pageLiteral(id)})).click()`);
         await click('#examplesExplorerLoad');
         await waitFor(window, `!document.querySelector('#examplesExplorerDialog').open && document.querySelectorAll('.node-label-container').length > 0`, `${id} did not open.`, 20000);
     }
@@ -101,7 +102,7 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
         await waitForSelectorOpen('#runLaunchDialog');
         await evaluate(`(() => {
             const time = document.querySelector('#runTargetTime');
-            time.value = ${JSON.stringify(String(targetTime))};
+            time.value = ${pageLiteral(String(targetTime))};
             time.dispatchEvent(new Event('input', { bubbles: true }));
             time.dispatchEvent(new Event('change', { bubbles: true }));
             const online = document.querySelector('#runOnlineMode');
@@ -143,7 +144,7 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
             await sleep(600);
             record.start();
             await sleep(600);
-            await evaluate(`window.__debugCausalInference.loadCsv(${JSON.stringify(csv)})`);
+            await evaluate(`window.__debugCausalInference.loadCsv(${pageLiteral(csv)})`);
             await waitFor(window, `!document.querySelector('#causalInferenceMappingSection').hidden`, 'The mapping did not show.', 10000);
             await sleep(1500);
             await click('#runCausalInference');
@@ -225,7 +226,7 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
             await sleep(900);
             await click('#forkHereButton');
             await sleep(900);
-            await evaluate(`(() => { const input = [...document.querySelectorAll('#forkParameterRows input[type=number]')].find((candidate) => { const label = candidate.getAttribute('aria-label') ?? ''; return label.startsWith(${JSON.stringify(valueLabel[0])}) && label.endsWith(${JSON.stringify(valueLabel[1])}); }); input.value = '0.4'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await evaluate(`(() => { const input = [...document.querySelectorAll('#forkParameterRows input[type=number]')].find((candidate) => { const label = candidate.getAttribute('aria-label') ?? ''; return label.startsWith(${pageLiteral(valueLabel[0])}) && label.endsWith(${pageLiteral(valueLabel[1])}); }); input.value = '0.4'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
             await sleep(900);
             await click('#confirmForkParameters');
             await waitForSelectorOpen('#runLaunchDialog');
@@ -253,7 +254,7 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
             await click('#parameterTuningButton');
             await sleep(500);
             const csv = await readFile(join(examplesFolder, 'tankCalibrationMeasured.csv'), 'utf8');
-            await evaluate(`window.__debugParameterTuning.loadCsv(${JSON.stringify(csv)}, 'tank.csv')`);
+            await evaluate(`window.__debugParameterTuning.loadCsv(${pageLiteral(csv)}, 'tank.csv')`);
             await waitFor(window, `!document.querySelector('#parameterTuningParametersSection').hidden`, 'The tuning data did not load.', 10000);
             await sleep(600);
             record.start();
@@ -269,7 +270,7 @@ export async function explore(driver, { window, waitFor, sleep, log, outputDirec
             await sleep(400);
             await click('#exportCodeButton');
             await waitForSelectorOpen('#exportCodeDialog');
-            const choose = (selector, value) => evaluate(`(() => { const select = document.querySelector(${JSON.stringify(selector)}); if (![...select.options].some((option) => option.value === ${JSON.stringify(value)})) return false; select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+            const choose = (selector, value) => evaluate(`(() => { const select = document.querySelector(${pageLiteral(selector)}); if (![...select.options].some((option) => option.value === ${pageLiteral(value)})) return false; select.value = ${pageLiteral(value)}; select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
             log('export options', await evaluate(`[...document.querySelectorAll('#exportCodeDialog select')].map((select) => select.id + ': ' + [...select.options].map((option) => option.value).join('/')).join(' | ')`));
             record.start();
             await sleep(1600);

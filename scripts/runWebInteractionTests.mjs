@@ -60,6 +60,11 @@ const server = spawn(process.execPath, ['scripts/serveWebShell.mjs', 'threads'],
 });
 
 let exitCode = 1;
+// A close that never settles (a browser whose page died under it, say) must not keep the run from ending: each is given a while.
+function settledWithin(promise, milliseconds) {
+    let timer;
+    return Promise.race([promise.catch(() => {}), new Promise((resolve) => { timer = setTimeout(resolve, milliseconds); })]).finally(() => clearTimeout(timer));
+}
 try {
     await waitForServerReady(server);
 
@@ -86,6 +91,8 @@ try {
         await context.addInitScript(() => { try { window.localStorage.setItem('konjugate.firstStepsDone', '1'); } catch { /* storage blocked: the card is offered */ } });
         const page = await context.newPage();
         page.on('pageerror', (error) => console.error('[browser:pageerror]', error));
+        // Every test after a crash fails at once with "Target page, context or browser has been closed": said here, once, plainly.
+        page.on('crash', () => console.error('[browser] The page crashed (out of memory, most likely): the tests from here on fail at once.'));
         await page.goto(`http://localhost:${port}/${interactionLanguage === 'en' ? '' : `?lang=${interactionLanguage}`}`, { waitUntil: 'load', timeout: 30000 });
         // The same readiness signal the suite already trusts elsewhere for a second Electron
         // window's own load (see interactionRunner.mjs's "Results Analysis timeline seek..." and
@@ -99,15 +106,19 @@ try {
             await runInteractionTests(driver);
             exitCode = 0;
         } finally {
-            await driver.dispose();
+            await settledWithin(driver.dispose(), 15000);
         }
     } finally {
-        await browser.close();
+        await settledWithin(browser.close(), 15000);
     }
 } catch (error) {
     console.error(error);
     exitCode = 1;
 } finally {
     server.kill();
-    process.exitCode = exitCode;
+    // Ended here, whatever is still open: a run that had printed its result once stayed alive for hours after its page crashed.
+    // Playwright stops the browser it launched as the process exits. What is still being written goes out first: a pipe is
+    // written to later on macOS, and the summary is the last thing printed.
+    await Promise.all([process.stdout, process.stderr].map((stream) => new Promise((resolve) => stream.write('', resolve))));
+    process.exit(exitCode);
 }

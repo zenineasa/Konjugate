@@ -13383,14 +13383,24 @@ export async function runInteractionTests(driver) {
         assert.ok(files.length >= 10, 'The shipped examples are missing.');
         for (const path of files) {
             const file = path.split('/').at(-1);
-            const content = await decodeProjectFile(await readFile(join(directory, path)));
+            // Sent once, without the file's indentation, and saved, opened again and compared in the page: a large example (the
+            // 1,000-neuron network's 54 MB of text) sent back and forth as script source, again and again, ran the page out of memory.
+            const content = JSON.stringify(JSON.parse(await decodeProjectFile(await readFile(join(directory, path)))));
             await evaluate(window, `window.__debugProject.load(${content}, ${JSON.stringify(file)})`);
             await waitFor(window, `document.querySelector('.documentTitle')?.textContent === ${JSON.stringify(file.replace(/\.kjt$/, ''))}`, `${file} did not open.`);
-            const once = await evaluate(window, `JSON.stringify(window.__debugProject.serialize())`);
-            assert.equal('component' in JSON.parse(once), false, `${file} was given a component block.`);
+            assert.equal(await evaluate(window, `(() => { window.__savedOnce = JSON.stringify(window.__debugProject.serialize()); return 'component' in JSON.parse(window.__savedOnce); })()`), false, `${file} was given a component block.`);
             assert.equal(await evaluate(window, `document.querySelectorAll('.rootPortTerminal').length`), 0, `${file} draws port terminals.`);
-            await evaluate(window, `window.__debugProject.load(${once}, ${JSON.stringify(file)})`);
-            assert.equal(await evaluate(window, `JSON.stringify(window.__debugProject.serialize())`), once, `${file} saves differently the second time.`);
+            await evaluate(window, `window.__debugProject.load(JSON.parse(window.__savedOnce), ${JSON.stringify(file)})`);
+            const difference = await evaluate(window, `(() => {
+                const once = window.__savedOnce;
+                const twice = JSON.stringify(window.__debugProject.serialize());
+                delete window.__savedOnce;
+                if (twice === once) return null;
+                let at = 0;
+                while (at < once.length && once[at] === twice[at]) at += 1;
+                return { once: once.slice(Math.max(0, at - 120), at + 120), twice: twice.slice(Math.max(0, at - 120), at + 120) };
+            })()`);
+            assert.equal(difference, null, `${file} saves differently the second time: ${JSON.stringify(difference)}`);
         }
     });
 

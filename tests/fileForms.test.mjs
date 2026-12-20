@@ -128,6 +128,26 @@ test('forms 2 and 3 cross-open with identical documents in Node and browser, and
     assert.ok(form1Resaved.equals(form1Plain));
 });
 
+test('the browser codec writes the same gzip header on every system: Chromium on Linux says 3 for its system, the file says 19 as on a Mac', async (context) => {
+    // CompressionStream as Chromium and Node on Linux run it: the gzip header's operating-system byte (the tenth) is 3.
+    const NativeCompressionStream = globalThis.CompressionStream;
+    globalThis.CompressionStream = class extends TransformStream {
+        constructor(format) {
+            const native = new NativeCompressionStream(format);
+            let first = true;
+            const linux = new TransformStream({ transform(chunk, controller) { if (first && chunk.length > 9) chunk[9] = 3; first = false; controller.enqueue(chunk); } });
+            super();
+            return { writable: native.writable, readable: native.readable.pipeThrough(linux) };
+        }
+    };
+    context.after(() => { globalThis.CompressionStream = NativeCompressionStream; });
+    const document = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] };
+    const formLimits = { indented: 10, compact: 100000, chunkSize: 3 };
+    const nodeBytes = await encodeProjectFile(document, { formLimits });
+    const browserBytes = await encodeProjectContent(document, { formLimits });
+    assert.ok(Buffer.from(browserBytes).equals(nodeBytes), 'The browser codec wrote other bytes than Node under a Linux CompressionStream.');
+});
+
 test('form 3 preserves relationship arrays, attachments (version 2) and embedded results identically across Node and browser, leaving chunkedModel out of decoded requires', async () => {
     const { arrayed } = allToAllFireflies();
     const packed = packRelationshipArrays(arrayed);

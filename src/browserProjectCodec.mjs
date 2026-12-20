@@ -46,9 +46,14 @@ export class BrowserProjectFileError extends LocalizedError {
 
 const createBrowserProjectFileError = (key, values, code) => new BrowserProjectFileError(key, values, code);
 
+// The gzip header's operating-system byte, 19 (macOS) on every system, as src/projectFile.mjs writes it: Chromium's CompressionStream
+// writes its own system's (3 on Linux), and that byte alone made a project saved on Linux differ from the same project saved on a Mac.
+const gzipOperatingSystem = 19;
 async function gzipBytes(bytes) {
     const compressedStream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
-    return new Uint8Array(await new Response(compressedStream).arrayBuffer());
+    const compressed = new Uint8Array(await new Response(compressedStream).arrayBuffer());
+    compressed[9] = gzipOperatingSystem;
+    return compressed;
 }
 
 // How many UTF-16 code units the UTF-8 `bytes` become as text: one for each byte that starts a character, and a second for each that starts

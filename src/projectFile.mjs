@@ -93,8 +93,13 @@ export function sha256Hex(bytes) {
 
 const createProjectFileError = (key, values, code) => new ProjectFileError(key, values, code);
 
+// The gzip header's operating-system byte is the one zlib writes on macOS (19) on every system, so a project saves to the same bytes on
+// Linux and Windows as on a Mac: zlib writes 3 on Linux, and that byte alone made every file differ. Every file the repository keeps has 19.
+const gzipOperatingSystem = 19;
 async function gzipBuffer(bytes, level) {
-    return gzipAsync(bytes, { level });
+    const compressed = await gzipAsync(bytes, { level });
+    compressed[9] = gzipOperatingSystem;
+    return compressed;
 }
 
 async function gunzipBuffer(bytes) {

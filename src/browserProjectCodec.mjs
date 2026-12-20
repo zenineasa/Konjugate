@@ -51,14 +51,45 @@ async function gzipBytes(bytes) {
     return new Uint8Array(await new Response(compressedStream).arrayBuffer());
 }
 
-async function gunzipBytes(bytes) {
+// How many UTF-16 code units the UTF-8 `bytes` become as text: one for each byte that starts a character, and a second for each that starts
+// one of four bytes (a surrogate pair). A text holds at most maximumTextLength of them.
+function textUnits(bytes) {
+    let units = 0;
+    for (let index = 0; index < bytes.length; ++index) {
+        const byte = bytes[index];
+        if ((byte & 0xc0) !== 0x80) units += byte >= 0xf0 ? 2 : 1;
+    }
+    return units;
+}
+
+// `textLimit`: a model that would be longer than one text can hold is said to be too large as it is inflated, with its size, and its bytes
+// are counted rather than kept, so refusing it costs what one piece of it does, not several copies of the whole (docs/proposals/largerProjects.md,
+// recommendation 1). Without it, every byte is kept.
+async function gunzipBytes(bytes, { textLimit = Infinity } = {}) {
+    const pieces = [];
+    let length = 0;
+    let units = 0;
     try {
-        const decompressedStream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-        return new Uint8Array(await new Response(decompressedStream).arrayBuffer());
+        const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+        for (let read = await reader.read(); !read.done; read = await reader.read()) {
+            length += read.value.byteLength;
+            if (units <= textLimit) units += textUnits(read.value);
+            if (units <= textLimit) pieces.push(read.value);
+            else pieces.length = 0;
+        }
     } catch (error) {
         if (error instanceof RangeError) throw new BrowserProjectFileError('projectFile.tooLargeToOpenOver', { limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
         throw new BrowserProjectFileError('projectFile.payloadDamaged', {}, 'CORRUPT_PAYLOAD');
     }
+    if (units > textLimit) throw new BrowserProjectFileError('projectFile.tooLargeToOpen', { megabytes: megabytes(length), limit: megabytes(maximumTextLength) }, 'TOO_LARGE');
+    if (pieces.length === 1) return pieces[0];
+    const inflated = new Uint8Array(length);
+    let offset = 0;
+    for (const piece of pieces) {
+        inflated.set(piece, offset);
+        offset += piece.byteLength;
+    }
+    return inflated;
 }
 
 function equalBytes(a, b) {
@@ -246,7 +277,7 @@ export async function decodeProjectContent(bytes, { password = null } = {}) {
     }
     // A model longer than the browser can hold as one text is said to be too large, with its size, never damaged
     // (docs/proposals/largerProjects.md, recommendation 1); one too large even for a buffer, by how much it is more.
-    const inflated = await gunzipBytes(payload.subarray(0, modelPayloadLength));
+    const inflated = await gunzipBytes(payload.subarray(0, modelPayloadLength), { textLimit: maximumTextLength });
     let content;
     try {
         content = new TextDecoder('utf-8').decode(inflated);

@@ -69,7 +69,9 @@ function runElectronCat(args, { env = {}, timeout = 30000 } = {}) {
             reject(new Error(`konjugate --cli ${args.join(' ')} timed out.\n${stdout}\n${stderr}`));
         }, timeout);
         child.once('error', reject);
-        child.once('exit', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
+        // Without the lines Chromium writes of itself, such as a Linux machine's missing D-Bus ("[pid:date:ERROR:dbus/bus.cc:406] …"):
+        // what the command says is what is tested.
+        child.once('exit', (code) => { clearTimeout(timer); resolve({ code, stdout, stderr: stderr.replace(/^\[\d+:\d+\/\d+\.\d+:(?:ERROR|WARNING|INFO|VERBOSE\d*):[^\]]*\].*\n?/gm, '') }); });
     });
 }
 

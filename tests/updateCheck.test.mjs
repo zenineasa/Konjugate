@@ -161,10 +161,18 @@ test('isHomebrewCask is true only when Homebrew\'s entry for the cask is the cop
     // A Caskroom left behind when the app it linked to was replaced by a DMG's: the link points nowhere now.
     const stale = caskroomFileSystem({ links: { '/opt/homebrew/Caskroom/konjugate/1.1.9/Konjugate.app': '/Applications/Konjugate-gone.app' } });
     assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', ...stale }), false);
+    // A DMG's app put where a cask's was, the cask's old entry still pointing at it (a 1.1.9 cask, 3.0.5 running): not Homebrew's,
+    // and it updates itself. The cask's entry for the running version is.
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', version: '3.0.5', ...macCask }), false);
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', version: '1.1.9', ...macCask }), true);
+    const upgraded = caskroomFileSystem({ versions: { '3.0.5': ['Konjugate.app'] }, links: { '/opt/homebrew/Caskroom/konjugate/3.0.5/Konjugate.app': '/Applications/Konjugate.app' } });
+    assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', version: '3.0.5', ...upgraded }), true);
     // On Linux the cask's AppImage is inside the Caskroom.
     const linuxCask = caskroomFileSystem({ caskroom: '/home/linuxbrew/.linuxbrew/Caskroom/konjugate', versions: { '3.0.3': ['Konjugate-3.0.3-x86_64.AppImage'] } });
     assert.equal(isHomebrewCask({ platform: 'linux', home: '/home/me', env: {}, appPath: '/home/linuxbrew/.linuxbrew/Caskroom/konjugate/3.0.3/Konjugate-3.0.3-x86_64.AppImage', ...linuxCask }), true);
     assert.equal(isHomebrewCask({ platform: 'linux', home: '/home/me', env: {}, appPath: '/home/me/Apps/Konjugate-3.0.3-x86_64.AppImage', ...linuxCask }), false);
+    assert.equal(isHomebrewCask({ platform: 'linux', home: '/home/me', env: {}, appPath: '/home/linuxbrew/.linuxbrew/Caskroom/konjugate/3.0.3/Konjugate-3.0.3-x86_64.AppImage', version: '3.0.3', ...linuxCask }), true);
+    assert.equal(isHomebrewCask({ platform: 'linux', home: '/home/me', env: {}, appPath: '/home/linuxbrew/.linuxbrew/Caskroom/konjugate/3.0.3/Konjugate-3.0.3-x86_64.AppImage', version: '3.0.4', ...linuxCask }), false);
     // No Caskroom, no running copy to compare, or a platform without casks: never.
     assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: '/Applications/Konjugate.app', exists: () => false }), false);
     assert.equal(isHomebrewCask({ platform: 'darwin', home: '/Users/me', env: {}, appPath: null, ...macCask }), false);

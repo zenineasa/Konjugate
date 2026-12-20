@@ -73,8 +73,10 @@ export function runningAppPath({ platform = process.platform, execPath = process
 // version it installed, an entry in Caskroom/konjugate/<version>/, which on macOS links to where it put the app (/Applications/Konjugate.app,
 // or the --appdir given) and on Linux is the AppImage itself. A Caskroom left by an install since replaced by a DMG, or a copy run from
 // elsewhere beside one Homebrew installed, is not Homebrew's (it would be shown `brew upgrade` for another copy, and kept from updating
-// itself). Homebrew casks only exist for macOS and Linux here, so nothing is checked on other platforms.
-export function isHomebrewCask({ platform = process.platform, home, env, appPath = runningAppPath({ platform }), exists = existsSync, list = readdirSync, resolve = realpathSync } = {}) {
+// itself). On macOS a DMG's app goes where the cask's went, so the cask's old entry still points at it: the entry counts only when its
+// version folder is the running `version` (`brew upgrade` moves the entry to each version it installs; a DMG over a cask leaves the
+// cask's own version behind). Homebrew casks only exist for macOS and Linux here, so nothing is checked on other platforms.
+export function isHomebrewCask({ platform = process.platform, home, env, appPath = runningAppPath({ platform }), version = null, exists = existsSync, list = readdirSync, resolve = realpathSync } = {}) {
     if ((platform !== 'darwin' && platform !== 'linux') || !appPath) return false;
     let running;
     try {
@@ -86,10 +88,11 @@ export function isHomebrewCask({ platform = process.platform, home, env, appPath
         try {
             if (!exists(caskroom)) return false;
             const root = resolve(caskroom);
-            if (running.startsWith(`${root}/`)) return true;
-            return list(caskroom).filter((version) => !version.startsWith('.')).some((version) => list(join(caskroom, version)).some((entry) => {
+            const versions = list(caskroom).filter((folder) => !folder.startsWith('.') && (!version || folder === version));
+            if (running.startsWith(`${root}/`)) return versions.some((folder) => running.startsWith(`${resolve(join(caskroom, folder))}/`));
+            return versions.some((folder) => list(join(caskroom, folder)).some((entry) => {
                 try {
-                    return resolve(join(caskroom, version, entry)) === running;
+                    return resolve(join(caskroom, folder, entry)) === running;
                 } catch {
                     return false;
                 }
@@ -127,7 +130,7 @@ export function isAptInstall({ platform = process.platform, execPath = process.e
 export function installSource({
     platform = process.platform, windowsStore = process.windowsStore, macAppStore = process.mas, snap = process.env.SNAP,
     flatpak = Boolean(process.env.FLATPAK_ID) || (platform === 'linux' && existsSync('/.flatpak-info')), appImagePath = process.env.APPIMAGE,
-    homebrew = isHomebrewCask({ platform }), apt = isAptInstall({ platform }), packaged = true
+    version = null, homebrew = isHomebrewCask({ platform, version }), apt = isAptInstall({ platform }), packaged = true
 } = {}) {
     if (!packaged) return 'development';
     if (platform === 'win32' && Boolean(windowsStore)) return 'store';

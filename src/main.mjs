@@ -662,7 +662,7 @@ function broadcastUpdateStatus(status) {
 // forTests: an interaction-test run, which reaches no network: GitHub is stood in for by an answer of the running version, so the Updates
 // section and Settings › General › Updates are there to test, and there is never anything to update to.
 async function startUpdateChecks({ forTests = false } = {}) {
-    const source = installSource({ packaged: app.isPackaged });
+    const source = installSource({ packaged: app.isPackaged, version: app.getVersion() });
     // What puts an update in place for this install (docs/proposals/autoUpdates.md): an AppImage updates itself from its zsync delta, checked
     // against the release's signed manifest; everything else is updated by its store or package manager, or by hand.
     // A macOS app installed from the DMG updates itself through Squirrel.Mac, given only a ZIP checked against the same manifest.
@@ -1194,7 +1194,7 @@ ipcMain.handle('welcomeOpenAgentSettings', (event) => {
     return true;
 });
 const bugReportDetails = () => ({
-    version: app.getVersion(), source: installSource({ packaged: app.isPackaged }), platform: process.platform, arch: process.arch,
+    version: app.getVersion(), source: installSource({ packaged: app.isPackaged, version: app.getVersion() }), platform: process.platform, arch: process.arch,
     osRelease: osRelease(), electron: process.versions.electron, chromium: process.versions.chrome
 });
 // "Help & feedback": the rail button's dialog asks for the email's text and for GitHub's page to be opened; the Welcome window's button

@@ -112,7 +112,7 @@ Konjugate first told people about updates with a native dialog shown at every la
 | The launch dialog | Removed |
 | No request and no badge for a Store install (`process.windowsStore`) | Built; to be confirmed on a Store-installed build |
 | The `appimageupdatetool` command with Copy Command (`APPIMAGE`) | Built; the command itself still to be tried on a real Linux machine |
-| Homebrew detection (the Caskroom's entry is the running copy) and the `brew upgrade --cask konjugate` command with Copy Command | Built; the entry checked against the running copy since 18 December 2026 |
+| Homebrew detection (the Caskroom's entry for the running version is the running copy) and the `brew upgrade --cask konjugate` command with Copy Command | Built; the entry checked against the running copy since 18 December 2026, and its version folder against the running version since 20 December 2026 (a DMG installed over an old cask put its app where the cask's entry still pointed, and was shown `brew upgrade` instead of updating itself) |
 | No request and no badge for a snap, a Flatpak or a Mac App Store copy, each told who delivers its updates | Built; to be confirmed in the published snap |
 | An install from the apt repository shown its `apt` command | Built; to be tried on a machine that installed from the repository |
 | Remove `auto_updates true` from the generated Homebrew cask | Built; reaches the tap with the next release |

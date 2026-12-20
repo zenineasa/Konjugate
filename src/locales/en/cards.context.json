@@ -502,5 +502,14 @@
     "formula.toleranceForm": "Under an equation typed in LaTeX: an = or ≠ can carry a tolerance (docs/proposals/equalityTolerance.md), and this one is not written in the form that says it. {code} is LaTeX, filled in as written.",
     "formula.toleranceNumber": "Under an equation typed in LaTeX: the tolerance written over = or ≠ is not a number of at least 0. {code} is LaTeX, filled in as written.",
     "formula.toleranceChain": "Under an equation typed in LaTeX: a tolerance was written in a chain such as a = b = c. ∧ is the sign for and; keep it and the LaTeX as they are.",
-    "cards.edge.results.arrayOmitted": "Shown on the Results tab of a relationship belonging to an omitted relationship array when the model's arrays exceed 10,000 parts and this array is among the largest left out. Keep \"Record array members' parts\" matching run.recordArrayParts."
+    "cards.edge.results.arrayOmitted": "Shown on the Results tab of a relationship belonging to an omitted relationship array when the model's arrays exceed 10,000 parts and this array is among the largest left out. Keep \"Record array members' parts\" matching run.recordArrayParts.",
+    "cards.equation.tolerance.equalChip": "A chip under an equation, shown while the cursor is at an = in a condition (docs/proposals/equalityTolerance.md). The two sides count as equal when they differ by at most this tolerance, scaled to their size. {tolerance} is a number such as 10⁻¹² or 0.001. Opens a small panel to change it. Keep ± and ›.",
+    "cards.equation.tolerance.notEqualChip": "The same chip for a ≠ in a condition: the two sides count as unequal when they differ by more than this tolerance, scaled to their size. {tolerance} is a number such as 10⁻¹². Keep ± and ›.",
+    "cards.equation.tolerance.which": "The tolerance chip when an equation has several = or ≠: {comparison} is the comparison in plain text (t = 0.3), {chip} the chip's own words (Equal within ±10⁻¹² ›). Keep the order natural for the language.",
+    "cards.equation.tolerance.field": "The label of the number field in the tolerance panel of one = or ≠ comparison. Short.",
+    "cards.equation.tolerance.exact": "A button in the tolerance panel: sets the comparison's tolerance to 0, so the two sides must be exactly equal. Keep (0).",
+    "cards.equation.tolerance.default": "A button in the tolerance panel: sets the comparison's tolerance back to the default, {tolerance} (10⁻¹²).",
+    "cards.equation.tolerance.explanation": "One line in the tolerance panel saying what the number means: two values count as equal when their difference is at most the tolerance multiplied by the larger of 1 and the size (absolute value) of the values.",
+    "cards.equation.tolerance.problem": "Shown in the tolerance panel when what was typed is not a tolerance. {examples} lists ways to write one: 1e-9, 0.001, 10^-9 (kept as written).",
+    "cards.equation.tolerance.goTo": "A button beside the warning that = or ≠ is used on something that changes continuously: opens the node or relationship and puts the cursor on that comparison, where its tolerance can be set. Short."
 }

@@ -1148,5 +1148,14 @@
     "units.note.cycles": "one revolution taken as one cycle",
     "units.note.radians": "a pure number taken as radians",
     "units.range": "A range needs a low and a high, and two different raw ends.",
-    "units.unknown": "\"{unit}\" is not a unit Konjugate knows."
+    "units.unknown": "\"{unit}\" is not a unit Konjugate knows.",
+    "cards.equation.tolerance.equalChip": "Equal within ±{tolerance} ›",
+    "cards.equation.tolerance.notEqualChip": "Not equal beyond ±{tolerance} ›",
+    "cards.equation.tolerance.which": "{comparison}: {chip}",
+    "cards.equation.tolerance.field": "Tolerance",
+    "cards.equation.tolerance.exact": "Exact (0)",
+    "cards.equation.tolerance.default": "Default ({tolerance})",
+    "cards.equation.tolerance.explanation": "Equal when they differ by at most this, times the larger of 1 and their size.",
+    "cards.equation.tolerance.problem": "Write a number of at least 0, such as {examples}.",
+    "cards.equation.tolerance.goTo": "Go to the comparison"
 }

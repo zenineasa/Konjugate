@@ -16508,6 +16508,100 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
     });
 
+    await run('an = on the time is warned of, its comparison is gone to from the warning, given a tolerance from its chip, saved, opened again and run', async () => {
+        // x counts, in time, how long t = 0.3 held (docs/proposals/equalityTolerance.md): the step's time 0.1 + 0.1 + 0.1 is not 0.3 exactly.
+        const latex = String.raw`\begin{cases}1 & t=0.3\\ 0 & \text{otherwise}\end{cases}`;
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, edges: [],
+            nodes: [{
+                id: 1, name: 'Counter', position: [0, 0, 0], numerics: { substepsPerGlobalStep: 1 },
+                states: [{ id: 2, name: 'Held', symbol: 'x', initialValue: 0, unit: '', kind: 'rate' }],
+                sourceTerms: [{ id: 3, state: 'x', expression: latex, parameters: [], expressionModel: {
+                    latex, output: { stateId: 2 }, bindings: [{ kind: 'state', nodeId: 1, stateId: 2, symbol: 'x' }, { kind: 'time', symbol: 't' }],
+                    mathJson: ['Which', ['Equal', 't', 0.3], 1, 'True', 0] } }],
+                appearance: { type: 'primitive', shape: 'sphere', color: '#d9b43c' }
+            }]
+        };
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'equality.kjt')`);
+        await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The project did not load.');
+        const issue = `document.querySelector('#validationIssues .validationIssue[data-code="equalityOnContinuous"]')`;
+        await waitFor(window, `Boolean(${issue})`, 'An = on the time was not warned of.', 15000);
+        assert.equal(await evaluate(window, `${issue}.querySelector('strong').textContent`), tr('engine.issue.equalityOnContinuous.time'));
+
+        // The warning's button opens the node with the cursor at the comparison: its chip under the field names the default.
+        await evaluate(window, `document.querySelector('#validationPanel').hidden && document.querySelector('#validationSummary').click()`);
+        await clickElement(window, `document.querySelector('#validationIssues [data-action="goToComparison"]')`);
+        const chip = `document.querySelector('#nodeEditorStates .stateCard[data-symbol="x"] .toleranceChip')`;
+        await waitFor(window, `Boolean(${chip}) && !${chip}.closest('[hidden]')`, 'Going to the comparison did not show its tolerance chip.');
+        assert.equal(await evaluate(window, `${chip}.textContent`), tr('cards.equation.tolerance.equalChip', { tolerance: '10⁻¹²' }));
+
+        // Exact, from the chip's panel: one edit, kept in the file as the comparison's own tolerance, and the warning gone.
+        await clickElement(window, chip);
+        const panel = `document.querySelector('#nodeEditorStates .stateCard[data-symbol="x"] .tolerancePanel')`;
+        await waitFor(window, `!${panel}.hidden`, 'The chip did not open its panel.');
+        await clickElement(window, `${panel}.querySelector('[data-tolerance="exact"]')`);
+        await waitFor(window, `${chip}.textContent === ${trIn('cards.equation.tolerance.equalChip', { tolerance: '0' })}`, 'Exact did not set the tolerance to 0.');
+        await evaluate(window, `document.activeElement?.blur()`);
+        const ownMathJson = `window.__debugProject.serialize().nodes[0].sourceTerms[0].expressionModel.mathJson`;
+        await waitFor(window, `JSON.stringify(${ownMathJson}) === ${pageLiteral(JSON.stringify(['Which', ['EqualWithin', 't', 0.3, 0], 1, 'True', 0]))}`, 'The tolerance was not kept as the comparison\'s own.');
+        assert.ok((await evaluate(window, `window.__debugProject.serialize().requires`)).includes('equalityTolerance'), 'The file does not say it requires equalityTolerance.');
+        await waitFor(window, `!${issue}`, 'The warning stayed once the comparison had a tolerance of its own.', 15000);
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, `${ownMathJson}[1][0] === 'Equal'`, 'Undo did not take the tolerance back in one step.');
+        await evaluate(window, `document.querySelector('#redoButton').click()`);
+        await waitFor(window, `${ownMathJson}[1][0] === 'EqualWithin'`, 'Redo did not give the tolerance back.');
+
+        // Saved and opened again: the equation shows its tolerance, and its chip says it.
+        const saved = JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`));
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(saved)}, 'equality.kjt')`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[0]?.sourceTerms[0]?.expressionModel.latex.includes('\\\\overset{\\\\pm 0}{=}')`, 'The tolerance did not come back with the file.');
+        await openNode('Counter');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        await waitFor(window, `Boolean(document.querySelector('#nodeEditorStates .stateCard[data-symbol="x"] .ownPart'))`, 'The own field did not show.');
+        await evaluate(window, `document.querySelector('#nodeEditorStates .stateCard[data-symbol="x"] .ownPart').focus()`);
+        await waitFor(window, `${chip}?.textContent === ${trIn('cards.equation.tolerance.equalChip', { tolerance: '0' })}`, 'The reopened comparison\'s chip did not say its tolerance.');
+        await evaluate(window, `document.activeElement?.blur(); document.querySelector('#nodeEditor [data-close-card]').click()`);
+
+        // Run: exact, t = 0.3 never holds at a step; within 10⁻⁹ it does, and x counts it.
+        const heldAfterRun = async () => {
+            await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
+            await openRunDialog(window);
+            await evaluate(window, `(() => {
+                const online = document.querySelector('#runOnlineMode');
+                if (online.checked) { online.checked = false; online.dispatchEvent(new Event('change', { bubbles: true })); }
+                document.querySelector('#runGlobalTimeStep').value = '0.1';
+                document.querySelector('#runOutputInterval').value = '0.1';
+                document.querySelector('#runTargetTime').value = '1';
+                document.querySelector('#startRun').click();
+            })()`);
+            await waitFor(window, `window.__debugResults.completedTo() === 1`, 'The run did not complete.', 60000);
+            await openNode('Counter');
+            await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="results"]').click()`);
+            await waitFor(window, `document.querySelector('#nodeResultPlot')._fullData?.length === 1`, 'The state was not plotted.', 10000);
+            const held = await evaluate(window, `Math.max(...document.querySelector('#nodeResultPlot')._fullData[0].y)`);
+            await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+            await evaluate(window, `document.querySelector('#closeResults').click()`);
+            await waitFor(window, `document.querySelector('#closeResultsDialog').open || document.querySelector('#resultTransport').hidden`, 'Closing the results neither asked nor closed them.');
+            await evaluate(window, `document.querySelector('#confirmCloseResults')?.click()`);
+            await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+            return held;
+        };
+        assert.equal(await heldAfterRun(), 0, 'An exact = on the step\'s time held.');
+        await openNode('Counter');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-editor-tab="equations"]').click()`);
+        await evaluate(window, `document.querySelector('#nodeEditorStates .stateCard[data-symbol="x"] .ownPart').focus()`);
+        await waitFor(window, `Boolean(${chip}) && !${chip}.closest('[hidden]')`, 'The chip did not show.');
+        await clickElement(window, chip);
+        await waitFor(window, `!${panel}.hidden`, 'The chip did not open its panel.');
+        await clickElement(window, `${panel}.querySelector('.toleranceValue')`);
+        await evaluate(window, `(() => { const field = ${panel}.querySelector('.toleranceValue'); field.value = '10^-9'; field.dispatchEvent(new Event('change')); })()`);
+        await waitFor(window, `${chip}.textContent === ${trIn('cards.equation.tolerance.equalChip', { tolerance: '10⁻⁹' })}`, 'A typed tolerance was not set.');
+        await evaluate(window, `document.activeElement?.blur()`);
+        await waitFor(window, `${ownMathJson}[1][3] === 1e-9`, 'The typed tolerance was not kept.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+        assert.ok(await heldAfterRun() > 0, 'An = within 10⁻⁹ on the step\'s time never held.');
+    });
+
     await run('a relationship\'s resets: a collision sets both carts at one condition, written on its card, marked on its label, a chip on each cart, and run', async () => {
         const state = (id, symbol, name, initialValue) => ({ id, name, symbol, initialValue, unit: symbol === 'x' ? 'm' : 'm/s', kind: 'rate' });
         const cart = (id, name, position, [positionId, velocityId], start) => ({

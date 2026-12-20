@@ -343,6 +343,17 @@ class Reader {
         this.used = new Set();
         // Each name read, with the tokens it was read from ({ from, to }) where they are known.
         this.occurrences = [];
+        // Each = and ≠ read, with the tokens of its operator and of its comparison ({ from, to } each), for the equation editor's
+        // tolerance chip (docs/proposals/equalityTolerance.md); `offered` when it compares two sides only, which is when a
+        // tolerance of its own may be set.
+        this.comparisons = [];
+    }
+
+    // The index of the next token that is not a space.
+    nextIndex() {
+        let index = this.index;
+        while (index < this.tokens.length && this.tokens[index].type === 'space') index += 1;
+        return index;
     }
 
     peek(offset = 0) {
@@ -524,17 +535,29 @@ class Reader {
     }
 
     relation(atClose) {
+        const start = this.nextIndex();
         const first = this.sum(atClose);
         const operands = [first];
         const names = [];
         const tolerances = [];
-        for (let operator = this.relationOperator(); operator; operator = this.relationOperator()) {
+        const operators = [];
+        for (;;) {
+            const from = this.nextIndex();
+            const operator = this.relationOperator();
+            if (!operator) break;
             for (let count = 0; count < operator.length; count += 1) this.next();
+            operators.push({ from, to: this.index });
             names.push(operator.name);
             tolerances.push(operator.tolerance);
             operands.push(this.sum(atClose));
         }
         if (!names.length) return first;
+        const comparison = { from: start, to: this.index };
+        names.forEach((name, index) => {
+            if (name !== 'Equal' && name !== 'NotEqual') return;
+            this.comparisons.push({ operator: operators[index], comparison, relation: name, tolerance: tolerances[index] ?? null, offered: names.length === 1,
+                sides: names.length === 1 ? [this.asNumber(operands[0]), this.asNumber(operands[1])] : null });
+        });
         // A tolerance belongs to one comparison of two sides.
         if (tolerances.some((tolerance) => tolerance !== undefined)) {
             if (names.length > 1) fail('syntax', t('formula.toleranceChain'));
@@ -1655,6 +1678,12 @@ export function readLatex(latex, bindings = [], { extraSymbols = [], objective =
         }
         return names;
     };
+    // Each = and ≠ in the order written, where its operator and its comparison stand in `latex`.
+    const span = ({ from, to }) => ({ start: offset + tokens[from].start, end: offset + tokens[to - 1].end });
+    const locatedComparisons = (reader) => (reader?.comparisons ?? [])
+        .filter((item) => tokens[item.operator.from] && tokens[item.operator.to - 1] && tokens[item.comparison.from] && tokens[item.comparison.to - 1])
+        .sort((a, b) => a.operator.from - b.operator.from)
+        .map((item) => ({ ...span(item.operator), comparison: span(item.comparison), relation: item.relation, tolerance: item.tolerance, offered: item.offered, sides: item.sides }));
     const result = (problems, mathJson = null, reader = null) => ({
         valid: problems.length === 0,
         mathJson,
@@ -1662,7 +1691,7 @@ export function readLatex(latex, bindings = [], { extraSymbols = [], objective =
         unknownSymbols: reader ? [...reader.unknown] : [],
         problems,
         errors: problems.map((item) => item.message),
-        ...(locate ? { names: located(reader) } : {})
+        ...(locate ? { names: located(reader), comparisons: locatedComparisons(reader) } : {})
     });
     const problemOf = (error) => {
         if (!(error instanceof Problem)) {
@@ -1706,7 +1735,7 @@ const writtenFunctions = { Sin: '\\sin', Cos: '\\cos', Tan: '\\tan', Arcsin: '\\
     // LaTeX has no command for the inverse hyperbolic functions: written as MathLive writes them when typed.
     Arsinh: '\\operatorname{arsinh}', Arcosh: '\\operatorname{arcosh}', Artanh: '\\operatorname{artanh}' };
 // A tolerance as an equality writes it: 10^{-9} for a power of ten, otherwise as a number is written.
-function toleranceText(value) {
+export function toleranceText(value) {
     const [mantissa, exponent] = value.toExponential().split('e');
     return value !== 0 && mantissa === '1' && Math.abs(Number(exponent)) >= 3 ? `10^{${Number(exponent)}}` : numberText(value);
 }

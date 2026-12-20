@@ -92,3 +92,35 @@ test('code export compares = and ≠ as the engine does, in C++ and Python', () 
     const printed = execFileSync('python3', ['-c', pairs.map(([a, b, e]) => `print(${pythonEqual}(${a}, ${b}, ${e}))`).join('\n')], { encoding: 'utf8' }).trim().split('\n');
     assert.deepEqual(printed, pairs.map(([a, b, e]) => (equalWithin(a, b, e) ? 'True' : 'False')));
 });
+
+test('the chip reads a typed tolerance, says one, and finds the comparison at the cursor', async () => {
+    const { parseTolerance, toleranceLabel, equalitySignsIn, comparisonAtCursor, withComparisonTolerance, hasDefaultEquality } = await import('../src/equalityTolerance.mjs');
+    const { readLatex, toleranceText } = await import('../src/latexReader.mjs');
+    for (const [text, value] of [['1e-9', 1e-9], ['0.001', 0.001], ['10^-9', 1e-9], ['10^{-9}', 1e-9], ['1×10^-6', 1e-6], ['10^−3', 1e-3], ['0', 0], [' .5 ', 0.5]]) assert.equal(parseTolerance(text), value, text);
+    for (const text of ['', '-1', 'abc', '1e', 'Infinity', '10^', '1/2']) assert.equal(parseTolerance(text), null, text);
+    assert.deepEqual([1e-12, 1e-9, 1e-3, 0.05, 0, 1].map(toleranceLabel), ['10⁻¹²', '10⁻⁹', '10⁻³', '0.05', '0', '1']);
+    // As MathLive writes a range of a formula: flattened, \overset's = first, \ne after its glyph, twice over when the range ends in it.
+    assert.equal(equalitySignsIn('1t=0.30\\text{otherwise}'), 1);
+    assert.equal(equalitySignsIn('1t=\\pm10^{-9}'), 1);
+    assert.equal(equalitySignsIn('a=b2+(x\ue020\\ne\\ne'), 2);
+    assert.equal(equalitySignsIn('a\\le b+c<=d'), 0);
+    const latex = String.raw`\begin{cases}1 & t = 0.3\\ 2 & x \ne 2\\ 0 & \text{otherwise}\end{cases}`;
+    const { comparisons } = readLatex(latex, [{ symbol: 't' }, { symbol: 'x' }], { locate: true });
+    assert.deepEqual(comparisons.map((item) => [latex.slice(item.start, item.end), latex.slice(item.comparison.start, item.comparison.end), item.relation, item.tolerance, item.offered]),
+        [['=', 't = 0.3', 'Equal', null, true], ['\\ne', 'x \\ne 2', 'NotEqual', null, true]]);
+    assert.equal(comparisonAtCursor(comparisons, { offset: 0 }), comparisons[0]);
+    assert.equal(comparisonAtCursor(comparisons, { offset: latex.indexOf('2 &') }), comparisons[0], 'Between two, the one before.');
+    assert.equal(comparisonAtCursor(comparisons, { offset: latex.indexOf('x') }), comparisons[1]);
+    assert.equal(comparisonAtCursor(comparisons, { signsBefore: 0 }), comparisons[0]);
+    assert.equal(comparisonAtCursor(comparisons, { signsBefore: 2 }), comparisons[1]);
+    assert.equal(comparisonAtCursor([], { offset: 3 }), null);
+    // Rewritten and read back: the tolerance is the comparison's, the rest of the formula as it was.
+    const written = withComparisonTolerance(latex, comparisons[1], 1e-6, toleranceText);
+    assert.equal(written, latex.replace('x \\ne 2', 'x \\overset{\\pm 10^{-6}}{\\ne} 2'));
+    const read = readLatex(written, [{ symbol: 't' }, { symbol: 'x' }], { locate: true });
+    assert.deepEqual(read.mathJson[3], ['NotEqualWithin', 'x', 2, 1e-6]);
+    assert.equal(withComparisonTolerance(written, read.comparisons[1], 1e-12, toleranceText), latex);
+    assert.equal(withComparisonTolerance('\\begin{cases}1 & x\\overset{\\pm 0}{\\ne}y\\\\ 0 & \\text{otherwise}\\end{cases}', { start: 18, end: 38, relation: 'NotEqual' }, 1e-12, toleranceText), '\\begin{cases}1 & x\\ne y\\\\ 0 & \\text{otherwise}\\end{cases}');
+    assert.equal(hasDefaultEquality(read.mathJson), true);
+    assert.equal(hasDefaultEquality(['Which', ['EqualWithin', 't', 1, 0], 1, 'True', 0]), false);
+});

@@ -7,7 +7,10 @@
 // each owner hands in, never a copy of this. Subclasses change what is checked or what a reference button inserts.
 
 import { latexForBinding, validateEquationLatex } from '../equationModel.mjs';
+import { comparisonAtCursor, defaultEqualityTolerance, equalitySignsIn, parseTolerance, toleranceLabel, withComparisonTolerance } from '../equalityTolerance.mjs';
 import { t } from '../i18n.mjs';
+import { readLatex, toleranceText } from '../latexReader.mjs';
+import { formulaText } from '../resets.mjs';
 import { symbolsToAddAsParameters } from '../stateEquations.mjs';
 
 // A reference chip's name: the time's label, as timeBinding writes it (and as a model keeps it), in the reader's language; any
@@ -101,6 +104,266 @@ export function showAddParameterActions(line, symbols, add) {
     }
 }
 
+// The tolerance of the = or ≠ the cursor is at, in a formula's maths field and LaTeX textarea (docs/proposals/equalityTolerance.md): a chip
+// under the formula, "Equal within ±10⁻¹² ›", which opens a small panel for that one comparison: a number field (1e-9, 0.001, 10^-9),
+// Exact (0) and Default (10⁻¹²), and a line saying what the number means. A change writes the comparison's operator again
+// (a \overset{\pm ε}{=} b, or the plain sign for the default) and hands the formula to `onInput`, as typing it would, then ends that
+// edit with `onCommit({ keepCard: true })`: an owner that draws its card again when an edit ends (a node's own part does) leaves it
+// as it is, so the panel stays while it is used. While the panel has the focus, `holdsFocus` says so: the formula's own end of an edit
+// (its field left for the panel) waits until the focus leaves the panel too (`deferEnd`).
+// The chip is drawn into a new element put after `after`. Shown only while the formula has an = or ≠ that compares two sides.
+//   onInput(latex, origin)   origin 'visual' or 'latex', the field that was showing
+//   onCommit()               the change is one edit
+//   canEdit()                false while the formula must not change (results are open): the chip shows, the panel does not open
+export class ToleranceChip {
+    #open = false;
+    // The comparison the panel is for, by its place among the formula's = and ≠, while the panel is open.
+    #pinned = null;
+    #applying = false;
+    // In the panel, or about to be (a press there takes the focus from the formula before it lands).
+    #inPanel = false;
+    // An edit of the formula whose end waited while the focus was in the panel.
+    #pending = false;
+
+    constructor({ mathField, source, after, onInput = null, onCommit = null, canEdit = () => true }) {
+        this.mathField = mathField;
+        this.source = source;
+        this.onInput = onInput;
+        this.onCommit = onCommit;
+        this.canEdit = canEdit;
+        this.element = document.createElement('div');
+        this.element.className = 'equalityTolerance';
+        this.element.hidden = true;
+        this.chip = document.createElement('button');
+        this.chip.type = 'button';
+        this.chip.className = 'toleranceChip';
+        this.chip.setAttribute('aria-expanded', 'false');
+        this.chip.addEventListener('mousedown', (event) => event.preventDefault());
+        this.chip.addEventListener('click', () => this.#toggle());
+        this.panel = document.createElement('div');
+        this.panel.className = 'tolerancePanel';
+        this.panel.hidden = true;
+        const label = document.createElement('label');
+        label.className = 'toleranceField';
+        label.append(t('cards.equation.tolerance.field'));
+        this.input = document.createElement('input');
+        this.input.className = 'toleranceValue';
+        this.input.inputMode = 'decimal';
+        this.input.spellcheck = false;
+        this.input.addEventListener('change', () => this.#typedTolerance());
+        this.input.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') { event.preventDefault(); this.#typedTolerance(); }
+            if (event.key === 'Escape') { event.preventDefault(); this.#close(); }
+        });
+        label.append(this.input);
+        const button = (text, value, name) => {
+            const element = document.createElement('button');
+            element.type = 'button';
+            element.dataset.tolerance = name;
+            element.textContent = text;
+            element.addEventListener('mousedown', (event) => event.preventDefault());
+            element.addEventListener('click', () => this.apply(value));
+            return element;
+        };
+        this.exact = button(t('cards.equation.tolerance.exact'), 0, 'exact');
+        this.standard = button(t('cards.equation.tolerance.default', { tolerance: toleranceLabel(defaultEqualityTolerance) }), defaultEqualityTolerance, 'default');
+        const explanation = document.createElement('p');
+        explanation.className = 'toleranceExplanation';
+        explanation.textContent = t('cards.equation.tolerance.explanation');
+        this.problem = document.createElement('p');
+        this.problem.className = 'toleranceProblem';
+        this.problem.hidden = true;
+        this.problem.textContent = t('cards.equation.tolerance.problem', { examples: '1e-9, 0.001, 10^-9' });
+        const row = document.createElement('div');
+        row.className = 'toleranceRow';
+        row.append(label, this.exact, this.standard);
+        this.panel.append(row, explanation, this.problem);
+        this.element.append(this.chip, this.panel);
+        after.after(this.element);
+        this.panel.addEventListener('mousedown', () => { this.#inPanel = true; }, true);
+        this.panel.addEventListener('focusin', () => { this.#inPanel = true; });
+        this.panel.addEventListener('focusout', (event) => {
+            if (this.panel.contains(event.relatedTarget)) return;
+            this.#inPanel = false;
+            if (event.relatedTarget !== this.mathField && event.relatedTarget !== this.source) this.#endEdit();
+        });
+        for (const field of [mathField, source]) {
+            field.addEventListener('blur', (event) => {
+                if (!this.panel.contains(event.relatedTarget) && !this.#inPanel) this.#endEdit();
+            });
+        }
+        const moved = () => { if (!this.#applying && !this.#open) this.refresh(); };
+        const typed = () => {
+            if (this.#applying) return;
+            this.#close({ refresh: false });
+            this.refresh();
+        };
+        // Found from either field, for what puts the cursor on a comparison (a warning's "Go to the comparison").
+        mathField.toleranceChip = this;
+        source.toleranceChip = this;
+        mathField.addEventListener('selection-change', moved);
+        mathField.addEventListener('focus', moved);
+        mathField.addEventListener('input', typed);
+        source.addEventListener('input', typed);
+        for (const name of ['select', 'click', 'keyup', 'focus']) source.addEventListener(name, moved);
+    }
+
+    get holdsFocus() {
+        return this.#inPanel;
+    }
+
+    // The formula's field was left for the panel: its edit ends when the panel is left.
+    deferEnd() {
+        this.#pending = true;
+    }
+
+    #endEdit() {
+        if (!this.#pending) return;
+        this.#pending = false;
+        this.onCommit?.();
+    }
+
+    get #latexShowing() {
+        return !this.source.hidden ? 'latex' : 'visual';
+    }
+
+    get latex() {
+        return this.#latexShowing === 'latex' ? this.source.value : this.mathField.value;
+    }
+
+    // The formula's = and ≠, as the reader locates them; none in a formula it cannot read.
+    #comparisons(latex = this.latex) {
+        try {
+            return readLatex(latex, [], { locate: true, crossings: true }).comparisons ?? [];
+        } catch {
+            return [];
+        }
+    }
+
+    // The place, among the formula's = and ≠, of the one the cursor is at.
+    #placeAtCursor(comparisons) {
+        let found;
+        if (this.#latexShowing === 'latex') found = comparisonAtCursor(comparisons, { offset: this.source.selectionStart ?? 0 });
+        else {
+            let prefix = '';
+            try {
+                const range = this.mathField.selection?.ranges?.[0];
+                const position = range ? Math.min(range[0], range[1]) : this.mathField.position;
+                prefix = Number.isInteger(position) ? this.mathField.getValue(0, position, 'latex') : '';
+            } catch { /* a field not yet drawn: the first */ }
+            found = comparisonAtCursor(comparisons, { signsBefore: equalitySignsIn(prefix) });
+        }
+        return found ? comparisons.indexOf(found) : null;
+    }
+
+    // Draws the chip for the comparison at the cursor (or the one the open panel is for), or hides it.
+    refresh() {
+        const comparisons = this.#comparisons();
+        const place = this.#open && this.#pinned !== null ? this.#pinned : this.#placeAtCursor(comparisons);
+        const comparison = place === null ? null : comparisons[place];
+        if (!comparison?.offered) {
+            this.element.hidden = true;
+            this.#close({ refresh: false });
+            return;
+        }
+        const tolerance = comparison.tolerance ?? defaultEqualityTolerance;
+        const words = t(comparison.relation === 'NotEqual' ? 'cards.equation.tolerance.notEqualChip' : 'cards.equation.tolerance.equalChip', { tolerance: toleranceLabel(tolerance) });
+        // With more than one, which comparison it is.
+        const several = comparisons.filter((item) => item.offered).length > 1;
+        this.chip.textContent = several ? t('cards.equation.tolerance.which', { comparison: formulaText([comparison.relation, ...comparison.sides], (name) => name), chip: words }) : words;
+        this.chip.dataset.tolerance = String(tolerance);
+        this.chip.dataset.relation = comparison.relation;
+        this.chip.dataset.place = String(place);
+        this.chip.disabled = false;
+        this.chip.classList.toggle('own', comparison.tolerance !== null);
+        this.element.hidden = false;
+        if (this.#open && document.activeElement !== this.input) this.input.value = String(tolerance);
+        this.exact.classList.toggle('active', tolerance === 0);
+        this.standard.classList.toggle('active', tolerance === defaultEqualityTolerance);
+    }
+
+    // Puts the cursor just after the first = or ≠ that has the default tolerance, so its chip shows; false when there is none.
+    focusDefaultComparison() {
+        const comparisons = this.#comparisons();
+        const place = comparisons.findIndex((item) => item.offered && item.tolerance === null);
+        if (place < 0) return false;
+        this.#close({ refresh: false });
+        if (this.#latexShowing === 'latex') {
+            this.source.focus();
+            this.source.setSelectionRange(comparisons[place].end, comparisons[place].end);
+        } else {
+            this.mathField.focus();
+            try {
+                for (let position = 0; position <= this.mathField.lastOffset; position += 1) {
+                    if (equalitySignsIn(this.mathField.getValue(0, position, 'latex')) > place) { this.mathField.position = position; break; }
+                }
+            } catch { /* a field not yet drawn: the chip still names the first */ }
+        }
+        this.refresh();
+        return true;
+    }
+
+    #toggle() {
+        if (this.#open) { this.#close(); return; }
+        if (!this.canEdit()) return;
+        const comparisons = this.#comparisons();
+        this.#pinned = this.#placeAtCursor(comparisons);
+        if (this.#pinned === null || !comparisons[this.#pinned]?.offered) return;
+        this.#open = true;
+        this.panel.hidden = false;
+        this.problem.hidden = true;
+        this.chip.setAttribute('aria-expanded', 'true');
+        this.input.value = String(comparisons[this.#pinned].tolerance ?? defaultEqualityTolerance);
+        this.refresh();
+    }
+
+    #close({ refresh = true } = {}) {
+        if (!this.#open) return;
+        this.#open = false;
+        this.#pinned = null;
+        this.panel.hidden = true;
+        this.#inPanel = false;
+        this.chip.setAttribute('aria-expanded', 'false');
+        if (refresh) this.refresh();
+        // Closed with the focus outside the formula: the change made in it is one edit now.
+        if (document.activeElement !== this.mathField && document.activeElement !== this.source) this.#endEdit();
+    }
+
+    #typedTolerance() {
+        const tolerance = parseTolerance(this.input.value);
+        this.problem.hidden = tolerance !== null;
+        if (tolerance !== null) this.apply(tolerance);
+    }
+
+    // Gives the comparison the chip is for `tolerance`, as one edit of the formula.
+    apply(tolerance) {
+        if (!this.canEdit()) return;
+        const latex = this.latex;
+        const comparisons = this.#comparisons(latex);
+        const place = this.#open && this.#pinned !== null ? this.#pinned : this.#placeAtCursor(comparisons);
+        const comparison = place === null ? null : comparisons[place];
+        if (!comparison?.offered) return;
+        this.problem.hidden = true;
+        const next = withComparisonTolerance(latex, comparison, tolerance, toleranceText);
+        if (next !== latex) {
+            const origin = this.#latexShowing;
+            this.#applying = true;
+            try {
+                this.mathField.setValue(next, { silenceNotifications: true });
+                this.source.value = next;
+                this.onInput?.(next, origin);
+                this.#pending = false;
+                this.onCommit?.({ keepCard: true });
+            } finally {
+                this.#applying = false;
+            }
+        }
+        if (!this.#open) this.#pinned = null;
+        this.refresh();
+        if (this.#open) this.input.value = String(tolerance);
+    }
+}
+
 // Elements, all optional but `mathField` and `source`:
 //   mathField, source   the <math-field> and the LaTeX <textarea>
 //   diagnostics         where the validity line is written
@@ -133,10 +396,14 @@ export class EquationEditor {
         mathField.addEventListener('input', (event) => this.#typed(event.target.value, 'visual', onInput));
         source.addEventListener('input', (event) => this.#typed(event.target.value, 'latex', onInput));
         if (onCommit) {
-            mathField.addEventListener('change', () => onCommit());
-            source.addEventListener('change', () => onCommit());
+            // Not while the focus has gone into the formula's tolerance panel: that edit goes on there, and ends when it is left.
+            const commit = () => (this.tolerance?.holdsFocus ? this.tolerance.deferEnd() : onCommit());
+            mathField.addEventListener('change', commit);
+            source.addEventListener('change', commit);
         }
         modeButtons.forEach((button) => button.addEventListener('click', () => this.setMode(this.#modeOf(button), { focus: true })));
+        // The tolerance of an = or ≠ in a condition, under the formula (after its validity line).
+        this.tolerance = new ToleranceChip({ mathField, source, after: diagnostics ?? source, onInput, onCommit, canEdit });
     }
 
     #modeOf(button) {
@@ -159,6 +426,7 @@ export class EquationEditor {
     load(latex) {
         this.mathField.value = latex;
         this.source.value = latex;
+        this.tolerance.refresh();
     }
 
     // Shows the field of the current mode, or neither (a program is written in place of the equation).
@@ -166,6 +434,8 @@ export class EquationEditor {
         this.#visible = visible;
         this.mathField.hidden = !visible || this.mode === 'latex';
         this.source.hidden = !visible || this.mode !== 'latex';
+        if (visible) this.tolerance.refresh();
+        else this.tolerance.element.hidden = true;
     }
 
     setMode(mode, { focus = false } = {}) {

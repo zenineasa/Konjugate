@@ -18,7 +18,8 @@ import { createRelationshipBatch } from './relationshipBatch.mjs';
 import { createNodeBatch } from './nodeBatch.mjs';
 import { EntityEditor, resultLockedControls, resultLockedMathFields } from './entityEditor.mjs';
 import { createTour } from './tour.mjs';
-import { bindingInsertTitle, EquationEditor, referenceLabel, letMathFieldsWrap, ReferenceChips, showAddParameterActions } from './equationEditor.mjs';
+import { hasDefaultEquality } from '../equalityTolerance.mjs';
+import { bindingInsertTitle, EquationEditor, referenceLabel, letMathFieldsWrap, ReferenceChips, showAddParameterActions, ToleranceChip } from './equationEditor.mjs';
 import { LimitEditor, ObjectiveEditor } from './objectiveEditor.mjs';
 import { objectiveNameLatex, objectiveSummaries } from '../objectiveText.mjs';
 import { ProgramSourceSection, ProgramSummaryView } from './programSourceSection.mjs';
@@ -4342,7 +4343,7 @@ function ownPartField(node, state, ownEquations, help) {
         diagnostics: $('.ownPartDiagnostics', help),
         references: $('.ownPartReferences', help),
         onInput: (typed) => previewOwnPart(node, state.id, typed, editor),
-        onCommit: () => commitOwnPart(node, state.id),
+        onCommit: (options) => commitOwnPart(node, state.id, options),
         canEdit: () => !activeResult,
         // The field's edit ends first (so a part typed into an empty field exists), then its own term takes the parameter.
         addParameter: (symbol) => {
@@ -4399,7 +4400,9 @@ function previewOwnPart(node, stateId, latex, editor) {
 }
 
 // Leaving a state's own field: an empty one has no own part, so its term goes, in the same undoable step as the typing.
-function commitOwnPart(node, stateId) {
+// `keepCard`: the edit changed nothing the card is drawn from but the formula it shows already (a tolerance set from the formula's chip),
+// so the card is not drawn again, and the chip's panel stays open.
+function commitOwnPart(node, stateId, { keepCard = false } = {}) {
     const definition = node.userData.definition;
     // Only this field's own edit is finished here: a field left after its node's project was closed, or while another edit
     // is under way, changes nothing and redraws nothing.
@@ -4414,7 +4417,7 @@ function commitOwnPart(node, stateId) {
     }
     finishEquationEdit();
     // Drawn again only while the card shows this node.
-    if (selectedNode === node && !$('#nodeEditor').classList.contains('hidden')) renderNodeEditorModel(node);
+    if (!keepCard && selectedNode === node && !$('#nodeEditor').classList.contains('hidden')) renderNodeEditorModel(node);
     updateValidationStatus();
 }
 
@@ -7214,6 +7217,9 @@ function severalRow(definition, kind, item, index, count, check, sourceNode, tar
         showAddParameterActions(diagnostics, symbolsToAddAsParameters(check.unknownSymbols, [...quantities, ...(definition.parameters ?? []).map((parameter) => parameter.symbol)]), (symbol) => addEdgeParameterFor(definition, symbol));
     }
     row.appendChild(diagnostics);
+    // The tolerance of an = or ≠ in one of its conditions (docs/proposals/equalityTolerance.md).
+    new ToleranceChip({ mathField: visual, source, after: diagnostics, onInput: (typed, origin) => previewSeveralEquation(kind, index, typed, origin),
+        onCommit: () => finishEquationEdit(), canEdit: () => !activeResult }).refresh();
     row.addEventListener('keydown', (event) => {
         if (!event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
         event.preventDefault();
@@ -8886,10 +8892,52 @@ function renderValidationStatus() {
             container.appendChild(withIntendedGrowthAction(button, item, issues));
             return;
         }
+        if (item.code === 'equalityOnContinuous') {
+            container.appendChild(withComparisonAction(button, item));
+            return;
+        }
         container.appendChild(item.code === 'updatesRing' ? withRingCutAction(button, item)
             : item.code === 'numericsVerletCoupling' ? withRungeKutta4Action(button)
             : withSemiImplicitAction(button, item.code === 'numericsUndampedOscillation' ? Number(item.location.entityId) : null));
         if (item.code === 'numericsStiffModel' && dialogMethodOf(methodOf(activeRunConfiguration())) !== stiffIntegrationMethod) container.appendChild(useStiffButton());
+    });
+}
+
+// = or ≠ on something that changes continuously (docs/proposals/equalityTolerance.md, decision 4): "Go to the comparison" opens the
+// node or relationship and puts the cursor on its first = or ≠ that still has the default tolerance, so the tolerance chip is under it.
+function withComparisonAction(item, issue) {
+    const row = document.createElement('div');
+    row.className = 'issueWithAction';
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'issueAction';
+    action.dataset.action = 'goToComparison';
+    action.textContent = t('cards.equation.tolerance.goTo');
+    action.addEventListener('click', () => goToDefaultComparison(issue));
+    row.append(item, action);
+    return row;
+}
+
+function goToDefaultComparison(issue) {
+    navigateToValidationIssue(issue);
+    const id = Number(issue.location.entityId);
+    const focusFirst = (fields) => fields.some((field) => field && !field.closest('[hidden]') && field.toleranceChip?.focusDefaultComparison());
+    requestAnimationFrame(() => {
+        if (issue.location.kind === 'node') {
+            const definition = nodeObjects.get(id)?.userData.definition;
+            const term = definition?.sourceTerms?.find((candidate) => hasDefaultEquality(candidate.expressionModel?.mathJson));
+            if (!term) return;
+            const card = () => $(`#nodeEditorStates .stateCard[data-symbol="${CSS.escape(term.state)}"]`);
+            if (!card()?.querySelector('.ownPart')) $(`#nodeEditorStates .stateFold[data-symbols~="${CSS.escape(term.state)}"] .stateSummary`)?.click();
+            requestAnimationFrame(() => {
+                // Its help (validity line, chip, references) opens when the field is focused; a field focused already sends no focus event.
+                const help = card()?.querySelector('.ownPartHelp');
+                if (help) help.hidden = false;
+                focusFirst([card()?.querySelector('.ownPart')]);
+            });
+        } else {
+            focusFirst([$('#editEdgeMathField'), ...$$('#editEdgeEquationsList .severalRow math-field')]);
+        }
     });
 }
 

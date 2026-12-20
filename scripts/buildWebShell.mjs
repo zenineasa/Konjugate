@@ -24,6 +24,7 @@ import { componentTemplateHasCppProgram, validateComponentTemplate } from '../sr
 import { stripFrontmatter } from '../src/exampleGuide/markdown.mjs';
 import { exampleLinkPatternSource, OPEN_LINKS_IN_KEY } from '../src/exampleLink.mjs';
 import { exampleNeeds } from '../src/exampleNeeds.mjs';
+import { onDemandPackages } from './bundlePackagedApp.mjs';
 import { decodeProjectFile } from '../src/projectFile.mjs';
 import { RENDERER_TITLE_PATTERN, WEB_EDITION_FAVICON, WEB_EDITION_IMAGE, WEB_EDITION_MANIFEST, webEditionHead, webEditionManifest, webEditionNoscript, webEditionOpenPage, webEditionRootPage } from './webEditionMetadata.mjs';
 
@@ -83,6 +84,8 @@ await walk(join(srcDirectory, 'renderer', 'renderer.mjs'));
 for (const shimFile of await readdir(join(srcDirectory, 'renderer', 'webShims'))) {
     await walk(join(srcDirectory, 'renderer', 'webShims', shimFile));
 }
+// The document viewer (docs/proposals/assistantDocuments.md, stage 5): a page of its own, opened in a frame by webShims/documents.mjs.
+await walk(join(srcDirectory, 'documentViewer', 'viewer.mjs'));
 for (const absolutePath of visitedModules) {
     const destination = join(outputDirectory, relative(srcDirectory, absolutePath));
     await mkdir(dirname(destination), { recursive: true });
@@ -120,6 +123,7 @@ await cp(join(srcDirectory, 'providerEditor', 'editorCore.css'), join(outputDire
 }
 // The empty page an add-on's sandboxed frame starts from (webShims/addons.mjs); nothing imports it, so the walk above would miss it.
 await cp(join(srcDirectory, 'renderer', 'addonFrame.html'), join(outputDirectory, 'renderer', 'addonFrame.html'));
+for (const file of ['index.html', 'viewer.css', 'webHost.js']) await cp(join(srcDirectory, 'documentViewer', file), join(outputDirectory, 'documentViewer', file));
 await cp(join(srcDirectory, 'renderer', 'importerFrame.html'), join(outputDirectory, 'renderer', 'importerFrame.html'));
 await cp(join(srcDirectory, 'renderer', 'fetchFrame.html'), join(outputDirectory, 'renderer', 'fetchFrame.html'));
 
@@ -349,14 +353,19 @@ const vendoredPackages = [
 for (const packageName of vendoredPackages) {
     await cp(join(rootDirectory, 'node_modules', packageName), join(outputDirectory, 'node_modules', packageName), { recursive: true });
 }
+// PDF.js, for documents read and shown in the page (webShims/documents.mjs, src/renderer/documentPictures.mjs): only the files the
+// desktop's packaged app keeps of it, its two legacy builds, character maps, standard fonts' data and image decoders.
+for (const file of onDemandPackages['pdfjs-dist']) {
+    await cp(join(rootDirectory, 'node_modules', 'pdfjs-dist', file), join(outputDirectory, 'node_modules', 'pdfjs-dist', file), { recursive: true });
+}
 
 // The service worker (scripts/webServiceWorker.js): a copy of the whole build, named for a hash of its files, kept only if a person asks
 // to work offline. Left out of that copy are the packages that few sessions touch -- the Python runtime, the C++ toolchain and the STEP
-// importer (about 35 MB); the worker keeps those when they are first used.
+// importer (about 35 MB), and PDF.js, for documents; the worker keeps those when they are first used.
 // registry/ is the package mirror (src/webRegistryMirror.mjs): read when Discover is opened, kept like any file used after the copy was made.
 // benchmarks/ is the published benchmark reports, which the deploy puts beside the build afterwards (.github/workflows/webEdition.yml)
 // and the worker never handles; left out here too, should a build ever find them.
-const notPrecached = [/^registry\//, /^benchmarks\//, /^node_modules\/(pyodide|@wasmer|occt-import-js)\//, /(^|\/)\.DS_Store$/];
+const notPrecached = [/^registry\//, /^benchmarks\//, /^node_modules\/(pyodide|@wasmer|occt-import-js|pdfjs-dist)\//, /(^|\/)\.DS_Store$/];
 
 // Files this large are copied a piece at a time, so a dropped connection costs one piece and not the whole file.
 const largeFileBytes = 8 * 1024 * 1024;

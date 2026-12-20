@@ -12,34 +12,13 @@ import { createRequire } from 'node:module';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pageLayout } from './documentPageText.mjs';
-import { LocalizedError } from './i18n.mjs';
+import { documentTextVersion, maximumDocumentBytes, pictureText, readPdfWith, tooLargeError } from './documentKinds.mjs';
 
-export const documentTextVersion = 1;
-// The kinds of document read today; others are refused with the reason. A picture (a photo of a nameplate, a scan of a drawing) is a
-// document of one page with no text, sent as a picture to a model that reads them (docs/proposals/assistantDocuments.md, stage 2):
-// the formats Chromium draws, which is where it is made ready to send.
-const pictureMediaTypes = Object.freeze({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp' });
-export const pictureExtensions = Object.freeze(Object.keys(pictureMediaTypes));
-export const documentExtensions = Object.freeze(['pdf', ...pictureExtensions]);
-// 'pdf' or 'picture', by a file's name; null for a kind not read.
-export function documentKind(name) {
-    const extension = /\.([a-z0-9]+)$/i.exec(String(name ?? ''))?.[1]?.toLowerCase();
-    return extension === 'pdf' ? 'pdf' : pictureMediaTypes[extension] ? 'picture' : null;
-}
-export const pictureMediaType = (name) => pictureMediaTypes[/\.([a-z0-9]+)$/i.exec(String(name ?? ''))?.[1]?.toLowerCase()] ?? null;
+export { documentExtensions, documentKind, documentTextVersion, firstLines, isRefusedPicture, maximumDocumentBytes, pictureExtensions, pictureMediaType } from './documentKinds.mjs';
 // A page with almost no text is a picture page (a scan, a drawing, a photo with a caption), sent as a picture: src/documentSearch.mjs.
 export { isPicturePage } from './documentSearch.mjs';
 
-// Whether `bytes` begin as a picture of the formats read do, so a file named .png that is not one is refused when it is pointed to.
-function looksLikePicture(bytes) {
-    const at = (offset, ...values) => values.every((value, index) => bytes[offset + index] === value);
-    return at(0, 0xff, 0xd8, 0xff) || at(0, 0x89, 0x50, 0x4e, 0x47) || at(0, 0x47, 0x49, 0x46, 0x38) || at(0, 0x42, 0x4d) || (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50));
-}
-export const maximumDocumentBytes = 200 * 1024 * 1024;
-
 export const fingerprintOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
-
 
 // { pages: [text of page 1, …], title } of a PDF's bytes. A page with no text (a scan, a drawing) is ''.
 export async function readPdfText(bytes) {
@@ -49,37 +28,10 @@ export async function readPdfText(bytes) {
     const pdfjs = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
     globalThis.pdfjsWorker ??= await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs');
     const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.min.mjs');
-    const task = getDocument({
-        data: new Uint8Array(bytes), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0,
+    return readPdfWith(getDocument, {
+        data: new Uint8Array(bytes), disableFontFace: true, useSystemFonts: false,
         cMapUrl: `${join(pdfjs, 'cmaps')}/`, cMapPacked: true, standardFontDataUrl: `${join(pdfjs, 'standard_fonts')}/`
     });
-    let pdf;
-    try {
-        pdf = await task.promise;
-    } catch (error) {
-        if (error?.name === 'PasswordException') throw new LocalizedError('documents.error.passwordProtected');
-        throw new LocalizedError('documents.error.notReadable', { reason: String(error?.message ?? error).slice(0, 200) });
-    }
-    try {
-        const pages = [];
-        for (let number = 1; number <= pdf.numPages; number += 1) {
-            const page = await pdf.getPage(number);
-            const content = await page.getTextContent();
-            pages.push(pageLayout(content.items).text);
-            page.cleanup();
-        }
-        const title = String((await pdf.getMetadata().catch(() => null))?.info?.Title ?? '').trim();
-        return { pages, title };
-    } finally {
-        await task.destroy();
-    }
-}
-
-// The few lines of its first page that say what a document is (its title, its maker, a part number), for the model context: the first
-// lines with letters in them, short ones, at most `count`.
-export function firstLines(pages, count = 3) {
-    const lines = String(pages?.[0] ?? '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter((line) => /\p{L}/u.test(line) && line.length <= 120);
-    return lines.slice(0, count);
 }
 
 // The text kept from documents, by fingerprint. `directory` defaults to Konjugate's own folder in the system's temporary folder.
@@ -91,11 +43,7 @@ export function createDocumentTextCache({ directory = join(tmpdir(), 'konjugate-
         // The pages of `bytes` (or of the file at `path`), read or kept; `keep: false` keeps them in memory only. A picture (`kind`) is
         // one page with no text, nothing read and nothing kept.
         async read({ bytes, sha256 = fingerprintOf(bytes), keep = true, kind = 'pdf' }) {
-            if (kind === 'picture') {
-                if (bytes.length > maximumDocumentBytes) throw new LocalizedError('documents.error.tooLarge', { megabytes: Math.round(maximumDocumentBytes / 1024 / 1024) });
-                if (!looksLikePicture(bytes)) throw new LocalizedError('documents.error.notPicture');
-                return { version: documentTextVersion, sha256, pages: [''], title: '', picture: true };
-            }
+            if (kind === 'picture') return pictureText(bytes, sha256);
             if (memory.has(sha256)) return memory.get(sha256);
             if (keep) {
                 try {
@@ -103,7 +51,7 @@ export function createDocumentTextCache({ directory = join(tmpdir(), 'konjugate-
                     if (kept.version === documentTextVersion && Array.isArray(kept.pages)) return kept;
                 } catch { /* not kept, or kept by another version: read again */ }
             }
-            if (bytes.length > maximumDocumentBytes) throw new LocalizedError('documents.error.tooLarge', { megabytes: Math.round(maximumDocumentBytes / 1024 / 1024) });
+            if (bytes.length > maximumDocumentBytes) throw tooLargeError();
             const text = { version: documentTextVersion, sha256, ...(await readPdfText(bytes)) };
             if (keep) {
                 await mkdir(directory, { recursive: true });

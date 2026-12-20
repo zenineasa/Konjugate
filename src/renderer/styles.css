@@ -3299,6 +3299,11 @@ button.assistantDocumentState { color: #e0c07a; border: 1px solid rgb(214 170 80
 .assistantDocument.inFolder { margin-left: 16px; background: transparent; border-color: transparent; }
 .assistantDocument.inFolder:hover { background: #0f1f28; }
 .assistantDocumentsStatus { margin: 0; padding: 2px 4px; color: #8ea1aa; font-size: var(--assistant-caption); line-height: 1.45; }
+.assistantDocumentsSession { margin: 0; padding: 2px 4px; color: #c9b27a; font-size: var(--assistant-caption); line-height: 1.45; }
+/* The web edition's document viewer (src/renderer/webShims/documents.mjs): the viewer's page in a frame over the window. */
+.documentViewerDialog { width: min(1000px, 96vw); height: 94vh; max-width: none; max-height: none; padding: 0; overflow: hidden; background: #09131b; border: 1px solid #253944; border-radius: 10px; box-shadow: 0 24px 60px rgb(0 0 0 / 50%); }
+.documentViewerDialog::backdrop { background: rgb(4 9 13 / 60%); }
+.documentViewerDialog iframe { display: block; width: 100%; height: 100%; border: 0; }
 .assistantDocumentsStatus[hidden] { display: none; }
 .assistantPanel.showingHistory .assistantDocuments { display: none; }
 .documentSource { padding: 0; color: #74ddd3; background: transparent; border: 0; font: inherit; text-align: left; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }

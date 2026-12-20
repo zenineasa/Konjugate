@@ -2427,6 +2427,72 @@ export async function runInteractionTests(driver) {
     }, { skip: !driver.capabilities.aiAssistant && 'AI-assisted authoring has no web-edition equivalent yet' });
 
 
+    await run('the web edition points to a document by a handle the browser keeps, and a value\'s source opens it at its quote', async () => {
+        // Documents in the web edition (docs/proposals/assistantDocuments.md, stage 5): a file the browser gives a handle for (here one in
+        // the site's own private storage, which gives a real handle with no picker), linked and kept in the browser's storage; a project's
+        // value citing it opens the viewer in a frame over the page at its page, the quote marked; gone from where it was, it is said to be.
+        const datasheet = Buffer.from(simplePdf([['BATTERY MODULE BM-48', 'Datasheet'], ['OPERATING LIMITS', ['Rated temperature', '318 K'], ['Cells', '16']]])).toString('base64');
+        assert.equal(await evaluate(window, `window.assistantDocuments.capabilities.kept`), 'handles');
+        await evaluate(window, `(async () => {
+            const bytes = Uint8Array.from(atob(${JSON.stringify(datasheet)}), (character) => character.charCodeAt(0));
+            const root = await navigator.storage.getDirectory();
+            const handle = await root.getFileHandle('battery-datasheet.pdf', { create: true });
+            const writable = await handle.createWritable();
+            await writable.write(bytes);
+            await writable.close();
+            await window.konjugateAssistant.linkDocuments([window.assistantDocuments.pathOf(handle)]);
+        })()`);
+        await waitFor(window, `window.konjugateAssistant.getDocuments().length === 1`, 'The document the browser gave a handle for was not linked.', 15000);
+        const [linked] = await evaluate(window, `window.konjugateAssistant.getDocuments()`);
+        assert.equal(linked.name, 'battery-datasheet.pdf');
+        assert.deepEqual(linked.link, { relativePath: 'battery-datasheet.pdf' });
+        assert.equal(linked.pages, 2);
+        assert.equal(await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentName').textContent`), 'battery-datasheet.pdf');
+        // Kept in the browser's storage for this site: the handle itself, pointing to the file, not a copy of it.
+        assert.equal(await evaluate(window, `new Promise((resolve) => {
+            const request = indexedDB.open('konjugate-documents');
+            request.onsuccess = () => {
+                const read = request.result.transaction('links').objectStore('links').getAll();
+                read.onsuccess = () => resolve(read.result.some((record) => record.name === 'battery-datasheet.pdf' && record.handle instanceof FileSystemFileHandle && !record.file));
+            };
+        })`), true, 'The handle was not kept in the browser\'s storage.');
+        // Folders and Share with documents are the desktop's; this browser keeps what is pointed to, so it says nothing of a session.
+        assert.equal(await evaluate(window, `document.querySelector('#pointToFolder').hidden && document.querySelector('#assistantDocumentsSession').hidden`), true);
+        const box = { type: 'primitive', shape: 'box', color: '#888888' };
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [
+                { id: 1, name: 'Battery', position: [-4, 0, 0], appearance: box, states: [{ id: 2, name: 'temperature', symbol: 'temperature', initialValue: 300 }], sourceTerms: [] },
+                { id: 3, name: 'Limit', position: [4, 0, 0], appearance: box, states: [{ id: 4, name: 'level', symbol: 'level', initialValue: 0 }], sourceTerms: [] }
+            ],
+            edges: [{
+                id: 5, name: 'Rating', source: { nodeId: 1, stateId: 2 }, target: { nodeId: 3, stateId: 4 }, directionality: 'directed',
+                equation: String.raw`\mathrm{rated}`, equationModel: { latex: String.raw`\mathrm{rated}`, output: { role: 'target', stateId: 4 }, bindings: [{ kind: 'parameter', parameterId: 6, symbol: 'rated' }], mathJson: 'rated' },
+                parameters: [{ id: 6, name: 'Rated temperature', symbol: 'rated', value: 318, mode: 'constant', source: { documentId: linked.id, page: 2, quote: 'Rated temperature 318 K' } }]
+            }],
+            documents: [linked]
+        };
+        await evaluate(window, `window.__debugProject.load(${JSON.stringify(project)}, 'battery.kjt')`);
+        await waitFor(window, `Boolean(document.querySelector('#assistantDocumentList .assistantDocument.found'))`, 'The project\'s document was not found as this browser keeps it.', 15000);
+        if (await evaluate(window, `document.querySelector('#parametersPanel').hidden`)) await evaluate(window, `document.querySelector('#parametersButton').click()`);
+        await waitFor(window, `Boolean(document.querySelector('#parametersTable .documentSource'))`, 'The value\'s source is not shown in the parameters table.');
+        await evaluate(window, `document.querySelector('#parametersTable .documentSource').click()`);
+        const viewer = `document.querySelector('#documentViewerDialog[open] iframe')?.contentDocument`;
+        await waitFor(window, `(() => { const page = ${viewer}; return Boolean(page) && page.querySelectorAll('.documentPage').length === 2 && page.querySelectorAll('.documentPage[data-page="2"] .quoteMark').length > 0; })()`, 'The viewer did not open over the page with the quote marked.', 20000);
+        assert.equal(await evaluate(window, `${viewer}.querySelector('#quoteBanner q').textContent`), 'Rated temperature 318 K');
+        assert.equal(await evaluate(window, `${viewer}.querySelector('#viewerTitle').textContent`), 'battery-datasheet.pdf');
+        assert.equal(await evaluate(window, `${viewer}.querySelector('#openOutside').textContent`), tr('documents.viewer.openInTab'));
+        assert.equal(await evaluate(window, `getComputedStyle(${viewer}.querySelector('#minimize')).display`), 'none', 'A frame cannot be minimized; its button is not shown.');
+        await evaluate(window, `${viewer}.querySelector('#close').click()`);
+        await waitFor(window, `!document.querySelector('#documentViewerDialog').open`, 'Closing the viewer did not close its frame.');
+        // Gone from where it was: the notice says so and offers Locate….
+        await evaluate(window, `navigator.storage.getDirectory().then((root) => root.removeEntry('battery-datasheet.pdf')).then(() => { window.dispatchEvent(new Event('focus')); })`);
+        await waitFor(window, `Boolean(document.querySelector('#documentsNoticeLines [data-document-action="locate"]')) && Boolean(document.querySelector('#assistantDocumentList .assistantDocument.missing'))`, 'A document gone from where it was was not said to be missing.', 15000);
+        await evaluate(window, `document.querySelector('#closeDocumentsNotice').click()`);
+        await evaluate(window, `if (!document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
+        await waitFor(window, `document.querySelector('#parametersPanel').hidden`, 'The parameters panel did not close.');
+    }, { skip: driver.capabilities.multiWindow && 'the web edition\'s own document links; the desktop links by path (its assistant scenarios)' });
+
     await run('a large proposal is folded into groups, and its problems come first, named', async () => {
         // Six pairs of cells, each joined, and a node left without a state that a relationship still points at.
         const operations = [];

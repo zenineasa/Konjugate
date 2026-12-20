@@ -12,6 +12,7 @@ import projectFiles, { setPendingDroppedFile } from './projectFiles.mjs';
 import { componentFiles } from './componentFiles.mjs';
 import providerEditor from './providerEditor.mjs';
 import { installOffline } from './offline.mjs';
+import { assistantDocuments } from './documents.mjs';
 import { version } from './buildInfo.mjs';
 import {
     addons, aiProviders, launcherHost, applicationInfo, componentLibrary, diagnostics, extensions,
@@ -35,6 +36,7 @@ window.ownershipDefaults = ownershipDefaults;
 window.inputBindings = inputBindings;
 window.modelClipboard = modelClipboard;
 window.aiProviders = aiProviders;
+window.assistantDocuments = assistantDocuments;
 window.addons = addons;
 window.launcherHost = launcherHost;
 window.i18n = i18n;

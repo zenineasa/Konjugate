@@ -804,5 +804,14 @@
     "documents.viewer.quoteNotHere": "Not found on page {page} as the document is now:",
     "documents.viewer.loading": "Opening the document…",
     "documents.viewer.failed": "The document could not be opened. {error}",
-    "documents.viewer.missing": "The document is no longer where it was."
+    "documents.viewer.missing": "The document is no longer where it was.",
+    "documents.web.allow": "Allow reading",
+    "documents.web.allowTitle": "This browser asks again before a document it keeps is read: allow Konjugate to read the file where it is",
+    "documents.web.permission": "This browser asks again before {name} is read.",
+    "documents.web.notAllowed": "This browser did not allow reading {name}.",
+    "documents.web.folderDesktop": "Folders are read in the desktop app.",
+    "documents.web.fmuDesktop": "FMUs are added in the desktop app.",
+    "documents.web.sessionOnly": "This browser reads documents for this session only: point to them again next time. Chrome and Edge keep them.",
+    "documents.viewer.openInTab": "Open in a new tab",
+    "documents.viewer.openInTabTitle": "Open the document in the browser's own viewer, in a new tab"
 }

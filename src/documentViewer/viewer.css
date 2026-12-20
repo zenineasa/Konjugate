@@ -14,6 +14,9 @@ body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; m
 .windowControls button { width: 44px; color: #8499a3; background: transparent; border: 0; font-size: 14px; }
 .windowControls button:hover { background: #182730; }
 .windowControls .close:hover { color: white; background: #d64853; }
+/* In a frame over the web edition's page, the frame only closes. */
+[data-embedded] #minimize, [data-embedded] #maximize { display: none; }
+[data-embedded] .titleBar { -webkit-app-region: no-drag; }
 
 /* The bar: pages, zoom, and on the right the quote and the system's own viewer. */
 .viewerBar { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; padding: 6px 10px; background: #0b1820; border-bottom: 1px solid #1f323c; }

@@ -15685,8 +15685,8 @@ async function deleteAssistantConversation(id) {
 // Settings › Model assistant › History: how much is kept, and clearing it all.
 async function renderAssistantHistorySettings() {
     // The documents' text kept to search them again (docs/proposals/assistantDocuments.md): desktop only, beside the history.
-    $('#documentTextSettings').hidden = $('#documentTextNote').hidden = !window.assistantDocuments;
-    if (window.assistantDocuments) window.assistantDocuments.cacheUsage().then(renderDocumentTextUsage, () => {});
+    $('#documentTextSettings').hidden = $('#documentTextNote').hidden = !window.assistantDocuments || !documentsCan('textKept');
+    if (window.assistantDocuments && documentsCan('textKept')) window.assistantDocuments.cacheUsage().then(renderDocumentTextUsage, () => {});
     $('#assistantHistorySettings').hidden = !historyStore;
     if (!historyStore) return;
     try {
@@ -19816,7 +19816,10 @@ async function requestAssistantProposal({ configurationUuid = $('#assistantConfi
 // The project keeps the list (projectDocuments) and, on each value taken from one, its source; never a document, its text or its pages.
 // This window knows more of each, by id (documentRuntime): whether it is found as it was, changed or missing, where it was found, what
 // its first page says, and its text as it is now, read when a request or a check needs it.
-const documentsOffered = () => Boolean(window.assistantDocuments) && !document.documentElement.hasAttribute('data-web-edition');
+const documentsOffered = () => Boolean(window.assistantDocuments);
+// What this edition does with documents: the web edition (stage 5) reads no folders, keeps no text on disk and has no Share with
+// documents, and keeps what it points to as the browser can (`kept`: 'handles' or 'session'). The desktop does it all.
+const documentsCan = (what) => window.assistantDocuments?.capabilities?.[what] ?? true;
 // A confidential or encrypted project's documents leave nothing in the temporary folder: their text stays in memory.
 const documentsKeepText = () => !(projectOwnership?.confidential === true || Boolean(currentProjectPassword));
 const documentById = (id) => projectDocuments.find((item) => item.id === id) ?? null;
@@ -19852,7 +19855,7 @@ function assistantIcon(name) {
 
 // The documents above the prompt take no room until there is one, or something to say about them.
 function syncAssistantDocumentsShown() {
-    $('#assistantDocuments').hidden = !documentsOffered() || (!$('#assistantDocumentList').childElementCount && $('#assistantDocumentsStatus').hidden);
+    $('#assistantDocuments').hidden = !documentsOffered() || (!$('#assistantDocumentList').childElementCount && $('#assistantDocumentsStatus').hidden && $('#assistantDocumentsSession').hidden);
 }
 
 // What was said about the documents stays a while, then leaves the prompt (the status bar keeps it until something else is said).
@@ -19874,7 +19877,10 @@ function sayDocuments(text) {
 const openDocumentFolders = new Set();
 function renderAssistantDocuments() {
     $('#attachDocuments').hidden = !documentsOffered();
-    $('#shareWithDocumentsButton').hidden = !documentsOffered() || !(projectDocuments.length || projectDocumentFolders.length);
+    $('#pointToFolder').hidden = !documentsCan('folders');
+    $('#shareWithDocumentsButton').hidden = !documentsOffered() || !documentsCan('share') || !(projectDocuments.length || projectDocumentFolders.length);
+    // A browser that keeps nothing of what is pointed to says so, while there is something pointed to.
+    $('#assistantDocumentsSession').hidden = documentsCan('kept') !== 'session' || !projectDocuments.length;
     const sendButton = (sendTo, name) => {
         const send = Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentSend', textContent: sendTo === 'hosted' ? t('documents.hostedAllowed') : t('documents.localOnly') });
         send.dataset.documentAction = 'send';
@@ -19899,7 +19905,11 @@ function renderAssistantDocuments() {
         name.title = [t('documents.openTitle'), ...(runtime.firstLines ?? [])].join('\n');
         const pages = Object.assign(document.createElement('small'), { textContent: isPictureDocument(item) ? t('documents.picture') : t('documents.pages', { count: item.pages ?? 0 }) });
         // Only what needs looking at is said: a document found as it was says nothing.
-        const state = Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.state === 'missing' ? t('documents.state.missing') : runtime.state === 'changed' ? t('documents.state.changed') : '' });
+        // The web edition's browser wanting to be asked again before the file is read: a button, since only a click may ask it.
+        const state = runtime.state === 'permission'
+            ? Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentState', textContent: t('documents.web.allow'), title: t('documents.web.allowTitle') })
+            : Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.state === 'missing' ? t('documents.state.missing') : runtime.state === 'changed' ? t('documents.state.changed') : '' });
+        if (runtime.state === 'permission') state.dataset.documentAction = 'allow';
         // A folder's document leaves the list with its folder; it is sent where its folder is unless the person allowed it alone.
         // A folder's document is sent where its folder is, said once on the folder; one allowed apart from it says so itself.
         const folderSendTo = inFolder ? projectDocumentFolders.find((folder) => folder.id === item.folder)?.sendTo : null;
@@ -19926,7 +19936,7 @@ function renderAssistantDocuments() {
         const action = runtime.state === 'missing' ? 'locateFolder' : runtime.state === 'unconfirmed' ? 'confirmFolder' : null;
         const state = action
             ? Object.assign(document.createElement('button'), { type: 'button', className: 'assistantDocumentState', textContent: action === 'locateFolder' ? t('documents.locate') : t('documents.readFolder') })
-            : Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.more ? t('documents.folderMore', { count: runtime.more }) : '' });
+            : Object.assign(document.createElement('small'), { className: 'assistantDocumentState', textContent: runtime.state === 'desktopOnly' ? t('documents.web.folderDesktop') : runtime.more ? t('documents.folderMore', { count: runtime.more }) : '' });
         if (action) state.dataset.documentAction = action;
         if (action === 'confirmFolder') state.title = t('documents.readFolderTitle', { path: runtime.path ?? '' });
         row.append(toggle, assistantIcon('folder'), name, count, sendButton(folder.sendTo), state, removeButton(folder.name));
@@ -19959,7 +19969,7 @@ async function linkAssistantDocuments(paths) {
         if (already) { said.push(t('documents.alreadyLinked', { name: already.name })); continue; }
         const entry = documentEntry(nextSourceId(next, projectDocumentFolders), item);
         next = [...next, entry];
-        documentRuntime.set(entry.id, { state: 'found', firstLines: item.firstLines ?? [], text: null, path: item.link?.path ?? null });
+        documentRuntime.set(entry.id, { state: 'found', firstLines: item.firstLines ?? [], text: null, path: item.path ?? item.link?.path ?? null });
         said.push(t('documents.linked', { name: item.name, count: item.pages }));
     }
     if (next !== projectDocuments) setProjectDocuments(next);
@@ -19995,6 +20005,11 @@ let folderProgressText = '';
 function syncDocumentFolders({ only = null, tell = false } = {}) {
     folderSync = folderSync.catch(() => {}).then(async () => {
         if (!documentsOffered()) return;
+        // Folders are read in the desktop app: the web edition lists them as such, its documents found as the browser has them.
+        if (!documentsCan('folders')) {
+            for (const folder of projectDocumentFolders) folderRuntime.set(folder.id, { state: 'desktopOnly', more: 0, path: null });
+            return;
+        }
         try { await syncDocumentFoldersNow({ only, tell }); } finally {
             // The progress line goes when the reading ends, however it ends, unless the reading said something else over it.
             if (folderProgressText && $('#assistantDocumentsStatus').textContent === folderProgressText) sayDocuments('');
@@ -20080,6 +20095,7 @@ function renderDocumentsNotice() {
         const cited = documentCitations(item.id).length;
         if (state === 'changed' && cited) lines.push({ item, text: t('documents.changedSince', { name: item.name, count: cited }), action: 'check', label: t('documents.checkAgain') });
         else if (state === 'missing') lines.push({ item, text: cited ? t('documents.missingCited', { name: item.name, count: cited }) : t('documents.missing', { name: item.name }), action: 'locate', label: t('documents.locate') });
+        else if (state === 'permission') lines.push({ item, text: t('documents.web.permission', { name: item.name }), action: 'allow', label: t('documents.web.allow') });
     }
     for (const folder of projectDocumentFolders) {
         const state = folderRuntime.get(folder.id)?.state;
@@ -20404,6 +20420,15 @@ async function checkDocumentAgain(id) {
     sayDocuments(t('documents.checkedAgain', { name: item.name }));
 }
 
+// The web edition: the browser asked again for permission to read a document it keeps (from the person's click), then looked at again.
+async function allowDocument(id) {
+    const item = documentById(id);
+    if (!item || !window.assistantDocuments.allow) return;
+    const allowed = await window.assistantDocuments.allow(item).catch(() => false);
+    if (!allowed) sayDocuments(t('documents.web.notAllowed', { name: item.name }));
+    await refreshDocumentStatuses();
+}
+
 async function locateDocument(id) {
     const item = documentById(id);
     if (!item) return;
@@ -20413,7 +20438,7 @@ async function locateDocument(id) {
     // Allowed hosted models here where it was, so where the person found it too.
     if (documentHostedHere(item)) recordDocumentHostedConsent(located.link?.path, true);
     setProjectDocuments(projectDocuments.map((entry) => (entry.id === id ? { ...entry, link: located.link } : entry)));
-    documentRuntime.set(id, { state: located.sha256 === item.sha256 ? 'found' : 'changed', firstLines: located.firstLines ?? [], text: null, path: located.link?.path ?? null });
+    documentRuntime.set(id, { state: located.sha256 === item.sha256 ? 'found' : 'changed', firstLines: located.firstLines ?? [], text: null, path: located.path ?? located.link?.path ?? null });
     renderAssistantDocuments();
     renderDocumentsNotice();
     sayDocuments(t('documents.located', { name: item.name, changed: String(located.sha256 !== item.sha256) }));
@@ -20506,6 +20531,7 @@ if (window.assistantDocuments) {
         if (!button || !documentById(id)) return;
         const item = documentById(id);
         if (button.dataset.documentAction === 'open') openDocumentAt(id, 1);
+        else if (button.dataset.documentAction === 'allow') allowDocument(id);
         else if (button.dataset.documentAction === 'send') {
             // As the button shows it: allowed here, or local only (one the file says hosted, not allowed here, is shown so once found).
             const hosted = !(item.sendTo === 'hosted' && (documentHostedHere(item) || !documentRuntime.get(id)?.path));
@@ -20528,6 +20554,7 @@ if (window.assistantDocuments) {
         if (button.dataset.documentAction === 'locateFolder' || button.dataset.documentAction === 'confirmFolder') documentFolderAction(id, button.dataset.documentAction);
         else if (button.dataset.documentAction === 'check') checkDocumentAgain(id);
         else if (button.dataset.documentAction === 'locate') locateDocument(id);
+        else if (button.dataset.documentAction === 'allow') allowDocument(id);
     });
     $('#closeDocumentsNotice').addEventListener('click', () => { $('#documentsNotice').hidden = true; });
     $('#documentCheckCancel').addEventListener('click', () => $('#documentCheckDialog').close());
@@ -20542,7 +20569,9 @@ if (window.assistantDocuments) {
         if (!documentsOffered() || !event.dataTransfer?.files?.length) return;
         event.preventDefault();
         event.stopPropagation();
-        linkAssistantDocuments([...event.dataTransfer.files].map((file) => window.assistantDocuments.pathOf(file)).filter(Boolean));
+        // The web edition takes the drop's handles, asked for at once while the drop can still be read (webShims/documents.mjs).
+        if (window.assistantDocuments.dropped) window.assistantDocuments.dropped(event.dataTransfer).then(linkAssistantDocuments, (error) => sayDocuments(localizedMessage(error)));
+        else linkAssistantDocuments([...event.dataTransfer.files].map((file) => window.assistantDocuments.pathOf(file)).filter(Boolean));
     });
     let documentsFocusTimer = null;
     window.addEventListener('focus', () => {

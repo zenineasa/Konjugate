@@ -437,6 +437,11 @@ $('#showQuote').addEventListener('click', () => {
     if (marksLayer?.firstChild) showMark(marksLayer);
     else viewer.scrollToMark = true;
 });
+// In a browser there is no other app to hand the file to: it opens in a new tab instead.
+if (window.documentViewer.outside === 'tab') {
+    $('#openOutside').textContent = t('documents.viewer.openInTab');
+    $('#openOutside').title = t('documents.viewer.openInTabTitle');
+}
 $('#openOutside').addEventListener('click', () => window.documentViewer.openOutside());
 
 pagesView.addEventListener('scroll', showPageNumber, { passive: true });

@@ -507,5 +507,14 @@
     "documents.viewer.quoteNotHere": "Banner above the pages, followed by the quote in quotation marks: the document changed since the value was taken and the words are no longer on that page.",
     "documents.viewer.loading": "Shown in the document viewer while the file is read.",
     "documents.viewer.failed": "Shown in the document viewer when the file cannot be opened. {error} is the reason, a full sentence, possibly empty.",
-    "documents.viewer.missing": "Reason the document cannot be opened: the file was moved or deleted."
+    "documents.viewer.missing": "Reason the document cannot be opened: the file was moved or deleted.",
+    "documents.web.allow": "Web edition. Button beside a document the browser keeps a link to: the browser wants the person's permission again before the file is read (a browser security rule).",
+    "documents.web.allowTitle": "Web edition. Tooltip of the Allow reading button.",
+    "documents.web.permission": "Web edition. Notice line about a linked document the browser must be allowed again to read. {name} is the file name.",
+    "documents.web.notAllowed": "Web edition. Said when the person declined the browser's permission prompt, or the browser refused. {name} is the file name.",
+    "documents.web.folderDesktop": "Web edition. A folder of documents cannot be read in a browser; shown beside the folder and as the reason a dropped folder was not linked.",
+    "documents.web.fmuDesktop": "Web edition. Reason an FMU file dropped on the assistant panel was not added.",
+    "documents.web.sessionOnly": "Web edition, in browsers other than Chrome and Edge, under the list of documents: the browser cannot keep a link to the files, so they must be chosen again in a later visit.",
+    "documents.viewer.openInTab": "Web edition. Button in the document viewer: open the same file in a new browser tab, in the browser's own PDF or picture viewer.",
+    "documents.viewer.openInTabTitle": "Web edition. Tooltip of the Open in a new tab button."
 }

@@ -2,8 +2,9 @@
 
 name: Cross-platform verification
 
-# Automatic verification is intentionally paused during the project's beta phase.
-# Keep the workflow manually available while cross-platform validation matures.
+# Run by hand (Actions › Cross-platform verification › Run workflow): the unit tests, the engine's C++ tests and scripts and the
+# interaction suite on macOS, Linux and Windows, plus the engine under ASan and UBSan. The unit tests and the engine's C++ tests also run
+# on every push (tests.yml); this adds the engine's scripts and the interaction suite on every platform.
 on:
     workflow_dispatch:
 
@@ -49,12 +50,25 @@ jobs:
               if: runner.os == 'Linux'
               run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libasound2t64
             - run: npm ci
+            # As in coverage.yml and tests.yml: Ubuntu 24.04 lets Electron start only with its setuid sandbox helper owned by root, or
+            # every launch aborts (npm test's cat tests start Electron, and the interaction suite does throughout). Electron fetches its
+            # binary the first time it runs, so it is fetched here for the helper to exist.
+            - name: Let Electron's sandbox start
+              if: runner.os == 'Linux'
+              run: |
+                  node node_modules/electron/install.js
+                  sudo chown root:root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
             # Deliberately not using the Ninja generator on Windows -- see release.yml's Build
             # distributable step for why (compiler auto-detection under Ninja picked up this
             # runner's preinstalled MinGW-w64 ahead of MSVC, and this codebase is MSVC-only on
             # Windows by design). The Visual Studio generator default sidesteps that entirely.
             - run: npm run setup
             - run: npm test
+              if: runner.os != 'Linux'
+            # Electron needs a display on Linux, as in tests.yml.
+            - name: npm test with a virtual display
+              if: runner.os == 'Linux'
+              run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm test
             - run: npm run test:engine
             - name: Install package engine layout
               run: cmake --install out/engine --config RelWithDebInfo --prefix out/packageResources/engine
@@ -62,6 +76,16 @@ jobs:
             - run: cmake -E copy_directory thirdPartyLicenses out/packageResources/thirdPartyLicenses
             - name: Verify installed METIS runtime and notices
               run: node scripts/verifyPackagingNotices.mjs out/packageResources
+            # The add-ons the interaction suite drives (Results Analysis, Pose Visualizer), as their latest releases give them to people:
+            # without them those scenarios are skipped (scripts/interactionAddons.mjs), as in coverage.yml.
+            - name: Fetch the add-ons the interaction suite drives
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  mkdir -p out/interactionAddons
+                  gh release download --repo zenineasa/konjugate-resultplotviewer --pattern '*.kja' --dir out/interactionAddons
+                  gh release download --repo zenineasa/konjugate-posevisualizer --pattern '*.kja' --dir out/interactionAddons
             - name: Turn off App Nap for the interaction tests
               # Nobody looks at a runner's window, so macOS can nap the app, which throttles the timers of it and of the
               # engine it starts: real-time runs then fall far behind the clock and never finish in time.
@@ -78,6 +102,7 @@ jobs:
               continue-on-error: true
               env:
                   KONJUGATE_INTERACTION_ARTIFACTS: ${{ github.workspace }}/out/interactionArtifacts
+                  KONJUGATE_INTERACTION_ADDONS: ${{ github.workspace }}/out/interactionAddons
               run: npm run test:interaction
             - name: Run Electron interaction tests with a virtual display
               id: interactionLinux
@@ -85,6 +110,7 @@ jobs:
               continue-on-error: true
               env:
                   KONJUGATE_INTERACTION_ARTIFACTS: ${{ github.workspace }}/out/interactionArtifacts
+                  KONJUGATE_INTERACTION_ADDONS: ${{ github.workspace }}/out/interactionAddons
               run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run test:interaction
             - name: Say that the interaction tests failed without blocking
               if: steps.interaction.outcome == 'failure' || steps.interactionLinux.outcome == 'failure'

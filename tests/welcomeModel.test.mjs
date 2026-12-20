@@ -69,13 +69,17 @@ test('an On-Ramp episode the channel feed lists is not shown twice: it is in the
     assert.deepEqual(shown.map((card) => card.title), ['Video 0', 'Video 1', 'Konjugate On-Ramp: the 2-episode video series']);
 });
 
-test('Watch shows the six newest, with the rest behind Show all, in order', () => {
+test('Watch shows six cards, the newest videos and the On-Ramp card last however many videos there are, with the rest behind Show all', () => {
     assert.equal(watchVisibleLimit, 6);
     const collapsed = watchLibrary({ videos: videos(11), onRamp });
-    assert.deepEqual(collapsed.shown.map((card) => card.title), ['Video 0', 'Video 1', 'Video 2', 'Video 3', 'Video 4', 'Video 5']);
+    assert.deepEqual(collapsed.shown.map((card) => card.title), ['Video 0', 'Video 1', 'Video 2', 'Video 3', 'Video 4', 'Konjugate On-Ramp: the 2-episode video series']);
     assert.equal(collapsed.hidden, 6);
-    assert.equal(watchLibrary({ videos: videos(11), onRamp }, { expanded: true }).shown.length, 12);
+    const expanded = watchLibrary({ videos: videos(11), onRamp }, { expanded: true }).shown;
+    assert.equal(expanded.length, 12);
+    assert.equal(expanded.at(-1).playlist, true, 'Show all keeps the On-Ramp card last');
     assert.equal(watchLibrary({ videos: videos(5), onRamp }).hidden, 0, 'exactly the limit needs no Show all');
+    assert.equal(watchLibrary({ videos: videos(6), onRamp }).hidden, 1, 'a sixth video goes behind Show all, not the On-Ramp card');
+    assert.deepEqual(watchLibrary({ videos: videos(11), onRamp: null }).shown.map((card) => card.title), ['Video 0', 'Video 1', 'Video 2', 'Video 3', 'Video 4', 'Video 5'], 'with no On-Ramp, six videos');
 });
 
 test('paid items are labelled as such, and the other kinds get plain labels', () => {

@@ -47,17 +47,19 @@ export function suggestedTutorials(groups, completed = [], count = suggestedTuto
 }
 
 // The Watch section: the videos, newest first, without the one the highlight above is showing nor the On-Ramp
-// episodes, which are one card for their playlist at the end. `limit` are shown, the rest behind a "Show all".
+// episodes, which are one card for their playlist at the end. `limit` cards are shown, the rest behind a "Show all"; the On-Ramp
+// card is always one of them, the last, however many videos the channel has, so a new person always sees where to start.
 export function watchLibrary({ videos: feedVideos = [], onRamp = null, highlightedVideoId = null }, { expanded = false, limit = watchVisibleLimit } = {}) {
     const episodes = new Set((onRamp?.episodes ?? []).map((episode) => episode.videoId));
     const videos = feedVideos.filter((video) => video.videoId !== highlightedVideoId && !episodes.has(video.videoId))
         .map((video) => ({ title: video.title, videoId: video.videoId, url: `https://www.youtube.com/watch?v=${video.videoId}`, thumbnailUrl: `https://img.youtube.com/vi/${video.videoId}/hqdefault.jpg` }));
     const first = onRamp?.episodes?.[0];
-    if (onRamp?.playlistUrl && first) {
-        videos.push({ title: t('welcome.onRamp', { count: onRamp.episodes.length }), url: onRamp.playlistUrl, thumbnailUrl: first.thumbnailUrl ?? `https://img.youtube.com/vi/${first.videoId}/hqdefault.jpg`, playlist: true });
-    }
-    if (expanded || videos.length <= limit) return { shown: videos, hidden: 0 };
-    return { shown: videos.slice(0, limit), hidden: videos.length - limit };
+    const card = onRamp?.playlistUrl && first
+        ? [{ title: t('welcome.onRamp', { count: onRamp.episodes.length }), url: onRamp.playlistUrl, thumbnailUrl: first.thumbnailUrl ?? `https://img.youtube.com/vi/${first.videoId}/hqdefault.jpg`, playlist: true }]
+        : [];
+    const room = Math.max(0, limit - card.length);
+    if (expanded || videos.length <= room) return { shown: [...videos, ...card], hidden: 0 };
+    return { shown: [...videos.slice(0, room), ...card], hidden: videos.length - room };
 }
 
 // The small label on the highlight, a pinned item of the feed. Anything paid must say so.

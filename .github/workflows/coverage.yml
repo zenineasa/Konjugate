@@ -32,13 +32,13 @@ jobs:
             VCPKG_DISABLE_METRICS: 1
             VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
                   cache: npm
             - name: Export GitHub Actions cache environment variables
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   script: |
                       core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
@@ -83,7 +83,7 @@ jobs:
               if: always()
               run: |
                   if [ -f out/coverage/report.txt ]; then { echo '```'; sed -n '/^all of src/,$p' out/coverage/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   name: coverage-javascript
                   path: |
@@ -101,13 +101,13 @@ jobs:
             VCPKG_DISABLE_METRICS: 1
             VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
                   cache: npm
             - name: Export GitHub Actions cache environment variables
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   script: |
                       core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
@@ -117,7 +117,7 @@ jobs:
               run: sudo apt-get update && sudo apt-get install -y clang llvm
             # The release checks the coverage run also runs need what the release job installs on Linux: FMPy for the FMU export
             # fidelity checks, Open MPI and mpi4py for the C++ and Python MPI modes.
-            - uses: actions/setup-python@v5
+            - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
             - name: Install FMPy and Open MPI for the release checks
@@ -140,7 +140,7 @@ jobs:
               if: always()
               run: |
                   if [ -f out/coverage/engine/report.txt ]; then { echo '```'; sed -n '/^all of the engine/,$p' out/coverage/engine/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   name: coverage-engine
                   path: |
@@ -154,23 +154,23 @@ jobs:
         if: always() && (needs.javascript.result == 'success' || needs.engine.result == 'success')
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               if: needs.javascript.result == 'success'
               with:
                   name: coverage-javascript
                   path: out/coverage
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               if: needs.engine.result == 'success'
               with:
                   name: coverage-engine
                   path: out/coverage/engine
             # No npm packages needed.
             - run: npm run coverage:page
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   name: coverageSite
                   path: out/coverageSite

@@ -33,8 +33,8 @@ jobs:
         # nothing else this generator touches is a real dependency of it.
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
             - run: npm install --no-save js-yaml
@@ -68,12 +68,12 @@ jobs:
                 os: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
         runs-on: ${{ matrix.os }}
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
                   cache: npm
-            - uses: actions/setup-python@v5
+            - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
             - uses: ilammy/msvc-dev-cmd@v1
@@ -82,7 +82,7 @@ jobs:
             # own Actions cache backend -- these two variables aren't populated into the
             # environment by default the way GITHUB_TOKEN is.
             - name: Export GitHub Actions cache environment variables
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   script: |
                       core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
@@ -277,7 +277,7 @@ jobs:
                   MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
                   MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
               run: node scripts/createMsixPackage.mjs out/package/Konjugate-win32-x64 out/msix/Konjugate-x64.msix x64
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v') && vars.MSIX_IDENTITY_NAME != ''
               with:
                   name: msix-Windows-X64
@@ -292,7 +292,7 @@ jobs:
             - name: Archive the Linux package for the snap
               if: runner.os == 'Linux'
               run: tar -cf out/linux-package.tar out/package/Konjugate-linux-* assets/icons/png
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               if: runner.os == 'Linux'
               with:
                   name: linux-package-${{ runner.arch }}
@@ -305,7 +305,7 @@ jobs:
               if: vars.SHIP_KONJUGATE_TOOLCHAINS == 'true'
               shell: bash
               run: cp out/packageResources/toolchains/*.tar.zst out/release/
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   # runner.arch disambiguates the two macOS runners (macos-latest and
                   # macos-15-intel both report runner.os == 'macOS') -- without it, their
@@ -353,7 +353,7 @@ jobs:
                   printf '\n> The packaged interaction tests failed; for now that does not block the release.\n' >> "$GITHUB_STEP_SUMMARY"
             - name: Upload the interaction tests' logs and screenshots
               if: always()
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: interaction-${{ runner.os }}-${{ runner.arch }}
                   path: out/interactionArtifacts
@@ -377,12 +377,12 @@ jobs:
         # The Intel Mac runner needs about 135 minutes (an hour to build the engine, about an hour of checks); the others under 60.
         timeout-minutes: 180
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
                   cache: npm
-            - uses: actions/setup-python@v5
+            - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
             # As in the build job: MSVC for the engine and for the FMUs the checks build from their sources.
@@ -390,7 +390,7 @@ jobs:
               if: runner.os == 'Windows'
             # See the build job: vcpkg's cache in GitHub's own Actions cache needs these two variables.
             - name: Export GitHub Actions cache environment variables
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   script: |
                       core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
@@ -455,7 +455,7 @@ jobs:
               run: |
                   if [ "$RUNNER_OS" = Linux ]; then require=mpi,fmpy; else require=fmpy; fi
                   node scripts/runReleaseChecks.mjs --require "$require"
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               # The accuracy benchmarks' report (plots, checks, results), passed or not. Named so it never matches release-*.
               if: always()
               with:
@@ -491,8 +491,8 @@ jobs:
         runs-on: ${{ matrix.runner }}
         timeout-minutes: 90
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
                   cache: npm
@@ -502,7 +502,7 @@ jobs:
             - run: npm ci
             - name: Generate the engine protocol's module
               run: node scripts/generateReportProtocol.mjs
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   name: linux-package-${{ matrix.arch }}
                   path: out
@@ -528,7 +528,7 @@ jobs:
                   sudo snap install snapcraft --classic
                   sudo snapcraft pack --destructive-mode
                   ls -l konjugate_*.snap
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               if: always()
               with:
                   name: snap-strict-Linux-${{ matrix.arch }}
@@ -562,7 +562,7 @@ jobs:
                   EOF
             # Reached only when every step above passed (no `if: always()`): the snap that was built, installed and checked here, the
             # one snapRelease publishes for this architecture.
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   name: snap-tested-Linux-${{ matrix.arch }}
                   path: konjugate_*.snap
@@ -586,16 +586,16 @@ jobs:
         runs-on: ubuntu-22.04
         timeout-minutes: 90
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
                   cache: npm
-            - uses: actions/setup-python@v5
+            - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
             - name: Export GitHub Actions cache environment variables
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   script: |
                       core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
@@ -611,7 +611,7 @@ jobs:
               run: |
                   node scripts/packToolchains.mjs --toolchain zig
                   node scripts/crossBuildFmus.mjs --out out/crossBuiltFmus
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   name: cross-built-fmus
                   path: out/crossBuiltFmus/
@@ -627,19 +627,19 @@ jobs:
         runs-on: ${{ matrix.os }}
         timeout-minutes: 120
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
                   cache: npm
-            - uses: actions/setup-python@v5
+            - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
             # As releaseChecks: MSVC for the engine and the builds from sources.
             - uses: ilammy/msvc-dev-cmd@v1
               if: runner.os == 'Windows'
             - name: Export GitHub Actions cache environment variables
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   script: |
                       core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
@@ -660,7 +660,7 @@ jobs:
             - run: npm ci
             - name: Build the engine
               run: make engine
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   name: cross-built-fmus
                   path: out/crossBuiltFmus
@@ -671,7 +671,7 @@ jobs:
               run: |
                   mkdir -p out/crossBuiltChecks
                   node tests/engine/crossBuiltFmus.mjs out/crossBuiltFmus --report "out/crossBuiltChecks/${RUNNER_OS}-${RUNNER_ARCH}.json"
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               if: always()
               with:
                   name: cross-built-checks-${{ runner.os }}-${{ runner.arch }}
@@ -684,13 +684,13 @@ jobs:
         if: ${{ !cancelled() }}
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
                   cache: npm
             - run: npm ci
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   pattern: cross-built-checks-*
                   path: out/crossBuiltChecks
@@ -699,7 +699,7 @@ jobs:
             - name: Gather what matched
               id: gather
               run: node scripts/everyPlatformChecks.mjs out/crossBuiltChecks --release "${GITHUB_REF_NAME}" --write
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               if: steps.gather.outputs.written == 'true'
               with:
                   name: every-platform-checks
@@ -720,11 +720,11 @@ jobs:
         steps:
             # The checkout first: it cleans the workspace, which would take the downloaded release files with it. Node 24 for ML-DSA
             # (scripts/signUpdateManifest.mjs).
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   path: out/release
                   # Only the installers: without a filter this would also download the unsigned
@@ -781,7 +781,7 @@ jobs:
             # Signs every file published below, the update manifest included, with a build provenance attestation: anyone can check a
             # download with gh attestation verify, as SECURITY.md describes ("Verifying a download").
             - name: Attest the release files
-              uses: actions/attest-build-provenance@v2
+              uses: actions/attest-build-provenance@v4
               with:
                   subject-path: out/release/*
             - uses: softprops/action-gh-release@v2
@@ -817,11 +817,11 @@ jobs:
             name: github-pages
             url: ${{ steps.deployment.outputs.page_url }}
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   name: webShell
                   path: out/webShell
@@ -833,7 +833,7 @@ jobs:
               id: coveragePage
               if: needs.coverage.result == 'success' || needs.coverage.result == 'failure'
               continue-on-error: true
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: coverageSite
                   path: out/webShell/coverage
@@ -845,14 +845,14 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: node scripts/webReleaseJson.mjs "${{ github.ref_name }}" out/webShell
-            - uses: actions/upload-pages-artifact@v3
+            - uses: actions/upload-pages-artifact@v5
               if: steps.releaseJson.outputs.deploy == 'true'
               with:
                   path: out/webShell
             - name: Deploy to GitHub Pages
               if: steps.releaseJson.outputs.deploy == 'true'
               id: deployment
-              uses: actions/deploy-pages@v4
+              uses: actions/deploy-pages@v5
 
     # Package-manager publish jobs. Each one is opt-in by secret: with the secret unset, the job
     # still runs but its real step is skipped with a notice, so a release never goes red just
@@ -904,9 +904,9 @@ jobs:
             - name: Skip when Chocolatey isn't set up yet
               if: env.CHOCOLATEY_API_KEY == ''
               run: echo "::notice::CHOCOLATEY_API_KEY is not set; skipping Chocolatey (see docs/packageManagerDistribution.md)."
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               if: env.CHOCOLATEY_API_KEY != ''
-            - uses: actions/setup-node@v4
+            - uses: actions/setup-node@v7
               if: env.CHOCOLATEY_API_KEY != ''
               with:
                   node-version: 24.19.0
@@ -945,9 +945,9 @@ jobs:
             - name: Skip when the apt repository isn't set up yet
               if: env.APT_SIGNING_PRIVATE_KEY == ''
               run: echo "::notice::APT_SIGNING_PRIVATE_KEY is not set; skipping the apt repository (see docs/packageManagerDistribution.md)."
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               if: env.APT_SIGNING_PRIVATE_KEY != ''
-            - uses: actions/setup-node@v4
+            - uses: actions/setup-node@v7
               if: env.APT_SIGNING_PRIVATE_KEY != ''
               with:
                   node-version: 24.19.0
@@ -1012,13 +1012,13 @@ jobs:
             - name: Skip when the Homebrew tap isn't set up yet
               if: env.HOMEBREW_TAP_TOKEN == ''
               run: echo "::notice::HOMEBREW_TAP_TOKEN is not set; skipping the Homebrew tap (see docs/packageManagerDistribution.md)."
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               if: env.HOMEBREW_TAP_TOKEN != ''
-            - uses: actions/setup-node@v4
+            - uses: actions/setup-node@v7
               if: env.HOMEBREW_TAP_TOKEN != ''
               with:
                   node-version: 24.19.0
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               if: env.HOMEBREW_TAP_TOKEN != ''
               with:
                   repository: zenineasa/homebrew-konjugate
@@ -1084,7 +1084,7 @@ jobs:
               run: |
                   count="$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=snap-tested-Linux-${{ matrix.arch }}" --jq '.total_count')"
                   echo "found=$([ "${count:-0}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               if: env.SNAPCRAFT_STORE_CREDENTIALS != '' && steps.tested.outputs.found == 'true'
               with:
                   name: snap-tested-Linux-${{ matrix.arch }}

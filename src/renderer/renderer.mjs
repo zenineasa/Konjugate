@@ -170,7 +170,7 @@ import { citedValues, documentEntry, documentsSendable, isPictureDocument, merge
 import { findQuoteAgain } from '../documentCitations.mjs';
 import { documentPageBudget, documentPages, documentPictureBudget, isPicturePageOf, modelQuantityWords, pagesAskedFor } from '../documentSearch.mjs';
 import { pagePicture } from './documentPictures.mjs';
-import { applyAssistantProposal as buildAssistantProposal, assistantComponentEntry, assistantContextBudget, assistantFmuEntry, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
+import { applyAssistantProposal as buildAssistantProposal, assistantComponentEntry, assistantContextBudget, assistantFmuEntry, focusAssistantContext, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
 import { mapColumnsToNodes, parseCsv, suggestSymbol } from '../csvImport.mjs';
 import { looksLikeDataLog, readDataLog } from '../dataLog.mjs';
@@ -18668,12 +18668,9 @@ function assistantModelSummary({ request = '', reference = null, configuration =
     const referenceIds = (reference?.operations ?? []).flatMap((operation) => Object.entries(operation ?? {})
         .filter(([key, value]) => /Id$/.test(key) && (typeof value === 'number' || typeof value === 'string')).map(([, value]) => value));
     const selectedIds = [...selectedNodeIds, ...(selectedRelationship ? [selectedRelationship.id] : [])];
-    const focused = focusAssistantSummary(summary, { request, selectedIds, referenceIds, budget });
     // Write it in C++: that one program's source goes with the request, and only while the note says so.
-    const writeInCpp = assistantWriteInCppContext();
-    const components = assistantComponentEntries();
-    const fmus = assistantFmuEntries();
-    return { ...focused, ...(components.length ? { components } : {}), ...(fmus.length ? { fmus } : {}), ...(writeInCpp ? { writeInCpp } : {}) };
+    const extras = { components: assistantComponentEntries(), fmus: assistantFmuEntries(), writeInCpp: assistantWriteInCppContext() };
+    return focusAssistantContext(summary, extras, { request, selectedIds, referenceIds, budget });
 }
 
 // How much of a large model a request described in full, kept with its turn; nothing for a model described whole.

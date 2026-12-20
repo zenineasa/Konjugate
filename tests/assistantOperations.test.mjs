@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
     applyAssistantProposal,
     AssistantProposalError,
+    focusAssistantContext,
     focusAssistantSummary,
     summarizeDocumentForAssistant,
     validateAssistantClarification,
@@ -305,6 +306,20 @@ test('a large model is described in full only where the request names it, and ne
     assert.deepEqual(focused.abridged.nodesInFull, 3);
     assert.equal(focused.abridged.nodes, 42);
     assert.match(focused.abridged.note, /ask a clarification/);
+});
+
+test('the components and FMUs offered take their room first, so the whole request stays within the budget', () => {
+    const summary = chainSummary(40);
+    const components = Array.from({ length: 20 }, (_, index) => ({ id: `library:component${index}`, name: `Component ${index}`, description: 'A component the person keeps in My library, with a few ports.', ports: [{ name: 'heat', unit: 'W', direction: 'in' }] }));
+    const request = 'Make hot segment 3 twice as long.';
+    const alone = focusAssistantSummary(summary, { request, budget: 8000 });
+    assert.ok(JSON.stringify({ ...alone, components }).length > 8000, 'the case: the model alone fits, with the components it would not');
+    const context = focusAssistantContext(summary, { components, fmus: [], writeInCpp: null }, { request, budget: 8000 });
+    assert.ok(JSON.stringify(context).length <= 8000, `${JSON.stringify(context).length} characters`);
+    assert.deepEqual(context.components, components, 'the components go whole');
+    assert.ok(!('fmus' in context) && !('writeInCpp' in context), 'nothing empty is sent');
+    assert.ok(context.nodes.find((node) => node.name === 'Hot segment 3').states, 'the named node is still described in full');
+    assert.deepEqual(focusAssistantContext(chainSummary(3), {}, { request, budget: 100_000 }), chainSummary(3), 'a small model with nothing offered goes as it is');
 });
 
 test('a distinctive word of a name, the canvas selection and a referred proposal each bring a node into focus', () => {

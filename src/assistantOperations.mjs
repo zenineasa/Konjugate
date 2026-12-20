@@ -490,6 +490,15 @@ export function focusAssistantSummary(summary, { request = '', selectedIds = [],
     return result;
 }
 
+// MODEL CONTEXT as a request carries it: the model, described within what `budget` leaves after `extras` (the components and FMUs
+// offered, a program's source), which go whole and so take their room first; then the extras. Without this, a long component
+// list pushed a local model's request past its window however briefly the model was described.
+export function focusAssistantContext(summary, extras = {}, { budget = Infinity, ...options } = {}) {
+    const present = Object.fromEntries(Object.entries(extras).filter(([, value]) => value !== undefined && value !== null && !(Array.isArray(value) && !value.length)));
+    const room = Object.keys(present).length ? Math.max(0, budget - JSON.stringify(present).length) : budget;
+    return { ...focusAssistantSummary(summary, { ...options, budget: room }), ...present };
+}
+
 export function validateAssistantProposal(proposal) {
     if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal)) {
         throw new AssistantProposalError('assistant.proposal.notObject');

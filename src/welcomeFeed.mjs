@@ -1,11 +1,13 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// The Welcome window's highlight and its Watch section come from a small JSON file kept in this repository
-// (welcome/featured.json), reviewed in git like the add-on registry: nothing promotional can appear or change
-// without a commit, and an empty file switches it all off. The highlight takes turns through the videos, unless
-// a pinned item (the file's `featured` list: an announcement, something sponsored, a playlist) is in its window.
-// This module validates that file strictly, picks what to show, and builds the URLs; the main process does the
-// fetching, caching and image handling. See docs/proposals/welcomeWindow.md.
+// The Welcome window's highlight comes from a small JSON file kept in this repository (welcome/featured.json), reviewed
+// in git like the add-on registry: nothing promotional can appear or change without a commit, and an empty file
+// switches it off. The highlight is a pinned item (the file's `featured` list: an announcement, something sponsored,
+// a new video or playlist) while one is in its window, and nothing otherwise. The Watch section's videos are the
+// channel's own, read from YouTube's feed of its newest uploads, with the file's `moreToWatch` giving the words for
+// those it lists and keeping older ones the feed no longer carries (mergeWatchVideos).
+// This module validates the file strictly, reads the channel's feed, picks what to show, and builds the URLs; the main
+// process does the fetching, caching and image handling. See docs/proposals/welcomeWindow.md.
 //
 // No imports on purpose: everything here is pure, and it is tested without Electron.
 
@@ -127,35 +129,83 @@ export function selectPinned({ items, now, shown = {}, opened = [] }) {
     return best;
 }
 
-// A video from the list as a highlight, shaped like a pinned item so the page and the opening code need not tell
-// them apart. Its id is prefixed so its launch count in `shown` cannot be mistaken for a pinned item's.
-export const videoHighlightId = (videoId) => `video-${videoId}`;
-const videoHighlight = (video) => ({
-    id: videoHighlightId(video.videoId), kind: 'video', title: video.title, text: video.text, image: null,
-    url: `https://www.youtube.com/watch?v=${video.videoId}`, thumbnailVideoId: video.videoId, playlist: false, rotated: true
-});
-
-// The highlight for this launch, or null: a pinned item while one is eligible, else the next video in turn. The turn
-// goes to the video shown on the fewest launches so far, newest first among equals, so each launch moves on to the
-// next, and a video just added comes up on the very next launch. Videos the person has opened sit out until they have
-// opened them all; then every video takes its turn again.
-export function selectHighlight({ pinned = [], videos = [], now, shown = {}, opened = [] }) {
-    const item = selectPinned({ items: pinned, now, shown, opened });
-    if (item) return item;
-    const unopened = videos.filter((video) => !opened.includes(video.videoId));
-    let next = null;
-    for (const video of unopened.length ? unopened : videos) {
-        if (next === null || (shown[videoHighlightId(video.videoId)] ?? 0) < (shown[videoHighlightId(next.videoId)] ?? 0)) next = video;
-    }
-    return next && videoHighlight(next);
+// The highlight for this launch: a pinned item while one is eligible, else null. The videos are in Watch below.
+export function selectHighlight({ pinned = [], now, shown = {}, opened = [] }) {
+    return selectPinned({ items: pinned, now, shown, opened });
 }
 
-// The highlight with this id, pinned or a video, for opening it; or null.
-export function highlightById({ pinned = [], videos = [] }, id) {
-    const item = pinned.find((candidate) => candidate.id === id);
-    if (item) return item;
-    const video = videos.find((candidate) => videoHighlightId(candidate.videoId) === id);
-    return video ? videoHighlight(video) : null;
+// The pinned item with this id, for opening it; or null.
+export function highlightById({ pinned = [] }, id) {
+    return pinned.find((candidate) => candidate.id === id) ?? null;
+}
+
+// ---- The channel's videos, from YouTube's feed of its newest uploads (fifteen, shorts among them)
+
+const channelId = 'UCsy7Vtgr5-PiRzGsQZXyMFg';
+export const channelFeedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`;
+const maxChannelFeedBytes = 512 * 1024;
+const entryPattern = /<entry>([\s\S]*?)<\/entry>/g;
+
+function decodeXml(value) {
+    return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/, '$1')
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+}
+
+// A title as the channel writes it, without what a list of the channel's own videos does not need: a trailing
+// "| Konjugate" and hashtags. Nothing left, the title as written.
+export function channelVideoTitle(title) {
+    const cleaned = title.replace(/(?:\s+#[\p{L}\p{N}_]+)+\s*$/u, '').replace(/\s*\|\s*Konjugate\s*$/i, '').replace(/(?:\s+#[\p{L}\p{N}_]+)+\s*$/u, '').trim();
+    return cleaned || title.trim();
+}
+
+// The feed's videos, newest first as it lists them: { videoId, title }. Anything malformed is left out.
+export function parseChannelFeed(xml) {
+    const videos = [];
+    const seen = new Set();
+    for (const match of String(xml ?? '').matchAll(entryPattern)) {
+        const entry = match[1];
+        const videoId = /<yt:videoId>([^<]+)<\/yt:videoId>/.exec(entry)?.[1]?.trim();
+        const title = /<title>([\s\S]*?)<\/title>/.exec(entry)?.[1];
+        if (!videoId || !videoIdPattern.test(videoId) || seen.has(videoId) || !title) continue;
+        const shown = channelVideoTitle(decodeXml(title)).slice(0, 120);
+        if (!shown) continue;
+        seen.add(videoId);
+        videos.push({ videoId, title: shown });
+    }
+    return videos.slice(0, maxVideos);
+}
+
+// The channel's newest videos, or [] on any failure (no network, a bad status, a feed too large): Watch then shows
+// what it had.
+export async function fetchChannelVideos({ fetchImpl = fetch, url = channelFeedUrl } = {}) {
+    try {
+        const response = await fetchImpl(url, { signal: AbortSignal.timeout(8000) });
+        if (!response.ok) return [];
+        const body = await response.text();
+        return body.length > maxChannelFeedBytes ? [] : parseChannelFeed(body);
+    } catch {
+        return [];
+    }
+}
+
+// A kept list of the channel's videos as it was written, checked again as it is read: anything malformed left out.
+export function channelVideosFrom(raw) {
+    const seen = new Set();
+    return (Array.isArray(raw) ? raw : []).filter((video) => {
+        if (!video || typeof video.videoId !== 'string' || !videoIdPattern.test(video.videoId) || !text(video.title, 120) || seen.has(video.videoId)) return false;
+        seen.add(video.videoId);
+        return true;
+    }).map((video) => ({ videoId: video.videoId, title: video.title.trim() })).slice(0, maxVideos);
+}
+
+// Watch's videos: the channel's newest first, each with the file's title and words where the file lists it, then the
+// file's other videos (older ones the feed no longer carries), in the file's order; at most maxVideos.
+export function mergeWatchVideos(channelVideos = [], fileVideos = []) {
+    const listed = new Map(fileVideos.map((video) => [video.videoId, video]));
+    const videos = channelVideos.map((video) => listed.get(video.videoId) ?? { videoId: video.videoId, title: video.title, text: null });
+    const taken = new Set(videos.map((video) => video.videoId));
+    for (const video of fileVideos) if (!taken.has(video.videoId)) videos.push(video);
+    return videos.slice(0, maxVideos);
 }
 
 // ---- Where the feed and its images come from

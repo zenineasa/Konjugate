@@ -1,7 +1,7 @@
 ---
 type: Proposal
 title: The Welcome window as Konjugate's standing space
-description: Design for the Welcome window as a surface people see at every launch — Learn by doing (the next in-app tutorials), a highlight that takes turns through the videos (or shows a pinned announcement while it lasts), one Watch library of every video, and the rules that keep it trustworthy and fast.
+description: Design for the Welcome window as a surface people see at every launch — Learn by doing (the next in-app tutorials), a pinned announcement while it lasts), one Watch library of every video, and the rules that keep it trustworthy and fast.
 tags: [proposals, welcome, onboarding, content]
 status: stable
 implementation: complete
@@ -11,7 +11,7 @@ implementation: complete
 
 # The Welcome window as Konjugate's standing space
 
-**Status: built, all six steps.** Step 5 replaced the On-Ramp section and the dismissable Featured slot once the tutorials ran inside the app; step 6 made the highlight take turns through the videos (see below). Written down before any code, like [How Konjugate gets updated](../updates.md), so the decisions can be reviewed first.
+**Status: built, all seven steps.** Step 5 replaced the On-Ramp section and the dismissable Featured slot once the tutorials ran inside the app; step 6 made the highlight take turns through the videos, and step 7 (2026-12-20) undid that, dropped What's new, moved Watch and the blog above Learn by doing and took the videos from the channel's own feed (see below). Written down before any code, like [How Konjugate gets updated](../updates.md), so the decisions can be reviewed first.
 
 ## The decision this rests on
 
@@ -27,14 +27,13 @@ From top to bottom, with conditional parts only when they apply:
 
 1. **The heading and a compact status line:** "Konjugate 1.1.8 · up to date · Check for updates · All releases". It expands into the full Updates card only when there is an update, an error, or the Store message ([updates.md](../updates.md)). Today a full card sits here in the most common state, which is nothing to do.
 2. **Recommended for you** — the existing one-time starter-pack offer; it is the only thing on the page that asks for an action, so it moves up.
-3. **What's new in this version** — shown once per version, on the first launch after an update: two or three lines and a link to the release notes.
-4. **The highlight** — one video, a different one each launch, so someone who never scrolls still meets every video in time; or a pinned announcement while it lasts (below).
-5. **Learn by doing** — the next three in-app tutorials this person has not done, and the whole list one click away (below). Always there.
-6. **Try an example** — a tile for each category of examples, with how many it has, and every example one click away (below).
-7. **Watch** — every video, newest first, with the On-Ramp series as one card for its playlist (below).
-8. **Recent from the blog.**
-9. **Community & help:** the WhatsApp community, Documentation, **Use with an AI agent** (desktop only), which closes the Welcome window and opens **Settings › AI agents** in the project window ([Konjugate as a tool for AI agents](mcpServer.md)), and **Help & feedback**, which closes the Welcome window and opens the Help & feedback dialog in the project window (the same one the button at the bottom of the left rail opens). The dialog offers two ways to report a problem, both with the report's sections and the system details (Konjugate version, operating system, install source, Electron and Chromium versions) already filled in so a report does not start with "which version?": by email, where it shows info@konjugate.com and the message in a text box with buttons to copy the address and to copy everything (no mailto: link, since most people have no mail program set up for one), and on GitHub, which opens the new-issue page with the details in its URL parameters.
-10. **A footer:** one line about Konjugate, then "Mozilla Public License 2.0 · © 2026 Zenin Easa Panthakkalakath". The three "About" paragraphs shrink to that one line; the full text stays in the ReadMe.
+3. **The highlight** — a pinned announcement, sponsored item or playlist while it lasts (below); nothing when nothing is pinned.
+4. **Recent from the blog** — the six newest posts.
+5. **Watch** — the channel's six newest videos, the rest behind Show all, with the On-Ramp series as one card for its playlist (below).
+6. **Learn by doing** — the next three in-app tutorials this person has not done, and the whole list one click away (below). Always there.
+7. **Try an example** — a tile for each category of examples, with how many it has, and every example one click away (below).
+8. **Community & help:** the WhatsApp community, Documentation, **Use with an AI agent** (desktop only), which closes the Welcome window and opens **Settings › AI agents** in the project window ([Konjugate as a tool for AI agents](mcpServer.md)), and **Help & feedback**, which closes the Welcome window and opens the Help & feedback dialog in the project window (the same one the button at the bottom of the left rail opens). The dialog offers two ways to report a problem, both with the report's sections and the system details (Konjugate version, operating system, install source, Electron and Chromium versions) already filled in so a report does not start with "which version?": by email, where it shows info@konjugate.com and the message in a text box with buttons to copy the address and to copy everything (no mailto: link, since most people have no mail program set up for one), and on GitHub, which opens the new-issue page with the details in its URL parameters.
+9. **A footer:** one line about Konjugate, then "Mozilla Public License 2.0 · © 2026 Zenin Easa Panthakkalakath". The three "About" paragraphs shrink to that one line; the full text stays in the ReadMe.
 
 ## Learn by doing
 
@@ -55,10 +54,10 @@ A ready-made model is the next shortest way, after a tutorial, to something that
 
 ## The highlight and the Watch library
 
-- **The highlight takes turns through the videos.** Each launch it shows the video from `moreToWatch` that has been highlighted on the fewest launches so far, newest first among equals, so it moves one step on per launch and a video just added comes up on the very next one. It is labelled "From the channel", since the video taking its turn may be any age. Videos the person has opened sit out until they have opened every one; then all of them take turns again. Only launches count (the launch and dock-reactivation opens, kept per video in `welcomeState.json`); opening the window from the Konjugate button shows the same highlight again, and the fresh feed arriving after the window opened does not move it on.
+- **The highlight shows only what is pinned.** Until step 7 it took turns through the videos when nothing was pinned; seeing the same few videos launch after launch wore thin, and Watch already lists them, so with nothing pinned there is no highlight.
 - **A pinned item goes ahead of the turns.** The feed's `featured` list, left out of the file when there is nothing to pin, is for what is not a video: an announcement, something sponsored, or a whole playlist. A pinned item has an `id`, a `kind` (`announcement`, `video` or `sponsored`), a title, text, an optional image, a link, optional start and end dates, and optional "show at most N launches". While one is eligible it is the highlight, highest priority first; it ages out by its end date or launch cap, or, for a single video, as soon as the person has opened it, and the videos have the slot back. Nothing is dismissed.
 - **A pinned video brings its own picture.** A `video` item takes a plain YouTube watch link, and its card shows that video's thumbnail from YouTube's public thumbnail CDN, so nothing needs to be added to `welcome/images/`; an explicit `image` still wins. To highlight a whole playlist, give its `https://www.youtube.com/playlist?list=...` link and a `thumbnailVideoId`, the 11-character id of one of its videos (usually the first); the card is then labelled "New playlist on the channel" with a "Watch playlist" button. The picture and the title open the item, like the button.
-- **Watch** is every video, newest first as `moreToWatch` lists them (up to 24), shorts mixed in, without the one the highlight is showing; then the On-Ramp series as one card for its playlist, from the bundled `assets/welcome/videos.json`. Nine are shown, the rest behind "Show all", then "More on YouTube" for the channel. A video the person has opened gets a quiet "Opened" mark, kept on this computer and sent nowhere; it only knows about clicks, so the wording is "opened", not "watched". A new upload is added to the top of `moreToWatch`, with a one-sentence `text` (up to 400 characters, optional but given for every video) for when it is the highlight, and comes up in the highlight on the next launch. The list keeps the name `moreToWatch` in the file, though the code calls it the videos, because every installed copy reads this file from the repository and older ones know the list by that name; renaming it would empty their Watch section.
+- **Watch** is the channel's latest videos, newest first, read from YouTube's public feed of the channel's uploads (`https://www.youtube.com/feeds/videos.xml?channel_id=UCsy7Vtgr5-PiRzGsQZXyMFg`) by the main process, so a new upload appears without editing `welcome/featured.json`; titles lose a trailing "| Konjugate" and hashtags, a video `moreToWatch` also lists takes that file's title and text, and the file's older videos, which the fifteen-entry feed no longer carries, follow (up to 24 in all). The last list fetched is kept in `welcomeChannelCache.json` for offline launches. On-Ramp episodes are left out of the list, shorts mixed in, without the one the highlight is showing; then the On-Ramp series as one card for its playlist, from the bundled `assets/welcome/videos.json`. Nine are shown, the rest behind "Show all", then "More on YouTube" for the channel. A video the person has opened gets a quiet "Opened" mark, kept on this computer and sent nowhere; it only knows about clicks, so the wording is "opened", not "watched". A new upload is added to the top of `moreToWatch`, with a one-sentence `text` (up to 400 characters, optional but given for every video) for when it is the highlight, and comes up in the highlight on the next launch. The list keeps the name `moreToWatch` in the file, though the code calls it the videos, because every installed copy reads this file from the repository and older ones know the list by that name; renaming it would empty their Watch section.
 - **Contextual placement** keeps most videos where they belong as well: a causal-inference video on that feature's help page, a video per add-on in the Explorer (registry entries already support YouTube links), an example's video in its guide, a release demo in What's new.
 
 ## Trust rules for anything promotional
@@ -83,10 +82,11 @@ One small file in the user data folder, `welcomeState.json`, written atomically 
 
 1. **Foundations, no new content types:** open instantly and fill in as content arrives; Esc to close; the footer (About and License moved down); the Community & help row with Report a problem; the compact status line; replace the shields.io badge and fix Privacy.md.
 2. **On-Ramp polish:** the section heading, the playlist link, the "opened" tick, "Show all" past eight.
-3. **What's new:** the last-seen version, shown once per release.
+3. **What's new:** the last-seen version, shown once per release. Removed in step 7; the last-seen version is still recorded.
 4. **Featured and More to watch:** the feed format and where it is hosted, the repository-hosted images, caching and the bundled fallback, dismiss and launch caps, the Sponsored label.
 5. **Tutorials first, nothing to dismiss:** Learn by doing in place of the On-Ramp section and the tour card; the highlight ages out by date, launch cap or being opened, and cannot be dismissed; one Watch library with the On-Ramp as a playlist card.
 6. **The highlight takes turns:** each launch highlights the next video in `moreToWatch`, opened ones last; `featured` is kept for pinned announcements, sponsored items and playlists.
+7. **Fewer repeats, newest first (2026-12-20):** What's new removed (the release notes were too thin to fill it); the highlight shows pinned items only; Recent from the blog and then Watch move above Learn by doing and Try an example; Watch reads the channel's feed, merged with `moreToWatch`; Watch and the blog each show their six newest.
 
 Each step leaves the window working. The state file arrives with step 2 (opened episodes) and grows from there.
 

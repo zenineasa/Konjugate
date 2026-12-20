@@ -50,7 +50,10 @@ function parseFeed(xml, limit) {
     return posts;
 }
 
-export async function fetchRecentBlogPosts({ fetchImpl = fetch, limit = 4 } = {}) {
+// Recent from the blog: the six newest posts, as the feed lists them (newest first).
+export const recentBlogPostCount = 6;
+
+export async function fetchRecentBlogPosts({ fetchImpl = fetch, limit = recentBlogPostCount } = {}) {
     try {
         const response = await fetchImpl(feedUrl, { signal: AbortSignal.timeout(8000) });
         if (!response.ok) return [];

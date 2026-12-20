@@ -59,8 +59,8 @@ import { createMacInstaller } from './macUpdater.mjs';
 import { createUpdateSkipStore } from './updateSkipStore.mjs';
 import { bugReportUrl, formatBugReportEmail } from './bugReport.mjs';
 import { createLatestThrottle, createRequestWatchdog, maximumRequestSeconds } from './aiRequestTiming.mjs';
-import { fetchWelcomeFeed, highlightById, parseWelcomeFeed, selectHighlight, welcomeFeedUrl, welcomeImageUrl } from './welcomeFeed.mjs';
-import { suggestedTutorials, welcomeLinks, whatsNewFor } from './welcomeModel.mjs';
+import { channelVideosFrom, fetchChannelVideos, fetchWelcomeFeed, highlightById, mergeWatchVideos, parseWelcomeFeed, selectHighlight, welcomeFeedUrl, welcomeImageUrl } from './welcomeFeed.mjs';
+import { suggestedTutorials, welcomeLinks } from './welcomeModel.mjs';
 import { createWelcomeStateStore, updateModes, withAssistantOpensOnLaunch, withEpisodeOpened, withHighlightShown, withLanguage, withLastSeenVersion, withTourCompleted, withTourOffered, withTutorialCompleted, withUpdateMode } from './welcomeStateStore.mjs';
 import { groupTutorials, tutorialById, tutorialDataFiles, tutorialFmuFiles, tutorialModelFiles, tutorialsForExample } from './tutorials/index.mjs';
 import { fetchRecentBlogPosts } from './welcomeContent.mjs';
@@ -822,17 +822,6 @@ async function welcomeOnRamp() {
     return welcomeOnRampCache;
 }
 
-// Short highlights for a version's "What's new", authored per release in assets/welcome/whatsNew.json
-// ({ "1.2.0": ["...", "..."] }). Optional: without an entry the block is just the release-notes link.
-async function welcomeWhatsNewHighlights(version) {
-    try {
-        const all = JSON.parse(await readFile(join(welcomeAssetsDir, 'whatsNew.json'), 'utf8'));
-        return Array.isArray(all?.[version]) ? all[version] : [];
-    } catch {
-        return [];
-    }
-}
-
 let welcomeStateStoreInstance = null;
 const welcomeState = () => (welcomeStateStoreInstance ??= createWelcomeStateStore({ directory: app.getPath('userData') }));
 
@@ -956,6 +945,27 @@ async function refreshWelcomeFeed() {
     return feed;
 }
 
+// The channel's newest videos (YouTube's feed of its uploads), the last good list kept on disk beside the feed's, so a
+// launch without the network still shows them. A failed or empty fetch keeps the list there was.
+const channelVideosCachePath = () => join(app.getPath('userData'), 'welcomeChannelCache.json');
+
+async function readCachedChannelVideos() {
+    try {
+        return channelVideosFrom(JSON.parse(await readFile(channelVideosCachePath(), 'utf8')));
+    } catch {
+        return [];
+    }
+}
+
+async function refreshChannelVideos() {
+    const videos = await fetchChannelVideos();
+    if (!videos.length) return [];
+    const temporaryPath = `${channelVideosCachePath()}.${randomUUID()}.tmp`;
+    await writeFile(temporaryPath, JSON.stringify(videos));
+    await rename(temporaryPath, channelVideosCachePath());
+    return videos;
+}
+
 async function fetchWelcomeImage(url) {
     const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -969,7 +979,7 @@ async function fetchWelcomeImage(url) {
 // A video item that has no image of its own shows its video's thumbnail from YouTube's public thumbnail CDN, loaded by
 // the page the way the On-Ramp cards' are (see the CSP in exampleGuide/index.html), so it needs nothing in the repository.
 const highlightPayload = (item, imageUrl = null) => (item ? {
-    id: item.id, kind: item.kind, title: item.title, text: item.text, imageUrl, playlist: item.playlist, rotated: item.rotated === true,
+    id: item.id, kind: item.kind, title: item.title, text: item.text, imageUrl, playlist: item.playlist,
     // The video it shows, so the Watch section below does not show it twice.
     videoId: item.kind === 'video' && !item.playlist ? item.thumbnailVideoId : null,
     thumbnailUrl: item.thumbnailVideoId ? `https://img.youtube.com/vi/${item.thumbnailVideoId}/hqdefault.jpg` : null
@@ -996,35 +1006,37 @@ function welcomeLearn(completed) {
 }
 
 let welcomeGeneration = 0;
-let whatsNewForThisRun;
+let lastSeenVersionRecorded = false;
 
 // Opens (or refreshes) the Welcome window at once with everything that is local -- the On-Ramp, the
 // footer text, what the person has opened, the last good feed -- and then fills
 // in the rest as it arrives (blog posts, the add-on offer, a fresh feed) by sending the open window
 // patches. Nothing here waits on the network before the window appears, so a slow or absent
 // connection can no longer delay it. `automatic` is true for the launch and dock-reactivation opens,
-// which are what a highlight's launch count (its cap, and the videos' turns) counts; clicking the Konjugate
+// which are what a pinned highlight's launch count (its cap) counts; clicking the Konjugate
 // button is not a launch, so it shows the same highlight again.
 async function openWelcomeWindow(projectWindow, { automatic = false } = {}) {
     const generation = ++welcomeGeneration;
     const version = app.getVersion();
-    const [markdown, onRamp, state, cachedFeed] = await Promise.all([
-        readFile(welcomeMarkdownPath(), 'utf8'), welcomeOnRamp(), welcomeState().get(), readCachedWelcomeFeed()
+    const [markdown, onRamp, state, cachedFeed, cachedChannel] = await Promise.all([
+        readFile(welcomeMarkdownPath(), 'utf8'), welcomeOnRamp(), welcomeState().get(), readCachedWelcomeFeed(), readCachedChannelVideos()
     ]);
-    // What's new is worked out once per run: the first time it is needed it also records the version as
-    // seen, and later opens in the same run (another window, the Konjugate button) show the same block.
-    if (whatsNewForThisRun === undefined) {
-        whatsNewForThisRun = whatsNewFor({ running: version, lastSeen: state.lastSeenVersion, highlights: await welcomeWhatsNewHighlights(version) });
+    // The version this person has seen, recorded once per run.
+    if (!lastSeenVersionRecorded) {
+        lastSeenVersionRecorded = true;
         if (state.lastSeenVersion !== version) await welcomeState().update((current) => withLastSeenVersion(current, version));
     }
     currentWelcomeFeed = cachedFeed;
+    // Watch's videos: the channel's and the file's, each from its last good copy now and fresh when it arrives.
+    let channelVideos = cachedChannel;
+    let fileVideos = cachedFeed.videos;
 
     // Both choices (the cached feed's now, the fresh feed's when it arrives) go by the launch counts from before this
-    // open, so counting the first does not move the videos' turn on and swap the highlight under the person's eyes.
+    // open, so counting the first does not count a launch twice.
     let countedHighlightId = null;
     const chooseHighlight = async (feed) => {
         const current = await welcomeState().get();
-        const item = selectHighlight({ pinned: feed.pinned, videos: feed.videos, now: Date.now(), shown: state.highlightShown, opened: current.openedEpisodes });
+        const item = selectHighlight({ pinned: feed.pinned, now: Date.now(), shown: state.highlightShown, opened: current.openedEpisodes });
         if (item && automatic && countedHighlightId !== item.id) {
             countedHighlightId = item.id;
             await welcomeState().update((latest) => withHighlightShown(latest, item.id));
@@ -1043,9 +1055,8 @@ async function openWelcomeWindow(projectWindow, { automatic = false } = {}) {
         openedEpisodes: state.openedEpisodes,
         learn: welcomeLearn(state.tutorialsCompleted),
         examples: await welcomeExamples().catch((error) => { console.warn('Welcome examples:', error.message); return null; }),
-        whatsNew: whatsNewForThisRun,
         highlight: highlightPayload(initialHighlight),
-        videos: cachedFeed.videos,
+        videos: mergeWatchVideos(channelVideos, fileVideos),
         posts: [],
         recommendedAddons: []
     });
@@ -1075,9 +1086,15 @@ async function openWelcomeWindow(projectWindow, { automatic = false } = {}) {
         if (!feed || !alive()) return;
         currentWelcomeFeed = feed;
         const highlight = await chooseHighlight(feed);
-        patch({ highlight: highlightPayload(highlight), videos: feed.videos });
+        fileVideos = feed.videos;
+        patch({ highlight: highlightPayload(highlight), videos: mergeWatchVideos(channelVideos, fileVideos) });
         if (highlight) sendHighlightImage(highlight);
     }).catch((error) => console.warn('Welcome feed:', error.message));
+    refreshChannelVideos().then((videos) => {
+        if (!videos.length || !alive()) return;
+        channelVideos = videos;
+        patch({ videos: mergeWatchVideos(channelVideos, fileVideos) });
+    }).catch((error) => console.warn('Welcome channel videos:', error.message));
     return true;
 }
 

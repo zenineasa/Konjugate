@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchRecentBlogPosts } from '../src/welcomeContent.mjs';
+import { fetchRecentBlogPosts, recentBlogPostCount } from '../src/welcomeContent.mjs';
 
 const realFeedItem = `<item>
 <pubDate>Fri, 28 Aug 2026 10:06:13 +0000</pubDate>
@@ -48,6 +48,13 @@ test('items without a media:thumbnail yield a null thumbnailUrl, not a crash', a
     const posts = await fetchRecentBlogPosts({ fetchImpl: fakeFetch(feedOf(noThumbnailItem)) });
     assert.equal(posts.length, 1);
     assert.equal(posts[0].thumbnailUrl, null);
+});
+
+test('the six newest posts by default, in the feed\'s order', async () => {
+    assert.equal(recentBlogPostCount, 6);
+    const items = Array.from({ length: 8 }, (_, index) => realFeedItem.replace(/<title>[^<]*<\/title>/, `<title>Post ${index}</title>`));
+    const posts = await fetchRecentBlogPosts({ fetchImpl: fakeFetch(feedOf(...items)) });
+    assert.deepEqual(posts.map((post) => post.title), ['Post 0', 'Post 1', 'Post 2', 'Post 3', 'Post 4', 'Post 5']);
 });
 
 test('respects the limit option across multiple items', async () => {

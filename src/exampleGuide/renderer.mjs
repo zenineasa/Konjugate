@@ -52,23 +52,6 @@ function renderRecommendedAddons(entries, status) {
     </div>`;
 }
 
-// With highlights written for this version, a block of its own; without them there is nothing to add to the
-// heading and the status line, so it is a single line pointing at the release notes.
-function renderWhatsNew(whatsNew) {
-    if (!whatsNew.highlights.length) {
-        return `<section class="whatsNew whatsNewCompact">
-            <span><strong>${escapeHtml(t('welcome.whatsNew.title', { version: whatsNew.version }))}</strong> · ${escapeHtml(t('welcome.whatsNew.updatedFromShort', { previous: whatsNew.previous }))}</span>
-            <a href="${escapeHtml(whatsNew.url)}" data-external-link>${escapeHtml(t('welcome.whatsNew.readNotes'))}</a>
-        </section>`;
-    }
-    return `<section class="whatsNew">
-        <h2>${escapeHtml(t('welcome.whatsNew.title', { version: whatsNew.version }))}</h2>
-        <p class="whatsNewFrom">${escapeHtml(t('welcome.whatsNew.updatedFrom', { previous: whatsNew.previous }))}</p>
-        <ul>${whatsNew.highlights.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
-        <p><a href="${escapeHtml(whatsNew.url)}" data-external-link>${escapeHtml(t('welcome.whatsNew.readFullNotes'))}</a></p>
-    </section>`;
-}
-
 const highlightActionKey = { video: 'welcome.highlight.watch', sponsored: 'welcome.highlight.learnMore', announcement: 'welcome.highlight.readMore' };
 
 // The picture and the title both open the item, like the button, so the whole card reads as one link; the picture
@@ -81,7 +64,7 @@ function renderHighlight(item) {
     return `<section class="highlight highlight-${escapeHtml(item.kind)}${source ? ' highlightWithImage' : ''}">
         ${image}
         <div class="highlightBody">
-            <div class="highlightLabel">${escapeHtml(highlightLabel(item.kind, { playlist: item.playlist === true, rotated: item.rotated === true }))}</div>
+            <div class="highlightLabel">${escapeHtml(highlightLabel(item.kind, { playlist: item.playlist === true }))}</div>
             <button type="button" class="highlightTitle" ${open}>${escapeHtml(item.title)}</button>
             ${item.text ? `<p>${escapeHtml(item.text)}</p>` : ''}
             <button type="button" class="highlightAction" ${open}>${escapeHtml(action)}</button>
@@ -153,7 +136,6 @@ const sectionRenderers = {
     heading: () => `<div class="welcomeHeading"><h1>${escapeHtml(t('welcome.heading', { version: welcome.version }))}</h1><span id="welcomeLanguage"></span></div>`,
     status: () => '<section id="updatesSection" class="updatesSection" aria-live="polite" hidden></section>',
     recommended: () => renderRecommendedAddons(welcome.recommendedAddons, welcome.recommendedStatus),
-    whatsNew: () => renderWhatsNew(welcome.whatsNew),
     highlight: () => renderHighlight(welcome.highlight),
     learn: renderLearn,
     examples: renderExamples,
@@ -167,7 +149,7 @@ function renderWelcome({ resetScroll = false } = {}) {
     const content = document.querySelector('#content');
     const scroll = content.scrollTop;
     const order = welcomeSectionOrder({
-        hasRecommended: welcome.recommendedAddons.length > 0, hasWhatsNew: Boolean(welcome.whatsNew), hasHighlight: Boolean(welcome.highlight), hasExamples: Boolean(welcome.examples?.categories.length),
+        hasRecommended: welcome.recommendedAddons.length > 0, hasHighlight: Boolean(welcome.highlight), hasExamples: Boolean(welcome.examples?.categories.length),
         hasVideos: welcome.videos.length > 0 || Boolean(welcome.onRamp?.playlistUrl), hasPosts: welcome.posts.length > 0
     });
     content.innerHTML = order.map((section) => sectionRenderers[section]()).join('');
@@ -321,7 +303,7 @@ window.exampleGuide.onContent((payload) => {
             onRamp: payload.onRamp, openedEpisodes: payload.openedEpisodes ?? [], watchExpanded: false,
             learn: payload.learn ?? { suggested: [], total: 0, completed: 0 },
             examples: payload.examples ?? null,
-            whatsNew: payload.whatsNew ?? null, highlight: payload.highlight ?? null, videos: payload.videos ?? [], posts: payload.posts ?? [],
+            highlight: payload.highlight ?? null, videos: payload.videos ?? [], posts: payload.posts ?? [],
             recommendedAddons: payload.recommendedAddons ?? [], recommendedStatus: { phase: 'idle', text: '' }
         };
         renderWelcome({ resetScroll: true });

@@ -412,7 +412,6 @@
     "welcome.examples.title": "Ein Beispiel ausprobieren",
     "welcome.heading": "Willkommen bei Konjugate v{version}",
     "welcome.highlight.announcement": "Ankündigung",
-    "welcome.highlight.fromTheChannel": "Vom Kanal",
     "welcome.highlight.learnMore": "Mehr erfahren",
     "welcome.highlight.newPlaylist": "Neue Playlist auf dem Kanal",
     "welcome.highlight.newVideo": "Neu auf dem Kanal",
@@ -490,10 +489,5 @@
     "welcome.updates.whatsNew": "Neuigkeiten",
     "welcome.watch.moreOnYouTube": "Mehr auf YouTube",
     "welcome.watch.showAll": "Alle zeigen ({hidden, number} weitere)",
-    "welcome.watch.title": "Ansehen",
-    "welcome.whatsNew.readFullNotes": "Die vollständigen Versionshinweise lesen",
-    "welcome.whatsNew.readNotes": "Die Versionshinweise lesen",
-    "welcome.whatsNew.title": "Neu in {version}",
-    "welcome.whatsNew.updatedFrom": "Aktualisiert von {previous}.",
-    "welcome.whatsNew.updatedFromShort": "aktualisiert von {previous}"
+    "welcome.watch.title": "Ansehen"
 }

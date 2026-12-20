@@ -412,7 +412,6 @@
     "welcome.examples.title": "예제 시험하기",
     "welcome.heading": "Konjugate v{version}에 오신 것을 환영합니다",
     "welcome.highlight.announcement": "공지",
-    "welcome.highlight.fromTheChannel": "채널 소식",
     "welcome.highlight.learnMore": "자세히 알아보기",
     "welcome.highlight.newPlaylist": "채널의 새 재생 목록",
     "welcome.highlight.newVideo": "채널 새 영상",
@@ -490,10 +489,5 @@
     "welcome.updates.whatsNew": "새로운 기능",
     "welcome.watch.moreOnYouTube": "YouTube에서 더 보기",
     "welcome.watch.showAll": "모두 보기({hidden, number}개 더)",
-    "welcome.watch.title": "보기",
-    "welcome.whatsNew.readFullNotes": "전체 릴리스 노트 읽기",
-    "welcome.whatsNew.readNotes": "릴리스 노트 읽기",
-    "welcome.whatsNew.title": "{version}의 새로운 기능",
-    "welcome.whatsNew.updatedFrom": "{previous}에서 업데이트했습니다.",
-    "welcome.whatsNew.updatedFromShort": "{previous}에서 업데이트함"
+    "welcome.watch.title": "보기"
 }

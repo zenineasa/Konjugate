@@ -412,7 +412,6 @@
     "welcome.examples.title": "试用示例",
     "welcome.heading": "欢迎使用 Konjugate v{version}",
     "welcome.highlight.announcement": "公告",
-    "welcome.highlight.fromTheChannel": "来自频道",
     "welcome.highlight.learnMore": "了解更多",
     "welcome.highlight.newPlaylist": "频道新播放列表",
     "welcome.highlight.newVideo": "频道新内容",
@@ -490,10 +489,5 @@
     "welcome.updates.whatsNew": "新功能",
     "welcome.watch.moreOnYouTube": "在 YouTube 上查看更多",
     "welcome.watch.showAll": "显示全部（还有 {hidden, number} 个）",
-    "welcome.watch.title": "观看",
-    "welcome.whatsNew.readFullNotes": "阅读完整的发行说明",
-    "welcome.whatsNew.readNotes": "阅读发行说明",
-    "welcome.whatsNew.title": "{version} 的新功能",
-    "welcome.whatsNew.updatedFrom": "从 {previous} 更新而来。",
-    "welcome.whatsNew.updatedFromShort": "从 {previous} 更新"
+    "welcome.watch.title": "观看"
 }

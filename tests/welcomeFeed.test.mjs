@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { fetchWelcomeFeed, highlightById, maxPinnedItems, maxVideos, parseWelcomeFeed, selectPinned, selectHighlight, welcomeFeedUrl, welcomeImageUrl } from '../src/welcomeFeed.mjs';
+import { channelFeedUrl, channelVideosFrom, channelVideoTitle, fetchChannelVideos, fetchWelcomeFeed, highlightById, maxPinnedItems, maxVideos, mergeWatchVideos, parseChannelFeed, parseWelcomeFeed, selectPinned, selectHighlight, welcomeFeedUrl, welcomeImageUrl } from '../src/welcomeFeed.mjs';
 
 const item = (overrides = {}) => ({ id: 'launch', kind: 'announcement', title: 'Konjugate 2 is here', url: 'https://example.org/launch', ...overrides });
 const feed = (featured = [], moreToWatch = []) => ({ format: 'konjugate-welcome-feed', formatVersion: 1, featured, moreToWatch });
@@ -150,42 +150,86 @@ test('the highest priority wins, and ties go to the item listed first', () => {
 
 const list = (...ids) => parseWelcomeFeed(feed([], ids.map((videoId) => ({ videoId, title: `Video ${videoId}` })))).videos;
 
-test('with nothing pinned, the videos take turns, newest first, one step on per launch shown', () => {
-    const videos = list('aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc');
-    assert.deepEqual(selectHighlight({ videos, now: 1 }), {
-        id: 'video-aaaaaaaaaaa', kind: 'video', title: 'Video aaaaaaaaaaa', text: null, image: null, url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa',
-        thumbnailVideoId: 'aaaaaaaaaaa', playlist: false, rotated: true
-    }, 'the newest goes first, shaped like a pinned video');
-    const shown = {};
-    const turns = [];
-    for (let launch = 0; launch < 6; launch += 1) {
-        const { id } = selectHighlight({ videos, now: 1, shown });
-        turns.push(id.slice('video-'.length, 'video-'.length + 1));
-        shown[id] = (shown[id] ?? 0) + 1;
-    }
-    assert.deepEqual(turns, ['a', 'b', 'c', 'a', 'b', 'c']);
-    const added = list('ddddddddddd', 'aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc');
-    assert.equal(selectHighlight({ videos: added, now: 1, shown }).id, 'video-ddddddddddd', 'a video just added comes up next');
-    assert.equal(selectHighlight({ videos: [], now: 1 }), null);
-});
-
-test('opened videos sit out until every one is opened, and a pinned item goes ahead of them all', () => {
-    const videos = list('aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc');
-    assert.equal(selectHighlight({ videos, now: 1, opened: ['aaaaaaaaaaa'] }).id, 'video-bbbbbbbbbbb');
-    assert.equal(selectHighlight({ videos, now: 1, opened: ['aaaaaaaaaaa', 'bbbbbbbbbbb'], shown: { 'video-ccccccccccc': 9 } }).id, 'video-ccccccccccc', 'however often it has been shown');
-    const all = ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc'];
-    assert.equal(selectHighlight({ videos, now: 1, opened: all, shown: { 'video-aaaaaaaaaaa': 1 } }).id, 'video-bbbbbbbbbbb', 'all opened: they take turns again');
+test('with nothing pinned there is no highlight: the videos are in Watch, not taking turns above it', () => {
+    const videos = list('aaaaaaaaaaa', 'bbbbbbbbbbb');
+    assert.equal(selectHighlight({ videos, now: 1 }), null);
+    assert.equal(selectHighlight({ pinned: [], now: 1 }), null);
     const pinned = parsed(item({ endsAt: '2026-12-01' }));
-    assert.equal(selectHighlight({ pinned, videos, now: day('2026-11-01') }).id, 'launch');
-    assert.equal(selectHighlight({ pinned, videos, now: day('2026-12-01') }).id, 'video-aaaaaaaaaaa', 'and once it ages out, the videos have the slot back');
+    assert.equal(selectHighlight({ pinned, now: day('2026-11-01') }).id, 'launch');
+    assert.equal(selectHighlight({ pinned, now: day('2026-12-01') }), null, 'once it ages out, the slot is empty');
 });
 
-test('a highlight is found by its id, pinned or a video, so the page can open it by id alone', () => {
+test('a highlight is found by its pinned id, so the page can open it by id alone', () => {
     const feedItems = { pinned: parsed(item()), videos: list('aaaaaaaaaaa') };
     assert.equal(highlightById(feedItems, 'launch').url, 'https://example.org/launch');
-    assert.equal(highlightById(feedItems, 'video-aaaaaaaaaaa').url, 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
-    assert.equal(highlightById(feedItems, 'video-zzzzzzzzzzz'), null);
-    assert.equal(highlightById(feedItems, 'aaaaaaaaaaa'), null);
+    assert.equal(highlightById(feedItems, 'video-aaaaaaaaaaa'), null);
+});
+
+// ---- The channel's own feed
+
+const entry = (videoId, title) => `<entry><id>yt:video:${videoId}</id><yt:videoId>${videoId}</yt:videoId><yt:channelId>UCsy7Vtgr5-PiRzGsQZXyMFg</yt:channelId><title>${title}</title><media:group><media:title>${title}</media:title></media:group></entry>`;
+const channelXml = (...entries) => `<?xml version="1.0" encoding="UTF-8"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom"><title>Konjugate</title>${entries.join('')}</feed>`;
+
+test('the channel feed is the Konjugate channel\'s uploads', () => {
+    assert.equal(channelFeedUrl, 'https://www.youtube.com/feeds/videos.xml?channel_id=UCsy7Vtgr5-PiRzGsQZXyMFg');
+});
+
+test('a title loses its trailing "| Konjugate" and hashtags, and keeps everything else', () => {
+    assert.equal(channelVideoTitle('Pendulum in two minutes | Konjugate'), 'Pendulum in two minutes');
+    assert.equal(channelVideoTitle('Pendulum | Konjugate #shorts #physics'), 'Pendulum');
+    assert.equal(channelVideoTitle('Pendulum #shorts | Konjugate'), 'Pendulum');
+    assert.equal(channelVideoTitle('C# models in Konjugate'), 'C# models in Konjugate', 'a # inside the title is not a hashtag');
+    assert.equal(channelVideoTitle('#shorts'), '#shorts', 'nothing left: the title as written');
+});
+
+test('the channel feed gives its entries in order, decoded and cleaned, and leaves out anything malformed', () => {
+    const xml = channelXml(
+        entry('aaaaaaaaaaa', 'Newest &amp; best | Konjugate'),
+        entry('short', 'Bad id'),
+        entry('bbbbbbbbbbb', ''),
+        entry('ccccccccccc', 'Quotes &quot;here&quot; &lt;ok&gt;'),
+        entry('aaaaaaaaaaa', 'Again'),
+        entry('ddddddddddd', '<![CDATA[Wrapped]]>'));
+    assert.deepEqual(parseChannelFeed(xml), [
+        { videoId: 'aaaaaaaaaaa', title: 'Newest & best' },
+        { videoId: 'ccccccccccc', title: 'Quotes "here" <ok>' },
+        { videoId: 'ddddddddddd', title: 'Wrapped' }
+    ], 'the feed\'s own <title> is not an entry');
+    assert.deepEqual(parseChannelFeed('not xml'), []);
+    assert.deepEqual(parseChannelFeed(undefined), []);
+    const many = channelXml(...Array.from({ length: maxVideos + 5 }, (_, index) => entry(`v${String(index).padStart(10, '0')}`, `Video ${index}`)));
+    assert.equal(parseChannelFeed(many).length, maxVideos);
+});
+
+test('fetchChannelVideos never fails: a bad status, a network error or a huge body is an empty list', async () => {
+    const respond = (body, ok = true) => async (url, options) => {
+        assert.equal(url, channelFeedUrl);
+        assert.ok(options.signal, 'with a timeout');
+        return { ok, text: async () => body };
+    };
+    assert.deepEqual(await fetchChannelVideos({ fetchImpl: respond(channelXml(entry('aaaaaaaaaaa', 'One'))) }), [{ videoId: 'aaaaaaaaaaa', title: 'One' }]);
+    assert.deepEqual(await fetchChannelVideos({ fetchImpl: respond(channelXml(entry('aaaaaaaaaaa', 'One')), false) }), []);
+    assert.deepEqual(await fetchChannelVideos({ fetchImpl: async () => { throw new Error('offline'); } }), []);
+    assert.deepEqual(await fetchChannelVideos({ fetchImpl: respond(`${channelXml(entry('aaaaaaaaaaa', 'One'))}${' '.repeat(600 * 1024)}`) }), []);
+});
+
+test('a kept channel list is checked again as it is read', () => {
+    assert.deepEqual(channelVideosFrom([{ videoId: 'aaaaaaaaaaa', title: ' One ' }, { videoId: 'bad', title: 'x' }, { videoId: 'bbbbbbbbbbb' }, null, { videoId: 'aaaaaaaaaaa', title: 'Twice' }]),
+        [{ videoId: 'aaaaaaaaaaa', title: 'One' }]);
+    assert.deepEqual(channelVideosFrom({ not: 'a list' }), []);
+    assert.deepEqual(channelVideosFrom(undefined), []);
+});
+
+test('Watch lists the channel\'s newest first, with the file\'s words where it has them, then the file\'s older videos', () => {
+    const fileVideos = list('bbbbbbbbbbb', 'zzzzzzzzzzz').map((video) => ({ ...video, text: `About ${video.videoId}` }));
+    const merged = mergeWatchVideos([{ videoId: 'aaaaaaaaaaa', title: 'New one' }, { videoId: 'bbbbbbbbbbb', title: 'Channel title' }], fileVideos);
+    assert.deepEqual(merged.map((video) => [video.videoId, video.title, video.text]), [
+        ['aaaaaaaaaaa', 'New one', null],
+        ['bbbbbbbbbbb', 'Video bbbbbbbbbbb', 'About bbbbbbbbbbb'],
+        ['zzzzzzzzzzz', 'Video zzzzzzzzzzz', 'About zzzzzzzzzzz']
+    ]);
+    assert.deepEqual(mergeWatchVideos([], fileVideos), fileVideos, 'offline: the file\'s list as it was');
+    assert.equal(mergeWatchVideos(Array.from({ length: maxVideos }, (_, index) => ({ videoId: `v${String(index).padStart(10, '0')}`, title: 'x' })), fileVideos).length, maxVideos);
 });
 
 // ---- Where things come from

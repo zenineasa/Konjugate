@@ -412,7 +412,6 @@
     "welcome.examples.title": "例題を試す",
     "welcome.heading": "Konjugate v{version} へようこそ",
     "welcome.highlight.announcement": "お知らせ",
-    "welcome.highlight.fromTheChannel": "チャンネルから",
     "welcome.highlight.learnMore": "詳しく見る",
     "welcome.highlight.newPlaylist": "チャンネルの新しい再生リスト",
     "welcome.highlight.newVideo": "チャンネルの新着",
@@ -490,10 +489,5 @@
     "welcome.updates.whatsNew": "新機能",
     "welcome.watch.moreOnYouTube": "YouTube でもっと見る",
     "welcome.watch.showAll": "すべて表示（ほか {hidden, number} 件）",
-    "welcome.watch.title": "視聴",
-    "welcome.whatsNew.readFullNotes": "リリースノートをすべて読む",
-    "welcome.whatsNew.readNotes": "リリースノートを読む",
-    "welcome.whatsNew.title": "{version} の新機能",
-    "welcome.whatsNew.updatedFrom": "{previous} から更新しました。",
-    "welcome.whatsNew.updatedFromShort": "{previous} から更新"
+    "welcome.watch.title": "視聴"
 }

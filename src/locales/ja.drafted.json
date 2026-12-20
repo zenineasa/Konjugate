@@ -7516,7 +7516,6 @@
     "welcome.examples.title": "e1466e0dc1988ea08740caa53164b1f6",
     "welcome.heading": "25362feac6e35383f6f0cf3bf8a636ba",
     "welcome.highlight.announcement": "feb4d2dfe1b2a637fdfd9e397cc4735f",
-    "welcome.highlight.fromTheChannel": "725e7e377fd7203a6451ddfb3b2c58ce",
     "welcome.highlight.learnMore": "d59048f21fd887ad520398ce677be586",
     "welcome.highlight.newPlaylist": "1f91b57101046252c522de58cc5fe183",
     "welcome.highlight.newVideo": "d0ecec10f7abb7c11c07cd1482980aa2",
@@ -7594,10 +7593,5 @@
     "welcome.updates.whatsNew": "33871b6190a8d5adbe8b15282054766c",
     "welcome.watch.moreOnYouTube": "bca7c6bad5f058898644b872588bd3d1",
     "welcome.watch.showAll": "d78102995251d23703557f0f76036f26",
-    "welcome.watch.title": "f20658650d987d31063b593c05980397",
-    "welcome.whatsNew.readFullNotes": "7b7667260e1560caa44409c94f2b7c0d",
-    "welcome.whatsNew.readNotes": "200d8192e33c4125c067560de997db5e",
-    "welcome.whatsNew.title": "f9f1f8d3d32ff0f1ac0bff3754dcdec5",
-    "welcome.whatsNew.updatedFrom": "0f36597274b1c001bf284fa6cb1ea4a3",
-    "welcome.whatsNew.updatedFromShort": "9baaeb8863ea08097780d188684a851b"
+    "welcome.watch.title": "f20658650d987d31063b593c05980397"
 }

@@ -83,7 +83,7 @@ test('Electron Packager leaves the assistant evaluation harness out of the app',
 
 test('Electron Packager leaves the Welcome feed out of the app, but keeps the bundled Welcome assets', () => {
     for (const feedPath of ['/welcome', '/welcome/featured.json', '/welcome/images/a.webp']) assert.equal(shouldIgnorePackagePath(feedPath), true, feedPath);
-    for (const bundled of ['/assets/welcome', '/assets/welcome/videos.json', '/assets/welcome/whatsNew.json']) assert.equal(shouldIgnorePackagePath(bundled), false, bundled);
+    for (const bundled of ['/assets/welcome', '/assets/welcome/videos.json']) assert.equal(shouldIgnorePackagePath(bundled), false, bundled);
 });
 
 test('Electron Packager options retain resources and macOS bundle ID', () => {

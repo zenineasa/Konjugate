@@ -148,7 +148,10 @@ async function waitFor(window, expression, message, timeout = 5000) {
     // Where a run had got to, when one is showing: one far short of its end was slowed (a runner throttling the app's
     // timers), one stuck at a value had stopped.
     const run = await evaluate(window, `(() => { const mode = document.querySelector('.resultMode small')?.textContent; const progress = document.querySelector('#simulationProgress'); return mode && !document.querySelector('#resultTransport')?.hidden ? \`\${mode}\${progress && getComputedStyle(progress).display !== 'none' ? ', at ' + progress.value : ''}; window \${document.hidden ? 'hidden' : 'visible'}, \${document.hasFocus() ? 'focused' : 'not focused'}\` : ''; })()`).catch(() => '');
-    throw new Error(`${message}${lateBy}${visibleError ? ` ${visibleError}` : ''}${assistantStatus ? ` Status: ${assistantStatus}` : ''}${run ? ` Run: ${run}` : ''}`);
+    // The Export dialog left open: what it says, and whether Export was still off (a build not yet ended), the only trace of an
+    // export that failed in the window rather than in the main process.
+    const exportState = await evaluate(window, `document.querySelector('#exportCodeDialog')?.open ? \`Export dialog: \${document.querySelector('#exportCodeFormat')?.value}, Export \${document.querySelector('#exportCodeSubmit')?.disabled ? 'disabled' : 'enabled'}\${document.querySelector('#exportCodeError')?.textContent ? ', error: ' + document.querySelector('#exportCodeError').textContent : ''}.\` : ''`).catch(() => '');
+    throw new Error(`${message}${lateBy}${visibleError ? ` ${visibleError}` : ''}${exportState ? ` ${exportState}` : ''}${assistantStatus ? ` Status: ${assistantStatus}` : ''}${run ? ` Run: ${run}` : ''}`);
 }
 
 // Run opens the Run dialog, and is disabled while the model is being (re)validated, as it is after any edit.

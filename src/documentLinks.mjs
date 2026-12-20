@@ -6,6 +6,7 @@
 // person asks for with the project and a copy of each document side by side, the links written relative to it.
 
 import { copyFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { readFileAtMost } from './readFileAtMost.mjs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { documentExtensions, documentKind, fingerprintOf, firstLines, maximumDocumentBytes, notReadError } from './documentText.mjs';
 import { LocalizedError } from './i18n.mjs';
@@ -86,8 +87,10 @@ export async function documentBytesOf(document, { projectPath = null } = {}) {
 export async function documentBytesAt(path) {
     const kind = documentKind(path);
     if (!kind) return null;
-    if ((await stat(path)).size > maximumDocumentBytes) throw new LocalizedError('documents.error.tooLarge', { megabytes: Math.round(maximumDocumentBytes / 1024 / 1024) });
-    const bytes = await readFile(path);
+    const { bytes } = await readFileAtMost(path, maximumDocumentBytes, (info) => {
+        if (!info.isFile()) throw Object.assign(new Error(`${path} is not a file`), { code: 'EISDIR' }); // i18n-ignore: the system's own error for a folder read as a file, as before
+        throw new LocalizedError('documents.error.tooLarge', { megabytes: Math.round(maximumDocumentBytes / 1024 / 1024) });
+    });
     return { bytes, kind, sha256: fingerprintOf(bytes) };
 }
 

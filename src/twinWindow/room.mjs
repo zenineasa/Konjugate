@@ -351,7 +351,7 @@ function refreshWaits() {
     $('#tryWhy').hidden = !short;
     $('#tryWhy').textContent = short;
     $('#tryWhy').title = why ?? '';
-    if (twin) engineerWaits(twin);
+    if (twin) engineerWaits();
     // What can be pressed may have changed: a tutorial's ring moves to it at once.
     document.dispatchEvent(new CustomEvent('twinwaitschanged'));
 }

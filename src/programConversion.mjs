@@ -153,7 +153,7 @@ export function blankComments(text, language, strings = false) {
 // The argument list of each call `name(` in `text` (outside comments), with where it starts and ends.
 function callsOf(text, name, language = 'cpp') {
     const calls = [];
-    const pattern = new RegExp(`${name.replace(/\./g, '\\.')}\\s*\\(`, 'g');
+    const pattern = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(`, 'g');
     for (const match of blankComments(text, language).matchAll(pattern)) {
         const open = match.index + match[0].length - 1;
         const close = matchingBracket(text, open);

@@ -529,7 +529,7 @@ export function packRelationshipArrays(document, { normalize = (edge) => edge, p
             if (written.length) result.relationshipArrays = written;
             continue;
         }
-        result[key] = key === 'component' && written.length ? withNotice(value) : value;
+        if (key !== '__proto__') result[key] = key === 'component' && written.length ? withNotice(value) : value;
     }
     if (requires.length && !('requires' in result)) {
         // Written where a released Konjugate writes it: after metadata.
@@ -544,7 +544,7 @@ export function packRelationshipArrays(document, { normalize = (edge) => edge, p
 export function withRelationshipArrays(document, records) {
     const unpacked = {};
     for (const [key, value] of Object.entries(document)) {
-        if (key === 'relationshipArrays') continue;
+        if (key === 'relationshipArrays' || key === '__proto__') continue;
         unpacked[key] = value;
         if (key === 'edges') unpacked.relationshipArrays = records;
     }
@@ -585,8 +585,8 @@ function packOne(record, present, nodesById, normalize) {
     const { id, name, members: unusedMembers, memberIds: unusedIds, definition: unusedDefinition, perMember: unusedColumns, detached: unusedDetached, ...extra } = record;
     const result = { ...extra, ...derived.record };
     const ordered = {};
-    for (const key of Object.keys(record)) if (key in result) ordered[key] = result[key];
-    for (const key of Object.keys(result)) if (!(key in ordered)) ordered[key] = result[key];
+    for (const key of Object.keys(record)) if (key !== '__proto__' && Object.hasOwn(result, key)) ordered[key] = result[key];
+    for (const key of Object.keys(result)) if (key !== '__proto__' && !Object.hasOwn(ordered, key)) ordered[key] = result[key];
     return { record: ordered, memberIds: new Set([...derived.memberIndexes].map((index) => presentByIndex.get(index).id)) };
 }
 
@@ -835,7 +835,7 @@ export function fileFormOfHeld(document) {
     else {
         result = {};
         for (const [key, value] of Object.entries(document)) {
-            if (key === 'relationshipArrays') continue;
+            if (key === 'relationshipArrays' || key === '__proto__') continue;
             if (key === 'requires') {
                 const requires = value.filter((entry) => entry !== relationshipArraysRequirement);
                 if (requires.length) result.requires = requires;

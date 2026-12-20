@@ -140,7 +140,7 @@ export async function buildAddonDocument({ entry, readFile, apiSource = frameApi
     const base = directoryOf(entry);
     let html = decoder.decode(entryBytes);
 
-    html = await replaceAsync(html, /<script\b[^>]*>\s*<\/script\s*>/gi, async (match) => {
+    html = await replaceAsync(html, /<script\b[^>]*>\s*<\/script\b[^>]*>/gi, async (match) => {
         const source = attribute(match[0], 'src');
         const loaded = source === undefined ? null : await load(source, base);
         if (!loaded) return match[0];

@@ -28776,7 +28776,10 @@ window.__debugArrays = {
     placeComponentFile: (content, name) => placeComponentDocument(JSON.parse(content), { name })
 };
 // How many members the arrays' drawings hold: the canvas has drawn an opened model's arrays.
-window.__arrayMembersDrawn = () => ensureArrayDrawings() ?? [...arrayDrawings.values()].reduce((sum, drawing) => sum + drawing.table.size, 0);
+window.__arrayMembersDrawn = () => {
+    ensureArrayDrawings();
+    return [...arrayDrawings.values()].reduce((sum, drawing) => sum + drawing.table.size, 0);
+};
 window.__arrayPicked = () => {
     if (!pickedArrayMember) return null;
     const drawing = arrayDrawings.get(pickedArrayMember.arrayId);

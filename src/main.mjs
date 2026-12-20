@@ -689,7 +689,7 @@ async function startUpdateChecks({ forTests = false } = {}) {
 }
 
 ipcMain.handle('appUpdateStatus', () => updateCoordinator?.status() ?? null);
-ipcMain.handle('appUpdateCheckNow', () => updateCoordinator?.checkNow() ?? null);
+ipcMain.handle('appUpdateCheckNow', async () => (updateCoordinator ? await updateCoordinator.checkNow() : null));
 ipcMain.handle('appUpdateSkip', (_event, version) => {
     if (typeof version !== 'string' || version === '') return updateCoordinator?.status() ?? null;
     return updateCoordinator.skip(version);
@@ -5909,7 +5909,10 @@ ipcMain.handle('liveTwinSetDetailed', async (event, signals) => liveTwins.get(ev
 ipcMain.handle('liveTwinSetAlert', async (event, alertAt) => liveTwinFor(event).setAlert(alertAt));
 ipcMain.handle('liveTwinSandboxSetInput', async (event, signal, value) => liveTwinFor(event).sandboxSetInput(signal, value));
 ipcMain.handle('liveTwinSandboxRunFor', async (event, seconds) => liveTwinFor(event).sandboxRunFor(seconds));
-ipcMain.handle('liveTwinSandboxClose', async (event) => liveTwins.get(event.sender.id)?.closeSandbox() ?? null);
+ipcMain.handle('liveTwinSandboxClose', async (event) => {
+    const twin = liveTwins.get(event.sender.id);
+    return twin ? await twin.closeSandbox() : null;
+});
 
 ipcMain.handle('engineRun', async (event, given, configuration) => {
     const execution = await startEngineRun(engineContentOf(given, event), configuration, await engineOptions());

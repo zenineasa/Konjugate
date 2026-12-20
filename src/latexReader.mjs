@@ -20,7 +20,7 @@ const greekLetters = new Set(['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'var
     'Sigma', 'Tau', 'Upsilon', 'Phi', 'Chi', 'Psi', 'Omega', 'ell']);
 const unicodeGreek = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', ζ: 'zeta', η: 'eta', θ: 'theta', ι: 'iota', κ: 'kappa', λ: 'lambda',
     μ: 'mu', µ: 'mu', ν: 'nu', ξ: 'xi', ο: 'omicron', π: 'pi', ρ: 'rho', σ: 'sigma', ς: 'varsigma', τ: 'tau', υ: 'upsilon', φ: 'phi', χ: 'chi', ψ: 'psi', ω: 'omega',
-    Γ: 'Gamma', Δ: 'Delta', Θ: 'Theta', Λ: 'Lambda', Ξ: 'Xi', Π: 'Pi', Σ: 'Sigma', Υ: 'Upsilon', Φ: 'Phi', Ψ: 'Psi', Ω: 'Omega', Ω: 'Omega', ϕ: 'phi', ϑ: 'vartheta' };
+    Γ: 'Gamma', Δ: 'Delta', Θ: 'Theta', Λ: 'Lambda', Ξ: 'Xi', Π: 'Pi', Σ: 'Sigma', Υ: 'Upsilon', Φ: 'Phi', Ψ: 'Psi', Ω: 'Omega', '\u2126': 'Omega', ϕ: 'phi', ϑ: 'vartheta' };
 // Unicode a person may paste, as the LaTeX it stands for.
 const unicodeCommands = { '·': 'cdot', '⋅': 'cdot', '×': 'times', '÷': 'div', '≤': 'le', '≥': 'ge', '≠': 'ne', '∞': 'infty', '√': 'sqrt', '¬': 'lnot',
     '∧': 'land', '∨': 'lor', '±': 'pm', '∓': 'mp', '∫': 'int', '∑': 'sum', '∏': 'prod', '∂': 'partial', '∇': 'nabla', '≈': 'approx', '→': 'to', '∈': 'in',

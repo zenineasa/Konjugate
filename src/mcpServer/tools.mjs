@@ -10,7 +10,8 @@
 // What the tools say is English, for the agent; the names the person gave pass through as written.
 
 import { spawn } from 'node:child_process';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { readFileAtMost } from '../readFileAtMost.mjs';
 import { basename, dirname, join, relative } from 'node:path';
 import { applyAssistantProposal, assistantComponentEntry, assistantContextBudget, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { modelFingerprint } from '../scenarios.mjs';
@@ -328,9 +329,10 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
                 const path = await workspace.resolvePath(name, kjt);
                 if (path === here) continue;
                 // No larger than a file this server reads (workspace.read).
-                const info = await stat(path);
-                if (info.size > maximumFileBytes) continue;
-                const bundle = await decodeProjectBundle(await readFile(path));
+                const read = await readFileAtMost(path, maximumFileBytes, () => null);
+                if (!read) continue;
+                const { bytes, info } = read;
+                const bundle = await decodeProjectBundle(bytes);
                 const document = heldRelationshipArrays(bundle.document ?? JSON.parse(bundle.content));
                 if (document?.format !== 'konjugate' || !document.component) continue;
                 const link = {

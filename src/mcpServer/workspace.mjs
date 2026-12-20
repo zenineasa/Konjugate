@@ -5,7 +5,8 @@
 // out, is refused. Only models (.kjt) and data (.csv) are read or written. What the server last read or wrote of each file is kept as a
 // SHA-256, so a save never writes over a change it has not seen (the person's, in the app) without saying so.
 
-import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
+import { readFileAtMost } from '../readFileAtMost.mjs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { sha256Hex } from '../projectFile.mjs';
@@ -55,10 +56,11 @@ export async function openWorkspace(folder = defaultWorkspace()) {
 
     async function read(name, extensions) {
         const path = await resolvePath(name, extensions);
-        const info = await stat(path).catch(() => null);
-        if (!info?.isFile()) throw new ToolInputError(`There is no file "${display(path)}" in ${root}.`);
-        if (info.size > maximumFileBytes) throw new ToolInputError(`"${display(path)}" is ${Math.ceil(info.size / 1024 / 1024)} MB, more than the ${maximumFileBytes / 1024 / 1024} MB read here.`);
-        const bytes = await readFile(path);
+        const missing = () => { throw new ToolInputError(`There is no file "${display(path)}" in ${root}.`); };
+        const { bytes } = await readFileAtMost(path, maximumFileBytes, (info) => {
+            if (!info.isFile()) missing();
+            throw new ToolInputError(`"${display(path)}" is ${Math.ceil(info.size / 1024 / 1024)} MB, more than the ${maximumFileBytes / 1024 / 1024} MB read here.`);
+        }).catch((error) => (error instanceof ToolInputError ? Promise.reject(error) : missing()));
         seen.set(path, sha256Hex(bytes));
         return { path, name: display(path), bytes };
     }

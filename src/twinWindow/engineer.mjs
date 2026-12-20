@@ -608,7 +608,7 @@ function renderCorrections(twin) {
         choice.addEventListener('change', () => {
             gain.hidden = choice.value !== 'nudge';
             noise.hidden = choice.value !== 'estimate';
-            refreshTracking(twin);
+            refreshTracking();
             markDirty();
         });
         gain.addEventListener('change', () => markDirty());
@@ -646,7 +646,7 @@ function renderCorrections(twin) {
         box.addEventListener('change', () => markDirty());
         return element('label', {}, box, `${parameter.name}`, element('small', { textContent: ` ${parameter.owner}` }));
     }));
-    refreshTracking(twin);
+    refreshTracking();
 }
 
 function refreshTracking() {

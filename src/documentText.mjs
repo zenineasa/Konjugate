@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { documentKind, documentTextVersion, readDocumentWith, readPdfWith } from './documentKinds.mjs';
@@ -34,8 +34,23 @@ export async function readPdfText(bytes) {
     });
 }
 
+// Konjugate's own folder in the system's temporary folder, one for each user: on Linux that folder is shared by everyone on the computer.
+export const defaultDocumentTextDirectory = () => join(tmpdir(), typeof process.getuid === 'function' ? `konjugate-document-text-${process.getuid()}` : 'konjugate-document-text');
+
+// Make `directory` and refuse it unless it is a real folder (not a link) of this user's that nobody else can read or write into, so
+// nobody else on a shared computer can read the kept text or plant text of their own. On Windows the temporary folder is the user's own.
+export async function privateDirectory(directory) {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    if (process.platform === 'win32') return;
+    const found = await lstat(directory);
+    if (!found.isDirectory() || found.isSymbolicLink() || (typeof process.getuid === 'function' && found.uid !== process.getuid())) {
+        throw new Error(`${directory} is not a folder of this user's own`); // i18n-ignore: caught by the cache, which keeps the text in memory instead
+    }
+    if ((found.mode & 0o077) !== 0) await chmod(directory, 0o700);
+}
+
 // The text kept from documents, by fingerprint. `directory` defaults to Konjugate's own folder in the system's temporary folder.
-export function createDocumentTextCache({ directory = join(tmpdir(), 'konjugate-document-text') } = {}) {
+export function createDocumentTextCache({ directory = defaultDocumentTextDirectory() } = {}) {
     const memory = new Map();
     const fileOf = (sha256) => join(directory, `${sha256}.json`);
     return {
@@ -47,15 +62,16 @@ export function createDocumentTextCache({ directory = join(tmpdir(), 'konjugate-
             if (memory.has(sha256)) return memory.get(sha256);
             if (keep) {
                 try {
+                    await privateDirectory(directory);
                     const kept = JSON.parse(await readFile(fileOf(sha256), 'utf8'));
                     if (kept.version === documentTextVersion && Array.isArray(kept.pages)) return kept;
                 } catch { /* not kept, or kept by another version: read again */ }
             }
             const text = await readDocumentWith({ bytes, sha256, name, readPdf: readPdfText });
-            if (keep) {
-                await mkdir(directory, { recursive: true });
-                await writeFile(fileOf(sha256), JSON.stringify(text));
-            } else memory.set(sha256, text);
+            // Kept in memory instead when the folder is refused (another user's, or a link) or cannot be written.
+            const kept = keep && await privateDirectory(directory)
+                .then(() => writeFile(fileOf(sha256), JSON.stringify(text), { mode: 0o600 })).then(() => true, () => false);
+            if (!kept) memory.set(sha256, text);
             return text;
         },
         // What is kept: { documents, bytes }.

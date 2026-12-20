@@ -16,7 +16,11 @@ export function stripFrontmatter(markdown) {
 // Everything the in-app guide renderer wants removed before rendering: carriage returns, the
 // frontmatter block and every HTML comment.
 export function prepareGuideMarkdown(markdown) {
-    return stripFrontmatter(markdown)
-        .replace(/\r/g, '')
-        .replace(/<!--[\s\S]*?-->/g, '');
+    let text = stripFrontmatter(markdown).replace(/\r/g, '');
+    // Until none is left, so a comment that removing another one completes (`<!<!-- -->-- -->`) goes too.
+    for (let before = null; before !== text;) {
+        before = text;
+        text = text.replace(/<!--[\s\S]*?-->/g, '');
+    }
+    return text;
 }

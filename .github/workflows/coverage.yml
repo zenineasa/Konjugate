@@ -9,8 +9,8 @@ name: Test coverage
 #
 # Two measurements, side by side, then the page:
 #   javascript: src/, by the unit tests, the interaction suite (under a virtual display) and the command line (npm run coverage:js);
-#   engine:     the C++ engine, by ctest and every script npm run test:engine runs, against a build with Clang's source-based coverage
-#               (npm run coverage:engine).
+#   engine:     the C++ engine, by ctest, every script npm run test:engine runs and the release checks (code and FMU export, the FMU
+#               round trip, FMU import), against a build with Clang's source-based coverage (npm run coverage:engine).
 # A failing test fails neither job: what ran is measured, and the page names what failed. A job that cannot measure at all (a build that
 # breaks) fails, and the page is then built from the other part alone, saying the missing part was not measured.
 on:
@@ -95,7 +95,8 @@ jobs:
 
     engine:
         runs-on: ubuntu-latest
-        timeout-minutes: 150
+        # The engine suite and the release checks, both on the slower coverage build.
+        timeout-minutes: 210
         env:
             VCPKG_DISABLE_METRICS: 1
             VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
@@ -114,9 +115,22 @@ jobs:
             # The coverage preset builds with clang++; llvm-profdata and llvm-cov of the same version read what it counts.
             - name: Install Clang and LLVM's tools
               run: sudo apt-get update && sudo apt-get install -y clang llvm
+            # The release checks the coverage run also runs need what the release job installs on Linux: FMPy for the FMU export
+            # fidelity checks, Open MPI and mpi4py for the C++ and Python MPI modes.
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.x'
+            - name: Install FMPy and Open MPI for the release checks
+              run: |
+                  sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin
+                  python -m pip install fmpy mpi4py
             - run: npm ci
             - run: npm run setup
             - name: Measure the C++ engine
+              env:
+                  # As the release job sets it: Open MPI's shared-memory single copy may be refused in a virtual machine; these runs are tiny.
+                  OMPI_MCA_btl_vader_single_copy_mechanism: none
+                  PYTHON: python
               run: npm run coverage:engine
             - name: Show the report in the job summary
               if: always()

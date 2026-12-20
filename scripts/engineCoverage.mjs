@@ -6,7 +6,10 @@
 //   node scripts/engineCoverage.mjs --report-only    reports again from the profiles already in out/coverage/engine/
 //
 // The engine is built with Clang's source-based coverage (the "coverage" preset of engine/CMakePresets.json, out/engine-coverage/; not
-// on Windows), and the same tests as npm run test:engine run against it: ctest, then every script of scripts/engineTestScripts.mjs.
+// on Windows), and the same tests as npm run test:engine run against it: ctest, then every script of scripts/engineTestScripts.mjs;
+// then the release checks (scripts/runReleaseChecks.mjs: code and FMU export fidelity, the FMU round trip, FMU import, the accuracy
+// benchmarks), which test:engine leaves out because they need a C++ compiler, Python and FMPy. What they skip for a missing tool is
+// said in their summary and goes unmeasured; a check that fails is named with the other failures.
 // Each process writes its counts to out/coverage/engine/profiles/ (LLVM_PROFILE_FILE); llvm-profdata merges them and llvm-cov reads
 // them against every executable the build made. A failing test does not stop the run: what ran is measured, and the failures are named.
 //
@@ -142,6 +145,19 @@ async function report(folder, buildDirectory, failed) {
     console.log(`\nWritten to ${relative(rootDirectory, join(folder, 'report.txt'))} and summary.json.`);
 }
 
+// Runs the release checks against `executable` and returns what failed, each named "release check: <name>"; if they could not start
+// (no C++ compiler, say), one entry saying so.
+async function releaseChecksFailed(executable, folder, env) {
+    const resultsFile = join(folder, 'releaseChecks.json');
+    try {
+        await run(process.execPath, [join(rootDirectory, 'scripts', 'runReleaseChecks.mjs'), '--engine', executable, '--results', resultsFile], { env });
+    } catch { /* read below */ }
+    if (!existsSync(resultsFile)) return ['release checks (ended without results)'];
+    const { problems, results } = JSON.parse(await readFile(resultsFile, 'utf8'));
+    if (problems.length) return [`release checks (did not run: ${problems.join(' ')})`];
+    return results.filter(({ outcome }) => outcome === 'failed').map(({ name }) => `release check: ${name}`);
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
     // Skipped rather than failed on Windows, so that npm run coverage still goes on to write the page from the JavaScript's report.
     if (process.platform === 'win32') {
@@ -169,6 +185,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         }
         console.log('The scripts that run the engine, with coverage…');
         failed = [...failed, ...await runEngineTestScripts(executable, { keepGoing: true, env })];
+        console.log('The release checks, with coverage…');
+        failed = [...failed, ...await releaseChecksFailed(executable, folder, env)];
         if (failed.length) console.log(`\nSome tests failed; the coverage is of what ran: ${failed.join(', ')}.`);
     } else if (existsSync(join(folder, 'summary.json'))) {
         failed = JSON.parse(await readFile(join(folder, 'summary.json'), 'utf8')).failed ?? [];

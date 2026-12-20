@@ -65,7 +65,7 @@ function engineSection(summary) {
 <li>Branches: ${meter(ratio(totals.branches.covered, totals.branches.count))} of ${totals.branches.count.toLocaleString('en')}</li>
 </ul>
 ${failed}
-<p class="meta">${provenance(summary)}, with ${escapeXml(summary.compiler ?? 'Clang')}. The engine's C++ tests (<code>ctest</code>) and every script that runs the engine (<code>npm run test:engine</code>) are counted, with Clang's source-based coverage; the engine's own tests and the vendored FMI headers are left out.</p>
+<p class="meta">${provenance(summary)}, with ${escapeXml(summary.compiler ?? 'Clang')}. The engine's C++ tests (<code>ctest</code>) and every script that runs the engine (<code>npm run test:engine</code> and the release checks: code and FMU export, the FMU round trip, FMU import) are counted, with Clang's source-based coverage; the engine's own tests and the vendored FMI headers are left out.</p>
 ${notBuiltIn}
 <details><summary>Every file (${summary.files.length})</summary><div class="scroll"><table><thead><tr><th>File</th><th>Lines</th><th>Lines run</th><th>Functions</th><th>Branches</th><th>Not run</th></tr></thead><tbody>
 ${rows}

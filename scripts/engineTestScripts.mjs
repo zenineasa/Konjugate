@@ -3,11 +3,15 @@
 // The scripts that test the engine by running it, in the order npm run test:engine runs them (scripts/testEngine.mjs), after ctest. The
 // coverage run (scripts/engineCoverage.mjs) runs the same list against the coverage build, so a script added here is measured too.
 // withEngine: the script is given the engine executable's path; the others start what they test themselves.
+// withWebEngine: the script also needs a built web engine (npm run build:web:threads or build:web), whose answers it compares with the
+// desktop engine's; where none is built it is skipped, and the run says so.
 
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { rootDirectory, run } from './developmentEnvironment.mjs';
 
 const withEngine = true;
+const withWebEngine = 'web';
 export const engineTestScripts = [
     ['tests/engine/engineCompatibility.mjs', withEngine],
     ['tests/engine/inspectCliContract.mjs', withEngine],
@@ -103,13 +107,29 @@ export const engineTestScripts = [
     ['tests/engine/parameterHistory.mjs', withEngine],
     ['tests/engine/metisStdoutIsolation.mjs', withEngine],
     ['scripts/checkNodeProviderExample.mjs'],
-].map(([script, engine = false]) => ({ script, withEngine: engine }));
+    ['tests/engine/programRewrites.mjs', withEngine],
+    ['tests/engine/writeInCpp.mjs', withEngine],
+    ['tests/engine/webCheckProgram.mjs', withWebEngine],
+    ['tests/engine/programTest.mjs', withWebEngine],
+    ['tests/engine/programDescription.mjs', withWebEngine],
+    ['tests/engine/programTemplates.mjs', withWebEngine],
+].map(([script, engine = false]) => ({ script, withEngine: Boolean(engine), withWebEngine: engine === withWebEngine }));
+
+// The web engine a withWebEngine script finds itself (the threads build first), or null if neither is built.
+export function builtWebEngine() {
+    return ['engineWebThreads', 'engineWeb'].map((directory) => join(rootDirectory, 'out', directory, 'konjugateEngine.js')).find(existsSync) ?? null;
+}
 
 // Runs every script in turn against `executable`; the first to fail stops the run, as each await run() did before, unless keepGoing,
 // when each failure is collected and the rest still run (a coverage run measures what ran, whatever failed).
 export async function runEngineTestScripts(executable, { keepGoing = false, env } = {}) {
     const failed = [];
-    for (const { script, withEngine: needsEngine } of engineTestScripts) {
+    const webEngine = builtWebEngine();
+    for (const { script, withEngine: needsEngine, withWebEngine: needsWebEngine } of engineTestScripts) {
+        if (needsWebEngine && !webEngine) {
+            console.log(`Skipped ${script}: it compares the web engine with the desktop engine, and no web engine is built (npm run build:web:threads).`);
+            continue;
+        }
         try {
             await run(process.execPath, [join(rootDirectory, script), ...(needsEngine ? [executable] : [])], env ? { env } : undefined);
         } catch (error) {

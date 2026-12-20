@@ -4,7 +4,7 @@
 // the page published at web.konjugate.com/coverage/ (scripts/coveragePage.mjs), which shows what was measured and says what was not.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -51,6 +51,29 @@ test('the engine\'s coverage runs the same scripts as npm run test:engine, each 
     assert.ok(!scripts.includes('scripts/buildEngine.mjs'));
     assert.ok(engineTestScripts.find(({ script }) => script === 'tests/engine/resetCrossings.mjs').withEngine);
     assert.ok(!engineTestScripts.find(({ script }) => script === 'scripts/checkNodeProviderExample.mjs').withEngine);
+});
+
+// Each engine script runs somewhere: in npm run test:engine (and so in the coverage run), in the release checks (also run by the coverage
+// run), or it is named here with where it runs instead. A script added to tests/engine/ and to none of these fails this test, rather than
+// waiting unrun for someone to remember it.
+const engineScriptsRunElsewhere = {
+    'tests/engine/liveRun.mjs': 'a helper the live-run scripts import, not a test',
+    'tests/engine/crossBuiltFmus.mjs': 'release.yml, against the FMUs cross-built on each runner',
+    'tests/engine/konjugatePython.mjs': 'npm run test:konjugatePython: it downloads Python and NumPy',
+    'tests/engine/executionBenchmark.mjs': 'a timing benchmark, run by hand',
+    'tests/engine/providerExecutionBenchmark.mjs': 'a timing benchmark, run by hand'
+};
+
+test('every engine script runs in npm run test:engine, in the release checks, or is named with where it runs', () => {
+    const root = join(import.meta.dirname, '..');
+    const listed = new Set(engineTestScripts.map(({ script }) => script));
+    const releaseChecks = readFileSync(join(root, 'scripts', 'runReleaseChecks.mjs'), 'utf8');
+    const unrun = readdirSync(join(root, 'tests', 'engine'), { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith('.mjs'))
+        .map((entry) => `tests/engine/${entry.name}`)
+        .filter((script) => !listed.has(script) && !releaseChecks.includes(`'${script}'`) && !(script in engineScriptsRunElsewhere));
+    assert.deepEqual(unrun, []);
+    for (const script of Object.keys(engineScriptsRunElsewhere)) assert.ok(existsSync(join(root, script)), `${script} is not there`);
 });
 
 const javaScript = {

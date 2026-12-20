@@ -7,12 +7,14 @@
 // sources) does, and that the accuracy benchmarks still meet their thresholds. Each check runs in turn against one engine build; the summary at the end says what
 // passed, what failed, what was skipped and why, and how long each took. Exits with status 1 if any check failed.
 //
-//   node scripts/runReleaseChecks.mjs [--engine <path>] [--require mpi,fmpy]
+//   node scripts/runReleaseChecks.mjs [--engine <path>] [--require mpi,fmpy] [--results <file>]
 //
 //   --engine <path>   the konjugateEngine executable (default: out/engine/konjugateEngine)
 //   --require <list>  tools whose absence fails the run instead of skipping what needs them: mpi (mpic++, mpirun and mpi4py, for the
 //                     C++ and Python MPI modes), fmpy (the independent FMI simulator the FMU export fidelity check drives). A release
 //                     runner that installs a tool requires it, so a broken install cannot pass as a skip.
+//   --results <file>  also writes the outcome as JSON there: { problems, results: [{ name, script, outcome, seconds, skipped, failure }] }
+//                     (the engine's coverage run, scripts/engineCoverage.mjs, runs these checks against its build and names what failed)
 //
 // Without a tool, what needs it is skipped and said so, here and in the summary, never silently: a check that runs nothing says
 // "(skipping <why>)" and is counted as skipped, not passed. The C++ checks need a C++ compiler with GCC/Clang-style flags (CXX, default
@@ -22,7 +24,7 @@
 // c++ on PATH (on GitHub's Windows runners, MinGW-w64's g++, its runtime linked into the FMU's DLL), else cl.exe given with --compiler.
 
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { rootDirectory } from './developmentEnvironment.mjs';
@@ -30,7 +32,8 @@ import { rootDirectory } from './developmentEnvironment.mjs';
 const { values: options } = parseArgs({
     options: {
         engine: { type: 'string' },
-        require: { type: 'string', default: '' }
+        require: { type: 'string', default: '' },
+        results: { type: 'string' }
     }
 });
 const engine = options.engine ?? join(rootDirectory, 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine');
@@ -202,5 +205,9 @@ if (process.env.GITHUB_STEP_SUMMARY) {
         ''
     ];
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown.join('\n')}\n`);
+}
+if (options.results) {
+    const outcome = results.map(({ name, script, outcome: result, seconds, skipped, failure }) => ({ name, script, outcome: result, seconds, skipped, failure }));
+    writeFileSync(options.results, `${JSON.stringify({ problems, results: outcome }, null, 1)}\n`);
 }
 process.exitCode = failed ? 1 : 0;

@@ -195,7 +195,8 @@ try {
     say('\nVerdict:');
     for (const [key, value] of Object.entries(report.verdict)) say(`   ${key}: ${value}`);
     const kept = join(tmpdir(), `konjugate-antigravity-check-${Date.now()}.json`);
-    await writeFile(kept, JSON.stringify(report, null, 2));
+    // Made new (never written through a file or link someone else put at that name), readable by this user only.
+    await writeFile(kept, JSON.stringify(report, null, 2), { flag: 'wx', mode: 0o600 });
     say(`\nThe full report is in ${kept}. Send it to whoever asked for the check; it holds no token.`);
 } finally {
     await rm(temporary, { recursive: true, force: true });

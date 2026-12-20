@@ -4201,6 +4201,9 @@ export async function runInteractionTests(driver) {
     }, { skip: !driver.capabilities.osFileOpen && 'the native save dialog is a desktop-only way to choose where a project goes' });
 
     await run('exports carry the project\'s owner, copyright and license into the generated code and the FMU description', async () => {
+        // From an example as it is loaded: the scenarios before this one keep whatever project was open, and after the agent scenario
+        // that is a model with a Python program (its Cooler), which C++ export rightly refuses (v3.0.8's coverage run failed here so).
+        await freshExample();
         const setField = (host, name, value) => evaluate(window, `(() => {
             const control = document.querySelector('${host} [name="${name}"]');
             control.value = ${pageLiteral(value)};

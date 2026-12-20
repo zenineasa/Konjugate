@@ -1,17 +1,17 @@
 ---
 type: Proposal
 title: "Equality in conditions: a tolerance for each = and ≠, and a warning where equality cannot hold"
-description: "Proposed 20 December 2026. An equation's = and ≠ compare two numbers exactly today, so a condition such as t = 0.3 or T = 50 is almost never true and the branch it guards silently never runs. Each = and ≠ in a condition gets a tolerance the author can set from the equation editor, 10⁻¹² by default, scaled with the size of the values; the validator warns where a side changes continuously and the tolerance is still the default; code export and FMU export compare the same way."
+description: "Proposed and built 20 December 2026, as recommended. An equation's = and ≠ compare two numbers exactly today, so a condition such as t = 0.3 or T = 50 is almost never true and the branch it guards silently never runs. Each = and ≠ in a condition gets a tolerance the author can set from the equation editor, 10⁻¹² by default, scaled with the size of the values; the validator warns where a side changes continuously and the tolerance is still the default; code export and FMU export compare the same way."
 tags: [proposals, engine, equations, editors, validation, export]
 status: draft
-implementation: none
+implementation: complete
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
 
 # Equality in conditions: a tolerance for each = and ≠, and a warning where equality cannot hold
 
-**Status: proposed 20 December 2026, not built.**
+**Status: proposed 20 December 2026 and built the same day, as recommended, in the three stages of the [order of work](#order-of-work)** (the engine, file and export 0e35ddfd, the editor f2d17dfe, the docs and the assistant after them). The five questions were taken as recommended: existing `=` changes to the default tolerance, scaled, written $\overset{\pm ε}{=}$, resets keep refusing equality, and the tolerance is a number. What came out other than written here: the engine keeps `equal` and `notEqual` and carries the tolerance on each comparison, rather than adding two operations, through one function, `equalWithin` (below, The engine); the export writes a small inline function in each comparison rather than one helper per file (below, Code export and FMU export); the chip follows the cursor, so in a formula with one comparison it shows wherever the cursor is, and with several it names the comparison it is for ("x ≠ 2: Not equal beyond ±10⁻¹² ›"); and the warning names the time or the state it is about, not the whole condition, with "Go to the comparison" beside it in the validation list. The Robotics toolbox's 74 engine runs were recorded with the engine before and after and their samples hashed: identical to the bit (the four of its tests that fail, fail the same way with both). The Logistics toolbox, which no longer shares this repository's coordinator, was not recorded; none of its models uses $=$ or $\neq$, so its runs take no path this change touched. The release notes' sentence is written with the release that ships it.
 
 ## The problem
 
@@ -34,7 +34,7 @@ This came to light through CodeQL's `cpp/equality-on-floats` alerts on those two
 3. **$\varepsilon = 0$ means exact,** for an author who wants exactly the behaviour of today. A negative or non-finite $\varepsilon$ is refused (`equalityToleranceInvalid`).
 4. **The validator warns where equality is unlikely to hold:** where a side of $=$ or $\neq$ reads the time or a Rate state, directly or through a definition, and its tolerance is still the default (`equalityOnContinuous`, a warning, not a refusal). The message names the condition and offers what the author almost certainly means: an ordering ($t \ge 0.3$), a crossing ($T \nearrow 50$, from the crossing operators [Resets at events](resetAtEvent.md) added), or a tolerance chosen on purpose. Once the author sets a tolerance for that use, the warning goes, because a band such as $|T - 50| \le 0.5$ is then their decision.
 5. **A tolerance other than the default is shown in the equation itself,** so it is visible wherever the equation is: on the canvas, in the card, in exported code and in the file. It is written $a \overset{\pm 10^{-9}}{=} b$ (and $a \overset{\pm 10^{-9}}{\neq} b$). A use with the default tolerance is written $a = b$, as today.
-6. **Code export and FMU export compare exactly as the engine does,** through one small helper in the exported C++ and Python, so an exported model and a run in Konjugate take the same branches.
+6. **Code export and FMU export compare exactly as the engine does,** through a small inline function in the exported C++ and Python, so an exported model and a run in Konjugate take the same branches.
 7. **Resets keep refusing $=$ and $\neq$.** A reset fires when its condition becomes true, which is a crossing; the crossing operators already say that properly. (See [Open questions](#open-questions).)
 
 ## What the author sees
@@ -65,19 +65,19 @@ Under this proposal an existing `["Equal", a, b]` changes from exact to the defa
 
 ## The engine
 
-- `ExpressionOperation` gains `equalWithin` and `notEqualWithin`. `equal` and `notEqual` use $\varepsilon = 10^{-12}$. Both evaluators in `executionPlan.cpp` share one function, `withinTolerance(a, b, ε)`, which returns `|a - b| <= ε * max(1, |a|, |b|)`. A NaN on either side is never equal, as today.
+- `EqualWithin` and `NotEqualWithin` compile to the same `equal` and `notEqual` operations as `Equal` and `NotEqual`, each comparison carrying its tolerance ($10^{-12}$ for the plain forms) in its literal, and the compiled instruction in its value. Both evaluators in `executionPlan.cpp` share one function, `equalWithin(a, b, ε)` in `engine/include/executionPlan.hpp`, which returns `a == b || |a - b| <= ε * max(1, |a|, |b|)`. A NaN on either side is never equal, as before. Two shared functions that differ only in a tolerance are kept apart, since the tolerance is part of the expression's canonical form.
 - The model validator (`engine/src/modelValidator.cpp`) checks the new forms' arity and their $\varepsilon$ (`equalityToleranceInvalid`) and gives `equalityOnContinuous` (decision 4). It already walks conditions to find their comparisons (`resetConditionComparisons`), and the same walk serves.
 - Event location is unchanged: it watches only orderings, and an equality is not a switching function.
 - The web edition runs the same engine, so it gets the same behaviour with no work of its own.
 
 ## Code export and FMU export
 
-`src/codeExport.mjs` writes `Equal` today as a chained `==` in C++ and Python. It writes instead a call to a helper emitted once in each exported file, `konjugate_equal(a, b, eps)`, implementing decision 2 in the same way, with the default or the comparison's own tolerance. FMU export builds on the C++ export, so it follows. The exported code's tests run a model with each form in Konjugate and in the export and compare the branches taken.
+`src/codeExport.mjs` wrote `Equal` as a chained `==` in C++ and Python. It now writes each comparison as a small inline function of the two sides and the tolerance, a C++ lambda with `std::fmax` and a Python `lambda`, implementing decision 2 in the same way, with the default or the comparison's own tolerance; no helper is added to the file. FMU export builds on the C++ export, so it follows. `tests/engine/codeExportFidelity.mjs` runs a model with each form in Konjugate and in the exported C++ and Python, under Euler and Runge–Kutta 4, and compares the results ([Code export](../codeExport.md)).
 
 ## The editor and the canvas
 
 - `src/latexReader.mjs` reads `\overset{\pm …}{=}` and `\overset{\pm …}{\neq}` into the new forms, and the LaTeX writer writes them back, so a round trip through the editor keeps the tolerance.
-- The chip and panel above, in the equation editor and wherever a condition is edited (node and relationship equations, definitions).
+- The chip and panel above, in the equation editor and wherever a condition is edited (node and relationship equations, definitions): `ToleranceChip` in `src/renderer/equationEditor.mjs`. The reader locates each $=$ and $\neq$ in the LaTeX (`comparisons` from `readLatex(…, { locate: true })`), and a tolerance set from the panel rewrites only that operator. A maths field gives only how many $=$ and $\neq$ stand before its cursor (MathLive writes a range of a formula flattened), so there the chip is for the last of those, or the first; in the LaTeX field it is for the one the cursor is in. A change from the panel is one undoable edit, and a node's own part does not draw its card again for it, so the panel stays open.
 - The validator's new codes are translated into the nine languages, like every new string.
 
 ## The assistant

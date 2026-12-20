@@ -126,12 +126,16 @@ jobs:
                   python -m pip install fmpy mpi4py
             - run: npm ci
             - run: npm run setup
+            # Konjugate's own compiler, packed as a release packs it, so the scripts and release checks build with it (--zig below):
+            # what the engine builds and what a script compiles is then built as the app builds it where a computer has no compiler.
+            - name: Pack Konjugate's Zig
+              run: node scripts/packToolchains.mjs --toolchain zig
             - name: Measure the C++ engine
               env:
                   # As the release job sets it: Open MPI's shared-memory single copy may be refused in a virtual machine; these runs are tiny.
                   OMPI_MCA_btl_vader_single_copy_mechanism: none
                   PYTHON: python
-              run: npm run coverage:engine
+              run: npm run coverage:engine -- --zig
             - name: Show the report in the job summary
               if: always()
               run: |

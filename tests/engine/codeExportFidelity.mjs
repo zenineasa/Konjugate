@@ -422,6 +422,10 @@ try {
     // keg path explicitly -- matches the exact flags documented in the generated header comment
     // (src/codeExport.mjs's cppRunInstructionLines). KONJUGATE_LIBOMP_PREFIX names another libomp (the Intel Mac release check uses
     // conda-forge's, since Homebrew no longer has it prebuilt there); its library is found through @rpath, hence the rpath.
+    // KONJUGATE_SKIP_OPENMP, when set, is why OpenMP is not checked here (the coverage job compiles with Konjugate's own Zig, which has no
+    // OpenMP): each openmp case then says it is skipped and why. A release run never sets it, so a missing libomp still fails there.
+    const skipOpenmp = process.env.KONJUGATE_SKIP_OPENMP;
+    const openmp = async (label, check) => (skipOpenmp ? console.log(`  (skipping ${label}: ${skipOpenmp})`) : check());
     let openmpCompilerArgs = ['-fopenmp'];
     if (process.platform === 'darwin') {
         const libompPrefix = process.env.KONJUGATE_LIBOMP_PREFIX || (await execute('brew', ['--prefix', 'libomp'])).stdout.trim();
@@ -429,7 +433,7 @@ try {
     }
 
     await verifyCppVariant('serial');
-    await verifyCppVariant('openmp', { compilerArgs: openmpCompilerArgs });
+    await openmp('C++ openmp', () => verifyCppVariant('openmp', { compilerArgs: openmpCompilerArgs }));
     await verifyCppVariant('stdThread', { compilerArgs: process.platform === 'win32' ? [] : ['-pthread'] });
 
     if (await commandExists(process.env.MPICXX || 'mpic++') && await commandExists(process.env.MPIRUN || 'mpirun')) {
@@ -534,7 +538,7 @@ try {
     assert.equal(rungeKutta4Result.integration?.method, 'rungeKutta4');
     const mpiAvailable = await commandExists(process.env.MPICXX || 'mpic++') && await commandExists(process.env.MPIRUN || 'mpirun');
     await exportAndCompare(rungeKutta4Document, rungeKutta4Result, orderedStateIds, 'C++ (Runge–Kutta 4, serial)', 'cpp');
-    await exportAndCompare(rungeKutta4Document, rungeKutta4Result, orderedStateIds, 'C++ (Runge–Kutta 4, openmp)', 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs });
+    await openmp('C++ (Runge–Kutta 4, openmp)', () => exportAndCompare(rungeKutta4Document, rungeKutta4Result, orderedStateIds, 'C++ (Runge–Kutta 4, openmp)', 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs }));
     await exportAndCompare(rungeKutta4Document, rungeKutta4Result, orderedStateIds, 'C++ (Runge–Kutta 4, stdThread)', 'cpp', 'stdThread', { compilerArgs: process.platform === 'win32' ? [] : ['-pthread'] });
     if (mpiAvailable) await exportAndCompare(rungeKutta4Document, rungeKutta4Result, orderedStateIds, 'C++ (Runge–Kutta 4, mpi)', 'cpp', 'mpi', { runViaMpi: 5 });
     else console.log('  (skipping Runge–Kutta 4 mpi variant: mpic++/mpirun not found on PATH)');
@@ -764,7 +768,7 @@ class Feed(RelationshipProvider):
     const verletStates = verlet.nodes.flatMap((node) => node.states.map((state) => state.id));
     const verletSerial = variantIndex;
     await exportAndCompare(verlet, verletReference, verletStates, 'C++ (Verlet, serial)', 'cpp');
-    await exportAndCompare(verlet, verletReference, verletStates, 'C++ (Verlet, openmp)', 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs });
+    await openmp('C++ (Verlet, openmp)', () => exportAndCompare(verlet, verletReference, verletStates, 'C++ (Verlet, openmp)', 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs }));
     await exportAndCompare(verlet, verletReference, verletStates, 'C++ (Verlet, stdThread)', 'cpp', 'stdThread', { compilerArgs: process.platform === 'win32' ? [] : ['-pthread'] });
     if (mpiAvailable) await exportAndCompare(verlet, verletReference, verletStates, 'C++ (Verlet, mpi)', 'cpp', 'mpi', { runViaMpi: 5 });
     else console.log('  (skipping Verlet mpi variant: mpic++/mpirun not found on PATH)');
@@ -850,7 +854,7 @@ class Feed(RelationshipProvider):
         const exported = { ...structuredClone(model), exportDefaultTargetTime: targetTime, runConfigurations: [{ id: 900, globalTimeStep, outputInterval }], activeRunConfigurationId: 900 };
         const digits = { absolute: 1e-12, relative: 1e-12 };
         await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with resets, serial)`, 'cpp', 'serial', { tolerances: digits });
-        await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with resets, openmp)`, 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs, tolerances: digits });
+        await openmp(`C++ (${name}, Euler with resets, openmp)`, () => exportAndCompare(exported, reference, states, `C++ (${name}, Euler with resets, openmp)`, 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs, tolerances: digits }));
         await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with resets, stdThread)`, 'cpp', 'stdThread', { compilerArgs: process.platform === 'win32' ? [] : ['-pthread'], tolerances: digits });
         if (mpiAvailable) await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with resets, mpi)`, 'cpp', 'mpi', { runViaMpi: 2, tolerances: digits });
         await exportAndCompare(exported, reference, states, `Python (${name}, Euler with resets)`, 'python', 'serial', { tolerances: { absolute: 1e-9, relative: 1e-9 } });
@@ -944,7 +948,7 @@ class Feed(RelationshipProvider):
         const exported = { ...structuredClone(model), exportDefaultTargetTime: targetTime, runConfigurations: [{ id: 900, globalTimeStep, outputInterval }], activeRunConfigurationId: 900 };
         const digits = { absolute: 1e-12, relative: 1e-12 };
         await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, serial)`, 'cpp', 'serial', { tolerances: digits });
-        await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, openmp)`, 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs, tolerances: digits });
+        await openmp(`C++ (${name}, Euler with a relationship's resets, openmp)`, () => exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, openmp)`, 'cpp', 'openmp', { compilerArgs: openmpCompilerArgs, tolerances: digits }));
         await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, stdThread)`, 'cpp', 'stdThread', { compilerArgs: process.platform === 'win32' ? [] : ['-pthread'], tolerances: digits });
         if (mpiAvailable) await exportAndCompare(exported, reference, states, `C++ (${name}, Euler with a relationship's resets, mpi)`, 'cpp', 'mpi', { runViaMpi: 2, tolerances: digits });
         await exportAndCompare(exported, reference, states, `Python (${name}, Euler with a relationship's resets)`, 'python', 'serial', { tolerances: { absolute: 1e-9, relative: 1e-9 } });

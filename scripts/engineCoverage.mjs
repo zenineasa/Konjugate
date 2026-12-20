@@ -4,6 +4,9 @@
 //
 //   npm run coverage:engine                          builds the coverage engine, runs its tests with counting on, then reports
 //   node scripts/engineCoverage.mjs --report-only    reports again from the profiles already in out/coverage/engine/
+//   node scripts/engineCoverage.mjs --zig            the scripts and release checks build with Konjugate's own compiler, Zig, as the
+//                                                    app does where a computer has none (packed first: node scripts/packToolchains.mjs
+//                                                    --toolchain zig); the coverage workflow runs it this way
 //
 // The engine is built with Clang's source-based coverage (the "coverage" preset of engine/CMakePresets.json, out/engine-coverage/; not
 // on Windows), and the same tests as npm run test:engine run against it: ctest, then every script of scripts/engineTestScripts.mjs;
@@ -25,10 +28,12 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { rootDirectory, run } from './developmentEnvironment.mjs';
 import { runEngineTestScripts } from './engineTestScripts.mjs';
+import { ensureToolchain } from '../src/packedToolchains.mjs';
+import { packedFileName, platformKey, zigPin } from '../src/toolchainPins.mjs';
 
 const toPosix = (path) => path.split(sep).join('/');
 const counted = /^engine\/(src|include|sdk)\//;
@@ -145,6 +150,22 @@ async function report(folder, buildDirectory, failed) {
     console.log(`\nWritten to ${relative(rootDirectory, join(folder, 'report.txt'))} and summary.json.`);
 }
 
+// What makes the scripts and release checks build with Konjugate's own Zig, unpacked into `folder` from the packed toolchain as the app
+// unpacks it: KONJUGATE_CXX for what the engine builds (FMUs, programs: built with the flags the app gives Zig), CXX a `zig c++` wrapper
+// for what a script compiles itself (an exported program, as a person would), KONJUGATE_ZIG for the scripts that look for Zig, and
+// KONJUGATE_SKIP_OPENMP to say why code export's OpenMP mode is not checked: Zig has no OpenMP.
+async function zigEnvironment(folder) {
+    const resources = join(rootDirectory, 'out', 'packageResources', 'toolchains');
+    const descriptorFile = `${packedFileName(zigPin, platformKey())}.json`;
+    if (!existsSync(join(resources, descriptorFile))) throw new Error('Konjugate\'s Zig is not packed: run node scripts/packToolchains.mjs --toolchain zig first.');
+    const { directory } = await ensureToolchain({ resourcesDirectory: resources, descriptorFile, dataDirectory: join(folder, 'zig') });
+    const zig = join(directory, 'zig');
+    const wrapper = join(folder, 'zig', 'c++');
+    await writeFile(wrapper, `#!/bin/sh\nexec "${zig}" c++ "$@"\n`);
+    await chmod(wrapper, 0o755);
+    return { KONJUGATE_CXX: zig, KONJUGATE_ZIG: zig, CXX: wrapper, KONJUGATE_SKIP_OPENMP: 'this coverage run builds with Konjugate\'s own compiler, Zig, which has no OpenMP' };
+}
+
 // Runs the release checks against `executable` and returns what failed, each named "release check: <name>"; if they could not start
 // (no C++ compiler, say), one entry saying so.
 async function releaseChecksFailed(executable, folder, env) {
@@ -183,10 +204,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         } catch {
             failed.push('ctest');
         }
+        // With --zig, what the scripts and release checks build is built by Konjugate's own Zig; ctest above keeps the computer's compiler.
+        const checksEnv = process.argv.includes('--zig') ? { ...env, ...await zigEnvironment(folder) } : env;
+        if (checksEnv !== env) console.log(`The scripts and release checks build with Konjugate's Zig (${checksEnv.KONJUGATE_CXX}).`);
         console.log('The scripts that run the engine, with coverage…');
-        failed = [...failed, ...await runEngineTestScripts(executable, { keepGoing: true, env })];
+        failed = [...failed, ...await runEngineTestScripts(executable, { keepGoing: true, env: checksEnv })];
         console.log('The release checks, with coverage…');
-        failed = [...failed, ...await releaseChecksFailed(executable, folder, env)];
+        failed = [...failed, ...await releaseChecksFailed(executable, folder, checksEnv)];
         if (failed.length) console.log(`\nSome tests failed; the coverage is of what ran: ${failed.join(', ')}.`);
     } else if (existsSync(join(folder, 'summary.json'))) {
         failed = JSON.parse(await readFile(join(folder, 'summary.json'), 'utf8')).failed ?? [];

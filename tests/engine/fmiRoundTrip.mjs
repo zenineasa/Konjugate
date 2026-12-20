@@ -94,6 +94,20 @@ try {
     }
     assert.ok(comparisons >= orderedStateNames.length * engineResult.samples.length, `Expected all ${orderedStateNames.length} states compared at every sampled time.`);
     console.log(`✓ FMU round trip (no third-party FMI tool): runFmu matched the real engine across ${comparisons} state/time comparisons, rollback self-check passed.`);
+
+    // --- 6. KONJUGATE_CXX names the compiler the engine builds with when none is chosen (the coverage job points it at Konjugate's own
+    // Zig): one that is not there is the compiler the export says it could not run. ---
+    const chosen = process.env.KONJUGATE_CXX;
+    process.env.KONJUGATE_CXX = join(directory, 'noSuchCompiler');
+    try {
+        await assert.rejects(generateFmuPackage(documentWithRunConfig, {
+            modelName: 'fmuRoundTripFixture', engineOptions: { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false }
+        }), (error) => String(error?.message ?? error).includes('noSuchCompiler'), 'An export must build with the compiler KONJUGATE_CXX names.');
+    } finally {
+        if (chosen === undefined) delete process.env.KONJUGATE_CXX;
+        else process.env.KONJUGATE_CXX = chosen;
+    }
+    console.log('✓ KONJUGATE_CXX: an export builds with the compiler it names.');
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

@@ -10,8 +10,8 @@
 
 namespace konjugate::cppToolchain {
 
-// Resolves the C++ compiler to invoke: overrideCompiler verbatim if non-empty, else best-effort
-// auto-detection (xcrun-discovered clang++ on macOS, otherwise the bare "c++" on PATH -- MSVC has
+// Resolves the C++ compiler to invoke: overrideCompiler verbatim if non-empty, else the KONJUGATE_CXX environment variable if set,
+// else best-effort auto-detection (xcrun-discovered clang++ on macOS, otherwise the bare "c++" on PATH -- MSVC has
 // no auto-detection here; a Windows caller with no override falls through to "c++" too, exactly
 // as buildNativeArtifact's predecessor did).
 std::string resolveCompiler(const std::string& overrideCompiler);

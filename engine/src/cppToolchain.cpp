@@ -40,6 +40,9 @@ namespace konjugate::cppToolchain {
 
 std::string resolveCompiler(const std::string& overrideCompiler) {
     if (!overrideCompiler.empty()) return overrideCompiler;
+    // KONJUGATE_CXX names the compiler when the request names none: a developer's choice, or a CI job's (the coverage job points it at
+    // Konjugate's own Zig, so what the engine builds during its checks is built as the app builds it with Zig).
+    if (const char* named = std::getenv("KONJUGATE_CXX"); named != nullptr && *named != '\0') return named;
 #ifdef __APPLE__
     std::string discovered;
     // Fixed, hardcoded command string; no user-controlled input reaches the shell here.
@@ -188,6 +191,9 @@ CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vec
 CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vector<std::string>& arguments,
                                  const std::filesystem::path& workingDirectory) {
     const std::string program = compilerPath.find('/') != std::string::npos ? std::filesystem::absolute(compilerPath).string() : compilerPath;
+    // Said by the child when the compiler cannot be started (a wrong path in Settings or KONJUGATE_CXX), with the system's reason after
+    // it; made before the fork, so the child only prints it.
+    const std::string notStarted = "Could not run the C++ compiler " + program;
     int errorPipe[2];
     if (::pipe(errorPipe) != 0) throw std::runtime_error("Failed to create a pipe for the native build.");
 
@@ -208,7 +214,7 @@ CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vec
         for (const auto& argument : arguments) argv.push_back(argument.c_str());
         argv.push_back(nullptr);
         ::execvp(program.c_str(), const_cast<char* const*>(argv.data()));
-        std::perror("execvp failed for the native build");
+        std::perror(notStarted.c_str());
         ::_exit(127);
     }
 

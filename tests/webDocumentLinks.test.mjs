@@ -56,7 +56,7 @@ test('a document pointed to by its handle is read and linked by its name, its ha
     assert.equal(store.records.size, 1);
     assert.equal([...store.records.values()][0].handle, handle);
     // Not a kind read, or a picture format refused, is said, and nothing kept.
-    assert.match((await web.link({ file: new File(['x'], 'notes.docx'), name: 'notes.docx' })).error, /notes\.docx/);
+    assert.match((await web.link({ file: new File(['x'], 'notes.rtf'), name: 'notes.rtf' })).error, /notes\.rtf/);
     assert.ok((await web.link({ file: new File(['x'], 'scan.heic'), name: 'scan.heic' })).error);
     assert.equal((await web.link({ file: new File(['not a png'], 'plate.png'), name: 'plate.png' })).error.length > 0, true);
     assert.equal(store.records.size, 1);

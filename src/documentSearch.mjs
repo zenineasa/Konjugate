@@ -71,8 +71,9 @@ export function documentPages({ documents = [], texts = new Map(), request = '',
     // a word every page has (a vendor's name across its whole package) chooses none, and a part number on one page chooses it.
     const read = [];
     for (const document of searched) {
-        texts.get(document.id).pages.forEach((text, index) => {
-            if (isPicturePage(text)) return;
+        const record = texts.get(document.id);
+        record.pages.forEach((text, index) => {
+            if (isPicturePageOf(record, index + 1)) return;
             const pageWords = new Map();
             for (const word of wordsOf(text)) pageWords.set(word, (pageWords.get(word) ?? 0) + 1);
             read.push({ document: document.id, page: index + 1, text, pageWords });
@@ -86,7 +87,7 @@ export function documentPages({ documents = [], texts = new Map(), request = '',
     let chosen = scored.filter((page) => page.score > 0).sort((a, b) => b.score - a.score || a.page - b.page);
     if (!chosen.length) chosen = scored.filter((page) => page.page === 1 && (named.length ? named.some((document) => document.id === page.document) : searched.length === 1));
     // Pages without text: of the named documents; with nothing named and nothing matched, of the documents that are all pictures.
-    const pictured = named.length ? named : chosen.length ? [] : available.filter((document) => texts.get(document.id).pages.every(isPicturePage));
+    const pictured = named.length ? named : chosen.length ? [] : available.filter((document) => texts.get(document.id).pages.every((text, index) => isPicturePageOf(texts.get(document.id), index + 1)));
     const picturePages = pictured.flatMap((document) => picturePagesOf(document.id, texts));
     return [...withinBudget(chosen, budget), ...picturesWithin(picturePages, pictures)];
 }
@@ -94,7 +95,11 @@ export function documentPages({ documents = [], texts = new Map(), request = '',
 // A page with fewer characters than this (spaces aside) is a page without text: a scan, a drawing, a page number at most (src/documentText.mjs).
 const pictureTextThreshold = 16;
 export const isPicturePage = (text) => String(text ?? '').replace(/\s+/g, '').length < pictureTextThreshold;
-const picturePagesOf = (id, texts) => (texts.get(id)?.pages ?? []).flatMap((text, index) => (isPicturePage(text) ? [{ document: id, page: index + 1 }] : []));
+// Whether page `page` (from 1) of a document's text (`record`: { pages, kind? }) is a page without text. A document read as text (a
+// spreadsheet, plain text, Word: stage 6) has none, however little a page holds: there is no picture of it to send.
+const readAsText = new Set(['sheet', 'text', 'word']);
+export const isPicturePageOf = (record, page) => !readAsText.has(record?.kind) && isPicturePage(record?.pages?.[page - 1]);
+const picturePagesOf = (id, texts) => (texts.get(id)?.pages ?? []).flatMap((text, index) => (isPicturePageOf(texts.get(id), index + 1) ? [{ document: id, page: index + 1 }] : []));
 
 // At most `pictures` pages as pictures; with none allowed, each as skipped (the model does not read pictures), so the person is told.
 function picturesWithin(pages, pictures) {
@@ -134,7 +139,7 @@ export function pagesAskedFor({ asked = [], documents = [], texts = new Map(), s
             if (!documentList.length) continue;
             const text = texts.get(item.document)?.pages?.[item.page - 1];
             if (text === undefined) continue;
-            if (isPicturePage(text)) picturePages.push({ document: item.document, page: item.page });
+            if (isPicturePageOf(texts.get(item.document), item.page)) picturePages.push({ document: item.document, page: item.page });
             else pages.push({ document: item.document, page: item.page, text });
         } else if (item.lookingFor) {
             for (const page of documentPages({ documents: documentList, texts, request: item.lookingFor, quantities, budget, pictures: Infinity })) {

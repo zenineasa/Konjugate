@@ -115,7 +115,8 @@ import { publicNoticeOf, stampProjectContent } from './ownership.mjs';
 import { keepAddonData, requestAddonData } from './projectAddonData.mjs';
 import { normalizeShapeLibraryEntry, uploadedShapeEntry, uploadedShapeFileName, uploadedShapeFormat } from './shapeLibraryCatalog.mjs';
 import { copyDocumentsInto, describeDocument, documentBytesAt, documentBytesOf, documentLink, documentStatus, documentTextOf, folderDocumentLimit, resolveDocument, scanFolder } from './documentLinks.mjs';
-import { createDocumentTextCache, documentExtensions, documentKind, firstLines } from './documentText.mjs';
+import { createDocumentTextCache, documentExtensions, documentKind, firstLines, textKinds } from './documentText.mjs';
+import { readDocumentWith } from './documentKinds.mjs';
 import { currentLanguage, englishText, errorForWindow, formatDateTime, languageEntry, listSeparator, LocalizedError, localizedMessage, messagePart, t, useLanguage } from './i18n.mjs';
 import { untitledFilename } from './untitledProject.mjs';
 import { languageArgument, resolveLanguage, withoutLanguageArgument } from './languageChoice.mjs';
@@ -3450,7 +3451,11 @@ ipcMain.handle('documentsText', async (event, { document, projectPath = null, ke
     try {
         const text = await documentTextOf(document, { projectPath, cache: documentTextCache, keep });
         noteUnkept(event, keep, text?.sha256);
-        return text ? { sha256: text.sha256, pages: text.pages, title: text.title ?? '', firstLines: firstLines(text.pages), path: text.path, ...(text.picture ? { picture: true } : {}) } : null;
+        // A document read as text says what it is and, a spreadsheet, the sheet and rows of each page (stage 6).
+        return text ? {
+            sha256: text.sha256, pages: text.pages, title: text.title ?? '', firstLines: firstLines(text.pages), path: text.path, ...(text.picture ? { picture: true } : {}),
+            ...(text.kind ? { kind: text.kind } : {}), ...(text.pageNames ? { pageNames: text.pageNames } : {})
+        } : null;
     } catch (error) {
         return { error: localizedMessage(error) };
     }
@@ -3529,8 +3534,10 @@ function documentViewerOf(event) {
     return held;
 }
 
-// The document a viewer window shows: { name, kind, bytes, sha256, page, quote, onPicture }, or { name, error }. Asked again when the
-// window is reused, so a document changed since it opened is shown as it is now.
+// The document a viewer window shows: { name, kind, bytes, sha256, page, quote, onPicture }, and for a document read as text (a spreadsheet,
+// plain text, Word: stage 6) its `text` ({ pages, pageNames }), which the viewer draws, or { name, error }. Asked again when the window is
+// reused, so a document changed since it opened is shown as it is now. The text is read here, not kept: a confidential project's
+// document leaves nothing in the cache by being looked at.
 ipcMain.handle('documentViewerFingerprint', async (event) => {
     const held = documentViewerOf(event);
     return (await documentBytesAt(held.path).catch(() => null))?.sha256 ?? null;
@@ -3540,7 +3547,11 @@ ipcMain.handle('documentViewerContent', async (event) => {
     try {
         const found = await documentBytesAt(held.path);
         if (!found) return { name: held.name, error: t('documents.viewer.missing') };
-        return { name: held.name, kind: found.kind, bytes: found.bytes, sha256: found.sha256, page: held.page, quote: held.quote, onPicture: held.onPicture };
+        const text = textKinds.includes(found.kind) ? await readDocumentWith({ bytes: found.bytes, sha256: found.sha256, name: held.path }) : null;
+        return {
+            name: held.name, kind: found.kind, bytes: found.bytes, sha256: found.sha256, page: held.page, quote: held.quote, onPicture: held.onPicture,
+            ...(text ? { text: { pages: text.pages, pageNames: text.pageNames ?? null } } : {})
+        };
     } catch (error) {
         return { name: held.name, error: error?.code === 'ENOENT' ? t('documents.viewer.missing') : localizedMessage(error) };
     }

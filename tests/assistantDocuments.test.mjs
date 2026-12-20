@@ -271,12 +271,12 @@ test('documents are linked where they are, found beside a moved project, noticed
         const described = await describeDocument(path, { projectPath, cache });
         assert.equal(described.pages, 3);
         assert.equal(described.firstLines[0], 'P-101 CENTRIFUGAL PUMP');
-        await assert.rejects(describeDocument(join(folder, 'notes.txt'), { cache }), (error) => error.key === 'documents.error.notDocument');
+        await assert.rejects(describeDocument(join(folder, 'notes.rtf'), { cache }), (error) => error.key === 'documents.error.notDocument');
         const documents = [documentEntry(1, described)];
         assert.deepEqual((await documentStatus(documents, { projectPath })).map((item) => item.state), ['found']);
         // A project names only documents of a kind read: never another file, which the app would open, read or copy.
-        await writeFile(join(folder, 'secret.txt'), 'not a document');
-        assert.equal(await resolveDocument({ path: join(folder, 'secret.txt') }), null);
+        await writeFile(join(folder, 'secret.rtf'), 'not a document');
+        assert.equal(await resolveDocument({ path: join(folder, 'secret.rtf') }), null);
 
         // The project and its documents moved together: found by the relative link, the absolute one gone.
         const movedPath = join(folder, 'elsewhere', 'docs', 'pump.pdf');

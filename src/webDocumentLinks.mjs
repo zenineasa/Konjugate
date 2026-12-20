@@ -9,7 +9,7 @@
 // Nothing here touches the DOM or the browser's storage: the shim (src/renderer/webShims/documents.mjs) gives the store, the
 // fingerprint and the reader, so this is tested in Node with stand-ins.
 
-import { documentExtensions, documentKind, firstLines, isRefusedPicture, maximumDocumentBytes, pictureText, tooLargeError } from './documentKinds.mjs';
+import { documentKind, firstLines, maximumDocumentBytes, notReadError, readDocumentWith, textKinds, tooLargeError } from './documentKinds.mjs';
 import { LocalizedError, localizedMessage } from './i18n.mjs';
 
 // Texts read in a session, by fingerprint: at most this many documents.
@@ -74,7 +74,7 @@ export function createWebDocumentLinks({ store, digest, readPdf, now = () => Dat
 
     async function readText(bytes, sha256, name) {
         if (texts.has(sha256)) return texts.get(sha256);
-        const text = documentKind(name) === 'picture' ? pictureText(bytes, sha256) : { version: 1, sha256, ...(await readPdf(bytes)) };
+        const text = await readDocumentWith({ bytes, sha256, name, readPdf });
         texts.set(sha256, text);
         while (texts.size > textsKept) texts.delete(texts.keys().next().value);
         return text;
@@ -97,8 +97,7 @@ export function createWebDocumentLinks({ store, digest, readPdf, now = () => Dat
         // describeDocument gives it, or { name, error }.
         async link({ handle = null, file = null, name }) {
             try {
-                if (isRefusedPicture(name)) throw new LocalizedError('documents.error.pictureFormat');
-                if (!documentKind(name)) throw new LocalizedError('documents.error.notDocument', { name, kinds: documentExtensions.map((kind) => kind.toUpperCase()).join(', ') });
+                if (!documentKind(name)) throw notReadError(name);
                 const record = { name, ...(handle ? { handle } : { file }), sha256: null, seen: null, addedAt: now() };
                 const read_ = await read(record, await fileOf(record, { ask: true }));
                 if (!read_?.file) throw new LocalizedError('documents.web.notAllowed', { name });
@@ -141,16 +140,22 @@ export function createWebDocumentLinks({ store, digest, readPdf, now = () => Dat
             const { record } = held;
             const found = await read(record, held.found);
             if (!found?.file) return found?.permission ? notAllowed(document.name) : null;
-            return { sha256: found.sha256, pages: found.text.pages, title: found.text.title ?? '', firstLines: firstLines(found.text.pages), path: pathOf(record), ...(found.text.picture ? { picture: true } : {}) };
+            return {
+                sha256: found.sha256, pages: found.text.pages, title: found.text.title ?? '', firstLines: firstLines(found.text.pages), path: pathOf(record), ...(found.text.picture ? { picture: true } : {}),
+                ...(found.text.kind ? { kind: found.text.kind } : {}), ...(found.text.pageNames ? { pageNames: found.text.pageNames } : {})
+            };
         },
-        // { bytes, kind, sha256, name }, null when not here, or { error, permission: true }.
+        // { bytes, kind, sha256, name }, and for a document read as text its `text` (the viewer draws its pages from it), null when not
+        // here, or { error, permission: true }.
         async bytes(document, { ask = false } = {}) {
             const held = await recordFor(document, { ask });
             if (!held) return null;
             const { record } = held;
             const found = await read(record, held.found, { withText: false });
             if (!found?.file) return found?.permission ? notAllowed(document.name) : null;
-            return { bytes: found.bytes, kind: documentKind(record.name), sha256: found.sha256, name: record.name };
+            const kind = documentKind(record.name);
+            const text = textKinds.includes(kind) ? await readText(found.bytes, found.sha256, record.name) : null;
+            return { bytes: found.bytes, kind, sha256: found.sha256, name: record.name, ...(text ? { text } : {}) };
         },
         // What is held of documents' text in this session: { documents, bytes }, and Clear.
         usage() {

@@ -479,6 +479,9 @@
     "documents.pictureFailed": "Said in the assistant panel; {reason} is an error message.",
     "documents.error.notPicture": "The reason a file could not be added, after 'X was not added:'.",
     "documents.error.pictureFormat": "The reason a file could not be added, after 'X was not added:'. HEIC and TIFF pictures.",
+    "documents.error.olderFormat": "After '{name} could not be read: '. {format} is XLS or DOC (Excel's and Word's older formats), {newer} is XLSX or DOCX.",
+    "documents.error.notText": "After '{name} could not be read: '. The file is named as plain text (.txt, .md, .csv) but holds binary data.",
+    "documents.error.tooMuchText": "After '{name} could not be read: '. A spreadsheet or text file too large to read; {millions} is a number such as 50.",
     "documents.located": "{changed} is true or false.",
     "documents.again.request": "Sent to the assistant as the person's request, in this language.",
     "documents.textKeptUsage": "{size} is a size such as 3.2 MB.",
@@ -489,7 +492,7 @@
     "documents.readFolder": "Button on a folder row of the Documents strip, and in the documents notice, for a folder named in a project opened from elsewhere: the person agrees that its documents are read here. Short.",
     "documents.readFolderTitle": "Tooltip of Read this folder. {path} is the folder's full path on this computer.",
     "documents.folderUnconfirmed": "Line of the documents notice when a project opened names a folder of documents not read on this computer before. {name} is the folder's name, {path} its full path. Followed by a Read this folder button.",
-    "documents.viewer.title": "Title of the window that shows a document (a PDF or a picture); replaced by the document's file name once it opens.",
+    "documents.viewer.title": "Title of the window that shows a document (a PDF, a picture, a spreadsheet, a text or a Word file); replaced by the document's file name once it opens.",
     "documents.viewer.toolbar": "Accessible name of the document viewer's toolbar (page and zoom buttons).",
     "documents.viewer.previous": "Button in the document viewer: go to the previous page.",
     "documents.viewer.next": "Button in the document viewer: go to the next page.",
@@ -515,6 +518,8 @@
     "documents.web.folderDesktop": "Web edition. A folder of documents cannot be read in a browser; shown beside the folder and as the reason a dropped folder was not linked.",
     "documents.web.fmuDesktop": "Web edition. Reason an FMU file dropped on the assistant panel was not added.",
     "documents.web.sessionOnly": "Web edition, in browsers other than Chrome and Edge, under the list of documents: the browser cannot keep a link to the files, so they must be chosen again in a later visit.",
-    "documents.viewer.openInTab": "Web edition. Button in the document viewer: open the same file in a new browser tab, in the browser's own PDF or picture viewer.",
-    "documents.viewer.openInTabTitle": "Web edition. Tooltip of the Open in a new tab button."
+    "documents.viewer.openInTab": "Web edition. Button in the document viewer: open the same file in a new browser tab, in the browser's own viewer (a file the browser cannot show is downloaded).",
+    "documents.viewer.openInTabTitle": "Web edition. Tooltip of the Open in a new tab button.",
+    "documents.viewer.sheetRows": "Caption at the top of a spreadsheet page in the document viewer: the sheet's name and the spreadsheet rows the page shows, e.g. 'Pump data · rows 1–50'.",
+    "documents.viewer.rows": "Caption at the top of a page of a CSV file (no sheet name) in the document viewer: the rows the page shows."
 }

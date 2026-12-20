@@ -5,7 +5,10 @@
 // (src/renderer/webShims/documents.mjs, stage 5).
 
 import { pageLayout } from './documentPageText.mjs';
+import { kindOfTextFormat, olderFormat, readTextDocument, textFormat, textFormatExtensions } from './documentFormats.mjs';
 import { LocalizedError } from './i18n.mjs';
+
+export { olderFormat } from './documentFormats.mjs';
 
 export const documentTextVersion = 1;
 // The kinds of document read today; others are refused with the reason. A picture (a photo of a nameplate, a scan of a drawing) is a
@@ -13,12 +16,32 @@ export const documentTextVersion = 1;
 // the formats Chromium draws, which is where it is made ready to send.
 const pictureMediaTypes = Object.freeze({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp' });
 export const pictureExtensions = Object.freeze(Object.keys(pictureMediaTypes));
-export const documentExtensions = Object.freeze(['pdf', ...pictureExtensions]);
+// Spreadsheets (CSV, TSV, .xlsx), plain text and Markdown, and Word's .docx are read as text, without PDF.js (stage 6,
+// src/documentFormats.mjs).
+export const documentExtensions = Object.freeze(['pdf', ...pictureExtensions, ...textFormatExtensions]);
 const extensionOf = (name) => /\.([a-z0-9]+)$/i.exec(String(name ?? ''))?.[1]?.toLowerCase();
-// 'pdf' or 'picture', by a file's name; null for a kind not read.
+// 'pdf', 'picture', 'sheet', 'text' or 'word', by a file's name; null for a kind not read.
 export function documentKind(name) {
     const extension = extensionOf(name);
-    return extension === 'pdf' ? 'pdf' : pictureMediaTypes[extension] ? 'picture' : null;
+    if (extension === 'pdf') return 'pdf';
+    if (pictureMediaTypes[extension]) return 'picture';
+    return kindOfTextFormat(textFormat(name));
+}
+// The kinds read as text, whose pages always have text to search: never sent as pictures.
+export const textKinds = Object.freeze(['sheet', 'text', 'word']);
+// What a document's file is, for a browser asked to open it in a tab of its own.
+const mediaTypes = Object.freeze({
+    pdf: 'application/pdf', csv: 'text/csv', tsv: 'text/tab-separated-values', txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', docm: 'application/vnd.ms-word.document.macroEnabled.12'
+});
+export const documentMediaType = (name) => mediaTypes[extensionOf(name)] ?? pictureMediaTypes[extensionOf(name)] ?? 'application/octet-stream';
+// Why a file is not read, as an error: a picture format not sent, an older Office format, or a kind not read at all.
+export function notReadError(name) {
+    if (isRefusedPicture(name)) return new LocalizedError('documents.error.pictureFormat');
+    const older = olderFormat(name);
+    if (older) return new LocalizedError('documents.error.olderFormat', older);
+    return new LocalizedError('documents.error.notDocument', { name: String(name ?? '').split(/[\\/]/).at(-1), kinds: documentExtensions.map((kind) => kind.toUpperCase()).join(', ') });
 }
 export const pictureMediaType = (name) => pictureMediaTypes[extensionOf(name)] ?? null;
 // A picture format Konjugate refuses with its own reason (one Chromium does not draw).
@@ -63,6 +86,18 @@ export async function readPdfWith(getDocument, options) {
     } finally {
         await task.destroy();
     }
+}
+
+// What is read of a document, of any kind: { version, sha256, pages, title } and, by kind, `picture` (a picture: one page without text)
+// or `kind` and `pageNames` (a document read as text). `readPdf(bytes)` reads a PDF where this runs; `name` is the file's, which says
+// its format.
+export async function readDocumentWith({ bytes, sha256, name, readPdf }) {
+    const kind = documentKind(name);
+    if (!kind) throw notReadError(name);
+    if (kind === 'picture') return pictureText(bytes, sha256);
+    if (bytes.length > maximumDocumentBytes) throw tooLargeError();
+    if (kind === 'pdf') return { version: documentTextVersion, sha256, ...(await readPdf(bytes)) };
+    return { version: documentTextVersion, sha256, ...readTextDocument(textFormat(name), bytes) };
 }
 
 // What is read of a picture document: one page with no text, its bytes checked to be a picture.

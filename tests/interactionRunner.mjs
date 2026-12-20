@@ -39,6 +39,7 @@ import { existsSync } from 'node:fs';
 import { packedFileName, platformKey, zigPin } from '../src/toolchainPins.mjs';
 import { createPackageArchive } from '../src/packageArchive.mjs';
 import { simplePdf } from './fixtures/simplePdf.mjs';
+import { simpleXlsx } from './fixtures/simpleOffice.mjs';
 import { startRigServer } from './fixtures/opcuaRigServer.mjs';
 import { startModbusDevice } from './fixtures/modbusDevice.mjs';
 import { freeUdpPort, startBacnetDevice } from './fixtures/bacnetDevice.mjs';
@@ -2292,6 +2293,31 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentRemove').click()`);
             await waitFor(window, `window.konjugateAssistant.getDocuments().length === 0 && !document.querySelector('#assistantDocumentList .assistantDocument')`, 'A document no value cites could not be taken out of the list.');
 
+            // A spreadsheet (stage 6): its row cited, the unit read from its column's header, and the viewer drawing the sheet's page
+            // as a table under the sheet's name and rows, the row's cells marked.
+            const limitsPath = join(documentsFolder, 'battery-limits.xlsx');
+            await writeFile(limitsPath, simpleXlsx([{ name: 'Limits', rows: [['Part', 'Rated temperature [K]', 'Cells'], ['BM-48', 319, 16]] }]));
+            await evaluate(window, `window.konjugateAssistant.linkDocuments([${JSON.stringify(limitsPath)}])`);
+            await waitFor(window, `document.querySelectorAll('#assistantDocumentList .assistantDocument').length === 1`, 'Pointing to a spreadsheet did not list it.');
+            await evaluate(window, `(() => {
+                document.querySelector('#assistantPrompt').value = 'Set the Battery module temperature from the battery limits in the documents.';
+                document.querySelector('#assistantPromptForm').requestSubmit();
+            })()`);
+            await waitFor(window, `!document.querySelector('#applyAssistantProposal').disabled && Boolean(document.querySelector('.assistantCitation.found'))`, 'The value taken from the spreadsheet was not shown with its source.');
+            assert.equal(await evaluate(window, `document.querySelector('.assistantCitation.found .documentSource').textContent`), tr('documents.from', { name: 'battery-limits.xlsx', page: 1 }));
+            assert.equal(await evaluate(window, `document.querySelector('.assistantCitation.found q').textContent`), 'BM-48 319 16');
+            const beforeSheet = driver.allHandles();
+            await evaluate(window, `document.querySelector('.assistantCitation.found .documentSource').click()`);
+            const sheetWindow = await driver.waitForNewHandle(beforeSheet, { titleIncludes: 'battery-limits.xlsx' });
+            await waitFor(sheetWindow, `document.querySelectorAll('.documentPage[data-page="1"] .sheetTable tr').length === 2 && document.querySelectorAll('.documentPage[data-page="1"] .quoteMark').length > 0`, 'The viewer did not draw the sheet with its row marked.');
+            assert.equal(await evaluate(sheetWindow, `document.querySelector('.sheetCaption').textContent`), tr('documents.viewer.sheetRows', { sheet: 'Limits', from: 1, to: 2 }));
+            assert.equal(await evaluate(sheetWindow, `document.querySelector('.sheetTable tr').classList.contains('sheetHeader')`), true, 'The sheet\'s header row was not marked.');
+            assert.equal(await evaluate(sheetWindow, `document.querySelector('#quoteBanner').classList.length === 1 && !document.querySelector('#showQuote').hidden`), true, 'The viewer did not say the row is marked.');
+            await sheetWindow.close();
+            await evaluate(window, `document.querySelector('#discardAssistantProposal').click()`);
+            await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentRemove').click()`);
+            await waitFor(window, `window.konjugateAssistant.getDocuments().length === 0`, 'The spreadsheet could not be taken out of the list.');
+
             // A photo of a nameplate and a drawing's page without text (stage 2): drawn in the window and sent as pictures to a model that
             // reads them; the value read from the picture is held until the person checks it on the page, then kept with its source.
             const nameplatePath = join(documentsFolder, 'battery-nameplate.png');
@@ -2489,6 +2515,22 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `navigator.storage.getDirectory().then((root) => root.removeEntry('battery-datasheet.pdf')).then(() => { window.dispatchEvent(new Event('focus')); })`);
         await waitFor(window, `Boolean(document.querySelector('#documentsNoticeLines [data-document-action="locate"]')) && Boolean(document.querySelector('#assistantDocumentList .assistantDocument.missing'))`, 'A document gone from where it was was not said to be missing.', 15000);
         await evaluate(window, `document.querySelector('#closeDocumentsNotice').click()`);
+        // A spreadsheet (stage 6) is read in the page too, and the viewer in its frame draws its sheet with the row marked.
+        await evaluate(window, `(async () => {
+            const root = await navigator.storage.getDirectory();
+            const handle = await root.getFileHandle('battery-limits.csv', { create: true });
+            const writable = await handle.createWritable();
+            await writable.write('Part,Rated temperature [K],Cells\\nBM-48,319,16\\n');
+            await writable.close();
+            await window.konjugateAssistant.linkDocuments([window.assistantDocuments.pathOf(handle)]);
+        })()`);
+        await waitFor(window, `window.konjugateAssistant.getDocuments().some((item) => item.name === 'battery-limits.csv')`, 'The spreadsheet the browser gave a handle for was not linked.', 15000);
+        await evaluate(window, `window.assistantDocuments.open(window.konjugateAssistant.getDocuments().find((item) => item.name === 'battery-limits.csv'), null, 1, 'BM-48 319 16')`);
+        await waitFor(window, `(() => { const page = ${viewer}; return Boolean(page) && page.querySelectorAll('.sheetTable tr').length === 2 && page.querySelectorAll('.quoteMark').length > 0; })()`, 'The web viewer did not draw the spreadsheet with its row marked.', 15000);
+        assert.equal(await evaluate(window, `${viewer}.querySelector('.sheetCaption').textContent`), tr('documents.viewer.rows', { from: 1, to: 2 }));
+        await evaluate(window, `${viewer}.querySelector('#close').click()`);
+        await waitFor(window, `!document.querySelector('#documentViewerDialog').open`, 'Closing the viewer did not close its frame.');
+        await evaluate(window, `navigator.storage.getDirectory().then((root) => root.removeEntry('battery-limits.csv'))`);
         await evaluate(window, `if (!document.querySelector('#parametersPanel').hidden) document.querySelector('#parametersButton').click()`);
         await waitFor(window, `document.querySelector('#parametersPanel').hidden`, 'The parameters panel did not close.');
     }, { skip: driver.capabilities.multiWindow && 'the web edition\'s own document links; the desktop links by path (its assistant scenarios)' });

@@ -221,6 +221,19 @@ function datasheetAnswer(context, text) {
     const state = target && temperatureState(target);
     if (!state) throw new AssistantProviderError('There is no temperature state to set.', 'missingContext');
     for (const page of context.documentPages ?? []) {
+        // A spreadsheet's page (stage 6) with its header row: the temperature column's unit in its header, the value in the first row.
+        if (page.headerRow && typeof page.text === 'string') {
+            const [header, row] = page.text.split('\n');
+            const column = header.split('\t').findIndex((name) => /temperature/i.test(name) && /[[(]K[\])]/.test(name));
+            const value = Number.parseFloat(row?.split('\t')[column]);
+            if (column >= 0 && Number.isFinite(value)) {
+                return {
+                    responseKind: 'proposal', proposalVersion: 1, summary: `Start ${target.name} at the spreadsheet's temperature.`, assumptions: [],
+                    operations: [{ kind: 'updateState', stateRef: state.id, initialValue: value, unit: 'K', source: { document: page.document, page: page.page, quote: row.replace(/\t/g, ' ').trim() } }]
+                };
+            }
+        }
+        if (typeof page.text !== 'string') continue;
         const line = page.text.split('\n').find((candidate) => /temperature\D*?-?\d+(?:\.\d+)?\s*K\b/i.test(candidate));
         if (!line) continue;
         const value = Number.parseFloat(/(-?\d+(?:\.\d+)?)\s*K\b/.exec(line)[1]);

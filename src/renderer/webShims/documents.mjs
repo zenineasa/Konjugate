@@ -10,7 +10,7 @@
 // What the desktop does with folders, the text kept in the temporary folder and Share with documents is not offered here
 // (`capabilities`), and the panel leaves those out.
 
-import { documentKind, pictureMediaType, readPdfWith } from '../../documentKinds.mjs';
+import { documentExtensions, documentKind, documentMediaType, readPdfWith } from '../../documentKinds.mjs';
 import { t } from '../../i18n.mjs';
 import { loadPdfjs, pdfDocumentOptions } from '../documentPictures.mjs';
 import { createWebDocumentLinks } from '../../webDocumentLinks.mjs';
@@ -107,15 +107,17 @@ function register(entry) {
     while (chosen.size > 64) chosen.delete(chosen.keys().next().value);
     return token;
 }
-const pickerTypes = () => [{
-    description: t('documents.filterDocuments'),
-    accept: { 'application/pdf': ['.pdf'], 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'] }
-}];
+// Every kind read (PDFs, pictures, spreadsheets, text and Word), each extension under its media type.
+function pickerTypes() {
+    const accept = {};
+    for (const extension of documentExtensions) (accept[documentMediaType(`file.${extension}`)] ??= []).push(`.${extension}`);
+    return [{ description: t('documents.filterDocuments'), accept }];
+}
 
 // A browser without handles: a file input, its choice read for this session. `multiple` for Point to a document…, one for Locate….
 function chooseWithInput(multiple) {
     return new Promise((resolve) => {
-        const input = Object.assign(document.createElement('input'), { type: 'file', multiple, accept: '.pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp' });
+        const input = Object.assign(document.createElement('input'), { type: 'file', multiple, accept: documentExtensions.map((extension) => `.${extension}`).join(',') });
         input.addEventListener('change', () => resolve([...input.files].map((file) => register({ file, name: file.name }))), { once: true });
         input.addEventListener('cancel', () => resolve([]), { once: true });
         input.click();
@@ -161,7 +163,7 @@ function viewerHost() {
             outside: 'tab',
             openOutside: async () => {
                 if (!viewerContent?.bytes) return false;
-                const type = viewerContent.kind === 'pdf' ? 'application/pdf' : pictureMediaType(viewerContent.name) ?? 'application/octet-stream';
+                const type = documentMediaType(viewerContent.name);
                 const url = URL.createObjectURL(new Blob([viewerContent.bytes], { type }));
                 window.open(url, '_blank', 'noopener');
                 // Kept while this page is open, so the new tab can be reloaded; let go of when it closes.
@@ -221,7 +223,7 @@ export const assistantDocuments = Object.freeze({
         // Declined: said as such, not as a document gone (openDocumentAt says the error).
         if (found?.permission) throw new Error(found.error);
         if (!found?.bytes) return false;
-        return showViewer({ name: document.name ?? found.name, kind: found.kind ?? documentKind(document.name), bytes: found.bytes, sha256: found.sha256, page, quote, onPicture });
+        return showViewer({ name: document.name ?? found.name, kind: found.kind ?? documentKind(document.name), bytes: found.bytes, sha256: found.sha256, ...(found.text ? { text: { pages: found.text.pages, pageNames: found.text.pageNames ?? null } } : {}), page, quote, onPicture });
     },
     // Locate…: the same document chosen where it is now, read as it is.
     locate: async () => {

@@ -12,9 +12,9 @@ import { createRequire } from 'node:module';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { documentTextVersion, maximumDocumentBytes, pictureText, readPdfWith, tooLargeError } from './documentKinds.mjs';
+import { documentKind, documentTextVersion, readDocumentWith, readPdfWith } from './documentKinds.mjs';
 
-export { documentExtensions, documentKind, documentTextVersion, firstLines, isRefusedPicture, maximumDocumentBytes, pictureExtensions, pictureMediaType } from './documentKinds.mjs';
+export { documentExtensions, documentKind, documentTextVersion, firstLines, isRefusedPicture, maximumDocumentBytes, notReadError, pictureExtensions, pictureMediaType, textKinds } from './documentKinds.mjs';
 // A page with almost no text is a picture page (a scan, a drawing, a photo with a caption), sent as a picture: src/documentSearch.mjs.
 export { isPicturePage } from './documentSearch.mjs';
 
@@ -40,10 +40,10 @@ export function createDocumentTextCache({ directory = join(tmpdir(), 'konjugate-
     const fileOf = (sha256) => join(directory, `${sha256}.json`);
     return {
         directory,
-        // The pages of `bytes` (or of the file at `path`), read or kept; `keep: false` keeps them in memory only. A picture (`kind`) is
-        // one page with no text, nothing read and nothing kept.
-        async read({ bytes, sha256 = fingerprintOf(bytes), keep = true, kind = 'pdf' }) {
-            if (kind === 'picture') return pictureText(bytes, sha256);
+        // The pages of `bytes`, a file named `name` (its name says its kind), read or kept; `keep: false` keeps them in memory only. A
+        // picture is one page with no text, nothing read and nothing kept.
+        async read({ bytes, sha256 = fingerprintOf(bytes), keep = true, name = 'document.pdf' }) {
+            if (documentKind(name) === 'picture') return readDocumentWith({ bytes, sha256, name });
             if (memory.has(sha256)) return memory.get(sha256);
             if (keep) {
                 try {
@@ -51,8 +51,7 @@ export function createDocumentTextCache({ directory = join(tmpdir(), 'konjugate-
                     if (kept.version === documentTextVersion && Array.isArray(kept.pages)) return kept;
                 } catch { /* not kept, or kept by another version: read again */ }
             }
-            if (bytes.length > maximumDocumentBytes) throw tooLargeError();
-            const text = { version: documentTextVersion, sha256, ...(await readPdfText(bytes)) };
+            const text = await readDocumentWith({ bytes, sha256, name, readPdf: readPdfText });
             if (keep) {
                 await mkdir(directory, { recursive: true });
                 await writeFile(fileOf(sha256), JSON.stringify(text));

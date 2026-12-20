@@ -12,7 +12,7 @@
 // 'documentUnavailable'. Only 'found' is a source.
 
 import { parseUnit, unitConversion } from './units.mjs';
-import { isPicturePage } from './documentSearch.mjs';
+import { isPicturePageOf } from './documentSearch.mjs';
 
 export const maximumQuoteCharacters = 300;
 
@@ -118,12 +118,40 @@ export function checkCitation({ source, value, unit }, text) {
         if (elsewhere >= 0) return { status: 'wrongPage', foundOnPage: elsewhere + 1 };
         // A page without text (a scan, a drawing, a photo) was sent as a picture: its quote cannot be checked here, only that it
         // holds the value. The person checks it on the page (docs/proposals/assistantDocuments.md, stage 2).
-        if (isPicturePage(text.pages[page - 1])) return quoteHolds(quote, Number(value), unit) ? { status: 'onPicture' } : { status: 'valueNotInQuote' };
+        if (isPicturePageOf(text, page)) return quoteHolds(quote, Number(value), unit) ? { status: 'onPicture' } : { status: 'valueNotInQuote' };
         return { status: 'notInDocument' };
     }
-    const held = quoteHolds(quote, Number(value), unit);
+    const held = quoteHolds(quote, Number(value), unit) ?? heldWithColumnUnit(text, page, quote, Number(value), unit);
     if (!held) return { status: 'valueNotInQuote' };
     return { status: 'found', ...(held.from ? { from: held.from } : {}) };
+}
+
+// The unit a spreadsheet column's header gives (its last part in brackets or parentheses, after a comma, a slash or "in"), or ''.
+export function unitInHeader(header) {
+    const text = String(header ?? '').trim();
+    const match = /\[([^\]]+)\]\s*$/.exec(text) ?? /\(([^()]+)\)\s*$/.exec(text) ?? /,\s*([^,]+)$/.exec(text) ?? /\s\/\s*\(?([^()]+?)\)?$/.exec(text) ?? /\bin\s+(\S+)$/i.exec(text);
+    return match ? match[1].trim() : '';
+}
+
+// A row of a spreadsheet's page quoted for a value whose unit is in its column's header ("Flow [m³/h]" over "12.5"): held when a cell the
+// quote holds, with that unit, holds the value (src/documentFormats.mjs: a sheet's page is its header row, then rows, cells tab-separated).
+function heldWithColumnUnit(text, page, quote, value, unit) {
+    if (text.kind !== 'sheet' || !text.pageNames?.[page - 1]?.header) return null;
+    const [header, ...rows] = String(text.pages[page - 1] ?? '').split('\n');
+    const columns = header.split('\t');
+    const wanted = citationText(quote);
+    for (const row of rows) {
+        if (!holdsWords(citationText(row), wanted)) continue;
+        const cells = row.split('\t');
+        for (let column = 0; column < cells.length; column += 1) {
+            const cell = cells[column].trim();
+            const columnUnit = unitInHeader(columns[column]);
+            if (!cell || !columnUnit || !holdsWords(wanted, citationText(cell))) continue;
+            const held = quoteHolds(`${cell} ${columnUnit}`, value, unit);
+            if (held) return held;
+        }
+    }
+    return null;
 }
 
 // Where a quote is now in a changed document, for Check again: the page it is on (the one it was on first), or, when its words are gone,
@@ -135,7 +163,7 @@ export function findQuoteAgain({ page, quote, onPicture = false }, text) {
     if (page >= 1 && page <= pages.length && holdsWords(citationText(pages[page - 1]), wanted)) return { status: 'same', page };
     const elsewhere = pages.findIndex((pageText) => holdsWords(citationText(pageText), wanted));
     if (elsewhere >= 0) return { status: 'moved', page: elsewhere + 1 };
-    if (onPicture && page >= 1 && page <= pages.length && isPicturePage(pages[page - 1])) return { status: 'picture', page };
+    if (onPicture && page >= 1 && page <= pages.length && isPicturePageOf(text, page)) return { status: 'picture', page };
     // The line sharing most words with the quote, on its page or, failing that, any page; a line sharing fewer than half is not it.
     const words = new Set(wanted.split(' ').filter((word) => /\p{L}/u.test(word)));
     let best = null;

@@ -167,7 +167,7 @@ import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { elsewhereTopic } from '../assistantCoverage.mjs';
 import { citedValues, documentEntry, documentsSendable, isPictureDocument, mergeFolderScan, nextSourceId, normalizeDocumentFolders, normalizeDocuments, markSourcesChangedByHand, sameDocument } from '../assistantDocumentList.mjs';
 import { findQuoteAgain } from '../documentCitations.mjs';
-import { documentPageBudget, documentPages, documentPictureBudget, isPicturePage, modelQuantityWords, pagesAskedFor } from '../documentSearch.mjs';
+import { documentPageBudget, documentPages, documentPictureBudget, isPicturePageOf, modelQuantityWords, pagesAskedFor } from '../documentSearch.mjs';
 import { pagePicture } from './documentPictures.mjs';
 import { applyAssistantProposal as buildAssistantProposal, assistantComponentEntry, assistantContextBudget, assistantFmuEntry, focusAssistantSummary, summarizeDocumentForAssistant } from '../assistantOperations.mjs';
 import { detectInstabilityFingerprint, recommendedSubstepFixProposal } from '../instabilityFingerprint.mjs';
@@ -20130,6 +20130,14 @@ async function documentTextFor(id) {
 // What the model context says of the documents: each with what its first page says, and whether it is not found or has changed.
 // The name of the folder a document was found in (stage 3), or ''.
 const folderNameOf = (item) => (item?.folder ? projectDocumentFolders.find((folder) => folder.id === item.folder)?.name ?? '' : '');
+// A document read as text is told as what it is (stage 6); a PDF or a picture says nothing more than its pages do.
+const documentKindNames = Object.freeze({ sheet: 'spreadsheet', text: 'text', word: 'word' });
+// A spreadsheet's page sent says the sheet and rows it holds (src/documentFormats.mjs), so the model can say where a value is.
+function withPagePlace(page, texts) {
+    const name = texts.get(page.document)?.pageNames?.[page.page - 1];
+    if (!name || page.text === undefined) return page;
+    return { ...page, ...(name.sheet ? { sheet: name.sheet } : {}), rows: `${name.from}-${name.to}`, ...(name.header ? { headerRow: true } : {}) };
+}
 // More documents than this (a folder's), and each is told with only the first line of its first page, so the list stays small.
 const documentsListedInFull = 30;
 function assistantDocumentsContext(summary) {
@@ -20143,9 +20151,10 @@ function assistantDocumentsContext(summary) {
             const folder = folderNameOf(projectDocuments.find((entry) => entry.id === item.id));
             if (folder) item = { ...item, folder };
             // Its pages without text (scans, drawings; a photo is one), which a model that reads pictures may ask for by number.
-            const withoutText = (runtime.text?.pages ?? []).flatMap((text, index) => (isPicturePage(text) ? [index + 1] : []));
+            const withoutText = (runtime.text?.pages ?? []).flatMap((text, index) => (isPicturePageOf(runtime.text, index + 1) ? [index + 1] : []));
             return {
-                ...item, ...(runtime.firstLines?.length ? { firstLines: runtime.firstLines } : {}), ...(runtime.state && runtime.state !== 'found' ? { state: runtime.state } : {}),
+                ...item, ...(documentKindNames[runtime.text?.kind] ? { kind: documentKindNames[runtime.text.kind] } : {}),
+                ...(runtime.firstLines?.length ? { firstLines: runtime.firstLines } : {}), ...(runtime.state && runtime.state !== 'found' ? { state: runtime.state } : {}),
                 ...(withoutText.length ? { pagesWithoutText: withoutText.length === runtime.text.pages.length && withoutText.length > 1 ? 'all' : withoutText } : {})
             };
         })
@@ -20272,7 +20281,7 @@ async function assistantDocumentPages(request, configuration, { asked = null, se
         } else withheld.push(item.name);
     }
     for (const id of sendable.refused) if (texts.has(id) || documentById(id)) withheld.push(documentById(id).name);
-    return { pages: await withDrawnPictures(choose()), withheld: [...new Set(withheld)] };
+    return { pages: await withDrawnPictures(choose().map((page) => withPagePlace(page, texts))), withheld: [...new Set(withheld)] };
 }
 
 // The model summary for a request, with the documents and the pages it sends; the turn says which documents were not sent.

@@ -786,6 +786,9 @@
     "documents.error.notDocument": "{name} is not a document the assistant reads ({kinds}).",
     "documents.error.notPicture": "it is not a picture in the format its name says.",
     "documents.error.pictureFormat": "it is a picture in a format the assistant cannot send; save it as JPEG or PNG and point to that.",
+    "documents.error.olderFormat": "it is in the older {format} format; save it as {newer} and point to that.",
+    "documents.error.notText": "it is not text.",
+    "documents.error.tooMuchText": "it holds more text than the assistant reads from one document ({millions} million characters).",
     "documents.viewer.title": "Document",
     "documents.viewer.toolbar": "Document",
     "documents.viewer.previous": "Previous page",
@@ -813,5 +816,7 @@
     "documents.web.fmuDesktop": "FMUs are added in the desktop app.",
     "documents.web.sessionOnly": "This browser reads documents for this session only: point to them again next time. Chrome and Edge keep them.",
     "documents.viewer.openInTab": "Open in a new tab",
-    "documents.viewer.openInTabTitle": "Open the document in the browser's own viewer, in a new tab"
+    "documents.viewer.openInTabTitle": "Open the document in the browser's own viewer, in a new tab",
+    "documents.viewer.sheetRows": "{sheet} · rows {from}–{to}",
+    "documents.viewer.rows": "Rows {from}–{to}"
 }

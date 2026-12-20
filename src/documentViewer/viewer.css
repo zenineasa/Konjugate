@@ -48,6 +48,18 @@ body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; m
 .documentPage { position: relative; margin: 0 auto 14px; background: #ffffff; box-shadow: 0 1px 3px rgb(0 0 0 / 35%), 0 8px 24px rgb(0 0 0 / 25%); }
 .documentPage canvas { display: block; width: 100%; height: 100%; }
 .documentPage img { display: block; width: 100%; height: 100%; }
+/* A document read as text (stage 6): drawn from its text, its measures in points scaled by --page-scale (CSS pixels a point), so a zoom
+   resizes it without drawing it again. The row height and margins match textMeasures in viewer.mjs, which sizes a page before it is drawn. */
+.documentPage.flowPage { min-height: calc(var(--page-scale, 1.333) * 120px); }
+.textPage { position: relative; z-index: 0; box-sizing: border-box; padding: calc(var(--page-scale, 1.333) * 24px); overflow: hidden; color: #1d2428; color-scheme: only light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: calc(var(--page-scale, 1.333) * 9px); }
+.sheetCaption { height: calc(var(--page-scale, 1.333) * 24px); box-sizing: border-box; color: #56666e; font-size: calc(var(--page-scale, 1.333) * 8.5px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheetTable { border-collapse: collapse; }
+.sheetTable td { height: calc(var(--page-scale, 1.333) * 17px); box-sizing: border-box; padding: 0 calc(var(--page-scale, 1.333) * 7px); border: 1px solid #dfe5e8; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; vertical-align: middle; }
+.sheetTable td.number { text-align: right; }
+.sheetTable tr.sheetHeader td { background: #eef3f5; color: #33434a; font-weight: 600; }
+.textLines { line-height: 1.45; }
+.textLine { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.textPage ::selection { background: rgb(0 110 255 / 25%); }
 .documentPageNumber { position: absolute; top: 100%; left: 0; right: 0; padding-top: 2px; color: #93a5ad; font-size: 10.5px; text-align: center; }
 .viewerMessage { max-width: 520px; margin: 60px auto; color: #c3d2d8; font-size: 13px; line-height: 1.5; text-align: center; }
 

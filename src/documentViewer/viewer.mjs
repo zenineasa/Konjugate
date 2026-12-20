@@ -5,12 +5,16 @@
 // PDF.js's own viewer does; the quote is found in the page's text as Konjugate reads it (src/documentPageText.mjs), the same way the
 // citation check finds it, and marked over the pieces of text it came from. A value read from a picture of a page cannot be marked, so
 // the viewer says so and opens the page for the person to look.
+//
+// A document read as text (a spreadsheet, plain text, Word: stage 6, src/documentFormats.mjs) comes with its pages as Konjugate read them,
+// and is drawn from them: a spreadsheet's page as a table of its rows under the sheet's name and the rows it holds, another's as its lines.
+// Its quote is found and marked the same way, over the cells or lines it is in.
 
 // First, so the window's language is set before anything below builds text (docs/proposals/i18n.md).
 import '../renderer/startLanguage.mjs';
 import { t } from '../i18n.mjs';
 import { loadPdfjs, pdfDocumentOptions } from '../renderer/documentPictures.mjs';
-import { pageLayout } from '../documentPageText.mjs';
+import { pageLayout, textPageLayout } from '../documentPageText.mjs';
 import { quoteMarks } from '../documentQuoteMarks.mjs';
 
 const $ = (selector) => document.querySelector(selector);
@@ -23,9 +27,16 @@ const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2,
 // A page drawn at most this many pixels, so a large zoom does not ask for a canvas the window cannot have.
 const maximumCanvasPixels = 16_777_216;
 const pageGap = 14;
+// The kinds drawn from their text (src/documentKinds.mjs's textKinds).
+const textKinds = new Set(['sheet', 'text', 'word']);
+const isTextKind = () => textKinds.has(viewer.kind);
+// A text page's measures in points at 100%: its type, a spreadsheet row's height, the page's margin and a sheet's caption.
+const textMeasures = Object.freeze({ row: 17, margin: 24, caption: 24, character: 6.2, cellPadding: 14 });
 
 const viewer = {
     kind: null, pdf: null, pictureUrl: null, sha256: null, failed: false,
+    // A document read as text: { pages, pageNames }.
+    text: null,
     // Counts the places asked for, so a slower earlier one does not overwrite a later one.
     showing: 0,
     // One entry per page: { number, div, width, height (in points at 100%), page (PDF.js's), content, layout, drawn, token, textLayer }.
@@ -47,19 +58,30 @@ function message(text) {
 
 // ---- Pages ------------------------------------------------------------------------------------------------------------------------
 
+// The pages' width filling the window; a page of text no larger than 100%, so a wide window does not make its type huge.
+const fitted = (widest) => {
+    const scale = Math.max(0.1, (pagesView.clientWidth - 40) / Math.max(1, widest));
+    return isTextKind() ? Math.min(scale, cssPerPoint) : scale;
+};
 function fitScale() {
-    const widest = Math.max(1, ...viewer.pages.map((entry) => entry.width));
-    return Math.max(0.1, (pagesView.clientWidth - 40) / widest);
+    return fitted(Math.max(1, ...viewer.pages.map((entry) => entry.width)));
 }
 
 function currentScale() {
     return viewer.zoom === 'fit' ? fitScale() : viewer.zoom * cssPerPoint;
 }
 
+// A PDF's page and a picture are sized before they are drawn. A page of a document read as text is as tall as it draws: a spreadsheet's
+// page at least as tall as its rows are reckoned to make it (so pages far down are placed before they are drawn), a page of plain text
+// or Word (`flow`) as tall as its lines make it.
 function sizePage(entry) {
     entry.div.style.width = `${Math.floor(entry.width * viewer.scale)}px`;
-    entry.div.style.height = `${Math.floor(entry.height * viewer.scale)}px`;
+    if (isTextKind()) {
+        entry.div.style.height = '';
+        entry.div.style.minHeight = entry.flow ? '' : `${Math.floor(entry.height * viewer.scale)}px`;
+    } else entry.div.style.height = `${Math.floor(entry.height * viewer.scale)}px`;
 }
+const setPageScale = () => pagesView.style.setProperty('--page-scale', String(viewer.scale));
 
 function makePages(sizes) {
     viewer.pages = sizes.map((size, index) => {
@@ -72,13 +94,16 @@ function makePages(sizes) {
         number.className = 'documentPageNumber';
         number.textContent = String(index + 1);
         div.append(number);
-        return { number: index + 1, div, width: size.width, height: size.height, page: size.page ?? null, content: null, layout: null, drawn: 0, token: 0, textLayer: null };
+        if (size.flow) div.classList.add('flowPage');
+        return { number: index + 1, div, width: size.width, height: size.height, flow: Boolean(size.flow), page: size.page ?? null, content: null, layout: null, drawn: 0, token: 0, textLayer: null };
     });
     // Sized once in the window, so fitting to its width counts a scroll bar the pages bring.
-    viewer.scale = viewer.zoom === 'fit' ? Math.max(0.1, (pagesView.clientWidth - 40) / Math.max(1, ...sizes.map((size) => size.width))) : currentScale();
+    viewer.scale = viewer.zoom === 'fit' ? fitted(Math.max(1, ...sizes.map((size) => size.width))) : currentScale();
+    setPageScale();
     for (const entry of viewer.pages) sizePage(entry);
     pagesView.replaceChildren(...viewer.pages.map((entry) => entry.div));
     viewer.scale = currentScale();
+    setPageScale();
     for (const entry of viewer.pages) sizePage(entry);
     $('#pageCount').textContent = t('documents.viewer.pageCount', { count: viewer.pages.length });
     for (const entry of viewer.pages) visibility.observe(entry.div);
@@ -103,6 +128,7 @@ async function pageOf(entry) {
 
 // A page's text (PDF.js's items) and its layout as Konjugate reads it, fetched once.
 async function pageText(entry) {
+    if (!entry.layout && isTextKind()) entry.layout = textPageLayout(viewer.text.pages[entry.number - 1] ?? '', viewer.kind);
     if (!entry.layout) {
         await pageOf(entry);
         entry.content = await entry.page.getTextContent();
@@ -149,6 +175,85 @@ async function drawPdfPage(entry) {
     markQuote(entry);
 }
 
+// What a page of a document read as text is called on it: a spreadsheet's sheet and the rows the page holds.
+function textPageCaption(entry) {
+    const name = viewer.text?.pageNames?.[entry.number - 1];
+    if (viewer.kind !== 'sheet' || !name) return '';
+    return name.sheet ? t('documents.viewer.sheetRows', { sheet: name.sheet, from: name.from, to: name.to }) : t('documents.viewer.rows', { from: name.from, to: name.to });
+}
+
+// A page of a document read as text, drawn once from its layout (its size follows the zoom by itself, through --page-scale): a
+// spreadsheet's rows as a table, its header row marked, another document's lines. Each piece of text is a span, so the quote's marks
+// are found over it as over a PDF's text layer.
+function drawTextPage(entry) {
+    if (!entry.spans) {
+        const layout = textPageLayout(viewer.text.pages[entry.number - 1] ?? '', viewer.kind);
+        entry.layout = layout;
+        const spans = [];
+        const piece = (part) => {
+            const span = document.createElement('span');
+            span.textContent = part.text;
+            if (part.item !== null) spans[part.item] = span;
+            return span;
+        };
+        const content = document.createElement('div');
+        content.className = 'textPage';
+        const caption = textPageCaption(entry);
+        if (caption) content.append(Object.assign(document.createElement('div'), { className: 'sheetCaption', textContent: caption }));
+        if (viewer.kind === 'sheet') {
+            const table = document.createElement('table');
+            table.className = 'sheetTable';
+            const header = Boolean(viewer.text.pageNames?.[entry.number - 1]?.header);
+            const width = Math.max(1, ...layout.lines.map((line) => line.length));
+            layout.lines.forEach((line, index) => {
+                const row = table.insertRow();
+                if (header && index === 0) row.className = 'sheetHeader';
+                for (let column = 0; column < width; column += 1) {
+                    const cell = row.insertCell();
+                    const part = line[column];
+                    if (part?.text) cell.append(piece(part));
+                    // Numbers right-aligned, as a spreadsheet shows them.
+                    if (part?.text && /^[-+]?[\d.,\s']+(?:[eE][-+]?\d+)?%?$/.test(part.text) && /\d/.test(part.text)) cell.className = 'number';
+                }
+            });
+            content.append(table);
+        } else {
+            const lines = document.createElement('div');
+            lines.className = 'textLines';
+            for (const line of layout.lines) {
+                const paragraph = document.createElement('p');
+                paragraph.className = 'textLine';
+                if (line[0]?.text) paragraph.append(piece(line[0]));
+                else paragraph.textContent = '\u00a0';
+                lines.append(paragraph);
+            }
+            content.append(lines);
+        }
+        const marks = document.createElement('div');
+        marks.className = 'quoteMarks';
+        entry.div.replaceChildren(content, marks, entry.div.querySelector('.documentPageNumber'));
+        entry.spans = spans;
+    }
+    entry.textLayer = { textDivs: entry.spans };
+    entry.drawn = viewer.scale;
+    markQuote(entry);
+}
+
+// A text page's size in points at 100%: a spreadsheet's as wide as its columns and as tall as its rows; a page of lines a sheet of paper
+// wide and as tall as its lines make it.
+function textPageSize(text, number) {
+    if (viewer.kind !== 'sheet') return { width: 612, height: 792, flow: true };
+    const { lines } = textPageLayout(text, 'sheet');
+    const widths = [];
+    for (const line of lines) line.forEach((part, column) => { widths[column] = Math.max(widths[column] ?? 0, part.text.length); });
+    const columns = widths.reduce((sum, characters) => sum + Math.min(characters, 60) * textMeasures.character + textMeasures.cellPadding, 0);
+    const caption = viewer.text.pageNames?.[number - 1] ? textMeasures.caption : 0;
+    return {
+        width: Math.min(2400, Math.max(612, columns + 2 * textMeasures.margin)),
+        height: 2 * textMeasures.margin + caption + lines.length * textMeasures.row
+    };
+}
+
 function drawPicturePage(entry) {
     if (!entry.div.querySelector('img')) {
         const image = document.createElement('img');
@@ -163,6 +268,7 @@ async function drawPage(entry) {
     if (entry.drawn === viewer.scale) return;
     try {
         if (viewer.kind === 'picture') drawPicturePage(entry);
+        else if (isTextKind()) drawTextPage(entry);
         else await drawPdfPage(entry);
     } catch (error) {
         console.error(`Page ${entry.number} could not be drawn:`, error);
@@ -322,6 +428,7 @@ function rescale(zoom) {
     const scale = currentScale();
     if (Math.abs(scale - viewer.scale) < 1e-4) { showZoom(); return; }
     viewer.scale = scale;
+    setPageScale();
     for (const entry of viewer.pages) {
         sizePage(entry);
         entry.token += 1;
@@ -383,7 +490,11 @@ async function open() {
     viewer.kind = content.kind;
     viewer.sha256 = content.sha256 ?? null;
     try {
-        if (content.kind === 'picture') {
+        if (textKinds.has(content.kind)) {
+            if (!Array.isArray(content.text?.pages)) throw new Error(t('documents.viewer.missing'));
+            viewer.text = { pages: content.text.pages, pageNames: content.text.pageNames ?? null };
+            makePages(viewer.text.pages.map((text, index) => textPageSize(text, index + 1)));
+        } else if (content.kind === 'picture') {
             const blob = new Blob([content.bytes]);
             const bitmap = await createImageBitmap(blob);
             const size = { width: bitmap.width / cssPerPoint, height: bitmap.height / cssPerPoint };

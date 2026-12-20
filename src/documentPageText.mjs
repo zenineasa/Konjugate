@@ -46,3 +46,29 @@ export function pageLayout(items) {
     }
     return { text, pieces: placed };
 }
+
+// A page of a document read as text (stage 6, src/documentFormats.mjs) laid out as pageLayout lays out a PDF's: { text, pieces, lines },
+// `text` the page's text as read, `pieces` as pageLayout's with `item` counting the page's pieces in order, and `lines` what the viewer
+// draws: each line a list of { text, item } (a spreadsheet's line its cells, tab-separated in the text; another's line one piece). An
+// empty cell is { text: '', item: null }.
+export function textPageLayout(text, kind) {
+    const source = String(text ?? '');
+    const pieces = [];
+    const lines = [];
+    let at = 0;
+    for (const line of source.split('\n')) {
+        const parts = kind === 'sheet' ? line.split('\t') : [line];
+        const drawn = [];
+        let offset = at;
+        for (const part of parts) {
+            if (part) {
+                drawn.push({ text: part, item: pieces.length });
+                pieces.push({ item: pieces.length, start: 0, length: part.length, at: offset });
+            } else drawn.push({ text: '', item: null });
+            offset += part.length + 1;
+        }
+        lines.push(drawn);
+        at += line.length + 1;
+    }
+    return { text: source, pieces, lines };
+}

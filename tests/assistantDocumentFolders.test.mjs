@@ -33,7 +33,7 @@ async function vendorPackage(root) {
     await writeFile(join(folder, 'manuals', 'manual.pdf'), simplePdf([['P-200 OPERATING MANUAL', 'Start the pump with the valve closed.']]));
     await writeFile(join(folder, 'manuals', 'old', 'manual-2019.pdf'), simplePdf([['P-200 OPERATING MANUAL 2019', 'Superseded.']]));
     await writeFile(join(folder, 'nameplate.png'), onePixelPng);
-    await writeFile(join(folder, 'notes.txt'), 'not a document');
+    await writeFile(join(folder, 'notes.rtf'), 'not a document');
     await writeFile(join(folder, 'phone.heic'), 'x');
     await writeFile(join(folder, '.cache', 'hidden.pdf'), simplePdf([['HIDDEN']]));
     await writeFile(join(folder, 'node_modules', 'package.pdf'), simplePdf([['PACKAGE']]));

@@ -115,23 +115,23 @@
     "devDependencies": {
         "@electron/osx-sign": "^2.7.2",
         "@electron/packager": "^20.3.1",
-        "@modelcontextprotocol/sdk": "^1.32.2",
-        "aedes": "^1.2.0",
-        "electron": "^45.6.0",
+        "@modelcontextprotocol/sdk": "^1.32.3",
+        "aedes": "^2.1.0",
+        "electron": "^45.8.1",
         "esbuild": "^0.28.2",
-        "js-yaml": "^5.5.0",
-        "knip": "^6.50.0",
+        "js-yaml": "^5.6.0",
+        "knip": "^6.56.2",
         "modbus-serial": "^8.0.25",
-        "node-opcua-data-access": "2.189.0",
-        "node-opcua-server": "^2.189.0",
-        "playwright": "^1.65.2",
+        "node-opcua-data-access": "2.195.0",
+        "node-opcua-server": "^2.196.0",
+        "playwright": "^1.66.0",
         "protobufjs-cli": "^2.7.1"
     },
     "engines": {
         "node": ">=24.19.0"
     },
     "dependencies": {
-        "@anthropic-ai/sdk": "^1.16.0",
+        "@anthropic-ai/sdk": "^1.22.0",
         "@bacnet-js/client": "^3.3.2",
         "@bacnet-js/device": "^0.8.0",
         "@codemirror/autocomplete": "^6.20.4",
@@ -140,8 +140,8 @@
         "@codemirror/language": "^6.13.1",
         "@codemirror/lint": "^6.9.8",
         "@codemirror/state": "^6.7.6",
-        "@codemirror/view": "^6.44.2",
-        "@cortex-js/compute-engine": "^0.173.0",
+        "@codemirror/view": "^6.44.3",
+        "@cortex-js/compute-engine": "^0.230.0",
         "@grpc/grpc-js": "^1.14.7",
         "@grpc/proto-loader": "^0.8.1",
         "@lezer/highlight": "^1.2.5",
@@ -149,11 +149,11 @@
         "@wasmer/sdk": "^0.19.1",
         "codemirror": "^6.0.2",
         "fast-xml-parser": "^5.12.1",
-        "fflate": "0.8.3",
+        "fflate": "0.8.4",
         "mathlive": "^0.111.4",
-        "mqtt": "^5.17.0",
-        "node-opcua-certificate-manager": "^2.187.23",
-        "node-opcua-client": "^2.187.23",
+        "mqtt": "^5.18.0",
+        "node-opcua-certificate-manager": "^2.195.0",
+        "node-opcua-client": "^2.196.0",
         "occt-import-js": "^0.0.23",
         "pdfjs-dist": "6.5.438",
         "plotly.js-dist-min": "^4.3.1",
@@ -163,7 +163,7 @@
         "scrypt-js": "^3.0.1",
         "serialport": "^13.0.0",
         "three": "^0.187.0",
-        "ws": "^8.23.1"
+        "ws": "^8.23.3"
     },
     "overrides": {
         "@electron/asar": {

@@ -644,7 +644,8 @@ export async function runInteractionTests(driver) {
         await driver.afterScenario?.(name);
     };
     // What a scenario may have left behind, put away so the next one starts as the others do: windows it opened, dialogs
-    // and Settings left open, a simulation result left showing. Best effort: whatever cannot be put away is left. Done
+    // and Settings left open, a run left going (stopped first: a failed scenario that had started one, held paused, left every later
+    // scenario finding Run unavailable, 55 of them in v3.0.8's web coverage run), a simulation result left showing. Best effort: whatever cannot be put away is left. Done
     // after a failure, and by freshExample() before a scenario that starts from an example.
     // An empty project in the window, for a scenario to leave before it uninstalls what its project used (an FMU): the scenario after it
     // then starts from nothing that refers to what is gone, whichever runs next (KONJUGATE_INTERACTION_ONLY, a retry).
@@ -670,6 +671,10 @@ export async function runInteractionTests(driver) {
         try {
             // The web edition's code editor is a panel of the project window.
             if (!driver.capabilities.multiWindow) await evaluate(window, discardProgramEditor);
+            if (await evaluate(window, `Boolean(window.__debugTour?.blockers().simulationRunning)`)) {
+                await evaluate(window, `document.querySelector('#simulationStop')?.click()`);
+                await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The run left going did not stop.', 15000).catch((error) => console.log(`  (${error.message})`));
+            }
             await evaluate(window, `(() => {
                 window.confirm = () => true;
                 for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
@@ -15338,11 +15343,17 @@ class Heater(Node):
         await set('amplitude', 1);
         assert.ok(await plot('plot.getBoundingClientRect().height > 30'), 'A square wave is not drawn.');
 
-        // A waveform that cannot be is refused with a reason, and nothing starts.
+        // A waveform that cannot be is refused with a reason, and nothing starts. The refusal is said at once, on the click, so the
+        // status line is read in the same step as the click: read in a later one, Chrome's web run once found it already replaced.
         await choose('waveform:noise');
         await set('amplitude', -1);
-        await evaluate(window, `document.querySelector('#liveParameterRows [data-schedule-start]').click()`);
-        assert.ok((await evaluate(window, `document.querySelector('#statusText').textContent`)).includes(tr('parameterSchedule.waveform.amplitude')));
+        const refusal = await evaluate(window, `(() => {
+            const row = document.querySelector('#liveParameterRows');
+            const held = { mode: row.querySelector('[data-schedule-mode]').value, amplitude: row.querySelector('[data-wave="amplitude"]').value };
+            row.querySelector('[data-schedule-start]').click();
+            return { ...held, status: document.querySelector('#statusText').textContent };
+        })()`);
+        assert.ok(refusal.status.includes(tr('parameterSchedule.waveform.amplitude')), `The impossible waveform was not refused with its reason: the row held ${refusal.mode} with amplitude ${refusal.amplitude}, and the status line said "${refusal.status}".`);
 
         // Seeded noise around 0 now: the area under it is a random walk, which moves X away from 0.
         await set('amplitude', 5);

@@ -156,8 +156,20 @@ CompiledExpression compileExpression(const boost::property_tree::ptree& tree) {
         for (std::size_t index = 2; index < arguments.size(); ++index) result = node(operation, {std::move(result), arguments[index]});
         return result;
     }
+    // An = or ≠ with its own tolerance: two sides and the tolerance, a number at least 0.
+    if (name == "EqualWithin" || name == "NotEqualWithin") {
+        needs(3);
+        const auto& tolerance = arguments[2];
+        if (tolerance.operation != ExpressionOperation::literal || !std::isfinite(tolerance.literal) || tolerance.literal < 0) {
+            throw std::runtime_error("The tolerance of an equality must be a number of at least 0.");
+        }
+        auto result = node(name == "EqualWithin" ? ExpressionOperation::equal : ExpressionOperation::notEqual, {arguments[0], arguments[1]});
+        result.literal = tolerance.literal;
+        return result;
+    }
     CompiledExpression expression;
     expression.operation = operationFromName(name);
+    if (expression.operation == ExpressionOperation::equal || expression.operation == ExpressionOperation::notEqual) expression.literal = defaultEqualityTolerance;
     expression.arguments = std::move(arguments);
     return expression;
 }
@@ -556,8 +568,8 @@ double evaluateWith(const CompiledExpression& expression, Read& read) {
                     case ExpressionOperation::lessEqual: holds = left <= right; break;
                     case ExpressionOperation::greater: holds = left > right; break;
                     case ExpressionOperation::greaterEqual: holds = left >= right; break;
-                    case ExpressionOperation::equal: holds = left == right; break;
-                    default: holds = left != right; break;
+                    case ExpressionOperation::equal: holds = equalWithin(left, right, expression.literal); break;
+                    default: holds = !equalWithin(left, right, expression.literal); break;
                 }
                 if (!holds) return 0.0;
                 left = right;
@@ -694,7 +706,7 @@ struct ProgramWriter {
                 write(arguments[0]);
                 for (std::size_t index = 1; index < arguments.size(); ++index) {
                     write(arguments[index]);
-                    add(InstructionCode::compare, 0, comparison);
+                    add(InstructionCode::compare, 0, comparison, expression.literal);
                     fails.push_back(add(InstructionCode::jumpIfZero, -1));
                 }
                 add(InstructionCode::pop, -1);
@@ -826,8 +838,8 @@ double runInstructions(const ExpressionInstruction* instructions, std::size_t co
                     case 1: holds = left <= right; break;
                     case 2: holds = left > right; break;
                     case 3: holds = left >= right; break;
-                    case 4: holds = left == right; break;
-                    default: holds = left != right; break;
+                    case 4: holds = equalWithin(left, right, instruction.value); break;
+                    default: holds = !equalWithin(left, right, instruction.value); break;
                 }
                 stack[top - 2] = right;
                 stack[top - 1] = holds ? 1.0 : 0.0;
@@ -919,8 +931,8 @@ double runKernelSteps(const KernelInstruction* steps, std::size_t count, std::si
                     case 1: holds = left <= right; break;
                     case 2: holds = left > right; break;
                     case 3: holds = left >= right; break;
-                    case 4: holds = left == right; break;
-                    default: holds = left != right; break;
+                    case 4: holds = equalWithin(left, right, step.value); break;
+                    default: holds = !equalWithin(left, right, step.value); break;
                 }
                 stack[top - 2] = right;
                 stack[top - 1] = holds ? 1.0 : 0.0;
@@ -2272,7 +2284,8 @@ template <typename Append>
 void appendCanonicalExpression(const CompiledExpression& expression, const ContributionTask& task, const std::vector<std::uint32_t>& stateSlots,
                                const CompiledParameter* parameters, Append& append) {
     append(static_cast<std::uint8_t>(expression.operation));
-    if (expression.operation == ExpressionOperation::literal) {
+    if (expression.operation == ExpressionOperation::literal || expression.operation == ExpressionOperation::equal ||
+        expression.operation == ExpressionOperation::notEqual) {
         std::uint64_t bits = 0;
         std::memcpy(&bits, &expression.literal, sizeof bits);
         append(bits);

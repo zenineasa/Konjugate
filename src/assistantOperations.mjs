@@ -10,6 +10,7 @@ import { LocalizedError, messagePart, t } from './i18n.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 import { sourcePorts } from './providerEditor/sourcePorts.mjs';
 import { documentRequires, fmiNodeFromPorts, implementationForFile, nodeProgramKeyPattern } from './nodeProgram.mjs';
+import { requiresWithOwnTolerances } from './equalityTolerance.mjs';
 import { bindPort as bindProgramKey } from './programBinding.mjs';
 import { nodeUpdates, sayKinds, saysKinds, sourceTermStateId, stateKinds } from './ratesAndUpdates.mjs';
 import { collectEntityIds } from './graphClipboard.mjs';
@@ -2091,6 +2092,12 @@ export function applyAssistantProposal(projectDocument, proposal, options = {}) 
     }
     if (portsChanged) {
         const requires = rootPortRequires(document.requires, document.component);
+        if (requires.length) document.requires = requires;
+        else delete document.requires;
+    }
+    // An = or ≠ given a tolerance of its own says so (docs/proposals/equalityTolerance.md), whichever change wrote or removed it.
+    {
+        const requires = requiresWithOwnTolerances(document.requires, document.nodes, [...(document.edges ?? []), ...(document.relationshipArrays ?? []).map((record) => record.definition)]);
         if (requires.length) document.requires = requires;
         else delete document.requires;
     }

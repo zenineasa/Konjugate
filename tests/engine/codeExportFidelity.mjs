@@ -727,6 +727,27 @@ class Feed(RelationshipProvider):
         assert.equal(reference.integration.exactColumns, configuration.jacobian ? 0 : 3, `${label}: the engine's Jacobian as the run asks.`);
     }
 
+    // --- 10. = and ≠ within a tolerance (docs/proposals/equalityTolerance.md): by default 10^-12 scaled with the values, so a step's time
+    // 3 × 0.1 counts as 0.3; a tolerance of its own, 0 being exact; ≠ the opposite; a chain each pair. Exported code takes the same branches. ---
+    {
+        const bindings = [{ kind: 'state', nodeId: 1, stateId: 11, symbol: 'x' }, { kind: 'state', nodeId: 1, stateId: 12, symbol: 'y' }, { kind: 'time', symbol: 't' }];
+        const term = (id, state, stateId, mathJson) => ({ id, state, expression: 'f', expressionModel: { latex: '', bindings, output: { stateId }, mathJson } });
+        const equalityDocument = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, requires: ['equalityTolerance'],
+            nodes: [{ id: 1, name: 'Equalities', position: [0, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#2f6970' },
+                states: [{ id: 11, name: 'X', symbol: 'x', initialValue: 0, unit: '' }, { id: 12, name: 'Y', symbol: 'y', initialValue: 0, unit: '' }],
+                sourceTerms: [
+                    term(101, 'x', 11, ['Which', ['Equal', 't', '0.3'], '1', ['EqualWithin', 't', '0.5', '0'], '2', ['Equal', 't', '0.6', ['Multiply', '6', '0.1']], '3', 'True', '0']),
+                    term(102, 'y', 12, ['Which', ['NotEqualWithin', 'x', '0.1', '1e-9'], '1', ['NotEqual', 't', '0.7'], '-1', 'True', '0.5'])
+                ] }],
+            edges: []
+        };
+        const euler = await runAndCompareAll(equalityDocument, {}, 'Euler, equalities', [11, 12]);
+        assert.ok(euler.samples.at(-1).states.find((state) => state.stateId === 11).value > 0, 'Euler, equalities: t = 0.3 must hold at the step at 3 × 0.1.');
+        await runAndCompareAll(equalityDocument, { method: 'rungeKutta4', stepsPerGlobalStep: 2 }, 'Runge–Kutta 4, equalities', [11, 12]);
+        console.log('  Equalities: = and ≠ within the default and their own tolerances, and a chain, matched the engine under Euler and Runge–Kutta 4 in every C++ mode and Python.');
+    }
+
     // A node that is a program of its own is refused by name under a whole-model method, for now.
     const nodeProgram = providerAlgebraicDocument('python');
     nodeProgram.runConfigurations = [{ id: 900, globalTimeStep, outputInterval, ...rungeKutta4 }];

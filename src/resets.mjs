@@ -99,7 +99,7 @@ function comparisons(expression, found = { ordering: 0, equality: 0, other: fals
     else if (crossingHeads.has(operator)) {
         found.crossings += 1;
         if (place === 'inner') found.misplaced = true;
-    } else if (operator === 'Equal' || operator === 'NotEqual') found.equality += 1;
+    } else if (operator === 'Equal' || operator === 'NotEqual' || operator === 'EqualWithin' || operator === 'NotEqualWithin') found.equality += 1;
     else if (logic.has(operator)) operands.forEach((operand) => comparisons(operand, found, operator === 'And' && place === 'top' ? 'and' : 'inner'));
     else found.other = true;
     return found;
@@ -215,7 +215,7 @@ export function movedReset(resets, resetId, direction, among = () => true) {
 // ---- The line in words ----------------------------------------------------------------------------------------------------
 // Generated from the math, in the reader's names: a state by its name, a parameter by its symbol (as shown), the time as t.
 
-const precedence = { Or: 1, And: 2, Not: 3, Less: 4, LessEqual: 4, Greater: 4, GreaterEqual: 4, Equal: 4, NotEqual: 4, Add: 5, Negate: 6, Multiply: 6, Divide: 6, Power: 8 };
+const precedence = { Or: 1, And: 2, Not: 3, Less: 4, LessEqual: 4, Greater: 4, GreaterEqual: 4, Equal: 4, NotEqual: 4, EqualWithin: 4, NotEqualWithin: 4, Add: 5, Negate: 6, Multiply: 6, Divide: 6, Power: 8 };
 const relation = { Less: '<', LessEqual: '≤', Greater: '>', GreaterEqual: '≥', Equal: '=', NotEqual: '≠' };
 
 function numberText(value) {
@@ -252,6 +252,10 @@ export function formulaText(expression, name) {
         else if (operator === 'Divide') text = `${write(operands[0], 6)}/${write(operands[1], 7)}`;
         else if (operator === 'Power') text = `${write(operands[0], 9)}^${write(operands[1], 9)}`;
         else if (relation[operator]) text = operands.map((operand) => write(operand, 5)).join(` ${relation[operator]} `);
+        // An = or ≠ with a tolerance of its own (docs/proposals/equalityTolerance.md): a = b (±10⁻⁹).
+        else if (operator === 'EqualWithin' || operator === 'NotEqualWithin') {
+            text = `${write(operands[0], 5)} ${operator === 'EqualWithin' ? '=' : '≠'} ${write(operands[1], 5)} (±${formatNumber(Number(operands[2]), { maximumSignificantDigits: 6 })})`;
+        }
         else if (operator === 'And') text = operands.map((operand) => write(operand, 2)).join(' ∧ ');
         else if (operator === 'Or') text = operands.map((operand) => write(operand, 1)).join(' ∨ ');
         else if (operator === 'Not') text = `¬${write(operands[0], 3)}`;

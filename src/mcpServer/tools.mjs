@@ -30,6 +30,7 @@ import { describeModelDiff, diffIsEmpty, diffModels } from '../modelDiff.mjs';
 import { decodeProjectBundle, encodeProjectFile, sha256Hex } from '../projectFile.mjs';
 import { confirmedFindingsOnceCompleted } from '../stabilityFindingGroups.mjs';
 import { resetCrossingsRequirement, resetsRequirement } from '../resets.mjs';
+import { equalityToleranceRequirement } from '../equalityTolerance.mjs';
 import { maximumFileBytes } from './workspace.mjs';
 import { executionProjectDocument } from '../subsystems.mjs';
 import { arrayParameterIds, arrayTuningVariables, fileFormOfHeld, withArrayLiveLinked, heldRelationshipArrays, relationshipArraysRequirement, withArrayTuningLinked } from '../relationshipArrays.mjs';
@@ -65,7 +66,7 @@ const emptyModel = () => ({
 // hands, and a live twin's connection is the desktop's.
 // The features a model may require by name that this Konjugate's engine knows (engine/src/wholeModelIntegration.cpp, checkRequiredFeatures):
 // a model requiring another was written by a newer Konjugate, and its numbers would not be what it means.
-export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement, relationshipArraysRequirement]);
+export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement, relationshipArraysRequirement, equalityToleranceRequirement]);
 
 // `native: false` leaves native code to the caller: a project open in the app runs its programs and FMUs there, once the person agrees
 // (stage 3).

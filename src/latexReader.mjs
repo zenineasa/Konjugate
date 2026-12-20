@@ -13,6 +13,7 @@
 // in the language in use (src/i18n.mjs), in English where there is none, as in a worker.
 
 import { joinList, t } from './i18n.mjs';
+import { isEqualityTolerance } from './equalityTolerance.mjs';
 
 const greekLetters = new Set(['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta', 'theta', 'vartheta', 'iota', 'kappa', 'varkappa',
     'lambda', 'mu', 'nu', 'xi', 'omicron', 'pi', 'varpi', 'rho', 'varrho', 'sigma', 'varsigma', 'tau', 'upsilon', 'phi', 'varphi', 'chi', 'psi', 'omega',
@@ -315,6 +316,21 @@ function markBars(tokens) {
 // neighbouring product or sum may take into its own), grouped }.
 
 const number = (json, extra = {}) => ({ json, type: 'number', ...extra });
+// The value of an expression of numbers alone (10^{-9}, 1.5\times10^{-6}), or NaN when it reads anything else.
+function constantValue(json) {
+    if (typeof json === 'number') return json;
+    if (!Array.isArray(json)) return NaN;
+    const [operator, ...operands] = json;
+    const values = operands.map(constantValue);
+    switch (operator) {
+    case 'Add': return values.reduce((sum, value) => sum + value, 0);
+    case 'Multiply': return values.reduce((product, value) => product * value, 1);
+    case 'Divide': return values[0] / values[1];
+    case 'Power': return values[0] ** values[1];
+    case 'Negate': return -values[0];
+    default: return NaN;
+    }
+}
 
 class Reader {
     constructor(tokens, bound, { objective, crossings = false }) {
@@ -473,6 +489,7 @@ class Reader {
             return { name: relations[token.value], length: 1 };
         }
         if (token.type === 'command' && token.value === 'not' && this.isChar(this.peek(1), '=')) return { name: 'NotEqual', length: 2 };
+        if (token.type === 'command' && token.value === 'overset') return this.toleranceRelation();
         const name = token.type === 'command' ? relations[token.value] : undefined;
         if (!name) return null;
         // A crossing is a reset's, where its condition says so; anywhere else it is not something an equation can run.
@@ -480,16 +497,50 @@ class Reader {
         return { name, length: 1 };
     }
 
+    // = or ≠ with a tolerance of its own, a \overset{\pm ε}{=} b or a \overset{\pm ε}{\neq} b (docs/proposals/equalityTolerance.md):
+    // read here whole, so the operator takes no more tokens; ε is a number of at least 0, written as a number is (10^{-9}, 0.001).
+    toleranceRelation() {
+        this.next();
+        if (!this.isChar(this.peek(), '{')) fail('syntax', t('formula.toleranceForm', { code: '\\overset{\\pm 10^{-9}}{=}' }));
+        this.next();
+        const plusMinus = this.peek();
+        if (!(plusMinus?.type === 'command' && plusMinus.value === 'pm')) fail('syntax', t('formula.toleranceForm', { code: '\\overset{\\pm 10^{-9}}{=}' }));
+        this.next();
+        if (this.isChar(this.peek(), '}')) fail('syntax', t('formula.toleranceNumber', { code: '10^{-9}' }));
+        const tolerance = constantValue(this.asNumber(this.sum(() => this.isChar(this.peek(), '}'))));
+        this.expectChar('}', 'formula.braceNotClosed');
+        if (!isEqualityTolerance(tolerance)) fail('syntax', t('formula.toleranceNumber', { code: '10^{-9}' }));
+        if (!this.isChar(this.peek(), '{')) fail('syntax', t('formula.toleranceForm', { code: '\\overset{\\pm 10^{-9}}{=}' }));
+        this.next();
+        const sign = this.peek();
+        let name = null;
+        if (this.isChar(sign, '=')) { this.next(); name = 'Equal'; }
+        else if (sign?.type === 'command' && (sign.value === 'ne' || sign.value === 'neq')) { this.next(); name = 'NotEqual'; }
+        else if (sign?.type === 'command' && sign.value === 'not' && this.isChar(this.peek(1), '=')) { this.next(); this.next(); name = 'NotEqual'; }
+        else if (this.isChar(sign, '!') && this.isChar(this.peek(1), '=')) { this.next(); this.next(); name = 'NotEqual'; }
+        if (!name) fail('syntax', t('formula.toleranceForm', { code: '\\overset{\\pm 10^{-9}}{=}' }));
+        this.expectChar('}', 'formula.braceNotClosed');
+        return { name, length: 0, tolerance };
+    }
+
     relation(atClose) {
         const first = this.sum(atClose);
         const operands = [first];
         const names = [];
+        const tolerances = [];
         for (let operator = this.relationOperator(); operator; operator = this.relationOperator()) {
             for (let count = 0; count < operator.length; count += 1) this.next();
             names.push(operator.name);
+            tolerances.push(operator.tolerance);
             operands.push(this.sum(atClose));
         }
         if (!names.length) return first;
+        // A tolerance belongs to one comparison of two sides.
+        if (tolerances.some((tolerance) => tolerance !== undefined)) {
+            if (names.length > 1) fail('syntax', t('formula.toleranceChain'));
+            const name = names[0] === 'Equal' ? 'EqualWithin' : 'NotEqualWithin';
+            return { json: [name, this.asNumber(operands[0]), this.asNumber(operands[1]), tolerances[0]], type: 'condition', relation: names[0] };
+        }
         // A crossing compares two sides: a chain with one in it (0 ↗ x ↗ 1) says no one instant.
         if (names.length > 1 && names.some((name) => crossingRelations.has(name))) fail('syntax', t('formula.crossingChain'));
         const values = operands.map((operand) => this.asNumber(operand));
@@ -602,7 +653,9 @@ class Reader {
         const value = token.value;
         if (explicitProducts.has(value) || relations[value] || value === 'div' || value === 'over' || value === 'right' || value === '\\' || value === '}' || value === 'rbrace'
             || value === 'rbrack' || value === 'rparen' || value === 'rvert' || value === 'rfloor' || value === 'rceil' || value === 'land' || value === 'lor' || value === 'wedge'
-            || value === 'vee' || value === 'lnot' || value === 'neg' || value === 'not' || value === 'choose' || value === 'atop' || unsupportedRelations.has(value) || unsupportedOperators.has(value)) return false;
+            || value === 'vee' || value === 'lnot' || value === 'neg' || value === 'not' || value === 'choose' || value === 'atop' || unsupportedRelations.has(value) || unsupportedOperators.has(value)
+            // \overset{\pm ε}{=}: an equality's tolerance, read as a relation (toleranceRelation).
+            || value === 'overset') return false;
         if (value === 'vert') return token.bar === 'open';
         return true;
     }
@@ -1652,6 +1705,11 @@ const writtenFunctions = { Sin: '\\sin', Cos: '\\cos', Tan: '\\tan', Arcsin: '\\
     Min: '\\min', Arctan2: '\\arctan',
     // LaTeX has no command for the inverse hyperbolic functions: written as MathLive writes them when typed.
     Arsinh: '\\operatorname{arsinh}', Arcosh: '\\operatorname{arcosh}', Artanh: '\\operatorname{artanh}' };
+// A tolerance as an equality writes it: 10^{-9} for a power of ten, otherwise as a number is written.
+function toleranceText(value) {
+    const [mantissa, exponent] = value.toExponential().split('e');
+    return value !== 0 && mantissa === '1' && Math.abs(Number(exponent)) >= 3 ? `10^{${Number(exponent)}}` : numberText(value);
+}
 const writtenComparisons = { Less: '<', LessEqual: '\\le ', Greater: '>', GreaterEqual: '\\ge ', Equal: '=', NotEqual: '\\ne ',
     RisesThrough: '\\nearrow ', FallsThrough: '\\searrow ', Crosses: '\\updownarrow ' };
 const left = (text) => `\\left(${text}\\right)`;
@@ -1690,6 +1748,9 @@ export function writeLatex(expression, spell = nameLatex) {
     };
     if (writtenFunctions[operator]) return `${writtenFunctions[operator]}${left(operands.map(write).join(','))}`;
     if (writtenComparisons[operator]) return operands.map(write).join(writtenComparisons[operator]);
+    if (operator === 'EqualWithin' || operator === 'NotEqualWithin') {
+        return `${write(operands[0])}\\overset{\\pm ${toleranceText(operands[2])}}{${operator === 'EqualWithin' ? '=' : '\\ne '}}${write(operands[1])}`;
+    }
     switch (operator) {
     case 'Add': return operands.map((operand, index) => {
         if (isOperation(operand, 'Add')) return `${index ? '+' : ''}${left(write(operand))}`;

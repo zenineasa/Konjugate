@@ -5,6 +5,8 @@
 #include "konjugate/integrators/dormandPrince54.hpp"
 #include "messageArguments.hpp"
 #include <boost/property_tree/ptree.hpp>
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -76,6 +78,15 @@ enum class ExpressionOperation {
     logicalOr,
     logicalNot
 };
+
+// = and ≠ in a condition hold within a tolerance (docs/proposals/equalityTolerance.md), kept in the comparison's `literal` (and its
+// compare instruction's `value`): 10^-12 unless the equation gives its own (MathJSON EqualWithin, NotEqualWithin). Two values are
+// equal when they differ by at most the tolerance times the larger of 1 and their size, so that it is 10^-12 for small values and
+// grows with large ones, whose 64-bit spacing is already wider than 10^-12; a tolerance of 0 is exact; NaN is never equal.
+inline constexpr double defaultEqualityTolerance = 1e-12;
+inline bool equalWithin(double left, double right, double tolerance) {
+    return left == right || std::abs(left - right) <= tolerance * std::max({1.0, std::abs(left), std::abs(right)});
+}
 
 // What one instruction of an expression program does. Each works on a stack of values: literal and symbol push one;
 // the arithmetic ones replace the top value, or the top two, with their result; compare replaces the top two, a left

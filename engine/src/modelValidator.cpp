@@ -12,6 +12,7 @@
 #include <iomanip>
 #include <regex>
 #include <cstdlib>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -427,7 +428,8 @@ void validateTypedMathJson(const boost::property_tree::ptree& expression,
     // Log: the natural logarithm of one argument, or of the first to the base of the second. Max and Min: of two or more.
     const bool logarithm = operation == "Log";
     const bool extremum = operation == "Max" || operation == "Min";
-    static const std::set<std::string> comparisons = {"Less", "LessEqual", "Greater", "GreaterEqual", "Equal", "NotEqual"};
+    static const std::set<std::string> comparisons = {"Less", "LessEqual", "Greater", "GreaterEqual", "Equal", "NotEqual", "EqualWithin",
+                                                      "NotEqualWithin"};
     const bool numericOperation = unary.contains(operation) || binary.contains(operation) || logarithm || extremum || operation == "Add" ||
                                   operation == "Multiply" || operation == "Which";
     const bool booleanOperation = comparisons.contains(operation) || operation == "And" || operation == "Or" || operation == "Not";
@@ -449,6 +451,7 @@ void validateTypedMathJson(const boost::property_tree::ptree& expression,
         ((operation == "Add" || operation == "Multiply") && arguments < 2) ||
         (operation == "Which" && (arguments < 2 || arguments % 2 != 0)) ||
         (operation == "NotEqual" && arguments != 2) ||
+        ((operation == "EqualWithin" || operation == "NotEqualWithin") && arguments != 3) ||
         (comparisons.contains(operation) && arguments < 2) ||
         ((operation == "And" || operation == "Or") && arguments < 2) ||
         (operation == "Not" && arguments != 1);
@@ -464,6 +467,17 @@ void validateTypedMathJson(const boost::property_tree::ptree& expression,
         if (!lastCondition.empty() || lastCondition.data() != "True") {
             errors.push_back({"A cases expression needs a final \\text{otherwise} branch.", "casesNeedsOtherwise", ""});
         }
+        return;
+    }
+    // An = or ≠ with its own tolerance (docs/proposals/equalityTolerance.md): its third argument is that tolerance, a number of at least 0.
+    if (operation == "EqualWithin" || operation == "NotEqualWithin") {
+        const auto& tolerance = *items[3];
+        const auto number = tolerance.empty() && numericToken(tolerance.data()) ? std::strtod(tolerance.data().c_str(), nullptr) : -1.0;
+        if (!std::isfinite(number) || number < 0) {
+            errors.push_back({"The tolerance of = or ≠ must be a number of at least 0.", "equalityToleranceInvalid", ""});
+            return;
+        }
+        for (std::size_t index = 1; index < 3; ++index) validateTypedMathJson(*items[index], symbols, errors, false);
         return;
     }
     const bool childCondition = operation == "And" || operation == "Or" || operation == "Not";
@@ -501,11 +515,24 @@ void resetConditionComparisons(const boost::property_tree::ptree& expression, bo
         if (first) {
             const auto operation = item.second.data();
             if (operation == "Less" || operation == "LessEqual" || operation == "Greater" || operation == "GreaterEqual") ordering = true;
-            if (operation == "Equal" || operation == "NotEqual") equality = true;
+            if (operation == "Equal" || operation == "NotEqual" || operation == "EqualWithin" || operation == "NotEqualWithin") equality = true;
             first = false;
             continue;
         }
         resetConditionComparisons(item.second, ordering, equality);
+    }
+}
+
+// The symbols read by the sides of every = and ≠ that keeps the default tolerance, the comparisons equalityOnContinuous looks at
+// (docs/proposals/equalityTolerance.md); one with a tolerance of its own was set on purpose.
+void defaultEqualitySymbols(const boost::property_tree::ptree& expression, std::set<std::string>& read) {
+    if (expression.empty()) return;
+    auto item = expression.begin();
+    const auto operation = item->second.data();
+    const bool equality = operation == "Equal" || operation == "NotEqual";
+    for (++item; item != expression.end(); ++item) {
+        if (equality) collectMathJsonSymbols(item->second, read);
+        else defaultEqualitySymbols(item->second, read);
     }
 }
 
@@ -2127,6 +2154,101 @@ ValidationResult validateModel(const ModelSource& source) {
     std::set<std::string> updates(termValueStateIds.begin(), termValueStateIds.end());
     updates.insert(relationshipStateIds.begin(), relationshipStateIds.end());
     for (const auto& [stateId, kind] : declaredKinds) if (kind == "update") updates.insert(stateId);
+    // An = or ≠ that keeps the default tolerance on what changes continuously, the time or a Rate state, almost never holds: a step does
+    // not land on t = 0.3, nor a temperature on 50 (docs/proposals/equalityTolerance.md). Said once for each node, relationship and
+    // relationship array, naming what it compares; a comparison given its own tolerance was set on purpose and is not looked at.
+    {
+        using Tree = boost::property_tree::ptree;
+        // The first symbol a default = or ≠ in `expressions` reads that changes continuously, and whether it is the time.
+        const auto continuousRead = [&](const Tree* bindings, const Tree* definitions, const std::vector<const Tree*>& expressions)
+            -> std::optional<std::pair<std::string, bool>> {
+            std::set<std::string> read;
+            for (const auto* expression : expressions) if (expression) defaultEqualitySymbols(*expression, read);
+            if (read.empty()) return std::nullopt;
+            std::map<std::string, bool> continuous;
+            if (bindings) for (const auto& entry : *bindings) {
+                const auto kind = value(entry.second, "kind");
+                if (kind == "parameter") continue;
+                if (kind == "time") { continuous[value(entry.second, "symbol")] = true; continue; }
+                const auto stateId = value(entry.second, "stateId");
+                if (!updates.contains(stateId) && !programValueStateIds.contains(stateId)) continuous[value(entry.second, "symbol")] = false;
+            }
+            // A definition changes continuously when it reads what does, the definitions before it included.
+            if (definitions) for (const auto& entry : *definitions) {
+                const auto mathJson = entry.second.get_child_optional("mathJson");
+                if (!mathJson) continue;
+                std::set<std::string> reads;
+                collectMathJsonSymbols(*mathJson, reads);
+                for (const auto& symbol : reads) {
+                    const auto found = continuous.find(symbol);
+                    if (found == continuous.end()) continue;
+                    const bool time = found->second;
+                    continuous[value(entry.second, "symbol")] = time;
+                    break;
+                }
+            }
+            for (const auto& symbol : read) {
+                const auto found = continuous.find(symbol);
+                if (found != continuous.end()) return std::make_pair(symbol, found->second);
+            }
+            return std::nullopt;
+        };
+        const auto warn = [&](const std::pair<std::string, bool>& found, const std::string& kind, const std::string& id, const std::string& field) {
+            auto& issue = add(result, "equalityOnContinuous", "warning", (found.second ? std::string("The time") : found.first) +
+                " changes continuously, so = or ≠ on it almost never holds. Compare with ≤ or ≥, use a crossing, or give the comparison a "
+                "tolerance of its own.", kind, id, field);
+            issue.arguments.variant(found.second ? "time" : "state").text("symbol", found.first);
+        };
+        // A relationship's (or an array definition's) equations: one equation, or definitions and several.
+        const auto relationshipRead = [&](const Tree& edge) {
+            const auto model = edge.get_child_optional("equationModel");
+            if (!model) return std::optional<std::pair<std::string, bool>>{};
+            std::vector<const Tree*> expressions;
+            if (const auto mathJson = model->get_child_optional("mathJson")) expressions.push_back(&*mathJson);
+            const auto definitions = model->get_child_optional("definitions");
+            if (definitions) for (const auto& entry : *definitions) if (const auto mathJson = entry.second.get_child_optional("mathJson")) expressions.push_back(&*mathJson);
+            if (const auto outputs = model->get_child_optional("outputs")) {
+                for (const auto& entry : *outputs) if (const auto mathJson = entry.second.get_child_optional("mathJson")) expressions.push_back(&*mathJson);
+            }
+            const auto bindings = model->get_child_optional("bindings");
+            return continuousRead(bindings ? &*bindings : nullptr, definitions ? &*definitions : nullptr, expressions);
+        };
+        source.forEachNode([&](const Tree& node) {
+            const auto id = value(node, "id");
+            if (const auto terms = node.get_child_optional("sourceTerms")) for (const auto& entry : *terms) {
+                const auto model = entry.second.get_child_optional("expressionModel");
+                if (!model) continue;
+                const auto mathJson = model->get_child_optional("mathJson");
+                const auto bindings = model->get_child_optional("bindings");
+                if (const auto found = continuousRead(bindings ? &*bindings : nullptr, nullptr, {mathJson ? &*mathJson : nullptr})) {
+                    warn(*found, "node", id, "sourceTerms");
+                    return;
+                }
+            }
+            if (const auto resets = node.get_child_optional("resets")) for (const auto& entry : *resets) {
+                const auto mathJson = entry.second.get_child_optional("value.mathJson");
+                const auto bindings = entry.second.get_child_optional("bindings");
+                if (const auto found = continuousRead(bindings ? &*bindings : nullptr, nullptr, {mathJson ? &*mathJson : nullptr})) {
+                    warn(*found, "node", id, "resets");
+                    return;
+                }
+            }
+        });
+        source.forEachEdge([&](const Tree& edge) {
+            if (isSentinelRelationship(edge)) return;
+            if (const auto found = relationshipRead(edge)) warn(*found, "edge", value(edge, "id"), "equation");
+        });
+        // An array's members share its definition's equations, so it is looked at once and said at its first member.
+        source.forEachRelationshipArray([&](const Tree& array) {
+            const auto definition = array.get_child_optional("definition");
+            if (!definition) return;
+            const auto found = relationshipRead(*definition);
+            if (!found) return;
+            const auto list = array.get_child_optional("memberIds.list");
+            const auto first = list && !list->empty() ? list->front().second.data() : value(array, "memberIds.first");
+            warn(*found, "edge", first, "equation");
+        });
+    }
     // A reset sets a Rate state only: an Update is worked out again at every global step, which would undo it.
     for (const auto& [ownerKind, ownerId, stateId] : resetStates) {
         if (!updates.contains(stateId) && !programValueStateIds.contains(stateId)) continue;

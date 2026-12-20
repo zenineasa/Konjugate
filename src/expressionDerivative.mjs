@@ -198,7 +198,7 @@ export function differentiateNode(expression, symbol) {
             }
             return any ? node('Which', branches) : null;
         }
-        case 'Less': case 'LessEqual': case 'Greater': case 'GreaterEqual': case 'Equal': case 'NotEqual': case 'And': case 'Or': case 'Not':
+        case 'Less': case 'LessEqual': case 'Greater': case 'GreaterEqual': case 'Equal': case 'NotEqual': case 'EqualWithin': case 'NotEqualWithin': case 'And': case 'Or': case 'Not':
             return null;
         default:
             throw new Error(`An expression could not be differentiated: ${expression.op}.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it

@@ -15,7 +15,8 @@ export const knownProjectRequirements = Object.freeze([
     'resetCrossings', // src/resets.mjs
     'rootPortSignals', // src/components.mjs
     'relationshipArrays', // src/relationshipArrays.mjs
-    'chunkedModel' // src/projectFileForms.mjs
+    'chunkedModel', // src/projectFileForms.mjs
+    'equalityTolerance' // src/equalityTolerance.mjs
 ]);
 
 const known = new Set(knownProjectRequirements);

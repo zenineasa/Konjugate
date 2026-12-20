@@ -5,6 +5,7 @@
 // and writing outputs (this node's states) under keys. Pure functions of their arguments.
 
 import { modelHasResetCrossings, modelHasResets, resetCrossingsRequirement, resetsRequirement } from './resets.mjs';
+import { equalityToleranceRequirement, modelHasOwnTolerances } from './equalityTolerance.mjs';
 import { distinctPartName } from './boxPorts.mjs';
 import { currentLanguage, englishText, formatDate, formatList, joinList, t } from './i18n.mjs';
 import { programSettlesUpdates } from './ratesAndUpdates.mjs';
@@ -215,17 +216,19 @@ export const settlingNodeProgramsRequirement = 'settlingNodePrograms';
 // The document's `requires`, from what it required when it was opened (`previous`) and its nodes now: `fmuStartValues` while
 // a node's FMU takes a start value or a given value. A file opened with it keeps it while it still has an FMU node, since a
 // binding it left out is not known here without the FMU's ports. `settlingNodePrograms` while a node's program settles an Update;
-// `resets` while a node or one of `edges` has a reset (docs/proposals/resetAtEvent.md), and `resetCrossings` while one's condition holds a crossing.
+// `resets` while a node or one of `edges` has a reset (docs/proposals/resetAtEvent.md), and `resetCrossings` while one's condition holds a crossing;
+// `equalityTolerance` while an = or ≠ has a tolerance of its own (docs/proposals/equalityTolerance.md).
 export function documentRequires(previous, nodes, portsFor = () => null, edges = []) {
     const others = (previous ?? []).filter((entry) => entry !== fmuStartValuesRequirement && entry !== fmuAttachmentsRequirement && entry !== settlingNodeProgramsRequirement
-        && entry !== resetsRequirement && entry !== resetCrossingsRequirement);
+        && entry !== resetsRequirement && entry !== resetCrossingsRequirement && entry !== equalityToleranceRequirement);
     const settling = (nodes ?? []).some((node) => !node?.deleted && programSettlesUpdates(node));
     const fmuNodes = (nodes ?? []).filter((node) => node?.implementation?.kind === 'fmi');
     const needed = fmuNodes.some((node) => fmuUsesStartValues(node.implementation, portsFor(node.implementation)))
         || ((previous ?? []).includes(fmuStartValuesRequirement) && fmuNodes.length > 0);
     const kept = fmuNodes.some((node) => fmuKeptInProject(node.implementation));
     return [...others, ...(needed ? [fmuStartValuesRequirement] : []), ...(kept ? [fmuAttachmentsRequirement] : []), ...(settling ? [settlingNodeProgramsRequirement] : []),
-        ...(modelHasResets(nodes, edges) ? [resetsRequirement, ...(modelHasResetCrossings(nodes, edges) ? [resetCrossingsRequirement] : [])] : [])];
+        ...(modelHasResets(nodes, edges) ? [resetsRequirement, ...(modelHasResetCrossings(nodes, edges) ? [resetCrossingsRequirement] : [])] : []),
+        ...(modelHasOwnTolerances(nodes, edges) ? [equalityToleranceRequirement] : [])];
 }
 
 // ---- The node an FMU becomes (docs/proposals/fmuImportWorkflow.md, stage 3) -----------------------------------------------

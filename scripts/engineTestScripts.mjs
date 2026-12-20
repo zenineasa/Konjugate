@@ -31,6 +31,7 @@ export const engineTestScripts = [
     ['tests/engine/resets.mjs', withEngine],
     ['tests/engine/relationshipResets.mjs', withEngine],
     ['tests/engine/resetCrossings.mjs', withEngine],
+    ['tests/engine/equalityTolerance.mjs', withEngine],
     ['tests/engine/assistantResets.mjs', withEngine],
     ['tests/engine/relationshipArrays.mjs', withEngine],
     ['tests/engine/arrayPrograms.mjs', withEngine],

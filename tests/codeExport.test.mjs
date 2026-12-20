@@ -335,8 +335,10 @@ test('a cases expression exports as a conditional in both languages', async () =
     const { compileExpressionNode, emitExpression, cppOperators } = await import('../src/codeExport.mjs');
     const expression = ['Which', ['Less', 0, 'x', 1], 'a', ['Not', ['Equal', 'x', 2]], 2, 'True', 3];
     const symbols = new Map([['x', 'x'], ['a', 'a']]);
+    // = within the default tolerance, as the engine compares (docs/proposals/equalityTolerance.md).
+    const equal = '([](double a, double b, double e) { return a == b || std::abs(a - b) <= e * std::fmax(1.0, std::fmax(std::abs(a), std::abs(b))); })(x, 2.0, 1e-12)';
     assert.equal(emitExpression(compileExpressionNode(expression), symbols, cppOperators),
-        '(((0.0 < x) && (x < 1.0)) ? a : ((!((x == 2.0))) ? 2.0 : 3.0))');
+        `(((0.0 < x) && (x < 1.0)) ? a : ((!(${equal})) ? 2.0 : 3.0))`);
 });
 
 test('every number is written as a floating-point literal, so C++ neither divides integers nor mixes them with doubles', async () => {

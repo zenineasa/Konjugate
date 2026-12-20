@@ -49,7 +49,7 @@ const numericLiteralPattern = /^-?\d+(\.\d+)?([eE]-?\d+)?$/;
 const minimumArgumentCounts = {
     Negate: 1, Divide: 2, Power: 2, Sqrt: 1, Abs: 1, Exp: 1, Ln: 1, Log: 1, Sin: 1, Cos: 1, Tan: 1, Arcsin: 1, Arccos: 1, Arctan: 1, Arctan2: 2, Sinh: 1, Cosh: 1, Tanh: 1,
     Arsinh: 1, Arcosh: 1, Artanh: 1, Min: 2, Max: 2, Sec: 1, Csc: 1, Cot: 1, Sign: 1, Floor: 1, Ceil: 1, Erf: 1,
-    Which: 2, Less: 2, LessEqual: 2, Greater: 2, GreaterEqual: 2, Equal: 2, NotEqual: 2, And: 2, Or: 2, Not: 1
+    Which: 2, Less: 2, LessEqual: 2, Greater: 2, GreaterEqual: 2, Equal: 2, NotEqual: 2, EqualWithin: 3, NotEqualWithin: 3, And: 2, Or: 2, Not: 1
 };
 
 // Max and Min of more than two from the left, max(max(a, b), c), as the engine works them out.
@@ -59,6 +59,13 @@ const folded = (name) => (args) => args.slice(1).reduce((result, argument) => `$
 function chainedComparison(symbol, joiner) {
     return (args) => `(${args.slice(1).map((right, index) => `(${args[index]} ${symbol} ${right})`).join(` ${joiner} `)})`;
 }
+
+// = and ≠ within a tolerance, as the engine decides them (equalWithin, engine/include/executionPlan.hpp; docs/proposals/equalityTolerance.md):
+// equal when they differ by at most the tolerance times the larger of 1 and their size, 10^-12 unless the comparison has its own.
+const exportedEqualityTolerance = '1e-12';
+const cppEqual = (left, right, tolerance) => `([](double a, double b, double e) { return a == b || std::abs(a - b) <= e * std::fmax(1.0, std::fmax(std::abs(a), std::abs(b))); })(${left}, ${right}, ${tolerance})`;
+const pythonEqual = (left, right, tolerance) => `(lambda a, b, e: a == b or abs(a - b) <= e * max(1.0, abs(a), abs(b)))(${left}, ${right}, ${tolerance})`;
+const chainedEqual = (equal, joiner) => (args) => `(${args.slice(1).map((right, index) => equal(args[index], right, exportedEqualityTolerance)).join(` ${joiner} `)})`;
 
 // "Which" is (condition, value) pairs; the last condition is always true once validated, so it
 // becomes the final else. Anything else falls through to NaN, which fails the run the same way the
@@ -113,8 +120,10 @@ export const cppOperators = {
     LessEqual: chainedComparison('<=', '&&'),
     Greater: chainedComparison('>', '&&'),
     GreaterEqual: chainedComparison('>=', '&&'),
-    Equal: chainedComparison('==', '&&'),
-    NotEqual: (args) => `(${args[0]} != ${args[1]})`,
+    Equal: chainedEqual(cppEqual, '&&'),
+    NotEqual: (args) => `(!${cppEqual(args[0], args[1], exportedEqualityTolerance)})`,
+    EqualWithin: (args) => cppEqual(args[0], args[1], args[2]),
+    NotEqualWithin: (args) => `(!${cppEqual(args[0], args[1], args[2])})`,
     And: (args) => `(${args.join(' && ')})`,
     Or: (args) => `(${args.join(' || ')})`,
     Not: (args) => `(!${args[0]})`,
@@ -167,8 +176,10 @@ const pythonOperators = {
     LessEqual: chainedComparison('<=', 'and'),
     Greater: chainedComparison('>', 'and'),
     GreaterEqual: chainedComparison('>=', 'and'),
-    Equal: chainedComparison('==', 'and'),
-    NotEqual: (args) => `(${args[0]} != ${args[1]})`,
+    Equal: chainedEqual(pythonEqual, 'and'),
+    NotEqual: (args) => `(not ${pythonEqual(args[0], args[1], exportedEqualityTolerance)})`,
+    EqualWithin: (args) => pythonEqual(args[0], args[1], args[2]),
+    NotEqualWithin: (args) => `(not ${pythonEqual(args[0], args[1], args[2])})`,
     And: (args) => `(${args.join(' and ')})`,
     Or: (args) => `(${args.join(' or ')})`,
     Not: (args) => `(not ${args[0]})`,

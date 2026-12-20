@@ -36,7 +36,8 @@ const released = {
     resetCrossings: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: oneX },
     rootPortSignals: { 'v1.4.15': 'notRefused', 'v2.3.5': 'known', why: oneX },
     [relationshipArraysRequirement]: { 'v1.4.15': 'refusedAtOpen', 'v2.3.5': 'refusedAtOpen', sentinel: relationshipArraysSentinelName },
-    [chunkedModelRequirement]: { 'v1.4.15': 'refusedAtOpen', 'v2.3.5': 'refusedAtOpen', sentinel: chunkedModelSentinelName }
+    [chunkedModelRequirement]: { 'v1.4.15': 'refusedAtOpen', 'v2.3.5': 'refusedAtOpen', sentinel: chunkedModelSentinelName },
+    equalityTolerance: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: '1.x reads no `requires`: its app drops the list at its next save, and its engine refuses an = or ≠ with a tolerance of its own as an operation it does not know.' }
 };
 
 // A small model that both releases open, needing `name` (and only it).

@@ -23,6 +23,7 @@ import { scheduleProblem } from './parameterSchedule.mjs';
 import { distinctPartName } from './boxPorts.mjs';
 import { settlingNodeProgramsRequirement } from './nodeProgram.mjs';
 import { requiresWithResets } from './resets.mjs';
+import { requiresWithOwnTolerances } from './equalityTolerance.mjs';
 import { LocalizedError, messagePart, t } from './i18n.mjs';
 import {
     arrayMemberAt, arrayMembers, detachArrayMembers, fileFormOfHeld, holdsRelationshipArrays, heldRelationshipArrays, largestArrayId, withoutRelationshipArraysNotice, memberCount, memberId, relationshipArraysForEngine, relationshipArraysRequirement,
@@ -1286,7 +1287,9 @@ export function componentDocumentOf(document, subsystemId) {
     const settled = (result.nodes ?? []).some((node) => programSettlesUpdates(node)) ? [...others, settlingNodeProgramsRequirement] : others;
     // A component holding a reset, a node's or a relationship's, says so too (docs/proposals/resetAtEvent.md); an array's members have the
     // resets its definition has.
-    const requires = requiresWithResets(settled, result.nodes, [...(result.edges ?? []), ...(result.relationshipArrays ?? []).map((entry) => entry.definition)]);
+    // And one holding an = or ≠ with a tolerance of its own (docs/proposals/equalityTolerance.md).
+    const relationships = [...(result.edges ?? []), ...(result.relationshipArrays ?? []).map((entry) => entry.definition)];
+    const requires = requiresWithOwnTolerances(requiresWithResets(settled, result.nodes, relationships), result.nodes, relationships);
     if (requires.length) result.requires = requires;
     else delete result.requires;
     // Its relationship arrays packed, as a file holds them: relationshipArrays in `requires` and the sentinel first, so a Konjugate that

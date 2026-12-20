@@ -27,7 +27,7 @@ concurrency:
 jobs:
     javascript:
         runs-on: ubuntu-latest
-        timeout-minutes: 150
+        timeout-minutes: 240
         env:
             VCPKG_DISABLE_METRICS: 1
             VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
@@ -70,8 +70,9 @@ jobs:
                   make iconsWeb
                   npm run setup:web
                   npm run build:web:threads
-            # The interaction suite drives the app's windows, which need a display; a run that hangs is stopped by the suite's own
-            # limits (KONJUGATE_INTERACTION_PASS_MINUTES) before this job's timeout.
+            # The interaction suite drives the app's windows, which need a display. A process past its memory limit stops the suite
+            # (scripts/runInteractionTests.mjs); a run that hangs is stopped by this job's timeout, set for the unit tests, both suites and
+            # the web engine's build together.
             - name: Measure the JavaScript
               env:
                   KONJUGATE_INTERACTION_ADDONS: ${{ github.workspace }}/out/interactionAddons

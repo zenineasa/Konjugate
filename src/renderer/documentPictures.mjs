@@ -1,3 +1,5 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
 // Pages without text, drawn as pictures for a model that reads them (docs/proposals/assistantDocuments.md, stage 2): a page of a PDF
 // drawn with PDF.js, or a picture document (a photo of a nameplate, a scan of a drawing) as it is, each scaled so its longer side is at
 // most `maxSide` pixels (what the hosted models read without scaling it down again) and sent as a JPEG.

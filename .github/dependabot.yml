@@ -1,0 +1,21 @@
+# Copyright © 2026 Zenin Easa Panthakkalakath
+
+# Dependabot's security alerts cover every dependency already; this file adds its version updates. Once a month, each ecosystem's
+# updates come grouped in one pull request, so they arrive as one review rather than one each. The engine's C++ libraries come from
+# vcpkg, which Dependabot does not read: vcpkg.json's baseline is moved by hand.
+version: 2
+updates:
+    - package-ecosystem: npm
+      directory: /
+      schedule:
+          interval: monthly
+      groups:
+          npm:
+              patterns: ['*']
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: monthly
+      groups:
+          actions:
+              patterns: ['*']

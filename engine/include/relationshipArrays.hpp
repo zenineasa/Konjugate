@@ -1,3 +1,5 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
 #pragma once
 
 // Relationship arrays (docs/relationshipArrays.md; docs/proposals/largerProjects.md, stage 1, recommendation 5): one relationship written

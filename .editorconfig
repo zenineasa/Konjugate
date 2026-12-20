@@ -1,0 +1,22 @@
+# Copyright © 2026 Zenin Easa Panthakkalakath
+# The layout docs/codingStyle.md describes, for editors that read EditorConfig (https://editorconfig.org).
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.md]
+trim_trailing_whitespace = false
+
+[{Makefile,*.mk}]
+indent_style = tab
+
+# Generated JSON keeps the indent its generator writes.
+[*.json]
+indent_size = unset

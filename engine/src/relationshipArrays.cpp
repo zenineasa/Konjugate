@@ -1,3 +1,5 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
 #include "relationshipArrays.hpp"
 
 #include "messageArguments.hpp"

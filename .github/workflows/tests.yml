@@ -1,0 +1,56 @@
+# Copyright © 2026 Zenin Easa Panthakkalakath
+
+name: Tests
+
+# The unit tests and the engine's C++ tests on every push to master and every pull request, so each change is tested as it lands and
+# the run says whether it passed. The longer suites (the interaction suite, the release checks) run with each release, and the
+# engine's scripts with the coverage run and by hand (npm run test:engine). A newer push cancels the run of the one before it on the same branch.
+on:
+    push:
+        branches: [master]
+    pull_request:
+        branches: [master]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: tests-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    test:
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        env:
+            VCPKG_DISABLE_METRICS: 1
+            VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+                  cache: npm
+            - name: Export GitHub Actions cache environment variables
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+                      core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+            - name: Install Linux Electron prerequisites
+              run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libasound2t64
+            - run: npm ci
+            # As in coverage.yml: Ubuntu 24.04 needs Electron's setuid sandbox helper set up, or every launch aborts.
+            - name: Let Electron's sandbox start
+              run: |
+                  node node_modules/electron/install.js
+                  sudo chown root:root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+            - run: npm run setup
+            # The engine, so the unit tests that run it are not skipped.
+            - run: npm run build:engine
+            - name: Engine C++ tests
+              run: ctest --test-dir out/engine -C RelWithDebInfo --output-on-failure
+            - name: Unit tests
+              if: success() || failure()
+              run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm test

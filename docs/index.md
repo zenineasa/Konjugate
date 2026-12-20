@@ -29,6 +29,9 @@ okf_version: "0.2"
 
 # Developer & Contributor Guides
 
+* [Coding Style](codingStyle.md) - The style the JavaScript, C++ and documentation follow, and the checks that hold it on every push
+* [Roadmap](roadmap.md) - What Konjugate means to do, and not do, over the next year
+* [Assurance Case](assuranceCase.md) - What to expect from Konjugate's security, its threat model and trust boundaries, and why its design meets them
 * [Design Principles](designPrinciples.md) - One source of truth: how to build on a shared definition instead of copying it, and the checklist for adding a field to the schema
 * [Development Setup](developmentSetup.md) - Prerequisites, toolchain setup, and build instructions for Konjugate core and native engine
 * [Driving the App from a Script](drivingTheApp.md) - Exploring or testing the desktop app from a script: the entry point, answering its native dialogs, screenshots, one driven run at a time, and the lock-screen check

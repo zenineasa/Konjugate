@@ -1,3 +1,5 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
 // What a BACnet or Modbus device's settings must be before Konjugate tries to reach it, said in words: the setup card checks them as they
 // are typed (nothing filled in for the person, so a port of 0 is not quietly 502 and an empty device is not quietly this computer), and
 // the sources check them again, since a saved setup or a program may hand them anything.

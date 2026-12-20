@@ -1,3 +1,5 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
 export default async function importData({ files, helpers, options }) {
     // A binary file comes as bytes: what was read of it goes back as text files of the other roles.
     const binary = files.find((file) => file.data);

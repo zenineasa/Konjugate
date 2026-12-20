@@ -714,6 +714,9 @@ jobs:
         runs-on: ubuntu-latest
         permissions:
             contents: write
+            # For the build provenance attestations below: a short-lived Sigstore certificate issued to this run.
+            id-token: write
+            attestations: write
         steps:
             # The checkout first: it cleans the workspace, which would take the downloaded release files with it. Node 24 for ML-DSA
             # (scripts/signUpdateManifest.mjs).
@@ -775,6 +778,12 @@ jobs:
                   else
                       node scripts/signUpdateManifest.mjs out/release "${GITHUB_REF_NAME#v}"
                   fi
+            # Signs every file published below, the update manifest included, with a build provenance attestation: anyone can check a
+            # download with gh attestation verify, as SECURITY.md describes ("Verifying a download").
+            - name: Attest the release files
+              uses: actions/attest-build-provenance@v2
+              with:
+                  subject-path: out/release/*
             - uses: softprops/action-gh-release@v2
               with:
                   files: out/release/*

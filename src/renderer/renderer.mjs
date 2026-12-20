@@ -695,7 +695,8 @@ const modelCodecContext = {
     },
     newId: () => allocateModelEntityId(),
     sourceTermExpressionModel: (definition, term) => normalizeSourceTermExpressionModel(definition, term),
-    relationshipEquationModel: (definition) => normalizeEdgeEquationModel(definition)
+    // Written with the states its equation reads, as a node's own part is: every state of both ends is only what the editor offers.
+    relationshipEquationModel: (definition) => normalizeEdgeEquationModel(definition, definition.equationModel, { read: !definition.implementation })
 };
 
 const emptyProjectDocument = {
@@ -6371,7 +6372,9 @@ function renderNodeEditorFields(node) {
     $('#toggleNodeEnabled').textContent = definition.enabled === false ? t('cards.node.enable') : t('cards.node.toggleNodeEnabled');
 }
 
-function normalizeEdgeEquationModel(definition, equationModel = definition.equationModel) {
+// `read`: only the states the equation reads among its bindings, its parameters and the time kept, as a node's own part is kept
+// (bindingsRead); otherwise every state of both ends, which the editor offers. An equation that cannot be read keeps them all.
+function normalizeEdgeEquationModel(definition, equationModel = definition.equationModel, { read = false } = {}) {
     // A relationship with several equations (equationModel.outputs) is kept as it is: its own editor
     // (renderSeveralEquations) changes it, and nothing else may rewrite its bindings or drop its equations.
     if (Array.isArray(equationModel?.outputs)) return structuredClone(equationModel);
@@ -6389,7 +6392,7 @@ function normalizeEdgeEquationModel(definition, equationModel = definition.equat
         ? base.output
         : { role: 'target', stateId: targetNode?.states[0]?.id ?? null };
     const validation = rememberedEquationReading(base.latex, bindings, definition);
-    return { latex: base.latex ?? '', output, bindings, mathJson: validation.valid ? validation.mathJson : null };
+    return { latex: base.latex ?? '', output, bindings: read && validation.valid ? bindingsRead(bindings, validation) : bindings, mathJson: validation.valid ? validation.mathJson : null };
 }
 
 // An equation's LaTeX read as validateEquationLatex reads it, remembered by the LaTeX and the symbols it may use (all the reader reads of its
@@ -6406,12 +6409,12 @@ function rememberedEquationReading(latex, bindings, owner = null) {
     if (owner && own?.key !== key && reading) ownEquationReadings.set(owner, { key, reading });
     if (!reading) {
         const validation = validateEquationLatex(latex, bindings);
-        reading = { valid: validation.valid, mathJson: validation.valid ? validation.mathJson : null };
+        reading = { valid: validation.valid, mathJson: validation.valid ? validation.mathJson : null, symbols: validation.symbols ?? [] };
         if (equationReadings.size >= 5000) equationReadings.clear();
         equationReadings.set(key, reading);
         if (owner) ownEquationReadings.set(owner, { key, reading });
     }
-    return { valid: reading.valid, mathJson: reading.valid ? structuredClone(reading.mathJson) : null };
+    return { valid: reading.valid, mathJson: reading.valid ? structuredClone(reading.mathJson) : null, symbols: reading.symbols };
 }
 
 function captureEdgeModel(definition) {

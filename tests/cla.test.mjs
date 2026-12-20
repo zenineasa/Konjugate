@@ -9,6 +9,7 @@ const { run, parseVersion, signPhrase, collectContributors, isExempt } = require
 
 const CLA_TEXT = '# Title\n\nVersion: 1.0\n\nBody\n';
 const OWNER = { id: 1, login: 'owner', type: 'User' };
+const DEPENDABOT = { id: 49699333, login: 'dependabot[bot]', type: 'Bot' };
 const ALICE = { id: 2, login: 'alice', type: 'User' };
 const BOB = { id: 3, login: 'bob', type: 'User' };
 
@@ -96,9 +97,14 @@ test('parses the version and builds the signing phrase', () => {
     assert.throws(() => parseVersion('no version here'));
 });
 
-test('exempts the owner and bots only', () => {
+test('exempts the owner, Dependabot and GitHub Actions only', () => {
     assert.equal(isExempt(OWNER, 'Owner'), true);
-    assert.equal(isExempt({ id: 9, login: 'dependabot[bot]', type: 'Bot' }, 'owner'), true);
+    assert.equal(isExempt(DEPENDABOT, 'owner'), true);
+    assert.equal(isExempt({ id: 41898282, login: 'github-actions[bot]', type: 'Bot' }, 'owner'), true);
+    assert.equal(isExempt({ id: 11, login: 'someones-app[bot]', type: 'Bot' }, 'owner'), false);
+    assert.equal(isExempt({ id: 12, login: 'mafiadependabot[bot]', type: 'Bot' }, 'owner'), false);
+    assert.equal(isExempt({ ...DEPENDABOT, type: 'User' }, 'owner'), false);
+    assert.equal(isExempt({ ...DEPENDABOT, id: 13 }, 'owner'), false);
     assert.equal(isExempt(ALICE, 'owner'), false);
 });
 
@@ -154,14 +160,22 @@ test('a signature for an older CLA version does not count for a newer one', asyn
     assert.equal(state.statuses.at(-1).state, 'failure');
 });
 
-test('the owner and bots need no signature', async () => {
+test('the owner and Dependabot need no signature', async () => {
     const { github, state } = fakeGithub({
-        commits: [{ sha: 'abcdef123', author: OWNER }, { sha: 'bbbbbbb1', author: { id: 9, login: 'x[bot]', type: 'Bot' } }],
+        commits: [{ sha: 'abcdef123', author: OWNER }, { sha: 'bbbbbbb1', author: DEPENDABOT }],
         prUser: OWNER
     });
     await run({ github, context: prContext(), claText: CLA_TEXT });
     assert.equal(state.statuses.at(-1).state, 'success');
     assert.equal(state.comments.length, 0);
+});
+
+test('a bot not named as exempt waits like a person', async () => {
+    const app = { id: 11, login: 'someones-app[bot]', type: 'Bot' };
+    const { github, state } = fakeGithub({ commits: [{ sha: 'abcdef123', author: app }], prUser: app });
+    await run({ github, context: prContext(), claText: CLA_TEXT });
+    assert.equal(state.statuses.at(-1).state, 'failure');
+    assert.match(state.statuses.at(-1).description, /someones-app\[bot\]/);
 });
 
 test('a commit not linked to a GitHub account fails even when everyone else signed', async () => {

@@ -30,10 +30,17 @@ function signaturesPath(version) {
     return `signatures/cla-v${version}.json`;
 }
 
+// The bots this repository uses, named one by one: anyone can make a GitHub App, so a bot is not
+// exempt for being a bot. A pull request from any other bot waits for the owner, as a person's does.
+// Each is matched by its login and by its account id, which never changes and no one else can have.
+const EXEMPT_BOTS = new Map([
+    ['dependabot[bot]', 49699333],
+    ['github-actions[bot]', 41898282]
+]);
+
 function isExempt(user, repoOwner) {
     return (
-        user.type === 'Bot' ||
-        user.login.endsWith('[bot]') ||
+        (user.type === 'Bot' && EXEMPT_BOTS.get(user.login) === user.id) ||
         user.login.toLowerCase() === repoOwner.toLowerCase()
     );
 }

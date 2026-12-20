@@ -157,7 +157,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         await mkdir(join(folder, 'profiles'), { recursive: true });
         await run(process.execPath, [join(rootDirectory, 'scripts', 'buildEngine.mjs'), '--coverage']);
         // %4m: each executable's processes merge their counts into a pool of four files as they exit, rather than one file each.
-        const env = { ...process.env, LLVM_PROFILE_FILE: join(folder, 'profiles', 'konjugate-%4m.profraw') };
+        // KONJUGATE_ENGINE_PATH: a script that finds the engine itself (a live twin, an engine session, a fit, through resolveEnginePath)
+        // finds this one, as a script given it on its command line does; without it such a script failed where there is no out/engine
+        // (the coverage job), and elsewhere ran the ordinary engine, whose counts are not kept.
+        const env = { ...process.env, LLVM_PROFILE_FILE: join(folder, 'profiles', 'konjugate-%4m.profraw'), KONJUGATE_ENGINE_PATH: executable };
         console.log('The engine\'s C++ tests, with coverage…');
         try {
             await run('ctest', ['--test-dir', buildDirectory, '-C', 'RelWithDebInfo', '--output-on-failure'], { env });

@@ -23,9 +23,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { arch, platform, tmpdir } from 'node:os';
+import { platform, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { unzipSync } from 'fflate';
 import { runWithEngine } from '../../src/engineAdapter.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
 import { stripEdgeGroups } from '../../src/edgeGroups.mjs';
@@ -35,7 +34,7 @@ import { importSspSystem } from '../../src/sspImport.mjs';
 import { buildSspExport } from '../../src/sspExportBuild.mjs';
 import { compareSspRuns } from '../../src/fmuComparison.mjs';
 import { libraryPreparer, root } from '../sspFixtures.mjs';
-import { toolCases } from '../sspToolCases.mjs';
+import { fmusWithoutBinary, toolCases } from '../sspToolCases.mjs';
 import { shapeDifferences, sspShape } from '../sspShape.mjs';
 
 const scilab = process.env.KONJUGATE_SCILAB;
@@ -175,17 +174,6 @@ function shapePaths(a, b) {
         return name.replace(/\.(x1|y1|x2|y2|x|y)$/, '');
     };
     return [...new Set(shapeDifferences(a, b).map(said))];
-}
-
-// Whether every FMU in the package has a binary this computer runs.
-const platformFolders = { 'darwin arm64': ['darwin64', 'aarch64-darwin'], 'darwin x64': ['darwin64', 'x86_64-darwin'], 'win32 x64': ['win64', 'x86_64-windows'], 'win32 arm64': ['aarch64-windows'], 'linux x64': ['linux64', 'x86_64-linux'], 'linux arm64': ['aarch64-linux'] }[`${platform()} ${arch()}`] ?? [];
-function fmusWithoutBinary(pkg) {
-    const without = [];
-    for (const name of pkg.names.filter((entry) => entry.endsWith('.fmu'))) {
-        const names = Object.keys(unzipSync(pkg.read(name), { filter: (file) => file.name.startsWith('binaries/') }));
-        if (!names.some((entry) => platformFolders.some((folder) => entry.startsWith(`binaries/${folder}/`)))) without.push(basename(name));
-    }
-    return without;
 }
 
 async function runKonjugate(document, settings, what) {

@@ -31,7 +31,7 @@ import { buildSspExport } from '../../src/sspExportBuild.mjs';
 import { compareSspRuns, sspStateNames } from '../../src/fmuComparison.mjs';
 import { libraryPreparer, root } from '../sspFixtures.mjs';
 import { includedProjectPath, readIncludedProject } from '../../src/sspIncludedProject.mjs';
-import { toolCases } from '../sspToolCases.mjs';
+import { fmusWithoutBinary, toolCases } from '../sspToolCases.mjs';
 import { shapeDifferences, sspShape } from '../sspShape.mjs';
 
 const python = process.env.KONJUGATE_OMSIMULATOR_PYTHON;
@@ -275,6 +275,7 @@ try {
     await mkdir(work, { recursive: true });
     const list = await toolCases(directory);
     const prepared = [];
+    const skipped = [];
     for (const item of list) {
         // Exported under the case's name as a person names a project, spaces kept ("HeatedRoomPid in kelvin"; the part Konjugate
         // builds is named without them), but not the version's dot: the system is named after the project, and OMSimulator cannot
@@ -286,6 +287,10 @@ try {
         const ssp = join(work, `${fileSafe(item.name)}.ssp`);
         await writeFile(ssp, bytes);
         const run = item.document.runConfigurations.find((entry) => entry.id === item.document.activeRunConfigurationId) ?? item.document.runConfigurations[0];
+        // An FMU without a binary for this computer (the example FMUs are built for macOS only) runs in neither tool here: the case
+        // is skipped and said so, and its expectations are left unchecked.
+        const without = fmusWithoutBinary(readSspArchive(bytes, { fileName: `${item.name}.ssp` }));
+        if (without.length) { skipped.push({ name: item.name, without }); continue; }
         prepared.push({ ...item, plan, bytes, ssp, step: Number(run.globalTimeStep), output: Number(run.outputInterval ?? run.globalTimeStep), stop: Number(run.targetTime), csv: join(work, `${fileSafe(item.name)}.csv`), resave: join(work, `${fileSafe(item.name)} back.ssp`) });
     }
     // One OMSimulator process for each SSP: after a run fails, the process cannot create another model ("Failed to create new model").
@@ -300,6 +305,7 @@ try {
         if (driver.status !== 0) assert.fail(`${item.name}: OMSimulator's driver failed: ${driver.error?.message ?? driver.stderr?.slice(-2000)}`);
         results.set(item.name, JSON.parse(await readFile(out, 'utf8')).cases[0]);
     }
+    for (const entry of skipped) console.log(`- ${entry.name}: skipped here, no binary for this computer in ${entry.without.join(', ')}.`);
     const report = [];
     for (const item of prepared) {
         findings.cases += 1;
@@ -407,7 +413,7 @@ try {
     }
     const failures = report.filter((entry) => entry.unexplained.length || entry.unmet.length);
     assert.deepEqual(failures, [], 'Every difference with OMSimulator is a known one, and every known one is still there.');
-    console.log(`✓ OMSimulator: ${findings.cases} SSPs Konjugate exported; ${findings.described} read, ${findings.ran} run (${findings.values} values compared with Konjugate's), ${findings.saved} saved back and ${findings.reopened} of those opened and run again by Konjugate; every difference listed above is a known one.`);
+    console.log(`✓ OMSimulator: ${findings.cases} SSPs Konjugate exported; ${findings.described} read, ${findings.ran} run (${findings.values} values compared with Konjugate's), ${findings.saved} saved back and ${findings.reopened} of those opened and run again by Konjugate; every difference listed above is a known one.${skipped.length ? ` ${skipped.length} more skipped here, their FMUs having no binary for this computer.` : ''}`);
 } finally {
     // KONJUGATE_OMSIMULATOR_KEEP=1 keeps the exports, OMSimulator's results, logs and saved packages, and says where.
     if (process.env.KONJUGATE_OMSIMULATOR_KEEP) console.log(`Kept: ${work}`);

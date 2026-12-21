@@ -8,7 +8,9 @@
 // `directory`, the FMU library the checks run with.
 
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { arch, platform } from 'node:os';
+import { basename, join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
 import { installOrReuseFmu } from '../src/fmuPackage.mjs';
 import { readSspArchive, writeSspArchive } from '../src/sspPackage.mjs';
@@ -69,4 +71,15 @@ export async function toolCases(directory) {
         if (name === 'ssp1Pid') list.push({ name: `${name} SSP 1.0`, kind: name, document: opened.document, sspVersion: '1.0', fmiVersion: '2.0' });
     }
     return list;
+}
+
+// Whether every FMU in the package has a binary this computer runs.
+const platformFolders = { 'darwin arm64': ['darwin64', 'aarch64-darwin'], 'darwin x64': ['darwin64', 'x86_64-darwin'], 'win32 x64': ['win64', 'x86_64-windows'], 'win32 arm64': ['aarch64-windows'], 'linux x64': ['linux64', 'x86_64-linux'], 'linux arm64': ['aarch64-linux'] }[`${platform()} ${arch()}`] ?? [];
+export function fmusWithoutBinary(pkg) {
+    const without = [];
+    for (const name of pkg.names.filter((entry) => entry.endsWith('.fmu'))) {
+        const names = Object.keys(unzipSync(pkg.read(name), { filter: (file) => file.name.startsWith('binaries/') }));
+        if (!names.some((entry) => platformFolders.some((folder) => entry.startsWith(`binaries/${folder}/`)))) without.push(basename(name));
+    }
+    return without;
 }

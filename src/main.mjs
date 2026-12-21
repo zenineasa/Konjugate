@@ -3981,7 +3981,7 @@ ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, 
 // dialog's FMI version and platforms, each FMU node's FMU copied from the library, saved where the person says. Cancelled from the
 // building notice as FMU export is. A problem is returned as { problems } of { key, values }, which the window says.
 const sspExportSummary = (plan) => ({
-    problems: plan.problems, ssp1: plan.ssp1, unitsByName: plan.unitsByName, losses: plan.losses, sspVersion: plan.sspVersion, fmiVersion: plan.fmiVersion,
+    problems: plan.problems, ssp1: plan.ssp1, unitsByName: plan.unitsByName, losses: plan.losses, dotted: plan.dotted ?? [], sspVersion: plan.sspVersion, fmiVersion: plan.fmiVersion,
     konjugateParts: plan.konjugateParts.map((part) => part.path.replace(/^resources\//, '')), fmuFiles: plan.fmuFiles.map((file) => file.path.replace(/^resources\//, '')),
     systems: (plan.ssd?.system?.elements ?? []).filter((element) => element.kind === 'system').map((element) => element.name),
     placeholders: (plan.ssd?.system?.elements ?? []).filter((element) => element.kind === 'component' && element.source === undefined).map((element) => element.name),

@@ -85,5 +85,6 @@
     "dialogs.exportCode.sspPlaceholders": "A line of the summary in the SSP export dialog: placeholder components (from an SSP opened earlier) written back as components with no FMU. {names} is a list of names.",
     "dialogs.exportCode.sspStep": "A line of the summary in the SSP export dialog: the communication step written to the package, in seconds.",
     "dialogs.exportCode.sspUnitsByName": "A line in the SSP export dialog and notice: units Konjugate cannot express in SI base units, so another tool may not know them. {units} is a list of unit names.",
-    "dialogs.exportCode.sspLosses": "A line of the summary in the SSP export dialog; the notice after the export lists each."
+    "dialogs.exportCode.sspLosses": "A line of the summary in the SSP export dialog; the notice after the export lists each.",
+    "dialogs.exportCode.sspDots": "A warning line in the SSP export dialog, not a refusal: the export goes ahead. {names} lists the system, component or connector names that contain a dot (at most three, then \"N more\"). OMSimulator is a product name; keep it."
 }

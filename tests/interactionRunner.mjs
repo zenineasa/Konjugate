@@ -17911,6 +17911,7 @@ class Heater(Node):
                 `The dialog did not say what the SSP holds: ${await evaluate(window, `document.querySelector('#exportSspSummary').textContent + ' ' + document.querySelector('#exportCodeError').textContent`)}`, 30000);
             assert.equal(await evaluate(window, `document.querySelector('#exportCodeError').textContent`), '');
             assert.deepEqual(await evaluate(window, `[document.querySelector('#exportSsp1').disabled, document.querySelector('#exportSsp1').checked, document.querySelector('#exportSsp1Hint').textContent]`), [false, false, tr('dialogs.exportCode.ssp1Hint')]);
+            assert.equal(await evaluate(window, `document.querySelector('#exportSspDots')`), null, 'A project whose names have no dot is not warned about one.');
             assert.deepEqual(await evaluate(window, `['#exportSspFmiField', '#exportSsp1Field', '#exportFmuPlatformsField', '#exportCodeLanguageField', '#exportFmuSourcesField'].map((selector) => document.querySelector(selector).hidden)`), [false, false, false, true, true]);
             exported = await driver.captureExport(async () => {
                 await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
@@ -17941,6 +17942,28 @@ class Heater(Node):
             await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
             for (const fmu of await installedFmus().catch(() => [])) if (!before.has(`${fmu.guid} ${fmu.version}`)) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             if (exported) await rm(dirname(exported.path), { recursive: true, force: true }).catch(() => {});
+        }
+    }, { skip: !driver.capabilities.fmuExport && 'SSP export needs the desktop app' });
+
+    // File › Export › SSP… with a project named with a dot: the system is named after the project, so the dialog warns that some tools
+    // (OMSimulator, for one) cannot run it, naming it, and still offers the export (a warning, not a refusal).
+    await run('File › Export › SSP… warns about a name with a dot and still exports', async () => {
+        await putAwayLeftovers();
+        const { exportDocument, fmiExamples } = await import('../scripts/fmiExamples.mjs');
+        const thermal = await exportDocument(fmiExamples[0]);
+        try {
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(thermal)}, 'Thermal equilibrium v1.2.kjt')`);
+            await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+            await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+            await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'ssp'; format.dispatchEvent(new Event('change')); })()`);
+            await waitFor(window, `Boolean(document.querySelector('#exportSspDots'))`,
+                `The dialog did not warn about the dot: ${await evaluate(window, `document.querySelector('#exportSspSummary').textContent + ' ' + document.querySelector('#exportCodeError').textContent`)}`, 30000);
+            assert.equal(await evaluate(window, `document.querySelector('#exportSspDots').textContent`), tr('dialogs.exportCode.sspDots', { count: 1, names: 'Thermal equilibrium v1.2' }));
+            assert.equal(await evaluate(window, `document.querySelector('#exportCodeError').textContent`), '', 'A dot is not a refusal.');
+            assert.equal(await evaluate(window, `document.querySelector('#exportCodeSubmit').disabled`), false, 'The export is still offered.');
+        } finally {
+            await evaluate(window, `document.querySelector('#exportCodeDialog').open && document.querySelector('#exportCodeDialog').close()`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
         }
     }, { skip: !driver.capabilities.fmuExport && 'SSP export needs the desktop app' });
 

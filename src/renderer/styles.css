@@ -2159,6 +2159,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 /* The export dialog's word on what a host gets from the FMU, and the notices that lead on from an export (stage 7). */
 .exportFmuSummary { margin: 4px 0 10px; padding-left: 16px; color: #9fb4bd; font-size: 9px; line-height: 1.5; }
 .exportFmuSummary[hidden], #exportCodeLanguageField[hidden] { display: none; }
+.exportFmuSummary li.warning { color: #d6a35f; }
 .exportFmuNotice, .compareOriginalPanel { border-color: #2f5850; }
 .exportFmuNotice header strong, .compareOriginalPanel header strong { line-height: 1.45; user-select: text; }
 #nodeProgramFields[hidden], #nodeProgramSourceFields[hidden], #nodeProgramFmuFields[hidden] { display: none; }

@@ -113,6 +113,7 @@
     "dialogs.exportCode.sspChecking": "SSP에 담길 내용을 확인하는 중…",
     "dialogs.exportCode.sspDescription": "프로젝트를 현재 표준인 SSP 2.0의 FMU 시스템으로 만듭니다. 각 FMU 노드의 FMU는 그대로, 모델의 나머지는 Konjugate가 빌드하는 하나의 FMU가 되며, 이들의 연결 방식도 함께 담깁니다.",
     "dialogs.exportCode.sspDesktopOnly": "SSP 내보내기에는 FMU를 빌드하고 묶는 데스크톱 앱이 필요합니다.",
+    "dialogs.exportCode.sspDots": "{count, plural, other {이름 #개에 점이 있습니다: {names}. 이름은 그대로 기록되지만, 이런 이름의 시스템으로 시뮬레이션을 할 수 없는 도구도 있습니다(예: OMSimulator).}}",
     "dialogs.exportCode.sspFailed": "SSP 내보내기에 실패했습니다.",
     "dialogs.exportCode.sspFmi": "Konjugate의 FMU",
     "dialogs.exportCode.sspFmi20": "FMI 2.0",

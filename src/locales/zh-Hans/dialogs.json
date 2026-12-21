@@ -113,6 +113,7 @@
     "dialogs.exportCode.sspChecking": "正在读取 SSP 将包含的内容…",
     "dialogs.exportCode.sspDescription": "将项目导出为采用当前标准 SSP 2.0 的 FMU 系统：每个 FMU 节点的 FMU 保持原样，模型的其余部分成为 Konjugate 构建的一个 FMU，并包含它们之间的连接方式。",
     "dialogs.exportCode.sspDesktopOnly": "导出 SSP 需要桌面版应用，由它构建并打包 FMU。",
+    "dialogs.exportCode.sspDots": "{count, plural, other {# 个名称含有点号：{names}。名称将按原样写入，但有些工具（例如 OMSimulator）无法对带有此类名称的系统进行仿真。}}",
     "dialogs.exportCode.sspFailed": "SSP 导出失败。",
     "dialogs.exportCode.sspFmi": "Konjugate 的 FMU",
     "dialogs.exportCode.sspFmi20": "FMI 2.0",

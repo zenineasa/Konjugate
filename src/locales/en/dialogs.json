@@ -450,5 +450,6 @@
     "dialogs.exportCode.sspPlaceholders": "{count, plural, one {# placeholder without an FMU: {names}} other {# placeholders without an FMU: {names}}}",
     "dialogs.exportCode.sspStep": "Step: {step} s",
     "dialogs.exportCode.sspUnitsByName": "{count, plural, one {# unit written by its name only: {units}} other {# units written by their names only: {units}}}",
-    "dialogs.exportCode.sspLosses": "{count, plural, one {# thing will not come back when it is opened; the result lists it.} other {# things will not come back when it is opened; the result lists them.}}"
+    "dialogs.exportCode.sspLosses": "{count, plural, one {# thing will not come back when it is opened; the result lists it.} other {# things will not come back when it is opened; the result lists them.}}",
+    "dialogs.exportCode.sspDots": "{count, plural, one {A name has a dot: {names}. It is written as it is, but some tools (OMSimulator, for one) cannot run a system with such a name.} other {# names have a dot: {names}. They are written as they are, but some tools (OMSimulator, for one) cannot run a system with such names.}}"
 }

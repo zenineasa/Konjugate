@@ -251,6 +251,8 @@ const konjugateAnnotation = (name, attributes) => ({
 // - `problems`: what keeps it from being exported, each { key, values } (said by the window).
 // - `unitsByName`: units Konjugate cannot give SI exponents for, written by name only; `losses`: what an import of it will not have.
 // - `ssp1`: { fits, needs2: [{ key, values }] }: whether Save as SSP 1.0 is offered, and what needs 2.0.
+// - `dotted`: the names of systems, components and systems' connectors it writes with a dot, each once, as written (a warning, not a
+//   problem: some tools, OMSimulator for one, cannot run a system with such a name).
 export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', fmuPorts = () => null, stopTime = null, ownership = null } = {}) { // i18n-ignore: names and a description written into the SSP file, not shown on screen
     const ctx = {
         // SSP 1.0 builds the part Konjugate runs as FMI 2.0 (docs/proposals/ssp.md, Which SSP version).
@@ -321,9 +323,24 @@ export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fm
     losses.push(...ctx.losses);
     return {
         ssd, files: ctx.files, konjugateParts: ctx.konjugateParts, fmuFiles: [...ctx.fmuFiles.values()], problems: ctx.problems,
-        unitsByName: [...ctx.unitsByName].sort(), losses, ssp1, sspVersion, fmiVersion: ctx.fmiVersion, name: projectName, fileName: ctx.name,
+        unitsByName: [...ctx.unitsByName].sort(), losses, ssp1, dotted: dottedNames(ssd.system), sspVersion, fmiVersion: ctx.fmiVersion, name: projectName, fileName: ctx.name,
         runConfiguration: runConfiguration ? { globalTimeStep: runConfiguration.globalTimeStep, outputInterval: runConfiguration.outputInterval ?? runConfiguration.globalTimeStep, ...(Number.isFinite(target) && target > 0 ? { targetTime: target } : {}) } : null
     };
+}
+
+// The names with a dot in `system` and the systems inside it: each system's name and connectors, each component's name. A
+// component's connectors are its FMU's variable names, where FMI's structured names have dots ("Body.Temperature") and tools run
+// them; OMSimulator cannot run a system whose name has a dot (tests/fixtures/ssp/omsimulator/README.md, "Names with a space or a dot").
+export function dottedNames(system) {
+    const names = new Set();
+    const visit = (item) => {
+        if (item.name?.includes('.')) names.add(item.name);
+        if (item.kind !== 'system') return;
+        for (const connector of item.connectors ?? []) if (connector.name?.includes('.')) names.add(connector.name);
+        for (const element of item.elements ?? []) visit(element);
+    };
+    visit(system);
+    return [...names];
 }
 
 // The .ssp for a plan: its files, each Konjugate part's FMU (`konjugateFmus`, { path: bytes }), each FMU node's FMU (`fmuBytes`,

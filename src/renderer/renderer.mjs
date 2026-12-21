@@ -12197,7 +12197,15 @@ async function refreshSspExportCheck() {
     if (checked.step) lines.push(t('dialogs.exportCode.sspStep', { step: checked.step }));
     if (checked.unitsByName.length) lines.push(t('dialogs.exportCode.sspUnitsByName', { count: checked.unitsByName.length, units: joinList(checked.unitsByName) }));
     if (checked.losses.length) lines.push(t('dialogs.exportCode.sspLosses', { count: checked.losses.length }));
-    summary.replaceChildren(...lines.map(listItem));
+    const items = lines.map(listItem);
+    // A name with a dot is written as it is; some tools cannot run a system with one (tests/fixtures/ssp/omsimulator/README.md).
+    const dotted = checked.dotted ?? [];
+    if (dotted.length) {
+        const names = dotted.slice(0, 3);
+        if (dotted.length > 3) names.push(t('dialogs.exportCode.sspMore', { count: dotted.length - 3 }));
+        items.push(Object.assign(listItem(t('dialogs.exportCode.sspDots', { count: dotted.length, names: joinList(names) })), { id: 'exportSspDots', className: 'warning' }));
+    }
+    summary.replaceChildren(...items);
     $('#exportCodeError').textContent = checked.problems.map((problem) => t(problem.key, problem.values)).join(' ');
 }
 $('#exportSspFmi').addEventListener('change', () => { void refreshSspExportCheck(); });

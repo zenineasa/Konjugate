@@ -19,7 +19,7 @@ import { readSspArchive } from '../src/sspPackage.mjs';
 import { sspProjectDocument } from '../src/sspImport.mjs';
 import { normalizeSspImport, normalizeSspKept } from '../src/sspImportRecord.mjs';
 import { settingRelationship } from '../src/boxPorts.mjs';
-import { assembleSspPackage, partNameOf, planSspExport, settingTransformOf, sspReadme, sspUnitOf, transformationFor } from '../src/sspExport.mjs';
+import { assembleSspPackage, dottedNames, partNameOf, planSspExport, settingTransformOf, sspReadme, sspUnitOf, transformationFor } from '../src/sspExport.mjs';
 import { compareSspRuns, sspStateNames } from '../src/fmuComparison.mjs';
 import { t as tr } from '../src/i18n.mjs';
 import { fixtures, root } from './sspFixtures.mjs';
@@ -287,6 +287,34 @@ test('FMU nodes, root ports, exposed parameters and the part Konjugate builds in
     assert.deepEqual(planSspExport(document, { fmuPorts: () => null }).problems, [{ key: 'sspExport.problem.fmuMissing', values: { name: 'Plant' } }]);
     if (schemaSkip) return t.skip(schemaSkip);
     await assertPlanValid(plan);
+});
+
+test('Names with a dot are said once each, as written: the system, a component, a system\'s connector; not a component\'s connectors', () => {
+    const fmus = new Map([['Plant', describedFmu('Plant', ['u'], ['y.out:m'])]]);
+    const plant = fmus.get('Plant');
+    const document = (nodeName, parameterName) => ({
+        format: 'konjugate', version: 1, metadata: { units: 'SI' },
+        runConfigurations: [{ id: 50, name: 'Run', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 1 }], activeRunConfigurationId: 50,
+        sharedParameters: [{ id: 60, name: parameterName, symbol: 'gain', value: 4, mode: 'constant', exposed: true }],
+        nodes: [
+            {
+                id: 1, name: nodeName, position: [0, 0, 0], sourceTerms: [], states: [{ id: 2, name: 'y', symbol: 'y', initialValue: 0, unit: 'm', kind: 'update' }],
+                implementation: { kind: 'fmi', fmuId: plant.guid, fmuVersion: plant.version, fmuSha256: plant.ports.about.archiveSha256, outputs: [{ key: 'yOut', stateId: 2 }], bindings: [{ key: 'u', kind: 'state', nodeId: 3, stateId: 4 }] }
+            },
+            { id: 3, name: 'Drive', position: [-6, 0, 0], sourceTerms: [], states: [{ id: 4, name: 'Level', symbol: 'level', initialValue: 1, unit: '', kind: 'rate' }] }
+        ],
+        edges: []
+    });
+    const plan = planSspExport(document('Plant v1.2', 'gain.k'), { name: 'Loop 1.0', fmuPorts: portsFrom(fmus) });
+    assert.deepEqual(plan.problems, []);
+    assert.deepEqual(plan.dotted, ['Loop 1.0', 'gain.k', 'Plant v1.2'], 'The part Konjugate builds offers Drive.Level and the FMU y.out, FMI\'s structured names, not said.');
+    assert.deepEqual(planSspExport(document('Plant', 'gain'), { name: 'Loop', fmuPorts: portsFrom(fmus) }).dotted, [], 'No dot, no line.');
+    // A nested system's name and connectors, each name once.
+    const system = { kind: 'system', name: 'Top', connectors: [], elements: [
+        { kind: 'system', name: 'Sub.a', connectors: [{ name: 'in.1' }, { name: 'out' }], elements: [{ kind: 'component', name: 'Pass.b', connectors: [{ name: 'u.v' }] }] },
+        { kind: 'component', name: 'Pass.b', connectors: [] }
+    ] };
+    assert.deepEqual(dottedNames(system), ['Sub.a', 'in.1', 'Pass.b']);
 });
 
 test('A unit Konjugate cannot read is written by name and said', () => {

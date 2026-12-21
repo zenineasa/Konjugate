@@ -113,6 +113,7 @@
     "dialogs.exportCode.sspChecking": "SSP に入る内容を確認しています…",
     "dialogs.exportCode.sspDescription": "プロジェクトを、現在の標準である SSP 2.0 の FMU のシステムにします。各 FMU ノードの FMU はそのまま、モデルの残りの部分は Konjugate がビルドする 1 つの FMU になり、それらのつながりも含まれます。",
     "dialogs.exportCode.sspDesktopOnly": "SSP のエクスポートには、FMU をビルドしてまとめるデスクトップアプリが必要です。",
+    "dialogs.exportCode.sspDots": "{count, plural, other {名前 # 個にドットが含まれています：{names}。名前はそのまま書き込まれますが、このような名前のシステムをシミュレーションできないツールもあります（OMSimulator など）。}}",
     "dialogs.exportCode.sspFailed": "SSP のエクスポートに失敗しました。",
     "dialogs.exportCode.sspFmi": "Konjugate の FMU",
     "dialogs.exportCode.sspFmi20": "FMI 2.0",

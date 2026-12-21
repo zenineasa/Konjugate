@@ -113,6 +113,7 @@
     "dialogs.exportCode.sspChecking": "Leyendo lo que contendrá el SSP…",
     "dialogs.exportCode.sspDescription": "El proyecto como un sistema de FMU en SSP 2.0, el estándar actual: la FMU de cada nodo FMU tal cual, el resto del modelo como una FMU que compila Konjugate, y cómo se conectan.",
     "dialogs.exportCode.sspDesktopOnly": "La exportación SSP requiere la aplicación de escritorio, que compila y empaqueta las FMU.",
+    "dialogs.exportCode.sspDots": "{count, plural, one {Un nombre tiene un punto: {names}. Se escribe tal cual, pero algunas herramientas (OMSimulator, por ejemplo) no pueden hacer la simulación de un sistema con un nombre así.} many {# nombres tienen un punto: {names}. Se escriben tal cual, pero algunas herramientas (OMSimulator, por ejemplo) no pueden hacer la simulación de un sistema con nombres así.} other {# nombres tienen un punto: {names}. Se escriben tal cual, pero algunas herramientas (OMSimulator, por ejemplo) no pueden hacer la simulación de un sistema con nombres así.}}",
     "dialogs.exportCode.sspFailed": "Falló la exportación SSP.",
     "dialogs.exportCode.sspFmi": "FMU de Konjugate",
     "dialogs.exportCode.sspFmi20": "FMI 2.0",

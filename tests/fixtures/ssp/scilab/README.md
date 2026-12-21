@@ -7,7 +7,7 @@ Downloads used (22 December 2026), from https://www.scilab.org/download/2027.0.0
 
 ## What the check does
 
-For each SSP tests/sspToolCases.mjs exports (OMSimulator's cases: the FMI examples as a part Konjugate builds, each example FMU beside a Konjugate part, the PID controller, in kelvin, a nested system, components as their own FMUs, the project included, and the hand-written systems), Scilab opens it with `scicosDiagramToScilab` (as Xcos opens a file), says what it sees (its FMU blocks with their files and port labels, its SSP connector blocks, its links) and saves it back as SSP; Konjugate then opens what Scilab saved and runs it with the exported settings, beside its own run of the export. On macOS on 22 December 2026: 33 exports, 24 read and saved back by Scilab, all 24 opened by Konjugate and run again bit for bit but one (below). In every file Scilab read, it saw exactly the components, system connectors and connections Konjugate wrote.
+For each SSP tests/sspToolCases.mjs exports (OMSimulator's cases: the FMI examples as a part Konjugate builds, each example FMU beside a Konjugate part, the PID controller, in kelvin, a nested system, components as their own FMUs, the project included, and the hand-written systems), Scilab opens it with `scicosDiagramToScilab` (as Xcos opens a file), says what it sees (its FMU blocks with their files and port labels, its SSP connector blocks, its links) and saves it back as SSP; Konjugate then opens what Scilab saved and runs it with the exported settings, beside its own run of the export. On macOS on 22 December 2026: 33 exports, 24 read and saved back by Scilab, all 24 opened by Konjugate and run again bit for bit but one (below). In every file Scilab read, it saw exactly the components, system connectors and connections Konjugate wrote. On Windows x64 the same day: the same 24 read and saved back with the same differences, and the 11 whose FMUs all carry a Windows binary run again by Konjugate (the shipped example FMUs are built for Apple silicon only).
 
 ## What Scilab does differently
 
@@ -27,7 +27,7 @@ Saving:
 Running (not part of the check):
 
 - Scilab runs FMUs only on Windows and Linux on x86-64 (`loadFMU`: "FMU not supported" elsewhere), so on macOS a diagram with FMU blocks simulates nothing.
-- On Windows x64, its SSP import leaves each FMU block unfinished (no simulation function until Xcos re-evaluates it), marks every FMU block "cs 2.0", so an FMI 3.0 FMU refuses to load ("fmuImpl "cs 2.0" must be in the set {"cs 3.0"}"), and the parameter connectors it turned into inputs are left unconnected, so the blocks are ignored ("Block is ignored because of undefined input(s)"). A run of Konjugate's exports in Scilab was therefore not compared.
+- On Windows x64, its SSP import leaves each FMU block unfinished (no simulation function until Xcos re-evaluates it), marks every FMU block "cs 2.0", so an FMI 3.0 FMU refuses to load ("fmuImpl "cs 2.0" must be in the set {"me 3.0", "cs 3.0"}"), and the parameter connectors it turned into inputs are left unconnected, so the blocks are ignored ("Block is ignored because of undefined input(s)"). A run of Konjugate's exports in Scilab was therefore not compared.
 
 ## easySSP's file in Scilab's tests
 

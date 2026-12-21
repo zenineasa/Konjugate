@@ -97,7 +97,6 @@
     "fmuComparison.where": "{name} at t = {time} s",
     "sspComparison.identical": "Identical: the SSP gives {model}'s results bit for bit ({states, plural, one {# state} other {# states}}, {count, plural, one {# value} other {# values}} compared).",
     "sspComparison.lastBits": "Equal except for rounding in the last bits: the largest difference from {model}'s run is {difference} ({name} at t = {time} s).",
-    "sspComparison.lastBitsWhy": "On this computer the FMU Konjugate built rounds a multiply-add once where Konjugate's own run rounds it twice, which can change the last digits of a result and of what follows from it; nothing else differs.",
     "sspComparison.largest": "Not the same: the largest difference from {model}'s run is {difference} ({name} at t = {time} s). None was expected, so this is a bug in Konjugate.",
     "sspComparison.first": "The first difference is in {name} at t = {time} s: {original} in the original, {opened} in the SSP.",
     "sspComparison.notCompared": "Nothing compared: no state of {model} has the same name in the opened SSP.",

@@ -237,7 +237,7 @@ export function symbolTexts(symbols, language) {
     return new Map(Array.from(symbols, ([key, value]) => [key, symbolText(value, language)]));
 }
 
-export function emitExpression(node, symbols, operators) {
+function emitExpressionText(node, symbols, operators) {
     if ('literal' in node) return doubleLiteral(node.literal);
     if ('boolean' in node) return operators[node.boolean ? 'True' : 'False'];
     if ('symbol' in node) {
@@ -249,7 +249,21 @@ export function emitExpression(node, symbols, operators) {
     if (!emitter) throw new Error(`Unsupported executable operation: ${node.op}.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
     const minimum = minimumArgumentCounts[node.op] ?? 0;
     if (node.args.length < minimum) throw new Error(`An expression is missing an argument for ${node.op}.`); // i18n-ignore: the model passed validation before this: a bug if a person ever meets it
-    return emitter(node.args.map((argument) => emitExpression(argument, symbols, operators)), node.args);
+    return emitter(node.args.map((argument) => emitExpressionText(argument, symbols, operators)), node.args);
+}
+
+// Whether an expression multiplies: a product a C++ compiler contracting multiply-adds could fuse with a sum, in the expression or in the
+// code around it (a switching function's left - right).
+const multiplies = (node) => node.op === 'Multiply' || (node.args ?? []).some(multiplies);
+
+// An expression as code. In C++, one that multiplies is written in KONJUGATE_AS_INTERPRETED (cppAsInterpretedDefinition), each
+// operation rounded on its own as the engine's interpreter rounds it (engine/src/executionPlan.cpp, runInstructions): on macOS, where the
+// engine and the code Konjugate builds contract multiply-adds (engine/src/cppToolchain.cpp, fpContractFlag), the compiler would otherwise
+// round a * b + c once where the engine rounds it twice. What the engine works out in its own C++ (an Euler step, a schedule, a unit
+// conversion) is written as the same C++ outside expressions, and rounds as the engine's build does.
+export function emitExpression(node, symbols, operators) {
+    const text = emitExpressionText(node, symbols, operators);
+    return operators === cppOperators && multiplies(node) ? `KONJUGATE_AS_INTERPRETED(${text})` : text;
 }
 
 // ---- event location (docs/proposals/integrators.md, Event location): as engine/src/eventLocation.cpp, every comparison by order in a
@@ -1696,6 +1710,48 @@ const resetMessages = (reset) => ({
 const cppStringText = (text) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 const pythonStringText = (text) => text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\{/g, '{{').replace(/\}/g, '}}');
 
+// KONJUGATE_AS_INTERPRETED(expression): the expression's value, each operation rounded on its own, by a lambda whose body contracts no
+// multiply-add (clang's pragma, for macOS's -ffp-contract=on and Zig's clang; GCC and MSVC build Konjugate's code with no contraction already).
+const cppAsInterpretedDefinition = [
+    '#ifndef KONJUGATE_AS_INTERPRETED',
+    '#if defined(__clang__)',
+    '#define KONJUGATE_AS_INTERPRETED(...) ([&]() { _Pragma("clang fp contract(off)") return (__VA_ARGS__); }())',
+    '#else',
+    '#define KONJUGATE_AS_INTERPRETED(...) (__VA_ARGS__)',
+    '#endif',
+    '#endif'
+].join('\n');
+
+// For tests only, never an export setting: the same macro rounding each expression's multiply-adds once (clang's pragma, with the
+// instruction allowed on x86-64, whose baseline has none), as a compiler contracting them would, while the code around it keeps the
+// build's own rounding. A test builds it to check that it differs from the engine (so the engine's rounding is what the build keeps) and
+// to name the multiply-add when an export does not match. A compiler that cannot be told to (GCC, MSVC) stops at the #error. On x86-64 the
+// lambda asks for FMA itself, so it is not inlined into callers built without it: for correctness tests only, never for timing.
+export const fusedRoundingUnavailable = 'KONJUGATE_FUSED_ROUNDING_NEEDS_CLANG';
+const cppFusedDefinition = [
+    '#ifndef KONJUGATE_AS_INTERPRETED',
+    '#if defined(__clang__) && defined(__x86_64__)',
+    '#define KONJUGATE_AS_INTERPRETED(...) ([&]() __attribute__((target("fma"))) { _Pragma("clang fp contract(on)") return (__VA_ARGS__); }())',
+    '#elif defined(__clang__)',
+    '#define KONJUGATE_AS_INTERPRETED(...) ([&]() { _Pragma("clang fp contract(on)") return (__VA_ARGS__); }())',
+    '#else',
+    `#error ${fusedRoundingUnavailable}`,
+    '#endif',
+    '#endif'
+].join('\n');
+
+// C++ `source` with KONJUGATE_AS_INTERPRETED defined after its `includes` when an expression in it uses it, as the Python program
+// defines _divide only when it divides. `rounding` is 'engine' (each operation on its own, what every export writes) or, for tests only,
+// 'fused' (cppFusedDefinition).
+export function withAsInterpretedDefinition(source, includes, rounding = 'engine') {
+    if (rounding !== 'engine' && rounding !== 'fused') throw new Error(`Unknown rounding: ${rounding}.`); // i18n-ignore: a test's own option
+    const definition = rounding === 'fused' ? cppFusedDefinition : cppAsInterpretedDefinition;
+    if (!source.includes('KONJUGATE_AS_INTERPRETED(')) return source;
+    // The includes are the place: a source without them would use the macro undefined, which no compiler should be left to find.
+    if (!includes || !source.includes(includes)) throw new Error('KONJUGATE_AS_INTERPRETED is used but the source has no includes block to define it after.'); // i18n-ignore: a bug in code generation if a person ever meets it
+    return source.replace(includes, () => `${includes}\n${definition}`);
+}
+
 // Each node's reset functions are kept out of line: inlined, a thousand nodes' made one function the compiler took over ten minutes
 // to optimise (its time grows faster than the function), and apart they compile in about two. Nothing a value is changes: contraction
 // stays within a statement. A compiler without GCC's attribute (MSVC) inlines as it likes, and one's own definition is kept.
@@ -2534,6 +2590,8 @@ export function generateStandaloneProgram(document, kind, options = {}) {
     const meta = {
         switching,
         globalTimeStep, outputInterval, defaultTargetTime: document.exportDefaultTargetTime ?? 1, parallelism, method, stepsPerGlobalStep: stepsPerGlobalStepOf(runConfiguration),
+        // For tests only: 'fused' builds each expression's multiply-adds rounded once (withAsInterpretedDefinition).
+        rounding: options.rounding ?? 'engine',
         // Adaptive (Dormand–Prince 5(4)): its tolerances, every state's absolute one (its own where it sets one), and its fixed steps,
         // when a run configuration turns its error control off with steps per global step (0: the error control chooses).
         // Stiff (Rodas4) the same, with what its Jacobian is built from: the states each state's derivative reads, and whether a stage
@@ -4060,7 +4118,7 @@ function generateCpp(model, providers, meta, document) {
         '    };'
     ];
 
-    return [
+    const source = [
         header,
         includes,
         '',
@@ -4129,6 +4187,7 @@ function generateCpp(model, providers, meta, document) {
         '}',
         ''
     ].filter((line) => line !== null).join('\n');
+    return withAsInterpretedDefinition(source, includes, meta.rounding);
 }
 
 export const cppSdkNamespace = `namespace konjugate::sdk::v1 {

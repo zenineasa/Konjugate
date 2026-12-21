@@ -60,6 +60,7 @@
         "test:arrayExportLoops": "npm run build:engine && node tests/engine/arrayExportLoops.mjs",
         "test:fmiPortsExport": "npm run build:engine && node tests/engine/fmiPortsExportFidelity.mjs",
         "test:fmiRoundTrip": "npm run build:engine && node tests/engine/fmiRoundTrip.mjs",
+        "test:multiplyAddRounding": "npm run build:engine && node tests/engine/multiplyAddRounding.mjs",
         "test:fmiImportFidelity": "npm run build:engine && node tests/engine/fmiImportFidelity.mjs",
         "test:fmi3ImportFidelity": "npm run build:engine && node tests/engine/fmi3ImportFidelity.mjs",
         "test:fmiStartValues": "npm run build:engine && node tests/engine/fmiStartValues.mjs",

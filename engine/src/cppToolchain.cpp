@@ -403,7 +403,9 @@ bool namesMsvc(const std::string& compiler) {
 // engine is AppleClang with -ffp-contract=on; never on Linux, where it is GCC (11.4 on the release's ubuntu-22.04 runners, which before
 // GCC 14 treats "on" as "off") and never on Windows, where it is MSVC under /fp:precise, which generates no contractions since Visual
 // Studio 2022. Clang, and so Zig, fuses within an expression under "on": an FMU Zig built for aarch64 Linux that way differed from the
-// Linux engine in the last bits (the release check, 6 of 16 cases). x86-64 without FMA rounds the same either way.
+// Linux engine in the last bits (the release check, 6 of 16 cases). x86-64 without FMA rounds the same either way. What this flag fuses
+// is the C++ the engine and the exports share (an Euler step, a schedule): an equation, which the engine interprets one operation at a
+// time, is written by the export so that nothing in it fuses (src/codeExport.mjs, KONJUGATE_AS_INTERPRETED).
 const char* fpContractFlag(bool macTarget) { return macTarget ? "-ffp-contract=on" : "-ffp-contract=off"; }
 // The compiler's whole argument list for buildNativeArtifact, the paths already absolute. Shared with nativeArtifactIdentity, which
 // gives it stand-ins for the paths, so a build cache keyed by it changes exactly when the arguments do.

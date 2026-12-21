@@ -12315,7 +12315,7 @@ async function startSspCompare({ offer, original }) {
         const comparison = compareSspRuns({
             original: { document: original.document, samples: before.result.samples, settings: configuration },
             opened: { document: serializeProjectDocument(), samples: after.result.samples, settings: openedConfiguration },
-            modelName: original.modelName, contractsMultiplyAdd: isMac
+            modelName: original.modelName
         });
         $('#sspCompareTitle').textContent = comparison.title;
         $('#sspCompareLines').replaceChildren(...comparison.lines.map(listItem));

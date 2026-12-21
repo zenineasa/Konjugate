@@ -3,10 +3,11 @@
 // Konjugate → SSP → Konjugate (docs/proposals/ssp.md, stage 4, The round trip): projects exported as SSP by File › Export › SSP…'s
 // own code (src/sspExportBuild.mjs), each SSD and parameter set checked against the official schemas, the package opened again as
 // the app opens one (src/sspImport.mjs), and both run with the same settings, their states compared by name as Open it and compare
-// does (src/fmuComparison.mjs compareSspRuns). Expected: the same numbers, bit for bit. The part Konjugate builds is an FMU of
-// Konjugate's FMU export, which on macOS contracts a multiply-add as the engine's own build does there; where the engine's
-// interpreter rounds such an expression twice, the two can differ in the last bits (src/fmuRecipes.mjs, konjugateCompilerOptions),
-// and the comparison says so. Anything more is a failure, named by its first state and time.
+// does (src/fmuComparison.mjs compareSspRuns). Expected: the same numbers, bit for bit, on every platform: the part Konjugate builds is
+// an FMU of Konjugate's FMU export, which rounds each equation as the engine's interpreter does (src/codeExport.mjs,
+// KONJUGATE_AS_INTERPRETED). A case that is not bit for bit fails, named by its first state and time; before it fails, its export is built
+// again with each multiply-add rounded once and run, and the failure says whether the difference is that rounding
+// (tests/engine/fixtures/multiplyAddRounding.mjs; tests/engine/multiplyAddRounding.mjs holds both roundings on a model made for it).
 //
 // The projects:
 //   1. The shipped FMI examples (scripts/fmiExamples.mjs): ThermalEquilibrium, SpringMassDamper and HeatedRoom (a C++ program),
@@ -38,6 +39,7 @@ import { compareSspRuns } from '../../src/fmuComparison.mjs';
 import { exampleFolder, exportDocument, fmiExamples } from '../../scripts/fmiExamples.mjs';
 import { libraryPreparer, root, fixtures } from '../sspFixtures.mjs';
 import { fmuBesideKonjugate, kelvinPid, nestedWithKonjugatePart } from '../sspExportCases.mjs';
+import { buildFused, mismatchMessage } from './fixtures/multiplyAddRounding.mjs';
 
 const engineOptions = { applicationPath: root, resourcesPath: '', packaged: false };
 const xmllint = ['/usr/bin/xmllint', '/opt/homebrew/bin/xmllint', '/usr/local/bin/xmllint'].find((path) => existsSync(path))
@@ -45,7 +47,7 @@ const xmllint = ['/usr/bin/xmllint', '/opt/homebrew/bin/xmllint', '/usr/local/bi
 const schemaFiles = { ssd: 'SystemStructureDescription.xsd', ssv: 'SystemStructureParameterValues.xsd', ssb: 'SystemStructureSignalDictionary.xsd' };
 
 const directory = await mkdtemp(join(tmpdir(), 'konjugateSspExport-'));
-const summary = { exports: 0, identical: 0, lastBits: 0, values: 0, schemaChecked: 0 };
+const summary = { exports: 0, values: 0, schemaChecked: 0 };
 
 // Every SSD, parameter set and signal dictionary of an export, against the official schema of its version.
 async function assertSchemaValid(plan, what) {
@@ -79,16 +81,26 @@ async function run(document, configuration, what) {
     return outcome.result.samples;
 }
 
-// Exports `document`, checks the files, opens the package, runs both and compares. Returns the comparison.
-// `expect` is the comparison's status: 'identical' everywhere, but for the cases whose built FMU contracts a multiply-add on macOS,
-// 'lastBits' there, held to `maxUlps` units in the last place (the observed difference, with little room). `notCompared` lists exactly
-// the states the opened SSP cannot show.
-async function roundTrip(document, { what, sspVersion = '2.0', fmiVersion = '2.0', expectParts = null, expect = 'identical', maxUlps = 0, notCompared: expectedNotCompared = [] }) {
-    const { bytes, plan } = await buildSspExport(structuredClone(document), { fmuDirectory: directory, engineOptions, name: what.replace(/[^A-Za-z0-9 ]+/g, ' ').trim(), sspVersion, fmiVersion });
+// The SSP of `document` opened again as the app opens one: { bytes, plan, opened }. `build` goes to each part's FMU export (the
+// rounding a test asks for, and the compiler that can build it).
+async function exportAndOpen(document, { what, sspVersion, fmiVersion, build = {} }) {
+    const { bytes, plan } = await buildSspExport(structuredClone(document), { fmuDirectory: directory, engineOptions, name: what.replace(/[^A-Za-z0-9 ]+/g, ' ').trim(), sspVersion, fmiVersion, build });
+    const opened = await importSspSystem(readSspArchive(bytes, { fileName: `${what}.ssp` }), { prepareFmu: libraryPreparer(directory) });
+    return { bytes, plan, opened };
+}
+
+// Whether two runs of the same project are the same, bit for bit: every sample's time and every state's value.
+const sameRun = (a, b) => a.length === b.length && a.every((sample, index) => sample.time === b[index].time && sample.states.length === b[index].states.length
+    && sample.states.every((state, column) => state.stateId === b[index].states[column].stateId && Object.is(state.value, b[index].states[column].value)));
+
+// Exports `document`, checks the files, opens the package, runs both and compares: bit for bit, or a failure that says whether the
+// difference is multiply-add rounding (the export built again with each multiply-add rounded once, and run). Returns the comparison.
+// `notCompared` lists exactly the states the opened SSP cannot show.
+async function roundTrip(document, { what, sspVersion = '2.0', fmiVersion = '2.0', expectParts = null, notCompared: expectedNotCompared = [] }) {
+    const { plan, opened } = await exportAndOpen(document, { what, sspVersion, fmiVersion });
     assert.equal(plan.sspVersion, sspVersion);
     if (expectParts !== null) assert.equal(plan.konjugateParts.length, expectParts, `${what}: ${plan.konjugateParts.length} parts Konjugate builds, not ${expectParts}.`);
     await assertSchemaValid(plan, what);
-    const opened = await importSspSystem(readSspArchive(bytes, { fileName: `${what}.ssp` }), { prepareFmu: libraryPreparer(directory) });
     assert.deepEqual(opened.report.notBroughtIn, [], `${what}: everything Konjugate exported comes back in.`);
     const configuration = document.runConfigurations.find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations[0];
     const settings = { targetTime: configuration.targetTime, globalTimeStep: configuration.globalTimeStep, outputInterval: configuration.outputInterval ?? configuration.globalTimeStep };
@@ -100,18 +112,25 @@ async function roundTrip(document, { what, sspVersion = '2.0', fmiVersion = '2.0
     const openedSettings = { targetTime: settings.targetTime, globalTimeStep: openedRun.globalTimeStep, outputInterval: openedRun.outputInterval };
     const original = await run(document, settings, `${what} (original)`);
     const back = await run(opened.document, openedSettings, `${what} (opened)`);
-    const comparison = compareSspRuns({ original: { document, samples: original, settings }, opened: { document: opened.document, samples: back, settings: openedSettings }, modelName: what, contractsMultiplyAdd: process.platform === 'darwin' });
+    const comparison = compareSspRuns({ original: { document, samples: original, settings }, opened: { document: opened.document, samples: back, settings: openedSettings }, modelName: what });
     assert.ok(comparison.values > 0, `${what}: no state was compared (${comparison.title}).`);
     assert.equal(comparison.values, comparison.compared * original.length, `${what}: every state compared at every time of the original's run.`);
     assert.deepEqual(comparison.notInExport, expectedNotCompared, `${what}: the states the opened SSP does not show.`);
-    const status = comparison.status.replace(/Partial$/, '').replace(/^identical$/, 'identical');
-    assert.equal(status, expect, `${what}: ${comparison.title} ${comparison.lines.join(' ')}`);
-    if (expect === 'lastBits') assert.ok(comparison.largestUlps <= maxUlps, `${what}: the last-bits difference reached ${comparison.largestUlps.toFixed(2)} units in the last place, more than the ${maxUlps} expected.`);
+    if (!comparison.status.startsWith('identical')) {
+        // The second build only when the first does not match: each multiply-add rounded once, run as the opened one was.
+        const again = await buildFused(async (compiler) => {
+            const fused = await exportAndOpen(document, { what, sspVersion, fmiVersion, build: { rounding: 'fused', ...(compiler ? { compiler } : {}) } });
+            return run(fused.opened.document, openedSettings, `${what} (opened, built with each multiply-add rounded once)`);
+        }, directory);
+        const fusedComparison = again.skipped ? null : compareSspRuns({ original: { document, samples: original, settings }, opened: { document: opened.document, samples: again.value, settings: openedSettings }, modelName: what });
+        const fused = again.skipped ? { skipped: again.skipped } : { matchesEngine: fusedComparison.status.startsWith('identical'), matchesExport: sameRun(again.value, back) };
+        const first = comparison.first && { name: comparison.first.name, time: comparison.first.time, original: comparison.first.original, export: comparison.first.opened };
+        assert.fail(`${mismatchMessage(what, first, fused)} ${comparison.title} ${comparison.lines.join(' ')}`);
+    }
     summary.exports += 1;
     summary.values += comparison.values;
-    if (comparison.largest === 0) summary.identical += 1; else summary.lastBits += 1;
     const notCompared = comparison.notInExport.length ? `; inside the part Konjugate built, not compared: ${comparison.notInExport.join(', ')}` : '';
-    console.log(`✓ ${what} (SSP ${sspVersion}, FMI ${plan.fmiVersion}): ${comparison.largest === 0 ? 'bit for bit' : `to the last bits (largest ${comparison.largest.toExponential(2)}, ${comparison.largestUlps.toFixed(2)} units in the last place; the first in ${comparison.first.name} at t = ${comparison.first.time} s)`} over ${comparison.compared} states, ${comparison.values} values${notCompared}.`);
+    console.log(`✓ ${what} (SSP ${sspVersion}, FMI ${plan.fmiVersion}): bit for bit over ${comparison.compared} states, ${comparison.values} values${notCompared}.`);
     return { comparison, plan, opened };
 }
 
@@ -143,11 +162,11 @@ try {
     const bundle = await decodeProjectBundle(await readFile(join(root, 'examples', 'pidController', 'HeatedRoomPid.kjt')));
     for (const attachment of bundle.attachments ?? []) await installOrReuseFmu(directory, Buffer.from(attachment.buffer));
     const pid = JSON.parse(bundle.content);
-    // On macOS the FMU Konjugate builds contracts a multiply-add the engine rounds twice (src/fmuRecipes.mjs), which changes the last bits
-    // of the room's temperature (12.5 units in the last place at most, observed); elsewhere it is bit for bit. Room.Heater is the built FMU's input, set from PidController.command,
-    // which is compared: the SSP shows the connection, not a state of its own.
+    // Its room's heat balance, P·heater − UA·(T − outside), is a multiply-add the engine rounds as two operations: bit for bit only as the
+    // export writes it (KONJUGATE_AS_INTERPRETED). Room.Heater is the built FMU's input, set from PidController.command, which is
+    // compared: the SSP shows the connection, not a state of its own.
     for (const fmiVersion of ['2.0', '3.0']) {
-        await roundTrip(pid, { what: 'HeatedRoomPid', fmiVersion, expectParts: 1, expect: process.platform === 'darwin' ? 'lastBits' : 'identical', maxUlps: 16, notCompared: ['Room.Heater'] });
+        await roundTrip(pid, { what: 'HeatedRoomPid', fmiVersion, expectParts: 1, notCompared: ['Room.Heater'] });
     }
 
     // ---- 3b. SSP 1.0: an FMI 2.0 FMU node and a part Konjugate runs, connected through a unit conversion -------------------------
@@ -171,7 +190,7 @@ try {
     assert.ok(nestedPlan.ssd.system.elements.some((element) => element.kind === 'system' && element.name === 'Sub'), 'The nested system stays a nested system.');
     assert.ok(nestedPlan.ssd.system.connectors.some((connector) => connector.name === 'probeOut' && connector.kind === 'output'), 'The new root port is a system connector.');
 
-    console.log(`✓ Konjugate → SSP → Konjugate: ${summary.exports} exports opened and run again, ${summary.identical} bit for bit and ${summary.lastBits} to the last bits (macOS's contracted multiply-add in Konjugate's built FMU), ${summary.values} values compared; ${summary.schemaChecked} SSD, SSV and SSB files valid against the official schemas.`);
+    console.log(`✓ Konjugate → SSP → Konjugate: ${summary.exports} exports opened and run again, every one bit for bit, ${summary.values} values compared; ${summary.schemaChecked} SSD, SSV and SSB files valid against the official schemas.`);
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

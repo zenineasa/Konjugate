@@ -215,13 +215,13 @@ const runSettings = (settings) => settings ? { globalTimeStep: Number(settings.g
 
 // The two runs compared: { status, title, lines, compared, values, mismatches, largest, largestUlps, first, identical, lastBitsOnly,
 // notInExport, timesDiffer, settingsDiffer }. `original` and `opened` are each { document, samples, settings? } (settings: the run's
-// { globalTimeStep, outputInterval }); `modelName` names the original. `contractsMultiplyAdd` says the FMU Konjugate built rounds a
-// multiply-add once (macOS's compiler), the one cause of a last-bits difference Konjugate knows; elsewhere it says only that they differ
-// by rounding. Every state of the original found in the opened project is compared at every time of the original's run: a value
+// { globalTimeStep, outputInterval }); `modelName` names the original. The FMU Konjugate builds rounds each equation as Konjugate's own
+// run does (src/codeExport.mjs, KONJUGATE_AS_INTERPRETED), so the two are expected to be identical; a difference in the last bits only
+// is said to be that, with no cause named. Every state of the original found in the opened project is compared at every time of the original's run: a value
 // missing there, or not a number where the original has one, is a difference, and so are runs at different times or with other
 // settings. A state the opened project does not show (inside the FMU Konjugate built) is listed, and the title says the comparison
 // left it out.
-export function compareSspRuns({ original, opened, modelName, contractsMultiplyAdd = false }) {
+export function compareSspRuns({ original, opened, modelName }) {
     const originalNames = sspStateNames(original.document);
     const openedNames = sspStateNames(opened.document);
     const originalSamples = original.samples ?? [];
@@ -296,7 +296,7 @@ export function compareSspRuns({ original, opened, modelName, contractsMultiplyA
     } else if (lastBitsOnly) {
         status = notInExport.length ? 'lastBitsPartial' : 'lastBits';
         title = t('sspComparison.lastBits', { model: modelName, difference: largest.toPrecision(3), name: largestAt.name, time: largestAt.time });
-        lines.push(t(contractsMultiplyAdd ? 'sspComparison.lastBitsWhy' : 'sspComparison.lastBitsRounding'));
+        lines.push(t('sspComparison.lastBitsRounding'));
     } else {
         status = 'different';
         title = t('sspComparison.largest', { model: modelName, difference: largest.toPrecision(3), name: largestAt.name, time: largestAt.time });

@@ -23,7 +23,7 @@ import {
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
     arrayProgramTableLines, cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
     cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
-    cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines, cppNoinlineDefinition
+    cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines, cppNoinlineDefinition, withAsInterpretedDefinition
 } from './codeExport.mjs';
 import { resetsCpp } from './integratorSources.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
@@ -384,7 +384,7 @@ function cppInitialNodeOutputLines(model, providerInfo) {
 // A run method's name in an export error, said in the reader's language (codeExport.method.*); one it does not know, as it is written.
 const methodName = (method) => (integrationMethod(method) ? messagePart(`codeExport.method.${method}`) : `“${method}”`);
 
-export function generateFmiModel(document, { fmuInterface = null } = {}) {
+export function generateFmiModel(document, { fmuInterface = null, rounding = 'engine' } = {}) {
     refuseFmuNodes(document);
     resetArrayLoopNames();
     if (fmuInterface?.problems?.length) throw new LocalizedError('fmiExport.interfaceProblems', { problems: fmuInterface.problems.join(' ') });
@@ -698,5 +698,5 @@ export function generateFmiModel(document, { fmuInterface = null } = {}) {
         ''
     ].join('\n');
 
-    return { source, stateVariables, parameterVariables, supportsStateCapture, globalTimeStep, outputCount };
+    return { source: withAsInterpretedDefinition(source, includes, rounding), stateVariables, parameterVariables, supportsStateCapture, globalTimeStep, outputCount };
 }

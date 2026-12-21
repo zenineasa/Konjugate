@@ -285,7 +285,6 @@
     "sspComparison.largest": "不相同：与 {model} 的仿真的最大差异为 {difference}（{name}，t = {time} s 时）。本不应有任何差异，因此这是 Konjugate 的缺陷。",
     "sspComparison.lastBits": "除数值末尾几位比特的舍入差异外均相同：与 {model} 的仿真的最大差异为 {difference}（{name}，t = {time} s 时）。",
     "sspComparison.lastBitsRounding": "两次仿真仅在部分值的末尾几位比特上存在舍入差异；其他方面没有任何不同。",
-    "sspComparison.lastBitsWhy": "在这台计算机上，Konjugate 构建的 FMU 对乘加运算只舍入一次，而 Konjugate 自身的仿真舍入两次，这可能改变某个结果及其后续数值的末几位；除此之外没有任何差异。",
     "sspComparison.missing": "不相同：{model} 的仿真中有 {count, plural, other {# 个值}}在 SSP 的仿真中缺失或不是数字，第一个出现在 {name}，t = {time} s 时。",
     "sspComparison.notCompared": "未比较任何内容：{model} 的状态在打开的 SSP 中都没有同名项。",
     "sspComparison.notInExport": "{count, plural, other {# 个状态作为输入或其自身的值留在 Konjugate 构建的 FMU 内部，未参与比较：{names}。}}",

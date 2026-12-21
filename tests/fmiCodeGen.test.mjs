@@ -60,7 +60,7 @@ test('a state becomes an output valueReference and a live parameter becomes an i
     // itself references the parameter member, not a baked literal, unlike the plain export's
     // behavior.
     assert.match(source, /double parameterValue_1 = 0\.5;/);
-    assert.match(source, /double contributionValue = \(\(-parameterValue_1\) \* state\[0\]\);/);
+    assert.match(source, /double contributionValue = KONJUGATE_AS_INTERPRETED\(\(\(-parameterValue_1\) \* state\[0\]\)\);/);
     balanced(source);
 });
 

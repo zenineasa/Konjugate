@@ -228,9 +228,9 @@ function fmi2IdentitySource(guid) {
 // `fmuInterface` (src/fmuInterface.mjs) is the interface a project with ports declares; without it, every state is an output, as before.
 // `includeSources`: the FMU carries its C++ sources (fmuSourceEntries), which an FMI 2.0 description lists; the model and its identity are
 // the same either way.
-export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime = null, fmuInterface = null, includeSources = false } = {}) {
+export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime = null, fmuInterface = null, includeSources = false, rounding = 'engine' } = {}) {
     checkedFmiVersion(fmiVersion);
-    const { source, stateVariables, parameterVariables, supportsStateCapture, globalTimeStep, outputCount } = generateFmiModel(document, { fmuInterface });
+    const { source, stateVariables, parameterVariables, supportsStateCapture, globalTimeStep, outputCount } = generateFmiModel(document, { fmuInterface, rounding });
     // The output interval the model's active run configuration records at, else its global step; and the run's end when known.
     const runConfiguration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0];
     const stepSize = Number.isFinite(runConfiguration?.outputInterval) && runConfiguration.outputInterval > 0 ? runConfiguration.outputInterval : globalTimeStep;
@@ -374,12 +374,14 @@ export function fmuSourceEntries({ modelIdentifier, fmiVersion, source, glueSour
 // compiler, which builds every target but this computer's when `compiler` (this computer's, chosen in Settings) is not Zig itself.
 // `onProgress({ step, count, target })` before each build: a platform's first build with Zig also builds its runtime, a minute or two.
 // `signal` stops it (an AbortError): between platforms, and the build running.
+// `rounding`: for tests only, never an export setting: 'fused' rounds each expression's multiply-adds once (src/codeExport.mjs,
+// withAsInterpretedDefinition) to check the build that the export keeps the engine's rounding.
 export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null, compiler = null, includeSources = false,
-    targets = null, zig = null, onProgress = () => {}, signal = null }) {
+    targets = null, zig = null, onProgress = () => {}, signal = null, rounding = 'engine' }) {
     const executable = await resolveEnginePath(engineOptions);
     if (!executable) throw new LocalizedError('fmiExport.noEngine');
 
-    const { source, modelIdentifier, xml } = describeFmu(document, modelName, { fmiVersion, stopTime, fmuInterface, includeSources });
+    const { source, modelIdentifier, xml } = describeFmu(document, modelName, { fmiVersion, stopTime, fmuInterface, includeSources, rounding });
     const directory = await mkdtemp(join(tmpdir(), 'konjugateFmuExport-'));
     try {
         const sourcePath = join(directory, 'model.cpp');

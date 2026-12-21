@@ -929,3 +929,61 @@ test('the Python export divides by zero as C++ and the engine do, and a reset th
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+// Multiply-add rounding (docs/codeExport.md): the engine's interpreter rounds each operation of an equation on its own, so each C++
+// expression that multiplies is written in KONJUGATE_AS_INTERPRETED, whose lambda contracts nothing even where the build contracts
+// multiply-adds (macOS); the Euler step, written as the engine's own C++, stays outside it and rounds as the engine's build does.
+test('a C++ expression that multiplies is rounded as the engine does, and one that does not is written as before', async () => {
+    const { compileExpressionNode, emitExpression, cppOperators } = await import('../src/codeExport.mjs');
+    const symbols = new Map([['x', 'x'], ['y', 'y'], ['k', 'k'], ['c', 'c']]);
+    const cpp = (mathJson) => emitExpression(compileExpressionNode(mathJson), symbols, cppOperators);
+    assert.equal(cpp(['Add', ['Multiply', 'k', 'x'], ['Negate', ['Multiply', 'c', 'y']]]), 'KONJUGATE_AS_INTERPRETED(((k * x) + (-(c * y))))');
+    // A product alone too: a switching function writes left - right around two expressions, which the engine subtracts as two values.
+    assert.equal(cpp(['Multiply', 'k', 'x']), 'KONJUGATE_AS_INTERPRETED((k * x))');
+    assert.equal(cpp(['Sin', ['Add', 'x', ['Multiply', 'k', 'y']]]), 'KONJUGATE_AS_INTERPRETED(std::sin((x + (k * y))))');
+    // No product, nothing to fuse: as before.
+    assert.equal(cpp(['Add', 'x', ['Negate', 'y']]), '(x + (-y))');
+    assert.equal(cpp(['Divide', 'x', 'k']), '(x / k)');
+    assert.equal(cpp('x'), 'x');
+});
+
+test('the macro is defined once, after the includes, only in a program that uses it; Python and the Euler step are untouched', () => {
+    const withProduct = generateStandaloneProgram(singleNodeSourceTermModel(), 'cpp');
+    assert.match(withProduct, /double contributionValue = KONJUGATE_AS_INTERPRETED\(\(-0\.1 \* state\[0\]\)\);/);
+    assert.equal(withProduct.match(/#define KONJUGATE_AS_INTERPRETED/g)?.length, 2, 'One definition for clang, one for every other compiler.');
+    assert.match(withProduct, /#include <vector>\n(#ifndef KONJUGATE_NOINLINE[\s\S]*?#endif\n#endif\n)?#ifndef KONJUGATE_AS_INTERPRETED\n#if defined\(__clang__\)\n#define KONJUGATE_AS_INTERPRETED\(\.\.\.\) \(\[&\]\(\) \{ _Pragma\("clang fp contract\(off\)"\) return \(__VA_ARGS__\); \}\(\)\)\n#else\n#define KONJUGATE_AS_INTERPRETED\(\.\.\.\) \(__VA_ARGS__\)\n#endif\n#endif\n/);
+    // The Euler step is the engine's own C++ (engine/src/executionPlan.cpp), never inside the macro.
+    assert.match(withProduct, /\n\s*for \(int index = 0; index < 1; \+\+index\) state\[index\] \+= nodeTimeStep \* derivative\[index\];\n/);
+    assert.doesNotMatch(withProduct, /KONJUGATE_AS_INTERPRETED\([^\n]*nodeTimeStep \* derivative/);
+    const noProduct = singleNodeSourceTermModel();
+    noProduct.nodes[0].sourceTerms[0].expressionModel.mathJson = ['Add', 'p', ['Negate', '1']];
+    assert.doesNotMatch(generateStandaloneProgram(noProduct, 'cpp'), /KONJUGATE_AS_INTERPRETED/);
+    const python = generateStandaloneProgram(singleNodeSourceTermModel(), 'python');
+    assert.doesNotMatch(python, /KONJUGATE_AS_INTERPRETED|_Pragma/);
+    assert.match(python, /contribution_value = \(-0\.1 \* state\[0\]\)\n/);
+});
+
+test('for tests only, the rounding fused rounds each expression\'s multiply-adds once, and nothing else changes', async () => {
+    const { generateFmiModel } = await import('../src/fmiCodeGen.mjs');
+    const asEngine = generateStandaloneProgram(singleNodeSourceTermModel(), 'cpp');
+    const fused = generateStandaloneProgram(singleNodeSourceTermModel(), 'cpp', { rounding: 'fused' });
+    assert.match(fused, /#if defined\(__clang__\) && defined\(__x86_64__\)\n#define KONJUGATE_AS_INTERPRETED\(\.\.\.\) \(\[&\]\(\) __attribute__\(\(target\("fma"\)\)\) \{ _Pragma\("clang fp contract\(on\)"\)/);
+    assert.match(fused, /#error KONJUGATE_FUSED_ROUNDING_NEEDS_CLANG/);
+    const withoutDefinition = (source) => source.replace(/#ifndef KONJUGATE_AS_INTERPRETED\n[\s\S]*?\n#endif\n#endif\n/, '');
+    assert.equal(withoutDefinition(fused), withoutDefinition(asEngine), 'Only the definition differs.');
+    const fmuEngine = generateFmiModel(singleNodeSourceTermModel()).source;
+    const fmuFused = generateFmiModel(singleNodeSourceTermModel(), { rounding: 'fused' }).source;
+    assert.match(fmuEngine, /contract\(off\)/);
+    assert.match(fmuFused, /contract\(on\)/);
+    assert.equal(withoutDefinition(fmuFused), withoutDefinition(fmuEngine));
+    assert.throws(() => generateStandaloneProgram(singleNodeSourceTermModel(), 'cpp', { rounding: 'fast' }), /Unknown rounding: fast/);
+});
+
+test('a source that uses the macro without the includes to define it after is a bug said at once, not left to the compiler', async () => {
+    const { withAsInterpretedDefinition } = await import('../src/codeExport.mjs');
+    const includes = '#include <cmath>';
+    assert.equal(withAsInterpretedDefinition(`${includes}\nint main() { return 0; }`, includes), `${includes}\nint main() { return 0; }`);
+    assert.match(withAsInterpretedDefinition(`${includes}\ndouble f(double x) { return KONJUGATE_AS_INTERPRETED((2.0 * x)); }`, includes), /#include <cmath>\n#ifndef KONJUGATE_AS_INTERPRETED\n/);
+    assert.throws(() => withAsInterpretedDefinition('double f(double x) { return KONJUGATE_AS_INTERPRETED((2.0 * x)); }', includes), /KONJUGATE_AS_INTERPRETED is used but the source has no includes block/);
+    assert.throws(() => withAsInterpretedDefinition('double f(double x) { return KONJUGATE_AS_INTERPRETED((2.0 * x)); }', ''), /no includes block/);
+});

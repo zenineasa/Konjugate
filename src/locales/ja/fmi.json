@@ -285,7 +285,6 @@
     "sspComparison.largest": "一致しません：{model} のシミュレーションとの最大差は {difference} です（{name}、t = {time} s）。差は生じないはずなので、これは Konjugate のバグです。",
     "sspComparison.lastBits": "数値の末尾のビットの丸めを除いて一致：{model} のシミュレーションとの最大差は {difference} です（{name}、t = {time} s）。",
     "sspComparison.lastBitsRounding": "2 つのシミュレーションの違いは、一部の値の末尾のビットの丸めだけです。ほかに違いはありません。",
-    "sspComparison.lastBitsWhy": "このコンピューターでは、Konjugate がビルドした FMU は積和演算を 1 回で丸めますが、Konjugate 自身のシミュレーションでは 2 回丸めます。そのため、結果とそこから続く値の末尾の桁が変わることがあります。ほかに違いはありません。",
     "sspComparison.missing": "同じではありません：{model} のシミュレーションの値のうち {count, plural, other {# 個}}が、SSP のシミュレーションでは欠けているか数値ではありません。最初のものは {name}、t = {time} s です。",
     "sspComparison.notCompared": "比較していません：{model} の状態のうち、開いた SSP に同じ名前のものがありません。",
     "sspComparison.notInExport": "{count, plural, other {# 個の状態は、入力または独自の値として Konjugate がビルドした FMU の内部にあるため、比較していません：{names}。}}",

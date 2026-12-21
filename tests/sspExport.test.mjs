@@ -361,10 +361,8 @@ test('Open it and compare: states matched by name, identical said plainly, a dif
     const lastDigit = compareSspRuns({ original: { document, samples: samples([[0, 21, 2], [1, 21.000412230284370, 4]]) }, opened: { document: opened, samples: openedSamples([[0, 21, 2], [1, 21.000412230284365, 4]]) }, modelName: 'Room' });
     assert.ok(lastDigit.lastBitsOnly && !lastDigit.identical);
     assert.match(lastDigit.title, /^Equal except for rounding in the last bits/);
-    // The multiply-add is named as the cause only where Konjugate knows it is (macOS); elsewhere it says plainly it is rounding.
+    // Said plainly to be rounding, with no cause named: the FMU Konjugate builds rounds as its own run does on every platform.
     assert.deepEqual(lastDigit.lines.slice(0, 1), [tr('sspComparison.lastBitsRounding')]);
-    const onMac = compareSspRuns({ original: { document, samples: samples([[0, 21, 2], [1, 21.000412230284370, 4]]) }, opened: { document: opened, samples: openedSamples([[0, 21, 2], [1, 21.000412230284365, 4]]) }, modelName: 'Room', contractsMultiplyAdd: true });
-    assert.deepEqual(onMac.lines.slice(0, 1), [tr('sspComparison.lastBitsWhy')]);
     assert.ok(lastDigit.largestUlps > 0 && lastDigit.largestUlps <= 4);
     const off = compareSspRuns({ original: { document, samples: samples([[0, 1, 2], [1, 3, 4], [2, 5, 6]]) }, opened: { document: opened, samples: openedSamples([[0, 1, 2], [1, 3.5, 4], [2, 5, 7]]) }, modelName: 'Room' });
     assert.ok(!off.identical && !off.lastBitsOnly);

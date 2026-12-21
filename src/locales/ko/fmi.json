@@ -285,7 +285,6 @@
     "sspComparison.largest": "같지 않음: {model} 시뮬레이션과의 최대 차이는 {difference}입니다({name}, t = {time} s). 차이가 없어야 하므로 이는 Konjugate의 버그입니다.",
     "sspComparison.lastBits": "숫자의 마지막 비트에서 생긴 반올림 차이를 빼면 같음: {model} 시뮬레이션과의 최대 차이는 {difference}입니다({name}, t = {time} s).",
     "sspComparison.lastBitsRounding": "두 시뮬레이션은 일부 값의 마지막 비트 반올림만 다르며, 그 밖에는 다른 것이 없습니다.",
-    "sspComparison.lastBitsWhy": "이 컴퓨터에서는 Konjugate가 빌드한 FMU가 곱셈-덧셈을 한 번에 반올림하지만 Konjugate 자체 시뮬레이션은 두 번 반올림합니다. 이 때문에 결과와 그로부터 이어지는 값의 마지막 자릿수가 달라질 수 있으며, 그 밖에는 다른 점이 없습니다.",
     "sspComparison.missing": "같지 않음: {model} 시뮬레이션의 값 {count, plural, other {#개}}가 SSP 시뮬레이션에서 빠져 있거나 숫자가 아니며, 첫 번째는 {name}, t = {time} s입니다.",
     "sspComparison.notCompared": "비교한 항목 없음: {model}의 상태 중 열린 SSP에 같은 이름이 있는 것이 없습니다.",
     "sspComparison.notInExport": "{count, plural, other {상태 #개는 입력이나 자체 값으로 Konjugate가 빌드한 FMU 안에 남아 있어 비교하지 않았습니다: {names}.}}",

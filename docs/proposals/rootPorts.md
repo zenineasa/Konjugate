@@ -130,6 +130,8 @@ An FMU node and a component instance are both a part with inputs and outputs, so
 
 ## SSP, later
 
+Now proposed, import and export, in [SSP: systems of FMUs in and out](ssp.md).
+
 An SSP system description (SSD) has **connectors** on the system and on each component, each with a kind (`input`, `output`, `inout`, `parameter`, …), and **connections** between them ([SSP specification](https://ssp-standard.org/docs/main/)). With this proposal each has a home: the system's connectors are the root ports (with in-and-out as `inout`) and exposed parameters, a component's connectors are an FMU node's terminals or an instance's ports, and connections are what is drawn. SSP import, decided as the next FMI step after the round trip ([decision 9](fmuImportWorkflow.md#decisions)), places FMUs, connects them and gives the project the system's own connectors as root ports, so the result can itself be exported as one FMU or placed as a component.
 
 ## Backwards compatibility

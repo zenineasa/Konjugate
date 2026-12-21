@@ -122,6 +122,8 @@ An FMU is a `kind: "fmi"` node implementation referring to an installed package 
 
 ## SSP, later
 
+**Revisited 21 December 2026:** SSP 2.0 is released (2.0.1 current), and both import and export are proposed in [SSP: systems of FMUs in and out](ssp.md), which supersedes this section.
+
 SSP (System Structure and Parameterization, Modelica Association, 1.0 since 2019, version 2.0 aligning with FMI 3.0) is a zip of FMUs, their connections and parameter sets. OMSimulator imports and exports it, Dymola imports it as a Modelica package, Altair Twin Activate imports SSP 1.0, and Cameo exports it ([SSP specification](https://ssp-standard.org/docs/main/), [prostep ivip fact sheet](https://www.prostep.org/fileadmin/fact-sheets/Fact_Sheet__System_Structure_and_Parameterization__SSP_.pdf), [Twin Activate import tools](https://help.altair.com/twinactivate/help/en_us/topics/math_solutions/import_tools_c.htm), [Modelica conference paper on SSP in tools](https://ecp.ep.liu.se/index.php/modelica/article/download/982/890/1003)); tools disagree in practice (that paper found some still on pre-1.0 drafts). Its shape maps cleanly onto what this proposal builds: components as FMU nodes, connections as the drawn connections, parameter sets as values and shared parameters. **Decided: no SSP until the stages below ship; then SSP import first (a system of FMUs placed and connected in one step), export only if users ask.**
 
 ## What other tools do
@@ -166,4 +168,4 @@ Decided by the user on 26 November 2026: the recommendation on every question be
 6. **Library or project.** (a) Inside the project, the library as a cache, with Link for large FMUs; (b) library only, as today, with a "missing FMU: locate…" prompt; (c) project only. **Decided: (a)**: a shared file must run elsewhere, and Recent still needs the library.
 7. **The size cap for keeping an FMU in the project.** (a) 64 MB, today's install limit; (b) 16 MB, Link above; (c) none. **Decided: (b)**, overridable per FMU, so a normal project stays small enough to mail and commit.
 8. **The tutorial's FMUs.** (a) Konjugate's own exports, made by the tutorial and shipped; (b) the Reference FMUs bundled (BSD-2-Clause); (c) downloaded on demand. **Decided: (a)** for the round trip and (b) for connecting two FMUs, as the Reference FMUs are the standard's own examples; bundle only the binaries for the platforms Konjugate ships.
-9. **SSP.** (a) Later, import first, after these stages; (b) now; (c) never. **Decided: (a)**.
+9. **SSP.** (a) Later, import first, after these stages; (b) now; (c) never. **Decided: (a)**. Revisited 21 December 2026, once these stages had shipped: import and export both, in [ssp.md](ssp.md).

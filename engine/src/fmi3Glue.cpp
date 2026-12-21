@@ -226,6 +226,13 @@ FMI3_Export fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentComm
         const double globalTimeStep = fmu->model->globalTimeStep();
         const double stepsExact = communicationStepSize / globalTimeStep;
         const auto steps = static_cast<long long>(std::llround(stepsExact));
+        // As fmiGlue.cpp's fmi2DoStep: a step within a millionth of a fixed step of zero whole steps (a host's summed time falling
+        // short of its stop time by rounding, and asking for the remainder) is zero steps; the time moves to the point asked.
+        if (communicationStepSize >= 0 && stepsExact <= 1e-6) {
+            fmu->currentTime = currentCommunicationPoint + communicationStepSize;
+            if (lastSuccessfulTime) *lastSuccessfulTime = fmu->currentTime;
+            return fmi3OK;
+        }
         // As fmiGlue.cpp's fmi2DoStep: Konjugate always advances in whole global steps (modelDescription.xml's
         // fixedInternalStepSize), so a communication step must be a whole number of them.
         if (steps < 1 || std::abs(stepsExact - static_cast<double>(steps)) > 1e-6) {

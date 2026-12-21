@@ -126,6 +126,26 @@ void fullLifecycleMatchesHandComputedEuler() {
     fmi3FreeInstance(instance);
 }
 
+// As fmiGlueTests.cpp: a last step of 1.7e-13 s (a host's summed time falling short of its stop time) is no step, with the time and
+// lastSuccessfulTime at the point asked; 0.4 of a step, or a negative one, is still refused.
+void doStepTakesARoundingRemainderAsNoStep() {
+    fmi3Instance instance = instantiate();
+    require(instance != nullptr, "fmi3InstantiateCoSimulation failed.");
+    require(fmi3EnterInitializationMode(instance, fmi3False, 0, 0.0, fmi3False, 0) == fmi3OK, "fmi3EnterInitializationMode failed.");
+    require(fmi3ExitInitializationMode(instance) == fmi3OK, "fmi3ExitInitializationMode failed.");
+    fmi3Boolean flag = fmi3False;
+    fmi3Float64 last = -1;
+    require(fmi3DoStep(instance, 0.0, 0.1, fmi3False, &flag, &flag, &flag, &last) == fmi3OK, "fmi3DoStep of one whole step failed.");
+    const double before = get(instance, 0);
+    require(fmi3DoStep(instance, last, 1.7e-13, fmi3False, &flag, &flag, &flag, &last) == fmi3OK,
+        "fmi3DoStep must take a last step of 1.7e-13 s (a host's summed time falling short) as no step.");
+    require(get(instance, 0) == before, "A step of 1.7e-13 s must leave the model where it was.");
+    require(last == 0.1 + 1.7e-13 && get(instance, 2) == 0.1 + 1.7e-13, "The time and lastSuccessfulTime must be the point asked.");
+    require(fmi3DoStep(instance, last, 0.04, fmi3False, &flag, &flag, &flag, &last) == fmi3Error, "A step of 0.04 is 0.4 of a 0.1 step, no rounding remainder.");
+    require(fmi3DoStep(instance, 0.1, -1.7e-13, fmi3False, &flag, &flag, &flag, &last) == fmi3Error, "A negative step is refused.");
+    fmi3FreeInstance(instance);
+}
+
 void refusalsAreLogged() {
     LoggedMessages log;
     fmi3Instance instance = instantiate(&log);
@@ -207,6 +227,7 @@ int main() {
     instantiationChecksTheTokenAndOffersCoSimulationOnly();
     fullLifecycleMatchesHandComputedEuler();
     refusalsAreLogged();
+    doStepTakesARoundingRemainderAsNoStep();
     resetReturnsTheModelToItsInitialState();
     stateAndItsSerializationRoundTrip();
 }

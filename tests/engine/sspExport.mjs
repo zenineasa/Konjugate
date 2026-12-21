@@ -171,7 +171,8 @@ try {
 
     // ---- 3b. SSP 1.0: an FMI 2.0 FMU node and a part Konjugate runs, connected through a unit conversion -------------------------
     // The PID controller's room in kelvin (its start and outside temperature shifted with it, so the same physics), read by the
-    // controller's measurement in degC through the binding's unit conversion: the SSP 1.0 connection carries K → degC as SSP's units.
+    // controller's measurement in degC through the binding's unit conversion: the SSP 1.0 connection carries K → degC as an explicit
+    // linear transformation with unit conversion off (tools that read 1.0 do not convert units), and the connectors keep their units.
     const kelvin = kelvinPid(pid);
     const controller = kelvin.nodes.find((node) => node.implementation?.kind === 'fmi');
     const { plan: kelvinPlan } = await roundTrip(kelvin, {
@@ -179,7 +180,7 @@ try {
     });
     assert.ok(kelvinPlan.ssp1.fits, 'An FMI 2.0 FMU and Konjugate\'s FMI 2.0 part fit SSP 1.0.');
     const measured = kelvinPlan.ssd.system.connections.find((connection) => connection.endElement === controller.name && connection.endConnector === 'measurement');
-    assert.ok(measured && !measured.transformation, 'The measurement is connected with no transformation of its own: the units convert it.');
+    assert.deepEqual(measured && [measured.transformation, measured.suppressUnitConversion], [{ kind: 'linear', factor: 1, offset: -273.15 }, true], 'The measurement is connected through K → degC written out, unit conversion off.');
     const unitOf = (elementName, connectorName) => kelvinPlan.ssd.system.elements.find((element) => element.name === elementName).connectors.find((connector) => connector.name === connectorName).type.unit;
     assert.deepEqual([unitOf(measured.startElement, measured.startConnector), unitOf(measured.endElement, measured.endConnector)], ['K', 'degC']);
     assert.deepEqual(kelvinPlan.ssd.units.filter((unit) => ['K', 'degC'].includes(unit.name)).map((unit) => [unit.name, unit.baseUnit]).sort(), [['K', { K: 1 }], ['degC', { K: 1, offset: 273.15 }]]);

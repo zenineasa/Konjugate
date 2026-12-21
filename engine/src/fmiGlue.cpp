@@ -177,6 +177,15 @@ fmi2Status fmi2DoStep(fmi2Component c, fmi2Real currentCommunicationPoint, fmi2R
         const double globalTimeStep = instance->model->globalTimeStep();
         const double stepsExact = communicationStepSize / globalTimeStep;
         const auto steps = static_cast<long long>(std::llround(stepsExact));
+        // A host that sums its time step by step can end a run short of its stop time by rounding alone (OMSimulator ends a run of
+        // 0.01 s steps to 10 s 1.7e-13 s short) and then asks for that remainder as a last step. Within a millionth of a fixed step of
+        // zero whole steps it is zero steps, by the same tolerance as the whole numbers below: the time moves to the point asked and
+        // the model does not step. (A millionth, not less: summing n steps drifts by up to about n^2 / 4 units in the last place of a
+        // step, a millionth of one for a run of some 10^5 steps; a billionth would refuse runs of a few thousand.)
+        if (communicationStepSize >= 0 && stepsExact <= 1e-6) {
+            instance->currentTime = currentCommunicationPoint + communicationStepSize;
+            return fmi2OK;
+        }
         // Mirrors the same "outputInterval must be an integer multiple of globalTimeStep"
         // tolerance the project schema already enforces elsewhere -- a host requesting a
         // communication step that isn't a whole multiple of the model's own fixed step has no

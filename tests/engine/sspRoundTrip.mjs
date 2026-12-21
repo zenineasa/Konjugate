@@ -5,7 +5,8 @@
 // for what the round trip promises (tests/sspShape.mjs): the same components with the same FMUs (by SHA-256), the same connector
 // names, kinds, types and units, the same connections and transformations, the same parameter values with their units, the same
 // nesting, signal dictionaries and layout (to a millionth of a millimetre). Only what the import refused and listed may be missing,
-// and the export's own list of what does not come back must name it. The export is then opened again and run beside the first
+// and the export's own list of what does not come back must name it; exported as SSP 1.0, a unit conversion comes back as an explicit
+// linear transformation with unit conversion off, a listed change for 1.0 only. The export is then opened again and run beside the first
 // import, with the same settings: the same numbers, bit for bit.
 //
 // The fixtures: OMSimulator's TwoFmus and Nested (tests/fixtures/ssp/omsimulator), and the hand-written systems of stages 2 and 3
@@ -146,17 +147,28 @@ try {
         values += comparison.values;
         console.log(`✓ ssp1Pid: the same system back as SSP 2.0, run again bit for bit over ${comparison.compared} states, ${comparison.values} values.`);
     }
+    // SSP 1.0 writes each unit conversion as an explicit linear transformation with unit conversion off (tools that read 1.0,
+    // OMSimulator and FMPy, do not convert units): ssp1Pid's K → degC measurement comes back as × 1 − 273.15, and its setpoint's
+    // own linear transformation after the conversion as the whole transform, × 1 + (1 × −273.15 + 25) (SSP 2.0.1 §5.3.2, conversion
+    // first). The only changes a 1.0 export makes; the numbers are the same.
+    const ssp1Expected = { ssp1Pid: () => [
+        { path: '.system.connections.0.transformation.offset', a: 25, b: 1 * -273.15 + 25 },
+        { path: '.system.connections.0.suppressUnitConversion', a: undefined, b: true },
+        { path: '.system.connections.1.transformation', a: null, b: { kind: 'linear', factor: 1, offset: -273.15 } },
+        { path: '.system.connections.1.suppressUnitConversion', a: undefined, b: true }
+    ] };
     const asSsp1 = [];
     for (const [name, pkg] of [...packages, ['ssp1Pid', ssp1Package]]) {
         const first = await importSspSystem(pkg, { prepareFmu });
         const { plan } = await buildSspExport(structuredClone(first.document), { fmuDirectory: directory, engineOptions, name: first.name, sspVersion: '2.0' });
         if (!plan.ssp1.fits) continue;
-        const { comparison } = await sspRoundTrip(pkg, { what: `${name} as SSP 1.0`, prepareFmu, expected: expected[name]?.(pkg) ?? [], sspVersion: '1.0' });
+        const { comparison } = await sspRoundTrip(pkg, { what: `${name} as SSP 1.0`, prepareFmu, expected: [...(expected[name]?.(pkg) ?? []), ...(ssp1Expected[name]?.(pkg) ?? [])], sspVersion: '1.0' });
         values += comparison.values;
         asSsp1.push(name);
         console.log(`✓ ${name} as SSP 1.0: valid against the 1.0.1 schema, the same system back, run again bit for bit over ${comparison.compared} states, ${comparison.values} values.`);
     }
     assert.ok(asSsp1.includes('ssp1Pid'), 'The SSP 1.0 system with a unit conversion is exported back as SSP 1.0.');
+    assert.deepEqual(Object.keys(ssp1Expected).filter((name) => !asSsp1.includes(name)), [], 'Every expected SSP 1.0 change was checked.');
     console.log(`✓ SSP → Konjugate → SSP: ${packages.length} systems exported back as they came (${asSsp1.length} of them also as SSP 1.0: ${asSsp1.join(', ')}) and run again bit for bit, ${values} values compared; ${schemaChecked} files valid against the official schemas.`);
 } finally {
     await rm(directory, { recursive: true, force: true });

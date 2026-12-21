@@ -19,7 +19,7 @@ import { readSspArchive } from '../src/sspPackage.mjs';
 import { sspProjectDocument } from '../src/sspImport.mjs';
 import { normalizeSspImport, normalizeSspKept } from '../src/sspImportRecord.mjs';
 import { settingRelationship } from '../src/boxPorts.mjs';
-import { assembleSspPackage, planSspExport, settingTransformOf, sspReadme, sspUnitOf, transformationFor } from '../src/sspExport.mjs';
+import { assembleSspPackage, partNameOf, planSspExport, settingTransformOf, sspReadme, sspUnitOf, transformationFor } from '../src/sspExport.mjs';
 import { compareSspRuns, sspStateNames } from '../src/fmuComparison.mjs';
 import { t as tr } from '../src/i18n.mjs';
 import { fixtures, root } from './sspFixtures.mjs';
@@ -108,6 +108,39 @@ test('A transform is written as the transformation SSP needs beside the units it
     assert.deepEqual(transformationFor({ map: [[0, 1]] }, { enumerations, fromEnumeration: 'Mode', toEnumeration: 'Mode' }).transformation, { kind: 'enumeration', entries: [{ source: 'off', target: 'on' }] });
 });
 
+test('SSP 1.0 writes a conversion the units give as an explicit linear transformation, unit conversion off', () => {
+    const units = [{ name: 'm', baseUnit: { m: 1 } }, { name: 'mm', baseUnit: { m: 1, factor: 0.001 } }, { name: 'K', baseUnit: { K: 1 } }, { name: 'degC', baseUnit: { K: 1, offset: 273.15 } }];
+    const explicitUnits = true;
+    // Tools that read SSP 1.0 (OMSimulator, FMPy) do not convert units; every tool applies an explicit transformation.
+    assert.deepEqual(transformationFor({ factor: 1000, offset: 0, from: 'units' }, { fromUnit: 'm', toUnit: 'mm', units, explicitUnits }), { transformation: { kind: 'linear', factor: 1000, offset: 0 }, suppressUnitConversion: true });
+    assert.deepEqual(transformationFor({ factor: 1, offset: -273.15, from: 'units' }, { fromUnit: 'K', toUnit: 'degC', units, explicitUnits }), { transformation: { kind: 'linear', factor: 1, offset: -273.15 }, suppressUnitConversion: true });
+    // A linear transformation after the conversion: the whole transform, not the linear part alone.
+    assert.deepEqual(transformationFor({ factor: 500, offset: 10, from: 'linear' }, { fromUnit: 'm', toUnit: 'mm', units, explicitUnits, kept: { kind: 'linear', factor: 0.5, offset: 10 } }), { transformation: { kind: 'linear', factor: 500, offset: 10 }, suppressUnitConversion: true });
+    // A kept explicit one (an SSP 1.0 file Konjugate wrote, opened again) is written as it came.
+    const kept = { kind: 'linear', factor: 1000, offset: 0 };
+    assert.equal(transformationFor({ factor: 1000, offset: 0, from: 'linear' }, { fromUnit: 'm', toUnit: 'mm', units, explicitUnits, kept, keptSuppress: true }).transformation, kept);
+    // Nothing to convert, or a transform between the same units: as in SSP 2.0.
+    assert.deepEqual(transformationFor(null, { fromUnit: 'm', toUnit: 'mm', units, explicitUnits }), { transformation: null });
+    assert.deepEqual(transformationFor({ factor: 2, offset: -1, from: 'linear' }, { fromUnit: 'm', toUnit: 'm', units, explicitUnits }), { transformation: { kind: 'linear', factor: 2, offset: -1 } });
+});
+
+test('The part Konjugate builds is named without spaces, unique among the components beside it', () => {
+    assert.equal(partNameOf('Heated room PID'), 'HeatedRoomPid');
+    assert.equal(partNameOf('HeatedRoomPid'), 'HeatedRoomPid');
+    assert.equal(partNameOf('ThermalEquilibrium as a node'), 'ThermalEquilibriumAsANode');
+    assert.equal(partNameOf('Wärme-Übertragung (v2)'), 'WarmeUbertragungV2');
+    assert.equal(partNameOf('2 tanks'), 'Model2Tanks');
+    assert.equal(partNameOf('  '), 'Model');
+    assert.equal(partNameOf('Heated room PID', new Set(['HeatedRoomPid', 'HeatedRoomPid2'])), 'HeatedRoomPid3');
+    // In a plan: its component, its FMU's file and its model name; the project's name stays the system's.
+    const document = konjugateOnly();
+    const plan = planSspExport(document, { name: 'Heated room PID' });
+    assert.deepEqual(plan.konjugateParts.map((part) => [part.path, part.modelName]), [['resources/HeatedRoomPid.fmu', 'HeatedRoomPid']]);
+    const ssd = ssdOf(plan);
+    assert.equal(ssd.system.name, 'Heated room PID');
+    assert.deepEqual(ssd.system.elements.map((element) => [element.name, element.source]), [['HeatedRoomPid', 'resources/HeatedRoomPid.fmu']]);
+});
+
 test('A unit is declared with its SI exponents, factor and offset, or not at all', () => {
     assert.deepEqual(sspUnitOf('m/s'), { name: 'm/s', baseUnit: { m: 1, s: -1 }, annotations: [] });
     assert.deepEqual(sspUnitOf('mm').baseUnit, { m: 1, factor: 0.001 });
@@ -176,8 +209,17 @@ test('An SSP opened and planned again is the same system: FMUs, connectors, conn
     assert.ok(plan.losses.some((loss) => loss.key === 'sspExport.loss.refused' && loss.values.name === 'A.x → B.twice'), '...and the export says so.');
     assert.deepEqual(back.units.map((unit) => unit.name), ['m', 'mm', 'K', 'degC']);
     assert.deepEqual(back.enumerations.map((enumeration) => enumeration.name), ['Mode']);
+    // As SSP 1.0, the units' conversions are explicit linear transformations with unit conversion off; the others as they were.
+    const one = planSspExport(document, { fmuPorts: portsFrom(fmus), sspVersion: '1.0' });
+    assert.deepEqual(one.problems, []);
+    const oneConnection = (start, end) => ssdOf(one).system.connections.find((item) => `${item.startElement}.${item.startConnector}` === start && `${item.endElement}.${item.endConnector}` === end);
+    assert.deepEqual([oneConnection('A.x', 'B.mm').transformation, oneConnection('A.x', 'B.mm').suppressUnitConversion], [{ kind: 'linear', factor: 1000, offset: 0 }, true]);
+    assert.deepEqual([oneConnection('A.t', 'B.kelvin').transformation, oneConnection('A.t', 'B.kelvin').suppressUnitConversion], [{ kind: 'linear', factor: 1, offset: 273.15 }, true]);
+    assert.deepEqual(oneConnection('A.x', 'B.scaled').transformation, { kind: 'linear', factor: 2, offset: -1 });
+    assert.equal(oneConnection('A.x', 'B.scaled').suppressUnitConversion, undefined);
     if (schemaSkip) return t.skip(schemaSkip);
     await assertPlanValid(plan);
+    await assertPlanValid(one);
 });
 
 test('A nested system comes back nested, with its connectors\' and elements\' geometry', async (t) => {

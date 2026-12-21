@@ -208,8 +208,9 @@ async function cases() {
             const document = await fmuBesideKonjugate(directory, fmuPath, { step: example.stepSize, output: example.stepSize, stop: example.stopTime });
             list.push({ name: `${example.name} FMI ${fmiVersion} as a node SSP 2.0`, kind: 'node', example: example.name, document, sspVersion: '2.0', fmiVersion });
             if (fmiVersion === '2.0') list.push({ name: `${example.name} FMI 2.0 as a node SSP 1.0`, kind: 'node', example: example.name, document, sspVersion: '1.0', fmiVersion });
-            // The same with the part Konjugate builds named as a project often is, with spaces.
-            if (fmiVersion === '2.0' && example === fmiExamples[0]) list.push({ name: `${example.name} FMI 2.0 as a node, its part named with spaces SSP 2.0`, exportName: `${example.name} as a node`, kind: 'spacedName', example: example.name, document, sspVersion: '2.0', fmiVersion });
+            // The same with the project named as a project often is, with spaces: the part Konjugate builds is named without them
+            // (ThermalEquilibriumAsANode), as OMSimulator cannot run a component whose name has one.
+            if (fmiVersion === '2.0' && example === fmiExamples[0]) list.push({ name: `${example.name} FMI 2.0 as a node, its project named with spaces SSP 2.0`, exportName: `${example.name} as a node`, kind: 'spacedName', example: example.name, document, sspVersion: '2.0', fmiVersion });
         }
     }
     const bundle = await decodeProjectBundle(await readFile(join(root, 'examples', 'pidController', 'HeatedRoomPid.kjt')));
@@ -246,8 +247,6 @@ async function cases() {
 const why = {
     annotations: 'OMSimulator saves only its own annotations (org.openmodelica)',
     runSettings: 'without kj:Run, Konjugate opens it with the FMUs\' step and at most 2000 samples a run (src/sspImport.mjs)',
-    spaces: 'OMSimulator cannot instantiate a component whose name has a space ("System model.root does not contain system …")',
-    lastStep: 'OMSimulator\'s time, summed step by step, ends 1.7e-13 s short of 10 s, and the FMU Konjugate builds refuses that last tiny step: a communication step must be a whole number of its fixed step',
     binary: 'OMSimulator cannot read an FMI 3.0 Binary variable ("[getReal] UnSupported Numeric Type: … Binary_output"), so its result file stays empty',
     mapping: 'OMSimulator does not read SSP mapping transformations (its utils.py: "TODO add support for … IntegerMappingTransformation")',
     mappingType: 'without the mapping transformation, OMSimulator refuses a Float64 → Int32 connection ("Type mismatch in connection")',
@@ -258,8 +257,9 @@ const why = {
     float64Unit: 'OMSimulator reads an ssv:Float64 value as an FMI 3.0 type object and then refuses its unit ("Unit can only be set for Real values"); an ssv:Real one it reads',
     atStart: 'Konjugate sets a root port through its connection from the first step on, showing its start value at t = 0; OMSimulator passes it on while initializing',
     loop: 'OMSimulator solves the loop between the controller and the room within each step (its log: "Alg. loop (size 3/7)"); Konjugate passes each connection on at the next step. The twin room with its controller inside Konjugate\'s part agrees to OMSimulator\'s 12 digits',
-    ordering: 'OMSimulator passes Bodies\' output to the controller within the step, Konjugate at the next: after t = 0 Konjugate\'s command is OMSimulator\'s before the connections pass it on, at every time. OMSimulator leaves the measurement and setpoint in K (no unit conversion), but their difference, all the controller uses, is the same',
-    units: 'OMSimulator does not convert units on a connection (the controller\'s degC measurement gets 288.15 from the room\'s K); SSP says conversions "can be performed", not must'
+    ordering: 'OMSimulator passes Bodies\' output to the controller within the step, Konjugate at the next: after t = 0 Konjugate\'s command is OMSimulator\'s before the connections pass it on, at every time',
+    linearInLoop: 'OMSimulator does not apply a LinearTransformation on a connection inside an algebraic loop it solves (its log: "Alg. loop (size 3/7)"): after t = 0 the controller\'s degC measurement gets the room\'s 288.15 K as it is, so the room cools 15 K below Konjugate\'s; outside a loop (ssp1Pid) it applies it',
+    suppressDropped: 'OMSimulator neither reads nor writes suppressUnitConversion (its connection.py), so it saves an SSP 1.0 conversion written out as a LinearTransformation without it, and an SSP reader then converts the units as well as applying the transformation'
 };
 
 function omsimulatorExpectations(item) {
@@ -271,16 +271,16 @@ function omsimulatorExpectations(item) {
         if (item.plan.konjugateParts.length) add('resave', /^Konjugate's kj:KonjugatePart annotation not kept$/, why.annotations);
     }
     if (['part', 'pid', 'kelvin'].includes(item.kind)) add('resave', /^run settings lost: /, why.runSettings);
-    if (item.kind === 'part' && item.example === 'SpringMassDamper') add('run', /^not run: RuntimeError: Failed to simulate model/, why.lastStep);
-    if (item.kind === 'node') add('run', /^copy\.copy differs only at t = 0: 0 in Konjugate/, why.atStart);
-    if (item.kind === 'spacedName') add('run', /^not run: RuntimeError: Failed to add oms_addSubModel/, why.spaces);
+    if (item.kind === 'node' || item.kind === 'spacedName') add('run', /^copy\.copy differs only at t = 0: 0 in Konjugate/, why.atStart);
     if (item.kind === 'pid') {
         add('run', /^HeatedRoomPid\.Room\.Temperature differs: /, why.loop, { below: 0.05 });
         add('run', /^PidController\.command differs: /, why.loop, { below: 0.6 });
     }
     if (item.kind === 'kelvin') {
-        add('run', /^HeatedRoomPidinkelvin\.Room\.Temperature differs: /, why.units, { below: 20 });
-        add('run', /^PidController\.command differs: /, why.units, { below: 1.01 });
+        add('run', /^HeatedRoomPidInKelvin\.Room\.Temperature differs: /, why.linearInLoop, { below: 20 });
+        add('run', /^PidController\.command differs: /, why.linearInLoop, { below: 1.01 });
+        add('resave', /^changed: system\.connections\[HeatedRoomPidInKelvin\.Room\.Temperature\]\.suppressUnitConversion$/, why.suppressDropped);
+        add('resave', /^rerun differs: largest 12\.88\d* \(HeatedRoomPidInKelvin\.Room\.Temperature/, why.suppressDropped);
     }
     if (item.kind === 'nested') add('run', /^ran, but wrote no results$/, why.binary);
     if (item.kind === 'transforms') {
@@ -307,6 +307,10 @@ function omsimulatorExpectations(item) {
     if (item.kind === 'ssp1Pid' && item.sspVersion === '1.0') {
         add('run', /^Controller\.command differs: .*after t = 0 it is OMSimulator's value before the connections pass it on, at every time$/, why.ordering, { below: 0.07 });
         add('run', /^command\.command differs: /, `the system output carries Controller.command: ${why.ordering.split(':')[0]}`, { below: 0.07 });
+        // Both of the controller's inputs are converted from K, so with the conversion done twice their difference, all the
+        // controller uses, is the same, and the rerun is too.
+        add('resave', /^changed: system\.connections\[Bodies\.Hot body\.Temperature\]\.suppressUnitConversion$/, why.suppressDropped);
+        add('resave', /^changed: system\.connections\[Bodies\.Cold body\.Temperature\]\.suppressUnitConversion$/, why.suppressDropped);
     }
     return known;
 }
@@ -319,7 +323,10 @@ try {
     const list = await cases();
     const prepared = [];
     for (const item of list) {
-        const { bytes, plan } = await buildSspExport(structuredClone(item.document), { fmuDirectory: directory, engineOptions, name: item.exportName ?? item.name.replace(/ SSP .*$/, '').replace(/[^A-Za-z0-9]+/g, ''), sspVersion: item.sspVersion, fmiVersion: item.fmiVersion });
+        // Exported under the case's name as a person names a project, spaces kept ("HeatedRoomPid in kelvin"; the part Konjugate
+        // builds is named without them), but not the version's dot: the system is named after the project, and OMSimulator cannot
+        // run a system whose name has a dot ("[addConnector] "0 as a node_follower" is not a valid ident").
+        const { bytes, plan } = await buildSspExport(structuredClone(item.document), { fmuDirectory: directory, engineOptions, name: item.exportName ?? item.name.replace(/ SSP .*$/, '').replace(/\./g, ''), sspVersion: item.sspVersion, fmiVersion: item.fmiVersion });
         const ssp = join(work, `${fileSafe(item.name)}.ssp`);
         await writeFile(ssp, bytes);
         const run = item.document.runConfigurations.find((entry) => entry.id === item.document.activeRunConfigurationId) ?? item.document.runConfigurations[0];

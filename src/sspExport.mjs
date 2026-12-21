@@ -15,7 +15,8 @@
 //   `sspOrigin` naming a package is always written inline: its archive is not kept in the project.
 // - A placeholder (`sspOrigin.kind` "placeholder") is a component with no source (abstract), its connectors as import kept them.
 // - A binding, a setting relationship between two of the above and a port wiring are connections; a binding's `transform` is the
-//   connection's transformation (a conversion import worked out from units written back as the units: no transformation).
+//   connection's transformation (a conversion import worked out from units written back as the units: no transformation; in SSP 1.0
+//   as an explicit LinearTransformation with suppressUnitConversion="true", which tools that ignore units still apply).
 // - Root ports are system connectors, exposed shared parameters parameter connectors; values go in one .ssv per system, bound by
 //   hierarchical name. Units are declared with SI exponents from src/units.mjs (a unit it cannot read is named on the connector only).
 // - Run start and stop are the DefaultExperiment; the run's step and output interval, and an FMU node's substeps, are said in a
@@ -50,6 +51,20 @@ const clone = (value) => structuredClone(value);
 const endpointNodeId = (endpoint) => Number(endpoint !== null && typeof endpoint === 'object' ? endpoint.nodeId : endpoint);
 const endpointStateId = (endpoint) => (endpoint !== null && typeof endpoint === 'object' ? endpoint.stateId ?? null : null);
 const floatTypes = new Set(['Real', 'Float64', 'Float32']);
+// The name of a part Konjugate builds, as its component, its FMU's file and its modelIdentifier: the project's (or nested system's)
+// name as one word of letters and digits, each word capitalized ("Heated room PID" → HeatedRoomPid; a word already in capitals as one
+// capitalized word, one with capitals inside kept as it is), accents dropped, and not starting with a digit. Some tools cannot run a
+// component whose name has a space (OMSimulator 3.0: tests/fixtures/ssp/omsimulator/README.md). Unique against `taken` by a number.
+export function partNameOf(name, taken = new Set()) {
+    const words = String(name ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^A-Za-z0-9]+/).filter(Boolean);
+    const word = (text) => (/^[A-Z0-9]+$/.test(text) && /[A-Z]/.test(text) && text.length > 1 ? text[0] + text.slice(1).toLowerCase() : text[0].toUpperCase() + text.slice(1));
+    let base = words.map(word).join('').slice(0, 64) || 'Model';
+    if (/^[0-9]/.test(base)) base = `Model${base}`;
+    let candidate = base;
+    for (let suffix = 2; taken.has(candidate); suffix += 1) candidate = `${base}${suffix}`;
+    return candidate;
+}
+
 const fileSafe = (name) => String(name || 'Model').replace(/[\\/:*?"<>|#\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Model';
 // The package's paths, told apart as a case-insensitive file system tells them (macOS's and Windows's, where "Pump.fmu" and
 // "pump.fmu" are one file).
@@ -113,8 +128,10 @@ const isIdentity = (transform) => !transform || (!transform.map && (transform.fa
 // The transformation an SSP connection carries for a Konjugate transform between connectors of `fromUnit` and `toUnit`: none for a
 // conversion the units give (SSP converts them itself), the linear part left when a unit conversion is folded in, a mapping as Boolean,
 // Enumeration (by item name) or Integer mapping by the connectors' types. `kept` is the connection's own transformation an import kept,
-// used when the transform is the one import made of it.
-export function transformationFor(transform, { fromUnit, toUnit, units = [], fromType = null, toType = null, enumerations = [], fromEnumeration = null, toEnumeration = null, kept = null, keptSuppress = false }) {
+// used when the transform is the one import made of it. `explicitUnits` (SSP 1.0) writes a conversion the units give as the whole
+// LinearTransformation with suppressUnitConversion="true" instead: SSP only says a tool "can" convert units, and tools that read
+// SSP 1.0 (OMSimulator, FMPy) do not, where every tool applies an explicit transformation.
+export function transformationFor(transform, { fromUnit, toUnit, units = [], fromType = null, toType = null, enumerations = [], fromEnumeration = null, toEnumeration = null, kept = null, keptSuppress = false, explicitUnits = false }) {
     if (!transform) return kept?.kind === 'linear' && keptSuppress ? { transformation: kept, suppressUnitConversion: true } : { transformation: null };
     if (transform.map) {
         if (kept && ['boolean', 'integer', 'enumeration'].includes(kept.kind)) return { transformation: kept };
@@ -133,6 +150,10 @@ export function transformationFor(transform, { fromUnit, toUnit, units = [], fro
     const offset = transform.offset ?? 0;
     const conversion = fromUnit && toUnit && fromUnit !== toUnit ? resolveUnitConversion(fromUnit, toUnit, units) : null;
     const converts = conversion && (conversion.factor !== 1 || conversion.offset !== 0);
+    if (converts && explicitUnits) {
+        if (kept?.kind === 'linear' && keptSuppress && (kept.factor ?? 1) === factor && (kept.offset ?? 0) === offset) return { transformation: kept, suppressUnitConversion: true };
+        return { transformation: { kind: 'linear', factor, offset }, suppressUnitConversion: true };
+    }
     // Import composes the units' conversion first and the linear transformation after it (SSP 2.0.1 §5.3.2); the kept one is used when
     // composing it again gives this transform exactly, so the file says what its author said.
     if (kept?.kind === 'linear') {
@@ -233,7 +254,7 @@ const konjugateAnnotation = (name, attributes) => ({
 export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', fmuPorts = () => null, stopTime = null, ownership = null } = {}) { // i18n-ignore: names and a description written into the SSP file, not shown on screen
     const ctx = {
         // SSP 1.0 builds the part Konjugate runs as FMI 2.0 (docs/proposals/ssp.md, Which SSP version).
-        name: fileSafe(name), sspVersion, fmiVersion: sspVersion === '1.0' ? '2.0' : fmiVersion, fmuPorts, ownership,
+        name: fileSafe(name), projectName: name, sspVersion, fmiVersion: sspVersion === '1.0' ? '2.0' : fmiVersion, fmuPorts, ownership,
         konjugateParts: [], fmuFiles: new Map(), files: {}, problems: [], unitsUsed: new Map(), unitsByName: new Set(), losses: [],
         needs2: [], keptUnits: [], keptEnumerations: [], enumerations: [], usedEnumerations: new Set(), usedPaths: pathSet(), dictionaryFiles: []
     };
@@ -708,7 +729,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         const declare = (stateId, name, direction) => { key += 1; ports.push({ key, stateId, name: name.slice(0, 80), direction }); };
         for (const input of kInputs.values()) declare(input.end.state.id, input.name, 'in');
         for (const output of kOutputs.values()) declare(output.state.id, output.name, 'out');
-        kElementName = isTop ? ctx.name : fileSafe(systemName);
+        kElementName = partNameOf(isTop ? ctx.projectName : systemName, new Set([...fmuNodes.map(elementNameOfNode), ...structuralInstances.map(elementNameOfInstance)]));
         // The exposed parameters the part uses: its FMU offers them, and the system's parameter connectors feed them. One only FMU nodes
         // use is theirs, not the part's.
         const kUses = new Set([...JSON.stringify({ kNodes, kEdges, kSubsystems }).matchAll(/"sharedParameterId":(\d+)/g)].map((match) => Number(match[1])));
@@ -729,7 +750,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         const flat = stripEdgeGroups(executionProjectDocument(kDocument), { keepArrayIds: true });
         if (ctx.ownership) flat.ownership = ctx.ownership;
         let pathName = `resources/${kElementName}.fmu`;
-        for (let suffix = 2; ctx.usedPaths.has(pathName); suffix += 1) pathName = `resources/${kElementName} ${suffix}.fmu`;
+        for (let suffix = 2; ctx.usedPaths.has(pathName); suffix += 1) pathName = `resources/${kElementName}${suffix}.fmu`;
         ctx.usedPaths.add(pathName);
         ctx.konjugateParts.push({ path: pathName, modelName: kElementName, document: flat, fmuInterface, systemPath: [...path] });
         kComponent.element = kElementName;
@@ -955,7 +976,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         const { transformation, suppressUnitConversion } = transformationFor(connection.transform, {
             fromUnit: connectorUnitOf({ unit: fromUnit }), toUnit: connectorUnitOf({ unit: toUnit }), units: [...ctx.keptUnits],
             fromType, toType, enumerations: [...ctx.keptEnumerations, ...ctx.enumerations], fromEnumeration, toEnumeration,
-            kept: keptConnection?.transformation ?? null, keptSuppress: Boolean(keptConnection?.suppressUnitConversion)
+            kept: keptConnection?.transformation ?? null, keptSuppress: Boolean(keptConnection?.suppressUnitConversion), explicitUnits: ctx.sspVersion === '1.0'
         });
         sspConnections.push({
             ...(start.element !== undefined && start.element !== null ? { startElement: start.element } : { startElement: '' }), startConnector: start.connector,

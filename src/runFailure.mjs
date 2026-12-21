@@ -144,6 +144,17 @@ export function describeRunFailure(message, document = {}, fmuPorts = {}, runFai
                 lines.push(t(start && !start.own ? 'runFailure.startedReading' : 'runFailure.started', { variable, value: valueText(start), label: start?.label ?? '' }));
             }
         } else if (node && ports) {
+            // Refused at its start with inputs the project sets: their values first, as the likeliest reason. Some FMUs cannot
+            // initialize from every input value (FMI 2.0.4 §4.2.4 has inputs set before initialization), and the inputs start at
+            // the start values of what they read.
+            if (/InitializationMode$|SetupExperiment$/.test(call)) {
+                const given = (ports.inputs ?? []).filter((port) => port.causality !== 'parameter').map((port) => ({ port, start: bindingStart(bindings.find((binding) => binding.key === port.key), node, nodes, sharedParameters, port) }))
+                    .filter(({ start }) => start && !start.own);
+                if (given.length) {
+                    const values = given.slice(0, maximumListed).map(({ port, start }) => t('runFailure.inputReads', { name: port.name, value: valueText(start), label: start.label }));
+                    lines.unshift(t(given.length > maximumListed ? 'runFailure.startInputsMore' : 'runFailure.startInputs', { values: joinList(values), more: String(given.length - maximumListed) }));
+                }
+            }
             const parameters = (ports.inputs ?? []).filter((port) => port.causality === 'parameter');
             if (parameters.length) {
                 const values = parameters.slice(0, maximumListed).map((port) => `${port.name} = ${valueText(bindingStart(bindings.find((binding) => binding.key === port.key), node, nodes, sharedParameters, port))}`);

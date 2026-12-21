@@ -106,3 +106,25 @@ test('a parameter left to the FMU is given as its own start value, and one given
         'A parameter at 0 is a common cause: check mass.'
     ]);
 });
+
+test('an FMU refusing its start says first which values its inputs started from, before its own reason', () => {
+    const ports = { name: 'Controller', inputs: [
+        { key: 'u_s', name: 'u_s', causality: 'input', start: 0 }, { key: 'u_m', name: 'u_m', causality: 'input', start: 0 },
+        { key: 'free', name: 'free', causality: 'input', start: 0 }, { key: 'k', name: 'k', causality: 'parameter', start: 2 }
+    ], outputs: [] };
+    const document = { nodes: [
+        { id: 1, name: 'w_ref', states: [{ id: 2, symbol: 'wRef', initialValue: 1, unit: '' }] },
+        { id: 3, name: 'controller', states: [], implementation: { kind: 'fmi', outputs: [], bindings: [
+            { key: 'u_s', kind: 'state', nodeId: 1, stateId: 2 }, { key: 'u_m', kind: 'value', value: 0 }
+        ] } }
+    ] };
+    const failure = describeRunFailure('The FMU \'Controller\' refused fmi2ExitInitializationMode at t = 0: Scalar system is always singular', document, { 3: ports });
+    assert.equal(failure.title, 'The run stopped at t = 0 s: the FMU in \'controller\' refused its start values.');
+    assert.deepEqual(failure.lines, [
+        'It was started with its inputs at u_s = 1 (it reads w_ref.wRef), u_m = 0 (it reads a value given in the file). Some FMUs cannot start from every input value: try other start values for what these inputs read, such as 0.',
+        'It said: Scalar system is always singular.',
+        'Its parameters at the start: k = 2 (the FMU\'s own start value).'
+    ]);
+    const stepped = describeRunFailure('The FMU \'Controller\' refused fmi2DoStep (a step of 0.01) at t = 1: bad', document, { 3: ports });
+    assert.ok(!stepped.lines.some((line) => line.startsWith('It was started')), 'only a refused start names the inputs');
+});

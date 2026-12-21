@@ -61,7 +61,8 @@ const engineScriptsRunElsewhere = {
     'tests/engine/crossBuiltFmus.mjs': 'release.yml, against the FMUs cross-built on each runner',
     'tests/engine/konjugatePython.mjs': 'npm run test:konjugatePython: it downloads Python and NumPy',
     'tests/engine/executionBenchmark.mjs': 'a timing benchmark, run by hand',
-    'tests/engine/providerExecutionBenchmark.mjs': 'a timing benchmark, run by hand'
+    'tests/engine/providerExecutionBenchmark.mjs': 'a timing benchmark, run by hand',
+    'tests/engine/sspFmpyDrivetrain.mjs': 'npm run test:sspFmpyDrivetrain: it downloads FMPy\'s controlled drivetrain, whose FMUs run on x86-64 only'
 };
 
 test('every engine script runs in npm run test:engine, in the release checks, or is named with where it runs', () => {

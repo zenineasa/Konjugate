@@ -2,8 +2,8 @@
 
 // FMPy's controlled drivetrain (tests/fixtures/ssp/fmpy) imported and run (docs/proposals/ssp.md, stage 1): the package downloaded
 // and checked against its SHA-256, imported as the app imports it (src/sspImport.mjs), with nothing left out; then, where its FMUs
-// run, the reference speed w_ref set to 1 and the system run for its default experiment's 4 s, the drivetrain's speed w following
-// it (within 5% at the end; the PID settles in about a second). Its two Dymola FMI 2.0 FMUs carry binaries for x86-64 Linux, Windows
+// run, the reference speed w_ref stepped from 0 to 1 at 0.5 s and the system run for its default experiment's 4 s, the drivetrain's
+// speed w following it (within 5% at the end; the PID settles in about a second). Its two Dymola FMI 2.0 FMUs carry binaries for x86-64 Linux, Windows
 // and macOS only: on Apple silicon, or any computer without one, the run is said to be skipped, not passed. No FMPy result is
 // compared (see the fixture's README).
 //
@@ -40,17 +40,29 @@ try {
     if (!runsHere) {
         console.log(`- FMPy's controlled drivetrain imported, not run: its FMUs have no binary for ${process.platform} ${process.arch} (x86-64 Linux, Windows and macOS only).`);
     } else {
-        document.nodes.find((node) => node.name === 'w_ref').states[0].initialValue = 1;
+        // The reference starts at 0 and steps to 1 at 0.5 s. Started at 1, the Controller FMU's PI block refuses
+        // fmi2ExitInitializationMode with u_s = 1, u_m = 0 ("Scalar system is always singular"), in FMPy as in Konjugate, whenever the
+        // inputs are set before initialization as FMI 2.0.4 §4.2.4 has it. FMPy's own run passes only because its w_ref stays 0.
+        const reference = document.nodes.find((node) => node.name === 'w_ref');
+        const state = reference.states[0];
+        const step = ['Which', ['Less', 't', '0.5'], '0', 'True', '1'];
+        reference.sourceTerms = [{
+            id: 900001, state: state.symbol, expression: state.symbol, setsValue: true,
+            expressionModel: { latex: String.raw`\begin{cases} 0 & t < 0.5 \\ 1 & \text{otherwise} \end{cases}`, bindings: [{ kind: 'time', symbol: 't' }], output: { stateId: state.id }, mathJson: step }
+        }];
         const speed = document.nodes.find((node) => node.name === 'w').states[0].id;
         const configuration = document.runConfigurations[0];
         const outcome = await runWithEngine(JSON.stringify(document),
             { targetTime: configuration.targetTime, globalTimeStep: configuration.globalTimeStep, outputInterval: configuration.outputInterval, pacing: { mode: 'fastest' } },
             { applicationPath: root, resourcesPath: '', packaged: false, fmuDirectory: directory, disabledFmuKeys: [] });
         if (!outcome.available || outcome.error || !outcome.result) throw new Error(`The drivetrain's run failed: ${outcome.error ?? outcome.diagnostics ?? 'the engine was not available'}`);
+        const before = outcome.result.samples.filter((sample) => sample.time < 0.5).at(-1);
+        const early = before.states.find((state) => state.stateId === speed).value;
+        assert.ok(Math.abs(early) < 0.05, `the drivetrain's speed is ${early} at ${before.time} s, before the reference steps up`);
         const last = outcome.result.samples.at(-1);
         const final = last.states.find((state) => state.stateId === speed).value;
         assert.ok(Number.isFinite(final) && Math.abs(final - 1) < 0.05, `the drivetrain's speed ends at ${final}, not within 5% of the reference 1`);
-        console.log(`✓ FMPy's controlled drivetrain imported and run: the speed follows the reference (${final.toFixed(4)} at ${last.time} s).`);
+        console.log(`✓ FMPy's controlled drivetrain imported and run: the speed follows the reference's step (${early.toFixed(4)} at ${before.time} s, ${final.toFixed(4)} at ${last.time} s).`);
     }
 } finally {
     await rm(directory, { recursive: true, force: true });

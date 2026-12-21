@@ -429,10 +429,10 @@ test('installSource: a run that is not packaged is a development run, whatever e
 
 // ---- An update Konjugate puts in place itself (docs/proposals/autoUpdates.md)
 
-test('an update that can be put in place is offered as Download and install, with the download as the way out, and no command', () => {
+test('an update that can be put in place is offered as Update now, with the download as the way out, and no command', () => {
     const model = describeUpdateStatus(availableStatus({ source: 'appimage', command: "appimageupdatetool '/x.AppImage'", canInstall: true }));
     assert.deepEqual(model.actions.map((action) => action.kind), ['install', 'link', 'skip']);
-    assert.equal(model.actions[0].label, 'Download and install 1.2.0');
+    assert.equal(model.actions[0].label, 'Update now');
     assert.equal(model.command, null);
 });
 
@@ -448,6 +448,33 @@ test('while it is installed, what it is doing is said, with how far along it is;
     const ready = describeUpdateStatus(availableStatus({ source: 'appimage', install: { state: 'ready', version: '1.2.0' } }));
     assert.equal(ready.headline, 'Konjugate 1.2.0 is ready.');
     assert.deepEqual(ready.actions.map((action) => [action.kind, action.label]), [['restart', 'Restart now']]);
+});
+
+test('a download under way can be paused, and a paused one resumed from where it stopped; one that cannot continue is stopped and started again', () => {
+    const downloading = { state: 'downloading', version: '1.2.0', phase: 'downloading', done: 100_000_000, total: 250_000_000, resumable: true };
+    assert.deepEqual(actionLabels(describeUpdateStatus(availableStatus({ canInstall: false, canPause: true, install: downloading }))), ['Pause']);
+    assert.deepEqual(actionLabels(describeUpdateStatus(availableStatus({ source: 'appimage', canInstall: false, canPause: true, install: { ...downloading, resumable: false } }))), ['Stop']);
+    assert.deepEqual(describeUpdateStatus(availableStatus({ canInstall: false, canPause: false, install: { ...downloading, phase: 'checking' } })).actions, [], 'nothing to pause while the signature is checked');
+    const paused = describeUpdateStatus(availableStatus({ canInstall: true, install: { state: 'paused', version: '1.2.0', done: 100_000_000, total: 250_000_000, resumable: true } }));
+    assert.equal(paused.headline, 'The download of Konjugate 1.2.0 is paused.');
+    assert.equal(paused.detail, '100.0 of 250.0 MB downloaded. Resume continues from there.');
+    assert.equal(paused.progress, 0.4);
+    assert.deepEqual(paused.actions.map((action) => [action.kind, action.label]), [['install', 'Resume'], ['link', 'Download 1.2.0'], ['skip', 'Skip this version']]);
+    const stopped = describeUpdateStatus(availableStatus({ source: 'appimage', canInstall: true, install: { state: 'paused', version: '1.2.0', done: 5, total: 10, resumable: false } }));
+    assert.equal(stopped.headline, 'The download of Konjugate 1.2.0 was stopped.');
+    assert.equal(stopped.progress, null);
+    assert.deepEqual(actionLabels(stopped), ['Start again', 'Download the new AppImage', 'Skip this version']);
+});
+
+test('while updates download by themselves, the section says so and offers to ask first, where asking first is a choice', () => {
+    const offer = { text: 'Konjugate downloads and installs updates by itself.', label: 'Ask me first', mode: 'notify' };
+    assert.deepEqual(describeUpdateStatus(availableStatus({ mode: 'automatic', modes: ['automatic', 'notify', 'off'] })).modeOffer, offer);
+    const upToDate = describeUpdateStatus({ source: 'other', running: '1.1.8', state: 'upToDate', mode: 'automatic', modes: ['automatic', 'notify', 'off'], latest: null, lastAttemptFailed: false, error: null });
+    assert.equal(upToDate.compact, true);
+    assert.deepEqual(upToDate.modeOffer, offer, 'also on the quiet line');
+    assert.equal(describeUpdateStatus(availableStatus({ mode: 'notify', modes: ['automatic', 'notify', 'off'] })).modeOffer, null, 'already asked first');
+    assert.equal(describeUpdateStatus(availableStatus({ mode: 'notify', modes: ['notify', 'off'] })).modeOffer, null, 'nothing installs by itself here');
+    assert.equal(describeUpdateStatus({ source: 'snap', running: '1.1.8', state: 'managedByStore', mode: 'automatic', modes: [], latest: null, lastAttemptFailed: false, error: null }).modeOffer, null);
 });
 
 test('an update that was not installed says why, and offers to try again beside the download', () => {

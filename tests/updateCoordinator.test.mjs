@@ -255,12 +255,15 @@ test('skip needs a version, and a coordinator needs a skip store', async () => {
 // ---- Putting an update in place (docs/proposals/autoUpdates.md, "The setting")
 
 // An installer the test finishes by hand: each install waits until the test says how it ends, and its progress is reported as the test asks.
-function stubInstaller() {
+function stubInstaller({ resumable = false } = {}) {
     const installs = [];
     return {
-        installs,
-        install(version, { onProgress }) {
-            return new Promise((resolve, reject) => installs.push({ version, onProgress, succeed: () => resolve({ version }), fail: (code) => reject(Object.assign(new Error(`${code} happened`), { code })) }));
+        installs, resumable,
+        install(version, { onProgress, signal }) {
+            return new Promise((resolve, reject) => {
+                signal?.addEventListener('abort', () => reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })));
+                installs.push({ version, onProgress, signal, succeed: () => resolve({ version }), fail: (code) => reject(Object.assign(new Error(`${code} happened`), { code })) });
+            });
         }
     };
 }
@@ -301,7 +304,55 @@ test('automatic: a skipped version is not downloaded, and a newer one after it i
     assert.deepEqual(installer.installs.map((entry) => entry.version), ['1.3.0']);
 });
 
-test('notify: nothing is downloaded until Download and install; a failure says why, and can be tried again', async () => {
+test('a download can be paused while bytes come, and Update now resumes it, its bar starting where it stopped', async () => {
+    const installer = stubInstaller({ resumable: true });
+    const { coordinator, publish, state } = harness({ installer });
+    await coordinator.init();
+    publish('1.2.0');
+    await coordinator.maybeCheck();
+    installer.installs[0].onProgress({ phase: 'checking' });
+    assert.equal(coordinator.status().canPause, false, 'not while the signature is checked');
+    coordinator.pause();
+    assert.equal(installer.installs[0].signal.aborted, false);
+    installer.installs[0].onProgress({ phase: 'downloading', done: 100, total: 250 });
+    assert.equal(coordinator.status().canPause, true);
+    coordinator.pause();
+    assert.equal(installer.installs[0].signal.aborted, true);
+    await coordinator.installing();
+    await settle();
+    assert.deepEqual(coordinator.status().install, { state: 'paused', version: '1.2.0', done: 100, total: 250, resumable: true });
+    assert.equal(coordinator.status().canInstall, true);
+    assert.equal(coordinator.status().canPause, false);
+    assert.equal(state.announcements.at(-1).install.state, 'paused', 'the windows are told');
+    // Automatic does not start it again by itself in this run.
+    await coordinator.checkNow();
+    assert.equal(installer.installs.length, 1);
+    coordinator.installNow();
+    assert.equal(installer.installs.length, 2);
+    assert.deepEqual((({ state: s, done, total }) => ({ state: s, done, total }))(coordinator.status().install), { state: 'downloading', done: 100, total: 250 });
+    installer.installs[1].succeed();
+    await coordinator.installing();
+    await settle();
+    assert.equal(coordinator.status().install.state, 'ready');
+});
+
+test('an installer that cannot continue a download is stopped, and started again from nothing', async () => {
+    const installer = stubInstaller();
+    const { coordinator, publish } = harness({ source: 'appimage', platform: 'linux', installer, mode: 'notify' });
+    await coordinator.init();
+    publish('1.2.0');
+    await coordinator.maybeCheck();
+    coordinator.installNow();
+    installer.installs[0].onProgress({ phase: 'downloading', done: 5, total: 10 });
+    coordinator.pause();
+    await coordinator.installing();
+    await settle();
+    assert.equal(coordinator.status().install.resumable, false);
+    coordinator.installNow();
+    assert.deepEqual((({ done, total }) => ({ done, total }))(coordinator.status().install), { done: 0, total: 0 });
+});
+
+test('notify: nothing is downloaded until Update now; a failure says why, and can be tried again', async () => {
     const installer = stubInstaller();
     const { coordinator, publish } = harness({ source: 'appimage', platform: 'linux', installer, mode: 'notify' });
     await coordinator.init();

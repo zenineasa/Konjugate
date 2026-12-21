@@ -30,10 +30,11 @@ function release({ served = zip, vouchedFor = zip, signWith = releaseKeys.privat
 }
 // A stand-in for GitHub's release downloads. `ranges` answers a Range request with 206 and that part, as GitHub does ('ignore' answers the
 // whole file, 'wrong' a part from elsewhere); `cutAfter` sends the ZIP's first so many bytes and then drops the connection, once, as a quit
-// or a lost network would. `asked` records each request for the ZIP with the Range it asked for.
-async function serve(files, { ranges = true, cutAfter = null } = {}) {
+// or a lost network would; `holdAfter` sends that many and then nothing more, once, as a slow network would. `asked` records each request for the ZIP with the Range it asked for.
+async function serve(files, { ranges = true, cutAfter = null, holdAfter = null } = {}) {
     const asked = [];
     let cut = cutAfter;
+    let hold = holdAfter;
     const server = createServer((request, response) => {
         const body = files[request.url];
         if (!body) { response.writeHead(404); response.end(); return; }
@@ -58,10 +59,15 @@ async function serve(files, { ranges = true, cutAfter = null } = {}) {
             setTimeout(() => response.destroy(), 50);
             return;
         }
+        if (isZip && hold !== null) {
+            response.write(body.subarray(0, hold));
+            hold = null;
+            return;
+        }
         response.end(body);
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    return { base: `http://127.0.0.1:${server.address().port}`, asked, close: () => new Promise((resolve) => server.close(resolve)) };
+    return { base: `http://127.0.0.1:${server.address().port}`, asked, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) };
 }
 function squirrel({ fails = null } = {}) {
     const updater = new EventEmitter();
@@ -78,8 +84,8 @@ function squirrel({ fails = null } = {}) {
     return updater;
 }
 
-async function setup(context, files, { inApplications = true, arch = 'arm64', updater = squirrel(), ranges, cutAfter } = {}) {
-    const server = await serve(files, { ranges, cutAfter });
+async function setup(context, files, { inApplications = true, arch = 'arm64', updater = squirrel(), ranges, cutAfter, holdAfter } = {}) {
+    const server = await serve(files, { ranges, cutAfter, holdAfter });
     const downloadDirectory = await mkdtemp(join(tmpdir(), 'konjugate-mac-update-'));
     context.after(async () => { await server.close(); await rm(downloadDirectory, { recursive: true, force: true }); });
     const installer = createMacInstaller({ autoUpdater: updater, inApplications: () => inApplications, downloadDirectory, arch, releaseBase: server.base, publicKeys: releaseKeys.publicKeys });
@@ -139,6 +145,23 @@ test('a download cut off is kept, and the next attempt asks only for the rest an
     assert.deepEqual(server.asked, [null, `bytes=${kept}-`], 'The second attempt asked for the rest only.');
     assert.deepEqual(progress.find((step) => step.phase === 'downloading'), { phase: 'downloading', done: kept, total: zip.length }, 'Progress starts where it stopped.');
     assert.ok(updater.received.bytes.equals(zip), 'Squirrel received the whole ZIP, byte for byte.');
+    assert.deepEqual(await readdir(downloadDirectory), []);
+});
+
+test('a download paused through the signal keeps what came, and the next attempt resumes it', async (context) => {
+    const { installer, updater, downloadDirectory, server } = await setup(context, release({}), { holdAfter: 15000 });
+    assert.equal(installer.resumable, true);
+    const controller = new AbortController();
+    await assert.rejects(installer.install('3.1.0', {
+        signal: controller.signal,
+        // Paused once the bytes that came are on disk (the server sends no more), as a person's click would be.
+        onProgress: ({ phase, done }) => { if (phase === 'downloading' && done >= 15000) setTimeout(() => controller.abort(), 100); }
+    }), { name: 'AbortError' });
+    assert.deepEqual(await readdir(downloadDirectory), [part], 'What came is kept.');
+    assert.equal((await stat(join(downloadDirectory, part))).size, 15000);
+    assert.deepEqual(await installer.install('3.1.0'), { version: '3.1.0', file: name });
+    assert.deepEqual(server.asked, [null, 'bytes=15000-']);
+    assert.ok(updater.received.bytes.equals(zip));
     assert.deepEqual(await readdir(downloadDirectory), []);
 });
 

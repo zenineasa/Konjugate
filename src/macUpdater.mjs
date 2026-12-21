@@ -10,7 +10,7 @@
 // as `<file>.part`, and the rest asked for with a Range request. The whole file is still checked against the manifest before Squirrel is
 // given it, so a part that went wrong can never be installed; it is deleted when that check fails, and the next attempt starts afresh.
 //
-//   createMacInstaller({ autoUpdater, inApplications, downloadDirectory })   { install(version, { onProgress, signal }), quitAndInstall() }
+//   createMacInstaller({ autoUpdater, inApplications, downloadDirectory })   { resumable, install(version, { onProgress, signal }), quitAndInstall() }
 
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
@@ -95,6 +95,8 @@ export function createMacInstaller({
 }) {
     return {
         kind: 'mac',
+        // A download stopped through the signal keeps its part, and the next install() continues it.
+        resumable: true,
         async install(version, { onProgress = () => {}, signal } = {}) {
             if (!inApplications()) throw new UpdateInstallError('notInApplications', '');
             const base = `${releaseBase}/v${version}`;

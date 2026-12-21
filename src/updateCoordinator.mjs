@@ -13,6 +13,11 @@ import { deliveredByStore, fetchLatestRelease, hasInstallerFor, isCheckDue, isNe
 // by itself when a check finds it, 'notify' offers it (status().canInstall, installNow()), 'off' asks GitHub only when the person presses
 // Check for updates. installer is what puts an update in place for this install (src/appImageUpdater.mjs), or null where something else
 // does (a store, a package manager) or nothing yet does (the Windows installer): there 'automatic' is 'notify'.
+//
+// A download under way can be paused (pause()): the installer is stopped through its signal, and installNow() starts it again. An installer
+// that keeps what it had downloaded and continues from there (the macOS one: installer.resumable) is paused and resumed; one that does not
+// (the AppImage's zsync, which compares with the running copy again) is stopped and started again, and status().install.resumable says
+// which, for the window's words. A paused update is not started again by 'automatic' in this run; the next launch's check does.
 export function createUpdateCoordinator({
     source, running, platform = process.platform, appImagePath,
     fetchLatest = fetchLatestRelease, skipStore, now = Date.now, onChange = () => {},
@@ -28,9 +33,12 @@ export function createUpdateCoordinator({
     let inflight = null;
     let lastAnnounced = null;
     let mode = initialMode;
-    // The update being put in place, or the last one: { state: 'downloading' | 'ready' | 'failed', version, phase, done, total, code, error }.
+    // The update being put in place, or the last one: { state: 'downloading' | 'paused' | 'ready' | 'failed', version, phase, done, total,
+    // resumable, code, error }.
     let install = null;
     let installing = null;
+    let controller = null;
+    const resumable = Boolean(installer?.resumable);
 
     // The choices that mean something for this install, and the one in force.
     const modes = () => (deliveredByStore(source) ? [] : installer ? ['automatic', 'notify', 'off'] : ['notify', 'off']);
@@ -52,6 +60,8 @@ export function createUpdateCoordinator({
             command: available ? command : null,
             mode: effectiveMode(), modes: modes(),
             canInstall: available && Boolean(installer) && install?.state !== 'downloading' && !(install?.state === 'ready' && install.version === latest.version),
+            // Only while bytes are coming: the signature check before and the hand-over after are short, and are let finish.
+            canPause: install?.state === 'downloading' && install.phase === 'downloading',
             install: install ? { ...install } : null,
             checkedAt: lastSuccess,
             // The most recent attempt failed. The state above is still what was last known, so a
@@ -92,19 +102,28 @@ export function createUpdateCoordinator({
 
     function startInstall(version) {
         if (!installer || installing) return;
-        install = { state: 'downloading', version, phase: null, done: 0, total: 0 };
+        // A resumed download starts its bar where the pause left it, until the installer says otherwise.
+        const from = install?.state === 'paused' && install.version === version && resumable ? install : { done: 0, total: 0 };
+        install = { state: 'downloading', version, phase: null, done: from.done, total: from.total, resumable };
         announceIfChanged();
+        controller = new AbortController();
+        const { signal } = controller;
         installing = installer.install(version, {
+            signal,
             onProgress: ({ phase, done = 0, total = 0 }) => {
+                if (signal.aborted) return;
                 install = { ...install, phase, done, total };
                 announceIfChanged();
             }
         }).then(() => {
             install = { state: 'ready', version };
         }, (error) => {
-            install = { state: 'failed', version, code: error?.code ?? 'failed', error: error?.message ?? String(error) };
+            install = signal.aborted
+                ? { state: 'paused', version, done: install.done, total: install.total, resumable }
+                : { state: 'failed', version, code: error?.code ?? 'failed', error: error?.message ?? String(error) };
         }).finally(() => {
             installing = null;
+            controller = null;
             announceIfChanged();
         });
     }
@@ -119,10 +138,17 @@ export function createUpdateCoordinator({
     return {
         status,
 
-        // Download and install, from the Updates section: also after a failure, to try again.
+        // Update now, from the Updates section: also after a failure, to try again, and after a pause, to resume.
         installNow() {
             const current = status();
             if (current.latest && installer && (install?.state !== 'ready' || install.version !== current.latest.version)) startInstall(current.latest.version);
+            return status();
+        },
+
+        // Pause (or Stop, for an installer that cannot resume): while the update is downloading. The installer stops at its signal, and the
+        // status turns 'paused' once it has.
+        pause() {
+            if (status().canPause) controller?.abort();
             return status();
         },
 

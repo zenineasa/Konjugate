@@ -222,8 +222,10 @@ function renderUpdatesSection() {
     const checkButton = model.canCheck
         ? `<button type="button" class="updatesSecondary" data-check ${checkingForUpdate ? 'disabled' : ''}>${escapeHtml(checkingForUpdate ? t('welcome.updates.checking') : t('welcome.updates.check'))}</button>` : '';
     const links = model.links.map((link) => `<a href="${escapeHtml(link.url)}" data-update-link>${escapeHtml(link.label)}</a>`).join(' · ');
+    // Updates that download by themselves, said, with the way to be asked first instead.
+    const modeOffer = model.modeOffer ? `<p class="updatesModeOffer">${escapeHtml(model.modeOffer.text)} <button type="button" class="updatesSecondary" data-mode-offer>${escapeHtml(model.modeOffer.label)}</button></p>` : '';
     if (model.compact) {
-        container.innerHTML = `<div class="updatesLine"><span>${escapeHtml(model.headline)}</span>${checkButton}<span class="updatesMeta">${links}${checked ? ` · ${escapeHtml(checked)}` : ''}</span></div>`;
+        container.innerHTML = `<div class="updatesLine"><span>${escapeHtml(model.headline)}</span>${checkButton}<span class="updatesMeta">${links}${checked ? ` · ${escapeHtml(checked)}` : ''}</span></div>${modeOffer}`;
     } else {
         const buttons = model.actions.map((action, index) => `<button type="button" class="${action.kind === 'skip' || action.secondary ? 'updatesSecondary' : ''}" data-action-index="${index}">${escapeHtml(action.label)}</button>`).join('');
         // How far an update being installed has got, when it can be said in a fraction.
@@ -236,6 +238,7 @@ function renderUpdatesSection() {
             ${model.command ? `<pre class="updatesCommand">${escapeHtml(model.command)}</pre>` : ''}
             ${buttons ? `<div class="updatesActions">${buttons}</div>` : ''}
             ${model.hint ? `<p class="updatesHint">${escapeHtml(model.hint)}</p>` : ''}
+            ${modeOffer}
             <div class="updatesFooter">${checkButton}<span>${links}${checked ? ` · ${escapeHtml(checked)}` : ''}</span></div>`;
     }
     container.querySelectorAll('[data-action-index]').forEach((button) => button.addEventListener('click', async () => {
@@ -248,6 +251,10 @@ function renderUpdatesSection() {
         } else if (action.kind === 'install') {
             updateStatus = (await window.appUpdate.install()) ?? updateStatus;
             renderUpdatesSection();
+        } else if (action.kind === 'pause') {
+            // The section turns to Resume once the download has stopped, which the pushed status says.
+            button.disabled = true;
+            updateStatus = (await window.appUpdate.pause()) ?? updateStatus;
         } else if (action.kind === 'moveToApplications') {
             button.disabled = true;
             if (!await window.appUpdate.moveToApplications()) button.disabled = false;
@@ -260,6 +267,10 @@ function renderUpdatesSection() {
             renderUpdatesSection();
         }
     }));
+    container.querySelector('[data-mode-offer]')?.addEventListener('click', async () => {
+        updateStatus = (await window.appUpdate.setMode(model.modeOffer.mode)) ?? updateStatus;
+        renderUpdatesSection();
+    });
     container.querySelector('[data-check]')?.addEventListener('click', async () => {
         checkingForUpdate = true;
         renderUpdatesSection();

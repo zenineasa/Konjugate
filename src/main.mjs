@@ -697,6 +697,8 @@ ipcMain.handle('appUpdateSkip', (_event, version) => {
 // Download and install, and Settings › General › Updates (docs/proposals/autoUpdates.md). The choice is kept with the Welcome state, beside
 // the language.
 ipcMain.handle('appUpdateInstall', () => updateCoordinator?.installNow() ?? null);
+// Pause (Stop, where the download cannot be continued): Update now resumes it.
+ipcMain.handle('appUpdatePause', () => updateCoordinator?.pause() ?? null);
 ipcMain.handle('appUpdateSetMode', async (_event, mode) => {
     if (!updateModes.includes(mode)) return updateCoordinator?.status() ?? null;
     await welcomeState().update((state) => withUpdateMode(state, mode));

@@ -472,7 +472,7 @@
     "welcome.updates.flatpak.headline": "Updates are delivered through Flatpak.",
     "welcome.updates.flatpak.detail": "Your software centre or flatpak update installs new versions.",
     "welcome.updates.aptLag": "Konjugate's apt repository offers each release a few minutes after it is published.",
-    "welcome.updates.install": "Download and install {version}",
+    "welcome.updates.install": "Update now",
     "welcome.updates.tryAgain": "Try again",
     "welcome.updates.installing": "Installing Konjugate {version}…",
     "welcome.updates.ready": "Konjugate {version} is ready.",
@@ -489,5 +489,15 @@
     "welcome.updates.installFailed.noFile": "This release has no AppImage for this computer, so the update was not installed.",
     "welcome.updates.installFailed.failed": "The update could not be installed: {reason}",
     "welcome.updates.installFailed.notInApplications": "Konjugate is running from where it cannot be replaced (Downloads, or the disk image), so the update was not installed. Move it to Applications, then it can update itself.",
-    "welcome.updates.moveToApplications": "Move to Applications"
+    "welcome.updates.moveToApplications": "Move to Applications",
+    "welcome.updates.pause": "Pause",
+    "welcome.updates.stop": "Stop",
+    "welcome.updates.resume": "Resume",
+    "welcome.updates.startAgain": "Start again",
+    "welcome.updates.paused": "The download of Konjugate {version} is paused.",
+    "welcome.updates.pausedDetail": "{done} of {total} MB downloaded. Resume continues from there.",
+    "welcome.updates.stopped": "The download of Konjugate {version} was stopped.",
+    "welcome.updates.stoppedDetail": "Start again compares with this copy and downloads what changed once more.",
+    "welcome.updates.automaticNote": "Konjugate downloads and installs updates by itself.",
+    "welcome.updates.askFirst": "Ask me first"
 }

@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('appUpdate', {
     copyCommand: () => ipcRenderer.invoke('appUpdateCopyCommand'),
     // Download and install, Restart now once it is in place, and Settings › General › Updates (docs/proposals/autoUpdates.md).
     install: () => ipcRenderer.invoke('appUpdateInstall'),
+    pause: () => ipcRenderer.invoke('appUpdatePause'),
     restart: () => ipcRenderer.invoke('appUpdateRestart'),
     setMode: (mode) => ipcRenderer.invoke('appUpdateSetMode', mode),
     moveToApplications: () => ipcRenderer.invoke('appUpdateMoveToApplications'),

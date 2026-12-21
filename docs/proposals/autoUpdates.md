@@ -55,7 +55,7 @@ Konjugate can do what those tools do, in JavaScript, so that the person needs no
 3. Fetch the blocks that did not match, as HTTP range requests, grouped into as few as are reasonable.
 4. Write the new file beside the running one, check its SHA-1 against the control file's, copy the running file's mode, and rename it into place. The running copy is unaffected (its file system is already mounted from the old inode); the new version starts on the next launch, which **Restart to update** does at once.
 
-Its place in the Updates section, and the setting that governs it, are the same as macOS's: downloaded in the background or on **Download and install**, with progress, then **Restart now**. The `appimageupdatetool` command stays for those who prefer it. When the AppImage's folder cannot be written to, it says so and offers the plain download.
+Its place in the Updates section, and the setting that governs it, are the same as macOS's: downloaded in the background or on **Update now**, with progress, then **Restart now**. The `appimageupdatetool` command stays for those who prefer it. When the AppImage's folder cannot be written to, it says so and offers the plain download.
 
 ## Windows: notify-only, for now
 
@@ -80,8 +80,12 @@ Settings › General › **Updates**, one choice of three, kept with the app's o
 | Choice | What happens |
 | --- | --- |
 | **Download and install automatically** (the default where the app can update itself) | A newer version is downloaded in the background when the check finds it and applied the next time Konjugate starts. The badge and the Updates section say it is ready, with **Restart now**. Konjugate never restarts by itself. |
-| **Tell me, and let me choose** | As today: the badge and the Updates section, with **Download and install** where the app can update itself. |
+| **Tell me, and let me choose** | As today: the badge and the Updates section, with **Update now** where the app can update itself. |
 | **Don't check for updates** | No request to GitHub unless **Check for updates** is pressed in the Updates section. No badge. |
+
+While the choice is the first, the Updates section of the Welcome window says so on a quiet line at its foot ("Konjugate downloads and installs updates by itself."), with an **Ask me first** button that turns it to **Tell me, and let me choose**, so opting out needs no trip to Settings. Where asking first is not a choice (nothing in the app can install), the line is not shown.
+
+**Pause and resume.** While an update downloads, the Updates section offers **Pause**. On macOS the download stops, what came is kept (as when Konjugate quits mid-download, see "macOS" above), and **Resume** continues it with a Range request, the bar starting where it stopped. The AppImage's zsync delta keeps nothing between attempts, so there the button is **Stop**, and **Start again** compares with the running copy and fetches what changed afresh. Pause is offered only while bytes are coming: the signature check before and the hand-over to Squirrel.Mac after are short and are let finish. A paused update is not started again by the automatic choice in that run; the next launch's check starts (on macOS, resumes) it.
 
 Where something else updates Konjugate (a store, snapd, Homebrew, apt, Chocolatey), the app cannot install anything, so the setting offers only **Tell me** and **Don't check**; a store install makes no request either way, and says so. A skipped version is never downloaded. On the Windows installer it is **Tell me** or **Don't check** until Windows updates in the app.
 

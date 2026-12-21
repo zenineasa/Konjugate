@@ -14,7 +14,7 @@ const channelsIn = (source, pattern) => [...source.matchAll(pattern)].map((match
 test('every update channel a preload calls is handled by the main process, and nothing extra is handled', async () => {
     const [main, projectPreload, guidePreload] = await Promise.all([read('src/main.mjs'), read('src/preload.mjs'), read('src/exampleGuide/preload.cjs')]);
     const handled = channelsIn(main, /ipcMain\.handle\('(appUpdate[A-Za-z]*)'/g);
-    assert.deepEqual(handled, ['appUpdateCheckNow', 'appUpdateCopyCommand', 'appUpdateInstall', 'appUpdateMoveToApplications', 'appUpdateRestart', 'appUpdateSetMode', 'appUpdateSkip', 'appUpdateStatus']);
+    assert.deepEqual(handled, ['appUpdateCheckNow', 'appUpdateCopyCommand', 'appUpdateInstall', 'appUpdateMoveToApplications', 'appUpdatePause', 'appUpdateRestart', 'appUpdateSetMode', 'appUpdateSkip', 'appUpdateStatus']);
     for (const [name, preload] of [['src/preload.mjs', projectPreload], ['src/exampleGuide/preload.cjs', guidePreload]]) {
         const invoked = [...new Set(channelsIn(preload, /ipcRenderer\.invoke\('(appUpdate[A-Za-z]*)'/g))];
         assert.deepEqual(invoked, handled, `${name} must call exactly the channels the main process handles`);
@@ -31,8 +31,8 @@ test('both windows expose the same appUpdate methods', async () => {
         const next = source.indexOf('exposeInMainWorld(', start + 1);
         return [...source.slice(start, next === -1 ? undefined : next).matchAll(/^\s{4}([a-zA-Z]+):/gm)].map((match) => match[1]);
     };
-    assert.deepEqual(methods(projectPreload), ['status', 'checkNow', 'skip', 'copyCommand', 'install', 'restart', 'setMode', 'moveToApplications', 'onChange']);
-    assert.deepEqual(methods(guidePreload), ['status', 'checkNow', 'skip', 'copyCommand', 'install', 'restart', 'setMode', 'moveToApplications', 'onChange']);
+    assert.deepEqual(methods(projectPreload), ['status', 'checkNow', 'skip', 'copyCommand', 'install', 'pause', 'restart', 'setMode', 'moveToApplications', 'onChange']);
+    assert.deepEqual(methods(guidePreload), ['status', 'checkNow', 'skip', 'copyCommand', 'install', 'pause', 'restart', 'setMode', 'moveToApplications', 'onChange']);
 });
 
 test('there is no update dialog any more: the launch check starts the coordinator and focus asks it again', async () => {

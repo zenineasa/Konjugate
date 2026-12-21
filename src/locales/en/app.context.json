@@ -196,7 +196,7 @@
     "welcome.updates.flatpak.headline": "In the Updates section of the Welcome window.",
     "welcome.updates.flatpak.detail": "In the Updates section of the Welcome window.",
     "welcome.updates.aptLag": "In the Updates section of the Welcome window.",
-    "welcome.updates.install": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
+    "welcome.updates.install": "A button in the Updates section of the Welcome window: Konjugate downloads the new version and installs it itself. Also shown when updates wait to be asked for (Settings › General › Updates, “Tell me, and let me choose”).",
     "welcome.updates.tryAgain": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
     "welcome.updates.installing": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
     "welcome.updates.ready": "In the Updates section of the Welcome window, while Konjugate downloads and installs an update itself.",
@@ -213,5 +213,15 @@
     "welcome.updates.installFailed.noFile": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path.",
     "welcome.updates.installFailed.failed": "In the Updates section of the Welcome window: why an update Konjugate was installing itself was not installed. {reason} is an English technical message; {folder} is a folder path.",
     "welcome.updates.installFailed.notInApplications": "In the Updates section of the Welcome window, on a Mac: the app was opened from the Downloads folder or the disk image, not from the Applications folder, so macOS cannot replace it. Applications is the Mac folder's name as Finder shows it in your language.",
-    "welcome.updates.moveToApplications": "A button in the Updates section, on a Mac: moves Konjugate into the Applications folder and starts it again from there."
+    "welcome.updates.moveToApplications": "A button in the Updates section, on a Mac: moves Konjugate into the Applications folder and starts it again from there.",
+    "welcome.updates.pause": "A button in the Updates section, while Konjugate downloads an update: stops the download, keeping what has come, so Resume continues it.",
+    "welcome.updates.stop": "A button in the Updates section, while Konjugate downloads an update it cannot continue later (an AppImage): stops it.",
+    "welcome.updates.resume": "A button in the Updates section after the update's download was paused: continues the download from where it stopped.",
+    "welcome.updates.startAgain": "A button in the Updates section after the update's download was stopped: starts it again.",
+    "welcome.updates.paused": "Headline in the Updates section after the person paused the update's download.",
+    "welcome.updates.pausedDetail": "Under the headline, after the update's download was paused. {done} and {total} are megabytes with one decimal. Resume is the button of that name.",
+    "welcome.updates.stopped": "Headline in the Updates section after the person stopped the update's download (an AppImage, which cannot continue a download).",
+    "welcome.updates.stoppedDetail": "Under the headline, after the update's download was stopped. Start again is the button of that name; \"this copy\" is the AppImage running now.",
+    "welcome.updates.automaticNote": "A quiet line at the bottom of the Updates section while updates download by themselves, before the Ask me first button.",
+    "welcome.updates.askFirst": "A small button after “Konjugate downloads and installs updates by itself.”: from now on a new version is only announced, and waits for Update now."
 }

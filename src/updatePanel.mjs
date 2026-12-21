@@ -20,7 +20,14 @@ export function describeUpdateStatus(status, say) {
     const model = describeState(status, say);
     // Nothing to do: the window shows one quiet line instead of a card.
     const compact = (status.state === 'upToDate' && !model.notice) || (status.state === 'unknown' && !status.error);
-    return { canCheck: status.state !== 'managedByStore', compact, ...model };
+    return { canCheck: status.state !== 'managedByStore', compact, modeOffer: describeModeOffer(status, say), ...model };
+}
+
+// While updates download by themselves, the section says so and offers to ask first instead (Settings › General › Updates, "Tell me, and
+// let me choose"), where that is a choice for this install: then an update waits for Update now.
+function describeModeOffer(status, say) {
+    if (status.mode !== 'automatic' || !status.modes?.includes('notify')) return null;
+    return { text: say('welcome.updates.automaticNote'), label: say('welcome.updates.askFirst'), mode: 'notify' };
 }
 
 // Why an update could not be put in place (src/appImageUpdater.mjs, UpdateInstallError's codes).
@@ -80,10 +87,24 @@ function describeState(status, say) {
                 };
             }
             if (install?.state === 'downloading') {
+                // Pause keeps what came and Resume continues it; an installer that cannot continue is stopped, and started again.
+                const actions = status.canPause ? [{ kind: 'pause', label: say(install.resumable ? 'welcome.updates.pause' : 'welcome.updates.stop') }] : [];
                 return {
                     headline: say('welcome.updates.installing', { version: install.version }), detail: describeProgress(install, say),
                     progress: install.total > 0 ? Math.min(1, install.done / install.total) : null,
-                    hint: null, notice: null, actions: [], links
+                    hint: null, notice: null, actions, links
+                };
+            }
+            if (install?.state === 'paused') {
+                const megabytes = (bytes) => (bytes / 1e6).toFixed(1);
+                const actions = status.canInstall ? [{ kind: 'install', label: say(install.resumable ? 'welcome.updates.resume' : 'welcome.updates.startAgain') }] : [];
+                actions.push({ kind: 'link', label: say(status.source === 'appimage' ? 'welcome.updates.downloadAppImage' : 'welcome.updates.download', { version: status.latest.version }), url: status.latest.url, secondary: true });
+                if (!status.skipped) actions.push({ kind: 'skip', label: say('welcome.updates.skip'), version: status.latest.version });
+                return {
+                    headline: say(install.resumable ? 'welcome.updates.paused' : 'welcome.updates.stopped', { version: install.version }),
+                    detail: install.resumable ? say('welcome.updates.pausedDetail', { done: megabytes(install.done), total: megabytes(install.total) }) : say('welcome.updates.stoppedDetail'),
+                    progress: install.resumable && install.total > 0 ? Math.min(1, install.done / install.total) : null,
+                    hint: null, notice: null, actions, links
                 };
             }
             const actions = [];

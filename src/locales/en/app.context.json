@@ -238,5 +238,6 @@
     "notices.exportSsp.compareHint": "The last line of the notice after an SSP export, saying what its button does.",
     "notices.exportSsp.compareGone": "A status line when Open it and compare could not open the SSP just exported (for example because it was moved).",
     "notices.exportSsp.running": "The title of the Open it and compare panel while both runs are going. {model} is the original project's name.",
-    "notices.exportSsp.runFailed": "The title of the Open it and compare panel when a run failed; the error follows on the next line."
+    "notices.exportSsp.runFailed": "The title of the Open it and compare panel when a run failed; the error follows on the next line.",
+    "notices.exportSsp.projectIncluded": "A line of the panel after an SSP export with Include the Konjugate project on. extra/com.konjugate/ is a folder name inside the file; keep it."
 }

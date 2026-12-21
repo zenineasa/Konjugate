@@ -11716,6 +11716,8 @@ function updateExportCodeFields() {
     // SSP is FMUs too: its own fields, the platforms for the FMU Konjugate builds, and no language, execution or sources.
     $('#exportSspFmiField').hidden = !isSsp;
     $('#exportSsp1Field').hidden = !isSsp;
+    $('#exportSspComponentsField').hidden = !isSsp;
+    $('#exportSspProjectField').hidden = !isSsp;
     $('#exportSspSummary').hidden = !isSsp;
     if (isSsp) {
         $('#exportCodeLanguageField').hidden = true;
@@ -12172,7 +12174,7 @@ async function refreshSspExportCheck() {
     summary.replaceChildren(listItem(t('dialogs.exportCode.sspChecking')));
     let checked;
     try {
-        checked = await window.projectFiles.checkSspExport(sspExportDocument(), sspExportName(), $('#exportSspFmi').value, sspStopTime());
+        checked = await window.projectFiles.checkSspExport(sspExportDocument(), sspExportName(), $('#exportSspFmi').value, sspStopTime(), $('#exportSspComponents').checked);
     } catch (error) {
         if (token === sspExportCheckToken) $('#exportCodeError').textContent = localizedMessage(error) || t('dialogs.exportCode.sspFailed');
         return;
@@ -12194,10 +12196,25 @@ async function refreshSspExportCheck() {
     if (checked.fmuFiles.length) lines.push(t('dialogs.exportCode.sspFmus', { count: checked.fmuFiles.length, files: joinList(checked.fmuFiles) }));
     if (checked.systems.length) lines.push(t('dialogs.exportCode.sspSystems', { count: checked.systems.length, names: joinList(checked.systems) }));
     if (checked.placeholders.length) lines.push(t('dialogs.exportCode.sspPlaceholders', { count: checked.placeholders.length, names: joinList(checked.placeholders) }));
+    // Components as their own FMUs: which FMUs, for which instances, and the cuts they add, each a one-step delay (docs/proposals/ssp.md,
+    // Same numbers as Konjugate).
+    const componentLines = [];
+    if (checked.componentFmus) {
+        if (checked.componentParts.length) {
+            componentLines.push(t('dialogs.exportCode.sspComponentFmus', { count: checked.componentParts.length, files: joinList(checked.componentParts.map((part) => part.file)), instances: checked.componentParts.reduce((total, part) => total + part.instances.length, 0) }));
+            componentLines.push(checked.componentCuts ? t('dialogs.exportCode.sspComponentCuts', { count: checked.componentCuts }) : t('dialogs.exportCode.sspComponentNoCuts'));
+        } else componentLines.push(t('dialogs.exportCode.sspNoComponents'));
+    }
+    if ($('#exportSspProject').checked) componentLines.push(t('dialogs.exportCode.sspProjectIncluded'));
     if (checked.step) lines.push(t('dialogs.exportCode.sspStep', { step: checked.step }));
     if (checked.unitsByName.length) lines.push(t('dialogs.exportCode.sspUnitsByName', { count: checked.unitsByName.length, units: joinList(checked.unitsByName) }));
     if (checked.losses.length) lines.push(t('dialogs.exportCode.sspLosses', { count: checked.losses.length }));
     const items = lines.map(listItem);
+    for (const [index, line] of componentLines.entries()) {
+        const item = listItem(line);
+        if (index === 1 && checked.componentFmus && checked.componentParts.length) item.id = 'exportSspCuts';
+        items.push(item);
+    }
     // A name with a dot is written as it is; some tools cannot run a system with one (tests/fixtures/ssp/omsimulator/README.md).
     const dotted = checked.dotted ?? [];
     if (dotted.length) {
@@ -12210,6 +12227,18 @@ async function refreshSspExportCheck() {
 }
 $('#exportSspFmi').addEventListener('change', () => { void refreshSspExportCheck(); });
 $('#exportSsp1').addEventListener('change', () => { void refreshSspExportCheck(); });
+$('#exportSspComponents').addEventListener('change', () => { void refreshSspExportCheck(); });
+$('#exportSspProject').addEventListener('change', () => { void refreshSspExportCheck(); });
+
+// Include the Konjugate project: the project as Save writes it with the model only (its ownership details as the project has them), and
+// its password when it has one, so the copy in the SSP is no more open than the file (src/sspIncludedProject.mjs).
+async function sspIncludedProject() {
+    syncComponents();
+    const projectDocument = serializeProjectDocument();
+    (projectDocument.subsystemDefinitions ?? []).forEach((definition) => { if (definition.link) delete definition.link.editing; });
+    const content = await projectFileForSaving(projectFileDocument(projectDocument, hasUserDetails(projectOwnership) ? projectOwnership : null));
+    return { content, fileName: shownFilename(currentProjectFilename), password: currentProjectPassword ?? null };
+}
 
 // A line for each thing that does not come back when the package is opened (the import's refusals kept with the project, other
 // variants, other tools' annotations and extra files, a placeholder's file), at most ten, then how many more.
@@ -12237,7 +12266,9 @@ async function exportSsp() {
         else building = fmuExportNoticeStart(`${name}.ssp`);
         let outcome;
         try {
-            outcome = await window.projectFiles.exportSsp({ suggestedFilename: `${name}.ssp`, document: document_, name, sspVersion, fmiVersion, stopTime: sspStopTime(), everyPlatform });
+            const componentFmus = $('#exportSspComponents').checked;
+            const project = $('#exportSspProject').checked ? await sspIncludedProject() : null;
+            outcome = await window.projectFiles.exportSsp({ suggestedFilename: `${name}.ssp`, document: document_, name, sspVersion, fmiVersion, stopTime: sspStopTime(), everyPlatform, componentFmus, project });
         } finally {
             building?.stop();
             $('#fmuEveryNotice').hidden = true;
@@ -12256,7 +12287,7 @@ async function exportSsp() {
         delete configuration.id;
         delete configuration.name;
         configuration.pacing = { mode: 'fastest' };
-        lastExportedSsp = { fileName: outcome.fileName, original: { document: originalDocument, modelName: name, configuration } };
+        lastExportedSsp = { fileName: outcome.fileName, original: { document: originalDocument, modelName: name, configuration, addedDelays: outcome.componentFmus ? outcome.componentCuts : 0 } };
         showExportSspNotice(outcome);
     } catch (error) {
         if (/AbortError|aborted/.test(String(error?.message ?? error))) {
@@ -12276,6 +12307,9 @@ function showExportSspNotice(outcome) {
         t(outcome.sspVersion === '1.0' ? 'notices.exportSsp.version1' : 'notices.exportSsp.version2', { fmiVersion: outcome.fmiVersion }),
         ...(outcome.everyPlatform ? [t('notices.exportFmu.everyPlatform', { platforms: platformNames(everyPlatformInfo?.targets ?? []) })] : []),
         ...(outcome.unitsByName.length ? [t('dialogs.exportCode.sspUnitsByName', { count: outcome.unitsByName.length, units: joinList(outcome.unitsByName) })] : []),
+        ...(outcome.componentFmus && outcome.componentParts.length ? [t('dialogs.exportCode.sspComponentFmus', { count: outcome.componentParts.length, files: joinList(outcome.componentParts.map((part) => part.file)), instances: outcome.componentParts.reduce((total, part) => total + part.instances.length, 0) }),
+            outcome.componentCuts ? t('dialogs.exportCode.sspComponentCuts', { count: outcome.componentCuts }) : t('dialogs.exportCode.sspComponentNoCuts')] : []),
+        ...(outcome.includedProject ? [t('notices.exportSsp.projectIncluded')] : []),
         outcome.losses.length ? t('notices.exportSsp.losses', { count: outcome.losses.length }) : t('notices.exportSsp.nothingLost'),
         ...sspLossLines(outcome.losses),
         t('notices.exportSsp.compareHint')
@@ -12301,7 +12335,8 @@ $('#exportSspCompare').addEventListener('click', async () => {
 async function startSspCompare({ offer, original }) {
     let opened = null;
     try {
-        opened = await openSsp(offer, { quietWhenComplete: true });
+        // The FMUs, not an included project: the comparison is of the SSP as other tools run it.
+        opened = await openSsp(offer, { quietWhenComplete: true, fmusOnly: true });
     } catch (error) {
         console.error(error);
         $('#statusText').textContent = t('ssp.open.unreadable', { file: offer.fileName, reason: localizedMessage(error) });
@@ -12323,7 +12358,7 @@ async function startSspCompare({ offer, original }) {
         const comparison = compareSspRuns({
             original: { document: original.document, samples: before.result.samples, settings: configuration },
             opened: { document: serializeProjectDocument(), samples: after.result.samples, settings: openedConfiguration },
-            modelName: original.modelName
+            modelName: original.modelName, addedDelays: Number(original.addedDelays) || 0
         });
         $('#sspCompareTitle').textContent = comparison.title;
         $('#sspCompareLines').replaceChildren(...comparison.lines.map(listItem));
@@ -12345,6 +12380,8 @@ $('#exportCodeButton').addEventListener('click', () => {
     $('#exportSspFmi').value = '2.0';
     $('#exportSspFmi').disabled = false;
     $('#exportSsp1').checked = false;
+    $('#exportSspComponents').checked = false;
+    $('#exportSspProject').checked = false;
     everyPlatformInfo = null;
     updateExportCodeFields();
     $('#exportCodeError').textContent = '';
@@ -21925,6 +21962,12 @@ async function addSspToModel({ file = null, token = null, position = null } = {}
         return null;
     }
     const offer = offered.ssp;
+    // An SSP that includes its Konjugate project: its model placed as the component instead of the FMUs, when the person chooses so.
+    if (offer.included) {
+        const choice = await chooseSspIncluded(offer, { adding: true });
+        if (!choice) return null;
+        if (choice === 'project') return addIncludedProjectToModel(offer, position);
+    }
     const readable = offer.variants.filter((variant) => !variant.error);
     const chosen = readable.length > 1 || offer.variants.length > 1 ? await chooseSspVariant(offer) : readable[0];
     if (!chosen) return null;
@@ -21964,6 +22007,46 @@ async function addSspToModel({ file = null, token = null, position = null } = {}
         selectSubsystem(placed);
         $('#statusText').textContent = t('ssp.add.added', { name: imported.name, file: offer.fileName });
         showSspReport(imported.report);
+    }
+    return placed;
+}
+// The project an SSP includes placed as a component (Add › SSP…'s "Add the project's model"): its root ports the component's ports, as
+// the SSP's system connectors are the FMUs' component's, named after the system.
+async function addIncludedProjectToModel(offer, position) {
+    let file;
+    try {
+        file = await includedProjectFile(offer);
+    } catch (error) {
+        showFmuNotice(t('ssp.add.notAdded'), [localizedMessage(error)]);
+        return null;
+    }
+    if (!file) return null;
+    let projectDocument;
+    try {
+        projectDocument = await openedProjectDocument(file);
+        const unknownRequirement = unknownProjectRequirement(projectDocument);
+        if (unknownRequirement !== null) throw new LocalizedError('projectFile.document.unknownRequirement', { feature: unknownRequirement });
+    } catch (error) {
+        showFmuNotice(t('ssp.add.notAdded'), [localizedMessage(error)]);
+        return null;
+    }
+    $('#fmuNotice').hidden = true;
+    installedFmus = null;
+    const name = offer.variants[0]?.name || file.fileName.replace(/\.kjt$/i, '');
+    const componentDoc = projectDocument.component?.ports?.length ? projectComponentDocument(projectDocument, { name }) : (() => {
+        const { ownership: _ownership, sspImport: _record, tuningSetup: _tuning, twin: _twin, scenarios: _scenarios, addonData: _addonData, documents: _documents, documentFolders: _folders, ...rest } = projectDocument;
+        return rest;
+    })();
+    let placed = null;
+    applyDocumentChange((document) => {
+        const result = placeComponent(document, componentDoc, { parentSubsystemId: activeSubsystemId, position: position ?? freePlacementPosition(), name });
+        placed = result.subsystemId;
+        return result.document;
+    }, t('ssp.add.undo', { name }));
+    if (placed !== null) {
+        if (subsystemObjects.get(placed)) bringIntoViewWithLabel(subsystemObjects.get(placed));
+        selectSubsystem(placed);
+        $('#statusText').textContent = t('ssp.included.added', { name, project: file.fileName, file: offer.fileName });
     }
     return placed;
 }
@@ -23718,7 +23801,8 @@ function modelParts(document) {
 }
 
 async function loadOpenedProjectFile(file) {
-    let password = null;
+    // A project an SSP includes comes unlocked already, with the password it was unlocked with (includedProjectFile).
+    let password = file.password ?? null;
     let passwordError = '';
     while (file.requiresPassword) {
         // Not said to be opening while it waits for the password.
@@ -23744,7 +23828,8 @@ async function loadOpenedProjectFile(file) {
             fileName: file.fileName,
             password: file.encrypted ? password : null,
             embeddedResult: file.embeddedResult,
-            embeddedBranches: file.embeddedBranches
+            embeddedBranches: file.embeddedBranches,
+            ...(file.unsaved ? { saved: false } : {})
         });
     } finally {
         projectWork.end();
@@ -25464,7 +25549,16 @@ async function openProject({ token = null } = {}) {
 // The systems the file holds, from main (sspOpenOffer): with more than one (variants), a short list asks which, SystemStructure.ssd
 // first. The chosen one comes in as a new, unsaved project named after its SSD's name (src/sspImport.mjs), and one dialog lists what
 // was not brought in, by name and why; the list is kept with the project as `sspImport` (docs/projectSchema.md).
-async function openSsp(offer, { quietWhenComplete = false } = {}) {
+async function openSsp(offer, { quietWhenComplete = false, fmusOnly = false } = {}) {
+    // An SSP that includes its Konjugate project (docs/proposals/ssp.md, stage 5): the person chooses, as it opens, the project or the FMUs.
+    if (offer.included && !fmusOnly) {
+        const choice = await chooseSspIncluded(offer);
+        if (!choice) return null;
+        if (choice === 'project') {
+            await openIncludedProject(offer);
+            return null;
+        }
+    }
     const readable = offer.variants.filter((variant) => !variant.error);
     const chosen = readable.length > 1 || offer.variants.length > 1 ? await chooseSspVariant(offer) : readable[0];
     if (!chosen) return null;
@@ -25484,6 +25578,80 @@ async function openSsp(offer, { quietWhenComplete = false } = {}) {
     const complete = !imported.report?.notBroughtIn?.length && !imported.report?.renamed?.length && !imported.report?.unitConversions?.length;
     if (!(quietWhenComplete && complete)) showSspReport(imported.report);
     return imported;
+}
+
+// The choice an SSP that includes its Konjugate project asks for as it opens or is added: 'project', 'fmus', or null when cancelled. The
+// project is not offered when this Konjugate cannot open it (a newer one wrote it: refused by name, as a project file is); when another
+// tool changed the system since the export, it is offered but the FMUs are recommended, as the project may no longer be that system.
+function chooseSspIncluded(offer, { adding = false } = {}) {
+    return new Promise((resolve) => {
+        const included = offer.included;
+        const dialog = $('#sspIncludedDialog');
+        const newer = included.unknownRequirement !== null || included.newerRecord;
+        const changed = included.changed ?? [];
+        $('#sspIncludedTitle').textContent = t('ssp.included.title');
+        $('#sspIncludedIntro').textContent = t(adding ? 'ssp.included.introAdd' : 'ssp.included.intro', { file: offer.fileName, project: included.fileName });
+        const notes = [];
+        if (newer) notes.push(included.unknownRequirement ? t('ssp.included.newerFeature', { feature: included.unknownRequirement, version: included.konjugateVersion || '?' }) : t('ssp.included.newerRecord', { version: included.konjugateVersion || '?' }));
+        if (changed.length) {
+            const names = changed.slice(0, 4).map((item) => t(`ssp.included.how.${item.how}`, { path: item.path }));
+            if (changed.length > 4) names.push(t('dialogs.exportCode.sspMore', { count: changed.length - 4 }));
+            notes.push(t('ssp.included.changed', { count: changed.length, files: joinList(names) }));
+        }
+        if (included.encrypted && !newer) notes.push(t('ssp.included.encrypted'));
+        $('#sspIncludedNotes').replaceChildren(...notes.map((line) => Object.assign(listItem(line), { className: 'warning' })));
+        $('#sspIncludedNotes').hidden = !notes.length;
+        const project = $('#sspIncludedProject');
+        project.disabled = newer;
+        $('#sspIncludedProjectLabel').textContent = t(adding ? 'ssp.included.addProject' : 'ssp.included.openProject');
+        $('#sspIncludedProjectDetail').textContent = newer ? t('ssp.included.projectNewer') : changed.length ? t('ssp.included.projectChanged', { project: included.fileName }) : t('ssp.included.projectDetail', { project: included.fileName });
+        $('#sspIncludedFmusLabel').textContent = t(adding ? 'ssp.included.addFmus' : 'ssp.included.openFmus');
+        $('#sspIncludedFmusDetail').textContent = changed.length || newer ? t('ssp.included.fmusRecommended') : t('ssp.included.fmusDetail');
+        let chosen = null;
+        project.onclick = () => { chosen = 'project'; dialog.close(); };
+        $('#sspIncludedFmus').onclick = () => { chosen = 'fmus'; dialog.close(); };
+        $('#sspIncludedCancel').onclick = () => dialog.close();
+        dialog.addEventListener('close', () => resolve(chosen), { once: true });
+        dialog.showModal();
+        (project.disabled || changed.length ? $('#sspIncludedFmus') : project).focus();
+    });
+}
+
+// The included project, asked for its password when it has one, as a file opened from disk is, then read as that file would be: an
+// unsaved project (Save asks where), with the FMUs its nodes name installed from the SSP. Returns the payload, or null when cancelled.
+async function includedProjectFile(offer) {
+    projectWork.begin('opening', offer.included.fileName);
+    let file;
+    try {
+        file = await window.projectFiles.openIncludedProject(offer.token);
+    } finally {
+        projectWork.end();
+    }
+    let passwordError = '';
+    while (file?.requiresPassword) {
+        const password = await requestProjectPassword({
+            error: passwordError,
+            title: t('dialogs.password.unlockFile', { file: file.fileName }),
+            hint: t('dialogs.password.forFile', { file: file.fileName })
+        });
+        if (password === null) return null;
+        try {
+            projectWork.begin('opening', file.fileName);
+            file = { ...await window.projectFiles.unlockIncludedProject(file.includedToken, password), password };
+        } catch {
+            passwordError = t('dialogs.password.incorrectProject');
+        } finally {
+            projectWork.end();
+        }
+    }
+    return file;
+}
+
+async function openIncludedProject(offer) {
+    const file = await includedProjectFile(offer);
+    if (!file) return;
+    await loadOpenedProjectFile(file);
+    $('#statusText').textContent = t('ssp.included.opened', { project: file.fileName, file: offer.fileName });
 }
 
 function chooseSspVariant(offer) {

@@ -451,5 +451,14 @@
     "dialogs.exportCode.sspStep": "Step: {step} s",
     "dialogs.exportCode.sspUnitsByName": "{count, plural, one {# unit written by its name only: {units}} other {# units written by their names only: {units}}}",
     "dialogs.exportCode.sspLosses": "{count, plural, one {# thing will not come back when it is opened; the result lists it.} other {# things will not come back when it is opened; the result lists them.}}",
-    "dialogs.exportCode.sspDots": "{count, plural, one {A name has a dot: {names}. It is written as it is, but some tools (OMSimulator, for one) cannot run a system with such a name.} other {# names have a dot: {names}. They are written as they are, but some tools (OMSimulator, for one) cannot run a system with such names.}}"
+    "dialogs.exportCode.sspDots": "{count, plural, one {A name has a dot: {names}. It is written as it is, but some tools (OMSimulator, for one) cannot run a system with such a name.} other {# names have a dot: {names}. They are written as they are, but some tools (OMSimulator, for one) cannot run a system with such names.}}",
+    "dialogs.exportCode.sspComponents": "Components as their own FMUs",
+    "dialogs.exportCode.sspComponentsHint": "Each component without FMU nodes becomes an FMU of its own, shared by its instances. Each connection at its ports adds a one-step delay.",
+    "dialogs.exportCode.sspProject": "Include the Konjugate project",
+    "dialogs.exportCode.sspProjectHint": "Konjugate opening the SSP can then open this project, editable, instead of the FMUs. Anyone with the file can read the model.",
+    "dialogs.exportCode.sspComponentFmus": "{count, plural, one {# component as its own FMU: {files}, for {instances, plural, one {# instance} other {# instances}}} other {# components as their own FMUs: {files}, for {instances, plural, one {# instance} other {# instances}}}}",
+    "dialogs.exportCode.sspComponentCuts": "{count, plural, one {# connection at a component's port is a cut: a one-step delay Konjugate's own run does not have, so results can differ by that much.} other {# connections at components' ports are cuts: each a one-step delay Konjugate's own run does not have, so results can differ by that much.}}",
+    "dialogs.exportCode.sspComponentNoCuts": "No connection reaches a component's port, so no delay is added.",
+    "dialogs.exportCode.sspNoComponents": "No component here is without FMU nodes, so Components as their own FMUs changes nothing.",
+    "dialogs.exportCode.sspProjectIncluded": "The project goes in extra/com.konjugate/: Konjugate opening the SSP offers it, editable."
 }

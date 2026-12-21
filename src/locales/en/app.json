@@ -513,5 +513,6 @@
     "notices.exportSsp.compareHint": "Open it and compare opens the SSP as a new project and runs it beside this one, with the same settings.",
     "notices.exportSsp.compareGone": "The exported SSP could not be opened to compare.",
     "notices.exportSsp.running": "Running the SSP and {model} with the same settings…",
-    "notices.exportSsp.runFailed": "The SSP and the original could not both be run."
+    "notices.exportSsp.runFailed": "The SSP and the original could not both be run.",
+    "notices.exportSsp.projectIncluded": "The Konjugate project is inside, in extra/com.konjugate/: Konjugate opening the SSP offers it, editable."
 }

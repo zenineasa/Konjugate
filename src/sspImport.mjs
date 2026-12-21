@@ -48,6 +48,7 @@ import { portNodeDocument, portSymbolFromName } from './rootPortTerminals.mjs';
 import { sayKindsAlike } from './ratesAndUpdates.mjs';
 import { fmuStepCheck } from './fmuSteps.mjs';
 import { packagePath, readComponentText, readPackageSsd, readPackageText, readSspArchive } from './sspPackage.mjs';
+import { konjugateExtraFolder } from './sspIncludedProject.mjs';
 import { localizedMessage } from './i18n.mjs';
 import { parseUnit, sameDimension, unitConversion as catalogueUnitConversion } from './units.mjs';
 import {
@@ -1507,9 +1508,10 @@ export async function importSspSystem(pkg, { ssdName = pkg.ssds[0], prepareFmu, 
     };
     const { fmus, nestedSystems } = await prepareSystemContents(pkg, ssd, { prepareFmu, pkgKey: rootKey, visited, preparedCache, budget, depth: 0 });
     const result = sspProjectDocument({ ssd, ssdName, fileName: pkg.fileName, fmus, nestedSystems, readText: packageTextReader(pkg) });
-    // What of the package does not come back from an export (docs/proposals/ssp.md, The round trip): its other variants and extra/.
+    // What of the package does not come back from an export (docs/proposals/ssp.md, The round trip): its other variants and other tools'
+    // files in extra/ (Konjugate's own, an included project, is not lost: src/sspIncludedProject.mjs).
     const otherVariants = (pkg.ssds ?? []).filter((name) => name !== ssdName);
-    const extraFiles = (pkg.names ?? []).filter((name) => name.startsWith('extra/') && !name.endsWith('/')).length;
+    const extraFiles = (pkg.names ?? []).filter((name) => name.startsWith('extra/') && !name.startsWith(konjugateExtraFolder) && !name.endsWith('/')).length;
     if (otherVariants.length) result.report.otherVariants = otherVariants;
     if (extraFiles) result.report.extraFiles = extraFiles;
     return result;

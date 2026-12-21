@@ -29,16 +29,18 @@ export async function libraryFmuPorts(document, fmuDirectory) {
 
 // The plan alone, for the dialog: whether 1.0 fits, the units written by name, what keeps it from being exported, what does not come
 // back. Builds nothing.
-export async function checkSspExport(document, { fmuDirectory, name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', stopTime = null, ownership = null } = {}) { // i18n-ignore: the SSP's model name when none is given, a name inside the package
+export async function checkSspExport(document, { fmuDirectory, name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', stopTime = null, ownership = null, componentFmus = false } = {}) { // i18n-ignore: the SSP's model name when none is given, a name inside the package
     const fmuPorts = await libraryFmuPorts(document, fmuDirectory);
-    return planSspExport(document, { name, sspVersion, fmiVersion, fmuPorts, stopTime, ownership });
+    return planSspExport(document, { name, sspVersion, fmiVersion, fmuPorts, stopTime, ownership, componentFmus });
 }
 
-// The .ssp of `document`: { bytes, plan }. `build` options go to generateFmuPackage for each Konjugate part (compiler, targets, zig,
-// signal, onProgress); `onPart({ step, count, name })` says which part is being built. Throws with the plan's first problem when it
-// has any (the window checks first, so this is a bug or a race when a person meets it).
-export async function buildSspExport(document, { fmuDirectory, engineOptions, name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', stopTime = null, ownership = null, build = {}, onPart = () => {} } = {}) { // i18n-ignore: the SSP's model name when none is given, a name inside the package
-    const plan = await checkSspExport(document, { fmuDirectory, name, sspVersion, fmiVersion, stopTime, ownership });
+// The .ssp of `document`: { bytes, plan }. `build` options go to generateFmuPackage for each Konjugate part and each component's FMU
+// (compiler, targets, zig, signal, onProgress); `onPart({ step, count, name })` says which part is being built. `componentFmus` is the
+// option Components as their own FMUs; `project` (Include the Konjugate project) the project's .kjt and its record, as
+// src/sspIncludedProject.mjs withIncludedProject takes them. Throws with the plan's first problem when it has any (the window checks
+// first, so this is a bug or a race when a person meets it).
+export async function buildSspExport(document, { fmuDirectory, engineOptions, name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', stopTime = null, ownership = null, componentFmus = false, project = null, build = {}, onPart = () => {} } = {}) { // i18n-ignore: the SSP's model name when none is given, a name inside the package
+    const plan = await checkSspExport(document, { fmuDirectory, name, sspVersion, fmiVersion, stopTime, ownership, componentFmus });
     if (plan.problems.length) {
         const error = new Error('The project cannot be exported as SSP.'); // i18n-ignore: the window says the problems from the plan
         error.problems = plan.problems;
@@ -46,9 +48,10 @@ export async function buildSspExport(document, { fmuDirectory, engineOptions, na
     }
     const konjugateFmus = {};
     let step = 0;
-    for (const part of plan.konjugateParts) {
+    const parts = [...plan.konjugateParts, ...plan.componentParts];
+    for (const part of parts) {
         step += 1;
-        onPart({ step, count: plan.konjugateParts.length, name: part.modelName });
+        onPart({ step, count: parts.length, name: part.modelName });
         konjugateFmus[part.path] = new Uint8Array(await generateFmuPackage(part.document, {
             modelName: part.modelName, engineOptions, fmiVersion: plan.fmiVersion, fmuInterface: part.fmuInterface,
             stopTime: plan.runConfiguration?.targetTime ?? null, ...build
@@ -72,5 +75,5 @@ export async function buildSspExport(document, { fmuDirectory, engineOptions, na
         }
         fmuBytes[file.path] = bytes;
     }
-    return { bytes: assembleSspPackage(plan, { konjugateFmus, fmuBytes, readme: sspReadme(plan) }), plan };
+    return { bytes: assembleSspPackage(plan, { konjugateFmus, fmuBytes, readme: sspReadme(plan, { project: Boolean(project) }), project }), plan };
 }

@@ -260,6 +260,7 @@
     "notices.exportSsp.kicker": "SSP exporté",
     "notices.exportSsp.losses": "{count, plural, one {# élément manque à l’ouverture :} many {# d’éléments manquent à l’ouverture :} other {# éléments manquent à l’ouverture :}}",
     "notices.exportSsp.nothingLost": "Rien de ce que Konjugate connaît n’est laissé de côté.",
+    "notices.exportSsp.projectIncluded": "Le projet Konjugate est inclus, dans extra/com.konjugate/ : Konjugate le propose, modifiable, à l’ouverture du SSP.",
     "notices.exportSsp.runFailed": "Le SSP et l’original n’ont pas pu être exécutés tous les deux.",
     "notices.exportSsp.running": "Exécution du SSP et de {model} avec les mêmes réglages…",
     "notices.exportSsp.title": "Fichier {file} exporté.",

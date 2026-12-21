@@ -17967,6 +17967,105 @@ class Heater(Node):
         }
     }, { skip: !driver.capabilities.fmuExport && 'SSP export needs the desktop app' });
 
+    // File › Export › SSP… with Components as their own FMUs (docs/proposals/ssp.md, stage 5): two instances of one gain component become one
+    // FMU of their own; the dialog counts the cuts, each a one-step delay; Open it and compare says how many delays were added and that
+    // differences of that order are expected.
+    await run('File › Export › SSP… with Components as their own FMUs counts the delays, and Open it and compare expects them', async () => {
+        await putAwayLeftovers();
+        const { chainedGains } = await import('./sspExportCases.mjs');
+        const { document: gains } = chainedGains();
+        const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
+        const before = new Set((await installedFmus()).map((fmu) => `${fmu.guid} ${fmu.version}`));
+        let compared = null;
+        let exported = null;
+        try {
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(gains)}, 'Chained gains.kjt')`);
+            await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+            await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+            await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'ssp'; format.dispatchEvent(new Event('change')); })()`);
+            assert.deepEqual(await evaluate(window, `['#exportSspComponentsField', '#exportSspProjectField'].map((selector) => document.querySelector(selector).hidden)`), [false, false]);
+            assert.deepEqual(await evaluate(window, `[document.querySelector('#exportSspComponents').checked, document.querySelector('#exportSspProject').checked]`), [false, false], 'Both options are off by default.');
+            assert.equal(await evaluate(window, `document.querySelector('#exportSspComponentsField b').textContent`), tr('dialogs.exportCode.sspComponents'));
+            await evaluate(window, `(() => { const box = document.querySelector('#exportSspComponents'); box.checked = true; box.dispatchEvent(new Event('change')); })()`);
+            const cuts = tr('dialogs.exportCode.sspComponentCuts', { count: 3 });
+            await waitFor(window, `document.querySelector('#exportSspCuts')?.textContent === ${pageLiteral(cuts)}`,
+                `The dialog did not count the cuts: ${await evaluate(window, `document.querySelector('#exportSspSummary').textContent + ' ' + document.querySelector('#exportCodeError').textContent`)}`, 30000);
+            const summary = await evaluate(window, `[...document.querySelectorAll('#exportSspSummary li')].map((item) => item.textContent)`);
+            assert.ok(summary.includes(tr('dialogs.exportCode.sspComponentFmus', { count: 1, files: 'Gain.fmu', instances: 2 })), `The dialog does not name the component's FMU: ${summary.join(' | ')}`);
+            exported = await driver.captureExport(async () => {
+                await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+                await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, `The SSP was not written: ${await evaluate(window, `document.querySelector('#exportCodeError').textContent`)}`, 240000);
+            }, { fileName: 'Chained gains.ssp', maxAttempts: 500 });
+            await waitFor(window, `!document.querySelector('#exportSspNotice').hidden`, 'The export did not lead on.');
+            const handles = await driver.allHandles();
+            await evaluate(window, `document.querySelector('#exportSspCompare').click()`);
+            compared = await driver.waitForNewHandle(handles, {}, 20000);
+            await waitFor(compared, `Boolean(window.__debugProject) && !document.querySelector('#sspCompareNotice').hidden && !document.querySelector('#sspCompareTitle').textContent.endsWith('…')`, 'The SSP was not opened and compared.', 180000);
+            const title = await evaluate(compared, `document.querySelector('#sspCompareTitle').textContent`);
+            assert.match(title, trPattern('sspComparison.delays', { count: 3, model: 'Chained gains', difference: ANY, name: ANY, time: ANY }), `Open it and compare did not expect the delays: ${title} ${await evaluate(compared, `document.querySelector('#sspCompareLines').textContent`)}`);
+            assert.equal(await evaluate(compared, `document.querySelector('#sspIncludedDialog').open`), false, 'Without the project, nothing asks which to open.');
+        } finally {
+            if (compared && !await compared.isDestroyed()) {
+                await evaluate(compared, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+                await closeWhenValidated(compared).catch(() => {});
+            }
+            await evaluate(window, `document.querySelector('#exportCodeDialog').open && document.querySelector('#exportCodeDialog').close()`).catch(() => {});
+            await evaluate(window, `document.querySelector('#closeExportSspNotice').click()`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) if (!before.has(`${fmu.guid} ${fmu.version}`)) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
+            if (exported) await rm(dirname(exported.path), { recursive: true, force: true }).catch(() => {});
+        }
+    }, { skip: !driver.capabilities.fmuExport && 'SSP export needs the desktop app' });
+
+    // File › Export › SSP… with Include the Konjugate project (docs/proposals/ssp.md, stage 5): the notice says the project is inside;
+    // File › Open… on that SSP asks, by name, whether to open the project or the FMUs; choosing the project opens it, unsaved, as it was.
+    await run('File › Export › SSP… with Include the Konjugate project, then File › Open… offers the project and opens it', async () => {
+        await putAwayLeftovers();
+        const { exportDocument, fmiExamples } = await import('../scripts/fmiExamples.mjs');
+        const thermal = await exportDocument(fmiExamples[0]);
+        thermal.runConfigurations[0].targetTime = fmiExamples[0].stopTime;
+        let exported = null;
+        try {
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(thermal)}, 'Thermal equilibrium.kjt')`);
+            const original = await evaluate(window, `window.__debugProject.serialize()`);
+            await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+            await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+            await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'ssp'; format.dispatchEvent(new Event('change')); })()`);
+            await evaluate(window, `(() => { const box = document.querySelector('#exportSspProject'); box.checked = true; box.dispatchEvent(new Event('change')); })()`);
+            await waitFor(window, `[...document.querySelectorAll('#exportSspSummary li')].some((item) => item.textContent === ${pageLiteral(tr('dialogs.exportCode.sspProjectIncluded'))})`,
+                `The dialog did not say the project goes in: ${await evaluate(window, `document.querySelector('#exportSspSummary').textContent + ' ' + document.querySelector('#exportCodeError').textContent`)}`, 30000);
+            exported = await driver.captureExport(async () => {
+                await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+                await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, `The SSP was not written: ${await evaluate(window, `document.querySelector('#exportCodeError').textContent`)}`, 180000);
+            }, { fileName: 'Thermal equilibrium.ssp', maxAttempts: 400 });
+            await waitFor(window, `!document.querySelector('#exportSspNotice').hidden`, 'The export did not lead on.');
+            const lines = await evaluate(window, `[...document.querySelectorAll('#exportSspNoticeLines li')].map((item) => item.textContent)`);
+            assert.ok(lines.includes(tr('notices.exportSsp.projectIncluded')), `The notice does not say the project is inside: ${lines.join(' | ')}`);
+            await evaluate(window, `document.querySelector('#closeExportSspNotice').click()`);
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`);
+            // File › Open… on the SSP: the choice, by name, with the project first and focused.
+            await driver.answerDialog({ filePaths: [exported.path] }, () => evaluate(window, `document.querySelector('#loadButton').click()`));
+            await waitFor(window, `document.querySelector('#sspIncludedDialog').open`, 'Opening the SSP did not offer its project.', 60000);
+            assert.equal(await evaluate(window, `document.querySelector('#sspIncludedTitle').textContent`), tr('ssp.included.title'));
+            assert.deepEqual(await evaluate(window, `[document.querySelector('#sspIncludedProjectLabel').textContent, document.querySelector('#sspIncludedProjectDetail').textContent, document.querySelector('#sspIncludedProject').disabled, document.activeElement?.id, document.querySelector('#sspIncludedNotes').hidden]`),
+                [tr('ssp.included.openProject'), tr('ssp.included.projectDetail', { project: 'Thermal equilibrium.kjt' }), false, 'sspIncludedProject', true]);
+            assert.equal(await evaluate(window, `document.querySelector('#sspIncludedFmusLabel').textContent`), tr('ssp.included.openFmus'));
+            await evaluate(window, `document.querySelector('#sspIncludedProject').click()`);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${pageLiteral(tr('ssp.included.opened', { project: 'Thermal equilibrium.kjt', file: 'Thermal equilibrium.ssp' }))}`,
+                `The project was not opened: ${await evaluate(window, `document.querySelector('#statusText').textContent`)}`, 30000);
+            const opened = await evaluate(window, `window.__debugProject.serialize()`);
+            assert.deepEqual(opened.nodes.map((node) => node.name), original.nodes.map((node) => node.name), 'The project opened is the one exported.');
+            assert.equal(opened.edges.length, original.edges.length);
+            assert.equal(await evaluate(window, `document.querySelector('#sspReportDialog').open`), false, 'The project opens without an import report.');
+        } finally {
+            await evaluate(window, `document.querySelector('#sspIncludedDialog').open && document.querySelector('#sspIncludedDialog').close()`).catch(() => {});
+            await evaluate(window, `document.querySelector('#exportCodeDialog').open && document.querySelector('#exportCodeDialog').close()`).catch(() => {});
+            await evaluate(window, `document.querySelector('#closeExportSspNotice').click()`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+            if (exported) await rm(dirname(exported.path), { recursive: true, force: true }).catch(() => {});
+        }
+    }, { skip: !driver.capabilities.fmuExport && 'SSP export needs the desktop app' });
+
     // Replace with its FMU on an imported SSP placeholder (docs/proposals/ssp.md, stage 3): opens an SSP containing an abstract
     // placeholder component between Feedthrough (Driver) and an out port, checks the placeholder report group, verifies y holds 0
     // before replacement, verifies ME/SE & Modelica placeholder text, replaces Stage with Feedthrough.fmu, verifies tag & banner

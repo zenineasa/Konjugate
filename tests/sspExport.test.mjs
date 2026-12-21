@@ -16,11 +16,16 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { parseSsd, parseSsv } from '../src/sspModel.mjs';
 import { readSspArchive } from '../src/sspPackage.mjs';
-import { sspProjectDocument } from '../src/sspImport.mjs';
+import { importSspSystem, sspProjectDocument } from '../src/sspImport.mjs';
 import { normalizeSspImport, normalizeSspKept } from '../src/sspImportRecord.mjs';
 import { settingRelationship } from '../src/boxPorts.mjs';
 import { assembleSspPackage, dottedNames, partNameOf, planSspExport, settingTransformOf, sspReadme, sspUnitOf, transformationFor } from '../src/sspExport.mjs';
-import { compareSspRuns, sspStateNames } from '../src/fmuComparison.mjs';
+import { compareSspRuns, sspStateAliases, sspStateNames } from '../src/fmuComparison.mjs';
+import { includedProjectPath, includedRecordPath, packageFmuAttachments, readIncludedProject } from '../src/sspIncludedProject.mjs';
+import { instancePorts } from '../src/components.mjs';
+import { chainedGains } from './sspExportCases.mjs';
+import { replacementHost } from './fixtures/fmuReplacementHost.mjs';
+import { createHash } from 'node:crypto';
 import { t as tr } from '../src/i18n.mjs';
 import { fixtures, root } from './sspFixtures.mjs';
 import { shapeDifferences, sspShape } from './sspShape.mjs';
@@ -85,6 +90,10 @@ test('A setting relationship is read back as the transform it carries', () => {
     assert.deepEqual(settingTransformOf(edge({ factor: 1000, offset: 0 })), { transform: { factor: 1000, offset: 0 } });
     assert.deepEqual(settingTransformOf(edge({ factor: 2, offset: -1 })), { transform: { factor: 2, offset: -1 } });
     assert.deepEqual(settingTransformOf(edge({ map: [[1, 10], [2, 20]] })), { transform: { map: [[1, 10], [2, 20]] } });
+    // As the editor saves it: time offered to the equation, unused.
+    const saved = edge({ factor: 1000, offset: 0 });
+    saved.equationModel.bindings.push({ kind: 'time', symbol: 't', label: 't (time)' });
+    assert.deepEqual(settingTransformOf(saved), { transform: { factor: 1000, offset: 0 } }, 'An unused time binding does not hide the transform.');
     const other = edge(null);
     other.equationModel.mathJson = ['Power', other.equationModel.bindings[0].symbol, 2];
     assert.equal(settingTransformOf(other), null, 'Any other relationship is the Konjugate part\'s.');
@@ -539,4 +548,130 @@ test('A library FMU with other bytes than the project\'s is refused by name, not
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
+});
+
+// ---- Stage 5: Components as their own FMUs, and Include the Konjugate project -----------------------------------------------------
+
+test('Components as their own FMUs: one FMU per component, shared by its instances, their values in the parameter set, the cuts counted', async (t) => {
+    const { document } = chainedGains();
+    const plan = planSspExport(document, { name: 'Chained gains', componentFmus: true });
+    assert.deepEqual(plan.problems, []);
+    assert.equal(plan.componentFmus, true);
+    assert.deepEqual(plan.componentParts.map((part) => [part.path, part.modelName, part.definitionName, part.instances]), [['resources/Gain.fmu', 'Gain', 'Gain', ['GainA', 'GainB']]]);
+    const [part] = plan.componentParts;
+    assert.deepEqual(part.connectors.map((connector) => `${connector.kind} ${connector.name}`), ['input u', 'output y', 'parameter k']);
+    assert.deepEqual(part.fmuInterface.inputs.map((port) => port.name), ['u']);
+    assert.deepEqual(part.document.component, undefined, 'The FMU is built from the component\'s document made ready for the engine.');
+    // Each instance a component sharing the file; the rest of the model the part Konjugate builds, cut at each port.
+    const elements = plan.ssd.system.elements;
+    assert.deepEqual(elements.map((element) => [element.name, element.source]), [['ChainedGains', 'resources/ChainedGains.fmu'], ['GainA', 'resources/Gain.fmu'], ['GainB', 'resources/Gain.fmu']]);
+    assert.deepEqual(plan.ssd.system.connections.map((connection) => `${connection.startElement}.${connection.startConnector} → ${connection.endElement}.${connection.endConnector}`).sort(), [
+        'ChainedGains.GainA.u → GainA.u', 'GainA.y → GainB.u', 'GainB.y → ChainedGains.GainB.y'
+    ]);
+    assert.equal(plan.componentCuts, 3, 'Ramp to GainA, GainA to GainB, GainB to the sink.');
+    const ssv = parseSsv(Object.entries(plan.files).find(([path]) => path.endsWith('.ssv'))[1]);
+    assert.deepEqual(ssv.parameters.map((parameter) => [parameter.name, parameter.values[0]]), [['GainA.k', '2'], ['GainB.k', '3']]);
+    // The step the components' FMUs take is the project's.
+    assert.deepEqual(part.document.runConfigurations.map((item) => item.globalTimeStep), [0.1]);
+    // The Readme says the FMUs and the delays.
+    const readme = sspReadme(plan);
+    assert.match(readme, /resources\/Gain\.fmu: the component Gain, built by Konjugate .* \(GainA, GainB\)/);
+    assert.match(readme, /3 connections, each a one-step delay/);
+    if (!schemaSkip) {
+        await assertPlanValid(plan);
+        await assertPlanValid(planSspExport(document, { name: 'Chained gains', componentFmus: true, sspVersion: '1.0' }));
+    } else t.diagnostic(schemaSkip);
+    // Without the option: one part Konjugate builds, no component's FMU, no cut.
+    const plain = planSspExport(document, { name: 'Chained gains' });
+    assert.deepEqual([plain.konjugateParts.length, plain.componentParts.length, plain.componentCuts, plain.componentFmus], [1, 0, 0, false]);
+    assert.deepEqual(plain.ssd.system.elements.map((element) => element.name), ['ChainedGains']);
+});
+
+test('Components as their own FMUs: in ports, an out port read by a relationship, an exposed parameter\'s own value, and a port the component sets refused by name', () => {
+    const { document } = replacementHost();
+    const plan = planSspExport(document, { name: 'Host', componentFmus: true });
+    assert.deepEqual(plan.problems, []);
+    assert.deepEqual(plan.componentParts.map((part) => [part.path, part.connectors.map((connector) => `${connector.kind} ${connector.name}`)]), [['resources/PortedController.fmu', ['input setpoint', 'input measurement', 'output command', 'parameter g']]]);
+    // The valve's opening integrates the command: a relationship onto a rate state, so the part Konjugate builds reads the command.
+    assert.deepEqual(plan.konjugateParts[0].fmuInterface.inputs.map((port) => port.name), ['Ported controller.command']);
+    const ssv = parseSsv(Object.entries(plan.files).find(([path]) => path.endsWith('.ssv'))[1]);
+    assert.deepEqual(ssv.parameters.map((parameter) => [parameter.name, parameter.values[0]]), [['Ported controller.g', '0.8']]);
+    assert.equal(plan.componentCuts, 3);
+    // An in port set inside the component (its setpoint a rate a relationship inside changes) cannot be an FMU's input: refused by name.
+    const broken = structuredClone(document);
+    const setpoint = broken.nodes.find((node) => node.name === 'Setpoint' && node.subsystemId != null);
+    setpoint.states[0].kind = 'rate';
+    const definition = broken.subsystemDefinitions[0];
+    definition.document.nodes.find((node) => node.name === 'Setpoint').states[0].kind = 'rate';
+    const refused = planSspExport(broken, { name: 'Host', componentFmus: true });
+    assert.deepEqual(refused.problems.map((problem) => problem.key), ['sspExport.problem.componentPart']);
+    assert.equal(refused.problems[0].values.name, 'Ported controller');
+});
+
+test('A component\'s FMU is named without spaces and apart from the part Konjugate builds', () => {
+    const { document } = chainedGains();
+    const plan = planSspExport(document, { name: 'Gain', componentFmus: true });
+    assert.deepEqual([plan.componentParts[0].modelName, plan.konjugateParts[0].modelName], ['Gain', 'Gain2']);
+    assert.deepEqual([plan.componentParts[0].path, plan.konjugateParts[0].path], ['resources/Gain.fmu', 'resources/Gain2.fmu']);
+});
+
+test('Include the Konjugate project: the .kjt and its record under extra/com.konjugate/, every file of the system hashed, changes told', () => {
+    const plan = planSspExport(konjugateOnly(), { name: 'Body' });
+    const kjt = new Uint8Array([7, 7, 7]);
+    const bytes = assembleSspPackage(plan, { konjugateFmus: { 'resources/Body.fmu': new Uint8Array([1, 2, 3]) }, readme: sspReadme(plan, { project: true }), project: { kjt, fileName: 'Body.kjt', requires: ['resets'], konjugateVersion: '3.0.0', encrypted: false } });
+    const pkg = readSspArchive(bytes, { fileName: 'Body.ssp' });
+    assert.deepEqual(pkg.names.sort(), ['SystemStructure.ssd', 'documentation/README.txt', includedProjectPath, includedRecordPath, 'resources/Body.fmu'].sort());
+    assert.match(new TextDecoder().decode(pkg.read('documentation/README.txt')), /extra\/com\.konjugate\/: the Konjugate project/);
+    const record = JSON.parse(new TextDecoder().decode(pkg.read(includedRecordPath)));
+    assert.deepEqual(Object.keys(record.files), ['SystemStructure.ssd', 'resources/Body.fmu'], 'The Readme and extra/ are not the system.');
+    assert.deepEqual([record.format, record.version, record.fileName, record.requires, record.konjugateVersion, record.encrypted], ['konjugate-ssp-project', 1, 'Body.kjt', ['resets'], '3.0.0', false]);
+    const included = readIncludedProject(pkg);
+    assert.deepEqual([included.fileName, included.unknownRequirement, included.newerRecord, included.changed], ['Body.kjt', null, false, []]);
+    assert.deepEqual([...included.bytes()], [7, 7, 7]);
+    // Another tool's edits: the SSD changed, the FMU gone, a parameter set added; a new Readme is no change of the system.
+    const files = Object.fromEntries(pkg.names.map((name) => [name, pkg.read(name)]));
+    const edited = { ...files, 'SystemStructure.ssd': new TextEncoder().encode(`${new TextDecoder().decode(files['SystemStructure.ssd'])} `), 'resources/Body.ssv': new Uint8Array([1]), 'documentation/README.txt': new Uint8Array([2]) };
+    delete edited['resources/Body.fmu'];
+    assert.deepEqual(readIncludedProject(readSspArchive(writeSspArchive(edited), { fileName: 'x.ssp' })).changed, [
+        { path: 'SystemStructure.ssd', how: 'changed' }, { path: 'resources/Body.fmu', how: 'missing' }, { path: 'resources/Body.ssv', how: 'added' }
+    ]);
+    // A project needing what this version does not know, a record of a later version, a damaged record, and no project at all.
+    const withRecord = (value) => readIncludedProject(readSspArchive(writeSspArchive({ ...files, [includedRecordPath]: new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value)) }), { fileName: 'x.ssp' }));
+    assert.equal(withRecord({ ...record, requires: ['resets', 'somethingLater'] }).unknownRequirement, 'somethingLater');
+    assert.equal(withRecord({ ...record, version: 2 }).newerRecord, true);
+    assert.equal(withRecord('{ not json'), null);
+    assert.equal(withRecord({ ...record, format: 'other' }), null);
+    assert.equal(readIncludedProject(readSspArchive(assembleSspPackage(plan, { konjugateFmus: { 'resources/Body.fmu': new Uint8Array([1, 2, 3]) } }), { fileName: 'y.ssp' })), null);
+    // The project's FMUs are taken from the package by the SHA-256 its nodes name, not attached to the .kjt a second time.
+    const fmu = new Uint8Array([9, 8, 7]);
+    const fmuPkg = readSspArchive(writeSspArchive({ ...files, 'resources/Pump.fmu': fmu }), { fileName: 'z.ssp' });
+    const node = { implementation: { kind: 'fmi', fmuSha256: createHash('sha256').update(fmu).digest('hex') } };
+    assert.deepEqual(packageFmuAttachments(fmuPkg, JSON.stringify({ nodes: [node] })).map((attachment) => attachment.name), ['Pump.fmu']);
+    assert.deepEqual(packageFmuAttachments(fmuPkg, { nodes: [{ implementation: { kind: 'fmi', fmuSha256: 'other' } }] }), []);
+});
+
+test('Konjugate\'s own files in extra/ are not another tool\'s: an import lists only those as not coming back', async () => {
+    const ssd = planSspExport({ format: 'konjugate', version: 1, nodes: [], edges: [], runConfigurations: [{ id: 1, globalTimeStep: 0.1, targetTime: 1 }], activeRunConfigurationId: 1 }, { name: 'Empty' }).files['SystemStructure.ssd'];
+    const pkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': ssd, [includedProjectPath]: new Uint8Array([1]), [includedRecordPath]: '{}', 'extra/org.other/data.xml': '<x/>' }), { fileName: 'e.ssp' });
+    const opened = await importSspSystem(pkg, { prepareFmu: async () => ({ refused: { reason: 'unreadable', detail: '' } }) });
+    assert.equal(opened.report.extraFiles, 1);
+});
+
+test('Open it and compare with Components as their own FMUs: a port found by its instance and name, the delays said with their number', () => {
+    const { document } = chainedGains();
+    const portB = instancePorts(document, document.subsystems.find((item) => item.name === 'GainB').id).find((port) => port.name === 'y');
+    assert.ok(sspStateAliases(document).get(portB.stateId).includes('GainB.y'));
+    const opened = { nodes: [{ id: 50, name: 'GainB', implementation: { kind: 'fmi' }, states: [{ id: 51, name: 'y' }] }], subsystems: [] };
+    const original = (values) => values.map(([time, value]) => ({ time, states: [{ stateId: portB.stateId, value }] }));
+    const back = (values) => values.map(([time, value]) => ({ time, states: [{ stateId: 51, value }] }));
+    const delayed = compareSspRuns({ original: { document, samples: original([[0, 0], [1, 1]]) }, opened: { document: opened, samples: back([[0, 0], [1, 0.5]]) }, modelName: 'Gains', addedDelays: 3 });
+    assert.equal(delayed.status, 'delays');
+    assert.match(delayed.title, /^As expected, not bit for bit: Components as their own FMUs added 3 one-step delays, and differences of that order are expected\. The largest difference from Gains's run is 0\.500 \(GainB\.Output\.Y at t = 1 s\)\.$/);
+    const same = compareSspRuns({ original: { document, samples: original([[0, 0], [1, 1]]) }, opened: { document: opened, samples: back([[0, 0], [1, 1]]) }, modelName: 'Gains', addedDelays: 1 });
+    assert.ok(same.lines.includes(tr('sspComparison.delaysNone', { count: 1 })));
+    // A state missing is still a difference none expected.
+    const missing = compareSspRuns({ original: { document, samples: original([[0, 0], [1, 1]]) }, opened: { document: opened, samples: back([[0, 0], [1, Number.NaN]]) }, modelName: 'Gains', addedDelays: 3 });
+    assert.equal(missing.status, 'missing');
+    // Without delays, a port is not matched by its instance's name: the default export names a component's states as its nodes.
+    assert.equal(compareSspRuns({ original: { document, samples: original([[0, 0]]) }, opened: { document: opened, samples: back([[0, 0]]) }, modelName: 'Gains' }).status, 'notCompared');
 });

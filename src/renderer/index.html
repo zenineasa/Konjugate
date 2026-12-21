@@ -106,6 +106,8 @@
             <!-- SSP (docs/proposals/ssp.md, stage 4): the FMI version of the FMU Konjugate builds, SSP 1.0 for older tools, and what the package holds. -->
             <label id="exportSspFmiField" hidden><span data-i18n="dialogs.exportCode.sspFmi">Konjugate's FMU</span><select id="exportSspFmi"><option value="2.0" data-i18n="dialogs.exportCode.sspFmi20">FMI 2.0</option><option value="3.0" data-i18n="dialogs.exportCode.sspFmi30">FMI 3.0</option></select></label>
             <label id="exportSsp1Field" class="saveContentOption" hidden><input id="exportSsp1" type="checkbox"><span><b data-i18n="dialogs.exportCode.ssp1">Save as SSP 1.0, for older tools</b><small id="exportSsp1Hint"></small></span></label>
+            <label id="exportSspComponentsField" class="saveContentOption" hidden><input id="exportSspComponents" type="checkbox"><span><b data-i18n="dialogs.exportCode.sspComponents">Components as their own FMUs</b><small id="exportSspComponentsHint" data-i18n="dialogs.exportCode.sspComponentsHint">Each component without FMU nodes becomes an FMU of its own, shared by its instances. Each connection at its ports adds a one-step delay.</small></span></label>
+            <label id="exportSspProjectField" class="saveContentOption" hidden><input id="exportSspProject" type="checkbox"><span><b data-i18n="dialogs.exportCode.sspProject">Include the Konjugate project</b><small data-i18n="dialogs.exportCode.sspProjectHint">Konjugate opening the SSP can then open this project, editable, instead of the FMUs. Anyone with the file can read the model.</small></span></label>
             <ul id="exportSspSummary" class="exportFmuSummary" hidden></ul>
             <!-- What a host gets from the FMU (docs/proposals/fmuImportWorkflow.md, stage 7). -->
             <ul id="exportFmuSummary" class="exportFmuSummary" hidden></ul>
@@ -318,6 +320,20 @@
             <p id="sspVariantIntro"></p>
             <div id="sspVariantList" class="placeInWindowChoices"></div>
             <footer><button id="sspVariantCancel" type="button" data-i18n="common.cancel">Cancel</button></footer>
+        </form>
+    </dialog>
+
+    <dialog id="sspIncludedDialog" class="passwordDialog">
+        <form method="dialog">
+            <span class="contextKicker" data-i18n="dialogs.ssp.openSystem">Open a system of FMUs</span>
+            <strong id="sspIncludedTitle"></strong>
+            <p id="sspIncludedIntro"></p>
+            <ul id="sspIncludedNotes" class="exportFmuSummary"></ul>
+            <div class="placeInWindowChoices">
+                <button id="sspIncludedProject" class="sspVariant" type="button"><strong id="sspIncludedProjectLabel"></strong><small id="sspIncludedProjectDetail"></small></button>
+                <button id="sspIncludedFmus" class="sspVariant" type="button"><strong id="sspIncludedFmusLabel"></strong><small id="sspIncludedFmusDetail"></small></button>
+            </div>
+            <footer><button id="sspIncludedCancel" type="button" data-i18n="common.cancel">Cancel</button></footer>
         </form>
     </dialog>
 

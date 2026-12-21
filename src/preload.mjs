@@ -148,6 +148,9 @@ contextBridge.exposeInMainWorld('projectFiles', {
     open: () => ipcRenderer.invoke('projectOpen'),
     // An SSP opened (docs/proposals/ssp.md, stage 1): the system chosen from those `open` offered, by the token it came with.
     importSsp: (token, ssdName) => ipcRenderer.invoke('projectImportSsp', { token, ssdName }),
+    // The Konjugate project an SSP includes, opened instead of its FMUs (docs/proposals/ssp.md, stage 5), and its password when it has one.
+    openIncludedProject: (token) => ipcRenderer.invoke('projectOpenIncludedProject', { token }),
+    unlockIncludedProject: (token, password) => ipcRenderer.invoke('projectUnlockIncludedProject', { token, password }),
     // The Welcome window asked this window to open a file: { token } for one dropped on it, null for its Open….
     onOpenAsked: (callback) => ipcRenderer.on('projectOpenAsked', (_event, request) => callback(request)),
     openDropped: (token) => ipcRenderer.invoke('projectOpenDropped', { token }),
@@ -174,7 +177,7 @@ contextBridge.exposeInMainWorld('projectFiles', {
     cancelFmuExport: () => ipcRenderer.invoke('projectExportFmuCancel'),
     // File › Export › SSP… (docs/proposals/ssp.md, stage 4): what the export would hold and leave out, the export itself (cancelled as FMU
     // export is), and Open it and compare, which opens the .ssp this window just exported in a new window beside `original`'s run.
-    checkSspExport: (document, name, fmiVersion, stopTime = null) => ipcRenderer.invoke('projectSspExportCheck', { document, name, fmiVersion, stopTime }),
+    checkSspExport: (document, name, fmiVersion, stopTime = null, componentFmus = false) => ipcRenderer.invoke('projectSspExportCheck', { document, name, fmiVersion, stopTime, componentFmus }),
     exportSsp: (options) => ipcRenderer.invoke('projectExportSsp', options),
     openSspAndCompare: (original) => ipcRenderer.invoke('sspOpenAndCompare', { original }),
     // Opening or saving under way in the main process, once any dialog is answered: { kind: 'opening' | 'saving', fileName }.

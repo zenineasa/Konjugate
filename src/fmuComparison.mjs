@@ -8,6 +8,7 @@
 // `original` is { modelName, times, outputs: { name: values }, nodeId }; `nodes` the model's nodes; `samples` the run's; `outputName(node,
 // output)` an output's FMU name. { title, lines, compared } or null when there is nothing to compare (no comparison, or its node gone).
 import { t } from './i18n.mjs';
+import { instancePorts } from './components.mjs';
 
 export function compareWithOriginal({ original, nodes, samples, outputName }) {
     if (!original || !samples?.length) return null;
@@ -202,6 +203,28 @@ export function sspStateNames(document) {
     return names;
 }
 
+// Other names a state of `document` is known by in an SSP whose components are FMUs of their own (Components as their own FMUs): a
+// component instance's port, by its instance's path and the port's name, which is the name of the FMU's output. Map(state id → [names]).
+export function sspStateAliases(document) {
+    const aliases = new Map();
+    const subsystems = new Map((document?.subsystems ?? []).map((subsystem) => [subsystem.id, subsystem]));
+    for (const instance of document?.subsystems ?? []) {
+        if (instance.definitionId == null || instance.deleted) continue;
+        const path = [];
+        for (let current = instance; current; current = subsystems.get(current.parentSubsystemId ?? null)) {
+            if (current.definitionId != null || current.definitionKey != null) path.unshift(current.name);
+        }
+        let ports;
+        try { ports = instancePorts(document, instance.id); } catch { continue; }
+        for (const port of ports) {
+            const list = aliases.get(port.stateId) ?? [];
+            list.push([...path, port.name].join('.'));
+            aliases.set(port.stateId, list);
+        }
+    }
+    return aliases;
+}
+
 // A difference in the last bits: the first one a few units in the last place of the state's own size over the run (a value passing
 // near zero keeps the size of the values around it), and none grown past a millionth of a millionth of its state's size as it is
 // carried through the model. `largestUlps` says how far it went, for a test to hold it closer.
@@ -221,8 +244,12 @@ const runSettings = (settings) => settings ? { globalTimeStep: Number(settings.g
 // missing there, or not a number where the original has one, is a difference, and so are runs at different times or with other
 // settings. A state the opened project does not show (inside the FMU Konjugate built) is listed, and the title says the comparison
 // left it out.
-export function compareSspRuns({ original, opened, modelName }) {
+// `addedDelays`: the one-step delays the export added (Components as their own FMUs: a cut at each connection at a component's port), so
+// differences are expected: the title says how many, that differences of that order are expected, and the largest; a state missing or
+// not a number is still a difference none expected.
+export function compareSspRuns({ original, opened, modelName, addedDelays = 0 }) {
     const originalNames = sspStateNames(original.document);
+    const originalAliases = addedDelays > 0 ? sspStateAliases(original.document) : new Map();
     const openedNames = sspStateNames(opened.document);
     const originalSamples = original.samples ?? [];
     const openedSamples = opened.samples ?? [];
@@ -248,7 +275,8 @@ export function compareSspRuns({ original, opened, modelName }) {
     const compared = [];
     const notInExport = [];
     for (const [name, originalId] of originalNames) {
-        const openedId = openedNames.get(name) ?? openedPortState.get(originalPortOf.get(originalId));
+        const openedId = openedNames.get(name) ?? openedPortState.get(originalPortOf.get(originalId))
+            ?? (originalAliases.get(originalId) ?? []).map((alias) => openedNames.get(alias)).find((id) => id !== undefined);
         if (openedId === undefined) { notInExport.push(name); continue; }
         let size = 0;
         for (const sample of originalSamples) { const value = valueIn(sample, originalId); if (Number.isFinite(value)) size = Math.max(size, Math.abs(value)); }
@@ -289,6 +317,10 @@ export function compareSspRuns({ original, opened, modelName }) {
     } else if (mismatches) {
         status = 'missing';
         title = t('sspComparison.missing', { model: modelName, count: mismatches, name: firstMismatch.name, time: firstMismatch.time });
+    } else if (addedDelays > 0 && !exact) {
+        status = 'delays';
+        title = t('sspComparison.delays', { model: modelName, count: addedDelays, difference: largest.toPrecision(3), name: largestAt.name, time: largestAt.time });
+        lines.push(t('sspComparison.first', { name: first.name, time: first.time, original: first.original, opened: first.opened }));
     } else if (exact) {
         status = identical ? 'identical' : 'identicalPartial';
         title = identical ? t('sspComparison.identical', { model: modelName, states: compared.length, count: values })
@@ -302,7 +334,8 @@ export function compareSspRuns({ original, opened, modelName }) {
         title = t('sspComparison.largest', { model: modelName, difference: largest.toPrecision(3), name: largestAt.name, time: largestAt.time });
         lines.push(t('sspComparison.first', { name: first.name, time: first.time, original: first.original, opened: first.opened }));
     }
-    if (status !== 'notCompared' && status !== 'different' && status !== 'lastBits' && status !== 'lastBitsPartial' && largest > 0 && first) lines.push(t('sspComparison.first', { name: first.name, time: first.time, original: first.original, opened: first.opened }));
+    if (addedDelays > 0 && exact) lines.push(t('sspComparison.delaysNone', { count: addedDelays }));
+    if (status !== 'notCompared' && status !== 'different' && status !== 'delays' && status !== 'lastBits' && status !== 'lastBitsPartial' && largest > 0 && first) lines.push(t('sspComparison.first', { name: first.name, time: first.time, original: first.original, opened: first.opened }));
     if (notComparedLine) lines.push(notComparedLine);
     if (values && !identical) lines.push(t('sspComparison.counted', { states: compared.length, count: values }));
     return { status, title, lines, compared: compared.length, values, mismatches, largest, largestUlps, first, identical, lastBitsOnly, notInExport, timesDiffer, settingsDiffer };

@@ -55,7 +55,9 @@ test('A token names its file once, lapses after its lifetime, and only the newes
     let time = 0;
     const store = createTokenStore({ maximum: 3, lifetimeMs: 1000, now: () => time });
     const first = store.put('a.ssp');
+    assert.equal(store.peek(first), 'a.ssp', 'peeking leaves the token in place');
     assert.equal(store.take(first), 'a.ssp');
+    assert.equal(store.peek(first), null);
     assert.equal(store.take(first), null, 'taken once');
     const lapsing = store.put('b.ssp');
     time = 1000;

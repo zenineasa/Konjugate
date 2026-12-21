@@ -97,6 +97,7 @@ import { readArchiveText, readPackageSsd } from './sspPackage.mjs';
 import { createTokenStore, sspPackageAtPath } from './sspFiles.mjs';
 import { importSspSystem } from './sspImport.mjs';
 import { buildSspExport, checkSspExport } from './sspExportBuild.mjs';
+import { packageFmuAttachments, readIncludedProject } from './sspIncludedProject.mjs';
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
 import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createPackedToolchain, toolchainResourcesDirectory } from './appToolchains.mjs';
@@ -1782,15 +1783,17 @@ function takeSavedProjectTransfer(token, sender) {
 // see loadProjectDocument's own dedup-by-sessionId) for the renderer to rebuild its branch tree.
 // A model in the chunked form (form 3) is never made one text: it goes to the window as `transfer`, its core and the number of its parts,
 // which the window reads one at a time (projectTransferPart; src/projectTransfer.mjs), and `content` is absent.
-async function decodeProjectForRenderer(bytes, options = {}) {
+// `extraAttachments`: FMUs kept beside the file rather than in it (a project an SSP includes: its package's resources/, src/sspIncludedProject.mjs).
+async function decodeProjectForRenderer(bytes, { extraAttachments = [], ...options } = {}) {
     const bundle = await decodeProjectBundle(bytes, options);
     const chunked = bundle.form === 3;
     let content = chunked ? bundle.document : requireAppBundleContent(bundle, createProjectFileError);
     if (!chunked) JSON.parse(content);
     // The FMUs the project keeps, installed in this computer's library where it does not have them (stage 8).
     let installedFromProject = [];
-    if (bundle.attachments?.length) {
-        const placed = await installProjectAttachments(join(app.getPath('userData'), 'packages'), content, bundle.attachments);
+    const attachments = [...(bundle.attachments ?? []), ...extraAttachments];
+    if (attachments.length) {
+        const placed = await installProjectAttachments(join(app.getPath('userData'), 'packages'), content, attachments);
         content = placed.content;
         installedFromProject = placed.installed;
     }
@@ -2845,8 +2848,58 @@ async function sspOpenOffer(path) {
     // Each SSD that cannot be read says why; with none to open, the file is refused with the first reason.
     if (!variants.some((variant) => !variant.error)) throw new LocalizedError('ssp.open.unreadable', { file: basename(path), reason: variants[0]?.error ?? '' });
     const token = pendingSspOpens.put(path);
-    return { ssp: { token, fileName: basename(path), variants } };
+    // The Konjugate project the package includes (Include the Konjugate project, docs/proposals/ssp.md stage 5), which the window offers to
+    // open instead of the FMUs: what it needs that this version lacks, and what of the system another tool changed since the export.
+    const included = readIncludedProject(pkg);
+    return {
+        ssp: {
+            token, fileName: basename(path), variants,
+            ...(included ? {
+                included: {
+                    fileName: included.fileName, konjugateVersion: included.konjugateVersion, encrypted: included.encrypted,
+                    unknownRequirement: included.unknownRequirement, newerRecord: included.newerRecord, changed: included.changed
+                }
+            } : {})
+        }
+    };
 }
+
+// The project an SSP includes, opened instead of its FMUs (the window's "Open the project"): the token of the file's offer is taken as
+// importing it would take it. The project comes as a file read from disk does, but unsaved (Save asks where), with the FMUs its nodes
+// name installed from the package's resources/; an encrypted one is asked its password first (projectUnlockIncludedProject).
+const pendingIncludedProjects = createTokenStore();
+async function includedProjectPayload(pkg, included, { password = null } = {}) {
+    const bytes = included.bytes();
+    const peek = await decodeProjectBundle(bytes, { password });
+    const content = peek.form === 3 ? peek.document : peek.content;
+    const extraAttachments = packageFmuAttachments(pkg, content);
+    return { path: null, fileName: included.fileName, unsaved: true, encrypted: included.encrypted, ...await decodeProjectForRenderer(bytes, { password, extraAttachments }) };
+}
+ipcMain.handle('projectOpenIncludedProject', async (event, { token } = {}) => {
+    if (typeof token !== 'string') throw new LocalizedError('ssp.open.gone');
+    const path = pendingSspOpens.take(token);
+    if (!path) throw new LocalizedError('ssp.open.gone');
+    const pkg = await sspPackageAtPath(path);
+    const included = readIncludedProject(pkg);
+    if (!included) throw new LocalizedError('ssp.included.gone', { file: basename(path) });
+    if (included.unknownRequirement !== null) throw new LocalizedError('ssp.included.newer', { file: basename(path), feature: included.unknownRequirement });
+    if (included.newerRecord) throw new LocalizedError('ssp.included.newerForm', { file: basename(path) });
+    event.sender.send('projectWork', { kind: 'opening', fileName: included.fileName });
+    if (inspectProjectFile(included.bytes()).encrypted) {
+        const includedToken = pendingIncludedProjects.put({ pkg, included });
+        return { includedToken, path: null, fileName: included.fileName, encrypted: true, requiresPassword: true, unsaved: true };
+    }
+    return includedProjectPayload(pkg, included);
+});
+// The password of an included project that has one: a wrong one throws, and the window asks again with the same token.
+ipcMain.handle('projectUnlockIncludedProject', async (_event, { token, password } = {}) => {
+    if (typeof token !== 'string' || typeof password !== 'string') throw new LocalizedError('ssp.open.gone');
+    const pending = pendingIncludedProjects.peek(token);
+    if (!pending) throw new LocalizedError('ssp.open.gone');
+    const payload = await includedProjectPayload(pending.pkg, pending.included, { password });
+    pendingIncludedProjects.take(token);
+    return payload;
+});
 
 // Add › SSP… (docs/proposals/ssp.md, stage 2): always opens a main-process file dialog (never takes a path from the renderer),
 // offers the systems the file holds with a token in pendingSspOpens, and the renderer then calls projectImportSsp with that token.
@@ -3985,21 +4038,40 @@ const sspExportSummary = (plan) => ({
     konjugateParts: plan.konjugateParts.map((part) => part.path.replace(/^resources\//, '')), fmuFiles: plan.fmuFiles.map((file) => file.path.replace(/^resources\//, '')),
     systems: (plan.ssd?.system?.elements ?? []).filter((element) => element.kind === 'system').map((element) => element.name),
     placeholders: (plan.ssd?.system?.elements ?? []).filter((element) => element.kind === 'component' && element.source === undefined).map((element) => element.name),
-    step: plan.runConfiguration?.globalTimeStep ?? null
+    step: plan.runConfiguration?.globalTimeStep ?? null,
+    componentFmus: plan.componentFmus === true,
+    componentParts: (plan.componentParts ?? []).map((part) => ({ file: part.path.replace(/^resources\//, ''), name: part.definitionName, instances: part.instances })),
+    componentCuts: plan.componentCuts ?? 0
 });
-ipcMain.handle('projectSspExportCheck', async (_event, { document, name = 'Model', fmiVersion = '2.0', stopTime = null }) => { // i18n-ignore: the SSP's file and model name when none is given, a name inside the package
-    const plan = await checkSspExport(document, { fmuDirectory: join(app.getPath('userData'), 'packages'), name, sspVersion: '2.0', fmiVersion: fmiVersion === '3.0' ? '3.0' : '2.0', stopTime });
+ipcMain.handle('projectSspExportCheck', async (_event, { document, name = 'Model', fmiVersion = '2.0', stopTime = null, componentFmus = false }) => { // i18n-ignore: the SSP's file and model name when none is given, a name inside the package
+    const plan = await checkSspExport(document, { fmuDirectory: join(app.getPath('userData'), 'packages'), name, sspVersion: '2.0', fmiVersion: fmiVersion === '3.0' ? '3.0' : '2.0', stopTime, componentFmus: componentFmus === true });
     return sspExportSummary(plan);
 });
+// Include the Konjugate project: the project's text as Save sends it (one text, or a document sent in parts), made a .kjt as Save makes one
+// with the model only, encrypted with the project's password when it has one. Its FMUs are not attached: the package holds them
+// (src/sspIncludedProject.mjs). The record says what it requires, so a Konjugate that cannot open it says so before trying.
+async function includedProjectFor(event, { content: given, fileName, password }) {
+    const content = typeof given === 'string' ? given : takeSavedProjectTransfer(given?.transfer, event.sender.id);
+    const document = typeof content === 'string' ? JSON.parse(content) : content;
+    const kjt = new Uint8Array(await encodeProjectFile(content, { password: typeof password === 'string' && password ? password : null, publicNotice: publicNoticeOf(content) }));
+    return {
+        kjt, fileName: typeof fileName === 'string' && fileName ? basename(fileName) : 'Project.kjt', requires: Array.isArray(document?.requires) ? document.requires.filter((entry) => typeof entry === 'string') : [],
+        konjugateVersion: app.getVersion(), encrypted: typeof password === 'string' && password.length > 0
+    };
+}
 // The .ssp files this window exported, which Open it and compare may open (never a path of the window's own choosing).
 const exportedSspPaths = new Map();
-ipcMain.handle('projectExportSsp', async (event, { suggestedFilename, document, name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', stopTime = null, everyPlatform = false }) => { // i18n-ignore: the SSP's file and model name when none is given, a name inside the package
+ipcMain.handle('projectExportSsp', async (event, { suggestedFilename, document, name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', stopTime = null, everyPlatform = false, componentFmus = false, project = null }) => { // i18n-ignore: the SSP's file and model name when none is given, a name inside the package
     const targetWindow = getWindowFromEvent(event);
     const engineOptions = { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged };
     const fmuDirectory = join(app.getPath('userData'), 'packages');
-    const options = { fmuDirectory, engineOptions, name, sspVersion: sspVersion === '1.0' ? '1.0' : '2.0', fmiVersion: fmiVersion === '3.0' ? '3.0' : '2.0', stopTime, ownership: document?.ownership ?? null };
+    const options = {
+        fmuDirectory, engineOptions, name, sspVersion: sspVersion === '1.0' ? '1.0' : '2.0', fmiVersion: fmiVersion === '3.0' ? '3.0' : '2.0', stopTime, ownership: document?.ownership ?? null,
+        componentFmus: componentFmus === true
+    };
     const checked = await checkSspExport(document, options);
     if (checked.problems.length) return sspExportSummary(checked);
+    const included = project ? await includedProjectFor(event, project) : null;
     const controller = new AbortController();
     fmuExportControllers.get(event.sender.id)?.abort();
     fmuExportControllers.set(event.sender.id, controller);
@@ -4007,7 +4079,7 @@ ipcMain.handle('projectExportSsp', async (event, { suggestedFilename, document, 
     let leftOut = [];
     try {
         let build;
-        if (everyPlatform === true && checked.konjugateParts.length) {
+        if (everyPlatform === true && (checked.konjugateParts.length || checked.componentParts.length)) {
             const plan = await everyPlatformExportPlan();
             if (!plan.available) throw new LocalizedError('fmiExport.everyPlatformNeedsZig');
             const zigToolchain = konjugateZig();
@@ -4023,7 +4095,7 @@ ipcMain.handle('projectExportSsp', async (event, { suggestedFilename, document, 
             const chosen = await resolveCppCompiler();
             build = { compiler: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null, signal: controller.signal };
         }
-        built = await buildSspExport(document, { ...options, build });
+        built = await buildSspExport(document, { ...options, build, project: included });
     } finally {
         if (fmuExportControllers.get(event.sender.id) === controller) fmuExportControllers.delete(event.sender.id);
     }
@@ -4037,7 +4109,7 @@ ipcMain.handle('projectExportSsp', async (event, { suggestedFilename, document, 
     if (!path.toLowerCase().endsWith('.ssp')) path += '.ssp';
     await writeFile(path, built.bytes);
     exportedSspPaths.set(event.sender.id, path);
-    return { ...sspExportSummary(built.plan), path, fileName: basename(path), everyPlatform: everyPlatform === true && checked.konjugateParts.length > 0, leftOut };
+    return { ...sspExportSummary(built.plan), path, fileName: basename(path), everyPlatform: everyPlatform === true && (checked.konjugateParts.length + checked.componentParts.length) > 0, leftOut, includedProject: Boolean(included) };
 });
 
 // Open it and compare (docs/proposals/ssp.md, The round trip): the .ssp this window just exported opened in a new project window, which

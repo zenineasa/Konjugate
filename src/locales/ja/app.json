@@ -260,6 +260,7 @@
     "notices.exportSsp.kicker": "SSP をエクスポートしました",
     "notices.exportSsp.losses": "{count, plural, other {開いたときに戻らないものが # 個あります：}}",
     "notices.exportSsp.nothingLost": "Konjugate が把握している範囲で、抜け落ちるものはありません。",
+    "notices.exportSsp.projectIncluded": "Konjugate プロジェクトは extra/com.konjugate/ に含まれています：Konjugate でこの SSP を開くと、編集できるプロジェクトとして開くこともできます。",
     "notices.exportSsp.runFailed": "SSP と元のプロジェクトの両方をシミュレーションすることはできませんでした。",
     "notices.exportSsp.running": "SSP と {model} を同じ設定でシミュレーションしています…",
     "notices.exportSsp.title": "{file} をエクスポートしました。",

@@ -33,7 +33,9 @@ import { buildSspExport } from '../../src/sspExportBuild.mjs';
 import { compareSspRuns, sspStateNames } from '../../src/fmuComparison.mjs';
 import { exampleFolder, exportDocument, fmiExamples } from '../../scripts/fmiExamples.mjs';
 import { libraryPreparer, root } from '../sspFixtures.mjs';
-import { fmuBesideKonjugate, kelvinPid, nestedWithKonjugatePart } from '../sspExportCases.mjs';
+import { chainedGains, fmuBesideKonjugate, kelvinPid, nestedWithKonjugatePart } from '../sspExportCases.mjs';
+import { encodeProjectFile } from '../../src/projectFile.mjs';
+import { includedProjectPath, readIncludedProject } from '../../src/sspIncludedProject.mjs';
 import { ssp1Case, syntheticSspCases } from '../sspSyntheticCases.mjs';
 import { shapeDifferences, sspShape } from '../sspShape.mjs';
 
@@ -220,6 +222,13 @@ async function cases() {
     list.push({ name: 'HeatedRoomPid SSP 1.0', kind: 'pid', document: pid, sspVersion: '1.0', fmiVersion: '2.0' });
     list.push({ name: 'HeatedRoomPid in kelvin SSP 1.0', kind: 'kelvin', document: kelvinPid(pid), sspVersion: '1.0', fmiVersion: '2.0' });
     list.push({ name: 'Nested with a Konjugate part SSP 2.0', kind: 'nested', document: await nestedWithKonjugatePart(directory), sspVersion: '2.0', fmiVersion: '2.0' });
+    // Stage 5's options: Components as their own FMUs (two instances sharing one component's FMU, chained), and Include the Konjugate
+    // project (extra/com.konjugate/, which another tool should leave alone when it runs the system).
+    const gains = chainedGains().document;
+    list.push({ name: 'Chained gains as their own FMUs SSP 2.0', kind: 'components', document: gains, sspVersion: '2.0', fmiVersion: '2.0', componentFmus: true });
+    list.push({ name: 'Chained gains as their own FMUs SSP 1.0', kind: 'components', document: gains, sspVersion: '1.0', fmiVersion: '2.0', componentFmus: true });
+    const project = { kjt: new Uint8Array(await encodeProjectFile(`${JSON.stringify(pid, null, 4)}\n`, {})), fileName: 'HeatedRoomPid.kjt', requires: pid.requires ?? [], konjugateVersion: 'test', encrypted: false };
+    list.push({ name: 'HeatedRoomPid with its project SSP 1.0', kind: 'withProject', document: pid, sspVersion: '1.0', fmiVersion: '2.0', project });
     // The hand-written SSP systems, opened by Konjugate and exported again. The placeholder and Model Exchange ones are left out: their
     // abstract component has no FMU, so no tool can run them.
     const fmus = {
@@ -270,8 +279,12 @@ function omsimulatorExpectations(item) {
         add('resave', /^Konjugate's kj:Run annotation not kept$/, why.annotations);
         if (item.plan.konjugateParts.length) add('resave', /^Konjugate's kj:KonjugatePart annotation not kept$/, why.annotations);
     }
-    if (['part', 'pid', 'kelvin'].includes(item.kind)) add('resave', /^run settings lost: /, why.runSettings);
+    if (['part', 'pid', 'kelvin', 'withProject'].includes(item.kind)) add('resave', /^run settings lost: /, why.runSettings);
     if (item.kind === 'node' || item.kind === 'spacedName') add('run', /^copy\.copy differs only at t = 0: 0 in Konjugate/, why.atStart);
+    if (item.kind === 'withProject') {
+        add('run', /^HeatedRoomPidWithItsProject\.Room\.Temperature differs: /, why.loop, { below: 0.05 });
+        add('run', /^PidController\.command differs: /, why.loop, { below: 0.6 });
+    }
     if (item.kind === 'pid') {
         add('run', /^HeatedRoomPid\.Room\.Temperature differs: /, why.loop, { below: 0.05 });
         add('run', /^PidController\.command differs: /, why.loop, { below: 0.6 });
@@ -326,7 +339,10 @@ try {
         // Exported under the case's name as a person names a project, spaces kept ("HeatedRoomPid in kelvin"; the part Konjugate
         // builds is named without them), but not the version's dot: the system is named after the project, and OMSimulator cannot
         // run a system whose name has a dot ("[addConnector] "0 as a node_follower" is not a valid ident").
-        const { bytes, plan } = await buildSspExport(structuredClone(item.document), { fmuDirectory: directory, engineOptions, name: item.exportName ?? item.name.replace(/ SSP .*$/, '').replace(/\./g, ''), sspVersion: item.sspVersion, fmiVersion: item.fmiVersion });
+        const { bytes, plan } = await buildSspExport(structuredClone(item.document), {
+            fmuDirectory: directory, engineOptions, name: item.exportName ?? item.name.replace(/ SSP .*$/, '').replace(/\./g, ''), sspVersion: item.sspVersion, fmiVersion: item.fmiVersion,
+            componentFmus: item.componentFmus === true, project: item.project ?? null
+        });
         const ssp = join(work, `${fileSafe(item.name)}.ssp`);
         await writeFile(ssp, bytes);
         const run = item.document.runConfigurations.find((entry) => entry.id === item.document.activeRunConfigurationId) ?? item.document.runConfigurations[0];
@@ -411,6 +427,12 @@ try {
                 const backAnnotations = annotations(backPkg.ssds.length ? new TextDecoder().decode(backPkg.read(backPkg.ssds[0])) : '');
                 for (const tag of annotations(item.plan.files[pkg.ssds[0]] ?? '')) if (!backAnnotations.has(tag)) saveFindings.push(`Konjugate's ${tag} annotation not kept`);
                 for (const path of shapePaths(sspShape(pkg), sspShape(backPkg))) saveFindings.push(`changed: ${path}`);
+                if (item.project && !backPkg.names.includes(includedProjectPath)) saveFindings.push('Konjugate\'s project in extra/com.konjugate/ not kept');
+                // A system another tool saved over the project's: opening it must say the system changed (the project recommends FMUs).
+                if (item.project && backPkg.names.includes(includedProjectPath)) {
+                    const included = readIncludedProject(backPkg);
+                    if (!included?.changed.length) saveFindings.push('Konjugate\'s project offered as unchanged after OMSimulator saved the system');
+                }
                 const backRun = back.document.runConfigurations[0];
                 if (backRun.globalTimeStep !== item.step || backRun.outputInterval !== item.output) {
                     saveFindings.push(`run settings lost: step ${backRun.globalTimeStep} s and output every ${backRun.outputInterval} s reopened, ${item.step} s and ${item.output} s exported`);

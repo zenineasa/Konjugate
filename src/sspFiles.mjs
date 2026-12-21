@@ -58,6 +58,11 @@ export function createTokenStore({ maximum = 16, lifetimeMs = 30 * 60 * 1000, no
             prune();
             return token;
         },
+        // The value a token names, left in place (a password asked again names it once more).
+        peek(token) {
+            prune();
+            return entries.get(String(token ?? ''))?.value ?? null;
+        },
         take(token) {
             prune();
             const key = String(token ?? '');

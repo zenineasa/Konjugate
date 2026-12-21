@@ -29,15 +29,27 @@
 // Numbers. Konjugate couples an FMU node one step late (Jacobi): cutting the model only at FMU nodes and nested systems puts the SSP's
 // connections where Konjugate's one-step delays already are, so a master stepping by Jacobi at Konjugate's step (Konjugate itself,
 // opening the SSP) gives the original's numbers, bit for bit (tests/engine/sspExport.mjs).
+//
+// The export's two options (docs/proposals/ssp.md, stage 5, "Entry point and choices"):
+// - Components as their own FMUs (`componentFmus`): each component definition without FMU nodes is built as its own FMU,
+//   resources/<Component>.fmu, from the component's own document with root-port semantics (its ports the FMU's inputs and outputs, its
+//   exposed parameters the FMU's parameters), and each instance is a component sharing that file, its parameter values in the parameter
+//   set. Each connection at a component's port is a cut, and so a one-step delay Konjugate's own run of the project does not have: the
+//   plan counts them (`componentCuts`), and the dialog, the Readme and Open it and compare say how many.
+// - Include the Konjugate project (`project`, src/sspIncludedProject.mjs): the project's .kjt under extra/com.konjugate/, with a record of
+//   what the package held when it was written, so Konjugate opening the SSP can offer the editable project and say when the system was
+//   changed since.
 
 import { fmuExportInterface } from './fmuInterface.mjs';
 import { rootPorts, syncDefinitions, instancePorts, instanceParameters } from './components.mjs';
 import { executionProjectDocument } from './subsystems.mjs';
 import { stripEdgeGroups } from './edgeGroups.mjs';
 import { parseUnit } from './units.mjs';
+import { stateKinds } from './ratesAndUpdates.mjs';
 import { ssp1Problems, writeSsd, writeSsv, writeSsb, sspNamespaces } from './sspModel.mjs';
 import { packagePath, writeSspArchive } from './sspPackage.mjs';
 import { resolveUnitConversion } from './sspImport.mjs';
+import { withIncludedProject } from './sspIncludedProject.mjs';
 
 export const sspExportVersions = Object.freeze(['2.0', '1.0']);
 // The annotation type of Konjugate's own data in an SSD: the run's step and output interval, an FMU node's substeps.
@@ -90,7 +102,8 @@ export function settingTransformOf(edge) {
     const model = edge?.equationModel;
     if (!model || edge.directionality !== 'directed' || (edge.parameters ?? []).length) return null;
     if (model.output?.role !== 'target' || Number(model.output.stateId) !== Number(endpointStateId(edge.target))) return null;
-    const bindings = model.bindings ?? [];
+    // The editor offers time (t) to every equation; the forms below read only the source's state, so an unused time binding is no reason.
+    const bindings = (model.bindings ?? []).filter((binding) => binding.kind !== 'time');
     if (bindings.length !== 1 || bindings[0].kind !== 'state' || bindings[0].role !== 'source' || Number(bindings[0].stateId) !== Number(endpointStateId(edge.source))) return null;
     if ((edge.resets ?? []).length || edge.groupId != null) return null;
     const symbol = bindings[0].symbol;
@@ -253,18 +266,26 @@ const konjugateAnnotation = (name, attributes) => ({
 // - `ssp1`: { fits, needs2: [{ key, values }] }: whether Save as SSP 1.0 is offered, and what needs 2.0.
 // - `dotted`: the names of systems, components and systems' connectors it writes with a dot, each once, as written (a warning, not a
 //   problem: some tools, OMSimulator for one, cannot run a system with such a name).
-export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', fmuPorts = () => null, stopTime = null, ownership = null } = {}) { // i18n-ignore: names and a description written into the SSP file, not shown on screen
+// - `componentFmus` (the option Components as their own FMUs): `componentParts`, [{ path, modelName, document, fmuInterface, instances,
+//   systemPath }], each component definition's FMU for the caller to build as it builds `konjugateParts`, and `componentCuts`, the number
+//   of connections at their ports (each a one-step delay Konjugate's own run does not have).
+export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', fmuPorts = () => null, stopTime = null, ownership = null, componentFmus = false } = {}) { // i18n-ignore: names and a description written into the SSP file, not shown on screen
     const ctx = {
         // SSP 1.0 builds the part Konjugate runs as FMI 2.0 (docs/proposals/ssp.md, Which SSP version).
         name: fileSafe(name), projectName: name, sspVersion, fmiVersion: sspVersion === '1.0' ? '2.0' : fmiVersion, fmuPorts, ownership,
         konjugateParts: [], fmuFiles: new Map(), files: {}, problems: [], unitsUsed: new Map(), unitsByName: new Set(), losses: [],
-        needs2: [], keptUnits: [], keptEnumerations: [], enumerations: [], usedEnumerations: new Set(), usedPaths: pathSet(), dictionaryFiles: []
+        needs2: [], keptUnits: [], keptEnumerations: [], enumerations: [], usedEnumerations: new Set(), usedPaths: pathSet(), dictionaryFiles: [],
+        componentFmus: componentFmus === true, componentParts: [], componentModelNames: new Set(), componentCuts: 0
     };
     const record = document.sspImport ?? null;
     const top = clone(document);
     delete top.sspImport;
     syncDefinitions(top);
     const runConfiguration = (top.runConfigurations ?? []).find((item) => item.id === top.activeRunConfigurationId) ?? top.runConfigurations?.[0] ?? null;
+    // A component's FMU steps as the project does: the project's run settings, not the ones its own document was saved with.
+    ctx.runConfigurations = clone(top.runConfigurations ?? []);
+    ctx.activeRunConfigurationId = top.activeRunConfigurationId;
+    ctx.metadata = { ...(top.metadata ?? {}) };
     const projectName = record?.name && record.kept ? record.name : name;
     ctx.keptUnits = record?.kept?.units ?? [];
     ctx.keptEnumerations = record?.kept?.enumerations ?? [];
@@ -322,7 +343,8 @@ export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fm
     if (record?.extraFiles) losses.push({ key: 'sspExport.loss.extra', values: { count: record.extraFiles } });
     losses.push(...ctx.losses);
     return {
-        ssd, files: ctx.files, konjugateParts: ctx.konjugateParts, fmuFiles: [...ctx.fmuFiles.values()], problems: ctx.problems,
+        ssd, files: ctx.files, konjugateParts: ctx.konjugateParts, componentParts: ctx.componentParts, componentFmus: ctx.componentFmus, componentCuts: ctx.componentCuts,
+        fmuFiles: [...ctx.fmuFiles.values()], problems: ctx.problems,
         unitsByName: [...ctx.unitsByName].sort(), losses, ssp1, dotted: dottedNames(ssd.system), sspVersion, fmiVersion: ctx.fmiVersion, name: projectName, fileName: ctx.name,
         runConfiguration: runConfiguration ? { globalTimeStep: runConfiguration.globalTimeStep, outputInterval: runConfiguration.outputInterval ?? runConfiguration.globalTimeStep, ...(Number.isFinite(target) && target > 0 ? { targetTime: target } : {}) } : null
     };
@@ -343,13 +365,14 @@ export function dottedNames(system) {
     return [...names];
 }
 
-// The .ssp for a plan: its files, each Konjugate part's FMU (`konjugateFmus`, { path: bytes }), each FMU node's FMU (`fmuBytes`,
-// { path: bytes }) and the Readme. Deterministic, FMUs stored (src/sspPackage.mjs writeSspArchive).
-export function assembleSspPackage(plan, { konjugateFmus = {}, fmuBytes = {}, readme = null } = {}) {
+// The .ssp for a plan: its files, each Konjugate part's and component's FMU (`konjugateFmus`, { path: bytes }), each FMU node's FMU
+// (`fmuBytes`, { path: bytes }), the Readme, and with Include the Konjugate project the project's .kjt (`project`, as
+// src/sspIncludedProject.mjs withIncludedProject takes it). Deterministic, FMUs stored (src/sspPackage.mjs writeSspArchive).
+export function assembleSspPackage(plan, { konjugateFmus = {}, fmuBytes = {}, readme = null, project = null } = {}) {
     const encode = (text) => new TextEncoder().encode(text);
     const entries = {};
     for (const [path, text] of Object.entries(plan.files)) entries[path] = encode(text);
-    for (const part of plan.konjugateParts) {
+    for (const part of [...plan.konjugateParts, ...(plan.componentParts ?? [])]) {
         const bytes = konjugateFmus[part.path];
         if (!bytes) throw new Error(`The FMU of ${part.modelName} was not built.`); // i18n-ignore: the caller builds every part first: a bug if a person ever meets it
         entries[part.path] = bytes;
@@ -360,18 +383,28 @@ export function assembleSspPackage(plan, { konjugateFmus = {}, fmuBytes = {}, re
         entries[file.path] = bytes;
     }
     if (readme) entries['documentation/README.txt'] = encode(readme);
-    return writeSspArchive(entries);
+    return writeSspArchive(project ? withIncludedProject(entries, project) : entries);
 }
 
 // The export's Readme: what the package holds and the step its Konjugate FMUs carry (docs/proposals/ssp.md, Same numbers as Konjugate).
-export function sspReadme(plan) {
+export function sspReadme(plan, { project = false } = {}) {
     const step = plan.runConfiguration?.globalTimeStep;
+    const cuts = plan.componentCuts ?? 0;
     const lines = [
         `${plan.name}: a system written by Konjugate (https://github.com/zenineasa/Konjugate) as SSP ${plan.sspVersion === '1.0' ? '1.0' : '2.0 (to the 2.0.1 specification)'}.`,
         '',
         'SystemStructure.ssd is the system; resources/ holds its FMUs and parameter sets.',
         ...plan.konjugateParts.map((part) => `- ${part.path}: the part of the model Konjugate runs itself, built by Konjugate as an FMI ${plan.fmiVersion} Co-Simulation FMU.`),
+        ...(plan.componentParts ?? []).map((part) => `- ${part.path}: the component ${part.definitionName}, built by Konjugate as an FMI ${plan.fmiVersion} Co-Simulation FMU (${part.instances.join(', ')}).`),
         ...plan.fmuFiles.map((file) => `- ${file.path}: an FMU of the model, as it came.`),
+        ...(project ? ['- extra/com.konjugate/: the Konjugate project the system was exported from, which Konjugate offers to open instead of the FMUs.'] : []),
+        ...(plan.componentFmus && (plan.componentParts ?? []).length ? [
+            '',
+            'Components as their own FMUs',
+            '',
+            `Each component above is an FMU of its own, so each connection at one of its ports is a cut: ${cuts === 1 ? 'one connection, a one-step delay' : `${cuts} connections, each a one-step delay`}`,
+            'that Konjugate\'s own run of the project does not have. Results differ from Konjugate\'s by differences of that order.'
+        ] : []),
         '',
         'The step',
         '',
@@ -416,18 +449,21 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
     for (const instance of levelInstances) {
         const definition = definitionOf(instance);
         const placeholder = definition?.sspOrigin?.kind === 'placeholder' && !documentHasFmuNodes(definition.document);
-        instanceKind.set(instance.id, placeholder ? 'placeholder' : definition && documentHasFmuNodes(definition.document) ? 'system' : 'konjugate');
+        // With Components as their own FMUs, a component without FMU nodes is its own FMU ('component'), not part of Konjugate's.
+        instanceKind.set(instance.id, placeholder ? 'placeholder' : definition && documentHasFmuNodes(definition.document) ? 'system' : ctx.componentFmus && definition ? 'component' : 'konjugate');
     }
     const ownerOf = (node) => ownerInstance(subsystemsById, node.subsystemId);
     const nodeOwnerKind = (node) => { const owner = ownerOf(node); return owner ? instanceKind.get(owner.id) : null; };
     const fmuNodes = (work.nodes ?? []).filter((node) => !node.deleted && !ownerOf(node) && node.enabled !== false && node.implementation?.kind === 'fmi');
     const fmuNodeIds = new Set(fmuNodes.map((node) => node.id));
     const structuralInstances = levelInstances.filter((instance) => instanceKind.get(instance.id) !== 'konjugate');
-    const instancePortsById = new Map(structuralInstances.map((instance) => [instance.id, instancePorts(work, instance.id)]));
 
     // The level's own ports: root ports (a project), or a definition's declared and derived ports (extraPorts).
     const levelPorts = [...rootPorts(work), ...extraPorts.map((port) => ({ ...port, stateId: port.stateId }))];
     const levelPortByState = new Map(levelPorts.map((port) => [Number(port.stateId), port]));
+    const instancePortsById = new Map(structuralInstances.map((instance) => [instance.id, instanceKind.get(instance.id) === 'component'
+        ? componentInstancePorts(work, instance, { fmuNodes, levelPorts, ownerOf })
+        : instancePorts(work, instance.id)]));
     // A port node is a node holding only its port (as import and the canvas's port parts make one): it is a system connector, not part of
     // the Konjugate FMU. A state of a fuller node declared a port stays in the Konjugate FMU, which offers it.
     const purePortNode = (node) => node && !ownerOf(node) && !fmuNodeIds.has(node.id) && (node.states ?? []).length === 1 && !(node.sourceTerms ?? []).length
@@ -499,6 +535,8 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         portEdge.set(Number(endpointStateId(edge.target)), edge);
     }
     const kName = { inputs: new Set(), outputs: new Set() };
+    // Rates and Updates as the engine has them: a plain copy onto a rate state is that state's rate, not its value.
+    const stateKindsHere = stateKinds(work.nodes ?? [], work.edges ?? []);
     const endKey = (end) => (end.kind === 'levelPort' ? { element: undefined, connector: end.connector } : end.kind === 'dictEntry' ? { dictionary: end.dictionary, connector: end.entry } : { element: end.element, connector: end.connector });
     const kComponent = { element: null, name: null };
 
@@ -630,7 +668,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         // A state of the Konjugate part an FMU output (or another source across the cut) sets: the state is the part's input, and the
         // relationship the connection. Konjugate works such an Update out after the FMU has stepped, in the same step; the part, as an
         // FMU, takes it as an input held over its step, which gives the same numbers.
-        if (setting && isSourceEnd(from) && to.kind === 'K' && kSetBy(to) === edge) {
+        if (setting && isSourceEnd(from) && to.kind === 'K' && kSetBy(to) === edge && stateKindsHere.get(Number(to.state?.id))?.kind === 'update') {
             const input = kInputFor(to, { own: true });
             input.from = from;
             input.transform = setting.transform;
@@ -667,6 +705,44 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         } else {
             const output = kOutputFor(node, state, portNameOf(port));
             connections.push({ kOutput: output, end: { connector: portNameOf(port), unit: state.unit ?? '' }, transform: null });
+        }
+    }
+
+    // ---- Components as their own FMUs ----------------------------------------------------------------------------------------
+    // One FMU per component definition, its interface every port any instance of this level has (an in port where any instance sets it
+    // from outside), so instances sharing the file share its connectors; an instance leaves unconnected what it does not use.
+    const componentInstances = structuralInstances.filter((instance) => instanceKind.get(instance.id) === 'component');
+    const componentPartOf = new Map(); // instance id → part
+    if (componentInstances.length) {
+        const keyOfState = new Map();
+        for (const node of work.nodes ?? []) for (const state of node.states ?? []) if (state.definitionKey != null) keyOfState.set(Number(state.id), state.definitionKey);
+        const byDefinition = new Map();
+        for (const instance of componentInstances) {
+            const definition = definitionOf(instance);
+            const entry = byDefinition.get(definition.id) ?? { definition, instances: [], ports: new Map() };
+            entry.instances.push(instance);
+            for (const port of instancePortsById.get(instance.id) ?? []) {
+                const key = keyOfState.get(Number(port.stateId));
+                if (key == null) continue;
+                const spec = entry.ports.get(Number(key));
+                if (!spec) entry.ports.set(Number(key), { name: port.name, direction: port.direction, unit: port.unit ?? '' });
+                else if (port.direction === 'in') spec.direction = 'in';
+            }
+            byDefinition.set(definition.id, entry);
+        }
+        for (const entry of byDefinition.values()) {
+            const part = componentFmuPart(entry, ctx, { path });
+            for (const instance of entry.instances) componentPartOf.set(instance.id, part);
+        }
+        // Root ports on states inside a component: the system's connector and the component's, connected.
+        for (const instance of componentInstances) {
+            for (const port of instancePortsById.get(instance.id) ?? []) {
+                if (!port.rootPort) continue;
+                const connector = portNameOf(port.rootPort);
+                const element = elementNameOfInstance(instance);
+                if (port.rootPort.direction === 'in' && port.direction === 'in') connections.push({ start: { connector, unit: port.unit ?? '' }, end: { element, connector: port.name, unit: port.unit ?? '' }, transform: null });
+                else if (port.rootPort.direction !== 'in' && port.direction !== 'in') connections.push({ start: { element, connector: port.name, unit: port.unit ?? '' }, end: { connector, unit: port.unit ?? '' }, transform: null });
+            }
         }
     }
 
@@ -746,7 +822,10 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         const declare = (stateId, name, direction) => { key += 1; ports.push({ key, stateId, name: name.slice(0, 80), direction }); };
         for (const input of kInputs.values()) declare(input.end.state.id, input.name, 'in');
         for (const output of kOutputs.values()) declare(output.state.id, output.name, 'out');
-        kElementName = partNameOf(isTop ? ctx.projectName : systemName, new Set([...fmuNodes.map(elementNameOfNode), ...structuralInstances.map(elementNameOfInstance)]));
+        // Unique among the components beside it, and (with Components as their own FMUs) among the components' FMUs, whose
+        // modelIdentifiers a tool loads side by side.
+        kElementName = partNameOf(isTop ? ctx.projectName : systemName, new Set([...fmuNodes.map(elementNameOfNode), ...structuralInstances.map(elementNameOfInstance), ...ctx.componentModelNames]));
+        if (ctx.componentFmus) ctx.componentModelNames.add(kElementName);
         // The exposed parameters the part uses: its FMU offers them, and the system's parameter connectors feed them. One only FMU nodes
         // use is theirs, not the part's.
         const kUses = new Set([...JSON.stringify({ kNodes, kEdges, kSubsystems }).matchAll(/"sharedParameterId":(\d+)/g)].map((match) => Number(match[1])));
@@ -841,6 +920,28 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         const name = elementNameOfInstance(instance);
         const ports = instancePortsById.get(instance.id) ?? [];
         const parameters = instanceParameters(work, instance.id);
+        if (instanceKind.get(instance.id) === 'component') {
+            const part = componentPartOf.get(instance.id);
+            const offered = new Set(part.connectors.filter((connector) => connector.kind === 'parameter').map((connector) => connector.name));
+            // Each of its parameters' values in the parameter set, by the FMU's name for it (the parameter's symbol): the instance's
+            // own, or the value of the parameter of this level it is bound to, or that parameter's connector when it is the system's.
+            for (const parameter of parameters) {
+                if (!offered.has(parameter.symbol)) continue;
+                const element = { element: name, connector: parameter.symbol, unit: parameter.unit };
+                if (parameter.boundTo != null) {
+                    const shared = (work.sharedParameters ?? []).find((item) => item.id === parameter.boundTo);
+                    if (shared?.schedule) ctx.problems.push({ key: 'sspExport.problem.scheduledBinding', values: { name: `${where(name)}.${parameter.symbol}`, parameter: shared.name ?? shared.symbol } });
+                    else if (shared?.exposed && shared.subsystemId == null) connections.push({ start: { connector: sharedConnectorName(shared) }, end: element, transform: null, parameterLink: true });
+                    else if (shared) values.push({ name: `${name}.${parameter.symbol}`, value: Number(shared.value ?? 0), unit: parameter.unit });
+                } else values.push({ name: `${name}.${parameter.symbol}`, value: Number(parameter.value), unit: parameter.unit });
+            }
+            elements.push({
+                kind: 'component', name, type: 'application/x-fmu-sharedlibrary', source: part.path, implementation: 'CoSimulation',
+                connectors: part.connectors.map((connector) => ({ ...clone(connector), type: connectorType(connector.unit, ctx) })).map(({ unit: _unit, ...connector }) => connector),
+                geometry: geometryFor(local(instance.position), keptElement, middle), parameterBindings: [], metaData: [], signatures: [], annotations: []
+            });
+            continue;
+        }
         // Its parameters' values here: the instance's own (an import's outer values), or a parameter of this level it is bound to.
         for (const parameter of parameters) {
             const own = (instance.parameterValues ?? []).find((item) => item.parameterKey === parameter.key);
@@ -936,6 +1037,8 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
 
     // ---- Connections as SSP --------------------------------------------------------------------------------------------------
     const sspConnections = [];
+    const componentElementNames = new Set(componentInstances.map(elementNameOfInstance));
+    const fmuElementNames = new Set(fmuNodes.map(elementNameOfNode));
     const keptConnections = kept?.connections ?? [];
     const connectorUnitOf = (end) => end?.unit || undefined;
     // The unit each connector is written with (an import's kept connector says the file's, which can differ from what Konjugate has:
@@ -995,6 +1098,13 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
             fromType, toType, enumerations: [...ctx.keptEnumerations, ...ctx.enumerations], fromEnumeration, toEnumeration,
             kept: keptConnection?.transformation ?? null, keptSuppress: Boolean(keptConnection?.suppressUnitConversion), explicitUnits: ctx.sspVersion === '1.0'
         });
+        // A cut Konjugate's own run does not have: a connection at a component's port (Components as their own FMUs), unless its other
+        // end is an FMU node, which Konjugate couples one step late already. A parameter's value is no cut.
+        if (componentElementNames.size && !connection.parameterLink) {
+            const atComponent = componentElementNames.has(start.element) || componentElementNames.has(end.element);
+            const atFmuNode = fmuElementNames.has(start.element) || fmuElementNames.has(end.element);
+            if (atComponent && !atFmuNode) ctx.componentCuts += 1;
+        }
         sspConnections.push({
             ...(start.element !== undefined && start.element !== null ? { startElement: start.element } : { startElement: '' }), startConnector: start.connector,
             ...(end.element !== undefined && end.element !== null ? { endElement: end.element } : { endElement: '' }), endConnector: end.connector,
@@ -1093,6 +1203,98 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
 // The name of the system connector an exposed shared parameter is: its name, as import gave it (the connector's), else its symbol.
 function sharedConnectorName(shared) {
     return shared.name ?? shared.symbol;
+}
+
+// A component definition built as its own FMU (Components as their own FMUs), from its own document: its ports `ports` (Map of the
+// definition's state id → { name, direction, unit }, every port its instances of one level have) declared as that document's root ports,
+// so FMU export (src/fmuInterface.mjs) makes them its inputs and outputs and its exposed parameters its parameters, stepping with the
+// project's run settings. Named as the part Konjugate builds is (partNameOf), unique among the package's built FMUs. Added to
+// `ctx.componentParts` and returned, with the connectors an instance of it has.
+function componentFmuPart({ definition, instances, ports }, ctx, { path }) {
+    const document = clone(definition.document);
+    syncDefinitions(document);
+    const definitionName = document.component?.name || instances[0].name;
+    const declared = document.component?.ports ?? [];
+    let key = declared.reduce((largest, port) => Math.max(largest, Number(port.key) || 0), 0);
+    const written = [];
+    for (const [stateId, spec] of ports) {
+        const existing = declared.find((port) => Number(port.stateId) === stateId);
+        const { signal: _signal, ...kept } = existing ? clone(existing) : { key: ++key };
+        written.push({ ...kept, stateId, name: [...spec.name].slice(0, 80).join(''), direction: spec.direction === 'in' ? 'in' : 'out' });
+    }
+    document.component = { ...(document.component ?? {}), name: '', ports: written };
+    document.runConfigurations = clone(ctx.runConfigurations);
+    document.activeRunConfigurationId = ctx.activeRunConfigurationId;
+    document.metadata = { ...ctx.metadata };
+    if (document.requires) {
+        document.requires = document.requires.filter((entry) => !['fmuAttachments', 'fmuStartValues', 'bindingTransforms', 'rootPortSignals'].includes(entry));
+        if (!document.requires.length) delete document.requires;
+    }
+    delete document.ownership;
+    // The same component placed twice from one file is two definitions with one document: one FMU, its instances sharing the file.
+    const sameAs = JSON.stringify(document);
+    const same = ctx.componentParts.find((part) => part.sameAs === sameAs && part.systemPath.join('\u0000') === path.join('\u0000'));
+    if (same) {
+        same.instances.push(...instances.map((instance) => instance.name));
+        return same;
+    }
+    const base = partNameOf(definitionName);
+    let modelName = base;
+    for (let suffix = 2; ctx.componentModelNames.has(modelName) || ctx.usedPaths.has(`resources/${modelName}.fmu`); suffix += 1) modelName = `${base}${suffix}`;
+    const fmuPath = `resources/${modelName}.fmu`;
+    ctx.componentModelNames.add(modelName);
+    ctx.usedPaths.add(fmuPath);
+    document.component.name = modelName;
+    const fmuInterface = fmuExportInterface(document);
+    for (const problem of fmuInterface?.problems ?? []) ctx.problems.push({ key: 'sspExport.problem.componentPart', values: { name: [...path, definitionName].join('.'), problem } });
+    const flat = stripEdgeGroups(executionProjectDocument(document), { keepArrayIds: true });
+    if (ctx.ownership) flat.ownership = ctx.ownership;
+    // Its connectors, as FMU export names its variables: inputs and outputs the ports' names, parameters their symbols; without any port,
+    // every state an output named after its node and state.
+    const connector = (name, kind, unit) => ({ name, kind, unit: unit ?? '', dimensions: [], clocks: [], geometry: null, annotations: [] });
+    const connectors = fmuInterface ? [
+        ...fmuInterface.inputs.map((port) => connector(port.name, 'input', port.unit)),
+        ...fmuInterface.outputs.map((port) => connector(port.name, 'output', port.unit)),
+        ...fmuInterface.parameters.map((parameter) => connector(parameter.symbol, 'parameter', parameter.unit))
+    ] : executionProjectDocument(document).nodes.filter((node) => node.enabled !== false).flatMap((node) => (node.states ?? []).map((state) => connector(`${node.name}.${state.name}`, 'output', state.unit)));
+    const part = { path: fmuPath, modelName, definitionName, document: flat, fmuInterface, instances: instances.map((instance) => instance.name), systemPath: [...path], connectors, sameAs };
+    ctx.componentParts.push(part);
+    return part;
+}
+
+// The ports of a component instance written as its own FMU (Components as their own FMUs), each with the way it goes seen from outside
+// ('in' when something outside sets it, else 'out'): its declared and derived ports (src/components.mjs instancePorts), then the states
+// inside it an FMU node of this level reads or a root port of this level names, which are its outputs (or, for an in root port, its
+// inputs) too, so nothing that crossed into it is lost when it is cut out. `rootPort` marks the latter.
+function componentInstancePorts(work, instance, { fmuNodes, levelPorts, ownerOf }) {
+    const ports = instancePorts(work, instance.id).map((port) => ({ ...port, direction: outsideDirection(port, work, instance) }));
+    const has = new Set(ports.map((port) => Number(port.stateId)));
+    const nodes = new Map();
+    for (const node of work.nodes ?? []) for (const state of node.states ?? []) nodes.set(Number(state.id), { node, state });
+    const inside = (stateId) => {
+        const owner = nodes.get(Number(stateId));
+        return owner && ownerOf(owner.node)?.id === instance.id ? owner : null;
+    };
+    const add = (stateId, extra) => {
+        const owner = inside(stateId);
+        if (!owner || has.has(Number(stateId))) return null;
+        has.add(Number(stateId));
+        const port = {
+            stateId: owner.state.id, nodeId: owner.node.id, symbol: owner.state.symbol, unit: owner.state.unit ?? '',
+            name: `${owner.node.name} · ${owner.state.name ?? owner.state.symbol}`, named: false, declared: false, connected: true, ...extra
+        };
+        ports.push(port);
+        return port;
+    };
+    for (const node of fmuNodes) for (const binding of node.implementation.bindings ?? []) if (binding.kind === 'state') add(binding.stateId, { direction: 'out' });
+    for (const port of levelPorts) {
+        const added = add(port.stateId, { direction: port.direction === 'in' ? 'in' : 'out', rootPort: port });
+        if (!added) {
+            const existing = ports.find((item) => Number(item.stateId) === Number(port.stateId));
+            if (existing && inside(port.stateId)) existing.rootPort = port;
+        }
+    }
+    return ports;
 }
 
 // Which way a nested system's port goes, seen from outside: in when something outside sets it.

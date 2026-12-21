@@ -260,6 +260,7 @@
     "notices.exportSsp.kicker": "SSP 내보냄",
     "notices.exportSsp.losses": "{count, plural, other {열 때 돌아오지 않는 항목이 #개 있습니다:}}",
     "notices.exportSsp.nothingLost": "Konjugate가 아는 한 빠지는 것은 없습니다.",
+    "notices.exportSsp.projectIncluded": "Konjugate 프로젝트가 extra/com.konjugate/에 들어 있습니다: Konjugate에서 이 SSP를 열면 편집할 수 있는 프로젝트로 열 수도 있습니다.",
     "notices.exportSsp.runFailed": "SSP와 원본을 모두 시뮬레이션하지는 못했습니다.",
     "notices.exportSsp.running": "SSP와 {model}을(를) 같은 설정으로 시뮬레이션하는 중…",
     "notices.exportSsp.title": "{file}을(를) 내보냈습니다.",

@@ -260,6 +260,7 @@
     "notices.exportSsp.kicker": "已导出 SSP",
     "notices.exportSsp.losses": "{count, plural, other {打开时有 # 项内容无法恢复：}}",
     "notices.exportSsp.nothingLost": "就 Konjugate 所知，没有遗漏任何内容。",
+    "notices.exportSsp.projectIncluded": "Konjugate 项目已包含在 extra/com.konjugate/ 中：用 Konjugate 打开该 SSP 时，可以选择以可编辑的项目打开它。",
     "notices.exportSsp.runFailed": "未能同时完成 SSP 和原项目的仿真。",
     "notices.exportSsp.running": "正在以相同的设置仿真 SSP 和 {model}…",
     "notices.exportSsp.title": "已导出 {file}。",

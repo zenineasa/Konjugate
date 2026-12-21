@@ -86,5 +86,14 @@
     "dialogs.exportCode.sspStep": "A line of the summary in the SSP export dialog: the communication step written to the package, in seconds.",
     "dialogs.exportCode.sspUnitsByName": "A line in the SSP export dialog and notice: units Konjugate cannot express in SI base units, so another tool may not know them. {units} is a list of unit names.",
     "dialogs.exportCode.sspLosses": "A line of the summary in the SSP export dialog; the notice after the export lists each.",
-    "dialogs.exportCode.sspDots": "A warning line in the SSP export dialog, not a refusal: the export goes ahead. {names} lists the system, component or connector names that contain a dot (at most three, then \"N more\"). OMSimulator is a product name; keep it."
+    "dialogs.exportCode.sspDots": "A warning line in the SSP export dialog, not a refusal: the export goes ahead. {names} lists the system, component or connector names that contain a dot (at most three, then \"N more\"). OMSimulator is a product name; keep it.",
+    "dialogs.exportCode.sspComponents": "A checkbox in the SSP export dialog, off by default: each component (a reusable part of the model) is written as an FMU of its own instead of inside the one FMU Konjugate builds. FMU is a standard term; keep it.",
+    "dialogs.exportCode.sspComponentsHint": "The small line under \"Components as their own FMUs\". \"its instances\": the places the component is used in the model. A one-step delay: the value reaches its reader one simulation step late.",
+    "dialogs.exportCode.sspProject": "A checkbox in the SSP export dialog, off by default: the Konjugate project file goes inside the SSP.",
+    "dialogs.exportCode.sspProjectHint": "The small line under \"Include the Konjugate project\": what including it does, and the warning that whoever gets the SSP can read the model.",
+    "dialogs.exportCode.sspComponentFmus": "A line of the SSP export dialog's summary when Components as their own FMUs is on: how many components become FMUs, their file names ({files}, a list), and how many instances use them.",
+    "dialogs.exportCode.sspComponentCuts": "A line of the SSP export dialog's summary when Components as their own FMUs is on: how many connections reach a component's port. Each is a \"cut\", where the model is split between FMUs, and a one-step delay: the value arrives one simulation step late.",
+    "dialogs.exportCode.sspComponentNoCuts": "A line of the SSP export dialog's summary when Components as their own FMUs is on but nothing connects to the components.",
+    "dialogs.exportCode.sspNoComponents": "A line of the SSP export dialog's summary when Components as their own FMUs is on but the project has no component it applies to. \"Components as their own FMUs\" is the checkbox's label; translate it as that label is translated.",
+    "dialogs.exportCode.sspProjectIncluded": "A line of the SSP export dialog's summary when Include the Konjugate project is on. extra/com.konjugate/ is a folder name inside the file; keep it."
 }

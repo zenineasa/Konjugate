@@ -145,7 +145,7 @@
         "@grpc/grpc-js": "^1.14.7",
         "@grpc/proto-loader": "^0.8.1",
         "@lezer/highlight": "^1.2.5",
-        "@peculiar/x509": "^2.2.0",
+        "@peculiar/x509": "^3.1.0",
         "@wasmer/sdk": "^0.19.1",
         "codemirror": "^6.0.2",
         "fast-xml-parser": "^5.12.1",

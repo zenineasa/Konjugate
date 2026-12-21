@@ -107,7 +107,7 @@ Cuando sí quiera un script, exporte uno: C++ o Python independiente con los pro
 - **Construir gemelos digitales.** Conecte un modelo en ejecución a mediciones en vivo de un registro de datos, un broker MQTT, un servidor OPC UA o un script, manténgalo al paso del sistema real, reajústelo cuando se desvíe y haga previsiones. Consulte [Connecting a data source](../docs/connectingADataSource.md).
 - **Empezar por los datos.** Importe un CSV de series temporales y Konjugate propone qué variables impulsan a cuáles, en qué dirección y con qué ecuación, para que usted lo revise antes de añadir nada. Consulte [Causal inference](../docs/causalInference.md).
 - **Describirlo con palabras.** El Asistente de modelos convierte una petición en lenguaje corriente en cambios del modelo que usted puede revisar y deshacer, con modelos locales o alojados. Consulte [la guía del Asistente de modelos](../docs/aiAssistantGuide.md).
-- **Llevarlo a otra parte.** Exporte C++ o Python independiente, o una FMU de Co-Simulation FMI 2.0 o 3.0, importe FMU o ejecute proyectos sin interfaz desde la línea de comandos. Consulte [Code export](../docs/codeExport.md).
+- **Llevarlo a otra parte.** Exporte C++ o Python independiente, o una FMU de Co-Simulation FMI 2.0 o 3.0, importe FMU, abra y exporte sistemas de FMU como SSP 1.0 o 2.0, o ejecute proyectos sin interfaz desde la línea de comandos. Consulte [Code export](../docs/codeExport.md).
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="../assets/ForReadme/youtubeVideoThumbnail.png" alt="Ver el vídeo de introducción a Konjugate en YouTube" width="560"></a>

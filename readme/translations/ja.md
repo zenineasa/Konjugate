@@ -108,7 +108,7 @@ SciPy や Julia のモデルは関数です。Konjugate のモデルは、実行
 - **デジタルツインを作る。** 実行中のモデルを、データログ、MQTT ブローカー、OPC UA サーバー、またはスクリプトからのライブ測定に接続し、実システムと歩調を合わせ、ずれてきたら同定し直し、先を予測します。[Connecting a data source](docs/connectingADataSource.md) を参照してください。
 - **データから始める。** 時系列の CSV を取り込むと、どの変数がどの変数を動かすのか、どの向きに、どんな方程式でかを Konjugate が提案し、何かが追加される前にあなたが確認します。[Causal inference](docs/causalInference.md) を参照してください。
 - **言葉で説明する。** モデルアシスタントが、普段の言葉による依頼を、確認して元に戻せるモデルの変更に変えます。ローカルのモデルでもホストされたモデルでも使えます。[モデルアシスタントのガイド](docs/aiAssistantGuide.md)を参照してください。
-- **よそへ持ち出す。** 単体の C++ や Python、または FMI 2.0 や 3.0 の Co-Simulation FMU をエクスポートし、FMU を取り込み、プロジェクトをコマンドラインから画面なしで実行できます。[Code export](docs/codeExport.md) を参照してください。
+- **よそへ持ち出す。** 単体の C++ や Python、または FMI 2.0 や 3.0 の Co-Simulation FMU をエクスポートし、FMU を取り込み、FMU からなるシステムを SSP 1.0 や 2.0 として開いてエクスポートし、プロジェクトをコマンドラインから画面なしで実行できます。[Code export](docs/codeExport.md) を参照してください。
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="assets/ForReadme/youtubeVideoThumbnail.png" alt="YouTube で Konjugate の紹介動画を見る" width="560"></a>

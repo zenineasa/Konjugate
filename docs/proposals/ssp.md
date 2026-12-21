@@ -181,6 +181,14 @@ Each stage's brief requires round-trip tests, not only unit tests:
 5. **Export options**: Components as their own FMUs; Include the Konjugate project, and opening such an SSP in Konjugate.
 6. **Interoperability and the person's side**: OMSimulator and easySSP round trips; a tutorial ("Bring a system of FMUs from another tool, and send yours back"); an example; docs/updates to the FMI compatibility page (examples/fmi), the ReadMe's FMI line, the translations.
 
+As built (stage 6):
+
+- **Tutorial.** "Bring a system of FMUs from another tool, and send yours back" (src/tutorials/systemFromAnotherTool.mjs, desktop only): examples/ssp/TwoFmus.ssp, the system OMSimulator wrote (the stage 0 fixture, byte for byte), downloaded and opened with File › Open…; its import report read (Pass's String and Binary connectors, not brought in); run; Source's decay rate from the parameter set changed from 0.5 to 1 on its card; exported as SSP and opened again with **Open it and compare**, which says identical. Every step can be skipped, and the interaction suite's walk through every tutorial skips through it.
+- **FMPy in the release checks.** `npm run test:sspFmpy` (tests/engine/sspFmpy.mjs with tests/engine/sspFmpy.py) runs ten SSP 1.0 exports with FMPy's `simulate_ssp` and compares them with Konjugate's run step by step, each difference required and bounded by name with why (FMPy's zero start for connectors, and its connection copy that ignores a `LinearTransformation`); it passes FMPy the system's own parameter set, since FMPy does not apply an SSD's parameter bindings.
+- **Layout.** An imported system is drawn at a scale that keeps its boxes apart (each sized by its connectors, at most 2 canvas units a millimetre); the scale is kept with the project (`millimetresPerCanvasUnit` in the kept record) so the export writes the geometry back as it came. The canvas's fit now frames the model's bounding box (its nodes, subsystems and terminals, with room for their labels) by both fields of view, rather than a bounding sphere by the narrower one, for every model.
+- **Docs.** The FMI compatibility page has a section on SSP (what is checked with Konjugate, OMSimulator and FMPy, and how to repeat each); the ReadMe's line names SSP, in every language.
+- **easySSP.** Its round trips wait on files made with easySSP, which are then kept as fixtures.
+
 ## Risks
 
 - **Tools disagree.** Real files differ from the standard (drafts, missing kinds, absolute sources). The reader is tested against files from tools, not only the spec, and refuses by name rather than guessing.

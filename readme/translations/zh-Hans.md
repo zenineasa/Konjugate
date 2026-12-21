@@ -108,7 +108,7 @@ SciPy 或 Julia 中的模型是一个函数。Konjugate 的模型是一张图，
 - **构建数字孪生。** 把运行中的模型连接到来自数据日志、MQTT 代理、OPC UA 服务器或脚本的实时测量，让它与真实系统保持同步，在它漂移时重新拟合，并向前预测。参见 [Connecting a data source](docs/connectingADataSource.md)。
 - **从数据出发。** 导入时间序列 CSV，Konjugate 会提出哪些变量驱动哪些变量、方向如何、用什么方程，在添加任何内容之前由你审查。参见 [Causal inference](docs/causalInference.md)。
 - **用文字描述。** 模型助手把日常语言的请求变成你可以审查和撤销的模型修改，可使用本地或托管的模型。参见[模型助手指南](docs/aiAssistantGuide.md)。
-- **带到别处。** 导出独立的 C++ 或 Python，或 FMI 2.0 或 3.0 的 Co-Simulation FMU，导入 FMU，或在命令行中无界面运行项目。参见 [Code export](docs/codeExport.md)。
+- **带到别处。** 导出独立的 C++ 或 Python，或 FMI 2.0 或 3.0 的 Co-Simulation FMU，导入 FMU，以 SSP 1.0 或 2.0 打开和导出由 FMU 组成的系统，或在命令行中无界面运行项目。参见 [Code export](docs/codeExport.md)。
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="assets/ForReadme/youtubeVideoThumbnail.png" alt="在 YouTube 上观看 Konjugate 介绍视频" width="560"></a>

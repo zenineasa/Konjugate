@@ -123,6 +123,18 @@ The examples are defined in [scripts/fmiExamples.mjs](../../scripts/fmiExamples.
 
 **Publishing.** This page is published with the web edition, at [web.konjugate.com/fmi/](https://web.konjugate.com/fmi/), with each release: `.github/workflows/webEdition.yml` renders it with `node scripts/fmiPage.mjs <directory>` ([fmiPage.mjs](../../scripts/fmiPage.mjs)) into `fmi/` beside the built app, with each example's four files to download; links to the rest of the repository become links to it on GitHub, and a link to a file that is not there stops the build. `tests/fmiPage.test.mjs` (in `npm test`) builds it and checks its links.
 
+## Systems of FMUs (SSP)
+
+Konjugate opens and exports systems of FMUs in the SSP format (System Structure and Parameterization), SSP 1.0 and 2.0, in the desktop app: File › Open… or Add › SSP… brings a system in, each FMU component an FMU node, and File › Export › SSP… writes a project as a package, to SSP 2.0.1 by default, with a choice for SSP 1.0. How it works, and what does not come over, is in [Code export](../../docs/codeExport.md) (sections "Opening a system of FMUs (SSP)" and "Exporting a system of FMUs (SSP)"); the tutorial "Bring a system of FMUs from another tool, and send yours back" opens the system below, runs it, changes a value from its parameter set, exports it and compares the two runs.
+
+| Checked with | What | How to repeat |
+|---|---|---|
+| Konjugate | every export of the shipped FMI examples, the PID controller, a nested system, SSP 1.0 and 2.0, checked against the SSP 2.0.1 and 1.0 schemas, opened again and run beside the original: bit for bit; every SSP fixture opened, exported and compared with the original | `npm run test:sspExport` |
+| OMSimulator 3.0 | the system [TwoFmus.ssp](../ssp/TwoFmus.ssp), written by OMSimulator, opened and run: every value equal to OMSimulator's, the fed FMU's one step later; Konjugate's SSP 2.0 and 1.0 exports read, run and saved back by OMSimulator, and what it saved opened again by Konjugate. Each difference is listed with its cause in [tests/fixtures/ssp/omsimulator/README.md](../../tests/fixtures/ssp/omsimulator/README.md) | `npm run test:sspImport`; `KONJUGATE_OMSIMULATOR_PYTHON=<python with OMSimulator> npm run test:sspOmsimulator` |
+| FMPy 0.3.21 | ten of Konjugate's SSP 1.0 exports run with `simulate_ssp` and compared with Konjugate's run, every difference listed with why; FMPy's controlled drivetrain example (two Dymola FMUs) opened, run where its x86-64 binaries run, exported again as the same system and run again: bit for bit ([tests/fixtures/ssp/fmpy/README.md](../../tests/fixtures/ssp/fmpy/README.md)) | `npm run test:sspFmpy`; `npm run test:sspFmpyDrivetrain` |
+
+Not brought in from an SSP, each named in the import report: Modelica components, FMUs asked for Model Exchange, String, Binary and Clock connectors and arrays, components with no implementation, signal dictionaries and connection waypoints, notes and icons. easySSP has not been checked yet.
+
 ## Not supported
 
 - Event Mode, early return and intermediate update in an exported FMI 3.0 FMU: `fmi3DoStep` always takes the whole communication step.

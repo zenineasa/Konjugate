@@ -107,7 +107,7 @@ SciPy나 Julia의 모델은 함수입니다. Konjugate 모델은 실행되는 �
 - **디지털 트윈을 만듭니다.** 실행 중인 모델을 데이터 로그, MQTT 브로커, OPC UA 서버 또는 스크립트의 실시간 측정값에 연결하고, 실제 시스템과 보조를 맞추게 하고, 어긋나면 다시 추정하고, 앞을 예측하세요. [Connecting a data source](../docs/connectingADataSource.md)를 참고하세요.
 - **데이터에서 시작합니다.** 시계열 CSV를 가져오면 Konjugate가 어떤 변수가 어떤 변수를, 어느 방향으로, 어떤 방정식으로 움직이는지 제안하고, 무엇이든 추가되기 전에 직접 검토합니다. [Causal inference](../docs/causalInference.md)를 참고하세요.
 - **말로 설명합니다.** 모델 어시스턴트가 평범한 말로 한 요청을 검토하고 되돌릴 수 있는 모델 변경으로 바꿉니다. 로컬 모델이나 호스팅된 모델을 쓸 수 있습니다. [모델 어시스턴트 가이드](../docs/aiAssistantGuide.md)를 참고하세요.
-- **다른 곳으로 가져갑니다.** 독립 실행형 C++나 Python, 또는 FMI 2.0이나 3.0 Co-Simulation FMU를 내보내고, FMU를 가져오거나, 명령줄에서 화면 없이 프로젝트를 실행하세요. [Code export](../docs/codeExport.md)를 참고하세요.
+- **다른 곳으로 가져갑니다.** 독립 실행형 C++나 Python, 또는 FMI 2.0이나 3.0 Co-Simulation FMU를 내보내고, FMU를 가져오고, FMU로 이루어진 시스템을 SSP 1.0이나 2.0으로 열고 내보내거나, 명령줄에서 화면 없이 프로젝트를 실행하세요. [Code export](../docs/codeExport.md)를 참고하세요.
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="../assets/ForReadme/youtubeVideoThumbnail.png" alt="YouTube에서 Konjugate 소개 영상 보기" width="560"></a>

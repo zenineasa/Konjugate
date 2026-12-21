@@ -108,7 +108,7 @@ Wenn Sie doch ein Skript wollen, exportieren Sie eines: eigenständiges C++ oder
 - **Digitale Zwillinge bauen.** Verbinden Sie ein laufendes Modell mit Live-Messungen aus einem Datenlog, einem MQTT-Broker, einem OPC-UA-Server oder einem Skript, halten Sie es mit dem realen System im Gleichschritt, passen Sie es neu an, wenn es abdriftet, und sagen Sie voraus. Siehe [Connecting a data source](docs/connectingADataSource.md).
 - **Mit Daten beginnen.** Importieren Sie eine CSV mit Zeitreihen, und Konjugate schlägt vor, welche Variablen welche antreiben, in welche Richtung und mit welcher Gleichung, zur Prüfung, bevor irgendetwas hinzugefügt wird. Siehe [Causal inference](docs/causalInference.md).
 - **In Worten beschreiben.** Der Modellassistent macht aus einer Bitte in Alltagssprache Änderungen am Modell, die Sie prüfen und rückgängig machen können, mit lokalen oder gehosteten Modellen. Siehe [die Anleitung zum Modellassistenten](docs/aiAssistantGuide.md).
-- **Woandershin mitnehmen.** Exportieren Sie eigenständiges C++ oder Python oder eine FMI 2.0- oder 3.0-Co-Simulation-FMU, importieren Sie FMUs oder führen Sie Projekte ohne Oberfläche von der Kommandozeile aus. Siehe [Code export](docs/codeExport.md).
+- **Woandershin mitnehmen.** Exportieren Sie eigenständiges C++ oder Python oder eine FMI 2.0- oder 3.0-Co-Simulation-FMU, importieren Sie FMUs, öffnen und exportieren Sie Systeme aus FMUs als SSP 1.0 oder 2.0 oder führen Sie Projekte ohne Oberfläche von der Kommandozeile aus. Siehe [Code export](docs/codeExport.md).
 
 <p align="center">
 <a href="https://www.youtube.com/watch?v=jiL0kP0VQvQ"><img src="assets/ForReadme/youtubeVideoThumbnail.png" alt="Das Einführungsvideo zu Konjugate auf YouTube ansehen" width="560"></a>

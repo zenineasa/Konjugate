@@ -238,12 +238,12 @@ function keptFor(kept) {
 
 // Where an element goes on the SSP diagram: its kept rectangle while it stands where import put it, else a rectangle of the kept size
 // (or a node's) around its position.
-function geometryFor(position, keptElement, middle) {
+function geometryFor(position, keptElement, middle, scale = millimetresPerCanvasUnit) {
     const [x, y] = [Number(position?.[0] ?? 0), Number(position?.[1] ?? 0)];
     const imported = keptElement?.position;
     if (keptElement && imported && sameNumber(imported[0], x) && sameNumber(imported[1], y)) return keptElement.geometry ? clone(keptElement.geometry) : null;
     const size = keptElement?.geometry ? [Math.abs(keptElement.geometry.x2 - keptElement.geometry.x1), Math.abs(keptElement.geometry.y2 - keptElement.geometry.y1)] : elementSize;
-    const centre = [x * millimetresPerCanvasUnit + (middle?.[0] ?? 0), y * millimetresPerCanvasUnit + (middle?.[1] ?? 0)];
+    const centre = [x * scale + (middle?.[0] ?? 0), y * scale + (middle?.[1] ?? 0)];
     const round = (value) => Math.round(value * 1e6) / 1e6;
     return { x1: round(centre[0] - size[0] / 2), y1: round(centre[1] - size[1] / 2), x2: round(centre[0] + size[0] / 2), y2: round(centre[1] + size[1] / 2) };
 }
@@ -431,6 +431,8 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
     const work = stripEdgeGroups(doc);
     const keptData = keptFor(kept);
     const middle = kept?.middle ?? [0, 0];
+    // The file's millimetres a canvas unit was when it was opened (src/sspImport.mjs layOut widens the scale where boxes would overlap).
+    const scale = kept?.millimetresPerCanvasUnit ?? millimetresPerCanvasUnit;
     // Positions on this system's diagram: a component's parts stand where its instance stands, so they are taken from there.
     const local = (position) => [Number(position?.[0] ?? 0) - Number(origin[0] ?? 0), Number(position?.[1] ?? 0) - Number(origin[1] ?? 0)];
     const renamedNode = new Map(renamed.filter((item) => item.kind === 'node').map((item) => [item.id, item.original]));
@@ -910,7 +912,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         elements.push({
             kind: 'component', name, type: keptElement?.type ?? 'application/x-fmu-sharedlibrary', source: file.path, implementation: keptElement ? keptElement.implementation : 'CoSimulation',
             ...(keptElement?.description ? { description: keptElement.description } : {}),
-            connectors, geometry: geometryFor(local(node.position), keptElement, middle), parameterBindings: [], metaData: [], signatures: [],
+            connectors, geometry: geometryFor(local(node.position), keptElement, middle, scale), parameterBindings: [], metaData: [], signatures: [],
             annotations: substeps !== 1 ? [konjugateAnnotation('Node', { substepsPerGlobalStep: substeps })] : []
         });
     }
@@ -938,7 +940,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
             elements.push({
                 kind: 'component', name, type: 'application/x-fmu-sharedlibrary', source: part.path, implementation: 'CoSimulation',
                 connectors: part.connectors.map((connector) => ({ ...clone(connector), type: connectorType(connector.unit, ctx) })).map(({ unit: _unit, ...connector }) => connector),
-                geometry: geometryFor(local(instance.position), keptElement, middle), parameterBindings: [], metaData: [], signatures: [], annotations: []
+                geometry: geometryFor(local(instance.position), keptElement, middle, scale), parameterBindings: [], metaData: [], signatures: [], annotations: []
             });
             continue;
         }
@@ -964,7 +966,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
             }
             if (origin.source !== undefined) ctx.losses.push({ key: 'sspExport.loss.placeholderSource', values: { name: where(name), source: origin.source } });
             elements.push({
-                kind: 'component', name, connectors, geometry: geometryFor(local(instance.position), keptElement, middle), parameterBindings: [], metaData: [], signatures: [], annotations: []
+                kind: 'component', name, connectors, geometry: geometryFor(local(instance.position), keptElement, middle, scale), parameterBindings: [], metaData: [], signatures: [], annotations: []
             });
             continue;
         }
@@ -989,7 +991,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
             path: [...path, name], systemName: name, kept: definition.sspOrigin?.kept ?? null, renamed: definition.sspOrigin?.kept?.renamed ?? [], extraPorts: derived,
             origin: [Number(instance.position?.[0] ?? 0), Number(instance.position?.[1] ?? 0)]
         });
-        elements.push({ kind: 'system', ...nested, name, geometry: geometryFor(local(instance.position), keptElement, middle) });
+        elements.push({ kind: 'system', ...nested, name, geometry: geometryFor(local(instance.position), keptElement, middle, scale) });
         if (definition.sspOrigin && ['ssd', 'ssp'].includes(definition.sspOrigin.kind)) ctx.losses.push({ key: 'sspExport.loss.inlined', values: { name: where(name), source: definition.sspOrigin.source ?? definition.sspOrigin.fileName ?? '' } });
     }
 

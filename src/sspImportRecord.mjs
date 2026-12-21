@@ -59,6 +59,7 @@ export function normalizeSspKept(value) {
     }
     const kept = {};
     if (Array.isArray(copy.middle) && copy.middle.length === 2 && copy.middle.every((item) => typeof item === 'number' && Number.isFinite(item))) kept.middle = copy.middle;
+    if (typeof copy.millimetresPerCanvasUnit === 'number' && Number.isFinite(copy.millimetresPerCanvasUnit) && copy.millimetresPerCanvasUnit > 0) kept.millimetresPerCanvasUnit = copy.millimetresPerCanvasUnit;
     if (copy.systemGeometry && typeof copy.systemGeometry === 'object' && !Array.isArray(copy.systemGeometry)) kept.systemGeometry = copy.systemGeometry;
     for (const key of keptLists) {
         if (!Array.isArray(copy[key])) continue;

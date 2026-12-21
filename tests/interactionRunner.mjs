@@ -19958,7 +19958,7 @@ class Heater(Node):
         };
         // KONJUGATE_INTERACTION_TUTORIALS=refitTwin,liveTwin skips through only those, to check one tutorial without the rest.
         const onlyTutorials = process.env.KONJUGATE_INTERACTION_TUTORIALS?.split(',').map((entry) => entry.trim()).filter(Boolean) ?? null;
-        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'chooseMethod', 'ballThatBounces', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'followDevice', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
+        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'chooseMethod', 'ballThatBounces', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool', 'systemFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'followDevice', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
             await clean();
             // The assistant's model is the person's to set up; here, the fake Ollama's, in use (as an earlier test may have left it).
             if (id === 'askAssistant') {
@@ -19991,9 +19991,21 @@ class Heater(Node):
                     continue;
                 }
                 // Exporting and saving ask where, through the system's save dialog: answered with a file of the test's own.
-                const savesAFile = { keepAndShare: { export: 'results.csv', save: 'Thermal management.kjt' }, exportModel: { program: 'springMassDamper.py', fmu: 'springMassDamper.fmu' }, fmuRoundTrip: { export: 'springMassDamper.fmu' } }[id]?.[step];
+                const savesAFile = { keepAndShare: { export: 'results.csv', save: 'Thermal management.kjt' }, exportModel: { program: 'springMassDamper.py', fmu: 'springMassDamper.fmu' }, fmuRoundTrip: { export: 'springMassDamper.fmu' }, systemFromAnotherTool: { export: 'System from another tool.ssp' } }[id]?.[step];
+                // Open it and compare opens the SSP in a window of its own, which the person reads and leaves to come back: here, it says
+                // identical and is closed.
+                const comparesInAWindow = id === 'systemFromAnotherTool' && step === 'compare' ? await driver.allHandles() : null;
                 if (savesAFile) await driver.captureExport(() => press('.tourFloating .tourSkipStep'), { fileName: savesAFile, maxAttempts: 1200 });
                 else await press('.tourFloating .tourSkipStep');
+                if (comparesInAWindow) {
+                    const compared = await driver.waitForNewHandle(comparesInAWindow, {}, 20000);
+                    await waitFor(compared, `Boolean(window.__debugProject) && !document.querySelector('#sspCompareNotice').hidden && !document.querySelector('#sspCompareTitle').textContent.endsWith('…')`, `${id}: the SSP was not opened and compared.`, 180000);
+                    const title = await evaluate(compared, `document.querySelector('#sspCompareTitle').textContent`);
+                    assert.match(title, trPattern('sspComparison.identical', { model: ANY, states: ANY, count: ANY }), `${id}: Open it and compare did not say identical: ${title} ${await evaluate(compared, `document.querySelector('#sspCompareLines').textContent`)}`);
+                    await evaluate(compared, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+                    await closeWhenValidated(compared);
+                    await window.focus();
+                }
                 // Skipping a restart loads the window again, and the tutorial carries on a moment after: until then there is no step, which
                 // is not the next one.
                 await waitFor(window, `Boolean(window.__debugTour?.active()) && ![null, ${pageLiteral(step)}].includes(window.__debugTour.step())`, `${id}: skipping ${step} did not move on.`, 300000);
@@ -20104,6 +20116,13 @@ class Heater(Node):
                 assert.notEqual(saved.nodes.find((node) => node.name === 'Room with Konjugate PI').enabled, false, 'The room with Konjugate\'s PI is on.');
                 // Run after the round trip in the same window: no comparison with springMassDamper's run, which this project never came from.
                 assert.equal(await evaluate(window, `document.querySelector('#compareOriginalPanel').hidden`), true, 'The round trip\'s Compare with original stayed with the window.');
+            } else if (id === 'systemFromAnotherTool') {
+                // The system OMSimulator wrote, opened with its FMUs, Source's decay rate made 1, exported and compared identical.
+                const { systemOpened, valueChanged } = await import('../src/tutorials/systemFromAnotherTool.mjs');
+                assert.ok(systemOpened(saved), `The SSP's FMUs are in the project: ${saved.nodes.map((node) => node.name).join(', ')}`);
+                assert.equal(JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`)).sspImport?.file, 'TwoFmus.ssp', 'The project came from the tutorial\'s SSP.');
+                assert.ok(valueChanged(saved), 'Source\'s decay rate is 1.');
+                await evaluate(window, `document.querySelector('#closeExportSspNotice')?.click()`).catch(() => {});
             } else if (id === 'tuneController') {
                 assert.equal(saved.edges.find((edge) => edge.name === 'Position control').parameters.find((parameter) => parameter.symbol === 'gain').value, 10);
             }
@@ -20116,7 +20135,7 @@ class Heater(Node):
             }
             if (['liveTwin', 'matchSignals', 'followDevice', 'refitTwin'].includes(id)) await closeTutorialTwin();
             // The FMUs the round trip and the controller tutorial put in the library are taken out again, for the tests after.
-            if (id === 'fmuRoundTrip' || id === 'controllerFromAnotherTool') {
+            if (id === 'fmuRoundTrip' || id === 'controllerFromAnotherTool' || id === 'systemFromAnotherTool') {
                 await evaluate(window, `document.querySelector('#closeCompareOriginal')?.click()`);
                 const installed = await evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => [entry.packageId, entry.version]))`);
                 for (const [guid, version] of installed) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});

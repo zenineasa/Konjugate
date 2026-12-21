@@ -218,7 +218,7 @@ test('what a tutorial points at, fills in and starts from exists', () => {
         }
         for (const fileName of tutorial.data ?? []) assert.ok(existsSync(join(root, 'examples', fileName)), `${tutorial.id} reads ${fileName}, which is not shipped`);
     }
-    assert.deepEqual([...tutorialDataFiles].sort(), ['dataSources/labVesselLog.csv', 'heatingRecord.csv', 'tankCalibrationMeasured.csv']);
+    assert.deepEqual([...tutorialDataFiles].sort(), ['dataSources/labVesselLog.csv', 'heatingRecord.csv', 'ssp/TwoFmus.ssp', 'tankCalibrationMeasured.csv']);
     assert.equal(tutorialById('nope'), null);
     assert.deepEqual(tutorialsForExample('twoLinkArm.kjt'), []);
     assert.deepEqual(tutorialsForExample('tankCalibration.kjt').map((tutorial) => tutorial.id), ['calibrateTank', 'optimiseObjective'], 'An example can have several tutorials.');
@@ -680,6 +680,40 @@ test('the record of changes is read once the run has ended, though it opens by i
     assert.equal(changes.done({ ui: { changesShown: true, simulationRunning: true, repeated: false } }), false);
     assert.equal(changes.done({ ui: { changesShown: true, simulationRunning: false, repeated: false } }), true);
     assert.match(changes.status({ simulationRunning: true }), /still going/);
+});
+
+// "Bring a system of FMUs from another tool" (docs/proposals/ssp.md, stage 6) opens the SSP OMSimulator wrote, kept as a test fixture too.
+test('the SSP tutorial opens the system OMSimulator wrote, as the fixture holds it, then changes a value, exports and compares', async () => {
+    const { readSspArchive } = await import('../src/sspPackage.mjs');
+    const { omSimulatorPackage } = await import('./sspFixtures.mjs');
+    const { systemOpened, openedFromSsp, valueChanged, systemFromAnotherToolValues: values } = await import('../src/tutorials/systemFromAnotherTool.mjs');
+    const tutorial = tutorialById('systemFromAnotherTool');
+    assert.deepEqual(tutorial.editions, ['desktop'], 'The web edition opens no SSP.');
+    assert.deepEqual(tutorial.steps.map((step) => step.id), ['welcome', 'open', 'report', 'run', 'value', 'export', 'compare', 'finish']);
+    assert.deepEqual(tutorial.data, ['ssp/TwoFmus.ssp']);
+    // The shipped file holds exactly the fixture's files: the SSD and parameter set as OMSimulator wrote them, the Reference FMUs as released.
+    const shipped = readSspArchive(new Uint8Array(await readFile(join(root, 'examples', 'ssp', 'TwoFmus.ssp'))), { fileName: 'TwoFmus.ssp' });
+    const fixture = await omSimulatorPackage('TwoFmus');
+    assert.deepEqual([...shipped.names].sort(), [...fixture.entries].sort());
+    for (const entry of fixture.entries) assert.deepEqual(Buffer.from(shipped.read(entry)), Buffer.from(fixture.files[entry]), `${entry} is the fixture's, byte for byte`);
+    assert.ok(existsSync(join(root, 'examples', 'ssp', 'Readme.txt')), 'Where the file comes from and its FMUs\' license are said beside it.');
+    const fmu = (name, bindings = []) => ({ name, implementation: { kind: 'fmi', bindings } });
+    const opened = { nodes: [fmu('Source', [{ key: 'k', kind: 'value', value: 0.5 }]), fmu('Pass')] };
+    assert.equal(systemOpened(opened), true);
+    assert.equal(systemOpened({ nodes: [fmu('Source')] }), false, 'Both FMUs are in the model.');
+    // The import record is beside the model, not in it: the tour reports its file as ui.sspFile.
+    assert.equal(tutorial.steps.find((step) => step.id === 'open').done, openedFromSsp);
+    assert.equal(openedFromSsp({ document: opened, ui: { sspFile: values.fileName } }), true);
+    assert.equal(openedFromSsp({ document: opened, ui: { sspFile: 'Other.ssp' } }), false, 'Another SSP is not the tutorial\'s.');
+    assert.equal(openedFromSsp({ document: opened, ui: { sspFile: null } }), false, 'A project not opened from an SSP is not the tutorial\'s.');
+    assert.equal(valueChanged(opened), false);
+    assert.equal(valueChanged({ ...opened, nodes: [fmu('Source', [{ key: 'k', kind: 'value', value: 1 }]), fmu('Pass')] }), true);
+    const step = (id) => tutorial.steps.find((item) => item.id === id);
+    assert.equal(step('report').done({ ui: { sspReportSeen: true, sspReportOpen: true } }), false, 'The report is read while it is open, done once closed.');
+    assert.equal(step('report').done({ ui: { sspReportSeen: true, sspReportOpen: false } }), true);
+    assert.equal(step('export').done({ ui: { exportedKinds: ['fmu'] } }), false);
+    assert.equal(step('export').done({ ui: { exportedKinds: ['ssp'] } }), true);
+    assert.equal(step('compare').target({ exportSspNoticeOpen: true }), '#exportSspCompare');
 });
 
 // The FMU round trip (docs/proposals/fmuImportWorkflow.md, stage 9) puts two of the FMI standard's example FMUs in the library.

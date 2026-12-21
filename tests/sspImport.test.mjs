@@ -14,7 +14,7 @@ import test from 'node:test';
 import { parseSsd } from '../src/sspModel.mjs';
 import { unzipSync, zipSync } from 'fflate';
 import { readSspArchive, writeSspArchive } from '../src/sspPackage.mjs';
-import { importSspSystem, sspFmuComponents, sspProjectDocument } from '../src/sspImport.mjs';
+import { footprint, importSspSystem, layoutScale, sspFmuComponents, sspProjectDocument } from '../src/sspImport.mjs';
 import { readLatex } from '../src/latexReader.mjs';
 import { rootPorts } from '../src/components.mjs';
 import { normalizeSspImport } from '../src/sspImportRecord.mjs';
@@ -208,6 +208,59 @@ test('Names: SSP\'s names kept; a name Konjugate must change is changed as the c
     assert.equal(document.edges[0].target.nodeId, portNode.id);
     assert.equal(portNode.states[0].kind, 'update');
     assert.equal(document.component.name, 'Plant room');
+});
+
+test('Layout: boxes drawn small and close together in the file stand apart with their ports, and the scale used is kept', () => {
+    // As tools draw them: 30 mm boxes 50 mm apart. At 5 mm a canvas unit, Driver's sixteen port names would cover Stage beside it.
+    const many = Array.from({ length: 16 }, (_item, index) => `p${index}`);
+    const ssd = parseSsd(`<?xml version="1.0"?>
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="Crowded">
+  <ssd:System name="Crowded">
+    <ssd:Connectors><ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+    <ssd:Elements>
+      <ssd:Component name="Driver" source="resources/Driver.fmu"><ssd:ElementGeometry x1="-65" y1="-10" x2="-35" y2="10"/></ssd:Component>
+      <ssd:Component name="Stage" source="resources/Stage.fmu"><ssd:ElementGeometry x1="-15" y1="-10" x2="15" y2="10"/></ssd:Component>
+      <ssd:Component name="Last" source="resources/Last.fmu"><ssd:ElementGeometry x1="35" y1="-10" x2="65" y2="10"/></ssd:Component>
+      <ssd:Component name="Loose" source="resources/Last.fmu"/>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startConnector="u" endElement="Driver" endConnector="in0"/>
+      <ssd:Connection startElement="Driver" startConnector="p0" endElement="Stage" endConnector="in"/>
+      <ssd:Connection startElement="Last" startConnector="out" endConnector="y"/>
+    </ssd:Connections>
+  </ssd:System>
+</ssd:SystemStructureDescription>`);
+    const fmus = new Map([
+        ['Driver', describedFmu('Driver', many.map((name) => name.replace('p', 'in')), many)],
+        ['Stage', describedFmu('Stage', ['in'], ['out'])], ['Last', describedFmu('Last', ['in'], ['out'])], ['Loose', describedFmu('Last', ['in'], ['out'])]
+    ]);
+    const { document } = sspProjectDocument({ ssd, fmus });
+    const box = (name) => {
+        const node = nodeNamed(document, name);
+        const [width, height] = footprint({ inputs: node.name === 'Driver' ? 16 : 1, outputs: node.name === 'Driver' ? 16 : 1 });
+        return { name, left: node.position[0] - width / 2, right: node.position[0] + width / 2, bottom: node.position[1] - height / 2, top: node.position[1] + height / 2 };
+    };
+    const boxes = ['Driver', 'Stage', 'Last', 'Loose'].map(box);
+    for (const [index, a] of boxes.entries()) {
+        for (const b of boxes.slice(index + 1)) {
+            const apart = a.right <= b.left || b.right <= a.left || a.top <= b.bottom || b.top <= a.bottom;
+            assert.ok(apart, `${a.name} and ${b.name} overlap: ${JSON.stringify([a, b])}`);
+        }
+    }
+    // The file's order is kept: left to right as it drew them, the one it did not place below them.
+    assert.ok(boxes[0].right <= boxes[1].left && boxes[1].right <= boxes[2].left);
+    assert.ok(boxes[3].top <= Math.min(boxes[0].bottom, boxes[1].bottom, boxes[2].bottom));
+    // The In port stands left of every box with room for its label, the Out port right of every box.
+    assert.ok(nodeNamed(document, 'u').position[0] <= Math.min(...boxes.map((item) => item.left)) - 4.5);
+    assert.ok(nodeNamed(document, 'y').position[0] >= Math.max(...boxes.map((item) => item.right)));
+    // The scale used is kept, so export writes a moved box's geometry on the file's own scale.
+    const scale = document.sspImport.kept.millimetresPerCanvasUnit;
+    assert.ok(scale > 0 && scale < 5, `scale ${scale}`);
+    assert.ok(Math.abs((nodeNamed(document, 'Last').position[0] - nodeNamed(document, 'Driver').position[0]) * scale - 100) < 1e-2, 'Driver and Last stay 100 mm apart on the file\'s scale.');
+    // Boxes the file already keeps apart are left at 5 mm a canvas unit, and nothing new is recorded.
+    assert.equal(layoutScale([{ centre: [-100, 0], size: [6, 3] }, { centre: [100, 0], size: [6, 3] }]), 0.2);
+    assert.equal(layoutScale([{ centre: [0, 0], size: [6, 3] }, { centre: [0, 0], size: [6, 3] }]), 0.2, 'Boxes on the same spot cannot be parted by a scale.');
+    assert.equal(layoutScale([{ centre: [0, 0], size: [6, 3] }, { centre: [0.01, 0], size: [6, 3] }]), 2, 'Nearly on top of each other: the scale stops at its largest.');
 });
 
 test('FMPy\'s controlled drivetrain: two FMUs in a loop between an In and an Out port', async () => {

@@ -250,9 +250,12 @@ test('A nested system comes back nested, with its connectors\' and elements\' ge
     assert.deepEqual(innerBack.connectors.find((connector) => connector.name === 'u').geometry, { x: 0, y: 0.5, systemInnerX: 0, systemInnerY: 0.5 });
     assert.deepEqual(back.system.elements.find((element) => element.name === 'Source').geometry, { x1: -30, y1: -5, x2: -20, y2: 5 });
     assert.deepEqual(innerBack.connections.map((item) => `${item.startElement ?? ''}.${item.startConnector}>${item.endElement ?? ''}.${item.endConnector}`).sort(), ['.u>Pass.u', 'Pass.y>.y']);
-    // A node moved on the canvas is drawn where it now stands, at the size it had.
+    // A node moved on the canvas is drawn where it now stands, at the size it had, on the scale the file was opened at: its boxes would
+    // overlap at 5 mm a canvas unit, so the layout widened it, and the record says by how much.
+    const scale = document.sspImport.kept.millimetresPerCanvasUnit;
+    assert.ok(scale > 0 && scale < 5, `The layout widened the file's scale to keep its boxes apart (${scale} mm a canvas unit).`);
     const moved = structuredClone(document);
-    moved.nodes.find((node) => node.name === 'Source').position[0] += 2;
+    moved.nodes.find((node) => node.name === 'Source').position[0] += 10 / scale;
     assert.deepEqual(ssdOf(planSspExport(moved, { fmuPorts: portsFrom(fmus) })).system.elements.find((element) => element.name === 'Source').geometry, { x1: -20, y1: -5, x2: -10, y2: 5 });
     if (schemaSkip) return t.skip(schemaSkip);
     await assertPlanValid(plan);

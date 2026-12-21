@@ -118,6 +118,8 @@ contextBridge.exposeInMainWorld('tutorials', {
     loadData: (fileName) => ipcRenderer.invoke('projectLoadTutorialData', fileName),
     // Where an FMU a tutorial puts in the library is, to add it as Add › FMU… does.
     fmuPath: (fileName) => ipcRenderer.invoke('tutorialFmuPath', fileName),
+    // The SSP a tutorial opens (examples/ssp/), offered as File › Open offers one: for "Skip this step".
+    openSsp: (fileName) => ipcRenderer.invoke('tutorialOpenSsp', fileName),
     onStart: (callback) => ipcRenderer.on('tutorialStart', (_event, id) => callback(id)),
     // The Welcome window's "See all tutorials": main asks this window to show its Tutorials list.
     onOpenList: (callback) => ipcRenderer.on('tutorialsOpenList', () => callback())

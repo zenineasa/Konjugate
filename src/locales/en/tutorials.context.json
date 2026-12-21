@@ -47,5 +47,8 @@
     "tutorials.reuseComponent.value.subsystem": "The name the tutorial asks the person to give the subsystem made of the two bodies; its second copy is shown as this name followed by 2. The check also takes the English name.",
     "tutorials.scheduleChanges.wave.text": "Sine, Amplitude and Frequency are the live controls' own words: use their translations.",
     "tutorials.start.example": "{example} is the example's name as the Examples dialog shows it, which is not translated.",
-    "tutorials.start.model": "{model} is the name of a model beside the examples, which is not translated."
+    "tutorials.start.model": "{model} is the name of a model beside the examples, which is not translated.",
+    "tutorials.systemFromAnotherTool.export.text": "\"Export simulation code\" and \"SSP (a system of FMUs)\" are the export button's tooltip and the format's name in the export dialog: use the same words as those.",
+    "tutorials.systemFromAnotherTool.open.text": "{file} is the file's name (TwoFmus.ssp) and {tool} the tool that wrote it; keep both. Open is the title bar's open button.",
+    "tutorials.systemFromAnotherTool.welcome.text": "{tool} is OMSimulator, the open-source tool from OpenModelica that wrote the file; keep the name. SSP (System Structure and Parameterization) and FMU are standard names; keep them."
 }

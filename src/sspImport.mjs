@@ -64,6 +64,15 @@ const portMargin = 6;
 // An In port's node is drawn with its label to its right, towards what it feeds: kept further off, so the label does not cover
 // the box beside it (a placeholder's box inside a nested system was hidden under its In port's label and could not be clicked).
 const inPortMargin = 12;
+// A box's room on the canvas (footprint): its own size, each port column beside it, a port's row in a column of up to six and in a
+// longer (compact) one, and the space kept between boxes and left of them for an In port's label.
+const boxCore = 2.5;
+const portColumn = 3.5;
+const portRow = 0.8;
+const compactPortRow = 0.5;
+const boxGap = 1.5;
+const inPortLabelRoom = 4.5;
+const maxCanvasUnitsPerMillimetre = 2;
 
 export const sspNestedLimits = Object.freeze({
     maxDepth: 8,
@@ -1230,7 +1239,7 @@ function sspProjectDocumentCore({
     if (experiment?.startTime && experiment.startTime !== 0) report('notKept', 'experiment', String(experiment.startTime), 'startTime', { detail: String(experiment.startTime) });
 
     // ---- Layout ------------------------------------------------------------------------------------------------------------
-    const middle = layOut(fmuNodes, nestedEntries, portNodes.filter((entry) => !entry.isBridge), dictNodes, document);
+    const { middle, millimetresPerCanvasUnit } = layOut(fmuNodes, nestedEntries, portNodes.filter((entry) => !entry.isBridge), dictNodes, document);
 
     // ---- What export needs to write this system back as it came (docs/proposals/ssp.md, The round trip) --------------------
     const positionOf = (entry) => {
@@ -1279,6 +1288,8 @@ function sspProjectDocumentCore({
     });
     const kept = {
         middle: [Number(middle[0]), Number(middle[1])],
+        // Written only where the layout widened the file's scale, so a file whose boxes fit keeps the record it always had.
+        ...(Math.abs(millimetresPerCanvasUnit - 1 / canvasUnitsPerMillimetre) > 1e-12 ? { millimetresPerCanvasUnit } : {}),
         ...(system.systemGeometry ? { systemGeometry: structuredClone(system.systemGeometry) } : {}),
         elements: keptElements,
         connectors: (system.connectors ?? []).map(keptConnector),
@@ -1517,14 +1528,23 @@ export async function importSspSystem(pkg, { ssdName = pkg.ssds[0], prepareFmu, 
     return result;
 }
 
-// Places the nodes, nested component instances and dictionary nodes: by their element geometry where the file gives it (centre of the rectangle, in
-// canvas units, centred on the origin), in a row below for the rest; In ports stacked left of everything and Out ports right of it.
+// Places the nodes, nested component instances and dictionary nodes: by their element geometry where the file gives it (centre of the
+// rectangle, centred on the origin), in a grid below for the rest; In ports stacked left of everything and Out ports right of it.
+// Each box is given the room the canvas draws it in (`footprint`): its In and Out port columns beside it, as many rows as it has ports.
+// The file's millimetres are taken at `canvasUnitsPerMillimetre`, or wider where two boxes would then overlap: tools draw their
+// boxes small and close together, where Konjugate's boxes carry their ports' names. Returns { middle, millimetresPerCanvasUnit }, which
+// export takes to write a moved box's geometry back on the file's own scale.
 function layOut(fmuNodes, nestedEntries, portNodes, dictNodes, document) {
     const items = [
-        ...fmuNodes.map((entry) => ({ kind: 'fmu', element: entry.element, target: entry.node })),
+        ...fmuNodes.map((entry) => ({ kind: 'fmu', element: entry.element, target: entry.node, ports: entry.ports })),
         ...nestedEntries.map((entry) => ({ kind: 'nested', element: entry.element, entry })),
         ...dictNodes.map((node) => ({ kind: 'dict', element: {}, target: node }))
     ];
+    // An FMU node shows every input and output its FMU has; a nested system its connectors.
+    const counts = (item) => (item.ports
+        ? { inputs: item.ports.inputs?.length ?? 0, outputs: item.ports.outputs?.length ?? 0 }
+        : connectorCounts(item.element.connectors));
+    for (const item of items) item.size = footprint(counts(item));
     const placed = items.filter((item) => item.element.geometry);
     const centre = (geometry) => [(geometry.x1 + geometry.x2) / 2, (geometry.y1 + geometry.y2) / 2];
     let middle = [0, 0];
@@ -1533,6 +1553,7 @@ function layOut(fmuNodes, nestedEntries, portNodes, dictNodes, document) {
         const ys = placed.map((item) => centre(item.element.geometry)[1]);
         middle = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
     }
+    const scale = layoutScale(placed.map((item) => ({ centre: centre(item.element.geometry), size: item.size })));
     const setItemPosition = (item, position) => {
         if (item.kind === 'fmu' || item.kind === 'dict') {
             const live = document.nodes.find((candidate) => candidate.id === item.target.id);
@@ -1548,25 +1569,71 @@ function layOut(fmuNodes, nestedEntries, portNodes, dictNodes, document) {
     const itemPosition = (item) => (item.kind === 'fmu' || item.kind === 'dict' ? item.target.position : item.entry.position);
     for (const item of placed) {
         const [x, y] = centre(item.element.geometry);
-        setItemPosition(item, [round((x - middle[0]) * canvasUnitsPerMillimetre), round((y - middle[1]) * canvasUnitsPerMillimetre), 0]);
+        setItemPosition(item, [round((x - middle[0]) * scale), round((y - middle[1]) * scale), 0]);
     }
+    // The rest in a grid as near square as their number allows, each cell as large as the largest box, below what the file placed.
     const unplaced = items.filter((item) => !item.element.geometry);
-    const lowest = placed.length ? Math.min(...placed.map((item) => itemPosition(item)[1])) - rowStep : 0;
-    unplaced.forEach((item, index) => { setItemPosition(item, [round((index - (unplaced.length - 1) / 2) * rowStep), lowest, 0]); });
-    const xs = items.map((item) => itemPosition(item)[0]);
-    const ys = items.map((item) => itemPosition(item)[1]);
-    const left = (xs.length ? Math.min(...xs) : 0) - inPortMargin;
-    const right = (xs.length ? Math.max(...xs) : 0) + portMargin;
-    const top = ys.length ? Math.max(...ys) : 0;
+    if (unplaced.length) {
+        const columns = Math.ceil(Math.sqrt(unplaced.length));
+        const rows = Math.ceil(unplaced.length / columns);
+        const cell = [Math.max(rowStep, ...unplaced.map((item) => item.size[0] + boxGap)), Math.max(...unplaced.map((item) => item.size[1] + boxGap))];
+        const top = placed.length ? Math.min(...placed.map((item) => itemPosition(item)[1] - item.size[1] / 2)) - boxGap - cell[1] / 2 : (rows - 1) * cell[1] / 2;
+        unplaced.forEach((item, index) => {
+            const row = Math.floor(index / columns);
+            const inRow = Math.min(columns, unplaced.length - row * columns);
+            setItemPosition(item, [round((index % columns - (inRow - 1) / 2) * cell[0]), round(top - row * cell[1]), 0]);
+        });
+    }
+    const lefts = items.map((item) => itemPosition(item)[0] - item.size[0] / 2);
+    const rights = items.map((item) => itemPosition(item)[0] + item.size[0] / 2);
+    const centres = items.map((item) => itemPosition(item)[0]);
+    const tops = items.map((item) => itemPosition(item)[1] + item.size[1] / 2);
+    // An In port's label is drawn to its right, towards what it feeds; an Out port's to its right, away from it.
+    const left = items.length ? Math.min(Math.min(...centres) - inPortMargin, Math.min(...lefts) - inPortLabelRoom) : -inPortMargin;
+    const right = items.length ? Math.max(Math.max(...centres) + portMargin, Math.max(...rights) + boxGap) : portMargin;
+    const top = items.length ? Math.max(...tops) - portStep / 2 : 0;
     for (const direction of ['in', 'out']) {
         portNodes.filter((entry) => entry.direction === direction).forEach((entry, index) => {
-            const position = [direction === 'in' ? left : right, round(top - index * portStep), 0];
+            const position = [round(direction === 'in' ? left : right), round(top - index * portStep), 0];
             const live = document.nodes.find((candidate) => candidate.id === entry.node.id);
             if (live) live.position = position;
             entry.node.position = position;
         });
     }
-    return middle;
+    return { middle, millimetresPerCanvasUnit: 1 / scale };
+}
+
+// The room a box takes on the canvas, [width, height] in canvas units: the box itself, and beside it the column of its In ports'
+// names on the left and of its Out ports' on the right (the canvas frames 3.5 units for each, src/renderer/renderer.mjs fitting the
+// view), one row a port, closer rows past six (the canvas's compact column). `inputs`, `outputs`: how many ports it shows on each side.
+export function footprint({ inputs = 0, outputs = 0 } = {}) {
+    const rows = Math.max(inputs, outputs);
+    const width = boxCore + (inputs ? portColumn : 0) + (outputs ? portColumn : 0);
+    const height = Math.max(boxCore, rows * (rows > 6 ? compactPortRow : portRow) + 1);
+    return [width, height];
+}
+
+const connectorCounts = (connectors = []) => ({
+    inputs: connectors.filter((connector) => connector.kind === 'input' || connector.kind === 'inout').length,
+    outputs: connectors.filter((connector) => connector.kind === 'output' || connector.kind === 'calculatedParameter').length
+});
+
+// The canvas units a millimetre of the file is: `canvasUnitsPerMillimetre`, or more where two boxes `{ centre, size }` (centre in the
+// file's millimetres, size in canvas units) would overlap at it, so far that each pair stands apart along x or along y; not past
+// `maxCanvasUnitsPerMillimetre`, for boxes the file puts (nearly) on top of each other.
+export function layoutScale(boxes) {
+    let scale = canvasUnitsPerMillimetre;
+    for (let a = 0; a < boxes.length; a += 1) {
+        for (let b = a + 1; b < boxes.length; b += 1) {
+            const dx = Math.abs(boxes[a].centre[0] - boxes[b].centre[0]);
+            const dy = Math.abs(boxes[a].centre[1] - boxes[b].centre[1]);
+            if (!dx && !dy) continue;
+            const needX = dx ? ((boxes[a].size[0] + boxes[b].size[0]) / 2 + boxGap) / dx : Infinity;
+            const needY = dy ? ((boxes[a].size[1] + boxes[b].size[1]) / 2 + boxGap) / dy : Infinity;
+            scale = Math.max(scale, Math.min(needX, needY));
+        }
+    }
+    return Math.min(scale, maxCanvasUnitsPerMillimetre);
 }
 
 // The run: the default experiment's stop time, a step every FMU's fixed internal step allows (or the first FMU's own default step,

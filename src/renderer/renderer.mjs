@@ -51,6 +51,7 @@ import { constraintRows, measuredDataObjectiveLatex, objectivePayload, objective
 import { firstModelNames, firstModelValues } from '../tutorials/firstModel.mjs';
 import { fmuRoundTripValues } from '../tutorials/fmuRoundTrip.mjs';
 import { controllerFromAnotherToolValues } from '../tutorials/controllerFromAnotherTool.mjs';
+import { systemFromAnotherToolValues } from '../tutorials/systemFromAnotherTool.mjs';
 import { groupTutorials, searchTutorials, tutorialById, tutorialStartLabel } from '../tutorials/index.mjs';
 import { categoriesOf, exampleCategoryDescription, exampleCategoryName, exampleFacets, examplesInCategory, searchExamples } from '../exampleCategories.mjs';
 import { stepText } from '../tutorials/steps.mjs';
@@ -12287,6 +12288,7 @@ async function exportSsp() {
         delete configuration.id;
         delete configuration.name;
         configuration.pacing = { mode: 'fastest' };
+        if (tour.active) tutorialExportedKinds.add('ssp');
         lastExportedSsp = { fileName: outcome.fileName, original: { document: originalDocument, modelName: name, configuration, addedDelays: outcome.componentFmus ? outcome.componentCuts : 0 } };
         showExportSspNotice(outcome);
     } catch (error) {
@@ -12324,6 +12326,7 @@ $('#exportSspCompare').addEventListener('click', async () => {
     $('#exportSspNotice').hidden = true;
     try {
         if (!await window.projectFiles.openSspAndCompare(lastExportedSsp.original)) $('#statusText').textContent = t('notices.exportSsp.compareGone');
+        else if (tour.active) tutorialSspCompared = true;
     } catch (error) {
         console.error(error);
         $('#statusText').textContent = localizedMessage(error) || t('notices.exportSsp.compareGone');
@@ -23892,6 +23895,10 @@ let tutorialChangesShown = false;
 let tutorialPropertiesSeen = false;
 // Whether this play of the FMU round trip has compared an FMU's run with the original (src/tutorials/fmuRoundTrip.mjs).
 let tutorialComparedWithOriginal = false;
+// "Bring a system of FMUs from another tool" (src/tutorials/systemFromAnotherTool.mjs): the import report seen since the tutorial started,
+// and Open it and compare asked for the SSP it exported.
+let tutorialSspReportSeen = false;
+let tutorialSspCompared = false;
 let tutorialExported = false;
 let tutorialSavedWithResults = false;
 // What has been exported while a tutorial ran: 'cpp', 'python' or 'fmu'.
@@ -24286,6 +24293,14 @@ const tour = createTour({
                 closeResultsAsking: $('#closeResultsDialog').open,
                 exportNoticeOpen: !$('#exportFmuNotice').hidden,
                 comparedWithOriginal: tutorialComparedWithOriginal,
+                sspReportOpen: (() => {
+                    if ($('#sspReportDialog').open) tutorialSspReportSeen = true;
+                    return $('#sspReportDialog').open;
+                })(),
+                sspReportSeen: tutorialSspReportSeen,
+                sspFile: projectSspImport?.file ?? null,
+                exportSspNoticeOpen: !$('#exportSspNotice').hidden,
+                sspCompared: tutorialSspCompared,
                 extensionsOpen: $('#extensionsDialog').open,
                 assistantOpen: !$('#assistantPanel').hidden,
                 assistantReady: !$('#assistantPanel').classList.contains('needsModel') && Boolean($('#assistantConfiguration').value),
@@ -25042,6 +25057,43 @@ const tour = createTour({
                 await addFmuToModel({ path: await window.tutorials.fmuPath(fileName) });
             }
         },
+        // "Bring a system of FMUs from another tool" (src/tutorials/systemFromAnotherTool.mjs): what each step asks, done for the person.
+        openTutorialSsp: async () => {
+            await waitUntil(() => !simulationRunning, 60000);
+            if (activeResult) await closeResultPlayback({ confirm: false });
+            const offered = await window.tutorials.openSsp?.(tour.tutorial?.data?.[0]);
+            if (offered?.ssp) await openSsp(offered.ssp, { fmusOnly: true });
+        },
+        readSspReport: async () => {
+            if ($('#sspReportDialog').open) {
+                tutorialSspReportSeen = true;
+                $('#sspReportDialog').close();
+            }
+        },
+        setSspValue: async (step) => {
+            await waitUntil(() => !simulationRunning, 60000);
+            if (activeResult) await closeResultPlayback({ confirm: false });
+            const source = model.nodes.find((node) => !node.deleted && node.title === systemFromAnotherToolValues.source && node.implementation?.kind === 'fmi');
+            const object = source ? nodeObjects.get(source.id) : null;
+            if (!object) return;
+            changeNodeModel(object, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, step.value.key, { kind: 'value', value: step.value.to }); });
+        },
+        exportSspForTutorial: async () => {
+            await waitUntil(() => !simulationRunning, 60000);
+            if (activeResult) await closeResultPlayback({ confirm: false });
+            if (!$('#exportCodeDialog').open) $('#exportCodeButton').click();
+            await waitUntil(() => $('#exportCodeDialog').open, 5000);
+            setField('#exportCodeFormat', 'ssp', 'change');
+            await waitUntil(() => !$('#exportCodeSubmit').disabled, 30000);
+            $('#exportCodeSubmit').click();
+            await waitUntil(() => tutorialExportedKinds.has('ssp') || !$('#exportCodeDialog').open, 180000);
+        },
+        compareExportedSsp: async () => {
+            if (!lastExportedSsp) return;
+            if (!$('#exportSspNotice').hidden) $('#exportSspCompare').click();
+            else if (await window.projectFiles.openSspAndCompare(lastExportedSsp.original)) tutorialSspCompared = true;
+            await waitUntil(() => tutorialSspCompared, 60000);
+        },
         // "Bring in a controller from another tool" (src/tutorials/controllerFromAnotherTool.mjs): what each drag does, done for the person.
         connectControllerInput: async (step) => {
             if (activeResult) await closeResultPlayback({ confirm: false });
@@ -25432,6 +25484,8 @@ async function startTutorial(id, { resumeAt = null } = {}) {
     tutorialChangesShown = false;
     tutorialPropertiesSeen = false;
     tutorialComparedWithOriginal = false;
+    tutorialSspReportSeen = false;
+    tutorialSspCompared = false;
     tutorialExported = false;
     tutorialSavedWithResults = false;
     tutorialExportedKinds.clear();
@@ -28289,6 +28343,21 @@ function fitCurrentView({ only = null } = {}) {
     nodeObjects.forEach((object, id) => {
         if (object.visible && (!only || only.has(id))) bounds.expandByObject(object);
     });
+    // A subsystem's box, with room for its label (drawn on the page, wider than the box), and inside a subsystem the terminals where
+    // relationships cross its boundary, with room for the label beside each.
+    if (!only) {
+        subsystemObjects.forEach((object) => {
+            if (!object.visible) return;
+            bounds.expandByObject(object);
+            bounds.expandByPoint(object.position.clone().add(new THREE.Vector3(-2.2, 0, 0)));
+            bounds.expandByPoint(object.position.clone().add(new THREE.Vector3(2.2, 0, 0)));
+        });
+        subsystemTerminals.forEach(({ object, label }) => {
+            if (!object.visible) return;
+            bounds.expandByPoint(object.position);
+            bounds.expandByPoint(object.position.clone().add(new THREE.Vector3(label.center.x === 1 ? -2.6 : 2.6, 0, 0)));
+        });
+    }
     // A box with terminals (an instance with declared ports, an FMU node), and room beside it for them (stage 5 of
     // docs/proposals/rootPorts.md); a model without any is framed as before.
     boxTerminals.forEach(({ box }) => {
@@ -28313,18 +28382,41 @@ function fitCurrentView({ only = null } = {}) {
         return;
     }
     const center = bounds.getCenter(new THREE.Vector3());
-    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
     const direction = camera.position.clone().sub(orbitControls.target).normalize();
-    const verticalFov = THREE.MathUtils.degToRad(camera.fov);
-    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * camera.aspect);
-    const limitingFov = Math.min(verticalFov, horizontalFov);
-    const distance = Math.max(orbitControls.minDistance, sphere.radius / Math.sin(limitingFov / 2) * 1.15);
+    const distance = Math.max(orbitControls.minDistance, framingDistance(bounds, center, direction));
     // Without this the zoom limit cut a wide model's framing short, its outer nodes left off the canvas.
     orbitControls.maxDistance = Math.max(farthestZoom, distance * 1.5);
     orbitControls.target.copy(center);
     camera.position.copy(direction.multiplyScalar(distance).add(center));
     camera.lookAt(orbitControls.target);
     orbitControls.update();
+}
+
+// How far from `center`, along `direction` (from the target towards the camera), the camera must stand for every corner of `bounds` to
+// be on screen with a margin: the view's width and height each, so a wide model fills the width, where a sphere around it framed it by
+// the height alone and left half the width empty (labels and port names keep their size on screen, so the room between them is what
+// the framing gives).
+function framingDistance(bounds, center, direction) {
+    const margin = 1.15;
+    const tanVertical = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const tanHorizontal = tanVertical * camera.aspect;
+    const right = new THREE.Vector3().crossVectors(camera.up, direction);
+    if (right.lengthSq() < 1e-12) right.set(1, 0, 0); else right.normalize();
+    const up = new THREE.Vector3().crossVectors(direction, right).normalize();
+    let distance = 0;
+    const corner = new THREE.Vector3();
+    for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const y of [bounds.min.y, bounds.max.y]) {
+            for (const z of [bounds.min.z, bounds.max.z]) {
+                corner.set(x, y, z).sub(center);
+                const towards = corner.dot(direction);
+                distance = Math.max(distance,
+                    towards + Math.abs(corner.dot(right)) * margin / tanHorizontal,
+                    towards + Math.abs(corner.dot(up)) * margin / tanVertical);
+            }
+        }
+    }
+    return distance;
 }
 
 function zoomCamera(direction) {

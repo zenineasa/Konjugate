@@ -272,7 +272,7 @@ await cp(join(rootDirectory, 'assets'), join(outputDirectory, 'assets'), { recur
 const examplesDirectory = join(rootDirectory, 'examples');
 // Nor examples/tutorialFmus/, the FMUs the desktop's FMU round-trip tutorial puts in the library.
 // Nor examples/pidController/, the controller FMU and the desktop tutorial built on it (docs/proposals/rootPorts.md, stage 8).
-await cp(examplesDirectory, join(outputDirectory, 'examples'), { recursive: true, filter: (source) => ![join(examplesDirectory, 'fmi'), join(examplesDirectory, 'tutorialFmus'), join(examplesDirectory, 'pidController')].includes(source) });
+await cp(examplesDirectory, join(outputDirectory, 'examples'), { recursive: true, filter: (source) => ![join(examplesDirectory, 'fmi'), join(examplesDirectory, 'tutorialFmus'), join(examplesDirectory, 'pidController'), join(examplesDirectory, 'ssp')].includes(source) });
 const exampleFiles = await listExampleFiles(examplesDirectory);
 const examplesManifest = new Map(JSON.parse(await readFile(join(examplesDirectory, 'manifest.json'), 'utf8'))
     .examples.map((entry) => [entry.id, entry]));

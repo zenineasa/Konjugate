@@ -33,10 +33,11 @@ import { replayLog } from './replayLog.mjs';
 import { reuseComponent } from './reuseComponent.mjs';
 import { scheduleChanges } from './scheduleChanges.mjs';
 import { steerByHand } from './steerByHand.mjs';
+import { systemFromAnotherTool } from './systemFromAnotherTool.mjs';
 import { tuneController } from './tuneController.mjs';
 import { whatIfBranches } from './whatIfBranches.mjs';
 
-export const tutorials = Object.freeze([firstModel, buildFromComponents, organiseModel, reuseComponent, equationsThatDoMore, programRelationship, askAssistant, parametersAndRuns, layoutModel, fixInstability, chooseMethod, ballThatBounces, calibrateTank, optimiseObjective, tuneController, steerByHand, driveWithJoysticks, controllerFromAnotherTool, scheduleChanges, whatIfBranches, keepAndShare, exportModel, fmuRoundTrip, extendKonjugate, discoverEquations, replayLog, liveTwin, matchSignals, followDevice, refitTwin]);
+export const tutorials = Object.freeze([firstModel, buildFromComponents, organiseModel, reuseComponent, equationsThatDoMore, programRelationship, askAssistant, parametersAndRuns, layoutModel, fixInstability, chooseMethod, ballThatBounces, calibrateTank, optimiseObjective, tuneController, steerByHand, driveWithJoysticks, controllerFromAnotherTool, scheduleChanges, whatIfBranches, keepAndShare, exportModel, fmuRoundTrip, systemFromAnotherTool, extendKonjugate, discoverEquations, replayLog, liveTwin, matchSignals, followDevice, refitTwin]);
 
 // The groups of the list, in order, with the heading each shows. A tutorial's `area` is one of these ids.
 // Each heading is looked up when shown, in the language then in use.

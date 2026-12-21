@@ -2431,6 +2431,12 @@ ipcMain.handle('tutorialFmuPath', async (event, fileName) => {
     if (!tutorialFmuFiles.includes(fileName)) throw new LocalizedError('main.error.notTutorialFmu');
     return join(examplesDir, fileName);
 });
+// The SSP a tutorial opens (one of its data files under examples/ssp/), offered as File › Open offers a picked one, for its "Skip this step".
+ipcMain.handle('tutorialOpenSsp', async (event, fileName) => {
+    requireProjectWindow(event, 'Only a project window can open a tutorial\'s SSP.');
+    if (!tutorialDataFiles.includes(fileName) || !/\.ssp$/i.test(fileName)) throw new LocalizedError('main.error.notTutorialFile');
+    return sspOpenOffer(join(examplesDir, fileName));
+});
 ipcMain.handle('projectLoadTutorialData', async (event, fileName) => {
     requireProjectWindow(event, 'Only a project window can read a tutorial\'s data.');
     if (!tutorialDataFiles.includes(fileName)) throw new LocalizedError('main.error.notTutorialFile');

@@ -93,8 +93,32 @@ Section "-Application" SecApp
   ; Associates .kjt with a Konjugate ProgID so double-clicking a project file opens it.
   WriteRegStr HKCR ".kjt" "" "${APP_ID}.Project"
   WriteRegStr HKCR "${APP_ID}.Project" "" "${APP_NAME} Project"
-  WriteRegStr HKCR "${APP_ID}.Project\DefaultIcon" "" "$INSTDIR\${APP_NAME}.exe,0"
+  WriteRegStr HKCR "${APP_ID}.Project\DefaultIcon" "" "$INSTDIR\resources\kjt.ico"
   WriteRegStr HKCR "${APP_ID}.Project\shell\open\command" "" '"$INSTDIR\${APP_NAME}.exe" "%1"'
+
+  ; SSP and FMU files (src/fileTypes.mjs): Konjugate is one of the programs that opens them (Open with), and takes an extension as its
+  ; default only when no program has it; which program opens them stays the person's choice, in Windows' Default apps, which
+  ; Settings > General opens at Konjugate's page (registered below under RegisteredApplications).
+  WriteRegStr HKCR "${APP_ID}.Ssp" "" "SSP system"
+  WriteRegStr HKCR "${APP_ID}.Ssp\DefaultIcon" "" "$INSTDIR\resources\ssp.ico"
+  WriteRegStr HKCR "${APP_ID}.Ssp\shell\open\command" "" '"$INSTDIR\${APP_NAME}.exe" "%1"'
+  WriteRegStr HKCR ".ssp\OpenWithProgids" "${APP_ID}.Ssp" ""
+  ReadRegStr $0 HKCR ".ssp" ""
+  StrCmp $0 "" 0 +2
+    WriteRegStr HKCR ".ssp" "" "${APP_ID}.Ssp"
+  WriteRegStr HKCR "${APP_ID}.Fmu" "" "Functional Mock-up Unit"
+  WriteRegStr HKCR "${APP_ID}.Fmu\DefaultIcon" "" "$INSTDIR\resources\fmu.ico"
+  WriteRegStr HKCR "${APP_ID}.Fmu\shell\open\command" "" '"$INSTDIR\${APP_NAME}.exe" "%1"'
+  WriteRegStr HKCR ".fmu\OpenWithProgids" "${APP_ID}.Fmu" ""
+  ReadRegStr $0 HKCR ".fmu" ""
+  StrCmp $0 "" 0 +2
+    WriteRegStr HKCR ".fmu" "" "${APP_ID}.Fmu"
+  WriteRegStr HKLM "Software\${APP_ID}\Capabilities" "ApplicationName" "${APP_NAME}"
+  WriteRegStr HKLM "Software\${APP_ID}\Capabilities" "ApplicationDescription" "Graph-native engineering simulation"
+  WriteRegStr HKLM "Software\${APP_ID}\Capabilities\FileAssociations" ".kjt" "${APP_ID}.Project"
+  WriteRegStr HKLM "Software\${APP_ID}\Capabilities\FileAssociations" ".ssp" "${APP_ID}.Ssp"
+  WriteRegStr HKLM "Software\${APP_ID}\Capabilities\FileAssociations" ".fmu" "${APP_ID}.Fmu"
+  WriteRegStr HKLM "Software\RegisteredApplications" "${APP_NAME}" "Software\${APP_ID}\Capabilities"
 
   ; "Open this example" links, konjugate://open?example=... (docs/proposals/openExampleLinks.md): the URL reaches the app as its
   ; argument, at launch or in the second instance the running one hears from.
@@ -121,6 +145,18 @@ Section "Uninstall"
   ReadRegStr $0 HKCR ".kjt" ""
   StrCmp $0 "${APP_ID}.Project" 0 +2
     DeleteRegKey HKCR ".kjt"
+  ; SSP and FMU files: Konjugate's ProgIDs and Open with entries go; an extension itself only while it still names Konjugate's ProgID.
+  DeleteRegValue HKLM "Software\RegisteredApplications" "${APP_NAME}"
+  DeleteRegKey HKCR "${APP_ID}.Ssp"
+  DeleteRegValue HKCR ".ssp\OpenWithProgids" "${APP_ID}.Ssp"
+  ReadRegStr $0 HKCR ".ssp" ""
+  StrCmp $0 "${APP_ID}.Ssp" 0 +2
+    WriteRegStr HKCR ".ssp" "" ""
+  DeleteRegKey HKCR "${APP_ID}.Fmu"
+  DeleteRegValue HKCR ".fmu\OpenWithProgids" "${APP_ID}.Fmu"
+  ReadRegStr $0 HKCR ".fmu" ""
+  StrCmp $0 "${APP_ID}.Fmu" 0 +2
+    WriteRegStr HKCR ".fmu" "" ""
   ; The same for konjugate:// links: only while they still open this copy.
   ReadRegStr $0 HKCR "konjugate\shell\open\command" ""
   StrCmp $0 '"$INSTDIR\${APP_NAME}.exe" "%1"' 0 +2

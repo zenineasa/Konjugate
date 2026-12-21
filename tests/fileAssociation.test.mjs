@@ -2,39 +2,47 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseKjtPathFromArgv, parseOpenLinkFromArgv } from '../src/fileAssociation.mjs';
+import { parseOpenedPathFromArgv, parseOpenLinkFromArgv } from '../src/fileAssociation.mjs';
 
 test('finds a .kjt path among ordinary argv entries', () => {
-    assert.equal(parseKjtPathFromArgv(['/usr/bin/konjugate', '/Users/me/model.kjt']), '/Users/me/model.kjt');
+    assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', '/Users/me/model.kjt']), '/Users/me/model.kjt');
 });
 
 test('is case-insensitive on the extension', () => {
-    assert.equal(parseKjtPathFromArgv(['/Applications/Konjugate.app/Contents/MacOS/Konjugate', 'C:\\models\\Pump.KJT']), 'C:\\models\\Pump.KJT');
+    assert.equal(parseOpenedPathFromArgv(['/Applications/Konjugate.app/Contents/MacOS/Konjugate', 'C:\\models\\Pump.KJT']), 'C:\\models\\Pump.KJT');
 });
 
 test('preserves spaces in the path', () => {
-    assert.equal(parseKjtPathFromArgv(['electron', '/Users/me/My Documents/pump suction.kjt']), '/Users/me/My Documents/pump suction.kjt');
+    assert.equal(parseOpenedPathFromArgv(['electron', '/Users/me/My Documents/pump suction.kjt']), '/Users/me/My Documents/pump suction.kjt');
 });
 
 test('ignores flags even if they end in .kjt-like text', () => {
-    assert.equal(parseKjtPathFromArgv(['electron', '--interaction-test', '--generate-example-thumbnails']), null);
+    assert.equal(parseOpenedPathFromArgv(['electron', '--interaction-test', '--generate-example-thumbnails']), null);
+});
+
+// SSP and FMU files (src/fileTypes.mjs) are opened from outside too; a bare .ssd, a package (.kja, .kjp) or a CSV is not.
+test('finds an .ssp or .fmu path, and nothing Konjugate is not registered to open', () => {
+    assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', '/home/me/Two FMUs.ssp']), '/home/me/Two FMUs.ssp');
+    assert.equal(parseOpenedPathFromArgv(['Konjugate.exe', 'C:\\fmus\\Dahlquist.FMU']), 'C:\\fmus\\Dahlquist.FMU');
+    assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', 'file:///home/me/Feedthrough.fmu']), '/home/me/Feedthrough.fmu');
+    for (const other of ['system.ssd', 'addon.kja', 'plugin.kjp', 'data.csv']) assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', other]), null);
 });
 
 test('returns null when nothing looks like a project file', () => {
-    assert.equal(parseKjtPathFromArgv(['/usr/bin/konjugate']), null);
-    assert.equal(parseKjtPathFromArgv(['/usr/bin/konjugate', 'notes.txt']), null);
-    assert.equal(parseKjtPathFromArgv([]), null);
+    assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate']), null);
+    assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', 'notes.txt']), null);
+    assert.equal(parseOpenedPathFromArgv([]), null);
 });
 
 // A desktop entry's %u (so konjugate:// links reach the app too) may hand over a file as a file:// URL.
 test('a .kjt given as a file:// URL is turned back into its path', () => {
-    assert.equal(parseKjtPathFromArgv(['/usr/bin/konjugate', 'file:///home/me/My%20Models/pump.kjt']), '/home/me/My Models/pump.kjt');
+    assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', 'file:///home/me/My%20Models/pump.kjt']), '/home/me/My Models/pump.kjt');
 });
 
 test('a konjugate:// link is found among the arguments, and never taken for a file', () => {
     const argv = ['C:\\Program Files\\Konjugate\\Konjugate.exe', '--allow-file-access-from-files', 'konjugate://open/?example=papers/braessPowerGrid'];
     assert.deepEqual(parseOpenLinkFromArgv(argv), { action: 'open', value: 'papers/braessPowerGrid', fileId: 'papers/braessPowerGrid.kjt' });
-    assert.equal(parseKjtPathFromArgv(['electron', 'konjugate://open?example=x.kjt']), null);
+    assert.equal(parseOpenedPathFromArgv(['electron', 'konjugate://open?example=x.kjt']), null);
     assert.equal(parseOpenLinkFromArgv(['/usr/bin/konjugate', '/home/me/pump.kjt']), null);
     assert.equal(parseOpenLinkFromArgv([]), null);
 });

@@ -17805,6 +17805,49 @@ class Heater(Node):
         }
     }, { skip: !driver.capabilities.fmuExport && 'SSPs open in the desktop app' });
 
+    // An .ssp or .fmu double-clicked (src/fileTypes.mjs; the operating system's open, as for a .kjt above): each in a new window, the SSP
+    // offered and opened as File › Open opens it, the FMU placed on an otherwise empty canvas as Add › FMU… places one.
+    await run('an .ssp or .fmu opened from the system opens in a new window: the SSP as a project, the FMU alone on the canvas', async () => {
+        const { omSimulatorPackage } = await import('./sspFixtures.mjs');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugateOsOpen-'));
+        const sspPath = join(folder, 'Two FMUs.ssp');
+        await writeFile(sspPath, (await omSimulatorPackage('TwoFmus')).bytes);
+        const fmuPath = join(folder, 'Dahlquist.fmu');
+        await writeFile(fmuPath, await readFile(join(process.cwd(), 'examples', 'tutorialFmus', 'Dahlquist.fmu')));
+        const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
+        const opened = [];
+        try {
+            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
+            let before = driver.allHandles();
+            await driver.simulateOsFileOpen(sspPath);
+            const sspWindow = await driver.waitForNewHandle(before);
+            opened.push(sspWindow);
+            await waitFor(sspWindow, `document.querySelector('#sspReportDialog').open`, 'The double-clicked SSP showed no report.', 60000);
+            assert.equal(await evaluate(sspWindow, `document.querySelector('#sspReportTitle').textContent`), tr('ssp.report.title', { name: 'TwoFmus' }));
+            await evaluate(sspWindow, `document.querySelector('#sspReportClose').click()`);
+            await waitFor(sspWindow, `!document.querySelector('#sspReportDialog').open`, 'The report did not close.');
+            assert.match(await evaluate(sspWindow, `document.querySelector('.documentTitle').textContent`), /TwoFmus/);
+            assert.deepEqual((await evaluate(sspWindow, `window.__debugProject.serialize()`)).nodes.map((item) => item.name).sort(), ['Pass', 'Source', 'y']);
+            await waitFor(sspWindow, `document.querySelector('#statusText').textContent === ${pageLiteral(tr('ssp.open.opened', { name: 'TwoFmus', file: 'Two FMUs.ssp' }))}`, 'The status line did not say the SSP was opened.', 10000);
+
+            before = driver.allHandles();
+            await driver.simulateOsFileOpen(fmuPath);
+            const fmuWindow = await driver.waitForNewHandle(before);
+            opened.push(fmuWindow);
+            await waitFor(fmuWindow, `window.__debugProject.serialize().nodes.length === 1 && document.querySelector('#statusText').textContent !== ''`, 'The double-clicked FMU was not placed.', 30000);
+            const project = await evaluate(fmuWindow, `window.__debugProject.serialize()`);
+            assert.equal(project.nodes[0].implementation?.kind, 'fmi', 'The one node is the FMU.');
+            assert.equal(project.edges.length, 0);
+            // The SSP above installed the same Dahlquist, so it may be used from the library.
+            const said = await evaluate(fmuWindow, `document.querySelector('#statusText').textContent`);
+            assert.ok(['true', 'false'].some((reused) => said === tr('notices.fmu.added', { name: 'Dahlquist', reused, beside: '', built: 'false' })), `The status line said: ${said}`);
+        } finally {
+            for (const each of opened) await closeWhenValidated(each).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
+            await rm(folder, { recursive: true, force: true });
+        }
+    }, { skip: !(driver.capabilities.osFileOpen && driver.capabilities.fmuExport) && 'files opened from the system, and FMUs, are the desktop app\'s' });
+
     // Add › SSP… and canvas drop (docs/proposals/ssp.md, stage 2): places an SSP as a component instance with its ports,
     // keeps its definition and sspOrigin, connects its out port to another node, and runs.
     await run('Add › SSP… and canvas drop place an SSP as a component with its ports, connect and run', async () => {

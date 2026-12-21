@@ -12,4 +12,6 @@ Terminal=false
 StartupWMClass=konjugate
 # %u (a URL, or a file as a path or file:// URL) and x-scheme-handler/konjugate: "Open this example" links, konjugate://open?example=…
 # (docs/proposals/openExampleLinks.md), open in Konjugate as .kjt files do.
-MimeType=application/x-konjugate;x-scheme-handler/konjugate;
+# application/x-ssp and application/x-fmu (src/fileTypes.mjs, defined with application/x-konjugate in com.konjugate.Konjugate.xml beside this file):
+# SSP and FMU files, which Konjugate is offered for; which app opens them by default stays the person's choice.
+MimeType=application/x-konjugate;application/x-ssp;application/x-fmu;x-scheme-handler/konjugate;

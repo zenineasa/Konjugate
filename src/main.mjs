@@ -69,7 +69,8 @@ import { shouldSkipWelcomeTrigger } from './welcomeTrigger.mjs';
 import { guideKindSuffix } from './exampleGuide/guideKind.mjs';
 import { auxiliaryWindowPresentation, auxiliaryWindowBounds } from './windowLifecycle.mjs';
 import { windowShowOption } from './drivenWindows.mjs';
-import { parseKjtPathFromArgv, parseOpenLinkFromArgv } from './fileAssociation.mjs';
+import { parseOpenedPathFromArgv, parseOpenLinkFromArgv } from './fileAssociation.mjs';
+import { APPIMAGE_FILES_DESKTOP_FILE, DESKTOP_FILE, FILE_TYPES, MIME_PACKAGE_FILE, appImageFilesDesktopEntry, defaultAppKind, defaultsStatus, macDefaultsScript, mimePackageXml, openedFileKind, regQueryValue } from './fileTypes.mjs';
 import { parseAppLink, resolveLinkedExample } from './exampleLink.mjs';
 import { APPIMAGE_LINK_DESKTOP_FILE, appImageLinkDesktopEntry, LINK_SCHEME, linkHandlerKind } from './linkHandler.mjs';
 import { LiveTwin } from './liveTwinHost.mjs';
@@ -180,7 +181,7 @@ const isCliMode = process.argv.includes('--cli');
 
 // macOS can fire 'open-file' (double-click on a .kjt) before 'ready' resolves on a cold
 // launch -- queued here and drained once app.whenReady() runs, rather than assuming a window
-// already exists. openOrFocusProjectFile/parseKjtPathFromArgv are function declarations
+// already exists. openOrFocusProjectFile/parseOpenedPathFromArgv are function declarations
 // defined further down; referencing them here is safe since neither handler below can run
 // before the rest of this module (and their const dependencies) has finished evaluating.
 const openFileQueue = [];
@@ -218,7 +219,7 @@ if (!isCliMode) {
             openExampleFromLink(link);
             return;
         }
-        const path = parseKjtPathFromArgv(argv);
+        const path = parseOpenedPathFromArgv(argv);
         if (path) {
             openOrFocusProjectFile(path);
             return;
@@ -521,7 +522,7 @@ function openOrFocusProjectFile(path) {
         void offerChangedProjectFile(existing);
         return;
     }
-    createProjectWindow(readProjectFilePayload(path).catch((error) => ({ error: errorForWindow(error).message })));
+    createProjectWindow(openedFilePayload(path).catch((error) => ({ error: errorForWindow(error).message })));
 }
 
 // ---- "Open this example" links: konjugate://open?example=<id> (docs/proposals/openExampleLinks.md) --------------------------------
@@ -646,6 +647,101 @@ ipcMain.handle('linkHandlerUnregister', async () => {
     }
     return linkHandlerStatus();
 });
+
+// Settings › General › Files Konjugate opens (src/fileTypes.mjs): whether a double-click on a project, an SSP or an FMU opens it in this
+// app, and making it so on request. Every package registers SSP and FMU without claiming them; which app opens them by default is changed
+// only here, when asked.
+// A development run shows the row only when asked (KONJUGATE_FILE_DEFAULTS=1), as it takes links only when asked: it is not the app a
+// person installed, and on macOS it would be made the default as Electron.
+const fileDefaultsKind = defaultAppKind({ packaged: app.isPackaged || process.env.KONJUGATE_FILE_DEFAULTS === '1' });
+const runJson = async (command, args) => {
+    const output = await runQuietly(command, args);
+    try { return output ? JSON.parse(output) : null; } catch { return null; }
+};
+const macBundleId = () => process.env.__CFBundleIdentifier || 'com.konjugate';
+const appImageFilesEntryPath = () => join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'applications', APPIMAGE_FILES_DESKTOP_FILE);
+const linuxDataHome = () => process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
+const windowsUserChoice = async (type) => regQueryValue(await runQuietly('reg', ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.${type.extension}\\UserChoice`, '/v', 'ProgId']), 'ProgId')
+    ?? regQueryValue(await runQuietly('reg', ['query', `HKCR\\.${type.extension}`, '/ve']));
+// Whether Konjugate's ProgIDs open this very copy: an installed one, which its installer registered for every user, or a zip copy that
+// registered itself for this user on an earlier request.
+const windowsProgIdsOpenThisCopy = async () => {
+    for (const type of FILE_TYPES) {
+        const command = regQueryValue(await runQuietly('reg', ['query', `HKCR\\${type.progId}\\shell\\open\\command`, '/ve']));
+        if (!command || !command.toLowerCase().includes(process.execPath.toLowerCase())) return false;
+    }
+    return true;
+};
+
+async function fileDefaultsState() {
+    if (!fileDefaultsKind) return { kind: null };
+    if (fileDefaultsKind === 'sandboxed') return { kind: 'sandboxed', status: { project: null, ssp: null, fmu: null } };
+    if (fileDefaultsKind === 'macos') {
+        const answer = await runJson('osascript', ['-l', 'JavaScript', '-e', macDefaultsScript()]);
+        return { kind: 'macos', status: await defaultsStatus((type) => (answer?.[type.kind] ? answer[type.kind].handler ?? '' : null), () => macBundleId()) };
+    }
+    if (fileDefaultsKind === 'windows') {
+        // A Store copy's ProgIDs are Windows' own (AppX…), so whether it is the default is not known here; the button opens Default apps.
+        if (process.windowsStore) return { kind: 'windows', status: { project: null, ssp: null, fmu: null } };
+        return { kind: 'windows', status: await defaultsStatus(async (type) => (await windowsUserChoice(type)) ?? '', (type) => type.progId) };
+    }
+    const entry = fileDefaultsKind === 'appimage' ? APPIMAGE_FILES_DESKTOP_FILE : DESKTOP_FILE;
+    return { kind: fileDefaultsKind, status: await defaultsStatus((type) => runQuietly('xdg-mime', ['query', 'default', type.mimeType]), () => entry) };
+}
+
+async function makeFileDefaults() {
+    if (fileDefaultsKind === 'macos') {
+        await runJson('osascript', ['-l', 'JavaScript', '-e', macDefaultsScript(macBundleId())]);
+    } else if (fileDefaultsKind === 'windows') {
+        // Windows lets no app make itself the default: Default apps opens at Konjugate's page, where the person chooses. A zip copy, which
+        // no installer registered, first registers its ProgIDs and that page for this user.
+        let page = 'ms-settings:defaultapps';
+        if (!process.windowsStore) {
+            if (!await windowsProgIdsOpenThisCopy()) {
+                const classes = 'HKCU\\Software\\Classes';
+                for (const type of FILE_TYPES) {
+                    await runQuietly('reg', ['add', `${classes}\\${type.progId}`, '/ve', '/d', type.name, '/f']);
+                    await runQuietly('reg', ['add', `${classes}\\${type.progId}\\DefaultIcon`, '/ve', '/d', join(process.resourcesPath, `${type.icon}.ico`), '/f']);
+                    await runQuietly('reg', ['add', `${classes}\\${type.progId}\\shell\\open\\command`, '/ve', '/d', `"${process.execPath}" "%1"`, '/f']);
+                    await runQuietly('reg', ['add', `${classes}\\.${type.extension}\\OpenWithProgids`, '/v', type.progId, '/d', '', '/f']);
+                    await runQuietly('reg', ['add', 'HKCU\\Software\\com.konjugate\\Capabilities\\FileAssociations', '/v', `.${type.extension}`, '/d', type.progId, '/f']);
+                }
+                await runQuietly('reg', ['add', 'HKCU\\Software\\com.konjugate\\Capabilities', '/v', 'ApplicationName', '/d', 'Konjugate', '/f']);
+                await runQuietly('reg', ['add', 'HKCU\\Software\\com.konjugate\\Capabilities', '/v', 'ApplicationDescription', '/d', 'Graph-native engineering simulation', '/f']);
+                await runQuietly('reg', ['add', 'HKCU\\Software\\RegisteredApplications', '/v', 'Konjugate', '/d', 'Software\\com.konjugate\\Capabilities', '/f']);
+                page = 'ms-settings:defaultapps?registeredAppUser=Konjugate';
+            } else {
+                page = 'ms-settings:defaultapps?registeredAppMachine=Konjugate';
+            }
+        }
+        await shell.openExternal(page);
+    } else if (fileDefaultsKind === 'linux' || fileDefaultsKind === 'appimage') {
+        let entry = DESKTOP_FILE;
+        if (fileDefaultsKind === 'appimage') {
+            // As the link handler does for links: the types, their icons and a desktop entry of this AppImage's, in the home folder.
+            entry = APPIMAGE_FILES_DESKTOP_FILE;
+            const data = linuxDataHome();
+            await mkdir(join(data, 'mime', 'packages'), { recursive: true });
+            await writeFile(join(data, 'mime', 'packages', MIME_PACKAGE_FILE), mimePackageXml());
+            for (const type of FILE_TYPES) {
+                for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
+                    const icons = join(data, 'icons', 'hicolor', `${size}x${size}`, 'mimetypes');
+                    await mkdir(icons, { recursive: true });
+                    await writeFile(join(icons, `${type.mimeType.replace('/', '-')}.png`), await readFile(join(app.getAppPath(), 'assets', 'icons', 'files', type.icon, `${size}.png`)));
+                }
+            }
+            await mkdir(dirname(appImageFilesEntryPath()), { recursive: true });
+            await writeFile(appImageFilesEntryPath(), appImageFilesDesktopEntry(process.env.APPIMAGE));
+            await runQuietly('update-mime-database', [join(data, 'mime')]);
+            await runQuietly('update-desktop-database', [dirname(appImageFilesEntryPath())]);
+        }
+        await runQuietly('xdg-mime', ['default', entry, ...FILE_TYPES.map((type) => type.mimeType)]);
+    }
+    return fileDefaultsState();
+}
+
+ipcMain.handle('fileDefaultsStatus', () => fileDefaultsState());
+ipcMain.handle('fileDefaultsMake', () => makeFileDefaults());
 
 // A development run takes links only when asked (KONJUGATE_REGISTER_LINKS=1): otherwise it would take them from the installed app.
 function registerLinkHandlerForDevelopment() {
@@ -1854,6 +1950,16 @@ async function readProjectFilePayload(path) {
         return { path, fileName: basename(path), encrypted: true, requiresPassword: true, ...(inspection.publicNotice ? { publicNotice: inspection.publicNotice } : {}) };
     }
     return { path, fileName: basename(path), encrypted: false, ...await decodeProjectForRenderer(bytes) };
+}
+
+// What a window opened on a file from outside (a double-click, a second instance's argv, macOS open-file) is to open: a project's
+// payload; for an .ssp the systems it holds, as File › Open offers them (sspOpenOffer); for an .fmu the FMU to place on the new window's
+// otherwise empty canvas, as Add › FMU… places one (src/fileTypes.mjs).
+async function openedFilePayload(path) {
+    const kind = openedFileKind(path);
+    if (kind === 'ssp') return sspOpenOffer(path);
+    if (kind === 'fmu') return { openFmu: { path, fileName: basename(path) } };
+    return readProjectFilePayload(path);
 }
 
 // Shared by projectSave and CLI mode's --output-kjt: write via a temp file + rename so a
@@ -6483,7 +6589,7 @@ app.whenReady().then(async () => {
     // blank and then a second one; any additional macOS open-file paths queued before ready
     // get their own window each via the normal open-or-focus routing.
     registerLinkHandlerForDevelopment();
-    const initialPath = parseKjtPathFromArgv(process.argv) ?? openFileQueue.shift() ?? null;
+    const initialPath = parseOpenedPathFromArgv(process.argv) ?? openFileQueue.shift() ?? null;
     // A launch from a link opens its example in the first window (the Welcome window and the tour then wait for another launch: the
     // person asked for something specific).
     const initialLink = initialPath ? null : ((takesLinks ? parseOpenLinkFromArgv(process.argv) : null) ?? openLinkQueue.shift() ?? null);
@@ -6497,7 +6603,7 @@ app.whenReady().then(async () => {
         driverModule.installWindowDisplay();
     }
     const firstWindow = initialPath
-        ? createProjectWindow(readProjectFilePayload(initialPath).catch((error) => ({ error: errorForWindow(error).message })))
+        ? createProjectWindow(openedFilePayload(initialPath).catch((error) => ({ error: errorForWindow(error).message })))
         : createProjectWindow(initialLink ? linkedExamplePending(initialLink) : undefined);
     if (initialLink) rememberExampleLink(initialLink, firstWindow);
     for (const queuedPath of openFileQueue.splice(0)) openOrFocusProjectFile(queuedPath);

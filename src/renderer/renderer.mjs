@@ -13759,6 +13759,7 @@ window.addEventListener('keydown', (event) => {
 async function refreshGeneralSettings() {
     updateUiZoomControls();
     refreshLinkHandlerSetting();
+    refreshFileDefaultsSetting();
     const launch = await window.assistantLaunch?.get().catch(() => null);
     $('#settingsAssistantOnLaunch').closest('.settingsItem').hidden = !window.assistantLaunch || !window.aiProviders;
     $('#settingsAssistantOnLaunch').checked = launch?.opens !== false;
@@ -13845,6 +13846,43 @@ $('#settingsLinkHandlerButton').addEventListener('click', async () => {
         showLinkHandlerStatus(await (linkHandlerRegistered ? window.exampleLinks.stopUsingThisCopy() : window.exampleLinks.useThisCopy()));
     } catch (error) {
         $('#settingsLinkHandlerState').textContent = localizedMessage(error);
+    } finally {
+        button.disabled = false;
+    }
+});
+
+// Settings › General › Files Konjugate opens (src/fileTypes.mjs): which of .kjt, .ssp and .fmu open in this copy when double-clicked,
+// and the button that makes it the default (on Windows, which lets no app do that, Default apps opened at Konjugate's page).
+const fileTypeExtensions = { project: '.kjt', ssp: '.ssp', fmu: '.fmu' };
+function showFileDefaultsStatus(state) {
+    $('#settingsFileTypes').hidden = !state?.kind;
+    if (!state?.kind) return;
+    const kinds = Object.keys(fileTypeExtensions);
+    const opened = kinds.filter((kind) => state.status?.[kind] === true);
+    const others = kinds.filter((kind) => state.status?.[kind] === false);
+    const button = $('#settingsFileTypesButton');
+    let hint;
+    if (state.kind === 'sandboxed') hint = t('settings.general.fileTypesSandboxed');
+    else if (opened.length === kinds.length) hint = t('settings.general.fileTypesAll');
+    else if (opened.length) hint = t('settings.general.fileTypesSome', { opened: opened.map((kind) => fileTypeExtensions[kind]).join(listSeparator()), others: kinds.filter((kind) => !opened.includes(kind)).map((kind) => fileTypeExtensions[kind]).join(listSeparator()) });
+    else if (others.length) hint = t('settings.general.fileTypesNone');
+    else hint = t('settings.general.fileTypesUnknown');
+    $('#settingsFileTypesState').textContent = hint;
+    button.textContent = state.kind === 'windows' ? t('settings.general.fileTypesWindows') : t('settings.general.fileTypesMakeDefault');
+    button.hidden = state.kind === 'sandboxed' || (state.kind !== 'windows' && opened.length === kinds.length);
+}
+async function refreshFileDefaultsSetting() {
+    showFileDefaultsStatus(await window.fileDefaults?.status?.().catch(() => null));
+}
+// Back from Windows' Default apps (or the Finder's Get Info), the row says what was chosen there.
+window.addEventListener('focus', () => { if (!$('#settingsFileTypes').hidden) void refreshFileDefaultsSetting(); });
+$('#settingsFileTypesButton').addEventListener('click', async () => {
+    const button = $('#settingsFileTypesButton');
+    button.disabled = true;
+    try {
+        showFileDefaultsStatus(await window.fileDefaults.make());
+    } catch (error) {
+        $('#settingsFileTypesState').textContent = localizedMessage(error);
     } finally {
         button.disabled = false;
     }
@@ -25818,7 +25856,7 @@ async function offerProjectChangedOnDisk({ path, version }) {
 window.projectFiles?.onChangedOnDisk?.((detail) => { void offerProjectChangedOnDisk(detail); });
 
 // Asks main whether this window was created specifically to open an OS-provided file (a
-// double-click, a relaunch's argv, or macOS's open-file) -- called once at startup so a fresh
+// double-click on a project, an SSP or an FMU, a relaunch's argv, or macOS's open-file) -- called once at startup so a fresh
 // window can load straight into that file using the exact same UI as a manual Open.
 async function checkPendingProjectOpen() {
     const pending = await window.projectFiles.pendingOpen();
@@ -25842,6 +25880,23 @@ async function checkPendingProjectOpen() {
     }
     if ('example' in pending || 'exampleLinkUnknown' in pending) {
         await openPendingExampleLink(pending);
+        return;
+    }
+    // An .ssp or .fmu opened from outside (src/fileTypes.mjs): the SSP's systems offered as File › Open offers them; the FMU placed on
+    // this new window's empty canvas as Add › FMU… places one (which says so, or why not, itself).
+    if (pending.ssp) {
+        try {
+            await openSsp(pending.ssp);
+        } catch (error) {
+            console.error(error);
+            $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(error) });
+        } finally {
+            projectWork.end();
+        }
+        return;
+    }
+    if (pending.openFmu) {
+        await addFmuToModel({ path: pending.openFmu.path });
         return;
     }
     if (pending.error) {

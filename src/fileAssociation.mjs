@@ -2,14 +2,15 @@
 
 import { fileURLToPath } from 'node:url';
 import { parseAppLink } from './exampleLink.mjs';
+import { openedFileKind } from './fileTypes.mjs';
 
-// Finds a .kjt path in an argv array (an OS double-click, a relaunch's second-instance argv,
-// or the initial launch's process.argv) -- skips anything that looks like a flag so CLI
-// switches like --interaction-test are never mistaken for a file path.
+// Finds a path Konjugate opens from outside in an argv array (an OS double-click, a relaunch's second-instance argv,
+// or the initial launch's process.argv): a .kjt project, or an .ssp or .fmu file (src/fileTypes.mjs) -- skips anything that
+// looks like a flag so CLI switches like --interaction-test are never mistaken for a file path.
 // A Linux desktop entry passes its argument as %u (so it can take konjugate:// links too), and a file manager may then hand over a
 // file:// URL instead of a path: that is turned back into the path.
-export function parseKjtPathFromArgv(argv) {
-    const found = argv.find((arg) => !arg.startsWith('-') && !/^konjugate:/i.test(arg) && arg.toLowerCase().endsWith('.kjt')) ?? null;
+export function parseOpenedPathFromArgv(argv) {
+    const found = argv.find((arg) => !arg.startsWith('-') && !/^konjugate:/i.test(arg) && openedFileKind(arg) !== null) ?? null;
     if (found && /^file:\/\//i.test(found)) {
         try { return fileURLToPath(found); } catch { return null; }
     }

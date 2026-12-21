@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { load } from 'js-yaml';
 import { rootDirectory } from './developmentEnvironment.mjs';
+import { FILE_TYPES, MIME_PACKAGE_FILE } from '../src/fileTypes.mjs';
 import {
     changelogFile, controlFile, copyrightFile, debFileName, debianArchitectures, debianVersion, desktopEntry, iconSizes,
     installDirectory, lintianOverrides, metainfoFor, sandboxHelper, wrapperScript
@@ -92,6 +93,19 @@ try {
         const destination = join(stage, 'usr', 'share', 'icons', 'hicolor', `${size}x${size}`, 'apps');
         await mkdir(destination, { recursive: true });
         await cp(source, join(destination, `${desktopId}.png`));
+    }
+
+    // The MIME types of .kjt, .ssp and .fmu files (src/fileTypes.mjs), which shared-mime-info's trigger adds to the database, and the
+    // icons of the three (scripts/renderFileIcons.mjs) under the names the types give.
+    const mimePackages = join(stage, 'usr', 'share', 'mime', 'packages');
+    await mkdir(mimePackages, { recursive: true });
+    await cp(join(rootDirectory, 'packaging', 'linux', MIME_PACKAGE_FILE), join(mimePackages, MIME_PACKAGE_FILE));
+    for (const type of FILE_TYPES) {
+        for (const size of iconSizes) {
+            const destination = join(stage, 'usr', 'share', 'icons', 'hicolor', `${size}x${size}`, 'mimetypes');
+            await mkdir(destination, { recursive: true });
+            await cp(join(rootDirectory, 'assets', 'icons', 'files', type.icon, `${size}.png`), join(destination, `${type.mimeType.replace('/', '-')}.png`));
+        }
     }
 
     const documentation = join(stage, 'usr', 'share', 'doc', 'konjugate');

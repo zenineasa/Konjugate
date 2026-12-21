@@ -18,6 +18,7 @@
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { OPENED_FILE_TYPES, PROJECT_FILE_TYPE } from '../src/fileTypes.mjs';
 import { load } from 'js-yaml';
 import { rootDirectory } from './developmentEnvironment.mjs';
 
@@ -85,9 +86,20 @@ const manifest = `<?xml version="1.0" encoding="utf-8"?>
               <uap:FileType>.kjt</uap:FileType>
             </uap:SupportedFileTypes>
             <uap:DisplayName>Konjugate Project</uap:DisplayName>
+            <uap:Logo>Assets\\${PROJECT_FILE_TYPE.msixLogo}</uap:Logo>
           </uap:FileTypeAssociation>
         </uap:Extension>
-        <!-- "Open this example" links, konjugate://open?example=... (docs/proposals/openExampleLinks.md): the URL reaches the app as its argument. -->
+        <!-- SSP and FMU files (src/fileTypes.mjs): Konjugate is offered among the apps that open them; which opens them is the person's choice. -->
+${OPENED_FILE_TYPES.map((type) => `        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="${type.extension}">
+            <uap:SupportedFileTypes>
+              <uap:FileType>.${type.extension}</uap:FileType>
+            </uap:SupportedFileTypes>
+            <uap:DisplayName>${escapeXml(type.name)}</uap:DisplayName>
+            <uap:Logo>Assets\\${type.msixLogo}</uap:Logo>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+`).join('')}        <!-- "Open this example" links, konjugate://open?example=... (docs/proposals/openExampleLinks.md): the URL reaches the app as its argument. -->
         <uap:Extension Category="windows.protocol">
           <uap:Protocol Name="konjugate">
             <uap:DisplayName>Konjugate</uap:DisplayName>

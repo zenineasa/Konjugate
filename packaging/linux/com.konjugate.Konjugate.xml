@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-konjugate">
+    <comment>Konjugate Project</comment>
+    <icon name="application-x-konjugate"/>
+    <glob pattern="*.kjt"/>
+  </mime-type>
+  <mime-type type="application/x-ssp">
+    <comment>SSP system</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="application-x-ssp"/>
+    <glob pattern="*.ssp"/>
+  </mime-type>
+  <mime-type type="application/x-fmu">
+    <comment>Functional Mock-up Unit</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="application-x-fmu"/>
+    <glob pattern="*.fmu"/>
+  </mime-type>
+</mime-info>

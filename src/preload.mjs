@@ -109,6 +109,13 @@ contextBridge.exposeInMainWorld('exampleLinks', {
     stopUsingThisCopy: () => ipcRenderer.invoke('linkHandlerUnregister')
 });
 
+// Settings › General › Files Konjugate opens (src/fileTypes.mjs): whether a double-click on a .kjt, .ssp or .fmu opens it in this copy,
+// and making it the default (on Windows, Default apps opened at Konjugate's page).
+contextBridge.exposeInMainWorld('fileDefaults', {
+    status: () => ipcRenderer.invoke('fileDefaultsStatus'),
+    make: () => ipcRenderer.invoke('fileDefaultsMake')
+});
+
 // The tutorials (docs/proposals/tutorials.md): which are finished (for the Tutorials list's ticks), reporting one finished, downloading a
 // tutorial's data file (its measurements) for the person to choose, reading it (for "Skip this step"), and main telling this window to start one (an example guide's "Take the tutorial").
 contextBridge.exposeInMainWorld('tutorials', {

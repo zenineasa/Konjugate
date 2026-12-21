@@ -491,13 +491,9 @@
     "welcome.updates.installFailed.notInApplications": "Konjugate is running from where it cannot be replaced (Downloads, or the disk image), so the update was not installed. Move it to Applications, then it can update itself.",
     "welcome.updates.moveToApplications": "Move to Applications",
     "welcome.updates.pause": "Pause",
-    "welcome.updates.stop": "Stop",
     "welcome.updates.resume": "Resume",
-    "welcome.updates.startAgain": "Start again",
     "welcome.updates.paused": "The download of Konjugate {version} is paused.",
     "welcome.updates.pausedDetail": "{done} of {total} MB downloaded. Resume continues from there.",
-    "welcome.updates.stopped": "The download of Konjugate {version} was stopped.",
-    "welcome.updates.stoppedDetail": "Start again compares with this copy and downloads what changed once more.",
     "welcome.updates.automaticNote": "Konjugate downloads and installs updates by itself.",
     "welcome.updates.askFirst": "Ask me first"
 }

@@ -87,8 +87,8 @@ function describeState(status, say) {
                 };
             }
             if (install?.state === 'downloading') {
-                // Pause keeps what came and Resume continues it; an installer that cannot continue is stopped, and started again.
-                const actions = status.canPause ? [{ kind: 'pause', label: say(install.resumable ? 'welcome.updates.pause' : 'welcome.updates.stop') }] : [];
+                // Pause keeps what came, and Resume continues it.
+                const actions = status.canPause ? [{ kind: 'pause', label: say('welcome.updates.pause') }] : [];
                 return {
                     headline: say('welcome.updates.installing', { version: install.version }), detail: describeProgress(install, say),
                     progress: install.total > 0 ? Math.min(1, install.done / install.total) : null,
@@ -97,13 +97,13 @@ function describeState(status, say) {
             }
             if (install?.state === 'paused') {
                 const megabytes = (bytes) => (bytes / 1e6).toFixed(1);
-                const actions = status.canInstall ? [{ kind: 'install', label: say(install.resumable ? 'welcome.updates.resume' : 'welcome.updates.startAgain') }] : [];
+                const actions = status.canInstall ? [{ kind: 'install', label: say('welcome.updates.resume') }] : [];
                 actions.push({ kind: 'link', label: say(status.source === 'appimage' ? 'welcome.updates.downloadAppImage' : 'welcome.updates.download', { version: status.latest.version }), url: status.latest.url, secondary: true });
                 if (!status.skipped) actions.push({ kind: 'skip', label: say('welcome.updates.skip'), version: status.latest.version });
                 return {
-                    headline: say(install.resumable ? 'welcome.updates.paused' : 'welcome.updates.stopped', { version: install.version }),
-                    detail: install.resumable ? say('welcome.updates.pausedDetail', { done: megabytes(install.done), total: megabytes(install.total) }) : say('welcome.updates.stoppedDetail'),
-                    progress: install.resumable && install.total > 0 ? Math.min(1, install.done / install.total) : null,
+                    headline: say('welcome.updates.paused', { version: install.version }),
+                    detail: say('welcome.updates.pausedDetail', { done: megabytes(install.done), total: megabytes(install.total) }),
+                    progress: install.total > 0 ? Math.min(1, install.done / install.total) : null,
                     hint: null, notice: null, actions, links
                 };
             }

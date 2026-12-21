@@ -12,12 +12,14 @@
 //   parseZsyncControl(bytes)                          the control file: its header and its block table
 //   matchLocalFile(control, path, { md4 })            for each block, the offset in the local file that holds it, or -1
 //   missingRanges(control, known)                     the byte ranges to fetch
-//   applyZsyncUpdate({ controlUrl, localPath, outputPath, … })   all of it: the new file written, checked against the control file's hash
+//   applyZsyncUpdate({ controlUrl, localPath, outputPath, … })   all of it: the new file written, checked against the control file's hash;
+//                                                                 a stopped attempt's fetched ranges kept, for the next to continue
 //
 // Nothing here knows about Electron; the update flow (src/main.mjs) calls applyZsyncUpdate and renames the result into place.
 
 import { createHash } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 
 // ---- MD4 (RFC 1320). Electron's Node has it (BoringSSL); plain Node's OpenSSL 3 does not, so the tests and any plain-Node run use this.
 
@@ -285,71 +287,101 @@ async function fetchRange(fetchImpl, url, start, end, signal, { attempts = 4, pa
     throw failure;
 }
 
-// The new file, written to `outputPath` from the local file's blocks and the fetched ranges in order, its SHA-1 checked against the control
-// file's (or its SHA-256, in zsync 0.8's form). Returns what was reused and fetched. The caller renames it into place; on any failure the output is left for it to remove.
+// The ranges of the new file already fetched into `outputPath` by an attempt that was stopped (paused, Konjugate quit, the network gone),
+// as "start-end" keys, when `record` says they are of this same control file and the output is still there; else null, to start afresh.
+async function keptRanges(record, outputPath, controlId) {
+    try {
+        const kept = JSON.parse(await readFile(record, 'utf8'));
+        await stat(outputPath);
+        return kept.control === controlId && Array.isArray(kept.done) ? new Set(kept.done.filter((key) => typeof key === 'string')) : null;
+    } catch {
+        return null;
+    }
+}
+
+// The new file, written to `outputPath` from the local file's blocks and the fetched ranges, its SHA-1 checked against the control file's
+// (or its SHA-256, in zsync 0.8's form). Returns what was reused and fetched. The caller renames it into place.
+//
+// Each range is written into `outputPath` at its place as it comes, and `<outputPath>.ranges` records it (with the control file's SHA-256),
+// so an attempt that is stopped keeps what it fetched, as `wget -c` does, and the next one for the same release fetches only the rest. A
+// range is recorded only once its bytes are written; the whole file's hash is checked at the end all the same. A failed check throws an
+// error marked `corrupt`, for the caller to remove the output (and its record) so the next attempt starts afresh; any other failure leaves
+// them, to be continued.
 export async function applyZsyncUpdate({ controlUrl, localPath, outputPath, fetchImpl = fetch, md4: hash = md4, signal, onProgress = () => {}, concurrency = 4, retry }) {
     const controlResponse = await fetchImpl(controlUrl, { signal, redirect: 'follow' });
     if (!controlResponse.ok) throw new Error(`The update description could not be fetched (status ${controlResponse.status}).`); // i18n-ignore: as above
-    const control = parseZsyncControl(new Uint8Array(await controlResponse.arrayBuffer()));
+    const controlBytes = new Uint8Array(await controlResponse.arrayBuffer());
+    const control = parseZsyncControl(controlBytes);
+    const controlId = createHash('sha256').update(controlBytes).digest('hex');
     // Relative to the address asked for, as zsync resolves it, not to where a redirect took it: GitHub serves a release's files from signed
     // addresses elsewhere, where the new file's name means nothing (its file servers answered such a request with a status of 618).
     const targetUrl = new URL(control.url || control.filename, controlUrl).href;
     const known = await matchLocalFile(control, localPath, { md4: hash, signal, onProgress });
     const ranges = missingRanges(control, known);
+    const key = (range) => `${range.start}-${range.end}`;
     const toFetch = ranges.reduce((sum, range) => sum + range.end - range.start, 0);
-    // The ranges, fetched a few at a time, each kept until its place in the file is written.
-    const fetched = new Map();
-    let fetchedBytes = 0;
-    let cursor = 0;
-    const worker = async () => {
-        while (cursor < ranges.length) {
-            const range = ranges[cursor++];
-            fetched.set(range.first, await fetchRange(fetchImpl, targetUrl, range.start, range.end, signal, retry));
-            fetchedBytes += range.end - range.start;
-            onProgress({ phase: 'downloading', done: fetchedBytes, total: toFetch });
-        }
-    };
-    await Promise.all(Array.from({ length: Math.min(concurrency, ranges.length) }, worker));
-    // Written in order, block by block run: a run of local blocks that follow one another in the local file is one read.
-    const { blocksize, blockCount, length } = control;
-    const fileHash = createHash(control.fileDigest.algorithm);
-    const local = await open(localPath, 'r');
-    const output = await open(outputPath, 'w');
+    const record = `${outputPath}.ranges`;
+    const kept = await keptRanges(record, outputPath, controlId);
+    const done = new Set(ranges.map(key).filter((each) => kept?.has(each)));
+    const output = await open(outputPath, kept ? 'r+' : 'w');
+    // The record, rewritten after each range, one write at a time.
+    let recording = Promise.resolve();
+    const save = () => (recording = recording.then(() => writeFile(record, JSON.stringify({ control: controlId, done: [...done] }))));
     try {
-        let written = 0;
-        const write = async (bytes) => {
-            const part = bytes.subarray(0, Math.min(bytes.length, length - written));
-            await output.write(part, 0, part.length, written);
-            fileHash.update(part);
-            written += part.length;
-        };
-        const rangeAt = new Map(ranges.map((range) => [range.first, range]));
-        let block = 0;
-        while (block < blockCount) {
-            const range = rangeAt.get(block);
-            if (range) {
-                const bytes = fetched.get(range.first);
-                // A merged range holds the known blocks between its missing ones too: written as fetched.
-                await write(bytes);
-                block = range.last + 1;
-                continue;
+        await save();
+        let fetchedBytes = ranges.filter((range) => done.has(key(range))).reduce((sum, range) => sum + range.end - range.start, 0);
+        onProgress({ phase: 'downloading', done: fetchedBytes, total: toFetch });
+        // The ranges still missing, fetched a few at a time, each written at its place as it comes.
+        const pending = ranges.filter((range) => !done.has(key(range)));
+        let cursor = 0;
+        const worker = async () => {
+            while (cursor < pending.length) {
+                const range = pending[cursor++];
+                const bytes = await fetchRange(fetchImpl, targetUrl, range.start, range.end, signal, retry);
+                await output.write(bytes, 0, bytes.length, range.start);
+                done.add(key(range));
+                await save();
+                fetchedBytes += range.end - range.start;
+                onProgress({ phase: 'downloading', done: fetchedBytes, total: toFetch });
             }
-            let last = block;
-            while (last + 1 < blockCount && !rangeAt.has(last + 1) && known[last + 1] === known[last] + blocksize && (last + 1 - block) * blocksize < 8 * 1024 * 1024) last += 1;
-            const count = (last - block + 1) * blocksize;
-            const bytes = new Uint8Array(count);
-            const { bytesRead } = await local.read(bytes, 0, count, known[block]);
-            // A block matched where the local file ends was matched with the zeros after it (and the whole file's hash checks it).
-            if (bytesRead < count) bytes.fill(0, bytesRead);
-            await write(bytes);
-            block = last + 1;
-            onProgress({ phase: 'writing', done: written, total: length });
+        };
+        await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, worker));
+        // The local blocks between the ranges, block by block run: a run of local blocks that follow one another in the local file is one read.
+        const { blocksize, blockCount, length } = control;
+        const rangeAt = new Map(ranges.map((range) => [range.first, range]));
+        const local = await open(localPath, 'r');
+        try {
+            let block = 0;
+            while (block < blockCount) {
+                const range = rangeAt.get(block);
+                if (range) {
+                    // A merged range holds the known blocks between its missing ones too: already written as fetched.
+                    block = range.last + 1;
+                    continue;
+                }
+                let last = block;
+                while (last + 1 < blockCount && !rangeAt.has(last + 1) && known[last + 1] === known[last] + blocksize && (last + 1 - block) * blocksize < 8 * 1024 * 1024) last += 1;
+                const at = block * blocksize;
+                const count = Math.min((last - block + 1) * blocksize, length - at);
+                const bytes = new Uint8Array(count);
+                const { bytesRead } = await local.read(bytes, 0, count, known[block]);
+                // A block matched where the local file ends was matched with the zeros after it (and the whole file's hash checks it).
+                if (bytesRead < count) bytes.fill(0, bytesRead);
+                await output.write(bytes, 0, count, at);
+                block = last + 1;
+                onProgress({ phase: 'writing', done: at + count, total: length });
+            }
+        } finally {
+            await local.close();
         }
         await output.truncate(length);
     } finally {
-        await local.close();
         await output.close();
+        await recording.catch(() => {});
     }
-    if (fileHash.digest('hex') !== control.fileDigest.hex) throw new Error('The updated AppImage does not match the release\'s checksum.'); // i18n-ignore: as above
-    return { length, reused: length - toFetch, fetched: toFetch, version: control.filename };
+    const fileHash = createHash(control.fileDigest.algorithm);
+    for await (const chunk of createReadStream(outputPath)) fileHash.update(chunk);
+    if (fileHash.digest('hex') !== control.fileDigest.hex) throw Object.assign(new Error('The updated AppImage does not match the release\'s checksum.'), { corrupt: true }); // i18n-ignore: as above
+    await rm(record, { force: true });
+    return { length: control.length, reused: control.length - toFetch, fetched: toFetch, version: control.filename };
 }

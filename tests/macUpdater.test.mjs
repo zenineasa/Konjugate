@@ -150,7 +150,6 @@ test('a download cut off is kept, and the next attempt asks only for the rest an
 
 test('a download paused through the signal keeps what came, and the next attempt resumes it', async (context) => {
     const { installer, updater, downloadDirectory, server } = await setup(context, release({}), { holdAfter: 15000 });
-    assert.equal(installer.resumable, true);
     const controller = new AbortController();
     await assert.rejects(installer.install('3.1.0', {
         signal: controller.signal,

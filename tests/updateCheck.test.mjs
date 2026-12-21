@@ -450,20 +450,18 @@ test('while it is installed, what it is doing is said, with how far along it is;
     assert.deepEqual(ready.actions.map((action) => [action.kind, action.label]), [['restart', 'Restart now']]);
 });
 
-test('a download under way can be paused, and a paused one resumed from where it stopped; one that cannot continue is stopped and started again', () => {
-    const downloading = { state: 'downloading', version: '1.2.0', phase: 'downloading', done: 100_000_000, total: 250_000_000, resumable: true };
+test('a download under way can be paused, and a paused one resumed from where it stopped', () => {
+    const downloading = { state: 'downloading', version: '1.2.0', phase: 'downloading', done: 100_000_000, total: 250_000_000 };
     assert.deepEqual(actionLabels(describeUpdateStatus(availableStatus({ canInstall: false, canPause: true, install: downloading }))), ['Pause']);
-    assert.deepEqual(actionLabels(describeUpdateStatus(availableStatus({ source: 'appimage', canInstall: false, canPause: true, install: { ...downloading, resumable: false } }))), ['Stop']);
+    assert.deepEqual(actionLabels(describeUpdateStatus(availableStatus({ source: 'appimage', canInstall: false, canPause: true, install: downloading }))), ['Pause'], 'an AppImage too');
     assert.deepEqual(describeUpdateStatus(availableStatus({ canInstall: false, canPause: false, install: { ...downloading, phase: 'checking' } })).actions, [], 'nothing to pause while the signature is checked');
-    const paused = describeUpdateStatus(availableStatus({ canInstall: true, install: { state: 'paused', version: '1.2.0', done: 100_000_000, total: 250_000_000, resumable: true } }));
+    const paused = describeUpdateStatus(availableStatus({ canInstall: true, install: { state: 'paused', version: '1.2.0', done: 100_000_000, total: 250_000_000 } }));
     assert.equal(paused.headline, 'The download of Konjugate 1.2.0 is paused.');
     assert.equal(paused.detail, '100.0 of 250.0 MB downloaded. Resume continues from there.');
     assert.equal(paused.progress, 0.4);
     assert.deepEqual(paused.actions.map((action) => [action.kind, action.label]), [['install', 'Resume'], ['link', 'Download 1.2.0'], ['skip', 'Skip this version']]);
-    const stopped = describeUpdateStatus(availableStatus({ source: 'appimage', canInstall: true, install: { state: 'paused', version: '1.2.0', done: 5, total: 10, resumable: false } }));
-    assert.equal(stopped.headline, 'The download of Konjugate 1.2.0 was stopped.');
-    assert.equal(stopped.progress, null);
-    assert.deepEqual(actionLabels(stopped), ['Start again', 'Download the new AppImage', 'Skip this version']);
+    const appImage = describeUpdateStatus(availableStatus({ source: 'appimage', canInstall: true, install: { state: 'paused', version: '1.2.0', done: 5, total: 10 } }));
+    assert.deepEqual(actionLabels(appImage), ['Resume', 'Download the new AppImage', 'Skip this version']);
 });
 
 test('while updates download by themselves, the section says so and offers to ask first, where asking first is a choice', () => {

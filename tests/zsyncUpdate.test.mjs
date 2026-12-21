@@ -142,3 +142,62 @@ test('a control file that is cut short, or that needs what this does not read, i
     const text = Buffer.from(control).toString('latin1').replace('Safe: File-Hash,Strong-Hash-Algorithm', 'Safe: File-Hash,Strong-Hash-Algorithm,Zmap');
     assert.throws(() => parseZsyncControl(Buffer.from(text, 'latin1')), /needs Zmap/);
 });
+
+// ---- An update stopped part way, and continued (as `wget -c` does)
+
+test('an update stopped after some ranges keeps them, and the next attempt fetches only the rest and ends as the new file', async (context) => {
+    const { newer } = zsyncVersions();
+    // Unrelated to the new file, so there are many ranges to fetch, one at a time here.
+    const older = new Uint8Array(200_000).fill(7);
+    const directory = await mkdtemp(join(tmpdir(), 'konjugate-zsync-'));
+    const server = await serve({ '/new.zsync': await fixtureControl(), '/new.bin': newer });
+    context.after(async () => { await server.close(); await rm(directory, { recursive: true, force: true }); });
+    const localPath = join(directory, 'old.bin');
+    const outputPath = join(directory, 'new.bin.part');
+    await writeFile(localPath, older);
+    const options = { controlUrl: `${server.base}/new.zsync`, localPath, outputPath, md4: md4Fallback, concurrency: 1, retry: { attempts: 1, pauseMs: 1 } };
+    const controller = new AbortController();
+    let stoppedAt = 0;
+    await assert.rejects(applyZsyncUpdate({ ...options, signal: controller.signal, onProgress: ({ phase, done }) => {
+        if (phase === 'downloading' && done > 0 && !controller.signal.aborted) { stoppedAt = done; controller.abort(); }
+    } }));
+    assert.ok(stoppedAt > 0);
+    const record = JSON.parse(await readFile(`${outputPath}.ranges`, 'utf8'));
+    assert.equal(record.done.length, 1, 'the range that came is recorded');
+    const sentBefore = server.sent;
+    const progress = [];
+    const result = await applyZsyncUpdate({ ...options, onProgress: (step) => progress.push(step) });
+    assert.ok(Buffer.from(await readFile(outputPath)).equals(Buffer.from(newer)), 'The new file, byte for byte.');
+    assert.equal(server.sent - sentBefore, result.fetched - stoppedAt, 'Only the rest was fetched.');
+    assert.deepEqual(progress.find((step) => step.phase === 'downloading'), { phase: 'downloading', done: stoppedAt, total: result.fetched }, 'Progress starts where it stopped.');
+    await assert.rejects(readFile(`${outputPath}.ranges`), { code: 'ENOENT' }, 'the record goes once the file is whole');
+});
+
+test('ranges kept for another release are not used, and a continued file that does not match its hash is marked corrupt', async (context) => {
+    const { older, newer } = zsyncVersions();
+    const directory = await mkdtemp(join(tmpdir(), 'konjugate-zsync-'));
+    const server = await serve({ '/new.zsync': await fixtureControl(), '/new.bin': newer });
+    context.after(async () => { await server.close(); await rm(directory, { recursive: true, force: true }); });
+    const localPath = join(directory, 'old.bin');
+    const outputPath = join(directory, 'new.bin.part');
+    await writeFile(localPath, older);
+    const options = { controlUrl: `${server.base}/new.zsync`, localPath, outputPath, md4: md4Fallback, retry: { attempts: 1, pauseMs: 1 } };
+    // A record of another control file: every range is fetched afresh.
+    await writeFile(outputPath, new Uint8Array(newer.length).fill(9));
+    await writeFile(`${outputPath}.ranges`, JSON.stringify({ control: 'another release', done: ['0-1024'] }));
+    const fresh = await applyZsyncUpdate(options);
+    assert.equal(server.sent, fresh.fetched);
+    assert.ok(Buffer.from(await readFile(outputPath)).equals(Buffer.from(newer)));
+    // A record that claims every range of this release, over bytes that are not them: the hash catches it.
+    const control = await fixtureControl();
+    const missing = await (async () => {
+        const { parseZsyncControl: parse, missingRanges, matchLocalFile } = await import('../src/zsyncUpdate.mjs');
+        const parsed = parse(control);
+        return missingRanges(parsed, await matchLocalFile(parsed, localPath, { md4: md4Fallback }));
+    })();
+    await writeFile(outputPath, new Uint8Array(newer.length).fill(9));
+    await writeFile(`${outputPath}.ranges`, JSON.stringify({ control: createHash('sha256').update(control).digest('hex'), done: missing.map((range) => `${range.start}-${range.end}`) }));
+    const sentBefore = server.sent;
+    await assert.rejects(applyZsyncUpdate(options), (error) => error.corrupt === true && /does not match the release's checksum/.test(error.message));
+    assert.equal(server.sent, sentBefore, 'nothing was fetched for it');
+});

@@ -4,7 +4,10 @@
 // checked first (src/updateManifest.mjs), the new AppImage rebuilt from the running one's blocks and ranges of the release's file
 // (src/zsyncUpdate.mjs) into a hidden file beside it, that file checked against the manifest's size and SHA-512, given the running file's
 // permissions, and renamed over it. The running copy is unaffected (its file system was mounted from the old file); the new version is what
-// starts next. Nothing is put in place that the manifest does not vouch for, and the hidden file is removed whatever goes wrong.
+// starts next. Nothing is put in place that the manifest does not vouch for.
+// An attempt that is stopped (paused, Konjugate quit, the network gone) keeps the hidden file and what was fetched into it (its record beside
+// it, `<file>.ranges`), and the next attempt for the same release fetches only the rest, as on macOS. Where a check fails (zsync's hash or
+// the manifest's), both are removed, and the next attempt starts afresh.
 //
 //   createAppImageInstaller({ appImagePath, arch })   { install(version, { onProgress, signal }) }
 
@@ -52,6 +55,7 @@ export async function fetchVerifiedManifest({ fetchImpl, base, version, publicKe
 export function createAppImageInstaller({ appImagePath, arch = process.arch, fetchImpl = fetch, releaseBase = releaseDownloadBase, publicKeys = releaseSigningPublicKeys, retry } = {}) {
     const folder = dirname(appImagePath);
     const staging = join(folder, `.${basename(appImagePath)}.konjugate-update`);
+    const discard = () => Promise.all([rm(staging, { force: true }), rm(`${staging}.ranges`, { force: true })]);
     return {
         kind: 'appimage',
         async install(version, { onProgress = () => {}, signal } = {}) {
@@ -66,14 +70,21 @@ export function createAppImageInstaller({ appImagePath, arch = process.arch, fet
             if (!name) throw new UpdateInstallError('noFile', `${version}, ${appImageArch[arch] ?? arch}`);
             try {
                 await applyZsyncUpdate({ controlUrl: `${base}/${name}.zsync`, localPath: appImagePath, outputPath: staging, fetchImpl, signal, onProgress, retry });
+            } catch (error) {
+                // Stopped: what was fetched is kept, for the next attempt. A file that did not check out is not.
+                if (error.corrupt) await discard();
+                if (signal?.aborted) throw error;
+                throw new UpdateInstallError('failed', error.message);
+            }
+            try {
                 onProgress({ phase: 'checking' });
                 if (!await fileMatchesManifest(manifest, name, staging)) throw new UpdateInstallError('notVouched', `${name} does not match the signed manifest.`); // i18n-ignore: shown inside updateFailed
                 await chmod(staging, (await stat(appImagePath)).mode & 0o7777);
                 await rename(staging, appImagePath);
                 return { version, file: name };
             } catch (error) {
-                await rm(staging, { force: true });
-                if (error instanceof UpdateInstallError || signal?.aborted) throw error;
+                await discard();
+                if (error instanceof UpdateInstallError) throw error;
                 throw new UpdateInstallError('failed', error.message);
             }
         }

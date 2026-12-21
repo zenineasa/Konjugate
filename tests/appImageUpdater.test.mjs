@@ -35,27 +35,31 @@ function release({ appImage, manifestFor = appImage, signWith = releaseKeys.priv
         [`/v3.1.0/${name}.zsync`]: control062(appImage, { blocksize: 1024, seqMatches: 2, rsumBytes: 2, checksumBytes: 5, url: name })
     };
 }
-async function serve(files) {
-    const server = createServer((request, response) => {
+// `slow` answers each range request after the first that much later than the one before, as a slow network would.
+async function serve(files, { slow = 0 } = {}) {
+    let ranges = 0;
+    const server = createServer(async (request, response) => {
         const body = files[request.url];
         if (!body) { response.writeHead(404); response.end(); return; }
         const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '');
+        if (range && slow) await new Promise((resolve) => setTimeout(resolve, slow * ranges++));
+        if (response.destroyed) return;
         const part = range ? body.subarray(Number(range[1]), Number(range[2]) + 1) : body;
         response.writeHead(range ? 206 : 200, { 'Content-Length': part.length });
         response.end(part);
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+    return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) };
 }
 
-async function installed(context, files, { arch = 'x64', folderMode = null } = {}) {
+async function installed(context, files, { arch = 'x64', folderMode = null, local = zsyncVersions().older, slow = 0 } = {}) {
     const folder = await mkdtemp(join(tmpdir(), 'konjugate-appimage-'));
     context.after(async () => { await chmod(folder, 0o755); await rm(folder, { recursive: true, force: true }); });
     const appImagePath = join(folder, 'Konjugate-3.0.3-x86_64.AppImage');
-    await writeFile(appImagePath, zsyncVersions().older);
+    await writeFile(appImagePath, local);
     await chmod(appImagePath, 0o755);
     if (folderMode !== null) await chmod(folder, folderMode);
-    const server = await serve(files);
+    const server = await serve(files, { slow });
     context.after(() => server.close());
     const installer = createAppImageInstaller({ appImagePath, arch, releaseBase: server.base, publicKeys: releaseKeys.publicKeys, retry: { attempts: 1, pauseMs: 1 } });
     return { installer, appImagePath, folder };
@@ -103,4 +107,23 @@ test('an AppImage in a folder this user cannot write to is said so, before anyth
     await assert.rejects(setup.installer.install('3.1.0'), (error) => error.code === 'notWritable');
     await chmod(setup.folder, 0o755);
     await untouched(setup);
+});
+
+test('an update paused part way keeps what it fetched beside the AppImage, and the next attempt continues it and puts the new one in place', async (context) => {
+    const { newer } = zsyncVersions();
+    // An installed file that differs from the new one every 100 kB, so that there are many ranges to fetch and the pause falls among them.
+    const local = Uint8Array.from(newer);
+    for (let at = 50_000; at < local.length; at += 100_000) local[at] ^= 0xff;
+    const setup = await installed(context, release({ appImage: newer }), { local, slow: 40 });
+    const controller = new AbortController();
+    await assert.rejects(setup.installer.install('3.1.0', { signal: controller.signal, onProgress: ({ phase, done }) => {
+        if (phase === 'downloading' && done > 0) controller.abort();
+    } }));
+    assert.deepEqual((await readdir(setup.folder)).sort(), ['.Konjugate-3.0.3-x86_64.AppImage.konjugate-update', '.Konjugate-3.0.3-x86_64.AppImage.konjugate-update.ranges', 'Konjugate-3.0.3-x86_64.AppImage'], 'What came is kept, hidden.');
+    assert.ok(Buffer.from(await readFile(setup.appImagePath)).equals(Buffer.from(local)), 'The installed AppImage is as it was meanwhile.');
+    let resumedFrom = null;
+    assert.deepEqual(await setup.installer.install('3.1.0', { onProgress: ({ phase, done }) => { if (phase === 'downloading' && resumedFrom === null) resumedFrom = done; } }), { version: '3.1.0', file: name });
+    assert.ok(resumedFrom > 0, `it continued from ${resumedFrom} bytes`);
+    assert.ok(Buffer.from(await readFile(setup.appImagePath)).equals(Buffer.from(newer)));
+    assert.deepEqual(await readdir(setup.folder), ['Konjugate-3.0.3-x86_64.AppImage'], 'Nothing is left beside it.');
 });

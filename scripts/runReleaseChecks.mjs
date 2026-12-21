@@ -142,6 +142,7 @@ const checks = [
     { name: 'SSP import: OMSimulator\'s systems run, against OMSimulator\'s results', script: 'tests/engine/sspImport.mjs', args: [engine] },
     { name: 'SSP export: projects exported as SSP, opened and run again (FMI 2.0 and 3.0, SSP 2.0 and 1.0)', script: 'tests/engine/sspExport.mjs', args: [engine] },
     { name: 'SSP round trip: SSP fixtures exported back as they came and run again', script: 'tests/engine/sspRoundTrip.mjs', args: [engine] },
+    { name: 'SSP export run by FMPy: SSP 1.0 exports against Konjugate\'s own runs', script: 'tests/engine/sspFmpy.mjs', args: [engine] },
     { name: 'FMU export with declared ports (FMPy)', script: 'tests/engine/fmiPortsExportFidelity.mjs', args: [engine] },
     { name: 'FMU export of shared parameters used by several terms (FMI 2.0 and 3.0, imported back)', script: 'tests/engine/fmiSharedParameterExport.mjs', args: [engine] },
     { name: 'Test signals for in ports', script: 'tests/engine/rootPortSignals.mjs', args: [engine] },

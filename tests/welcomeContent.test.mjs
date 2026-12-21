@@ -34,8 +34,14 @@ test('parses title, link and an upsized thumbnail URL from a real-shaped feed it
     assert.deepEqual(posts, [{
         title: 'Scatter and distribution plots in the Results Analysis add-on',
         link: 'https://www.konjugate.com/2026/08/scatter-and-distribution-plots-in.html',
-        thumbnailUrl: 'https://blogger.googleusercontent.com/img/a/example=s400-c'
+        thumbnailUrl: 'https://blogger.googleusercontent.com/img/a/example=s800'
     }]);
+});
+
+test('a thumbnail sized by a path segment, as the feed gives it today, is asked for at 800 pixels in its own shape', async () => {
+    const item = realFeedItem.replace('img/a/example=s72-c', 'img/b/R29vZ2xl/AVvXsEgT/s72-c/image.jpeg');
+    const posts = await fetchRecentBlogPosts({ fetchImpl: fakeFetch(feedOf(item)) });
+    assert.equal(posts[0].thumbnailUrl, 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgT/s800/image.jpeg');
 });
 
 test('decodes CDATA and HTML entities in title/link', async () => {

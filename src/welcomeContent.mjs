@@ -27,10 +27,16 @@ function decodeEntities(value) {
         .trim();
 }
 
-// Blogger's own `=sNN-c` resize suffix (confirmed against the live feed's own thumbnail URLs) --
-// swapped for a larger crop so "Recent from the blog" cards don't show a 72x72 postage stamp.
+// The feed gives each post a 72x72 square crop, which a card would stretch into a blur. Blogger
+// sizes an image by a path segment (`.../s72-c/image.jpeg`, what the feed gives today) or a suffix
+// (`...=s72-c`): either becomes s800, the picture's own shape with its longer side 800 pixels (a
+// blog picture is 1200x630), sharp on a card twice its size on a high-density screen; the card's
+// 16:9 frame crops it, as a square crop could not without cutting its sides.
+const thumbnailSize = 's800';
+
 function upsizeThumbnail(url) {
-    return url ? url.replace(/=s\d+-c$/, '=s400-c') : null;
+    if (!url) return null;
+    return url.replace(/\/s\d+(-c)?\/([^/]+)$/, `/${thumbnailSize}/$2`).replace(/=s\d+(-c)?$/, `=${thumbnailSize}`);
 }
 
 function parseFeed(xml, limit) {

@@ -40,6 +40,8 @@
     "canvas.componentLink.cycleHint": "{chain} is the names that contain each other, joined by →.",
     "canvas.componentLink.lostItem": "A port or parameter a linked component no longer offers as before; {name} is its name.",
     "canvas.add.fmuInLibraryVersion": "An FMU listed under Add › FMU…; {version} is its FMI version, 2.0.",
+    "canvas.add.ssp": "In the Add menu, right below FMU…. SSP is the System Structure and Parameterization file standard (keep the acronym).",
+    "canvas.add.aSystemOfFmus": "Short description under SSP… in the Add menu.",
     "canvas.subsystem.boundaryPorts": "On a subsystem's box: how many relationships cross its boundary.",
     "canvas.subsystem.linkedTag": "A tag on a subsystem's box: it is a linked component.",
     "canvas.subsystem.open": "On a subsystem's box: steps inside it.",

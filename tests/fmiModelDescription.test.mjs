@@ -203,3 +203,24 @@ test('start values are numbers: a Boolean\'s true or false as 1 or 0, and none w
     // FMI 3.0 variables come grouped by their element's type.
     assert.deepEqual(Object.fromEntries(fmi3.variables.map((variable) => [variable.name, variable.start])), { flag: 0, x: 1, bad: undefined });
 });
+
+test('UnitDefinitions without BaseUnit omit baseUnit; explicit empty BaseUnit stays dimensionless', () => {
+    const parsed = parseModelDescription(`<?xml version="1.0"?>
+<fmiModelDescription fmiVersion="2.0" modelName="Units" guid="{1}">
+  <CoSimulation modelIdentifier="Units"/>
+  <UnitDefinitions>
+    <Unit name="mystery"/>
+    <Unit name="ratio"><BaseUnit/></Unit>
+    <Unit name="mm"><BaseUnit m="1" factor="0.001"/></Unit>
+  </UnitDefinitions>
+  <ModelVariables>
+    <ScalarVariable name="x" valueReference="1" causality="output"><Real/></ScalarVariable>
+  </ModelVariables>
+</fmiModelDescription>`);
+    const mystery = parsed.units.find((unit) => unit.name === 'mystery');
+    const ratio = parsed.units.find((unit) => unit.name === 'ratio');
+    const mm = parsed.units.find((unit) => unit.name === 'mm');
+    assert.equal('baseUnit' in mystery, false, 'Unit without BaseUnit must not get an empty baseUnit object');
+    assert.deepEqual(ratio.baseUnit, {}, 'Explicit empty BaseUnit stays dimensionless {}');
+    assert.deepEqual(mm.baseUnit, { m: 1, factor: 0.001 });
+});

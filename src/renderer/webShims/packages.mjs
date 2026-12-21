@@ -98,6 +98,10 @@ export const extensions = {
     fmuPorts: async () => ({ error: t('webEdition.fmuDesktopOnly') }),
     // Add › FMU… says so, with the desktop app's address (docs/proposals/fmuImportWorkflow.md, stage 4).
     addFmu: async () => ({ error: t('webEdition.fmuDesktopOnly'), desktopOnly: true }),
+    offerSsp: async () => ({ error: t('ssp.open.desktopOnlyWhy'), desktopOnly: true }),
+    offerDroppedSsp: async () => ({ error: t('ssp.open.desktopOnlyWhy'), desktopOnly: true }),
+    offerSspToken: async () => ({ error: t('ssp.open.desktopOnlyWhy'), desktopOnly: true }),
+    onSspDropAsked: () => {},
     buildFmu: async () => ({ status: 'refused', message: t('webEdition.fmuDesktopOnly'), desktopOnly: true }),
     cancelFmuBuild: async () => true,
     fmuBuildLog: async () => null,

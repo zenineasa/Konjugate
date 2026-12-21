@@ -571,6 +571,9 @@ export function createElectronDriver(mainWindow) {
         async simulateOsFileOpen(path) {
             app.emit('open-file', { preventDefault() {} }, path);
         },
+        async simulateSspDrop(window, path, clientX, clientY) {
+            app.emit('interaction-ssp-drop', window?._raw ?? window, path, clientX, clientY);
+        },
         // A konjugate:// link as the operating system hands it over: macOS as 'open-url', Windows and Linux in a second instance's argv.
         async simulateOsLinkOpen(url, { via = 'open-url' } = {}) {
             if (via === 'second-instance') app.emit('second-instance', {}, [process.execPath, url], process.cwd());

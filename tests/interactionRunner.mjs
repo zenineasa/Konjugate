@@ -17805,6 +17805,89 @@ class Heater(Node):
         }
     }, { skip: !driver.capabilities.fmuExport && 'SSPs open in the desktop app' });
 
+    // Add › SSP… and canvas drop (docs/proposals/ssp.md, stage 2): places an SSP as a component instance with its ports,
+    // keeps its definition and sspOrigin, connects its out port to another node, and runs.
+    await run('Add › SSP… and canvas drop place an SSP as a component with its ports, connect and run', async () => {
+        const { omSimulatorPackage } = await import('./sspFixtures.mjs');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugateSspAdd-'));
+        const sspPath = join(folder, 'omsTwoFmus.ssp');
+        await writeFile(sspPath, (await omSimulatorPackage('TwoFmus')).bytes);
+        const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
+        const sinkDoc = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' },
+            runConfigurations: [{ id: 1, name: 'Default', globalTimeStep: 0.1, outputInterval: 0.1, targetTime: 0.5 }],
+            activeRunConfigurationId: 1,
+            sharedParameters: [],
+            nodes: [{
+                id: 10, name: 'Sink', position: [8, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+                states: [{ id: 11, name: 'v', symbol: 'v', kind: 'update', initialValue: 0, unit: '' }],
+                sourceTerms: [], numerics: { substepsPerGlobalStep: 1 },
+                appearance: { type: 'primitive', shape: 'box', color: '#34727a' }
+            }],
+            edges: []
+        };
+        try {
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(sinkDoc)}, 'host.kjt')`);
+            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
+            // 1. Add › SSP…
+            await driver.answerDialog({ filePaths: [sspPath] }, () => evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('#addSspFromFile').click()`));
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Add › SSP… showed no report.', 60000);
+            assert.equal(await evaluate(window, `document.querySelector('#sspReportTitle').textContent`), tr('ssp.report.title', { name: 'TwoFmus' }));
+            await evaluate(window, `document.querySelector('#sspReportClose').click()`);
+            await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'The report did not close.');
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${pageLiteral(tr('ssp.add.added', { name: 'TwoFmus', file: 'omsTwoFmus.ssp' }))}`, 'The status line did not say the SSP was added.', 10000);
+
+            const project = await evaluate(window, `window.__debugProject.serialize()`);
+            assert.equal(project.subsystems.length, 1);
+            assert.equal(project.subsystems[0].name, 'TwoFmus');
+            assert.equal(project.subsystemDefinitions.length, 1);
+            assert.equal(project.subsystemDefinitions[0].sspOrigin.kind, 'ssp');
+            assert.equal(project.subsystemDefinitions[0].sspOrigin.source, 'omsTwoFmus.ssp');
+            assert.equal(project.subsystemDefinitions[0].sspOrigin.fileName, 'omsTwoFmus.ssp');
+            assert.match(project.subsystemDefinitions[0].sspOrigin.sha256, /^[0-9a-f]{64}$/);
+            const outPortDef = project.subsystemDefinitions[0].document.component.ports.find((port) => port.name === 'y');
+            assert.equal(outPortDef?.direction, 'out');
+            const outPortNode = project.nodes.find((node) => node.subsystemId === project.subsystems[0].id && node.name === 'y');
+            assert.ok(outPortNode, 'the component instance has its y out port node');
+
+            // Connect the component's y port to Sink.v and run.
+            const connected = structuredClone(project);
+            connected.edges.push({
+                id: 9001, name: 'Sink.v = TwoFmus.y',
+                source: { nodeId: outPortNode.id, stateId: outPortNode.states[0].id },
+                target: { nodeId: 10, stateId: 11 },
+                directionality: 'directed', equation: '\\mathrm{sourceY}',
+                equationModel: {
+                    latex: '\\mathrm{sourceY}', output: { role: 'target', stateId: 11 },
+                    bindings: [{ kind: 'state', role: 'source', nodeId: outPortNode.id, stateId: outPortNode.states[0].id, symbol: 'sourceY' }],
+                    mathJson: 'sourceY'
+                },
+                parameters: []
+            });
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(connected)}, 'connected.kjt')`);
+            await openRunDialog(window);
+            await evaluate(window, `document.querySelector('#startRun').click()`);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The connected SSP component did not run.', 180000);
+            await evaluate(window, `document.querySelector('#closeResults').click()`);
+            await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing did not ask.');
+            await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
+            await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+
+            // 2. Canvas drop via main-minted token (driver.simulateSspDrop) places a second instance.
+            await driver.simulateSspDrop(window, sspPath, 450, 320);
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Canvas SSP drop showed no report.', 60000);
+            await evaluate(window, `document.querySelector('#sspReportClose').click()`);
+            await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'The drop report did not close.');
+            const afterDrop = await evaluate(window, `window.__debugProject.serialize()`);
+            assert.equal(afterDrop.subsystems.length, 2, 'canvas drop placed a second SSP component instance');
+        } finally {
+            await evaluate(window, `document.querySelector('#sspReportDialog').open && document.querySelector('#sspReportClose').click()`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
+            await rm(folder, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.fmuExport && 'SSPs are added in the desktop app' });
+
     // Replace with its FMU in the web edition says, as Add › FMU… does, that FMUs run in the desktop app, and changes nothing.
     await run('Replace with its FMU in the web edition says FMUs run in the desktop app', async () => {
         const { replacementHost } = await import('./fixtures/fmuReplacementHost.mjs');

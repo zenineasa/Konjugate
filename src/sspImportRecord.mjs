@@ -6,7 +6,7 @@
 // never guessed at. No DOM and no dependencies, so the canvas and `npm test` both use it.
 
 export const sspReportKinds = Object.freeze(['refused', 'notYet', 'notKept']);
-const renamedKinds = new Set(['node', 'port']);
+const renamedKinds = new Set(['node', 'port', 'subsystem']);
 const text = (value, limit = 2000) => (typeof value === 'string' ? value.slice(0, limit) : null);
 
 // The record as the project keeps it, or null when there is none or it cannot be read.
@@ -21,6 +21,11 @@ export function normalizeSspImport(value) {
         .filter((item) => item && renamedKinds.has(item.kind) && Number.isSafeInteger(item.id) && item.id > 0 && text(item.original) !== null && text(item.name) !== null)
         .map((item) => ({ kind: item.kind, id: item.id, original: text(item.original), name: text(item.name) }));
     if (renamed.length) record.renamed = renamed;
+    const unitConversions = (Array.isArray(value.unitConversions) ? value.unitConversions : [])
+        .filter((item) => item && text(item.name) !== null && text(item.from, 100) !== null && text(item.to, 100) !== null && typeof item.factor === 'number' && Number.isFinite(item.factor) && typeof item.offset === 'number' && Number.isFinite(item.offset))
+        .slice(0, 5000)
+        .map((item) => ({ name: text(item.name), from: text(item.from, 100), to: text(item.to, 100), factor: item.factor, offset: item.offset }));
+    if (unitConversions.length) record.unitConversions = unitConversions;
     record.notBroughtIn = (Array.isArray(value.notBroughtIn) ? value.notBroughtIn : [])
         .filter((item) => item && sspReportKinds.includes(item.kind) && text(item.what) !== null && text(item.name) !== null && text(item.reason, 100) !== null)
         .slice(0, 5000)

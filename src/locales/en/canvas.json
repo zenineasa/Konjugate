@@ -6,6 +6,8 @@
     "canvas.add.componentFromFile": "Component from file…",
     "canvas.add.connectTwoNodesWith": "Connect two nodes with an equation",
     "canvas.add.fmu": "FMU…",
+    "canvas.add.ssp": "SSP…",
+    "canvas.add.aSystemOfFmus": "A system of FMUs from another tool, as a component",
     "canvas.add.fmuInLibrary": "in your library",
     "canvas.add.fmuInLibraryVersion": "FMI {version} · in your library",
     "canvas.add.inputPort": "Input port",

@@ -29,7 +29,7 @@ import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseModelDescription } from './fmiModelDescription.mjs';
 import { chooseInstalledFmuBinary, describeChosenBinary } from './fmiBinary.mjs';
-import { fmuAttachmentsRequirement, fmuStartValuesRequirement } from './nodeProgram.mjs';
+import { bindingTransformsRequirement, fmuAttachmentsRequirement, fmuStartValuesRequirement } from './nodeProgram.mjs';
 import { contentForEngine } from './components.mjs';
 import { installedFmuArchive } from './fmuPackage.mjs';
 import { currentBuildFor, installedBuildInformation } from './fmuBuilds.mjs';
@@ -83,11 +83,13 @@ function keyByVariableName(variables, which) {
     return keys;
 }
 
-// A valid, safe C++ string literal for any JS string: JSON's escaping (\\, \", \n, ...) is a
-// strict subset of C++'s for the ASCII text these values are (a modelName, a guid, a filesystem
-// path), so this is exact, not an approximation.
-function cppStringLiteral(text) {
-    return JSON.stringify(String(text));
+// A valid, safe C++ string literal for any JS string: JSON's escaping (\\, \", \n, ...) is valid C++, except \u00XX for
+// control characters below 0xA0 (illegal as universal character names in C++), which are emitted as 3-digit octal escapes.
+export function cppStringLiteral(text) {
+    return JSON.stringify(String(text)).replace(/\\u00([0-9a-fA-F]{2})|[\x7f-\x9f]/g, (match, hex) => {
+        const code = hex ? Number.parseInt(hex, 16) : match.charCodeAt(0);
+        return code < 0xa0 ? `\\${code.toString(8).padStart(3, '0')}` : match;
+    });
 }
 
 // Each FMI type as the driver's konjugate::fmi::ValueType (engine/include/konjugate/fmiImportedNode.hpp).
@@ -116,13 +118,109 @@ async function resourceLocation(fmuRoot, fmiVersion) {
     return exists ? `${directory}${sep}` : '';
 }
 
+// A finite JS number as a C++ double literal that reads back exactly.
+function cppDouble(value) {
+    const normalized = Object.is(value, -0) ? 0 : value;
+    const text = String(normalized);
+    return /[.eE]/.test(text) ? text : `${text}.0`;
+}
+
+// Validates a binding's optional `transform` (docs/proposals/ssp.md, stage 2): `{ factor?, offset?, from? }` or
+// `{ map: [[from, to], …], from? }`. Returns a normalized `{ kind: 'linear', factor, offset }` or `{ kind: 'map', map }`,
+// or null when the binding has no transform; throws FmiResolutionError when malformed.
+function validateBindingTransform(transform, variable, modelName) {
+    if (transform === undefined || transform === null) return null;
+    const fail = (detail) => {
+        throw new FmiResolutionError('fmiResolver.transformInvalid', { name: modelName, variable: variable.name, detail }, 'FMU_TRANSFORM_INVALID');
+    };
+    if (typeof transform !== 'object' || Array.isArray(transform)) fail('not an object');
+    if (transform.map !== undefined) {
+        if (!Array.isArray(transform.map) || !transform.map.length) fail('map must be a non-empty array');
+        const map = transform.map.map((entry) => {
+            if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'number' || !Number.isFinite(entry[0]) || typeof entry[1] !== 'number' || !Number.isFinite(entry[1])) {
+                fail('map entries must be pairs of finite numbers');
+            }
+            return [entry[0], entry[1]];
+        });
+        return { kind: 'map', map };
+    }
+    const hasFactor = transform.factor !== undefined;
+    const hasOffset = transform.offset !== undefined;
+    if (!hasFactor && !hasOffset) fail('expected factor/offset or map');
+    const factor = hasFactor ? transform.factor : 1;
+    const offset = hasOffset ? transform.offset : 0;
+    if (typeof factor !== 'number' || !Number.isFinite(factor)) fail('factor must be a finite number');
+    if (typeof offset !== 'number' || !Number.isFinite(offset)) fail('offset must be a finite number');
+    if (factor === 1 && offset === 0) return null;
+    return { kind: 'linear', factor, offset };
+}
+
+// Wraps `innerExpr` in a tiny NodeProvider that transforms bound input values before the FMU sees them (both on initialOutputs
+// and evaluate), so konjugate/fmiImportedNode.hpp itself stays unchanged. Emitted only when at least one binding has a transform.
+function generateTransformWrapper(innerExpr, boundInputs, boundTransforms, modelName) {
+    const cases = [];
+    for (let port = 0; port < boundInputs.length; port += 1) {
+        const transform = boundTransforms[port];
+        if (!transform) continue;
+        const variable = boundInputs[port];
+        if (transform.kind === 'linear') {
+            const expr = transform.factor === 1
+                ? `raw + (${cppDouble(transform.offset)})`
+                : transform.offset === 0
+                    ? `(${cppDouble(transform.factor)}) * raw`
+                    : `(${cppDouble(transform.factor)}) * raw + (${cppDouble(transform.offset)})`;
+            cases.push(`            { const double raw = values_[${port}]; values_[${port}] = ${expr}; }`);
+        } else {
+            const branches = transform.map.map(([from, to], index) =>
+                `                ${index === 0 ? 'if' : 'else if'} (rounded == ${cppDouble(from)}) values_[${port}] = ${cppDouble(to)};`
+            ).join('\n');
+            const message = cppStringLiteral('No mapping entry for value '); // i18n-ignore: generated C++ runtime error message inside the provider
+            const tail = cppStringLiteral(` on input '${variable.name}' of FMU '${modelName}'.`); // i18n-ignore: generated C++ runtime error message inside the provider
+            cases.push(`            {\n                const double raw = values_[${port}];\n                const double rounded = std::floor(raw + 0.5);\n${branches}\n                else throw std::runtime_error(${message} + konjugate::fmi::numberText(raw) + ${tail});\n            }`);
+        }
+    }
+    return `    class TransformedFmuProvider final : public konjugate::sdk::v1::NodeProvider {
+    public:
+        explicit TransformedFmuProvider(std::unique_ptr<konjugate::sdk::v1::NodeProvider> inner) : inner_(std::move(inner)) {
+            const auto description = inner_->describe();
+            keys_.reserve(description.inputs.size());
+            for (const auto& input : description.inputs) keys_.push_back(input.key);
+            keyViews_.reserve(keys_.size());
+            for (const auto& key : keys_) keyViews_.emplace_back(key);
+        }
+        konjugate::sdk::v1::NodeProviderDescription describe() const override { return inner_->describe(); }
+        void initialize(const konjugate::sdk::v1::InitializationContext& context) override { inner_->initialize(context); }
+        void evaluate(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::NodeOutputCollector& outputs) override {
+            inner_->evaluate(transformed(context), outputs);
+        }
+        bool initialOutputs(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::NodeOutputCollector& outputs) override {
+            return inner_->initialOutputs(transformed(context), outputs);
+        }
+        std::vector<std::byte> checkpoint() const override { return inner_->checkpoint(); }
+        void restore(std::span<const std::byte> payload) override { inner_->restore(payload); }
+        void shutdown() noexcept override { inner_->shutdown(); }
+    private:
+        konjugate::sdk::v1::EvaluationContext transformed(const konjugate::sdk::v1::EvaluationContext& context) const {
+            values_.resize(context.inputs.size());
+            for (std::size_t index = 0; index < context.inputs.size(); ++index) values_[index] = context.inputs.at(index);
+${cases.join('\n')}
+            return {context.simulationTime, context.stepSize, konjugate::sdk::v1::InputView(values_, keyViews_)};
+        }
+        std::unique_ptr<konjugate::sdk::v1::NodeProvider> inner_;
+        std::vector<std::string> keys_;
+        std::vector<std::string_view> keyViews_;
+        mutable std::vector<double> values_;
+    };
+    return std::make_unique<TransformedFmuProvider>(${innerExpr});`;
+}
+
 // The generated source: the FMU's variable table handed to the shared driver, makeImportedFmu2 or makeImportedFmu3
 // (engine/include/konjugate/fmiImportedNode.hpp), which runs it as the FMI standard orders.
 // boundInputs: the inputs and parameters the node binds to a state or a shared parameter, which the driver sets from the
 // node's inputs; givenValues: [{ variable, value }] for those given a value in the file, set once when the run starts. Every
 // other input and parameter is left out, so the FMU keeps its own start value for it. A node that binds every input writes
 // the same source as before start values were supported (docs/proposals/fmuImportWorkflow.md, stage 2).
-function generateGlue({ description, binaryPath, binaryRelativePath, resources, guid, version, contentHash, inputKeys, outputKeys, boundInputs, givenValues }) {
+function generateGlue({ description, binaryPath, binaryRelativePath, resources, guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms = [], givenValues }) {
     const outputVariables = description.variables.filter((variable) => variable.causality === 'output');
     const fmi3 = description.fmiVersion.startsWith('3.');
     const variable = (entry, key) => `{${cppStringLiteral(key)}, ${cppStringLiteral(entry.name)}, ${entry.valueReference}u, ValueType::${cppValueTypes[entry.type] ?? 'float64'}, Role::${variableRole(entry)}}`;
@@ -132,22 +230,8 @@ function generateGlue({ description, binaryPath, binaryRelativePath, resources, 
         ...outputVariables.map((entry) => row(entry, outputKeys.get(entry.name)))
     ];
     // A number as C++ reads it back exactly: JavaScript's shortest round-trip text is a valid C++ double literal.
-    const valueRows = givenValues.map(({ variable: entry, value }) => `        {${variable(entry, inputKeys.get(entry.name))}, ${/[.eE]/.test(String(value)) ? String(value) : `${value}.0`}}`);
-    return `// Generated by src/fmiResolver.mjs for the imported FMU ${cppStringLiteral(description.modelName)}
-// (guid ${cppStringLiteral(guid)}, version ${cppStringLiteral(version)}, FMI ${description.fmiVersion}, Co-Simulation),
-// running ${cppStringLiteral(binaryRelativePath)}.
-// Content hash ${cppStringLiteral(contentHash)} -- embedded only so replacing the installed FMU's
-// binary in place invalidates Konjugate's build cache instead of silently reusing a stale
-// compiled artifact (see buildCppProvider's caching in engine/src/providerRuntime.cpp).
-// Every declared output is marked setsValue in the resolved implementation's outputs[] (see
-// resolveFmiSource below), so the value the driver reports is read by the engine as the state's
-// algebraic value, not a derivative -- see this file's header comment.
-#include <konjugate/fmiImportedNode.hpp>
-
-std::unique_ptr<konjugate::sdk::v1::NodeProvider> createNodeProvider() {
-    using konjugate::fmi::Role;
-    using konjugate::fmi::ValueType;
-    return konjugate::fmi::${fmi3 ? 'makeImportedFmu3' : 'makeImportedFmu2'}({
+    const valueRows = givenValues.map(({ variable: entry, value }) => `        {${variable(entry, inputKeys.get(entry.name))}, ${cppDouble(value)}}`);
+    const inner = `konjugate::fmi::${fmi3 ? 'makeImportedFmu3' : 'makeImportedFmu2'}({
         ${cppStringLiteral(`fmi.${guid}`)}, ${cppStringLiteral(description.modelName)}, ${cppStringLiteral(guid)},
         ${cppStringLiteral(binaryPath)},
         ${cppStringLiteral(resources)},
@@ -157,7 +241,24 @@ ${rows.join(',\n')}
         {
 ${valueRows.join(',\n')}
         }` : ''}
-    });
+    })`;
+    const hasTransform = boundTransforms.some(Boolean);
+    const body = hasTransform ? generateTransformWrapper(inner, boundInputs, boundTransforms, description.modelName) : `    return ${inner};`;
+    return `// Generated by src/fmiResolver.mjs for the imported FMU ${cppStringLiteral(description.modelName)}
+// (guid ${cppStringLiteral(guid)}, version ${cppStringLiteral(version)}, FMI ${description.fmiVersion}, Co-Simulation),
+// running ${cppStringLiteral(binaryRelativePath)}.
+// Content hash ${cppStringLiteral(contentHash)} -- embedded only so replacing the installed FMU's
+// binary in place invalidates Konjugate's build cache instead of silently reusing a stale
+// compiled artifact (see buildCppProvider's caching in engine/src/providerRuntime.cpp).
+// Every declared output is marked setsValue in the resolved implementation's outputs[] (see
+// resolveFmiSource below), so the value the driver reports is read by the engine as the state's
+// algebraic value, not a derivative -- see this file's header comment.
+#include <konjugate/fmiImportedNode.hpp>${hasTransform ? '\n#include <cmath>' : ''}
+
+std::unique_ptr<konjugate::sdk::v1::NodeProvider> createNodeProvider() {
+    using konjugate::fmi::Role;
+    using konjugate::fmi::ValueType;
+${body}
 }
 `;
 }
@@ -231,6 +332,7 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
         bindingByKey.set(binding.key, binding);
     }
     const boundInputs = [];
+    const boundTransforms = [];
     const givenValues = [];
     for (const variable of inputVariables) {
         const binding = bindingByKey.get(inputKeys.get(variable.name));
@@ -241,11 +343,12 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
             givenValues.push({ variable, value: binding.value });
         } else if (binding) {
             boundInputs.push(variable);
+            boundTransforms.push(validateBindingTransform(binding.transform, variable, description.modelName));
         } else if (variable.start === undefined || !Number.isFinite(variable.start)) {
             throw new FmiResolutionError('fmiResolver.startMissing', { name: description.modelName, causality: variable.causality, variable: variable.name }, 'FMU_BINDING_MISSING');
         }
     }
-    const engineBindings = bindings.filter((binding) => binding.kind !== 'value');
+    const engineBindings = bindings.filter((binding) => binding.kind !== 'value').map(({ transform: _transform, ...rest }) => rest);
 
     const outputs = Array.isArray(implementation.outputs) ? implementation.outputs : [];
     const declaredOutputKeys = new Set(outputs.map((output) => output.key));
@@ -264,7 +367,7 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
 
     const source = generateGlue({
         description, binaryPath: platformBinaryPath, binaryRelativePath: chosen.relativePath,
-        resources: await resourceLocation(fmuRoot, description.fmiVersion), guid, version, contentHash, inputKeys, outputKeys, boundInputs, givenValues
+        resources: await resourceLocation(fmuRoot, description.fmiVersion), guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms, givenValues
     });
 
     // Every FMU output is algebraic (see the file header comment), so this resolver marks each one
@@ -377,6 +480,7 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
         })),
         outputs: outputVariables.map((variable) => ({ key: outputKeys.get(variable.name), name: variable.name, type: variable.type, ...variableExtras(variable) })),
         notExposed: description.notExposed,
+        ...(description.units?.length ? { units: description.units } : {}),
         binary: built ? t(chosen.error ? 'fmiResolver.runsBuild' : 'fmiResolver.runsBuildInPlace', { library: built.record.library }) : describeChosenBinary(chosen, description.fmiVersion),
         about: {
             ...fmuAbout(description, await installedPlatforms(fmuRoot), chosen, await installedBuildSummary(fmuRoot, description), built),
@@ -431,8 +535,9 @@ export async function resolveInstalledFmus(content, { fmuDirectory } = {}, { own
         node.implementation = await resolveFmiSource(node.implementation, fmuDirectory);
     }
     // Start values are the host's to apply, here: the engine never sees the requirement (src/nodeProgram.mjs).
-    // So are the FMUs a project keeps (stage 8): installed in the library when the project was opened.
-    const handled = new Set([fmuStartValuesRequirement, fmuAttachmentsRequirement]);
+    // So are the FMUs a project keeps (stage 8): installed in the library when the project was opened, and binding transforms
+    // (docs/proposals/ssp.md, stage 2), generated into the node provider's C++ source above.
+    const handled = new Set([fmuStartValuesRequirement, fmuAttachmentsRequirement, bindingTransformsRequirement]);
     if (Array.isArray(document.requires) && document.requires.some((entry) => handled.has(entry))) {
         changed = true;
         document.requires = document.requires.filter((entry) => !handled.has(entry));

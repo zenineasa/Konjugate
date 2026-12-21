@@ -245,6 +245,16 @@ test('the Connect to… picker groups what an input can read and gives units (th
     assert.deepEqual(fmuConnectionNotes({ key: 'u', kind: 'state', stateId: 2 }, port, reader, [reader, source]), [], 'Its own state, in its unit, read as it is.');
     assert.deepEqual(fmuConnectionNotes({ key: 'u', kind: 'state', nodeId: 7, stateId: 8 }, { key: 'u', name: 'u' }, reader, [reader, source]), ['Read at the start of each step, so one step late.'], 'An input with no unit warns of none.');
     assert.deepEqual(fmuConnectionNotes({ key: 'u', kind: 'value', value: 1 }, port, reader, [reader, source]), []);
+    // Binding transforms (SSP stage 2): shown plainly on the bound input row instead of "not converted".
+    const mmPort = { key: 'u', name: 'u', unit: 'mm' };
+    assert.deepEqual(fmuConnectionNotes({ key: 'u', kind: 'state', nodeId: 7, stateId: 8, transform: { factor: 1000, offset: 0, from: 'units' } }, mmPort, reader, [reader, source]),
+        ['Transform: × 1000 (m → mm)', 'Read at the start of each step, so one step late.']);
+    assert.deepEqual(fmuConnectionNotes({ key: 'u', kind: 'state', nodeId: 7, stateId: 8, transform: { factor: 2, offset: -1, from: 'linear' } }, { key: 'u', name: 'u', unit: 'm' }, reader, [reader, source]),
+        ['Transform: × 2 − 1', 'Read at the start of each step, so one step late.']);
+    assert.deepEqual(fmuConnectionNotes({ key: 'u', kind: 'state', nodeId: 7, stateId: 8, transform: { map: [[1, 10], [2, 20]], from: 'map' } }, { key: 'u', name: 'u' }, reader, [reader, source]),
+        ['mapped: 1→10, 2→20', 'Read at the start of each step, so one step late.']);
+    assert.deepEqual(fmuConnectionNotes({ key: 'u', kind: 'parameter', sharedParameterId: 3, transform: { factor: 1000, offset: 0, from: 'units' } }, mmPort, reader, [reader, source], [{ id: 3, name: 'Gain', symbol: 'gain', unit: 'm' }]),
+        ['Transform: × 1000 (m → mm)']);
 });
 
 test('a node keeps its FMU in the project by the archive\'s SHA-256, links it when it is over 16 MB, and the file says it requires attachments', () => {

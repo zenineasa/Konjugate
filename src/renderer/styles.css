@@ -2142,6 +2142,7 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .programReadLabel:hover { background: #17262f; }
 .canvas.hideEdgeLabels .programReadLabel { display: none; }
 .fmuPortConnection { grid-column: 1 / -1; color: #c9a86a; font-size: 7px; line-height: 1.4; }
+.fmuPortConnection[data-has-transform="true"] { color: #7cd9cc; }
 .fmuPortConnection:empty { display: none; }
 /* The Run dialog's word on an FMU's steps and its suggested run (stage 6), each with a button that does it. */
 .runFmuNote[hidden] { display: none; }

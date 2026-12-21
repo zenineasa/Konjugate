@@ -8,6 +8,7 @@
 // relationship that sets it. No DOM, so `npm test` runs it.
 
 import { t } from './i18n.mjs';
+import { writeLatex } from './latexReader.mjs';
 import { stateKinds } from './ratesAndUpdates.mjs';
 
 const nodeName = (node) => node.title ?? node.name ?? '';
@@ -140,20 +141,34 @@ export function settingRefusal(target, nodes, edges) {
 const capitalised = (symbol) => `${symbol.charAt(0).toUpperCase()}${symbol.slice(1)}`;
 
 // The one-way relationship that sets `target` (an Update) to the value of `source`, as a project document's edge: named
-// "Target.state = Source.state", its equation the source's value, written as the editor writes a relationship's equation
-// (a binding named source<Symbol>).
-export function settingRelationship({ id, source, target, nodes }) {
+// "Target.state = Source.state", its equation the source's value (or `transform` applied to it: linear `{ factor, offset }` or
+// `{ map: [[from, to], …] }`, docs/proposals/ssp.md, stage 2), written as the editor writes a relationship's equation (a binding
+// named source<Symbol>).
+export function settingRelationship({ id, source, target, nodes, transform = null }) {
     const sourceNode = nodes.find((node) => node.id === source.nodeId);
     const targetNode = nodes.find((node) => node.id === target.nodeId);
     const sourceState = sourceNode.states.find((state) => state.id === source.stateId);
     const targetState = targetNode.states.find((state) => state.id === target.stateId);
     const symbol = `source${capitalised(sourceState.symbol)}`;
-    const latex = `\\mathrm{${symbol}}`;
+    let mathJson = symbol;
+    if (transform?.map?.length) {
+        // Round to nearest integer before comparing (matching TransformedFmuProvider's std::floor(raw + 0.5)).
+        // The equation language requires a final \text{otherwise} branch and has no custom-message fail operation;
+        // 0 / 0 produces NaN so the engine fails the run ("A node's own part produced a value that is not a finite number.").
+        const rounded = ['Floor', ['Add', symbol, 0.5]];
+        mathJson = ['Which', ...transform.map.flatMap(([from, to]) => [['Equal', rounded, from], to]), 'True', ['Divide', 0, 0]];
+    } else if (transform && (transform.factor !== undefined || transform.offset !== undefined)) {
+        const factor = transform.factor ?? 1;
+        const offset = transform.offset ?? 0;
+        const scaled = factor === 1 ? symbol : ['Multiply', factor, symbol];
+        mathJson = offset === 0 ? scaled : ['Add', scaled, offset];
+    }
+    const latex = writeLatex(mathJson);
     return {
         id, name: `${nodeName(targetNode)}.${targetState.symbol} = ${nodeName(sourceNode)}.${sourceState.symbol}`,
         source: { nodeId: source.nodeId, stateId: source.stateId }, target: { nodeId: target.nodeId, stateId: target.stateId },
         directionality: 'directed', equation: latex,
-        equationModel: { latex, output: { role: 'target', stateId: target.stateId }, bindings: [{ kind: 'state', role: 'source', nodeId: source.nodeId, stateId: source.stateId, symbol }], mathJson: symbol },
+        equationModel: { latex, output: { role: 'target', stateId: target.stateId }, bindings: [{ kind: 'state', role: 'source', nodeId: source.nodeId, stateId: source.stateId, symbol }], mathJson },
         parameters: []
     };
 }

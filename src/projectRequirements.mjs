@@ -10,6 +10,7 @@
 export const knownProjectRequirements = Object.freeze([
     'fmuStartValues', // src/nodeProgram.mjs
     'fmuAttachments', // src/nodeProgram.mjs
+    'bindingTransforms', // src/nodeProgram.mjs
     'settlingNodePrograms', // src/nodeProgram.mjs
     'resets', // src/resets.mjs
     'resetCrossings', // src/resets.mjs

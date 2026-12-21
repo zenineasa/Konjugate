@@ -5497,7 +5497,12 @@ function renderNodeProgram(node) {
             }, (after) => t('cards.node.undo.shared', { input: inputName, symbol: after.sharedParameters.at(-1).symbol })));
             const connection = document.createElement('small');
             connection.className = 'fmuPortConnection';
-            connection.textContent = fmuConnectionNotes(binding, port, definition, nodes).join(' ');
+            const hasTransform = Boolean(binding?.transform && typeof binding.transform === 'object' && !Array.isArray(binding.transform));
+            connection.textContent = fmuConnectionNotes(binding, port, definition, nodes, model.sharedParameters).join(hasTransform ? ' · ' : ' ');
+            if (hasTransform) {
+                connection.dataset.hasTransform = 'true';
+                connection.title = t('nodeProgram.connection.transformHint');
+            }
             row.append(name, reads, value, share, about, connection, rowError(errors.inputs[index] ?? []));
         } else {
             row.append(
@@ -21668,6 +21673,75 @@ async function settleClearOfDrawnModel(object) {
 window.__debugFmuDrop = (path, clientX, clientY) => addFmuToModel({ path, position: modelPointUnder({ clientX, clientY }) }).then(Boolean);
 window.__debugFmuAdditionsUnderway = () => fmuAdditionsUnderway;
 
+// Add › SSP… and a drop of an .ssp/.ssd on the canvas (docs/proposals/ssp.md, stage 2): places the system as a component instance
+// in the open project (its definition kept in the project, its system connectors the component's ports), and shows the same
+// import report File › Open… shows.
+async function addSspToModel({ file = null, token = null, position = null } = {}) {
+    if (activeResult) {
+        showFmuNotice(t('notices.fmu.closeResults'), [t('notices.fmu.closeResultsWhy')]);
+        return null;
+    }
+    if (document.documentElement.hasAttribute('data-web-edition')) {
+        showFmuNotice(t('ssp.open.desktopOnly', { file: '' }), [t('ssp.open.desktopOnlyWhy')], { desktopOnly: true });
+        return null;
+    }
+    const offered = file
+        ? await window.extensions.offerDroppedSsp?.(file)
+        : token
+            ? await window.extensions.offerSspToken?.(token)
+            : await window.extensions.offerSsp?.();
+    if (!offered) return null;
+    if (offered.error) {
+        showFmuNotice(offered.desktopOnly ? t('ssp.open.desktopOnly', { file: '' }) : t('ssp.add.notAdded'), [offered.error], { desktopOnly: Boolean(offered.desktopOnly) });
+        return null;
+    }
+    const offer = offered.ssp;
+    const readable = offer.variants.filter((variant) => !variant.error);
+    const chosen = readable.length > 1 || offer.variants.length > 1 ? await chooseSspVariant(offer) : readable[0];
+    if (!chosen) return null;
+    projectWork.begin('opening', offer.fileName);
+    let imported;
+    try {
+        imported = await window.projectFiles.importSsp(offer.token, chosen.ssdName);
+    } finally {
+        projectWork.end();
+    }
+    $('#fmuNotice').hidden = true;
+    installedFmus = null;
+    const { sspImport: _report, ...componentDoc } = imported.document;
+    let placed = null;
+    applyDocumentChange((document) => {
+        const result = placeComponent(document, componentDoc, {
+            parentSubsystemId: activeSubsystemId,
+            position: position ?? freePlacementPosition(),
+            name: imported.name
+        });
+        const definition = result.document.subsystemDefinitions?.find((item) => item.id === result.definitionId);
+        if (definition) {
+            const isSsd = offer.fileName.toLowerCase().endsWith('.ssd');
+            definition.sspOrigin = {
+                kind: isSsd ? 'ssd' : 'ssp',
+                source: offer.fileName,
+                fileName: offer.fileName,
+                ...(imported.sourceSha256 ? { sha256: imported.sourceSha256 } : {}),
+                ...(chosen.ssdName !== 'SystemStructure.ssd' ? { variant: chosen.ssdName } : {})
+            };
+        }
+        placed = result.subsystemId;
+        return result.document;
+    }, t('ssp.add.undo', { name: imported.name }));
+    if (placed !== null) {
+        if (subsystemObjects.get(placed)) bringIntoViewWithLabel(subsystemObjects.get(placed));
+        selectSubsystem(placed);
+        $('#statusText').textContent = t('ssp.add.added', { name: imported.name, file: offer.fileName });
+        showSspReport(imported.report);
+    }
+    return placed;
+}
+window.extensions.onSspDropAsked?.(({ token, clientX, clientY }) => {
+    addSspToModel({ token, position: modelPointUnder({ clientX, clientY }) });
+});
+
 // A node just placed, and the label to its right, fitted into the view when either stands outside it.
 function bringIntoViewWithLabel(object) {
     const outside = (point) => {
@@ -25217,12 +25291,27 @@ function sspReportLine(item) {
 function showSspReport(report) {
     const items = report?.notBroughtIn ?? [];
     const renamed = report?.renamed ?? [];
+    const conversions = report?.unitConversions ?? [];
     $('#sspReportTitle').textContent = t('ssp.report.title', { name: report?.name ?? '' });
-    $('#sspReportSummary').textContent = items.length || renamed.length
+    $('#sspReportSummary').textContent = items.length || renamed.length || conversions.length
         ? t('ssp.report.summary', { count: items.filter((item) => item.kind !== 'notKept').length })
         : t('ssp.report.everything');
     const groups = $('#sspReportGroups');
     groups.replaceChildren();
+    if (conversions.length) {
+        const heading = document.createElement('h3');
+        heading.textContent = t('ssp.report.group.unitConversions', { count: conversions.length });
+        const list = document.createElement('ul');
+        list.dataset.kind = 'unitConversions';
+        list.replaceChildren(...conversions.map((item) => {
+            const entry = document.createElement('li');
+            entry.textContent = item.offset
+                ? t('ssp.report.unitConversionOffset', { name: item.name, from: item.from, to: item.to, factor: item.factor, offset: item.offset })
+                : t('ssp.report.unitConversion', { name: item.name, from: item.from, to: item.to, factor: item.factor });
+            return entry;
+        }));
+        groups.append(heading, list);
+    }
     for (const kind of ['refused', 'notYet', 'notKept']) {
         const inKind = items.filter((item) => item.kind === kind);
         if (!inKind.length) continue;
@@ -29806,9 +29895,14 @@ $('#addFmuFromFile').addEventListener('click', () => {
     hideCards();
     addFmuToModel();
 });
+$('#addSspFromFile').addEventListener('click', () => {
+    hideCards();
+    addSspToModel();
+});
 $('#closeFmuNotice').addEventListener('click', () => { $('#fmuNotice').hidden = true; });
-// A .fmu dropped on the canvas becomes a node where it lands; any other file is said not to be one.
+// A .fmu dropped on the canvas becomes a node where it lands, an .ssp/.ssd becomes a component instance; any other file is said not to be one.
 const droppedFmu = (event) => [...(event.dataTransfer?.files ?? [])].find((file) => file.name.toLowerCase().endsWith('.fmu')) ?? null;
+const droppedSsp = (event) => [...(event.dataTransfer?.files ?? [])].find((file) => /\.(ssp|ssd)$/i.test(file.name)) ?? null;
 canvas.addEventListener('dragover', (event) => {
     if ([...(event.dataTransfer?.items ?? [])].some((item) => item.kind === 'file')) {
         event.preventDefault();
@@ -29819,9 +29913,18 @@ canvas.addEventListener('drop', (event) => {
     if (!(event.dataTransfer?.files?.length)) return;
     // Taken here whatever the file, so a dropped file never replaces the page.
     event.preventDefault();
-    const file = droppedFmu(event);
-    if (!file) {
+    const fmuFile = droppedFmu(event);
+    const sspFile = fmuFile ? null : droppedSsp(event);
+    if (!fmuFile && !sspFile) {
         showFmuNotice(t('notices.fmu.onlyFmu'), [t('notices.fmu.onlyFmuWhy')]);
+        return;
+    }
+    if (sspFile) {
+        if (document.documentElement.hasAttribute('data-web-edition')) {
+            showFmuNotice(t('ssp.open.desktopOnly', { file: sspFile.name }), [t('ssp.open.desktopOnlyWhy')], { desktopOnly: true });
+            return;
+        }
+        addSspToModel({ file: sspFile, position: modelPointUnder(event) });
         return;
     }
     // The web edition has no FMUs, and says so.
@@ -29829,9 +29932,9 @@ canvas.addEventListener('drop', (event) => {
         addFmuToModel({ installed: { error: t('notices.fmu.desktopOnlyShort'), desktopOnly: true } });
         return;
     }
-    const path = window.extensions.pathForFile?.(file) ?? null;
+    const path = window.extensions.pathForFile?.(fmuFile) ?? null;
     if (!path) {
-        showFmuNotice(t('notices.fmu.notAdded'), [t('notices.fmu.noPath', { file: file.name })]);
+        showFmuNotice(t('notices.fmu.notAdded'), [t('notices.fmu.noPath', { file: fmuFile.name })]);
         return;
     }
     addFmuToModel({ path, position: modelPointUnder(event) });

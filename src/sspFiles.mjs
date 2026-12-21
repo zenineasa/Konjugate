@@ -5,7 +5,7 @@
 // before this is asked, and here the file found is resolved through any links and must still lie inside the folder (resolved the
 // same way), be a plain file, and be no larger than a file in an .ssp may be. Node only (src/main.mjs and the tests).
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
@@ -37,8 +37,10 @@ export async function sspPackageAtPath(path) {
     const ssp = /\.ssp$/i.test(path);
     if (!info.isFile() || info.size > (ssp ? sspLimits.archiveBytes : sspLimits.fileBytes)) throw new SspError('ssp.tooLarge', { file: fileName }, 'SSP_LIMIT');
     const bytes = new Uint8Array(await readFile(path));
-    if (ssp) return readSspArchive(bytes, { fileName });
-    return bareSsdPackage(bytes, { fileName, readFile: bareSsdFileReader(dirname(path)) });
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const pkg = ssp ? readSspArchive(bytes, { fileName }) : bareSsdPackage(bytes, { fileName, readFile: bareSsdFileReader(dirname(path)) });
+    pkg.sha256 = sha256;
+    return pkg;
 }
 
 // Paths a window names by token: each token is taken once, lapses after `lifetimeMs`, and only the newest `maximum` are kept.

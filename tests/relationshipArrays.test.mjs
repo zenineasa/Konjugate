@@ -28,7 +28,7 @@ import { chunkedModelRequirement } from '../src/projectFileForms.mjs';
 import { englishText } from '../src/i18n.mjs';
 import { contentForEngine, rootPortSignalsRequirement } from '../src/components.mjs';
 import { engineDocument, stripEdgeGroups } from '../src/edgeGroups.mjs';
-import { fmuAttachmentsRequirement, fmuStartValuesRequirement, settlingNodeProgramsRequirement } from '../src/nodeProgram.mjs';
+import { bindingTransformsRequirement, fmuAttachmentsRequirement, fmuStartValuesRequirement, settlingNodeProgramsRequirement } from '../src/nodeProgram.mjs';
 import { resetCrossingsRequirement, resetsRequirement } from '../src/resets.mjs';
 import { equalityToleranceRequirement } from '../src/equalityTolerance.mjs';
 import { pluginReferencesIn } from '../src/pluginReferences.mjs';
@@ -188,7 +188,7 @@ test('stored back as separate relationships, a model opens in the released apps'
 
 test('this version names a requires entry it does not know when it opens a project, and knows every one it writes', () => {
     assert.deepEqual([...knownProjectRequirements].sort(), [
-        fmuStartValuesRequirement, fmuAttachmentsRequirement, settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement,
+        fmuStartValuesRequirement, fmuAttachmentsRequirement, bindingTransformsRequirement, settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement,
         rootPortSignalsRequirement, relationshipArraysRequirement, chunkedModelRequirement, equalityToleranceRequirement
     ].sort());
     assert.equal(unknownProjectRequirement({ requires: ['resets', relationshipArraysRequirement, chunkedModelRequirement] }), null);

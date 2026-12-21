@@ -693,7 +693,7 @@ export const writeSsb = (dictionary, { version = dictionary.version ?? '2.0' } =
 // The factor and offset taking a value in unit `from` to unit `to` (to = factor · from + offset), or null when the two are not the
 // same quantity (different exponents) or one is not known. `units` is the file's ssc:Unit list.
 export function unitConversion(from, to, units) {
-    const find = (name) => (units ?? []).find((unit) => unit.name === name);
+    const find = (name) => (units ?? []).find((unit) => unit.name === name && unit.baseUnit);
     const a = find(from);
     const b = find(to);
     if (!a || !b) return null;
@@ -708,21 +708,24 @@ export function unitConversion(from, to, units) {
 // ---- Parameter bindings and their priority (5.2.3) ------------------------------------------------------------------------
 // Every value a system's parameter bindings give, by hierarchical name from `system` (an element's own connector "C.k", a nested
 // one "S.C.k", one of the system's own connectors "k"). At one level a later binding wins over an earlier one; a binding of an
-// outer system wins over one of an element inside it (applied after it). A binding with a mapping gives only its mapped values,
-// under the names they are mapped to, each through its transformation; a prefix is put before every name of its set first.
-// `readFile(path, base)` gives the text of a file a binding names (its `source`, resolved against `base`: 'SSD' or the component's
-// source), or throws. Returns { values: Map(name → { value, type, unit, origin }), problems: [{ name, origin, reason, values? }] }:
-// `origin` says where a value came from (the binding's file or "inline"), `problems` what could not be read.
-export function resolveParameterValues(system, { readFile = () => { throw new SspError('ssp.noFile', {}, 'SSP_MISSING_FILE'); } } = {}) {
+// outer system wins over one of an element inside it (applied after it). For a component referencing an SSD or SSP (SSP 2.0.1
+// §5.2.3), bindings on the component count as top-level bindings of the referenced system, applied after that system's own
+// bindings so they win over them, and still under the enclosing system's bindings. A binding with a mapping gives only its mapped
+// values, under the names they are mapped to, each through its transformation; a prefix is put before every name of its set first.
+// `readFile(path, { base, component })` gives the text of a file a binding names (its `source`, resolved against `base`: 'SSD' or
+// the component's source), or throws. `resolveSystem(component)` optionally returns `{ system, readFile?, units? }` for a
+// component referencing an SSD/SSP. Returns { values: Map(name → { parameter, transformation, suppressUnitConversion, origin, units }),
+// problems: [{ name, origin, error }] }.
+export function resolveParameterValues(system, { readFile = () => { throw new SspError('ssp.noFile', {}, 'SSP_MISSING_FILE'); }, resolveSystem = null, units = [] } = {}) {
     const values = new Map();
     const problems = [];
-    const applyBindings = (item, prefixPath, component) => {
+    const applyBindings = (item, prefixPath, component, reader, ownerUnits) => {
         for (const binding of item.parameterBindings ?? []) {
             let set = binding.values;
             const origin = binding.source ?? 'inline';
             if (!set && binding.source !== undefined) {
                 try {
-                    set = parseSsv(readFile(binding.source, { base: binding.sourceBase ?? 'SSD', component }), binding.source);
+                    set = parseSsv(reader(binding.source, { base: binding.sourceBase ?? 'SSD', component }), binding.source);
                 } catch (error) {
                     problems.push({ name: prefixPath || item.name, origin, error });
                     continue;
@@ -732,40 +735,55 @@ export function resolveParameterValues(system, { readFile = () => { throw new Ss
             let mapping = binding.mapping?.inline ?? null;
             if (!mapping && binding.mapping?.source !== undefined) {
                 try {
-                    mapping = parseSsm(readFile(binding.mapping.source, { base: binding.mapping.sourceBase ?? 'SSD', component }), binding.mapping.source);
+                    mapping = parseSsm(reader(binding.mapping.source, { base: binding.mapping.sourceBase ?? 'SSD', component }), binding.mapping.source);
                 } catch (error) {
                     problems.push({ name: prefixPath || item.name, origin: binding.mapping.source, error });
                     continue;
                 }
             }
             const prefix = binding.prefix ?? '';
+            const setUnits = [...(set.units ?? []), ...(ownerUnits ?? [])];
             for (const parameter of set.parameters) {
                 const named = `${prefix}${parameter.name}`;
                 const targets = mapping ? mapping.entries.filter((entry) => entry.source === named) : [{ target: named, transformation: null }];
                 for (const target of targets) {
                     const name = prefixPath ? `${prefixPath}.${target.target}` : target.target;
-                    values.set(name, { parameter, transformation: target.transformation ?? null, suppressUnitConversion: target.suppressUnitConversion ?? false, origin, units: set.units ?? [] });
+                    values.set(name, { parameter, transformation: target.transformation ?? null, suppressUnitConversion: target.suppressUnitConversion ?? false, origin, units: setUnits });
                 }
             }
         }
     };
-    const visit = (item, path) => {
+    const visit = (item, path, reader, ownerUnits, extraBindings = null, extraComponent = null, extraReader = null) => {
         for (const child of item.elements ?? []) {
             const childPath = path ? `${path}.${child.name}` : child.name;
-            if (child.kind === 'system') visit(child, childPath);
-            else applyBindings(child, childPath, child);
+            if (child.kind === 'system') {
+                visit(child, childPath, reader, ownerUnits);
+            } else {
+                const referenced = resolveSystem ? resolveSystem(child) : null;
+                if (referenced?.system) {
+                    visit(referenced.system, childPath, referenced.readFile ?? reader, referenced.units ?? ownerUnits, child.parameterBindings, child, reader);
+                } else {
+                    applyBindings(child, childPath, child, reader, ownerUnits);
+                }
+            }
         }
         // The system's own bindings last: they win over everything inside it.
-        applyBindings(item, path, null);
+        applyBindings(item, path, null, reader, ownerUnits);
+        // Bindings on a component referencing an SSD/SSP act as top-level bindings of that system, winning over its own.
+        if (extraBindings?.length) {
+            applyBindings({ name: extraComponent?.name ?? item.name, parameterBindings: extraBindings }, path, extraComponent, extraReader ?? reader, ownerUnits);
+        }
     };
-    visit(system, '');
+    visit(system, '', readFile, units);
     return { values, problems };
 }
 
 // A parameter's value as Konjugate takes it: one finite number, or { reason } saying why not (a String, Binary or array; an
-// Enumeration, whose items are names). Booleans as 1 or 0; a linear transformation applied; an integer mapping applied.
-export function parameterNumber(entry) {
-    const { parameter, transformation } = entry;
+// Enumeration, whose items are names). Booleans as 1 or 0. Per SSP 2.0.1 §5.3.2, automatic unit conversion runs *before* a linear
+// transformation (`target = lFactor * (uFactor * source + uOffset) + lOffset`). Integer/boolean mappings match after rounding to the
+// nearest integer (`Math.floor(value + 0.5)`).
+export function parameterNumber(entry, { targetUnit = null, convertUnit = null } = {}) {
+    const { parameter, transformation, suppressUnitConversion = false, units = [] } = entry;
     if (!parameter.type) return { reason: 'noValue' };
     if (['String', 'Binary'].includes(parameter.type)) return { reason: 'type', type: parameter.type };
     if (parameter.type === 'Enumeration') return { reason: 'enumeration' };
@@ -775,10 +793,26 @@ export function parameterNumber(entry) {
     if (parameter.type === 'Boolean') value = text === 'true' || text === '1' ? 1 : text === 'false' || text === '0' ? 0 : NaN;
     else value = text === 'INF' ? Infinity : text === '-INF' ? -Infinity : Number(text);
     if (!Number.isFinite(value)) return { reason: 'notNumber', text };
-    if (transformation?.kind === 'linear') value = (transformation.factor ?? 1) * value + (transformation.offset ?? 0);
-    else if (transformation?.kind === 'integer' || transformation?.kind === 'boolean') {
-        const found = transformation.entries.find((item) => Number(item.source === true ? 1 : item.source === false ? 0 : item.source) === value);
+    const applyUnitConversion = () => {
+        const fromUnit = parameter.unit;
+        if (!fromUnit || !targetUnit || fromUnit === targetUnit || suppressUnitConversion) return null;
+        const conversion = convertUnit ? convertUnit(fromUnit, targetUnit, units) : unitConversion(fromUnit, targetUnit, units);
+        if (!conversion) return { reason: 'unitConversion', fromUnit, toUnit: targetUnit };
+        value = conversion.factor * value + conversion.offset;
+        return null;
+    };
+    if (transformation?.kind === 'linear') {
+        const unitError = applyUnitConversion();
+        if (unitError) return unitError;
+        value = (transformation.factor ?? 1) * value + (transformation.offset ?? 0);
+    } else if (transformation?.kind === 'integer' || transformation?.kind === 'boolean') {
+        const rounded = Math.floor(value + 0.5);
+        const found = transformation.entries.find((item) => Number(item.source === true ? 1 : item.source === false ? 0 : item.source) === rounded);
         if (found) value = Number(found.target === true ? 1 : found.target === false ? 0 : found.target);
     } else if (transformation) return { reason: 'enumeration' };
+    else {
+        const unitError = applyUnitConversion();
+        if (unitError) return unitError;
+    }
     return { value };
 }

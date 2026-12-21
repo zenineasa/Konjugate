@@ -248,6 +248,15 @@ contextBridge.exposeInMainWorld('extensions', {
     install: () => ipcRenderer.invoke('packageInstall'),
     // Add › FMU… and a dropped .fmu: the FMU at `path` (or one the person picks) made ready to be a node, { guid, version, name, reused }.
     addFmu: (path = null) => ipcRenderer.invoke('packageAddFmu', { path }),
+    // Add › SSP… (main-process file dialog) and a dropped .ssp/.ssd File (path derived here via webUtils.getPathForFile, never a
+    // string from page JS): offers the systems the file holds, { ssp: { token, fileName, variants } }.
+    offerSsp: () => ipcRenderer.invoke('packageOfferSsp'),
+    offerDroppedSsp: (file) => {
+        const filePath = file && typeof file === 'object' ? webUtils.getPathForFile(file) : null;
+        return filePath ? ipcRenderer.invoke('packageOfferDroppedSsp', { path: filePath }) : null;
+    },
+    offerSspToken: (token) => ipcRenderer.invoke('packageOfferSspToken', { token }),
+    onSspDropAsked: (callback) => ipcRenderer.on('sspDropAsked', (_event, detail) => callback(detail)),
     // An installed FMU built from its sources on this computer (docs/proposals/sourceFmuImport.md): { status, message?, log?, record? }.
     buildFmu: (guid, version, { force = false, prefer = false } = {}) => ipcRenderer.invoke('packageBuildFmu', { guid, version, force, prefer }),
     useOwnFmuBinary: (archiveSha256) => ipcRenderer.invoke('packageUseOwnFmuBinary', { archiveSha256 }),

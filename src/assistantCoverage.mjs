@@ -238,6 +238,7 @@ export const assistantCoverage = Object.freeze([
     { id: 'termParameters', fields: parameterFields('nodes[].sourceTerms[].parameters'), label: 'makes', operations: ['addSourceTerm', 'updateParameter', 'removeEntity'], context: 'nodes[].sourceTerms[].parameters[].value', rule: 'equations' },
     { id: 'termProgram', paths: ['nodes[].sourceTerms[].implementation'], label: 'makes', operations: ['writeProgram', 'bindPort'], context: 'nodes[].sourceTerms[].program', rule: 'programs' },
     { id: 'nodeProgram', paths: ['nodes[].implementation'], label: 'makes', operations: ['writeProgram', 'bindPort', 'addFmuNode'], context: 'nodes[].program', rule: 'programs' },
+    { id: 'bindingTransforms', paths: ['nodes[].implementation.bindings[].transform'], label: 'leaves', why: 'a unit conversion or linear or mapping transformation on an FMU input binding, from an imported SSP connection' },
     {
         id: 'nodeResets', fields: resetFields('nodes[].resets'), paths: resetPaths('nodes[].resets'), label: 'makes', operations: ['addReset', 'updateReset', 'removeEntity'],
         context: 'nodes[].resets[].when', rule: 'resets'
@@ -323,6 +324,7 @@ export const assistantCoverage = Object.freeze([
         label: 'makes', operations: ['addSubsystem', 'placeComponent', 'updateSubsystem'], context: 'subsystems[].instances', rule: 'subsystems'
     },
     { id: 'componentLink', paths: ['subsystemDefinitions[].link'], label: 'makes', operations: ['placeComponent', 'updateSubsystem'], context: 'subsystems[].linked', rule: 'subsystems' },
+    { id: 'sspOrigin', paths: ['subsystemDefinitions[].sspOrigin'], label: 'leaves', why: 'whether a component definition came from a nested SSP System, SSD or package, kept for export' },
     { id: 'instanceParameterValues', paths: ['subsystems[].parameterValues'], label: 'makes', operations: ['updateSubsystem'], context: 'subsystems[].parameters', rule: 'subsystems' },
     { id: 'exposedParameters', fields: ['sharedParameters[].exposed'], label: 'makes', operations: ['exposeParameter'], context: 'subsystems[].parameters', rule: 'subsystems' },
     // Written by the app as it expands a definition into the model: each entity's id in the definition's document, and the instance a

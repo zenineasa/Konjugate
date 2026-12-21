@@ -120,6 +120,28 @@ function variableDetails({ description, unit, declaredType, min, max }, unitsByT
     }).filter(([, value]) => value !== undefined));
 }
 
+// Unit definitions with SI BaseUnit exponents, factor and offset (FMI 2.0 §2.2.2, FMI 3.0 §2.4.3), matching the shape
+// src/sspModel.mjs's unitConversion reads.
+const baseUnitExponents = ['kg', 'm', 's', 'A', 'K', 'mol', 'cd', 'rad'];
+function parseUnitDefinitions(root) {
+    return asArray(root.UnitDefinitions?.Unit).map((unit) => {
+        const name = textAttribute(unit?.['@_name']);
+        if (!name) return null;
+        const base = asArray(unit.BaseUnit)[0];
+        if (base === undefined || base === null) return { name };
+        const baseUnit = {};
+        for (const exponent of baseUnitExponents) {
+            const value = numberAttribute(base[`@_${exponent}`]);
+            if (value !== undefined && Number.isInteger(value)) baseUnit[exponent] = value;
+        }
+        const factor = numberAttribute(base['@_factor']);
+        if (factor !== undefined) baseUnit.factor = factor;
+        const offset = numberAttribute(base['@_offset']);
+        if (offset !== undefined) baseUnit.offset = offset;
+        return { name, baseUnit };
+    }).filter(Boolean);
+}
+
 // The fixed step an FMI 2.0 FMU exported by Konjugate says in its vendor annotation (<Tool name="Konjugate"><CoSimulation
 // fixedInternalStepSize="…"/>), or undefined: another tool's annotations are not read.
 function konjugateFixedStep(root) {
@@ -171,6 +193,7 @@ function parseFmi2(root) {
         });
     }
 
+    const units = parseUnitDefinitions(root);
     return {
         fmiVersion: '2.0',
         guid,
@@ -180,6 +203,7 @@ function parseFmi2(root) {
         modelExchange: root.ModelExchange !== undefined,
         variables,
         notExposed,
+        ...(units.length ? { units } : {}),
         ...modelInformation(root),
         // The C files its Co-Simulation sources are built from (FMI 2.0 §2.3), relative to sources/: what Konjugate builds it from
         // when no buildDescription.xml says more (docs/proposals/sourceFmuImport.md).
@@ -244,6 +268,7 @@ function parseFmi3(root) {
         }
     }
 
+    const units = parseUnitDefinitions(root);
     return {
         fmiVersion: '3.0',
         guid: instantiationToken,
@@ -253,6 +278,7 @@ function parseFmi3(root) {
         modelExchange: root.ModelExchange !== undefined,
         variables,
         notExposed,
+        ...(units.length ? { units } : {}),
         ...modelInformation(root),
         coSimulation: {
             canHandleVariableCommunicationStepSize: flag(root.CoSimulation['@_canHandleVariableCommunicationStepSize']),

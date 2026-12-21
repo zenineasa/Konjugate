@@ -2846,7 +2846,57 @@ async function sspOpenOffer(path) {
     return { ssp: { token, fileName: basename(path), variants } };
 }
 
+// Add › SSP… (docs/proposals/ssp.md, stage 2): always opens a main-process file dialog (never takes a path from the renderer),
+// offers the systems the file holds with a token in pendingSspOpens, and the renderer then calls projectImportSsp with that token.
+ipcMain.handle('packageOfferSsp', async (event) => {
+    const result = await dialog.showOpenDialog(getWindowFromEvent(event), {
+        title: t('dialog.addSsp'), properties: ['openFile'], filters: [{ name: 'SSP', extensions: ['ssp', 'ssd'] }]
+    });
+    if (result.canceled || !result.filePaths.length) return null;
+    const [chosenPath] = result.filePaths;
+    if (!isSspPath(chosenPath)) return { error: t('main.error.notAnSsp', { name: basename(chosenPath) }) };
+    try {
+        return await sspOpenOffer(chosenPath);
+    } catch (error) {
+        return { error: t('ssp.add.couldNotBeAdded', { file: basename(chosenPath), reason: localizedMessage(error) }) };
+    }
+});
+
+// A drop of an .ssp/.ssd on the canvas: preload derives `path` solely via webUtils.getPathForFile(droppedFile) (never a string from
+// page JS), matching welcomeOpenDropped; main validates it and mints a token in pendingSspOpens.
+const pendingDroppedSspOffers = createTokenStore();
+ipcMain.handle('packageOfferDroppedSsp', async (_event, { path } = {}) => {
+    if (typeof path !== 'string' || !path || !isSspPath(path)) {
+        return { error: t('main.error.notAnSsp', { name: typeof path === 'string' ? basename(path) : '' }) };
+    }
+    try {
+        return await sspOpenOffer(path);
+    } catch (error) {
+        return { error: t('ssp.add.couldNotBeAdded', { file: basename(path), reason: localizedMessage(error) }) };
+    }
+});
+
+ipcMain.handle('packageOfferSspToken', async (_event, { token } = {}) => {
+    if (typeof token !== 'string') return { error: t('ssp.open.gone') };
+    const path = pendingDroppedSspOffers.take(token);
+    if (!path) return { error: t('ssp.open.gone') };
+    try {
+        return await sspOpenOffer(path);
+    } catch (error) {
+        return { error: t('ssp.add.couldNotBeAdded', { file: basename(path), reason: localizedMessage(error) }) };
+    }
+});
+
+if (process.argv.includes('--interaction-test')) {
+    app.on('interaction-ssp-drop', (win, path, clientX, clientY) => {
+        if (!win || win.isDestroyed() || typeof path !== 'string' || !isSspPath(path)) return;
+        const token = pendingDroppedSspOffers.put(path);
+        win.webContents.send('sspDropAsked', { token, clientX, clientY });
+    });
+}
+
 ipcMain.handle('projectImportSsp', async (event, { token, ssdName } = {}) => {
+    if (typeof token !== 'string' || typeof ssdName !== 'string') throw new LocalizedError('ssp.open.gone');
     const path = pendingSspOpens.take(token);
     if (!path) throw new LocalizedError('ssp.open.gone');
     event.sender.send('projectWork', { kind: 'opening', fileName: basename(path) });
@@ -2866,7 +2916,7 @@ ipcMain.handle('projectImportSsp', async (event, { token, ssdName } = {}) => {
             }
         }
     });
-    return { ...imported, fileName: basename(path), declined };
+    return { ...imported, fileName: basename(path), sourceSha256: pkg.sha256 ?? null, declined };
 });
 
 ipcMain.handle('packageList', async () => {

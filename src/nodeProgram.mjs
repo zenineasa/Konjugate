@@ -36,9 +36,39 @@ export function nodeProgramInputCandidates(node, nodes, sharedParameters) {
     return candidates;
 }
 
-// What an FMU's input row says of what it reads (stage 5): a unit that differs from the input's own, warned and not converted,
-// and, when it reads another node's state, when it reads it: at the start of each step, so one step late.
-export function fmuConnectionNotes(binding, port, node, nodes) {
+// Plain-text description of a binding's optional `transform` (docs/proposals/ssp.md, stage 2) for the FMU card's bound input row,
+// e.g. "Transform: × 1000 (m → mm)" or "mapped: 1→10, 2→20". Null when the binding has no transform.
+export function fmuBindingTransformNote(binding, port, sourceUnit = '') {
+    if (!bindingHasTransform(binding)) return null;
+    const { transform } = binding;
+    if (Array.isArray(transform.map) && transform.map.length) {
+        const shown = transform.map.slice(0, 5).map(([from, to]) => `${from}→${to}`).join(', ');
+        const entries = transform.map.length > 5 ? `${shown}, …` : shown;
+        return t('nodeProgram.connection.mapped', { entries });
+    }
+    const factor = Number.isFinite(transform.factor) ? Number(transform.factor.toPrecision(12)) : 1;
+    const offset = Number.isFinite(transform.offset) ? Number(transform.offset.toPrecision(12)) : 0;
+    let expr;
+    if (factor === 1 && offset > 0) expr = `+ ${offset}`;
+    else if (factor === 1 && offset < 0) expr = `− ${Math.abs(offset)}`;
+    else if (offset === 0) expr = `× ${factor}`;
+    else if (offset > 0) expr = `× ${factor} + ${offset}`;
+    else expr = `× ${factor} − ${Math.abs(offset)}`;
+    if (sourceUnit && port?.unit && sourceUnit !== port.unit) {
+        return t('nodeProgram.connection.transformUnits', { transform: expr, from: sourceUnit, to: port.unit });
+    }
+    return t('nodeProgram.connection.transform', { transform: expr });
+}
+
+// What an FMU's input row says of what it reads (stage 5): a transform applied to the value (SSP stage 2), a unit that differs
+// from the input's own (warned when not converted), and, when it reads another node's state, when it reads it: at the start of
+// each step, so one step late.
+export function fmuConnectionNotes(binding, port, node, nodes, sharedParameters = []) {
+    if (binding?.kind === 'parameter') {
+        const shared = (sharedParameters ?? []).find((candidate) => candidate.id === binding.sharedParameterId);
+        const transformNote = fmuBindingTransformNote(binding, port, shared?.unit ?? '');
+        return transformNote ? [transformNote] : [];
+    }
     if (binding?.kind !== 'state' || binding.stateId === null || binding.stateId === undefined) return [];
     const owner = binding.nodeId === undefined || binding.nodeId === null ? node : nodes.find((candidate) => candidate.id === binding.nodeId);
     const state = owner?.states?.find((candidate) => candidate.id === binding.stateId);
@@ -46,7 +76,12 @@ export function fmuConnectionNotes(binding, port, node, nodes) {
     const notes = [];
     const name = owner === node ? `this.${state.symbol}` : `${owner.title ?? owner.name}.${state.symbol}`;
     const unit = state.unit ?? '';
-    if (port?.unit && unit !== port.unit) notes.push(unit ? t('nodeProgram.connection.otherUnit', { name, unit, portUnit: port.unit }) : t('nodeProgram.connection.noUnit', { name, portUnit: port.unit }));
+    const transformNote = fmuBindingTransformNote(binding, port, unit);
+    if (transformNote) {
+        notes.push(transformNote);
+    } else if (port?.unit && unit !== port.unit) {
+        notes.push(unit ? t('nodeProgram.connection.otherUnit', { name, unit, portUnit: port.unit }) : t('nodeProgram.connection.noUnit', { name, portUnit: port.unit }));
+    }
     if (owner !== node) notes.push(t('nodeProgram.connection.stepLate'));
     return notes;
 }
@@ -175,8 +210,21 @@ export function fmuPortNotes(ports) {
 export const fmuStartValuesRequirement = 'fmuStartValues';
 // A project that keeps an FMU's archive in its file (container version 2, src/projectFile.mjs) says so too (stage 8).
 export const fmuAttachmentsRequirement = 'fmuAttachments';
+// A binding carrying a `transform` ({ factor, offset } or { map: [[from, to], …] }, docs/proposals/ssp.md, stage 2) changes
+// numbers an older Konjugate would ignore, so a file holding one says so in `requires`.
+export const bindingTransformsRequirement = 'bindingTransforms';
 // The largest FMU archive kept in a project by default: a larger one is linked to the library instead, which its card can change.
 export const fmuKeepLimitBytes = 16 * 1024 * 1024;
+
+// Whether an FMU binding carries a connection transformation (unit conversion, linear scaling, or mapping).
+export function bindingHasTransform(binding) {
+    return Boolean(binding?.transform && typeof binding.transform === 'object' && !Array.isArray(binding.transform));
+}
+
+// Whether any live FMU node in `nodes` has a binding with a `transform`.
+export function modelHasBindingTransforms(nodes) {
+    return (nodes ?? []).some((node) => !node?.deleted && node?.implementation?.kind === 'fmi' && (node.implementation.bindings ?? []).some(bindingHasTransform));
+}
 
 // Whether a node's FMU is kept in the project's file (its archive, by fmuSha256), rather than linked to the library.
 export function fmuKeptInProject(implementation) {
@@ -219,14 +267,15 @@ export const settlingNodeProgramsRequirement = 'settlingNodePrograms';
 // `resets` while a node or one of `edges` has a reset (docs/proposals/resetAtEvent.md), and `resetCrossings` while one's condition holds a crossing;
 // `equalityTolerance` while an = or ≠ has a tolerance of its own (docs/proposals/equalityTolerance.md).
 export function documentRequires(previous, nodes, portsFor = () => null, edges = []) {
-    const others = (previous ?? []).filter((entry) => entry !== fmuStartValuesRequirement && entry !== fmuAttachmentsRequirement && entry !== settlingNodeProgramsRequirement
+    const others = (previous ?? []).filter((entry) => entry !== fmuStartValuesRequirement && entry !== fmuAttachmentsRequirement && entry !== bindingTransformsRequirement && entry !== settlingNodeProgramsRequirement
         && entry !== resetsRequirement && entry !== resetCrossingsRequirement && entry !== equalityToleranceRequirement);
     const settling = (nodes ?? []).some((node) => !node?.deleted && programSettlesUpdates(node));
     const fmuNodes = (nodes ?? []).filter((node) => node?.implementation?.kind === 'fmi');
     const needed = fmuNodes.some((node) => fmuUsesStartValues(node.implementation, portsFor(node.implementation)))
         || ((previous ?? []).includes(fmuStartValuesRequirement) && fmuNodes.length > 0);
     const kept = fmuNodes.some((node) => fmuKeptInProject(node.implementation));
-    return [...others, ...(needed ? [fmuStartValuesRequirement] : []), ...(kept ? [fmuAttachmentsRequirement] : []), ...(settling ? [settlingNodeProgramsRequirement] : []),
+    const transformed = modelHasBindingTransforms(nodes);
+    return [...others, ...(needed ? [fmuStartValuesRequirement] : []), ...(kept ? [fmuAttachmentsRequirement] : []), ...(transformed ? [bindingTransformsRequirement] : []), ...(settling ? [settlingNodeProgramsRequirement] : []),
         ...(modelHasResets(nodes, edges) ? [resetsRequirement, ...(modelHasResetCrossings(nodes, edges) ? [resetCrossingsRequirement] : [])] : []),
         ...(modelHasOwnTolerances(nodes, edges) ? [equalityToleranceRequirement] : [])];
 }

@@ -6,6 +6,7 @@
 // temporary library for the systems that use them, as the app installs an SSP's FMUs; other systems get FMU descriptions made here.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +15,7 @@ import { parseSsd } from '../src/sspModel.mjs';
 import { unzipSync, zipSync } from 'fflate';
 import { readSspArchive, writeSspArchive } from '../src/sspPackage.mjs';
 import { importSspSystem, sspFmuComponents, sspProjectDocument } from '../src/sspImport.mjs';
+import { readLatex } from '../src/latexReader.mjs';
 import { rootPorts } from '../src/components.mjs';
 import { fixtures, filesUnder, libraryPreparer, omSimulatorPackage, root } from './sspFixtures.mjs';
 
@@ -76,13 +78,15 @@ test('SSP 1.0 with the tutorial FMUs: FMU nodes, root ports, an exposed paramete
     assert.deepEqual(gain.position, [6, 0, 0]);
     assert.ok(nodeNamed(document, 'u').position[0] < source.position[0] && nodeNamed(document, 'y').position[0] > gain.position[0]);
     assert.deepEqual(document.requires, ['fmuStartValues', 'fmuAttachments']);
-    // The report: every part not brought in, by name and why.
+    // The report: every part not brought in, by name and why; unit conversion Gain.Float64_continuous_output → y applied on the setting edge.
     assert.deepEqual(reasons(report).sort(), [
         'notKept 1: waypoints', 'notKept Decay, then a gain\nin millimetres: note', 'notKept Gain: rotation', 'notKept u: connectorGeometry', 'notKept y: connectorGeometry',
-        'notYet Gain.Float64_continuous_output → y: unitConversion', 'notYet Mode: enumerations',
+        'notYet Mode: enumerations',
         'refused Gain.String_input: connectorType', 'refused Gain.String_input: value.type', 'refused Source.k: valueBesideConnection'
     ].sort());
-    assert.equal(report.notBroughtIn.find((item) => item.reason === 'unitConversion').stage, 2);
+    assert.deepEqual(report.unitConversions, [{ name: 'Gain.Float64_continuous_output → y', from: 'm', to: 'mm', factor: 1000, offset: 0 }]);
+    const yEdge = document.edges.find((edge) => edge.target.nodeId === nodeNamed(document, 'y').id);
+    assert.deepEqual(yEdge.equationModel.mathJson, ['Multiply', 1000, 'sourceFloat64ContinuousOutput']);
     assert.equal(report.sspVersion, '1.0');
     assert.equal(report.file, 'v1Basic.ssp');
     assert.equal(document.sspImport, report, 'the report is kept in the document');
@@ -97,7 +101,7 @@ test('Each kind of component: FMUs come in, the rest is refused or not yet suppo
     assert.deepEqual(document.nodes.map((node) => node.name), ['Fmu', 'FmuCs']);
     assert.deepEqual(reasons(report, 'component'), [
         'refused FmuMe: implementation', 'refused FmuSe: implementation', 'notYet Abstract: abstract', 'refused EmptySource: emptySource',
-        'notYet Definition: nestedSsp', 'notYet Package: nestedSsp', 'notYet PackageVariant: nestedSsp', 'refused Modelica: modelica', 'refused ModelicaFile: modelica',
+        'refused Definition: missingFile', 'refused Package: missingFile', 'refused PackageVariant: missingFile', 'refused Modelica: modelica', 'refused ModelicaFile: modelica',
         'refused Absolute: sourceAbsolute', 'refused Climbing: sourceClimbs', 'refused Remote: sourceAbsolute', 'refused Other: componentType', 'notYet Bus: signalDictionary'
     ]);
     assert.ok(reasons(report).includes('notYet Signals: signalDictionary'));
@@ -107,7 +111,7 @@ test('Each kind of component: FMUs come in, the rest is refused or not yet suppo
     assert.equal(refused.notBroughtIn.find((item) => item.name === 'FmuCs').reason, 'missingFile');
 });
 
-test('Connections: plain ones bound; transformations and unit conversions not yet; two into one input refused', async () => {
+test('Connections: unit conversions and every transformation kind become binding transforms; two into one input refused', async () => {
     const ssd = parseSsd(await readFile(join(cases, 'v2Transformations', 'SystemStructure.ssd'), 'utf8'));
     const fmus = new Map([
         ['A', describedFmu('A', [], ['x:m', 't:degC', 'on', 'n', 'mode'])],
@@ -115,14 +119,25 @@ test('Connections: plain ones bound; transformations and unit conversions not ye
     ]);
     const { document, report } = sspProjectDocument({ ssd, fmus });
     assert.deepEqual(reasons(report, 'connection'), [
-        'notYet A.x → B.mm: unitConversion', 'notYet A.t → B.kelvin: unitConversion', 'notYet A.x → B.scaled: transformation', 'notYet A.on → B.off: transformation',
-        'notYet A.n → B.m: transformation', 'notYet A.mode → B.state: transformation', 'refused A.x → B.twice: twoIntoOne', 'refused A.t → B.twice: twoIntoOne'
+        'refused A.x → B.twice: twoIntoOne', 'refused A.t → B.twice: twoIntoOne'
     ]);
-    // suppressUnitConversion: the value is passed as it is.
     const a = nodeNamed(document, 'A');
+    const b = nodeNamed(document, 'B');
     const t = a.implementation.outputs.find((output) => output.key === 't').stateId;
-    assert.deepEqual(binding(nodeNamed(document, 'B'), 'raw'), { key: 'raw', kind: 'state', nodeId: a.id, stateId: t });
-    assert.equal(binding(nodeNamed(document, 'B'), 'twice'), undefined);
+    assert.deepEqual(binding(b, 'mm').transform, { factor: 1000, offset: 0, from: 'units' });
+    assert.deepEqual(binding(b, 'kelvin').transform, { factor: 1, offset: 273.15, from: 'units' });
+    // suppressUnitConversion: the value is passed as it is.
+    assert.deepEqual(binding(b, 'raw'), { key: 'raw', kind: 'state', nodeId: a.id, stateId: t });
+    assert.deepEqual(binding(b, 'scaled').transform, { factor: 2, offset: -1, from: 'linear' });
+    assert.deepEqual(binding(b, 'off').transform, { map: [[1, 0], [0, 1]], from: 'map' });
+    assert.deepEqual(binding(b, 'm').transform, { map: [[1, 10], [2, 20]], from: 'map' });
+    assert.deepEqual(binding(b, 'state').transform, { map: [[0, 1]], from: 'map' });
+    assert.equal(binding(b, 'twice'), undefined);
+    assert.ok(document.requires.includes('bindingTransforms'));
+    assert.deepEqual(report.unitConversions, [
+        { name: 'A.x → B.mm', from: 'm', to: 'mm', factor: 1000, offset: 0 },
+        { name: 'A.t → B.kelvin', from: 'degC', to: 'K', factor: 1, offset: 273.15 }
+    ]);
 });
 
 test('Parameter values: SSP\'s priority, mappings, units converted, and what cannot be applied listed', async () => {
@@ -199,7 +214,7 @@ test('FMPy\'s controlled drivetrain: two FMUs in a loop between an In and an Out
     assert.equal(report.sspVersion, '1.0');
 });
 
-test('OMSimulator\'s systems: two FMUs and a parameter set come in; a nested system is not yet supported, by name', async () => {
+test('OMSimulator\'s systems: two FMUs and a parameter set come in; a nested system becomes a component with m→mm converted', async () => {
     const two = await importSspSystem(readSspArchive((await omSimulatorPackage('TwoFmus')).bytes, { fileName: 'omsTwoFmus.ssp' }), { prepareFmu: libraryPreparer(library) });
     const pass = nodeNamed(two.document, 'Pass');
     const source = nodeNamed(two.document, 'Source');
@@ -211,10 +226,21 @@ test('OMSimulator\'s systems: two FMUs and a parameter set come in; a nested sys
     assert.equal(two.document.runConfigurations[0].globalTimeStep, 0.1, 'Dahlquist\'s fixed internal step');
     assert.deepEqual(reasons(two.report).sort(), ['notYet Option: enumerations', 'refused Pass.Binary_input: connectorType', 'refused Pass.Binary_output: connectorType', 'refused Pass.String_input: connectorType', 'refused Pass.String_output: connectorType']);
     assert.equal(two.report.generationTool, 'OMSimulator v3.0.0.post198-gf14b85b-mac');
+    assert.ok(!two.document.requires.includes('bindingTransforms'), 'no transform when units match');
 
     const nested = await importSspSystem(readSspArchive((await omSimulatorPackage('Nested')).bytes, { fileName: 'omsNested.ssp' }), { prepareFmu: libraryPreparer(library) });
-    assert.deepEqual(reasons(nested.report), ['notYet Sub: nestedSystem', 'refused Source.x → Sub.u: endNotBroughtIn', 'refused Sub.y → y: endNotBroughtIn', 'notYet Option: enumerations']);
+    assert.deepEqual(reasons(nested.report), [
+        'refused Sub.Pass.String_input: connectorType', 'refused Sub.Pass.String_output: connectorType',
+        'refused Sub.Pass.Binary_input: connectorType', 'refused Sub.Pass.Binary_output: connectorType',
+        'notYet Option: enumerations'
+    ]);
     assert.equal(binding(nodeNamed(nested.document, 'Source'), 'k').value, 2);
+    assert.equal(nested.document.subsystems.length, 1);
+    assert.equal(nested.document.subsystems[0].name, 'Sub');
+    assert.deepEqual(nested.document.subsystemDefinitions[0].sspOrigin, { kind: 'system' });
+    assert.deepEqual(nested.report.unitConversions, [{ name: 'Source.x → Sub.u', from: 'm', to: 'mm', factor: 1000, offset: 0 }]);
+    const convertEdge = nested.document.edges.find((edge) => edge.name === 'u.u = Source.x');
+    assert.deepEqual(convertEdge.equationModel.mathJson, ['Multiply', 1000, 'sourceX']);
 });
 
 test('A variant is opened by its own SSD', async () => {
@@ -239,4 +265,325 @@ test('A sourceBase="component" parameter set is read from inside the component\'
     assert.equal(missing.name, 'resources/missing.ssv');
     assert.match(missing.detail, /resources\/Feedthrough\.fmu\/resources\/missing\.ssv/);
     assert.doesNotMatch(missing.detail, /^ssp\./, 'the detail is the message in words, not its key');
+});
+
+test('Unit conversion + LinearTransformation compose per SSP 2.0.1 §5.3.2 (units first, then linear); suppress skips units', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?>
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="Compose">
+  <ssd:System name="S">
+    <ssd:Elements>
+      <ssd:Component name="A" source="resources/A.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="x" kind="output"><ssc:Float64 unit="m"/></ssd:Connector>
+          <ssd:Connector name="t" kind="output"><ssc:Float64 unit="degC"/></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+      <ssd:Component name="B" source="resources/B.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="both" kind="input"><ssc:Float64 unit="mm"/></ssd:Connector>
+          <ssd:Connector name="suppressed" kind="input"><ssc:Float64 unit="mm"/></ssd:Connector>
+          <ssd:Connector name="temp" kind="input"><ssc:Float64 unit="K"/></ssd:Connector>
+          <ssd:Connector name="offsetOnly" kind="input"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="factorOnly" kind="input"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="badUnit" kind="input"><ssc:Float64 unit="kg"/></ssd:Connector>
+          <ssd:Connector name="unknownUnit" kind="input"><ssc:Float64 unit="blorg"/></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="both">
+        <ssc:LinearTransformation factor="0.5" offset="10"/>
+      </ssd:Connection>
+      <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="suppressed" suppressUnitConversion="true">
+        <ssc:LinearTransformation factor="0.5" offset="10"/>
+      </ssd:Connection>
+      <ssd:Connection startElement="A" startConnector="t" endElement="B" endConnector="temp">
+        <ssc:LinearTransformation factor="2" offset="5"/>
+      </ssd:Connection>
+      <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="offsetOnly">
+        <ssc:LinearTransformation offset="3"/>
+      </ssd:Connection>
+      <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="factorOnly">
+        <ssc:LinearTransformation factor="4"/>
+      </ssd:Connection>
+      <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="badUnit"/>
+      <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="unknownUnit"/>
+    </ssd:Connections>
+  </ssd:System>
+</ssd:SystemStructureDescription>`);
+    // No <ssd:Units>: m↔mm and degC↔K fall back to src/units.mjs catalogue!
+    const fmus = new Map([
+        ['A', describedFmu('A', [], ['x:m', 't:degC'])],
+        ['B', describedFmu('B', ['both:mm', 'suppressed:mm', 'temp:K', 'offsetOnly', 'factorOnly', 'badUnit:kg', 'unknownUnit:blorg'], [])]
+    ]);
+    const { document, report } = sspProjectDocument({ ssd, fmus });
+    const b = nodeNamed(document, 'B');
+    // Unit conversion first: 1 m → 1000 mm, then 0.5 * 1000 + 10 = 510.
+    assert.deepEqual(binding(b, 'both').transform, { factor: 500, offset: 10, from: 'linear' });
+    // Suppressed: raw 1 m → 0.5 * 1 + 10 = 10.5.
+    assert.deepEqual(binding(b, 'suppressed').transform, { factor: 0.5, offset: 10, from: 'linear' });
+    // degC→K (factor 1, offset 273.15), then linear (factor 2, offset 5): 2*(x + 273.15) + 5 = 2*x + 551.3.
+    assert.deepEqual(binding(b, 'temp').transform, { factor: 2, offset: 2 * 273.15 + 5, from: 'linear' });
+    // Linear defaults: factor 1, offset 0.
+    assert.deepEqual(binding(b, 'offsetOnly').transform, { factor: 1, offset: 3, from: 'linear' });
+    assert.deepEqual(binding(b, 'factorOnly').transform, { factor: 4, offset: 0, from: 'linear' });
+    // Unknown / incompatible unit conversions refused by name.
+    assert.deepEqual(reasons(report, 'connection'), [
+        'refused A.x → B.badUnit: unitConversionUnknown',
+        'refused A.x → B.unknownUnit: unitConversionUnknown'
+    ]);
+    assert.ok(document.requires.includes('bindingTransforms'));
+});
+
+test('FMU modelDescription UnitDefinitions supply BaseUnit exponents when the SSD defines none', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?>
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="FmuUnits">
+  <ssd:System name="S">
+    <ssd:Elements>
+      <ssd:Component name="A" source="resources/A.fmu"><ssd:Connectors><ssd:Connector name="x" kind="output"><ssc:Float64 unit="widget"/></ssd:Connector></ssd:Connectors></ssd:Component>
+      <ssd:Component name="B" source="resources/B.fmu"><ssd:Connectors><ssd:Connector name="u" kind="input"><ssc:Float64 unit="milliwidget"/></ssd:Connector></ssd:Connectors></ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections><ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="u"/></ssd:Connections>
+  </ssd:System>
+</ssd:SystemStructureDescription>`);
+    const fmuA = describedFmu('A', [], ['x:widget']);
+    fmuA.ports.units = [{ name: 'widget', baseUnit: { m: 1, factor: 2, offset: 1 } }];
+    const fmuB = describedFmu('B', ['u:milliwidget'], []);
+    fmuB.ports.units = [{ name: 'milliwidget', baseUnit: { m: 1, factor: 0.002, offset: 0 } }];
+    const { document, report } = sspProjectDocument({ ssd, fmus: new Map([['A', fmuA], ['B', fmuB]]) });
+    // widget→SI: 2*x + 1; SI→milliwidget: (si - 0)/0.002 = 1000*x + 500.
+    assert.deepEqual(binding(nodeNamed(document, 'B'), 'u').transform, { factor: 1000, offset: 500, from: 'units' });
+    assert.deepEqual(report.unitConversions, [{ name: 'A.x → B.u', from: 'widget', to: 'milliwidget', factor: 1000, offset: 500 }]);
+});
+
+test('Nested SSP package with #Variant.ssd, parameter priority across levels (referencing component beats referenced system), and cycle refusal', async () => {
+    const fmuBytes = new Uint8Array(await readFile(join(root, 'examples', 'tutorialFmus', 'Feedthrough.fmu')));
+    const dahlquistBytes = new Uint8Array(await readFile(join(root, 'examples', 'tutorialFmus', 'Dahlquist.fmu')));
+    const ssv = (name, val) => `<?xml version="1.0"?><ssv:ParameterSet xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="${name}"><ssv:Float64 value="${val}"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet>`;
+    const subSsdMain = `<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="SubMain"><ssd:System name="Sub"><ssd:Connectors><ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors><ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues>${ssv('Pass.Float64_fixed_parameter', 10)}</ssd:ParameterValues></ssd:ParameterBinding><ssd:ParameterBinding><ssd:ParameterValues>${ssv('Pass.Float64_tunable_parameter', 20)}</ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings><ssd:Elements><ssd:Component name="Pass" source="resources/Feedthrough.fmu"><ssd:Connectors><ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector><ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector><ssd:Connector name="Float64_fixed_parameter" kind="parameter"><ssc:Float64/></ssd:Connector><ssd:Connector name="Float64_tunable_parameter" kind="parameter"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:Component></ssd:Elements><ssd:Connections><ssd:Connection startConnector="u" endElement="Pass" endConnector="Float64_continuous_input"/><ssd:Connection startElement="Pass" startConnector="Float64_continuous_output" endConnector="y"/></ssd:Connections></ssd:System></ssd:SystemStructureDescription>`;
+    const subSsdFast = subSsdMain.replace('name="SubMain"', 'name="SubFast"').replace('value="10"', 'value="11"');
+    const subPkgBytes = writeSspArchive({
+        'SystemStructure.ssd': subSsdMain,
+        'Fast.ssd': subSsdFast,
+        'resources/Feedthrough.fmu': fmuBytes,
+        'resources/fromComp.ssv': ssv('Pass.Float64_tunable_parameter', 30)
+    });
+    const outerSsd = `<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="Outer">
+  <ssd:System name="Outer">
+    <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+    <ssd:ParameterBindings>
+      <ssd:ParameterBinding><ssd:ParameterValues>${ssv('Sub.Pass.Float64_fixed_parameter', 40)}</ssd:ParameterValues></ssd:ParameterBinding>
+    </ssd:ParameterBindings>
+    <ssd:Elements>
+      <ssd:Component name="Source" source="resources/Dahlquist.fmu"><ssd:Connectors><ssd:Connector name="x" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:Component>
+      <ssd:Component name="Sub" type="application/x-ssp-package" source="resources/Sub.ssp#Fast.ssd">
+        <ssd:Connectors><ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+        <ssd:ParameterBindings>
+          <ssd:ParameterBinding source="resources/fromComp.ssv" sourceBase="component"/>
+          <ssd:ParameterBinding><ssd:ParameterValues>${ssv('Pass.Float64_fixed_parameter', 25)}</ssd:ParameterValues></ssd:ParameterBinding>
+        </ssd:ParameterBindings>
+      </ssd:Component>
+      <ssd:Component name="MissingVar" type="application/x-ssp-package" source="resources/Sub.ssp#Nope.ssd"/>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="Source" startConnector="x" endElement="Sub" endConnector="u"/>
+      <ssd:Connection startElement="Sub" startConnector="y" endConnector="y"/>
+    </ssd:Connections>
+  </ssd:System>
+</ssd:SystemStructureDescription>`;
+    const outerPkg = readSspArchive(writeSspArchive({
+        'SystemStructure.ssd': outerSsd,
+        'resources/Dahlquist.fmu': dahlquistBytes,
+        'resources/Sub.ssp': subPkgBytes
+    }), { fileName: 'outer.ssp' });
+    const { document, report } = await importSspSystem(outerPkg, { prepareFmu: libraryPreparer(library) });
+    assert.equal(document.subsystems.length, 1);
+    assert.equal(document.subsystems[0].name, 'Sub');
+    const expectedSubSha = createHash('sha256').update(subPkgBytes).digest('hex');
+    assert.deepEqual(document.subsystemDefinitions[0].sspOrigin, { kind: 'ssp', source: 'resources/Sub.ssp#Fast.ssd', fileName: 'Sub.ssp', sha256: expectedSubSha, variant: 'Fast.ssd' });
+    const passNode = document.nodes.find((node) => node.name === 'Pass');
+    // Outer system binding (40) beats referencing component binding (25) beats referenced system's own (11).
+    assert.equal(binding(passNode, 'float64FixedParameter').value, 40);
+    // Referencing component sourceBase="component" binding (30) beats referenced system's own (20).
+    assert.equal(binding(passNode, 'float64TunableParameter').value, 30);
+    assert.deepEqual(reasons(report, 'component'), ['refused MissingVar: noVariant']);
+});
+
+test('Referencing component binding beats referenced system binding when outer system says nothing', () => {
+    const ssv = (name, val) => `<?xml version="1.0"?><ssv:ParameterSet xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="${name}"><ssv:Float64 value="${val}"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet>`;
+    const refSsd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="Ref"><ssd:System name="Ref"><ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues>${ssv('P.k', 2)}</ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings><ssd:Elements><ssd:Component name="P" source="resources/P.fmu"><ssd:Connectors><ssd:Connector name="k" kind="parameter"><ssc:Float64/></ssd:Connector></ssd:Connectors><ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues>${ssv('k', 1)}</ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings></ssd:Component></ssd:Elements></ssd:System></ssd:SystemStructureDescription>`);
+    const outerSsd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="Outer"><ssd:System name="Outer"><ssd:Elements><ssd:Component name="Sub" type="application/x-ssp-definition" source="resources/Ref.ssd"><ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues>${ssv('P.k', 3)}</ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings></ssd:Component></ssd:Elements></ssd:System></ssd:SystemStructureDescription>`);
+    const nestedSystems = new Map([['Sub', { ssd: refSsd, fmus: new Map([['P', describedFmu('P', ['k'], [])]]), readText: () => { throw new Error('no'); }, nestedSystems: new Map(), sspOrigin: { kind: 'ssd', source: 'resources/Ref.ssd' } }]]);
+    const { document } = sspProjectDocument({ ssd: outerSsd, nestedSystems });
+    assert.deepEqual(document.subsystemDefinitions[0].sspOrigin, { kind: 'ssd', source: 'resources/Ref.ssd' });
+    assert.equal(binding(nodeNamed(document, 'P'), 'k').value, 3, 'referencing component binding wins over referenced system own binding (2) and inner component (1)');
+});
+
+test('Self-referencing nested SSD is refused as nestedCycle', async () => {
+    const loopSsd = `<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="Loop"><ssd:System name="Loop"><ssd:Elements><ssd:Component name="Again" type="application/x-ssp-definition" source="SystemStructure.ssd"/></ssd:Elements></ssd:System></ssd:SystemStructureDescription>`;
+    const pkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': loopSsd }), { fileName: 'loop.ssp' });
+    const { report } = await importSspSystem(pkg, { prepareFmu: () => assert.fail('no FMU') });
+    assert.equal(report.notBroughtIn.length, 1);
+    assert.equal(report.notBroughtIn[0].kind, 'refused');
+    assert.equal(report.notBroughtIn[0].name, 'Again');
+    assert.equal(report.notBroughtIn[0].reason, 'nestedCycle');
+});
+
+test('Self-referencing nested .ssp (#SystemStructure.ssd) and A → B → A cycles are refused as nestedCycle', async () => {
+    const selfSsp = `<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="Self"><ssd:System name="Self"><ssd:Elements><ssd:Component name="Me" type="application/x-ssp-package" source="#SystemStructure.ssd"/></ssd:Elements></ssd:System></ssd:SystemStructureDescription>`;
+    const selfPkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': selfSsp }), { fileName: 'self.ssp' });
+    const selfRes = await importSspSystem(selfPkg, { prepareFmu: () => assert.fail('no FMU') });
+    assert.deepEqual(reasons(selfRes.report, 'component'), ['refused Me: nestedCycle']);
+
+    const ssdA = `<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="A"><ssd:System name="A"><ssd:Elements><ssd:Component name="ToB" type="application/x-ssp-definition" source="resources/B.ssd"/></ssd:Elements></ssd:System></ssd:SystemStructureDescription>`;
+    const ssdB = `<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="B"><ssd:System name="B"><ssd:Elements><ssd:Component name="ToA" type="application/x-ssp-definition" source="A.ssd"/></ssd:Elements></ssd:System></ssd:SystemStructureDescription>`;
+    // ToB references resources/B.ssd; inside resources/, B.ssd references A.ssd (sibling) OR in root A.ssd → B.ssd → A.ssd:
+    const rootA = ssdA.replace('resources/B.ssd', 'B.ssd');
+    const abPkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': rootA, 'B.ssd': ssdB, 'A.ssd': rootA }), { fileName: 'ab.ssp' });
+    const abRes = await importSspSystem(abPkg, { prepareFmu: () => assert.fail('no FMU') });
+    assert.deepEqual(reasons(abRes.report, 'component'), ['refused ToB.ToA.ToB: nestedCycle']);
+});
+
+test('Parameter binding with .ssm LinearTransformation and unit difference converts units FIRST, then linear (§5.3.2)', () => {
+    const ssm = `<?xml version="1.0"?><ssm:ParameterMapping xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0"><ssm:MappingEntry source="dist" target="P.length"><ssc:LinearTransformation factor="0.5" offset="10"/></ssm:MappingEntry></ssm:ParameterMapping>`;
+    const ssv = `<?xml version="1.0"?><ssv:ParameterSet xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="dist"><ssv:Float64 value="2" unit="m"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet>`;
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="ParamOrder">
+      <ssd:System name="ParamOrder">
+        <ssd:ParameterBindings><ssd:ParameterBinding source="resources/p.ssv"><ssd:ParameterMapping source="resources/m.ssm"/></ssd:ParameterBinding></ssd:ParameterBindings>
+        <ssd:Elements><ssd:Component name="P" source="resources/P.fmu"><ssd:Connectors><ssd:Connector name="length" kind="parameter"><ssc:Float64 unit="mm"/></ssd:Connector></ssd:Connectors></ssd:Component></ssd:Elements>
+      </ssd:System>
+      <ssd:Units><ssc:Unit name="m"><ssc:BaseUnit m="1"/></ssc:Unit><ssc:Unit name="mm"><ssc:BaseUnit m="1" factor="0.001"/></ssc:Unit></ssd:Units>
+    </ssd:SystemStructureDescription>`);
+    const files = { 'resources/p.ssv': ssv, 'resources/m.ssm': ssm };
+    const { document } = sspProjectDocument({ ssd, fmus: new Map([['P', describedFmu('P', ['length'], [])]]), readText: (src) => files[src] });
+    // §5.3.2: 2 m → 2000 mm FIRST, then 0.5 * 2000 + 10 = 1010 (NOT (0.5 * 2 + 10) * 1000 = 11000).
+    assert.equal(binding(nodeNamed(document, 'P'), 'length').value, 1010);
+});
+
+test('FMU Unit without BaseUnit does not convert 1:1 to an unrelated unit; explicit empty BaseUnit stays dimensionless', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="NoBase">
+      <ssd:System name="NoBase">
+        <ssd:Elements>
+          <ssd:Component name="A" source="resources/A.fmu"><ssd:Connectors><ssd:Connector name="x" kind="output"><ssc:Float64 unit="foo"/></ssd:Connector></ssd:Connectors></ssd:Component>
+          <ssd:Component name="B" source="resources/B.fmu"><ssd:Connectors><ssd:Connector name="u" kind="input"><ssc:Float64 unit="bar"/></ssd:Connector></ssd:Connectors></ssd:Component>
+        </ssd:Elements>
+        <ssd:Connections><ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="u"/></ssd:Connections>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const fmuA = describedFmu('A', [], ['x']);
+    fmuA.ports.units = [{ name: 'foo' }];
+    const fmuB = describedFmu('B', ['u'], []);
+    fmuB.ports.units = [{ name: 'bar' }];
+    const refused = sspProjectDocument({ ssd, fmus: new Map([['A', fmuA], ['B', fmuB]]) });
+    assert.deepEqual(reasons(refused.report, 'connection'), ['refused A.x → B.u: unitConversionUnknown']);
+
+    // Explicit dimensionless BaseUnit {} still converts 1:1.
+    fmuA.ports.units = [{ name: 'foo', baseUnit: {} }];
+    fmuB.ports.units = [{ name: 'bar', baseUnit: {} }];
+    const ok = sspProjectDocument({ ssd, fmus: new Map([['A', fmuA], ['B', fmuB]]) });
+    assert.deepEqual(ok.report.notBroughtIn, []);
+});
+
+test('Identity-netting LinearTransformation after unit conversion still records transform.from = linear for export', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="Cancel">
+      <ssd:System name="Cancel">
+        <ssd:Elements>
+          <ssd:Component name="A" source="resources/A.fmu"><ssd:Connectors><ssd:Connector name="x" kind="output"><ssc:Float64 unit="m"/></ssd:Connector></ssd:Connectors></ssd:Component>
+          <ssd:Component name="B" source="resources/B.fmu"><ssd:Connectors><ssd:Connector name="u" kind="input"><ssc:Float64 unit="mm"/></ssd:Connector></ssd:Connectors></ssd:Component>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="u">
+            <ssc:LinearTransformation factor="0.001" offset="0"/>
+          </ssd:Connection>
+        </ssd:Connections>
+      </ssd:System>
+      <ssd:Units><ssc:Unit name="m"><ssc:BaseUnit m="1"/></ssc:Unit><ssc:Unit name="mm"><ssc:BaseUnit m="1" factor="0.001"/></ssc:Unit></ssd:Units>
+    </ssd:SystemStructureDescription>`);
+    const { document } = sspProjectDocument({ ssd, fmus: new Map([['A', describedFmu('A', [], ['x'])], ['B', describedFmu('B', ['u'], [])]]) });
+    assert.deepEqual(binding(nodeNamed(document, 'B'), 'u').transform, { factor: 1, offset: 0, from: 'linear' });
+});
+
+test('Nested packages enforce maxDepth (8), cumulative archive/bytes budgets, and cache repeated .ssp references', async () => {
+    // 1. Depth > 8 refused as nestedDepth.
+    let inner = '<ssd:System name="L9"/>';
+    for (let i = 8; i >= 1; i -= 1) inner = `<ssd:System name="L${i}"><ssd:Elements>${inner}</ssd:Elements></ssd:System>`;
+    const deepSsd = `<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="Deep"><ssd:System name="Root"><ssd:Elements>${inner}</ssd:Elements></ssd:System></ssd:SystemStructureDescription>`;
+    const deepPkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': deepSsd }), { fileName: 'deep.ssp' });
+    const deepRes = await importSspSystem(deepPkg, { prepareFmu: () => assert.fail('no FMU') });
+    assert.deepEqual(reasons(deepRes.report, 'component'), ['refused L1.L2.L3.L4.L5.L6.L7.L8.L9: nestedDepth']);
+
+    // 2. Repeated sibling references to one nested .ssp read its bytes once (cached) and count once against archive budget.
+    const leafSsd = `<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="Leaf"><ssd:System name="Leaf"/></ssd:SystemStructureDescription>`;
+    const leafBytes = writeSspArchive({ 'SystemStructure.ssd': leafSsd });
+    const outerSsd = `<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="Cache">
+      <ssd:System name="Cache"><ssd:Elements>
+        <ssd:Component name="S1" type="application/x-ssp-package" source="resources/Leaf.ssp"/>
+        <ssd:Component name="S2" type="application/x-ssp-package" source="resources/Leaf.ssp"/>
+      </ssd:Elements></ssd:System></ssd:SystemStructureDescription>`;
+    const basePkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': outerSsd, 'resources/Leaf.ssp': leafBytes }), { fileName: 'cache.ssp' });
+    let leafReads = 0;
+    const countingPkg = { ...basePkg, read: (p) => { if (p === 'resources/Leaf.ssp') leafReads += 1; return basePkg.read(p); } };
+    const cachedRes = await importSspSystem(countingPkg, { prepareFmu: () => assert.fail('no FMU'), limits: { maxArchives: 1 } });
+    assert.equal(leafReads, 1, 'repeated nested .ssp read/unzipped only once');
+    assert.equal(cachedRes.document.subsystems.length, 2);
+    assert.deepEqual(cachedRes.report.notBroughtIn, []);
+
+    // 3. Second distinct nested archive exceeding maxArchives is refused as nestedLimit.
+    const twoSsd = outerSsd.replace('name="S2" type="application/x-ssp-package" source="resources/Leaf.ssp"', 'name="S2" type="application/x-ssp-package" source="resources/Other.ssp"');
+    const twoPkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': twoSsd, 'resources/Leaf.ssp': leafBytes, 'resources/Other.ssp': leafBytes }), { fileName: 'two.ssp' });
+    const overArchive = await importSspSystem(twoPkg, { prepareFmu: () => assert.fail('no FMU'), limits: { maxArchives: 1 } });
+    assert.deepEqual(reasons(overArchive.report, 'component'), ['refused S2: nestedLimit']);
+
+    // 4. Expanded bytes exceeding maxExpandedBytes is refused as nestedLimit.
+    const overBytes = await importSspSystem(twoPkg, { prepareFmu: () => assert.fail('no FMU'), limits: { maxExpandedBytes: 10 } });
+    assert.deepEqual(reasons(overBytes.report, 'component'), ['refused S1: nestedLimit', 'refused S2: nestedLimit']);
+});
+
+test('Setting edge integer mapping rounds via Floor(x + 0.5) and writes 0/0 on miss, readable by readLatex', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="SetMap">
+      <ssd:System name="SetMap">
+        <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+        <ssd:Elements><ssd:Component name="A" source="resources/A.fmu"><ssd:Connectors><ssd:Connector name="x" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:Component></ssd:Elements>
+        <ssd:Connections><ssd:Connection startElement="A" startConnector="x" endConnector="y"><ssc:IntegerMappingTransformation><ssc:MapEntry source="1" target="10"/></ssc:IntegerMappingTransformation></ssd:Connection></ssd:Connections>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const { document } = sspProjectDocument({ ssd, fmus: new Map([['A', describedFmu('A', [], ['x'])]]) });
+    const edge = document.edges[0];
+    assert.deepEqual(edge.equationModel.mathJson, ['Which', ['Equal', ['Floor', ['Add', 'sourceX', 0.5]], 1], 10, 'True', ['Divide', 0, 0]]);
+    const reparsed = readLatex(edge.equation, edge.equationModel.bindings);
+    assert.equal(reparsed.error ?? null, null, `readLatex failed on generated setting edge equation: ${edge.equation}`);
+});
+
+test('Nested systems recurse cleanly across 3 levels (Outer → Mid → Inner → Pass)', async () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="Three">
+  <ssd:System name="Outer">
+    <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Mid.Inner.Pass.k"><ssv:Float64 value="99"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
+    <ssd:Elements>
+      <ssd:System name="Mid">
+        <ssd:Elements>
+          <ssd:System name="Inner">
+            <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+            <ssd:Elements>
+              <ssd:Component name="Pass" source="resources/Pass.fmu"><ssd:Connectors><ssd:Connector name="k" kind="parameter"><ssc:Float64/></ssd:Connector><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:Component>
+            </ssd:Elements>
+            <ssd:Connections><ssd:Connection startElement="Pass" startConnector="y" endConnector="y"/></ssd:Connections>
+          </ssd:System>
+        </ssd:Elements>
+      </ssd:System>
+    </ssd:Elements>
+  </ssd:System>
+</ssd:SystemStructureDescription>`);
+    const passFmu = describedFmu('Pass', ['k'], ['y']);
+    const innerSys = ssd.system.elements[0].elements[0];
+    const midSys = ssd.system.elements[0];
+    const nestedSystems = new Map([['Mid', {
+        ssd: { version: '2.0', name: 'Mid', system: midSys, units: [], enumerations: [] },
+        fmus: new Map(), readText: () => '', sspOrigin: { kind: 'system' },
+        nestedSystems: new Map([['Inner', {
+            ssd: { version: '2.0', name: 'Inner', system: innerSys, units: [], enumerations: [] },
+            fmus: new Map([['Pass', passFmu]]), readText: () => '', sspOrigin: { kind: 'system' }, nestedSystems: new Map()
+        }]])
+    }]]);
+    const { document } = sspProjectDocument({ ssd, nestedSystems });
+    assert.equal(binding(nodeNamed(document, 'Pass'), 'k').value, 99, 'outer parameter override reaches 3 levels deep');
 });

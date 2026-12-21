@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { zipSync } from 'fflate';
 import { installFmuArchive } from '../src/fmuPackage.mjs';
-import { describeInstalledFmuPorts, resolveFmiSource, resolveInstalledFmus, FmiResolutionError } from '../src/fmiResolver.mjs';
+import { cppStringLiteral, describeInstalledFmuPorts, resolveFmiSource, resolveInstalledFmus, FmiResolutionError } from '../src/fmiResolver.mjs';
 import { fmiArchitecture } from '../src/fmiBinary.mjs';
 import { packageKey } from '../src/packageArchive.mjs';
 
@@ -346,4 +346,64 @@ test('an FMU that can run only once at a time is refused as a second node, namin
         const two = { format: 'konjugate', version: 1, nodes: [node(1, 'Tank A', reference), node(2, 'Tank B', reference)], edges: [] };
         assert.deepEqual(JSON.parse(await resolveInstalledFmus(two, { fmuDirectory: directory })).nodes.map((entry) => entry.implementation.kind), ['cpp', 'cpp']);
     });
+});
+
+test('binding transforms generate a TransformedFmuProvider wrapper, strip bindingTransforms, and reject malformed transforms', async () => {
+    await withInstalledFmu(async (directory, installed) => {
+        const plain = await resolveFmiSource({
+            kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,
+            bindings: [{ key: 'k', kind: 'state', stateId: 11 }],
+            outputs: [{ key: 'decayLevel', stateId: 12 }]
+        }, directory);
+        assert.doesNotMatch(plain.source, /TransformedFmuProvider/, 'no wrapper emitted without a transform');
+
+        const linear = await resolveFmiSource({
+            kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,
+            bindings: [{ key: 'k', kind: 'state', stateId: 11, transform: { factor: 2, offset: -1, from: 'linear' } }],
+            outputs: [{ key: 'decayLevel', stateId: 12 }]
+        }, directory);
+        assert.match(linear.source, /TransformedFmuProvider/);
+        assert.match(linear.source, /\(2\.0\) \* raw \+ \(-1\.0\)/);
+        assert.equal(linear.bindings[0].transform, undefined, 'transform stripped from engine bindings');
+
+        const mapped = await resolveFmiSource({
+            kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,
+            bindings: [{ key: 'k', kind: 'state', stateId: 11, transform: { map: [[1, 10], [2, 20]], from: 'map' } }],
+            outputs: [{ key: 'decayLevel', stateId: 12 }]
+        }, directory);
+        assert.match(mapped.source, /No mapping entry for value /);
+        assert.match(mapped.source, /const double rounded = std::floor\(raw \+ 0\.5\);/);
+        assert.match(mapped.source, /if \(rounded == 1\.0\) values_\[0\] = 10\.0;/);
+
+        const doc = {
+            format: 'konjugate', version: 1, requires: ['bindingTransforms', 'other'],
+            nodes: [{ id: 1, name: 'N', states: [], sourceTerms: [], implementation: {
+                kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,
+                bindings: [{ key: 'k', kind: 'state', stateId: 11, transform: { factor: 3, from: 'units' } }],
+                outputs: [{ key: 'decayLevel', stateId: 12 }]
+            } }], edges: []
+        };
+        const resolvedDoc = JSON.parse(await resolveInstalledFmus(doc, { fmuDirectory: directory }));
+        assert.deepEqual(resolvedDoc.requires, ['other'], 'bindingTransforms stripped before engine');
+
+        await assert.rejects(resolveFmiSource({
+            kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,
+            bindings: [{ key: 'k', kind: 'state', stateId: 11, transform: { factor: 'bad' } }],
+            outputs: [{ key: 'decayLevel', stateId: 12 }]
+        }, directory), { code: 'FMU_TRANSFORM_INVALID' });
+
+        await assert.rejects(resolveFmiSource({
+            kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,
+            bindings: [{ key: 'k', kind: 'state', stateId: 11, transform: { map: [] } }],
+            outputs: [{ key: 'decayLevel', stateId: 12 }]
+        }, directory), { code: 'FMU_TRANSFORM_INVALID' });
+    });
+});
+
+test('cppStringLiteral escapes control characters below 0xA0 as 3-digit octal, keeping >= 0xA0 as UCN', () => {
+    assert.equal(cppStringLiteral('a\x001\x07\x1f\x7f\x9f\xa0z'), '"a\\0001\\007\\037\\177\\237\xa0z"');
+    assert.equal(cppStringLiteral('ok\n"\\'), '"ok\\n\\"\\\\"');
+    // JSON.stringify only emits \u00XX for control chars below 0x20; verify none remain in the C++ literal.
+    assert.doesNotMatch(cppStringLiteral('x\x01\x0b\x0e\x1b'), /\\u00[0-9a-f]{2}/i);
+    assert.match(cppStringLiteral('x\x01\x0b\x0e\x1b'), /^"x\\001\\013\\016\\033"$/);
 });

@@ -311,3 +311,46 @@ test('Parameter sets, mappings and signal dictionaries: valid as they are, writt
     const omsSet = await readFile(join(fixtures, 'omsimulator', 'TwoFmus', 'resources', 'TwoFmus.ssv'), 'utf8');
     await assertValid(writeSsv(parseSsv(omsSet)), 'ssv', '2.0', 'OMSimulator\'s parameter set');
 });
+
+test('resolveParameterValues: referencing component bindings win over referenced system bindings, and outer wins over both', () => {
+    const ssv = (name, value) => `<ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="${name}"><ssv:Float64 value="${value}"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet>`;
+    const refSsd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="Ref">
+      <ssd:System name="Ref">
+        <ssd:ParameterBindings>
+          <ssd:ParameterBinding><ssd:ParameterValues>${ssv('P.a', 2)}</ssd:ParameterValues></ssd:ParameterBinding>
+          <ssd:ParameterBinding><ssd:ParameterValues>${ssv('P.b', 2)}</ssd:ParameterValues></ssd:ParameterBinding>
+          <ssd:ParameterBinding><ssd:ParameterValues>${ssv('P.c', 2)}</ssd:ParameterValues></ssd:ParameterBinding>
+        </ssd:ParameterBindings>
+        <ssd:Elements>
+          <ssd:Component name="P" source="resources/P.fmu">
+            <ssd:ParameterBindings>
+              <ssd:ParameterBinding><ssd:ParameterValues>${ssv('a', 1)}</ssd:ParameterValues></ssd:ParameterBinding>
+              <ssd:ParameterBinding><ssd:ParameterValues>${ssv('b', 1)}</ssd:ParameterValues></ssd:ParameterBinding>
+              <ssd:ParameterBinding><ssd:ParameterValues>${ssv('c', 1)}</ssd:ParameterValues></ssd:ParameterBinding>
+            </ssd:ParameterBindings>
+          </ssd:Component>
+        </ssd:Elements>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const outerSsd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="Outer">
+      <ssd:System name="Outer">
+        <ssd:ParameterBindings>
+          <ssd:ParameterBinding><ssd:ParameterValues>${ssv('Sub.P.c', 4)}</ssd:ParameterValues></ssd:ParameterBinding>
+        </ssd:ParameterBindings>
+        <ssd:Elements>
+          <ssd:Component name="Sub" type="application/x-ssp-package" source="resources/Sub.ssp">
+            <ssd:ParameterBindings>
+              <ssd:ParameterBinding><ssd:ParameterValues>${ssv('P.b', 3)}</ssd:ParameterValues></ssd:ParameterBinding>
+              <ssd:ParameterBinding><ssd:ParameterValues>${ssv('P.c', 3)}</ssd:ParameterValues></ssd:ParameterBinding>
+            </ssd:ParameterBindings>
+          </ssd:Component>
+        </ssd:Elements>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const resolved = resolveParameterValues(outerSsd.system, {
+        resolveSystem: (component) => (component.name === 'Sub' ? { system: refSsd.system } : null)
+    });
+    assert.equal(resolved.values.get('Sub.P.a').parameter.values[0], '2', 'referenced system beats inner component');
+    assert.equal(resolved.values.get('Sub.P.b').parameter.values[0], '3', 'referencing component beats referenced system');
+    assert.equal(resolved.values.get('Sub.P.c').parameter.values[0], '4', 'outer system beats referencing component');
+});

@@ -31,6 +31,7 @@ const oneX = '1.x reads no `requires`: its app drops the list at its next save a
 const released = {
     fmuStartValues: { 'v1.4.15': 'notRefused', 'v2.3.5': 'known', why: oneX },
     fmuAttachments: { 'v1.4.15': 'refusedByContainer', 'v2.3.5': 'known', why: 'Kept FMUs need container version 2, which 1.x refuses by its number.' },
+    bindingTransforms: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: oneX },
     settlingNodePrograms: { 'v1.4.15': 'notRefused', 'v2.3.5': 'known', why: oneX },
     resets: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: oneX },
     resetCrossings: { 'v1.4.15': 'notRefused', 'v2.3.5': 'refusedAtRun', why: oneX },

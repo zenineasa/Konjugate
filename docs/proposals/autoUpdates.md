@@ -42,6 +42,8 @@ What it takes:
 
 The cost: the whole app every time. Squirrel.Mac has no deltas.
 
+A download that is cut off (Konjugate quit, the network gone) is not started again from zero: what came is kept beside the downloads as `<zip>.part`, and the next attempt asks GitHub for the rest with a Range request (`bytes=<kept>-`), as `wget -c` does. GitHub's release downloads answer it with `206 Partial Content`. A server that ignores the Range gets the whole file again, and a range that does not start where the part ends, or a part longer than the file, starts it over. The whole ZIP is still checked against the signed manifest before Squirrel.Mac is given it, so a part that went wrong is never installed: it is deleted when that check fails, and the next attempt starts afresh. A part left behind by an older release is removed at the next attempt.
+
 ## The AppImage: Konjugate applies the zsync delta itself
 
 Every AppImage carries its update information (`gh-releases-zsync|zenineasa|Konjugate|latest|Konjugate-*-<arch>.AppImage.zsync`), and every release publishes the `.zsync` file beside each AppImage. AppImageUpdate, Gear Lever and AppImageLauncher use it today. Measured on 18 December 2026, from 3.0.0 to 3.0.1 on aarch64: of the 277 MB AppImage, 211 MB was reused from the local file and 66 MB (24%) fetched, by range requests against GitHub's release assets, and the result matched the release's checksum. Releases further apart will reuse less.

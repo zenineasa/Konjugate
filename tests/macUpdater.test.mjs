@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,14 +28,40 @@ function release({ served = zip, vouchedFor = zip, signWith = releaseKeys.privat
     const manifestBytes = createUpdateManifest({ version: '3.1.0', files: [{ name, size: vouchedFor.length, sha512: createHash('sha512').update(vouchedFor).digest('hex') }] });
     return { '/v3.1.0/update-manifest.json': manifestBytes, '/v3.1.0/update-manifest.sig.json': signUpdateManifest(manifestBytes, signWith), [`/v3.1.0/${name}`]: served };
 }
-async function serve(files) {
+// A stand-in for GitHub's release downloads. `ranges` answers a Range request with 206 and that part, as GitHub does ('ignore' answers the
+// whole file, 'wrong' a part from elsewhere); `cutAfter` sends the ZIP's first so many bytes and then drops the connection, once, as a quit
+// or a lost network would. `asked` records each request for the ZIP with the Range it asked for.
+async function serve(files, { ranges = true, cutAfter = null } = {}) {
+    const asked = [];
+    let cut = cutAfter;
     const server = createServer((request, response) => {
         const body = files[request.url];
-        response.writeHead(body ? 200 : 404, body ? { 'Content-Length': body.length } : {});
+        if (!body) { response.writeHead(404); response.end(); return; }
+        const isZip = request.url.endsWith('.zip');
+        const range = /^bytes=(\d+)-$/.exec(request.headers.range ?? '');
+        if (isZip) asked.push(request.headers.range ?? null);
+        if (range && ranges === true) {
+            const start = Number(range[1]);
+            response.writeHead(206, { 'Content-Length': body.length - start, 'Content-Range': `bytes ${start}-${body.length - 1}/${body.length}` });
+            response.end(body.subarray(start));
+            return;
+        }
+        if (range && ranges === 'wrong') {
+            response.writeHead(206, { 'Content-Length': 10, 'Content-Range': `bytes 0-9/${body.length}` });
+            response.end(body.subarray(0, 10));
+            return;
+        }
+        response.writeHead(200, { 'Content-Length': body.length });
+        if (isZip && cut !== null) {
+            response.write(body.subarray(0, cut));
+            cut = null;
+            setTimeout(() => response.destroy(), 50);
+            return;
+        }
         response.end(body);
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+    return { base: `http://127.0.0.1:${server.address().port}`, asked, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 function squirrel({ fails = null } = {}) {
     const updater = new EventEmitter();
@@ -52,12 +78,12 @@ function squirrel({ fails = null } = {}) {
     return updater;
 }
 
-async function setup(context, files, { inApplications = true, arch = 'arm64', updater = squirrel() } = {}) {
-    const server = await serve(files);
+async function setup(context, files, { inApplications = true, arch = 'arm64', updater = squirrel(), ranges, cutAfter } = {}) {
+    const server = await serve(files, { ranges, cutAfter });
     const downloadDirectory = await mkdtemp(join(tmpdir(), 'konjugate-mac-update-'));
     context.after(async () => { await server.close(); await rm(downloadDirectory, { recursive: true, force: true }); });
     const installer = createMacInstaller({ autoUpdater: updater, inApplications: () => inApplications, downloadDirectory, arch, releaseBase: server.base, publicKeys: releaseKeys.publicKeys });
-    return { installer, updater, downloadDirectory };
+    return { installer, updater, downloadDirectory, server };
 }
 
 test('a release whose ZIP the signed manifest vouches for is handed to Squirrel.Mac from this computer, byte for byte', async (context) => {
@@ -97,4 +123,61 @@ test('a release with no ZIP for this Mac, or Squirrel.Mac\'s own failure, is sai
     const refusing = await setup(context, release({}), { updater: squirrel({ fails: 'Code signature did not match' }) });
     await assert.rejects(refusing.installer.install('3.1.0'), (error) => error.code === 'failed' && /Code signature did not match/.test(error.message));
     assert.deepEqual(await readdir(refusing.downloadDirectory), []);
+});
+
+// A download cut off (Konjugate quit, the network gone) is continued the next time, as wget -c does (src/macUpdater.mjs).
+const part = `${name}.part`;
+
+test('a download cut off is kept, and the next attempt asks only for the rest and hands Squirrel.Mac the whole ZIP', async (context) => {
+    const { installer, updater, downloadDirectory, server } = await setup(context, release({}), { cutAfter: 15000 });
+    await assert.rejects(installer.install('3.1.0'));
+    assert.deepEqual(await readdir(downloadDirectory), [part], 'What came is kept.');
+    const kept = (await stat(join(downloadDirectory, part))).size;
+    assert.ok(kept > 0 && kept < zip.length, `part of the ZIP is kept (${kept} of ${zip.length} bytes)`);
+    const progress = [];
+    assert.deepEqual(await installer.install('3.1.0', { onProgress: (step) => progress.push(step) }), { version: '3.1.0', file: name });
+    assert.deepEqual(server.asked, [null, `bytes=${kept}-`], 'The second attempt asked for the rest only.');
+    assert.deepEqual(progress.find((step) => step.phase === 'downloading'), { phase: 'downloading', done: kept, total: zip.length }, 'Progress starts where it stopped.');
+    assert.ok(updater.received.bytes.equals(zip), 'Squirrel received the whole ZIP, byte for byte.');
+    assert.deepEqual(await readdir(downloadDirectory), []);
+});
+
+test('a server that answers the whole file to a Range request has it written afresh, not added to the part', async (context) => {
+    const { installer, updater, server, downloadDirectory } = await setup(context, release({}), { ranges: 'ignore' });
+    await writeFile(join(downloadDirectory, part), zip.subarray(0, 5000));
+    await installer.install('3.1.0');
+    assert.deepEqual(server.asked, ['bytes=5000-']);
+    assert.ok(updater.received.bytes.equals(zip));
+});
+
+test('a server that answers another range, or a part longer than the file, starts the download over', async (context) => {
+    const wrong = await setup(context, release({}), { ranges: 'wrong' });
+    await writeFile(join(wrong.downloadDirectory, part), zip.subarray(0, 5000));
+    await wrong.installer.install('3.1.0');
+    assert.deepEqual(wrong.server.asked, ['bytes=5000-', null], 'The part is dropped and the whole file asked for.');
+    assert.ok(wrong.updater.received.bytes.equals(zip));
+    const longer = await setup(context, release({}));
+    await writeFile(join(longer.downloadDirectory, part), Buffer.concat([zip, Buffer.from('more')]));
+    await longer.installer.install('3.1.0');
+    assert.deepEqual(longer.server.asked, [null], 'A part longer than the file is not this file: the whole is asked for.');
+    assert.ok(longer.updater.received.bytes.equals(zip));
+});
+
+test('a continued part that is wrong fails the manifest\'s check, is deleted, and the next attempt starts afresh', async (context) => {
+    const { installer, updater, server, downloadDirectory } = await setup(context, release({}));
+    await writeFile(join(downloadDirectory, part), Buffer.from(zip.subarray(0, 5000)).fill(7, 100, 101));
+    await assert.rejects(installer.install('3.1.0'), (error) => error.code === 'notVouched');
+    assert.deepEqual(updater.feeds, [], 'Nothing unchecked reaches Squirrel.Mac.');
+    assert.deepEqual(await readdir(downloadDirectory), [], 'The wrong part is gone.');
+    await installer.install('3.1.0');
+    assert.deepEqual(server.asked, ['bytes=5000-', null]);
+    assert.ok(updater.received.bytes.equals(zip));
+});
+
+test('a part of another release\'s ZIP is removed, never continued', async (context) => {
+    const { installer, server, downloadDirectory } = await setup(context, release({}));
+    await writeFile(join(downloadDirectory, 'Konjugate-3.0.9-macos-arm64.zip.part'), zip.subarray(0, 5000));
+    await installer.install('3.1.0');
+    assert.deepEqual(server.asked, [null]);
+    assert.deepEqual(await readdir(downloadDirectory), []);
 });

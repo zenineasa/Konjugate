@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// The icons of the files Konjugate opens (src/fileTypes.mjs): a .kjt, an .ssp and an .fmu show Konjugate's icon with a box at the
+// The icons of the files Konjugate opens (src/fileTypes.mjs): a .kjt, an .ssp, an .fmu, a .kja and a .kjp show Konjugate's icon with a box at the
 // bottom right saying which they are. Written from assets/icon.svg, then rendered as the app's icons are (the Makefile's
 // icon notes): PNGs at every size by rsvg-convert, an .icns for macOS, an .ico for Windows, and the MSIX association logo. All of it is
 // committed, so no build needs rsvg-convert; run this again after changing assets/icon.svg or the boxes:
@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FILE_TYPES } from '../src/fileTypes.mjs';
+import { ALL_FILE_TYPES } from '../src/fileTypes.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sizes = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
@@ -34,7 +34,7 @@ export function fileIconSvg(appIconSvg, { label, fill }) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const appIcon = await readFile(join(root, 'assets', 'icon.svg'), 'utf8');
-    for (const type of FILE_TYPES) {
+    for (const type of ALL_FILE_TYPES) {
         const svgPath = join(root, 'assets', 'fileIcons', `${type.icon}.svg`);
         await mkdir(dirname(svgPath), { recursive: true });
         await writeFile(svgPath, fileIconSvg(appIcon, type.iconBox));

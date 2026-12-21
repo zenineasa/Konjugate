@@ -105,10 +105,12 @@ test('Electron Packager options retain resources and macOS bundle ID', () => {
         'thirdPartyLicenses',
         'docs/welcome.md',
         'docs/causalInferenceInteractionHelp.md',
-        // The project, SSP and FMU files' icons, for Info.plist (src/fileTypes.mjs).
+        // The icons of the files Konjugate opens, for Info.plist (src/fileTypes.mjs).
         'assets/icons/files/kjt.icns',
         'assets/icons/files/ssp.icns',
         'assets/icons/files/fmu.icns',
+        'assets/icons/files/kja.icns',
+        'assets/icons/files/kjp.icns',
     ]);
     assert.equal(options.ignore('/node_modules/bufferutil/prebuilds/darwin-arm64/bufferutil.node'), false);
     assert.equal(options.ignore('/node_modules/bufferutil/prebuilds/win32-x64/bufferutil.node'), true);

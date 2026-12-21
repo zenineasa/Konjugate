@@ -26,19 +26,34 @@ export const PROJECT_FILE_TYPE = Object.freeze({
     kind: 'project', extension: 'kjt', name: 'Konjugate Project', mimeType: 'application/x-konjugate', uti: 'com.konjugate.kjt', progId: 'com.konjugate.Project',
     icon: 'kjt', msixLogo: 'KjtFile.png', iconBox: Object.freeze({ label: 'KJT', fill: '#e8f1ff' })
 });
-// Every type Konjugate opens from outside, its own first.
+// The files a person opens, its own first: the ones Settings › General can make Konjugate the default for.
 export const FILE_TYPES = Object.freeze([PROJECT_FILE_TYPE, ...OPENED_FILE_TYPES]);
+// Konjugate's packages, add-ons (.kja) and engine plugins (.kjp): registered as Konjugate's, with icons of their own. Opened from outside,
+// one is offered for installing in the window in front, with the review Extensions › Install package… shows, and installed only when the
+// person says so (src/main.mjs). Not in the Settings row: a package is installed, not opened, so there is no default to choose.
+export const PACKAGE_FILE_TYPES = Object.freeze([
+    Object.freeze({
+        kind: 'addon', extension: 'kja', name: 'Konjugate Add-on', mimeType: 'application/x-konjugate-addon', uti: 'com.konjugate.kja', progId: 'com.konjugate.Addon',
+        icon: 'kja', msixLogo: 'KjaFile.png', iconBox: Object.freeze({ label: 'KJA', fill: '#ffcf70' })
+    }),
+    Object.freeze({
+        kind: 'plugin', extension: 'kjp', name: 'Konjugate Plugin', mimeType: 'application/x-konjugate-plugin', uti: 'com.konjugate.kjp', progId: 'com.konjugate.Plugin',
+        icon: 'kjp', msixLogo: 'KjpFile.png', iconBox: Object.freeze({ label: 'KJP', fill: '#ff9f80' })
+    })
+]);
+// Every type the packages register and give an icon.
+export const ALL_FILE_TYPES = Object.freeze([...FILE_TYPES, ...PACKAGE_FILE_TYPES]);
 
 export const DESKTOP_FILE = 'com.konjugate.Konjugate.desktop';
 // The desktop entry an AppImage writes for its files when the person asks (as src/linkHandler.mjs writes one for links).
 export const APPIMAGE_FILES_DESKTOP_FILE = 'com.konjugate.Konjugate.AppImageFiles.desktop';
 export const MIME_PACKAGE_FILE = 'com.konjugate.Konjugate.xml';
 
-// 'project', 'ssp', 'fmu', or null for a path Konjugate does not open this way.
+// 'project', 'ssp', 'fmu', 'addon', 'plugin', or null for a path Konjugate does not open this way.
 export function openedFileKind(path) {
     if (typeof path !== 'string') return null;
     const lower = path.toLowerCase();
-    return FILE_TYPES.find((type) => lower.endsWith(`.${type.extension}`))?.kind ?? null;
+    return ALL_FILE_TYPES.find((type) => lower.endsWith(`.${type.extension}`))?.kind ?? null;
 }
 
 // How this copy offers to open projects, SSP and FMU files by default, for Settings › General:
@@ -86,7 +101,7 @@ export async function defaultsStatus(handlerOf, ours) {
 
 // The shared-mime-info package of the types (packaging/linux/com.konjugate.Konjugate.xml is this text, checked by its test).
 export function mimePackageXml() {
-    const types = FILE_TYPES.flatMap((type) => [
+    const types = ALL_FILE_TYPES.flatMap((type) => [
         `  <mime-type type="${type.mimeType}">`,
         `    <comment>${type.name}</comment>`,
         ...(type.kind === 'project' ? [] : ['    <sub-class-of type="application/zip"/>']),

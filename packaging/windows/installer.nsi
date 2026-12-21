@@ -96,6 +96,17 @@ Section "-Application" SecApp
   WriteRegStr HKCR "${APP_ID}.Project\DefaultIcon" "" "$INSTDIR\resources\kjt.ico"
   WriteRegStr HKCR "${APP_ID}.Project\shell\open\command" "" '"$INSTDIR\${APP_NAME}.exe" "%1"'
 
+  ; Konjugate's packages, add-ons (.kja) and engine plugins (.kjp; src/fileTypes.mjs): its own, as .kjt is. Opened, one is offered for
+  ; installing with the review Extensions > Install package... shows.
+  WriteRegStr HKCR ".kja" "" "${APP_ID}.Addon"
+  WriteRegStr HKCR "${APP_ID}.Addon" "" "Konjugate Add-on"
+  WriteRegStr HKCR "${APP_ID}.Addon\DefaultIcon" "" "$INSTDIR\resources\kja.ico"
+  WriteRegStr HKCR "${APP_ID}.Addon\shell\open\command" "" '"$INSTDIR\${APP_NAME}.exe" "%1"'
+  WriteRegStr HKCR ".kjp" "" "${APP_ID}.Plugin"
+  WriteRegStr HKCR "${APP_ID}.Plugin" "" "Konjugate Plugin"
+  WriteRegStr HKCR "${APP_ID}.Plugin\DefaultIcon" "" "$INSTDIR\resources\kjp.ico"
+  WriteRegStr HKCR "${APP_ID}.Plugin\shell\open\command" "" '"$INSTDIR\${APP_NAME}.exe" "%1"'
+
   ; SSP and FMU files (src/fileTypes.mjs): Konjugate is one of the programs that opens them (Open with), and takes an extension as its
   ; default only when no program has it; which program opens them stays the person's choice, in Windows' Default apps, which
   ; Settings > General opens at Konjugate's page (registered below under RegisteredApplications).
@@ -145,6 +156,15 @@ Section "Uninstall"
   ReadRegStr $0 HKCR ".kjt" ""
   StrCmp $0 "${APP_ID}.Project" 0 +2
     DeleteRegKey HKCR ".kjt"
+  ; Konjugate's packages: their ProgIDs, and each extension only while it still names Konjugate's.
+  DeleteRegKey HKCR "${APP_ID}.Addon"
+  ReadRegStr $0 HKCR ".kja" ""
+  StrCmp $0 "${APP_ID}.Addon" 0 +2
+    DeleteRegKey HKCR ".kja"
+  DeleteRegKey HKCR "${APP_ID}.Plugin"
+  ReadRegStr $0 HKCR ".kjp" ""
+  StrCmp $0 "${APP_ID}.Plugin" 0 +2
+    DeleteRegKey HKCR ".kjp"
   ; SSP and FMU files: Konjugate's ProgIDs and Open with entries go; an extension itself only while it still names Konjugate's ProgID.
   DeleteRegValue HKLM "Software\RegisteredApplications" "${APP_NAME}"
   DeleteRegKey HKCR "${APP_ID}.Ssp"

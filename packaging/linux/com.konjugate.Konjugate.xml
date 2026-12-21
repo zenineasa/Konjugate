@@ -18,4 +18,16 @@
     <icon name="application-x-fmu"/>
     <glob pattern="*.fmu"/>
   </mime-type>
+  <mime-type type="application/x-konjugate-addon">
+    <comment>Konjugate Add-on</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="application-x-konjugate-addon"/>
+    <glob pattern="*.kja"/>
+  </mime-type>
+  <mime-type type="application/x-konjugate-plugin">
+    <comment>Konjugate Plugin</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="application-x-konjugate-plugin"/>
+    <glob pattern="*.kjp"/>
+  </mime-type>
 </mime-info>

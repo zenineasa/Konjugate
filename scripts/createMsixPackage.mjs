@@ -18,7 +18,7 @@
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { OPENED_FILE_TYPES, PROJECT_FILE_TYPE } from '../src/fileTypes.mjs';
+import { OPENED_FILE_TYPES, PACKAGE_FILE_TYPES, PROJECT_FILE_TYPE } from '../src/fileTypes.mjs';
 import { load } from 'js-yaml';
 import { rootDirectory } from './developmentEnvironment.mjs';
 
@@ -89,8 +89,8 @@ const manifest = `<?xml version="1.0" encoding="utf-8"?>
             <uap:Logo>Assets\\${PROJECT_FILE_TYPE.msixLogo}</uap:Logo>
           </uap:FileTypeAssociation>
         </uap:Extension>
-        <!-- SSP and FMU files (src/fileTypes.mjs): Konjugate is offered among the apps that open them; which opens them is the person's choice. -->
-${OPENED_FILE_TYPES.map((type) => `        <uap:Extension Category="windows.fileTypeAssociation">
+        <!-- SSP and FMU files, and Konjugate's packages (src/fileTypes.mjs): Konjugate is offered among the apps that open them; which opens them is the person's choice. -->
+${[...OPENED_FILE_TYPES, ...PACKAGE_FILE_TYPES].map((type) => `        <uap:Extension Category="windows.fileTypeAssociation">
           <uap:FileTypeAssociation Name="${type.extension}">
             <uap:SupportedFileTypes>
               <uap:FileType>.${type.extension}</uap:FileType>

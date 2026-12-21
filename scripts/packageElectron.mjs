@@ -3,7 +3,7 @@
 import { packager } from '@electron/packager';
 import { bundlePackagedApp } from './bundlePackagedApp.mjs';
 import { fetchWithRetries } from './downloadRetry.mjs';
-import { FILE_TYPES, OPENED_FILE_TYPES, PROJECT_FILE_TYPE } from '../src/fileTypes.mjs';
+import { ALL_FILE_TYPES, OPENED_FILE_TYPES, PACKAGE_FILE_TYPES, PROJECT_FILE_TYPE } from '../src/fileTypes.mjs';
 import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -166,6 +166,15 @@ export function createPackageOptions({ platform, arch, appVersion, icon, name, a
                 LSHandlerRank: 'Alternate',
                 CFBundleTypeExtensions: [type.extension],
                 CFBundleTypeIconFile: `${type.icon}.icns`
+            })),
+            // Konjugate's packages: its own, as .kjt is; opened, one is offered for installing with the review Install package… shows.
+            ...PACKAGE_FILE_TYPES.map((type) => ({
+                CFBundleTypeName: type.name,
+                CFBundleTypeRole: 'Viewer',
+                LSItemContentTypes: [type.uti],
+                LSHandlerRank: 'Owner',
+                CFBundleTypeExtensions: [type.extension],
+                CFBundleTypeIconFile: `${type.icon}.icns`
             }))],
             UTExportedTypeDeclarations: [{
                 UTTypeIdentifier: 'com.konjugate.kjt',
@@ -173,7 +182,13 @@ export function createPackageOptions({ platform, arch, appVersion, icon, name, a
                 UTTypeDescription: 'Konjugate Project',
                 UTTypeIconFile: `${PROJECT_FILE_TYPE.icon}.icns`,
                 UTTypeTagSpecification: { 'public.filename-extension': ['kjt'] }
-            }],
+            }, ...PACKAGE_FILE_TYPES.map((type) => ({
+                UTTypeIdentifier: type.uti,
+                UTTypeConformsTo: ['public.zip-archive', 'public.data'],
+                UTTypeDescription: type.name,
+                UTTypeIconFile: `${type.icon}.icns`,
+                UTTypeTagSpecification: { 'public.filename-extension': [type.extension], 'public.mime-type': [type.mimeType] }
+            }))],
             // Declared by their standards, not by Konjugate: imported, so a declaration of another app's takes precedence.
             UTImportedTypeDeclarations: OPENED_FILE_TYPES.map((type) => ({
                 UTTypeIdentifier: type.uti,
@@ -192,10 +207,10 @@ export function createPackageOptions({ platform, arch, appVersion, icon, name, a
             'thirdPartyLicenses',
             'docs/welcome.md',
             'docs/causalInferenceInteractionHelp.md',
-            // The project, SSP and FMU files' icons (scripts/renderFileIcons.mjs): in Resources/ for Info.plist on macOS, in resources\ for the
+            // The icons of the files Konjugate opens (scripts/renderFileIcons.mjs): in Resources/ for Info.plist on macOS, in resources\ for the
             // installer's DefaultIcon on Windows; Linux installs its PNGs from assets/icons/files (scripts/createDebPackage.mjs).
-            ...(platform === 'darwin' ? FILE_TYPES.map((type) => `assets/icons/files/${type.icon}.icns`) : []),
-            ...(platform === 'win32' ? FILE_TYPES.map((type) => `assets/icons/files/${type.icon}.ico`) : []),
+            ...(platform === 'darwin' ? ALL_FILE_TYPES.map((type) => `assets/icons/files/${type.icon}.icns`) : []),
+            ...(platform === 'win32' ? ALL_FILE_TYPES.map((type) => `assets/icons/files/${type.icon}.ico`) : []),
         ],
         ignore: (filePath) => shouldIgnorePackagePath(filePath, { platform, arch }),
         out: 'out/package',

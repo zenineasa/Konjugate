@@ -263,6 +263,9 @@ contextBridge.exposeInMainWorld('extensions', {
     // An installed FMU's input and output ports, for wiring it into a node.
     fmuPorts: (guid, version) => ipcRenderer.invoke('packageFmuPorts', { guid, version }),
     install: () => ipcRenderer.invoke('packageInstall'),
+    // A .kja or .kjp opened from outside (src/fileTypes.mjs): offered to this window by a token, installed through the same review.
+    onInstallAsked: (callback) => ipcRenderer.on('packageInstallAsked', (_event, request) => callback(request)),
+    installOffered: (token) => ipcRenderer.invoke('packageInstallOffered', { token }),
     // Add › FMU… and a dropped .fmu: the FMU at `path` (or one the person picks) made ready to be a node, { guid, version, name, reused }.
     addFmu: (path = null) => ipcRenderer.invoke('packageAddFmu', { path }),
     // Add › SSP… (main-process file dialog) and a dropped .ssp/.ssd File (path derived here via webUtils.getPathForFile, never a

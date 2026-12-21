@@ -25899,6 +25899,10 @@ async function checkPendingProjectOpen() {
         await addFmuToModel({ path: pending.openFmu.path });
         return;
     }
+    if (pending.installPackage) {
+        await installOfferedPackage(pending.installPackage);
+        return;
+    }
     if (pending.error) {
         $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(pending.error) });
         return;
@@ -27439,9 +27443,13 @@ $('#extensionsResults').addEventListener('click', (event) => {
     renderExtensionsDetail();
 });
 
-$('#extensionsInstall').addEventListener('click', async () => {
+$('#extensionsInstall').addEventListener('click', () => installPackageWith(() => window.extensions.install()));
+
+// Install package… and a .kja or .kjp opened from outside (src/fileTypes.mjs) end the same way: main has shown its review and installed
+// the package when the person said so, and the dialog shows it, selected, saying Konjugate restarts to use it.
+async function installPackageWith(install) {
     try {
-        const installed = await window.extensions.install();
+        const installed = await install();
         if (!installed) return;
         if (installed.fmu) {
             showExtensionsFmuNotice();
@@ -27461,7 +27469,14 @@ $('#extensionsInstall').addEventListener('click', async () => {
     } catch (error) {
         showExtensionsNotice(t('dialogs.extensions.installFailed', { error: localizedMessage(error) }));
     }
-});
+}
+
+// A package opened from outside: Extensions opens, and main shows the review over it.
+async function installOfferedPackage({ token }) {
+    if (!$('#extensionsDialog').open) await openExtensionsDialog();
+    await installPackageWith(() => window.extensions.installOffered(token));
+}
+window.extensions?.onInstallAsked?.((request) => { void installOfferedPackage(request); });
 
 // FMUs are added to a model in one way (the single FMU workflow): one picked in Install…, or dropped on this dialog, is not installed, and
 // the dialog says where it goes, with a button that does it. The web edition has no FMUs: it says they run in the desktop app, with where

@@ -82,6 +82,8 @@ Before extraction, Konjugate checks:
 
 Extraction occurs in a temporary directory and is moved into the versioned installation path only after every file has been written. A failed installation removes the temporary directory and does not leave a partially installed version. Existing versions are not replaced unless an explicit update path requests overwrite behavior.
 
+A `.kja` or `.kjp` can also be double-clicked: the desktop app registers both as its own file types (`src/fileTypes.mjs`), and one opened from the system is offered in the project window in front, its Extensions dialog opening on it, through the same review as Extensions › Install package… (name, publisher, type and permissions, then Cancel or Install). Nothing is installed without Install.
+
 Package installation itself does not execute package code — that stays true. Add-ons run later in their existing sandboxed visualizer window. Plugins are not executed by the installer either, but a plugin runtime now exists and does execute plugin code afterward, when a project actually references an installed plugin (`src/pluginResolver.mjs`, wired into `resolveInstalledPlugins` in `src/engineAdapter.mjs`) — it already checks project-reference pinning (`pluginId`/`pluginVersion`) and manifest-identity/API-version compatibility, and rejects a disabled plugin. What it does not yet add is artifact-hash verification or platform-specific package selection.
 
 ## Signing

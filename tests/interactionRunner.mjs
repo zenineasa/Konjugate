@@ -12849,6 +12849,47 @@ export async function runInteractionTests(driver) {
         await closeWhenValidated(libraryWindow);
     }, { skip: !driver.capabilities.multiWindow && 'packages are installed on disk by the desktop app; the web edition has none' });
 
+    // A .kja or .kjp double-clicked (src/fileTypes.mjs; the operating system's open, as for a .kjt): offered in the window already open, its
+    // Extensions dialog opening on it, through the same review as Install package…, and installed only when the person says Install.
+    await run('a package opened from the system is offered in the open window, reviewed, and installed only on Install', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-os-package-'));
+        const packageId = 'interaction.openedNode';
+        const path = join(directory, 'Opened Node.kjp');
+        await writeFile(path, createPackageArchive({
+            packageManifest: { format: 'konjugate-package', formatVersion: 1, packageType: 'plugin', packageId, name: 'Opened Node', version: '1.0.0', contents: { manifest: 'plugin.json' } },
+            contributionManifest: { pluginId: packageId, name: 'Opened Node', version: '1.0.0', apiVersion: 1, permissions: [], contributes: [{ kind: 'component', componentId: 'openedNode', apiVersion: 1, entry: 'openedNode.json' }] },
+            files: { 'openedNode.json': JSON.stringify({ id: 'openedNode', kind: 'node', name: 'Opened node', domains: ['showcase'], description: 'A test node.', states: [{ symbol: 'level', label: 'Level', initialValue: 1 }] }) }
+        }));
+        const installed = () => evaluate(window, `window.extensions.list().then((all) => all.filter((entry) => entry.packageId === ${pageLiteral(packageId)}).map((entry) => entry.version))`);
+        try {
+            // Cancelled at the review: nothing installed, and no window of its own opened.
+            let before = driver.allHandles();
+            const review = await driver.answerDialog({ button: tr('common.cancel') }, () => driver.simulateOsFileOpen(path));
+            assert.equal(await evaluate(window, `document.querySelector('#extensionsDialog').open`), true, 'The opened package did not open Extensions.');
+            assert.deepEqual(driver.allHandles(), before, 'The package opened a window of its own.');
+            assert.equal(review.message, tr('dialog.installNamed', { name: 'Opened Node' }));
+            assert.match(review.detail, /Opened Node 1\.0\.0/);
+            assert.deepEqual(review.buttons, [tr('common.cancel'), tr('dialog.install')]);
+            assert.deepEqual(await installed(), [], 'Cancelling the review must install nothing.');
+            await evaluate(window, `document.querySelector('#extensionsDialog').close()`);
+
+            // Installed on Install, and shown, selected, as Install package… shows one.
+            before = driver.allHandles();
+            const asked = await driver.answerDialogs({ button: tr('dialog.install') }, async () => {
+                await driver.simulateOsFileOpen(path);
+                await waitFor(window, `${trPatternIn('dialogs.extensions.installedOne', { name: 'interaction.openedNode 1.0.0', restart: ANY })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'The opened package was not installed.', 15000);
+            });
+            assert.deepEqual(driver.allHandles(), before);
+            assert.deepEqual(asked.map((entry) => entry.kind), ['message']);
+            assert.deepEqual(await installed(), ['1.0.0']);
+            await waitFor(window, `document.querySelector('[data-package-key="plugin:${packageId}:1.0.0"]')?.classList.contains('selected')`, 'The installed package was not shown, selected.');
+        } finally {
+            for (const version of await installed().catch(() => [])) await evaluate(window, `window.extensions.uninstall('plugin', ${pageLiteral(packageId)}, ${pageLiteral(version)})`).catch(() => {});
+            await evaluate(window, `document.querySelector('#extensionsDialog').open && document.querySelector('#extensionsDialog').close()`).catch(() => {});
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.osFileOpen && 'packages opened from the system are the desktop app\'s' });
+
     await run('a package is installed from a file (reviewed first, refused when this Konjugate cannot run it), then disabled, enabled and uninstalled', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'konjugate-install-'));
         const packageId = 'interaction.installedNode';

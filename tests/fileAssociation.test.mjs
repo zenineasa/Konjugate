@@ -20,12 +20,14 @@ test('ignores flags even if they end in .kjt-like text', () => {
     assert.equal(parseOpenedPathFromArgv(['electron', '--interaction-test', '--generate-example-thumbnails']), null);
 });
 
-// SSP and FMU files (src/fileTypes.mjs) are opened from outside too; a bare .ssd, a package (.kja, .kjp) or a CSV is not.
-test('finds an .ssp or .fmu path, and nothing Konjugate is not registered to open', () => {
+// SSP and FMU files and Konjugate's packages (src/fileTypes.mjs) are opened from outside too; a bare .ssd or a CSV is not.
+test('finds an .ssp, .fmu, .kja or .kjp path, and nothing Konjugate is not registered to open', () => {
     assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', '/home/me/Two FMUs.ssp']), '/home/me/Two FMUs.ssp');
     assert.equal(parseOpenedPathFromArgv(['Konjugate.exe', 'C:\\fmus\\Dahlquist.FMU']), 'C:\\fmus\\Dahlquist.FMU');
     assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', 'file:///home/me/Feedthrough.fmu']), '/home/me/Feedthrough.fmu');
-    for (const other of ['system.ssd', 'addon.kja', 'plugin.kjp', 'data.csv']) assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', other]), null);
+    assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', '/home/me/Toolbox.kja']), '/home/me/Toolbox.kja');
+    assert.equal(parseOpenedPathFromArgv(['Konjugate.exe', 'C:\\Engine.KJP']), 'C:\\Engine.KJP');
+    for (const other of ['system.ssd', 'data.csv']) assert.equal(parseOpenedPathFromArgv(['/usr/bin/konjugate', other]), null);
 });
 
 test('returns null when nothing looks like a project file', () => {

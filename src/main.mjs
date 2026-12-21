@@ -512,6 +512,12 @@ function findProjectWindowByPath(path) {
 // confusing duplicate, otherwise opens a new window and lets its renderer pull the decoded
 // (or failed) payload once it's ready via projectPendingOpen.
 function openOrFocusProjectFile(path) {
+    // A package is offered for installing, in a window already open when there is one, rather than opened in a window of its own.
+    const kind = openedFileKind(path);
+    if (kind === 'addon' || kind === 'plugin') {
+        offerPackageFromOutside(path);
+        return;
+    }
     const existing = findProjectWindowByPath(path);
     if (existing) {
         if (existing.isMinimized()) existing.restore();
@@ -1959,6 +1965,7 @@ async function openedFilePayload(path) {
     const kind = openedFileKind(path);
     if (kind === 'ssp') return sspOpenOffer(path);
     if (kind === 'fmu') return { openFmu: { path, fileName: basename(path) } };
+    if (kind === 'addon' || kind === 'plugin') return { installPackage: { token: pendingPackageInstalls.put(path) } };
     return readProjectFilePayload(path);
 }
 
@@ -2746,12 +2753,37 @@ ipcMain.handle('packageInstall', async (event) => {
     });
     if (result.canceled) return null;
     const [path] = result.filePaths;
-    const lowerPath = path.toLowerCase();
-
     // FMUs are added to a model with Add › FMU… or a drop on the canvas, not installed here (the single FMU workflow): the window says
     // so, with a button that opens Add › FMU….
-    if (lowerPath.endsWith('.fmu')) return { fmu: true };
+    if (path.toLowerCase().endsWith('.fmu')) return { fmu: true };
+    return installPackageAtPath(targetWindow, path);
+});
 
+// A .kja or .kjp opened from outside (a double-click; src/fileTypes.mjs): offered in a project window by a token, and installed through
+// the same review as Install package… (installPackageAtPath), never without the person's Install.
+const pendingPackageInstalls = createTokenStore();
+ipcMain.handle('packageInstallOffered', (event, { token } = {}) => {
+    const path = typeof token === 'string' ? pendingPackageInstalls.take(token) : null;
+    if (!path) throw new LocalizedError('ssp.open.gone');
+    return installPackageAtPath(getWindowFromEvent(event), path);
+});
+// The window in front takes it once it has loaded (its Extensions dialog opens on it); with none, a new window asks for it as it starts.
+function offerPackageFromOutside(path) {
+    const token = pendingPackageInstalls.put(path);
+    const focused = BrowserWindow.getFocusedWindow();
+    const window = (focused && projectWindows.has(focused) ? focused : null) ?? [...projectWindows].find((candidate) => !candidate.isDestroyed());
+    if (window && !window.webContents.isLoading()) {
+        bringToFront(window);
+        window.webContents.send('packageInstallAsked', { token });
+        return;
+    }
+    createProjectWindow(Promise.resolve({ installPackage: { token } }));
+}
+
+// The review and install of a package at `path` (Install package…, or one opened from outside): refused before the review if this
+// Konjugate cannot run it, then installed only when the person presses Install.
+async function installPackageAtPath(targetWindow, path) {
+    const lowerPath = path.toLowerCase();
     const extension = lowerPath.endsWith('.kja') ? '.kja' : lowerPath.endsWith('.kjp') ? '.kjp' : null;
     if (!extension) throw new LocalizedError('main.error.installableFiles');
     const archive = await readFile(path);
@@ -2786,7 +2818,7 @@ ipcMain.handle('packageInstall', async (event) => {
         packageId: installed.packageManifest.packageId,
         version: installed.packageManifest.version
     };
-});
+}
 
 // An installed FMU's ports, for the node editor to wire it: { name, fmiVersion, inputs, outputs } (see
 // describeInstalledFmuPorts), or { error } when it cannot be read.

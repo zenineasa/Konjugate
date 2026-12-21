@@ -102,7 +102,11 @@
             <strong id="exportCodeTitle" data-i18n="dialogs.exportCode.exportCodeTitle">Export simulation code</strong>
             <p id="exportCodeDescription" data-i18n="dialogs.exportCode.exportCodeDescription">Generate a standalone program that reproduces one run of this model, with no
                 runtime dependency on Konjugate itself.</p>
-            <label><span data-i18n="dialogs.exportCode.format">Format</span><select id="exportCodeFormat"><option value="source" data-i18n="dialogs.exportCode.standaloneProgram">Standalone program</option><option value="fmu" data-i18n="dialogs.exportCode.fmuFmi20">FMU (FMI 2.0 Co-Simulation)</option><option value="fmu3" data-i18n="dialogs.exportCode.fmuFmi30">FMU (FMI 3.0 Co-Simulation)</option></select></label>
+            <label><span data-i18n="dialogs.exportCode.format">Format</span><select id="exportCodeFormat"><option value="source" data-i18n="dialogs.exportCode.standaloneProgram">Standalone program</option><option value="fmu" data-i18n="dialogs.exportCode.fmuFmi20">FMU (FMI 2.0 Co-Simulation)</option><option value="fmu3" data-i18n="dialogs.exportCode.fmuFmi30">FMU (FMI 3.0 Co-Simulation)</option><option value="ssp" data-i18n="dialogs.exportCode.ssp">SSP (a system of FMUs)</option></select></label>
+            <!-- SSP (docs/proposals/ssp.md, stage 4): the FMI version of the FMU Konjugate builds, SSP 1.0 for older tools, and what the package holds. -->
+            <label id="exportSspFmiField" hidden><span data-i18n="dialogs.exportCode.sspFmi">Konjugate's FMU</span><select id="exportSspFmi"><option value="2.0" data-i18n="dialogs.exportCode.sspFmi20">FMI 2.0</option><option value="3.0" data-i18n="dialogs.exportCode.sspFmi30">FMI 3.0</option></select></label>
+            <label id="exportSsp1Field" class="saveContentOption" hidden><input id="exportSsp1" type="checkbox"><span><b data-i18n="dialogs.exportCode.ssp1">Save as SSP 1.0, for older tools</b><small id="exportSsp1Hint"></small></span></label>
+            <ul id="exportSspSummary" class="exportFmuSummary" hidden></ul>
             <!-- What a host gets from the FMU (docs/proposals/fmuImportWorkflow.md, stage 7). -->
             <ul id="exportFmuSummary" class="exportFmuSummary" hidden></ul>
             <!-- The FMU's C++ sources beside its binary, off unless asked for (docs/proposals/oneCompilerEveryPlatform.md, recommendation 14). -->
@@ -1284,6 +1288,17 @@
             <header><div><span class="contextKicker" data-i18n="notices.exportFmu.fmuExported">FMU exported</span><strong id="exportFmuNoticeTitle"></strong></div><button id="closeExportFmuNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
             <ul id="exportFmuNoticeLines" class="runFailureLines"></ul>
             <div class="runFailureActions"><button id="exportFmuTry" type="button" data-i18n="notices.exportFmu.exportFmuTry">Try it as a node</button></div>
+        </aside>
+        <!-- An SSP just exported: what does not come back, and the way on, Open it and compare (docs/proposals/ssp.md, stage 4). -->
+        <aside id="exportSspNotice" class="validationPanel exportFmuNotice" role="status" aria-label="SSP exported" hidden data-i18n-attr="aria-label:notices.exportSsp.kicker">
+            <header><div><span class="contextKicker" data-i18n="notices.exportSsp.kicker">SSP exported</span><strong id="exportSspNoticeTitle"></strong></div><button id="closeExportSspNotice" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
+            <ul id="exportSspNoticeLines" class="runFailureLines"></ul>
+            <div class="runFailureActions"><button id="exportSspCompare" type="button" data-i18n="notices.exportSsp.compare">Open it and compare</button></div>
+        </aside>
+        <!-- The SSP opened beside the project it was exported from: both runs, compared by name (docs/proposals/ssp.md, The round trip). -->
+        <aside id="sspCompareNotice" class="validationPanel compareOriginalPanel" role="status" aria-label="Open it and compare" hidden data-i18n-attr="aria-label:notices.exportSsp.compare">
+            <header><div><span class="contextKicker" data-i18n="notices.exportSsp.compare">Open it and compare</span><strong id="sspCompareTitle"></strong></div><button id="closeSspCompare" type="button" aria-label="Close" data-i18n-attr="aria-label:common.close">×</button></header>
+            <ul id="sspCompareLines" class="runFailureLines"></ul>
         </aside>
         <!-- An FMU's run against the run of the model it was exported from (stage 7). -->
         <aside id="compareOriginalPanel" class="validationPanel compareOriginalPanel" role="status" aria-label="Compared with the original" hidden data-i18n-attr="aria-label:results.compareOriginal.compareOriginalPanel">

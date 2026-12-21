@@ -501,5 +501,17 @@
     "dialog.filter.projectOrSsp": "Konjugate project or SSP",
     "dialog.filter.ssp": "SSP (system of FMUs)",
     "welcome.open.button": "Open…",
-    "welcome.open.hint": "A project, or a system of FMUs from another tool (.ssp). You can also drop the file here."
+    "welcome.open.hint": "A project, or a system of FMUs from another tool (.ssp). You can also drop the file here.",
+    "dialog.exportSsp": "Export as SSP",
+    "notices.exportSsp.kicker": "SSP exported",
+    "notices.exportSsp.compare": "Open it and compare",
+    "notices.exportSsp.title": "Exported {file}.",
+    "notices.exportSsp.version2": "SSP 2.0, with the FMU Konjugate built for FMI {fmiVersion}.",
+    "notices.exportSsp.version1": "SSP 1.0, for older tools, with the FMU Konjugate built for FMI {fmiVersion}.",
+    "notices.exportSsp.losses": "{count, plural, one {# thing does not come back when it is opened:} other {# things do not come back when it is opened:}}",
+    "notices.exportSsp.nothingLost": "Nothing Konjugate knows of is left out.",
+    "notices.exportSsp.compareHint": "Open it and compare opens the SSP as a new project and runs it beside this one, with the same settings.",
+    "notices.exportSsp.compareGone": "The exported SSP could not be opened to compare.",
+    "notices.exportSsp.running": "Running the SSP and {model} with the same settings…",
+    "notices.exportSsp.runFailed": "The SSP and the original could not both be run."
 }

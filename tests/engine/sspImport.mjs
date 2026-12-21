@@ -40,6 +40,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { replaceInstanceWithFmu } from '../../src/fmuReplacement.mjs';
 import { parseOutputStartValues } from '../../src/fmiModelDescription.mjs';
 import { libraryPreparer, omSimulatorPackage, omSimulatorReference, root } from '../sspFixtures.mjs';
+import { dictSsd, enumSsd, inoutSsd, mapEdgeSsd, meModelDesc, meSsd, placeholderSsd, transformSsd } from '../sspSyntheticCases.mjs';
 
 const relativeTolerance = 1e-11;
 
@@ -135,55 +136,6 @@ try {
     // ---- 3. Connection transforms (linear, unit + linear composition, setting edge, integer map, map miss) -----------------
     const dahlquistBytes = new Uint8Array(await readFile(join(root, 'examples', 'tutorialFmus', 'Dahlquist.fmu')));
     const feedthroughBytes = new Uint8Array(await readFile(join(root, 'examples', 'tutorialFmus', 'Feedthrough.fmu')));
-    const transformSsd = `<?xml version="1.0" encoding="UTF-8"?>
-<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="Transforms">
-  <ssd:System name="Transforms">
-    <ssd:Connectors>
-      <ssd:Connector name="yMm" kind="output"><ssc:Float64 unit="mm"/></ssd:Connector>
-    </ssd:Connectors>
-    <ssd:Elements>
-      <ssd:Component name="Source" source="resources/Dahlquist.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="x" kind="output"><ssc:Float64 unit="m"/></ssd:Connector>
-          <ssd:Connector name="k" kind="parameter"><ssc:Float64/></ssd:Connector>
-        </ssd:Connectors>
-        <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="k"><ssv:Float64 value="0.5"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
-      </ssd:Component>
-      <ssd:Component name="Linear" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64 unit="mm"/></ssd:Connector>
-          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64 unit="m"/></ssd:Connector>
-          <ssd:Connector name="Int32_input" kind="input"><ssc:Int32/></ssd:Connector>
-          <ssd:Connector name="Int32_output" kind="output"><ssc:Int32/></ssd:Connector>
-        </ssd:Connectors>
-      </ssd:Component>
-      <ssd:Component name="Driver" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Int32_input" kind="input"><ssc:Int32/></ssd:Connector>
-          <ssd:Connector name="Int32_output" kind="output"><ssc:Int32/></ssd:Connector>
-        </ssd:Connectors>
-        <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Int32_input"><ssv:Int32 value="1"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
-      </ssd:Component>
-    </ssd:Elements>
-    <ssd:Connections>
-      <ssd:Connection startElement="Source" startConnector="x" endElement="Linear" endConnector="Float64_continuous_input">
-        <ssc:LinearTransformation factor="0.5" offset="10"/>
-      </ssd:Connection>
-      <ssd:Connection startElement="Driver" startConnector="Int32_output" endElement="Linear" endConnector="Int32_input">
-        <ssc:IntegerMappingTransformation>
-          <ssc:MapEntry source="1" target="10"/>
-          <ssc:MapEntry source="2" target="20"/>
-        </ssc:IntegerMappingTransformation>
-      </ssd:Connection>
-      <ssd:Connection startElement="Linear" startConnector="Float64_continuous_output" endConnector="yMm"/>
-    </ssd:Connections>
-  </ssd:System>
-  <ssd:Units>
-    <ssc:Unit name="m"><ssc:BaseUnit m="1"/></ssc:Unit>
-    <ssc:Unit name="mm"><ssc:BaseUnit m="1" factor="0.001"/></ssc:Unit>
-  </ssd:Units>
-  <ssd:DefaultExperiment startTime="0.0" stopTime="0.5"/>
-</ssd:SystemStructureDescription>`;
     const tPkg = readSspArchive(writeSspArchive({
         'SystemStructure.ssd': transformSsd,
         'resources/Dahlquist.fmu': dahlquistBytes,
@@ -222,44 +174,6 @@ try {
     console.log('✓ Missing map entry failed at run time, naming the input and FMU.');
 
     // ---- 4. Integer-map setting edge (hit, rounding of 0.9999999 → 1 → 10, and miss failure) + FMU wrapper rounding --------
-    const mapEdgeSsd = `<?xml version="1.0" encoding="UTF-8"?>
-<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="MapEdge">
-  <ssd:System name="MapEdge">
-    <ssd:Connectors>
-      <ssd:Connector name="mappedOut" kind="output"><ssc:Float64/></ssd:Connector>
-    </ssd:Connectors>
-    <ssd:Elements>
-      <ssd:Component name="Driver" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-        </ssd:Connectors>
-        <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Float64_continuous_input"><ssv:Float64 value="0.9999999"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
-      </ssd:Component>
-      <ssd:Component name="Sink" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Int32_input" kind="input"><ssc:Int32/></ssd:Connector>
-          <ssd:Connector name="Int32_output" kind="output"><ssc:Int32/></ssd:Connector>
-        </ssd:Connectors>
-      </ssd:Component>
-    </ssd:Elements>
-    <ssd:Connections>
-      <ssd:Connection startElement="Driver" startConnector="Float64_continuous_output" endConnector="mappedOut">
-        <ssc:IntegerMappingTransformation>
-          <ssc:MapEntry source="1" target="10"/>
-          <ssc:MapEntry source="2" target="20"/>
-        </ssc:IntegerMappingTransformation>
-      </ssd:Connection>
-      <ssd:Connection startElement="Driver" startConnector="Float64_continuous_output" endElement="Sink" endConnector="Int32_input">
-        <ssc:IntegerMappingTransformation>
-          <ssc:MapEntry source="1" target="10"/>
-          <ssc:MapEntry source="2" target="20"/>
-        </ssc:IntegerMappingTransformation>
-      </ssd:Connection>
-    </ssd:Connections>
-  </ssd:System>
-  <ssd:DefaultExperiment startTime="0.0" stopTime="0.3"/>
-</ssd:SystemStructureDescription>`;
     const mPkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': mapEdgeSsd, 'resources/Feedthrough.fmu': feedthroughBytes }), { fileName: 'mapEdge.ssp' });
     const mImported = await importSspSystem(mPkg, { prepareFmu: libraryPreparer(directory) });
     const mSamples = await run(mImported.document, directory, 'Integer-map setting edge');
@@ -284,34 +198,6 @@ try {
     console.log('✓ Integer-map setting edge miss failed the run (not a finite number).');
 
     // ---- 5. Placeholder (abstract component holding 0) then replaced with Feedthrough.fmu ---------------------------------
-    const placeholderSsd = `<?xml version="1.0" encoding="UTF-8"?>
-<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="PlaceholderRun">
-  <ssd:System name="PlaceholderRun">
-    <ssd:Connectors>
-      <ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector>
-    </ssd:Connectors>
-    <ssd:Elements>
-      <ssd:Component name="Driver" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-        </ssd:Connectors>
-        <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Float64_continuous_input"><ssv:Float64 value="4.25"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
-      </ssd:Component>
-      <ssd:Component name="Stage">
-        <ssd:Connectors>
-          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-        </ssd:Connectors>
-      </ssd:Component>
-    </ssd:Elements>
-    <ssd:Connections>
-      <ssd:Connection startElement="Driver" startConnector="Float64_continuous_output" endElement="Stage" endConnector="Float64_continuous_input"/>
-      <ssd:Connection startElement="Stage" startConnector="Float64_continuous_output" endConnector="y"/>
-    </ssd:Connections>
-  </ssd:System>
-  <ssd:DefaultExperiment startTime="0.0" stopTime="0.3"/>
-</ssd:SystemStructureDescription>`;
     const phPkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': placeholderSsd, 'resources/Feedthrough.fmu': feedthroughBytes }), { fileName: 'placeholder.ssp' });
     const phImported = await importSspSystem(phPkg, { prepareFmu: libraryPreparer(directory) });
     const phSamples = await run(phImported.document, directory, 'Placeholder run');
@@ -329,56 +215,6 @@ try {
     console.log('✓ Placeholder held output at 0, then Replace with its FMU passed 4.25 through to y.');
 
     // ---- 6. Signal dictionary (outer system owns Bus, nested system reads it) + Enumeration mapping -----------------------
-    const dictSsd = `<?xml version="1.0" encoding="UTF-8"?>
-<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="DictRun">
-  <ssd:System name="DictRun">
-    <ssd:Connectors>
-      <ssd:Connector name="busOut" kind="output"><ssc:Float64/></ssd:Connector>
-    </ssd:Connectors>
-    <ssd:Elements>
-      <ssd:Component name="Producer" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-        </ssd:Connectors>
-        <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Float64_continuous_input"><ssv:Float64 value="6.5"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
-      </ssd:Component>
-      <ssd:SignalDictionaryReference name="Writer" dictionary="Bus">
-        <ssd:Connectors><ssd:Connector name="val" kind="input"><ssc:Float64/></ssd:Connector></ssd:Connectors>
-      </ssd:SignalDictionaryReference>
-      <ssd:System name="Sub">
-        <ssd:Connectors><ssd:Connector name="out" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
-        <ssd:Elements>
-          <ssd:SignalDictionaryReference name="Reader" dictionary="Bus">
-            <ssd:Connectors><ssd:Connector name="val" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
-          </ssd:SignalDictionaryReference>
-          <ssd:Component name="Consumer" source="resources/Feedthrough.fmu">
-            <ssd:Connectors>
-              <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-              <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-            </ssd:Connectors>
-          </ssd:Component>
-        </ssd:Elements>
-        <ssd:Connections>
-          <ssd:Connection startElement="Reader" startConnector="val" endElement="Consumer" endConnector="Float64_continuous_input"/>
-          <ssd:Connection startElement="Consumer" startConnector="Float64_continuous_output" endConnector="out"/>
-        </ssd:Connections>
-      </ssd:System>
-    </ssd:Elements>
-    <ssd:Connections>
-      <ssd:Connection startElement="Producer" startConnector="Float64_continuous_output" endElement="Writer" endConnector="val"/>
-      <ssd:Connection startElement="Sub" startConnector="out" endConnector="busOut"/>
-    </ssd:Connections>
-    <ssd:SignalDictionaries>
-      <ssd:SignalDictionary name="Bus">
-        <ssb:SignalDictionary version="2.0">
-          <ssb:DictionaryEntry name="val"><ssc:Float64/></ssb:DictionaryEntry>
-        </ssb:SignalDictionary>
-      </ssd:SignalDictionary>
-    </ssd:SignalDictionaries>
-  </ssd:System>
-  <ssd:DefaultExperiment startTime="0.0" stopTime="0.5"/>
-</ssd:SystemStructureDescription>`;
     const dPkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': dictSsd, 'resources/Feedthrough.fmu': feedthroughBytes }), { fileName: 'dictRun.ssp' });
     const dImported = await importSspSystem(dPkg, { prepareFmu: libraryPreparer(directory) });
     const dSamples = await run(dImported.document, directory, 'Signal dictionary run');
@@ -391,47 +227,6 @@ try {
     console.log('✓ Signal dictionary with nested-system reference ran with exact value 6.5.');
 
     // ---- 7. Enumeration parameter + EnumerationMappingTransformation connection -------------------------------------------
-    const enumSsd = `<?xml version="1.0" encoding="UTF-8"?>
-<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="EnumRun">
-  <ssd:System name="EnumRun">
-    <ssd:Connectors>
-      <ssd:Connector name="driverOut" kind="output"><ssc:Enumeration name="Option"/></ssd:Connector>
-      <ssd:Connector name="sinkOut" kind="output"><ssc:Enumeration name="Option"/></ssd:Connector>
-    </ssd:Connectors>
-    <ssd:Elements>
-      <ssd:Component name="Driver" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Enumeration_input" kind="input"><ssc:Enumeration name="Option"/></ssd:Connector>
-          <ssd:Connector name="Enumeration_output" kind="output"><ssc:Enumeration name="Option"/></ssd:Connector>
-        </ssd:Connectors>
-        <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Enumeration_input"><ssv:Enumeration value="Option 2" name="Option"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
-      </ssd:Component>
-      <ssd:Component name="Sink" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Enumeration_input" kind="input"><ssc:Enumeration name="Option"/></ssd:Connector>
-          <ssd:Connector name="Enumeration_output" kind="output"><ssc:Enumeration name="Option"/></ssd:Connector>
-        </ssd:Connectors>
-      </ssd:Component>
-    </ssd:Elements>
-    <ssd:Connections>
-      <ssd:Connection startElement="Driver" startConnector="Enumeration_output" endConnector="driverOut"/>
-      <ssd:Connection startElement="Driver" startConnector="Enumeration_output" endElement="Sink" endConnector="Enumeration_input">
-        <ssc:EnumerationMappingTransformation>
-          <ssc:MapEntry source="Option 1" target="Option 2"/>
-          <ssc:MapEntry source="Option 2" target="Option 1"/>
-        </ssc:EnumerationMappingTransformation>
-      </ssd:Connection>
-      <ssd:Connection startElement="Sink" startConnector="Enumeration_output" endConnector="sinkOut"/>
-    </ssd:Connections>
-  </ssd:System>
-  <ssd:Enumerations>
-    <ssc:Enumeration name="Option">
-      <ssc:Item name="Option 1" value="1"/>
-      <ssc:Item name="Option 2" value="2"/>
-    </ssc:Enumeration>
-  </ssd:Enumerations>
-  <ssd:DefaultExperiment startTime="0.0" stopTime="0.4"/>
-</ssd:SystemStructureDescription>`;
     const ePkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': enumSsd, 'resources/Feedthrough.fmu': feedthroughBytes }), { fileName: 'enumRun.ssp' });
     const eImported = await importSspSystem(ePkg, { prepareFmu: libraryPreparer(directory) });
     assert.deepEqual(eImported.report.notBroughtIn, []);
@@ -443,32 +238,7 @@ try {
     console.log('✓ Enumeration parameter (Option 2 → 2) and EnumerationMappingTransformation (Option 2 → Option 1 → 1) ran with exact values.');
 
     // ---- 8. ME-only FMU placeholder holding its modelDescription.xml output start value (2.75) ----------------------------
-    const meModelDesc = `<?xml version="1.0" encoding="UTF-8"?>
-<fmiModelDescription fmiVersion="2.0" modelName="MeOnly" guid="me-only-guid">
-  <ModelExchange modelIdentifier="MeOnly"/>
-  <ModelVariables>
-    <ScalarVariable name="out" valueReference="1" causality="output" variability="continuous" initial="exact">
-      <Real start="2.75"/>
-    </ScalarVariable>
-  </ModelVariables>
-  <ModelStructure><Outputs><Unknown index="1"/></Outputs></ModelStructure>
-</fmiModelDescription>`;
     const meFmuBytes = zipSync({ 'modelDescription.xml': strToU8(meModelDesc) });
-    const meSsd = `<?xml version="1.0" encoding="UTF-8"?>
-<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="MeOnlyRun">
-  <ssd:System name="MeOnlyRun">
-    <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
-    <ssd:Elements>
-      <ssd:Component name="Plant" source="resources/MeOnly.fmu">
-        <ssd:Connectors><ssd:Connector name="out" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
-      </ssd:Component>
-    </ssd:Elements>
-    <ssd:Connections>
-      <ssd:Connection startElement="Plant" startConnector="out" endConnector="y"/>
-    </ssd:Connections>
-  </ssd:System>
-  <ssd:DefaultExperiment startTime="0.0" stopTime="0.3"/>
-</ssd:SystemStructureDescription>`;
     const mePkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': meSsd, 'resources/MeOnly.fmu': meFmuBytes }), { fileName: 'meOnly.ssp' });
     const meImported = await importSspSystem(mePkg, {
         prepareFmu: async (bytes, info) => {
@@ -491,90 +261,6 @@ try {
     // Bus.shared into InnerRead (passing through to Sub.subOut), AND writing 3.25 into Bus.reply (also inout), which Root reads.
     // RootWriter writes 8.5 into Bus.down at the root, which InnerDown reads inside Sub (out through Sub.seenDown to downOut):
     // root writes and nested reads, with a value of its own.
-    const inoutSsd = `<?xml version="1.0" encoding="UTF-8"?>
-<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="InoutDictRun">
-  <ssd:System name="InoutDictRun">
-    <ssd:Connectors>
-      <ssd:Connector name="rootOut" kind="output"><ssc:Float64/></ssd:Connector>
-      <ssd:Connector name="subOut" kind="output"><ssc:Float64/></ssd:Connector>
-      <ssd:Connector name="downOut" kind="output"><ssc:Float64/></ssd:Connector>
-    </ssd:Connectors>
-    <ssd:Elements>
-      <ssd:Component name="RootWriter" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-        </ssd:Connectors>
-        <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Float64_continuous_input"><ssv:Float64 value="8.5"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
-      </ssd:Component>
-      <ssd:Component name="RootReader" source="resources/Feedthrough.fmu">
-        <ssd:Connectors>
-          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-        </ssd:Connectors>
-      </ssd:Component>
-      <ssd:SignalDictionaryReference name="RootBus" dictionary="Bus">
-        <ssd:Connectors>
-          <ssd:Connector name="shared" kind="inout"><ssc:Float64/></ssd:Connector>
-          <ssd:Connector name="down" kind="inout"><ssc:Float64/></ssd:Connector>
-        </ssd:Connectors>
-      </ssd:SignalDictionaryReference>
-      <ssd:System name="Sub">
-        <ssd:Connectors><ssd:Connector name="seen" kind="output"><ssc:Float64/></ssd:Connector><ssd:Connector name="seenDown" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
-        <ssd:Elements>
-          <ssd:SignalDictionaryReference name="SubBus" dictionary="Bus">
-            <ssd:Connectors>
-              <ssd:Connector name="shared" kind="inout"><ssc:Float64/></ssd:Connector>
-              <ssd:Connector name="down" kind="inout"><ssc:Float64/></ssd:Connector>
-            </ssd:Connectors>
-          </ssd:SignalDictionaryReference>
-          <ssd:Component name="InnerDown" source="resources/Feedthrough.fmu">
-            <ssd:Connectors>
-              <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-              <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-            </ssd:Connectors>
-          </ssd:Component>
-          <ssd:Component name="InnerSrc" source="resources/Feedthrough.fmu">
-            <ssd:Connectors>
-              <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-              <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-            </ssd:Connectors>
-            <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Float64_continuous_input"><ssv:Float64 value="3.25"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
-          </ssd:Component>
-          <ssd:Component name="InnerSink" source="resources/Feedthrough.fmu">
-            <ssd:Connectors>
-              <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
-              <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
-            </ssd:Connectors>
-          </ssd:Component>
-        </ssd:Elements>
-        <ssd:Connections>
-          <ssd:Connection startElement="InnerSrc" startConnector="Float64_continuous_output" endElement="SubBus" endConnector="shared"/>
-          <ssd:Connection startElement="SubBus" startConnector="shared" endElement="InnerSink" endConnector="Float64_continuous_input"/>
-          <ssd:Connection startElement="InnerSink" startConnector="Float64_continuous_output" endConnector="seen"/>
-          <ssd:Connection startElement="SubBus" startConnector="down" endElement="InnerDown" endConnector="Float64_continuous_input"/>
-          <ssd:Connection startElement="InnerDown" startConnector="Float64_continuous_output" endConnector="seenDown"/>
-        </ssd:Connections>
-      </ssd:System>
-    </ssd:Elements>
-    <ssd:Connections>
-      <ssd:Connection startElement="RootBus" startConnector="shared" endElement="RootReader" endConnector="Float64_continuous_input"/>
-      <ssd:Connection startElement="RootReader" startConnector="Float64_continuous_output" endConnector="rootOut"/>
-      <ssd:Connection startElement="Sub" startConnector="seen" endConnector="subOut"/>
-      <ssd:Connection startElement="RootWriter" startConnector="Float64_continuous_output" endElement="RootBus" endConnector="down"/>
-      <ssd:Connection startElement="Sub" startConnector="seenDown" endConnector="downOut"/>
-    </ssd:Connections>
-    <ssd:SignalDictionaries>
-      <ssd:SignalDictionary name="Bus">
-        <ssb:SignalDictionary version="2.0">
-          <ssb:DictionaryEntry name="shared"><ssc:Float64/></ssb:DictionaryEntry>
-          <ssb:DictionaryEntry name="down"><ssc:Float64/></ssb:DictionaryEntry>
-        </ssb:SignalDictionary>
-      </ssd:SignalDictionary>
-    </ssd:SignalDictionaries>
-  </ssd:System>
-  <ssd:DefaultExperiment startTime="0.0" stopTime="0.8"/>
-</ssd:SystemStructureDescription>`;
     const ioPkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': inoutSsd, 'resources/Feedthrough.fmu': feedthroughBytes }), { fileName: 'inoutDict.ssp' });
     const ioImported = await importSspSystem(ioPkg, { prepareFmu: libraryPreparer(directory) });
     assert.equal(ioImported.report.notBroughtIn.filter((item) => item.kind === 'refused').length, 0);

@@ -14,7 +14,7 @@ const inPage = (pattern) => `new RegExp(${pageLiteral(pattern.source)})`;
 const atStart = (pattern) => new RegExp(`^(?:${pattern.source.replace(/^\^|\$$/g, '')})`);
 const tokensIn = new RegExp(`${trPattern('assistant.usage.tokensIn', { tokens: ANY }, { within: true }).source}|${trPattern('assistant.usage.tokensInCached', { tokens: ANY, cached: ANY }, { within: true }).source}`);
 import { auditPage, inAnotherLanguage, interactionLanguage, languageReport, screenshotPrefix, softAssert } from './interactionLanguage.mjs';
-import { basename, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { mulberry32, gaussianFrom, buildThermalSystemCsv } from './fixtures/thermalSystemCsv.mjs';
 import { unzipSync, zipSync } from 'fflate';
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -17887,6 +17887,62 @@ class Heater(Node):
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: !driver.capabilities.fmuExport && 'SSPs are added in the desktop app' });
+
+    // File › Export › SSP… (docs/proposals/ssp.md, stage 4): the ThermalEquilibrium example, a project Konjugate runs whole, exported as
+    // SSP 2.0; the dialog says what the package holds and that the project fits SSP 1.0; the notice says nothing is lost; and Open it and
+    // compare opens the package in a new window, runs it beside the original with the same settings and says they are identical.
+    await run('File › Export › SSP… exports a project as an SSP, and Open it and compare says the SSP runs identical to it', async () => {
+        await putAwayLeftovers();
+        const { exportDocument, fmiExamples } = await import('../scripts/fmiExamples.mjs');
+        const thermal = await exportDocument(fmiExamples[0]);
+        thermal.runConfigurations[0].targetTime = fmiExamples[0].stopTime;
+        const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
+        const before = new Set((await installedFmus()).map((fmu) => `${fmu.guid} ${fmu.version}`));
+        let compared = null;
+        let exported = null;
+        try {
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(thermal)}, 'Thermal equilibrium.kjt')`);
+            await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+            await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+            await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'ssp'; format.dispatchEvent(new Event('change')); })()`);
+            assert.equal(await evaluate(window, `document.querySelector('#exportCodeTitle').textContent`), tr('dialogs.exportCode.sspTitle'));
+            // What the package holds, read before anything is built: the model is one FMU Konjugate builds, and it fits SSP 1.0.
+            await waitFor(window, `[...document.querySelectorAll('#exportSspSummary li')].some((item) => item.textContent.startsWith(${pageLiteral(tr('dialogs.exportCode.sspKonjugatePart', { file: '\u0000', fmiVersion: '2.0' }).split('\u0000')[0])}))`,
+                `The dialog did not say what the SSP holds: ${await evaluate(window, `document.querySelector('#exportSspSummary').textContent + ' ' + document.querySelector('#exportCodeError').textContent`)}`, 30000);
+            assert.equal(await evaluate(window, `document.querySelector('#exportCodeError').textContent`), '');
+            assert.deepEqual(await evaluate(window, `[document.querySelector('#exportSsp1').disabled, document.querySelector('#exportSsp1').checked, document.querySelector('#exportSsp1Hint').textContent]`), [false, false, tr('dialogs.exportCode.ssp1Hint')]);
+            assert.deepEqual(await evaluate(window, `['#exportSspFmiField', '#exportSsp1Field', '#exportFmuPlatformsField', '#exportCodeLanguageField', '#exportFmuSourcesField'].map((selector) => document.querySelector(selector).hidden)`), [false, false, false, true, true]);
+            exported = await driver.captureExport(async () => {
+                await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+                await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, `The SSP was not written: ${await evaluate(window, `document.querySelector('#exportCodeError').textContent`)}`, 180000);
+            }, { fileName: 'Thermal equilibrium.ssp', maxAttempts: 400 });
+            assert.equal(exported.bytes.subarray(0, 2).toString(), 'PK', 'The SSP is a zip package.');
+            await waitFor(window, `!document.querySelector('#exportSspNotice').hidden`, 'The export did not lead on.');
+            assert.equal(await evaluate(window, `document.querySelector('#exportSspNoticeTitle').textContent`), tr('notices.exportSsp.title', { file: 'Thermal equilibrium.ssp' }));
+            const lines = await evaluate(window, `[...document.querySelectorAll('#exportSspNoticeLines li')].map((item) => item.textContent)`);
+            assert.ok(lines.includes(tr('notices.exportSsp.version2', { fmiVersion: '2.0' })), `The notice does not say the version: ${lines.join(' | ')}`);
+            assert.ok(lines.includes(tr('notices.exportSsp.nothingLost')), `The notice does not say everything comes back: ${lines.join(' | ')}`);
+            // Open it and compare: a new window with the SSP opened, both run, compared by name.
+            const handles = await driver.allHandles();
+            await evaluate(window, `document.querySelector('#exportSspCompare').click()`);
+            compared = await driver.waitForNewHandle(handles, {}, 20000);
+            await waitFor(compared, `Boolean(window.__debugProject) && !document.querySelector('#sspCompareNotice').hidden && !document.querySelector('#sspCompareTitle').textContent.endsWith('…')`, 'The SSP was not opened and compared.', 180000);
+            const title = await evaluate(compared, `document.querySelector('#sspCompareTitle').textContent`);
+            assert.match(title, trPattern('sspComparison.identical', { model: 'Thermal equilibrium', states: ANY, count: ANY }), `Open it and compare did not say identical: ${title} ${await evaluate(compared, `document.querySelector('#sspCompareLines').textContent`)}`);
+            assert.equal(await evaluate(compared, `document.querySelector('#sspReportDialog').open`), false, 'A package that came in whole shows no report over the comparison.');
+            assert.ok((await evaluate(compared, `window.__debugProject.serialize()`)).nodes.some((node) => node.implementation?.kind === 'fmi'), 'The opened SSP runs Konjugate\'s FMU as a node.');
+        } finally {
+            if (compared && !await compared.isDestroyed()) {
+                await evaluate(compared, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+                await closeWhenValidated(compared).catch(() => {});
+            }
+            await evaluate(window, `document.querySelector('#exportCodeDialog').open && document.querySelector('#exportCodeDialog').close()`).catch(() => {});
+            await evaluate(window, `document.querySelector('#closeExportSspNotice').click()`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) if (!before.has(`${fmu.guid} ${fmu.version}`)) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
+            if (exported) await rm(dirname(exported.path), { recursive: true, force: true }).catch(() => {});
+        }
+    }, { skip: !driver.capabilities.fmuExport && 'SSP export needs the desktop app' });
 
     // Replace with its FMU on an imported SSP placeholder (docs/proposals/ssp.md, stage 3): opens an SSP containing an abstract
     // placeholder component between Feedthrough (Driver) and an out port, checks the placeholder report group, verifies y holds 0

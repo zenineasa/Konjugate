@@ -293,6 +293,14 @@ test('SSP 2.0 is written by default, and 1.0 on request with its own type names'
     const one = writeSsd(two, { version: '1.0' });
     assert.match(one, /<ssc:Real unit="m"\/>/);
     await assertValid(one, 'ssd', '1.0', 'Float64 written as 1.0');
+    // 1.0's types, as its schema has them, read with FMI 2.0's sizes: Float64 is Real and Int32 Integer exactly; Float32 and every
+    // other integer size need 2.0, whoever wrote the connector (a kept one or an FMU's).
+    for (const [type, fits] of [['Float64', true], ['Int32', true], ['Boolean', true], ['String', true], ['Float32', false], ['Int8', false], ['UInt8', false], ['Int16', false], ['UInt16', false], ['UInt32', false], ['Int64', false], ['UInt64', false]]) {
+        const typed = structuredClone(two);
+        typed.system.connectors[0].type = { name: type };
+        assert.equal(!ssp1Problems(typed).some((problem) => problem.what === 'type'), fits, `${type} ${fits ? 'fits' : 'does not fit'} SSP 1.0`);
+        if (fits) await assertValid(writeSsd(typed, { version: '1.0' }), 'ssd', '1.0', `${type} written as 1.0`);
+    }
 });
 
 test('Parameter sets, mappings and signal dictionaries: valid as they are, written valid, read back the same', { skip: schemaSkip }, async () => {

@@ -172,6 +172,11 @@ contextBridge.exposeInMainWorld('projectFiles', {
     fmuEveryPlatformInfo: () => ipcRenderer.invoke('fmuEveryPlatformInfo'),
     onFmuExportProgress: (callback) => ipcRenderer.on('fmuExportProgress', (_event, detail) => callback(detail)),
     cancelFmuExport: () => ipcRenderer.invoke('projectExportFmuCancel'),
+    // File › Export › SSP… (docs/proposals/ssp.md, stage 4): what the export would hold and leave out, the export itself (cancelled as FMU
+    // export is), and Open it and compare, which opens the .ssp this window just exported in a new window beside `original`'s run.
+    checkSspExport: (document, name, fmiVersion, stopTime = null) => ipcRenderer.invoke('projectSspExportCheck', { document, name, fmiVersion, stopTime }),
+    exportSsp: (options) => ipcRenderer.invoke('projectExportSsp', options),
+    openSspAndCompare: (original) => ipcRenderer.invoke('sspOpenAndCompare', { original }),
     // Opening or saving under way in the main process, once any dialog is answered: { kind: 'opening' | 'saving', fileName }.
     onProjectWork: (callback) => ipcRenderer.on('projectWork', (_event, work) => callback(work)),
     // A new window with the FMU just exported placed as a node, and the run to compare it with (stage 7 of docs/proposals/fmuImportWorkflow.md).

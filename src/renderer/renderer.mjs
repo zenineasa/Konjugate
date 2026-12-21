@@ -24,7 +24,7 @@ import { LimitEditor, ObjectiveEditor } from './objectiveEditor.mjs';
 import { objectiveNameLatex, objectiveSummaries } from '../objectiveText.mjs';
 import { ProgramSourceSection, ProgramSummaryView } from './programSourceSection.mjs';
 import { programStatusKey } from './programSummary.mjs';
-import { compareWithOriginal } from '../fmuComparison.mjs';
+import { compareSspRuns, compareWithOriginal } from '../fmuComparison.mjs';
 import { endpointFlag, endpointReach, staysOffInternet } from '../endpointReach.mjs';
 import { fmuReplacementPlan, instanceOutputPorts, instanceRunByPortName, nestedDefinitionOf, nestedReplacementReach, replaceInstanceWithFmu } from '../fmuReplacement.mjs';
 import { bindPort, entryIndexByKey, referenceToProviderBinding, sourceTermReferenceToBinding } from '../programBinding.mjs';
@@ -11711,7 +11711,26 @@ $('#exportCsvButton').addEventListener('click', () => exportResultsCsv());
 // FMU is a compiled binary loaded as a single shared library by one host process, so it is C++
 // only (no Python option) and has no MPI mode either (see src/fmiCodeGen.mjs/docs/codeExport.md).
 function updateExportCodeFields() {
+    const isSsp = $('#exportCodeFormat').value === 'ssp';
     const isFmu = $('#exportCodeFormat').value === 'fmu' || $('#exportCodeFormat').value === 'fmu3';
+    // SSP is FMUs too: its own fields, the platforms for the FMU Konjugate builds, and no language, execution or sources.
+    $('#exportSspFmiField').hidden = !isSsp;
+    $('#exportSsp1Field').hidden = !isSsp;
+    $('#exportSspSummary').hidden = !isSsp;
+    if (isSsp) {
+        $('#exportCodeLanguageField').hidden = true;
+        $('#exportCodeParallelism').closest('label').hidden = true;
+        $('#mergeFmuButton').hidden = true;
+        $('#exportFmuSummary').hidden = true;
+        $('#exportFmuSourcesField').hidden = true;
+        $('#exportFmuPlatformsField').hidden = false;
+        $('#exportFmuPlatformsNote').hidden = false;
+        $('#exportCodeTitle').textContent = t('dialogs.exportCode.sspTitle');
+        $('#exportCodeDescription').textContent = t('dialogs.exportCode.sspDescription');
+        refreshEveryPlatformChoice();
+        void refreshSspExportCheck();
+        return;
+    }
     const languageField = $('#exportCodeLanguage');
     const parallelismField = $('#exportCodeParallelism');
     $('#exportCodeLanguagePython').disabled = isFmu;
@@ -12120,12 +12139,204 @@ async function originalSeriesFor(definition, { startTime = 0, endTime = Infinity
     const thinned = (originalComparison.times?.length ?? 0) > maxPoints;
     return { series, thinned };
 }
+// ---- File › Export › SSP… (docs/proposals/ssp.md, stage 4) ------------------------------------------------------------------------
+// The project as an SSP system other tools open: each FMU node's FMU as it is, the rest of the model one FMU Konjugate builds, components
+// holding FMU nodes nested systems. The dialog says what the package holds before anything is built (main reads the plan against the
+// FMU library), offers SSP 1.0 only when the project fits it, and after the export says what does not come back and offers Open it and
+// compare, which opens the package in a new window and runs it beside this project.
+let lastExportedSsp = null;
+let sspExportCheckToken = 0;
+const listItem = (line) => Object.assign(document.createElement('li'), { textContent: line });
+
+// What the export reads: the model with its components, and the record of the SSP it was opened from, so names, connectors and the
+// layout go back as they came.
+function sspExportDocument() {
+    const document_ = serializeProjectDocument();
+    if (projectSspImport) document_.sspImport = projectSspImport;
+    if (hasUserDetails(projectOwnership)) document_.ownership = projectOwnership;
+    return document_;
+}
+const sspExportName = () => filenameStem(currentProjectFilename);
+const sspStopTime = () => (Number.isFinite(projectRunUntil) && projectRunUntil > 0 ? projectRunUntil : null);
+const sspVersionChosen = () => ($('#exportSsp1').checked && !$('#exportSsp1').disabled ? '1.0' : '2.0');
+
+async function refreshSspExportCheck() {
+    const token = ++sspExportCheckToken;
+    const summary = $('#exportSspSummary');
+    $('#exportCodeError').textContent = '';
+    if (!window.projectFiles?.checkSspExport) {
+        summary.replaceChildren(listItem(t('dialogs.exportCode.sspDesktopOnly')));
+        $('#exportSsp1').disabled = true;
+        return;
+    }
+    summary.replaceChildren(listItem(t('dialogs.exportCode.sspChecking')));
+    let checked;
+    try {
+        checked = await window.projectFiles.checkSspExport(sspExportDocument(), sspExportName(), $('#exportSspFmi').value, sspStopTime());
+    } catch (error) {
+        if (token === sspExportCheckToken) $('#exportCodeError').textContent = localizedMessage(error) || t('dialogs.exportCode.sspFailed');
+        return;
+    }
+    if (token !== sspExportCheckToken || $('#exportCodeFormat').value !== 'ssp') return;
+    // SSP 1.0 only when the project fits it; otherwise shown off, with what needs 2.0 named.
+    const ssp1 = $('#exportSsp1');
+    ssp1.disabled = !checked.ssp1.fits;
+    if (!checked.ssp1.fits) ssp1.checked = false;
+    const needs = checked.ssp1.needs2.slice(0, 4).map((item) => t(item.key, item.values));
+    if (checked.ssp1.needs2.length > 4) needs.push(t('dialogs.exportCode.sspMore', { count: checked.ssp1.needs2.length - 4 }));
+    $('#exportSsp1Hint').textContent = checked.ssp1.fits ? t('dialogs.exportCode.ssp1Hint') : t('dialogs.exportCode.ssp1Needs2', { reasons: joinList(needs) });
+    // SSP 1.0 builds Konjugate's FMU as FMI 2.0 (docs/proposals/ssp.md, Which SSP version): the choice shows it and waits.
+    if (sspVersionChosen() === '1.0') $('#exportSspFmi').value = '2.0';
+    $('#exportSspFmi').disabled = sspVersionChosen() === '1.0';
+    const fmiVersion = $('#exportSspFmi').value;
+    const lines = [];
+    lines.push(checked.konjugateParts.length ? t('dialogs.exportCode.sspKonjugatePart', { file: checked.konjugateParts[0], fmiVersion }) : t('dialogs.exportCode.sspNoKonjugatePart'));
+    if (checked.fmuFiles.length) lines.push(t('dialogs.exportCode.sspFmus', { count: checked.fmuFiles.length, files: joinList(checked.fmuFiles) }));
+    if (checked.systems.length) lines.push(t('dialogs.exportCode.sspSystems', { count: checked.systems.length, names: joinList(checked.systems) }));
+    if (checked.placeholders.length) lines.push(t('dialogs.exportCode.sspPlaceholders', { count: checked.placeholders.length, names: joinList(checked.placeholders) }));
+    if (checked.step) lines.push(t('dialogs.exportCode.sspStep', { step: checked.step }));
+    if (checked.unitsByName.length) lines.push(t('dialogs.exportCode.sspUnitsByName', { count: checked.unitsByName.length, units: joinList(checked.unitsByName) }));
+    if (checked.losses.length) lines.push(t('dialogs.exportCode.sspLosses', { count: checked.losses.length }));
+    summary.replaceChildren(...lines.map(listItem));
+    $('#exportCodeError').textContent = checked.problems.map((problem) => t(problem.key, problem.values)).join(' ');
+}
+$('#exportSspFmi').addEventListener('change', () => { void refreshSspExportCheck(); });
+$('#exportSsp1').addEventListener('change', () => { void refreshSspExportCheck(); });
+
+// A line for each thing that does not come back when the package is opened (the import's refusals kept with the project, other
+// variants, other tools' annotations and extra files, a placeholder's file), at most ten, then how many more.
+function sspLossLines(losses) {
+    const line = (loss) => t(loss.key, { ...loss.values, reason: loss.reason ? t(`ssp.report.reason.${loss.reason}`, { detail: loss.values.detail ?? '', count: 0, stage: 0 }) : '' });
+    const lines = losses.slice(0, 10).map(line);
+    if (losses.length > 10) lines.push(t('dialogs.exportCode.sspMore', { count: losses.length - 10 }));
+    return lines;
+}
+
+async function exportSsp() {
+    if (!window.projectFiles?.exportSsp) {
+        $('#exportCodeError').textContent = t('dialogs.exportCode.sspDesktopOnly');
+        return;
+    }
+    $('#exportCodeSubmit').disabled = true;
+    const sspVersion = sspVersionChosen();
+    const fmiVersion = sspVersion === '1.0' ? '2.0' : $('#exportSspFmi').value;
+    const everyPlatform = !$('#exportFmuPlatformsField').hidden && $('#exportFmuPlatforms').value === 'every';
+    const name = sspExportName();
+    let building = null;
+    try {
+        const document_ = sspExportDocument();
+        if (everyPlatform) fmuEveryNoticeStart(`${name}.ssp`);
+        else building = fmuExportNoticeStart(`${name}.ssp`);
+        let outcome;
+        try {
+            outcome = await window.projectFiles.exportSsp({ suggestedFilename: `${name}.ssp`, document: document_, name, sspVersion, fmiVersion, stopTime: sspStopTime(), everyPlatform });
+        } finally {
+            building?.stop();
+            $('#fmuEveryNotice').hidden = true;
+        }
+        if (outcome && !outcome.path) {
+            $('#exportCodeError').textContent = (outcome.problems ?? []).map((problem) => t(problem.key, problem.values)).join(' ') || t('dialogs.exportCode.sspFailed');
+            return;
+        }
+        $('#exportCodeDialog').close();
+        if (!outcome) return;
+        $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
+        // What Open it and compare runs this project with: its own run settings, until the time it was last run to.
+        const { sspImport: _record, ...originalDocument } = document_;
+        const run = activeRunConfiguration() ?? {};
+        const configuration = { ...run, targetTime: sspStopTime() ?? (Number(run.targetTime) > 0 ? Number(run.targetTime) : Number($('#runTargetTime').value) || 1) };
+        delete configuration.id;
+        delete configuration.name;
+        configuration.pacing = { mode: 'fastest' };
+        lastExportedSsp = { fileName: outcome.fileName, original: { document: originalDocument, modelName: name, configuration } };
+        showExportSspNotice(outcome);
+    } catch (error) {
+        if (/AbortError|aborted/.test(String(error?.message ?? error))) {
+            $('#statusText').textContent = everyPlatform ? t('notices.fmuEvery.cancelled') : t('notices.fmuExporting.cancelled');
+            return;
+        }
+        console.error('The project could not be exported as SSP.', error);
+        showExportError(error, t('dialogs.exportCode.sspFailed'));
+    } finally {
+        $('#exportCodeSubmit').disabled = false;
+    }
+}
+
+function showExportSspNotice(outcome) {
+    $('#exportSspNoticeTitle').textContent = t('notices.exportSsp.title', { file: outcome.fileName });
+    const lines = [
+        t(outcome.sspVersion === '1.0' ? 'notices.exportSsp.version1' : 'notices.exportSsp.version2', { fmiVersion: outcome.fmiVersion }),
+        ...(outcome.everyPlatform ? [t('notices.exportFmu.everyPlatform', { platforms: platformNames(everyPlatformInfo?.targets ?? []) })] : []),
+        ...(outcome.unitsByName.length ? [t('dialogs.exportCode.sspUnitsByName', { count: outcome.unitsByName.length, units: joinList(outcome.unitsByName) })] : []),
+        outcome.losses.length ? t('notices.exportSsp.losses', { count: outcome.losses.length }) : t('notices.exportSsp.nothingLost'),
+        ...sspLossLines(outcome.losses),
+        t('notices.exportSsp.compareHint')
+    ];
+    $('#exportSspNoticeLines').replaceChildren(...lines.map(listItem));
+    $('#exportSspCompare').disabled = !window.projectFiles?.openSspAndCompare;
+    $('#exportSspNotice').hidden = false;
+}
+$('#closeExportSspNotice').addEventListener('click', () => { $('#exportSspNotice').hidden = true; });
+$('#exportSspCompare').addEventListener('click', async () => {
+    if (!lastExportedSsp) return;
+    $('#exportSspNotice').hidden = true;
+    try {
+        if (!await window.projectFiles.openSspAndCompare(lastExportedSsp.original)) $('#statusText').textContent = t('notices.exportSsp.compareGone');
+    } catch (error) {
+        console.error(error);
+        $('#statusText').textContent = localizedMessage(error) || t('notices.exportSsp.compareGone');
+    }
+});
+
+// A window opened by Open it and compare: the SSP opened as a project, then it and the original run with the same settings, in the
+// background, and their states compared by name (src/fmuComparison.mjs compareSspRuns).
+async function startSspCompare({ offer, original }) {
+    let opened = null;
+    try {
+        opened = await openSsp(offer, { quietWhenComplete: true });
+    } catch (error) {
+        console.error(error);
+        $('#statusText').textContent = t('ssp.open.unreadable', { file: offer.fileName, reason: localizedMessage(error) });
+    }
+    if (!opened || !original?.document) return;
+    const panel = $('#sspCompareNotice');
+    $('#sspCompareTitle').textContent = t('notices.exportSsp.running', { model: original.modelName });
+    $('#sspCompareLines').replaceChildren();
+    panel.hidden = false;
+    try {
+        // Each runs with its own settings, to the same end: a step or output interval the SSP did not bring back shows as a difference.
+        const configuration = original.configuration;
+        const { id: _id, name: _name, ...openedRun } = activeRunConfiguration() ?? {};
+        const openedConfiguration = { ...openedRun, targetTime: configuration.targetTime, pacing: { mode: 'fastest' } };
+        const before = await window.engine.run(await engineContent(documentForEngine(original.document)), configuration);
+        const after = await window.engine.run(await engineContent(documentForEngine(serializeProjectDocument())), openedConfiguration);
+        if (!before.available || !after.available) throw new Error(t('engineUnavailable.simulation'));
+        if (!before.result || !after.result) throw new Error(before.error ?? after.error ?? t('notices.exportSsp.runFailed'));
+        const comparison = compareSspRuns({
+            original: { document: original.document, samples: before.result.samples, settings: configuration },
+            opened: { document: serializeProjectDocument(), samples: after.result.samples, settings: openedConfiguration },
+            modelName: original.modelName, contractsMultiplyAdd: isMac
+        });
+        $('#sspCompareTitle').textContent = comparison.title;
+        $('#sspCompareLines').replaceChildren(...comparison.lines.map(listItem));
+        $('#statusText').textContent = comparison.title;
+    } catch (error) {
+        console.error(error);
+        $('#sspCompareTitle').textContent = t('notices.exportSsp.runFailed');
+        $('#sspCompareLines').replaceChildren(listItem(localizedMessage(error) || String(error?.message ?? error)));
+    }
+}
+$('#closeSspCompare').addEventListener('click', () => { $('#sspCompareNotice').hidden = true; });
+
 $('#exportCodeButton').addEventListener('click', () => {
     $('#exportCodeFormat').value = 'source';
     $('#exportCodeLanguage').value = 'cpp';
     $('#exportCodeParallelism').value = 'serial';
     $('#exportFmuSources').checked = false;
     $('#exportFmuPlatforms').value = 'here';
+    $('#exportSspFmi').value = '2.0';
+    $('#exportSspFmi').disabled = false;
+    $('#exportSsp1').checked = false;
     everyPlatformInfo = null;
     updateExportCodeFields();
     $('#exportCodeError').textContent = '';
@@ -12148,6 +12359,7 @@ $('#exportCodeDialog form').addEventListener('submit', (event) => {
     event.preventDefault();
     if ($('#exportCodeFormat').value === 'fmu') exportFmu('2.0');
     else if ($('#exportCodeFormat').value === 'fmu3') exportFmu('3.0');
+    else if ($('#exportCodeFormat').value === 'ssp') exportSsp();
     else exportGeneratedProgram($('#exportCodeLanguage').value, $('#exportCodeParallelism').value);
 });
 window.addons.onRequest('timeline.seek', (time) => {
@@ -25244,10 +25456,10 @@ async function openProject({ token = null } = {}) {
 // The systems the file holds, from main (sspOpenOffer): with more than one (variants), a short list asks which, SystemStructure.ssd
 // first. The chosen one comes in as a new, unsaved project named after its SSD's name (src/sspImport.mjs), and one dialog lists what
 // was not brought in, by name and why; the list is kept with the project as `sspImport` (docs/projectSchema.md).
-async function openSsp(offer) {
+async function openSsp(offer, { quietWhenComplete = false } = {}) {
     const readable = offer.variants.filter((variant) => !variant.error);
     const chosen = readable.length > 1 || offer.variants.length > 1 ? await chooseSspVariant(offer) : readable[0];
-    if (!chosen) return;
+    if (!chosen) return null;
     projectWork.begin('opening', offer.fileName);
     let imported;
     try {
@@ -25260,7 +25472,10 @@ async function openSsp(offer) {
     activeExampleId = null;
     $('#exampleGuideButton').hidden = true;
     $('#statusText').textContent = t('ssp.open.opened', { name: imported.name, file: offer.fileName });
-    showSspReport(imported.report);
+    // Opened to be compared, a package that came in whole says so in the comparison, not in a dialog over it.
+    const complete = !imported.report?.notBroughtIn?.length && !imported.report?.renamed?.length && !imported.report?.unitConversions?.length;
+    if (!(quietWhenComplete && complete)) showSspReport(imported.report);
+    return imported;
 }
 
 function chooseSspVariant(offer) {
@@ -25381,6 +25596,10 @@ async function checkPendingProjectOpen() {
     launchFileRequested = true;
     if (pending.tryFmu) {
         await startTryFmu(pending.tryFmu);
+        return;
+    }
+    if (pending.sspCompare) {
+        await startSspCompare(pending.sspCompare);
         return;
     }
     if (pending.placeComponent) {

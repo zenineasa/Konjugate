@@ -34,5 +34,36 @@ export function normalizeSspImport(value) {
             ...(Number.isInteger(item.stage) ? { stage: item.stage } : {}), ...(text(item.detail) !== null ? { detail: text(item.detail) } : {}),
             ...(Number.isInteger(item.count) ? { count: item.count } : {}), ...(text(item.origin) !== null ? { origin: text(item.origin) } : {})
         }));
+    const otherVariants = (Array.isArray(value.otherVariants) ? value.otherVariants : []).map((item) => text(item, 400)).filter((item) => item !== null).slice(0, 100);
+    if (otherVariants.length) record.otherVariants = otherVariants;
+    for (const key of ['foreignAnnotations', 'extraFiles']) if (Number.isSafeInteger(value[key]) && value[key] > 0) record[key] = value[key];
+    const kept = normalizeSspKept(value.kept);
+    if (kept) record.kept = kept;
     return record;
+}
+
+// What an import kept of a system for export to write it back as it came (src/sspImport.mjs, `kept`; a component definition's
+// `sspOrigin.kept` has the same shape): plain data in a few lists, taken when it is that shape and not too large, else dropped
+// whole, so an export of a damaged record writes what Konjugate has instead of guessing.
+const keptLimitBytes = 8 * 1024 * 1024;
+const keptLists = ['elements', 'connectors', 'connections', 'dictionaryReferences', 'signalDictionaries', 'units', 'enumerations', 'renamed'];
+export function normalizeSspKept(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    let copy;
+    try {
+        const json = JSON.stringify(value);
+        if (json.length > keptLimitBytes) return null;
+        copy = JSON.parse(json);
+    } catch {
+        return null;
+    }
+    const kept = {};
+    if (Array.isArray(copy.middle) && copy.middle.length === 2 && copy.middle.every((item) => typeof item === 'number' && Number.isFinite(item))) kept.middle = copy.middle;
+    if (copy.systemGeometry && typeof copy.systemGeometry === 'object' && !Array.isArray(copy.systemGeometry)) kept.systemGeometry = copy.systemGeometry;
+    for (const key of keptLists) {
+        if (!Array.isArray(copy[key])) continue;
+        const items = copy[key].filter((item) => item && typeof item === 'object' && !Array.isArray(item) && (key !== 'elements' || (Number.isSafeInteger(item.id) && typeof item.name === 'string')));
+        if (items.length) kept[key] = items;
+    }
+    return kept;
 }

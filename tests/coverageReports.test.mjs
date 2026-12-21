@@ -62,7 +62,8 @@ const engineScriptsRunElsewhere = {
     'tests/engine/konjugatePython.mjs': 'npm run test:konjugatePython: it downloads Python and NumPy',
     'tests/engine/executionBenchmark.mjs': 'a timing benchmark, run by hand',
     'tests/engine/providerExecutionBenchmark.mjs': 'a timing benchmark, run by hand',
-    'tests/engine/sspFmpyDrivetrain.mjs': 'npm run test:sspFmpyDrivetrain: it downloads FMPy\'s controlled drivetrain, whose FMUs run on x86-64 only'
+    'tests/engine/sspFmpyDrivetrain.mjs': 'npm run test:sspFmpyDrivetrain: it downloads FMPy\'s controlled drivetrain, whose FMUs run on x86-64 only',
+    'tests/engine/sspOmsimulator.mjs': 'npm run test:sspOmsimulator, by hand: it runs OMSimulator (GPL, never shipped), installed apart and named by KONJUGATE_OMSIMULATOR_PYTHON'
 };
 
 test('every engine script runs in npm run test:engine, in the release checks, or is named with where it runs', () => {

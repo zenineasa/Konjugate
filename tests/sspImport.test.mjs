@@ -47,6 +47,8 @@ function describedFmu(name, inputs, outputs, extra = {}) {
 const reasons = (report, what = null) => report.notBroughtIn.filter((item) => !what || item.what === what).map((item) => `${item.kind} ${item.name}: ${item.reason}`);
 const nodeNamed = (document, name) => document.nodes.find((node) => node.name === name);
 const binding = (node, key) => node.implementation.bindings.find((item) => item.key === key);
+// A definition's origin without what the import kept for export (src/sspImport.mjs `kept`, tested on its own below).
+const withoutKept = (origin) => { const { kept: _kept, ...rest } = origin ?? {}; return rest; };
 
 test('SSP 1.0 with the tutorial FMUs: FMU nodes, root ports, an exposed parameter, values, the run and the layout', async () => {
     const pkg = await caseWithTutorialFmus('v1Basic', { 'resources/Dahlquist.fmu': 'Dahlquist.fmu', 'resources/Feedthrough.fmu': 'Feedthrough.fmu' });
@@ -248,7 +250,7 @@ test('OMSimulator\'s systems: two FMUs and a parameter set come in; a nested sys
     assert.equal(binding(nodeNamed(nested.document, 'Source'), 'k').value, 2);
     assert.equal(nested.document.subsystems.length, 1);
     assert.equal(nested.document.subsystems[0].name, 'Sub');
-    assert.deepEqual(nested.document.subsystemDefinitions[0].sspOrigin, { kind: 'system' });
+    assert.deepEqual(withoutKept(nested.document.subsystemDefinitions[0].sspOrigin), { kind: 'system' });
     assert.deepEqual(nested.report.unitConversions, [{ name: 'Source.x → Sub.u', from: 'm', to: 'mm', factor: 1000, offset: 0 }]);
     const convertEdge = nested.document.edges.find((edge) => edge.name === 'u.u = Source.x');
     assert.deepEqual(convertEdge.equationModel.mathJson, ['Multiply', 1000, 'sourceX']);
@@ -411,7 +413,7 @@ test('Nested SSP package with #Variant.ssd, parameter priority across levels (re
     assert.equal(document.subsystems.length, 1);
     assert.equal(document.subsystems[0].name, 'Sub');
     const expectedSubSha = createHash('sha256').update(subPkgBytes).digest('hex');
-    assert.deepEqual(document.subsystemDefinitions[0].sspOrigin, { kind: 'ssp', source: 'resources/Sub.ssp#Fast.ssd', fileName: 'Sub.ssp', sha256: expectedSubSha, variant: 'Fast.ssd' });
+    assert.deepEqual(withoutKept(document.subsystemDefinitions[0].sspOrigin), { kind: 'ssp', source: 'resources/Sub.ssp#Fast.ssd', fileName: 'Sub.ssp', sha256: expectedSubSha, variant: 'Fast.ssd' });
     const passNode = document.nodes.find((node) => node.name === 'Pass');
     // Outer system binding (40) beats referencing component binding (25) beats referenced system's own (11).
     assert.equal(binding(passNode, 'float64FixedParameter').value, 40);
@@ -426,7 +428,7 @@ test('Referencing component binding beats referenced system binding when outer s
     const outerSsd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="Outer"><ssd:System name="Outer"><ssd:Elements><ssd:Component name="Sub" type="application/x-ssp-definition" source="resources/Ref.ssd"><ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues>${ssv('P.k', 3)}</ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings></ssd:Component></ssd:Elements></ssd:System></ssd:SystemStructureDescription>`);
     const nestedSystems = new Map([['Sub', { ssd: refSsd, fmus: new Map([['P', describedFmu('P', ['k'], [])]]), readText: () => { throw new Error('no'); }, nestedSystems: new Map(), sspOrigin: { kind: 'ssd', source: 'resources/Ref.ssd' } }]]);
     const { document } = sspProjectDocument({ ssd: outerSsd, nestedSystems });
-    assert.deepEqual(document.subsystemDefinitions[0].sspOrigin, { kind: 'ssd', source: 'resources/Ref.ssd' });
+    assert.deepEqual(withoutKept(document.subsystemDefinitions[0].sspOrigin), { kind: 'ssd', source: 'resources/Ref.ssd' });
     assert.equal(binding(nodeNamed(document, 'P'), 'k').value, 3, 'referencing component binding wins over referenced system own binding (2) and inner component (1)');
 });
 

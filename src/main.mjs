@@ -96,6 +96,7 @@ import { parseOutputStartValues } from './fmiModelDescription.mjs';
 import { readArchiveText, readPackageSsd } from './sspPackage.mjs';
 import { createTokenStore, sspPackageAtPath } from './sspFiles.mjs';
 import { importSspSystem } from './sspImport.mjs';
+import { buildSspExport, checkSspExport } from './sspExportBuild.mjs';
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
 import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createPackedToolchain, toolchainResourcesDirectory } from './appToolchains.mjs';
@@ -3972,6 +3973,82 @@ ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, 
     if (!path.toLowerCase().endsWith('.fmu')) path += '.fmu';
     await writeFile(path, buffer);
     return { path, fileName: basename(path), everyPlatform: everyPlatform === true, leftOut };
+});
+
+// File › Export › SSP… (docs/proposals/ssp.md, stage 4): the project as an SSP system, src/sspExport.mjs's plan read against the
+// FMU library first for the dialog (projectSspExportCheck: what keeps it from being exported, whether SSP 1.0 fits and what needs 2.0,
+// units written by name, what does not come back), then built (projectExportSsp): each part Konjugate runs built by FMU export with the
+// dialog's FMI version and platforms, each FMU node's FMU copied from the library, saved where the person says. Cancelled from the
+// building notice as FMU export is. A problem is returned as { problems } of { key, values }, which the window says.
+const sspExportSummary = (plan) => ({
+    problems: plan.problems, ssp1: plan.ssp1, unitsByName: plan.unitsByName, losses: plan.losses, sspVersion: plan.sspVersion, fmiVersion: plan.fmiVersion,
+    konjugateParts: plan.konjugateParts.map((part) => part.path.replace(/^resources\//, '')), fmuFiles: plan.fmuFiles.map((file) => file.path.replace(/^resources\//, '')),
+    systems: (plan.ssd?.system?.elements ?? []).filter((element) => element.kind === 'system').map((element) => element.name),
+    placeholders: (plan.ssd?.system?.elements ?? []).filter((element) => element.kind === 'component' && element.source === undefined).map((element) => element.name),
+    step: plan.runConfiguration?.globalTimeStep ?? null
+});
+ipcMain.handle('projectSspExportCheck', async (_event, { document, name = 'Model', fmiVersion = '2.0', stopTime = null }) => { // i18n-ignore: the SSP's file and model name when none is given, a name inside the package
+    const plan = await checkSspExport(document, { fmuDirectory: join(app.getPath('userData'), 'packages'), name, sspVersion: '2.0', fmiVersion: fmiVersion === '3.0' ? '3.0' : '2.0', stopTime });
+    return sspExportSummary(plan);
+});
+// The .ssp files this window exported, which Open it and compare may open (never a path of the window's own choosing).
+const exportedSspPaths = new Map();
+ipcMain.handle('projectExportSsp', async (event, { suggestedFilename, document, name = 'Model', sspVersion = '2.0', fmiVersion = '2.0', stopTime = null, everyPlatform = false }) => { // i18n-ignore: the SSP's file and model name when none is given, a name inside the package
+    const targetWindow = getWindowFromEvent(event);
+    const engineOptions = { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged };
+    const fmuDirectory = join(app.getPath('userData'), 'packages');
+    const options = { fmuDirectory, engineOptions, name, sspVersion: sspVersion === '1.0' ? '1.0' : '2.0', fmiVersion: fmiVersion === '3.0' ? '3.0' : '2.0', stopTime, ownership: document?.ownership ?? null };
+    const checked = await checkSspExport(document, options);
+    if (checked.problems.length) return sspExportSummary(checked);
+    const controller = new AbortController();
+    fmuExportControllers.get(event.sender.id)?.abort();
+    fmuExportControllers.set(event.sender.id, controller);
+    let built;
+    let leftOut = [];
+    try {
+        let build;
+        if (everyPlatform === true && checked.konjugateParts.length) {
+            const plan = await everyPlatformExportPlan();
+            if (!plan.available) throw new LocalizedError('fmiExport.everyPlatformNeedsZig');
+            const zigToolchain = konjugateZig();
+            const ready = await zigToolchain.prepare();
+            const zig = zigToolchain.executable(ready.directory);
+            await warmKonjugateZig(zig, ready);
+            build = {
+                targets: plan.targets, zig, compiler: plan.nativeCompiler ? plan.chosen.compiler : zig, signal: controller.signal,
+                onProgress: ({ step, count, target }) => { if (!event.sender.isDestroyed()) event.sender.send('fmuExportProgress', { step, count, platform: target.platform, arch: target.arch }); }
+            };
+            leftOut = plan.leftOut.map(({ platform, arch, reason }) => ({ platform, arch, reason }));
+        } else {
+            const chosen = await resolveCppCompiler();
+            build = { compiler: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null, signal: controller.signal };
+        }
+        built = await buildSspExport(document, { ...options, build });
+    } finally {
+        if (fmuExportControllers.get(event.sender.id) === controller) fmuExportControllers.delete(event.sender.id);
+    }
+    const result = await dialog.showSaveDialog(targetWindow, {
+        title: t('dialog.exportSsp'),
+        defaultPath: suggestedFilename || `${built.plan.fileName}.ssp`,
+        filters: [{ name: 'SSP', extensions: ['ssp'] }]
+    });
+    if (result.canceled) return null;
+    let path = result.filePath;
+    if (!path.toLowerCase().endsWith('.ssp')) path += '.ssp';
+    await writeFile(path, built.bytes);
+    exportedSspPaths.set(event.sender.id, path);
+    return { ...sspExportSummary(built.plan), path, fileName: basename(path), everyPlatform: everyPlatform === true && checked.konjugateParts.length > 0, leftOut };
+});
+
+// Open it and compare (docs/proposals/ssp.md, The round trip): the .ssp this window just exported opened in a new project window, which
+// runs it and `original` (the exporting project's document and run settings) with the same settings and compares them by name.
+ipcMain.handle('sspOpenAndCompare', async (event, { original = null } = {}) => {
+    if (!senderIsProjectWindow(event)) return false;
+    const path = exportedSspPaths.get(event.sender.id);
+    if (!path) return false;
+    const offer = await sspOpenOffer(path);
+    createProjectWindow(Promise.resolve({ sspCompare: { offer: offer.ssp, original } }));
+    return true;
 });
 
 // Try it as a node (docs/proposals/fmuImportWorkflow.md, stage 7): a new project window that places the FMU just exported at `path`

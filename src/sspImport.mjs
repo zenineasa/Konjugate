@@ -70,6 +70,57 @@ export const sspNestedLimits = Object.freeze({
     maxExpandedBytes: 512 * 1024 * 1024
 });
 
+// Konjugate's own data in an SSD (src/sspExport.mjs writes it): an `ssc:Annotation` of type "com.konjugate" holding one element
+// named `name`, whose attributes are returned (as text), or null. Other tools ignore it; so does Konjugate, apart from these.
+export const konjugateAnnotationType = 'com.konjugate';
+export function konjugateAnnotation(annotations, name) {
+    for (const annotation of annotations ?? []) {
+        if (annotation?.attributes?.type !== konjugateAnnotationType) continue;
+        const inner = (annotation.children ?? []).find((child) => child?.name === name);
+        if (inner) return inner.attributes ?? {};
+    }
+    return null;
+}
+const positiveNumber = (text) => { const value = Number(text); return Number.isFinite(value) && value > 0 ? value : null; };
+
+// The annotations in an SSD from other tools: counted, for the export to say they do not come back.
+function foreignAnnotationCount(ssd) {
+    let count = 0;
+    const add = (annotations) => { for (const annotation of annotations ?? []) if (annotation?.attributes?.type !== konjugateAnnotationType) count += 1; };
+    const visitSystem = (system) => {
+        add(system.annotations);
+        for (const connector of system.connectors ?? []) add(connector.annotations);
+        for (const connection of system.connections ?? []) add(connection.annotations);
+        for (const element of system.elements ?? []) {
+            if (element.kind === 'system') { visitSystem(element); continue; }
+            add(element.annotations);
+            for (const connector of element.connectors ?? []) add(connector.annotations);
+        }
+    };
+    add(ssd.annotations);
+    add(ssd.defaultExperiment?.annotations);
+    for (const unit of ssd.units ?? []) add(unit.annotations);
+    for (const enumeration of ssd.enumerations ?? []) add(enumeration.annotations);
+    visitSystem(ssd.system);
+    return count;
+}
+
+// What an import keeps of a connector for export to write it back as it came: everything SSP says of it but other tools' annotations.
+function keptConnector(connector) {
+    return {
+        name: connector.name, kind: connector.kind,
+        ...(connector.id !== undefined ? { id: connector.id } : {}), ...(connector.description !== undefined ? { description: connector.description } : {}),
+        type: connector.type ? structuredClone(connector.type) : null, dimensions: structuredClone(connector.dimensions ?? []), clocks: [...(connector.clocks ?? [])],
+        geometry: connector.geometry ? structuredClone(connector.geometry) : null, annotations: []
+    };
+}
+// An element's rectangle as the file has it, without its icon (which does not come back).
+function keptGeometry(geometry) {
+    if (!geometry) return null;
+    const { iconSource: _source, iconRotation: _rotation, iconFlip: _flip, iconFixedAspectRatio: _ratio, ...rest } = geometry;
+    return structuredClone(rest);
+}
+
 // SHA-256 hex digest using Web Crypto (works in Node, Electron, and browsers without importing node:crypto).
 async function sha256Hex(bytes) {
     const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
@@ -315,7 +366,9 @@ function buildPlaceholderComponent({ element, reason, startValues = {}, counter,
     const subParamTargets = new Map();
     for (const [cname, info] of subSystemConnectors) {
         if (info.kind === 'parameter') subParamTargets.set(cname, { kind: 'shared', shared: info.shared, unit: info.shared.unit, enumeration: info.enumeration });
-        else if (info.kind === 'in') subParamTargets.set(cname, { kind: 'portState', nodeId: info.node.id, stateId: info.stateId, state: info.node.states[0], unit: info.node.states[0].unit || undefined, enumeration: info.enumeration });
+        // A placeholder's output holds a value (0, or a Model Exchange FMU's start value) until it is replaced: a value for it in the
+        // file's parameter set is that value (a Konjugate export writes it so).
+        else if (info.kind === 'in' || info.kind === 'out') subParamTargets.set(cname, { kind: 'portState', nodeId: info.node.id, stateId: info.stateId, state: info.node.states[0], unit: info.node.states[0].unit || undefined, enumeration: info.enumeration });
     }
     const originConnectors = (element.connectors ?? []).map((connector) => ({
         name: connector.name,
@@ -323,7 +376,13 @@ function buildPlaceholderComponent({ element, reason, startValues = {}, counter,
         ...(connector.type?.name !== undefined ? { type: connector.type.name } : {}),
         ...(connector.type?.unit !== undefined ? { unit: connector.type.unit } : {}),
         ...(connector.type?.enumeration !== undefined ? { enumeration: connector.type.enumeration } : {}),
-        ...(connector.description !== undefined ? { description: connector.description } : {})
+        ...(connector.description !== undefined ? { description: connector.description } : {}),
+        // The rest of it, for export to write the connector back unchanged: its whole type when it says more than the three above (a
+        // clock's or a binary's attributes), array dimensions, clocks and geometry.
+        ...(connector.type && Object.keys(connector.type).some((key) => !['name', 'unit', 'enumeration'].includes(key)) ? { typeModel: structuredClone(connector.type) } : {}),
+        ...(connector.dimensions?.length ? { dimensions: structuredClone(connector.dimensions) } : {}),
+        ...(connector.clocks?.length ? { clocks: [...connector.clocks] } : {}),
+        ...(connector.geometry ? { geometry: structuredClone(connector.geometry) } : {})
     }));
     const sspOrigin = {
         kind: 'placeholder', reason,
@@ -422,7 +481,7 @@ function sspProjectDocumentCore({
             states, sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#4d6a7a' }
         };
         if (states.length) dictNodes.push(node);
-        localDictionaries.set(dictName, { name: dictName, source: dictRef.source, node, entries, isLocal: true });
+        localDictionaries.set(dictName, { name: dictName, source: dictRef.source, node, entries, isLocal: true, ssb });
     }
 
     // Effective dictionary scope for this system and its children (local shadows inherited).
@@ -587,6 +646,9 @@ function sspProjectDocumentCore({
             id, name: nodeName, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], states: built.states, sourceTerms: [],
             numerics: { substepsPerGlobalStep: 1 }, appearance: { type: 'primitive', shape: 'box', color: '#34727a' }, implementation: built.implementation
         };
+        // Its substeps, as a Konjugate export said them.
+        const substeps = Number(konjugateAnnotation(element.annotations, 'Node')?.substepsPerGlobalStep);
+        if (Number.isSafeInteger(substeps) && substeps > 1 && substeps <= 1e6) node.numerics.substepsPerGlobalStep = substeps;
         const connectors = new Map();
         const ports = fmu.ports;
         const notExposed = new Map((ports.notExposed ?? []).map((variable) => [variable.name, variable]));
@@ -609,7 +671,7 @@ function sspProjectDocumentCore({
         elementNodes.set(name, entry);
         fmuNodes.push(entry);
         allPortsOf.set(node.id, ports);
-        allStepNodes.push({ name: node.name, fmuName: ports.name, substeps: 1, internalStep: ports.about?.coSimulation?.fixedInternalStepSize });
+        allStepNodes.push({ name: node.name, fmuName: ports.name, substeps: node.numerics.substepsPerGlobalStep, internalStep: ports.about?.coSimulation?.fixedInternalStepSize });
         if (element.geometry?.iconSource !== undefined) report('notKept', 'icon', name, 'icon');
         if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
     }
@@ -625,7 +687,7 @@ function sspProjectDocumentCore({
         });
         const subName = distinctPartName(name, takenNames);
         takenNames.push(subName);
-        const { sspImport: _subRecord, ...componentDoc } = subResult.document;
+        const { sspImport: subRecord, ...componentDoc } = subResult.document;
         // Merge child report items, conversions and renamings with their hierarchical prefix.
         for (const item of subResult.report.notBroughtIn) {
             if (item.what === 'waypoints') items.push(item);
@@ -636,7 +698,8 @@ function sspProjectDocumentCore({
         }
         for (const stepNode of subResult.allStepNodes) allStepNodes.push(stepNode);
         nestedDocuments.push({
-            element: pending.element, name, subName, componentDoc, sspOrigin: pending.sspOrigin,
+            element: pending.element, name, subName, componentDoc,
+            sspOrigin: { ...pending.sspOrigin, kept: { ...subRecord.kept, ...(subRecord.renamed?.length ? { renamed: subRecord.renamed } : {}) } },
             subPortsOf: subResult.allPortsOf, subSinks: subResult.allSinks,
             subSystemConnectors: subResult.systemConnectors, subParamTargets: subResult.paramTargets,
             subExternalDictBridges: subResult.externalDictBridges ?? []
@@ -1166,7 +1229,66 @@ function sspProjectDocumentCore({
     if (experiment?.startTime && experiment.startTime !== 0) report('notKept', 'experiment', String(experiment.startTime), 'startTime', { detail: String(experiment.startTime) });
 
     // ---- Layout ------------------------------------------------------------------------------------------------------------
-    layOut(fmuNodes, nestedEntries, portNodes.filter((entry) => !entry.isBridge), dictNodes, document);
+    const middle = layOut(fmuNodes, nestedEntries, portNodes.filter((entry) => !entry.isBridge), dictNodes, document);
+
+    // ---- What export needs to write this system back as it came (docs/proposals/ssp.md, The round trip) --------------------
+    const positionOf = (entry) => {
+        if (entry.kind === 'fmu') return document.nodes.find((node) => node.id === entry.node.id)?.position ?? entry.node.position;
+        return (document.subsystems ?? []).find((subsystem) => subsystem.id === entry.subsystemId)?.position ?? entry.position;
+    };
+    const keptElements = [];
+    const dictionaryReferences = [];
+    for (const element of system.elements ?? []) {
+        const entry = elementNodes.get(element.name);
+        if (!entry) continue;
+        if (entry.kind === 'signalDictionaryReference') {
+            dictionaryReferences.push({ name: element.name, dictionary: element.dictionary, connectors: (element.connectors ?? []).map(keptConnector), geometry: keptGeometry(element.geometry) });
+            continue;
+        }
+        const position = positionOf(entry);
+        keptElements.push({
+            id: entry.kind === 'fmu' ? entry.node.id : entry.subsystemId, name: element.name,
+            position: [Number(position?.[0] ?? 0), Number(position?.[1] ?? 0)], geometry: keptGeometry(element.geometry),
+            ...(entry.kind === 'fmu' ? {
+                connectors: (element.connectors ?? []).filter((connector) => !entry.refusedConnectors.has(connector.name)).map(keptConnector),
+                source: element.source, sha256: entry.node.implementation.fmuSha256 ?? entry.ports.about?.archiveSha256 ?? null,
+                ...(element.type !== undefined ? { type: element.type } : {}), ...(element.implementation !== undefined ? { implementation: element.implementation } : {}),
+                ...(konjugateAnnotation(element.annotations, 'KonjugatePart') ? { konjugate: true } : {})
+            } : {}),
+            ...(element.description !== undefined ? { description: element.description } : {})
+        });
+    }
+    const keptConnections = (system.connections ?? []).map((connection) => {
+        const startReference = connection.startElement ? elementNodes.get(connection.startElement) : null;
+        const endReference = connection.endElement ? elementNodes.get(connection.endElement) : null;
+        const reference = startReference?.kind === 'signalDictionaryReference' ? { entry: startReference, side: 'start' } : endReference?.kind === 'signalDictionaryReference' ? { entry: endReference, side: 'end' } : null;
+        return {
+            ...(connection.startElement !== undefined ? { startElement: connection.startElement } : {}), startConnector: connection.startConnector,
+            ...(connection.endElement !== undefined ? { endElement: connection.endElement } : {}), endConnector: connection.endConnector,
+            ...(connection.transformation ? { transformation: structuredClone(connection.transformation) } : {}),
+            ...(connection.suppressUnitConversion ? { suppressUnitConversion: true } : {}),
+            ...(connection.description !== undefined ? { description: connection.description } : {}),
+            ...(reference ? {
+                dictionaryReference: reference.entry.element.name, dictionary: reference.entry.dictionary.name,
+                entry: reference.side === 'start' ? connection.startConnector : connection.endConnector,
+                ...(reference.side === 'start' ? (connection.endElement !== undefined ? { otherElement: connection.endElement } : {}) : (connection.startElement !== undefined ? { otherElement: connection.startElement } : {})),
+                otherConnector: reference.side === 'start' ? connection.endConnector : connection.startConnector
+            } : {})
+        };
+    });
+    const kept = {
+        middle: [Number(middle[0]), Number(middle[1])],
+        ...(system.systemGeometry ? { systemGeometry: structuredClone(system.systemGeometry) } : {}),
+        elements: keptElements,
+        connectors: (system.connectors ?? []).map(keptConnector),
+        connections: keptConnections,
+        ...(dictionaryReferences.length ? { dictionaryReferences } : {}),
+        ...([...localDictionaries.values()].some((dictionary) => dictionary.ssb) ? {
+            signalDictionaries: [...localDictionaries.values()].filter((dictionary) => dictionary.ssb).map((dictionary) => ({ name: dictionary.name, ...(dictionary.source !== undefined ? { source: dictionary.source } : {}), ssb: structuredClone(dictionary.ssb) }))
+        } : {}),
+        ...(resolveParameters && ssd.units?.length ? { units: structuredClone(ssd.units).map((unit) => ({ ...unit, annotations: [] })) } : {}),
+        ...(resolveParameters && ssd.enumerations?.length ? { enumerations: structuredClone(ssd.enumerations).map((enumeration) => ({ ...enumeration, annotations: [] })) } : {})
+    };
 
     // ---- The run -----------------------------------------------------------------------------------------------------------
     const runConfiguration = runConfigurationFor(allStepNodes, experiment, newId);
@@ -1184,7 +1306,9 @@ function sspProjectDocumentCore({
         ...(ssd.generationTool ? { generationTool: ssd.generationTool } : {}),
         ...(renamed.length ? { renamed } : {}),
         ...(unitConversions.length ? { unitConversions } : {}),
-        notBroughtIn: items
+        notBroughtIn: items,
+        kept,
+        ...(resolveParameters && foreignAnnotationCount(ssd) ? { foreignAnnotations: foreignAnnotationCount(ssd) } : {})
     };
     document.sspImport = record;
     return {
@@ -1382,7 +1506,13 @@ export async function importSspSystem(pkg, { ssdName = pkg.ssds[0], prepareFmu, 
         archiveCache: new Map()
     };
     const { fmus, nestedSystems } = await prepareSystemContents(pkg, ssd, { prepareFmu, pkgKey: rootKey, visited, preparedCache, budget, depth: 0 });
-    return sspProjectDocument({ ssd, ssdName, fileName: pkg.fileName, fmus, nestedSystems, readText: packageTextReader(pkg) });
+    const result = sspProjectDocument({ ssd, ssdName, fileName: pkg.fileName, fmus, nestedSystems, readText: packageTextReader(pkg) });
+    // What of the package does not come back from an export (docs/proposals/ssp.md, The round trip): its other variants and extra/.
+    const otherVariants = (pkg.ssds ?? []).filter((name) => name !== ssdName);
+    const extraFiles = (pkg.names ?? []).filter((name) => name.startsWith('extra/') && !name.endsWith('/')).length;
+    if (otherVariants.length) result.report.otherVariants = otherVariants;
+    if (extraFiles) result.report.extraFiles = extraFiles;
+    return result;
 }
 
 // Places the nodes, nested component instances and dictionary nodes: by their element geometry where the file gives it (centre of the rectangle, in
@@ -1434,6 +1564,7 @@ function layOut(fmuNodes, nestedEntries, portNodes, dictNodes, document) {
             entry.node.position = position;
         });
     }
+    return middle;
 }
 
 // The run: the default experiment's stop time, a step every FMU's fixed internal step allows (or the first FMU's own default step,
@@ -1441,6 +1572,13 @@ function layOut(fmuNodes, nestedEntries, portNodes, dictNodes, document) {
 function runConfigurationFor(stepNodes, experiment, newId) {
     const start = experiment?.startTime ?? 0;
     const stopTime = Number.isFinite(experiment?.stopTime) && experiment.stopTime > start ? experiment.stopTime - start : null;
+    // A Konjugate export says the run's step and output interval: taken as they are, so the opened system runs as the project did.
+    const own = konjugateAnnotation(experiment?.annotations, 'Run');
+    const ownGlobal = positiveNumber(own?.globalTimeStep);
+    if (ownGlobal) {
+        const ownOutput = positiveNumber(own.outputInterval) ?? ownGlobal;
+        return { id: newId(), name: 'Default', globalTimeStep: ownGlobal, outputInterval: ownOutput, ...(stopTime ? { targetTime: stopTime } : {}) };
+    }
     const ownStep = stepNodes.map((node) => node.internalStep).find((step) => Number.isFinite(step) && step > 0);
     let globalTimeStep = ownStep ?? 0.01;
     const check = fmuStepCheck({ globalTimeStep, outputInterval: globalTimeStep }, stepNodes);

@@ -422,7 +422,10 @@ export function parseSsd(text, fileName = 'SystemStructure.ssd') {
 }
 
 // ---- Writing ---------------------------------------------------------------------------------------------------------------
-const escapeText = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// What XML 1.0 cannot hold at all, even escaped (control characters but tab, newline and return; lone surrogates; U+FFFE and U+FFFF),
+// is left out of what is written: a name with one is written without it.
+const xmlInvalid = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const escapeText = (text) => String(text).replace(xmlInvalid, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escapeAttribute = (text) => escapeText(text).replace(/"/g, '&quot;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;').replace(/\t/g, '&#9;');
 // A number as XML Schema's xs:double writes it: JavaScript's shortest round-trip form, INF and NaN as the schema spells them.
 const doubleText = (value) => (value === Infinity ? 'INF' : value === -Infinity ? '-INF' : Number.isNaN(value) ? 'NaN' : String(value));
@@ -651,7 +654,9 @@ const xmlDeclaration = '<?xml version="1.0" encoding="UTF-8"?>\n';
 export function ssp1Problems(ssd) {
     const problems = [];
     const kinds1 = new Set(['input', 'output', 'parameter', 'calculatedParameter', 'inout']);
-    const types1 = new Set(['Real', 'Integer', 'Boolean', 'String', 'Enumeration', 'Binary', 'Float64', 'Float32', 'Int8', 'UInt8', 'Int16', 'UInt16', 'Int32', 'UInt32', 'Int64', 'UInt64']);
+    // SSP 1.0's types (its schema's TypeChoice: Real, Integer, Boolean, String, Enumeration, Binary), read as FMI 2.0 reads them: Real
+    // is 64 bits, Integer 32. 2.0's Float64 and Int32 are those exactly; Float32 and the other integer sizes are not, and need 2.0.
+    const types1 = new Set(['Real', 'Integer', 'Boolean', 'String', 'Enumeration', 'Binary', 'Float64', 'Int32']);
     const visit = (item, path) => {
         const where = path ? `${path}.${item.name}` : item.name;
         if (item.kind === 'component' && item.source === undefined) problems.push({ what: 'abstract', name: where });

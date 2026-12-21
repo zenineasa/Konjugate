@@ -226,5 +226,17 @@
     "dialog.filter.projectOrSsp": "A file type in the Open dialog: a Konjugate project or an SSP file (a system of FMUs).",
     "dialog.filter.ssp": "A file type in the Open dialog. SSP is the name of a standard and stays as it is.",
     "welcome.open.button": "A button in the Welcome window that opens a file, as File › Open… does.",
-    "welcome.open.hint": "Beside the Welcome window's Open… button."
+    "welcome.open.hint": "Beside the Welcome window's Open… button.",
+    "dialog.exportSsp": "The title of the save dialog for File › Export › SSP…. SSP is the System Structure and Parameterization standard: a package of FMUs and how they are connected. Keep \"SSP\" as it is.",
+    "notices.exportSsp.kicker": "The small heading of the notice shown after a project was exported as an SSP package.",
+    "notices.exportSsp.compare": "A button on the notice after an SSP export, and the heading of the panel it leads to: it opens the exported .ssp as a new project, runs it and this project with the same settings, and compares their results.",
+    "notices.exportSsp.title": "The title of the notice after an SSP export. {file} is the file name, such as \"Heated room.ssp\".",
+    "notices.exportSsp.version2": "A line of the notice after an SSP export: the SSP version written and the FMI version of the FMU Konjugate built for the parts of the model that are not FMUs. {fmiVersion} is \"2.0\" or \"3.0\".",
+    "notices.exportSsp.version1": "A line of the notice after an SSP export saved as SSP 1.0. {fmiVersion} is \"2.0\".",
+    "notices.exportSsp.losses": "A line of the notice after an SSP export, followed by one line for each thing: what the package does not carry, so a tool opening it (Konjugate included) will not have it.",
+    "notices.exportSsp.nothingLost": "A line of the notice after an SSP export when Konjugate found nothing of the project that the package cannot carry.",
+    "notices.exportSsp.compareHint": "The last line of the notice after an SSP export, saying what its button does.",
+    "notices.exportSsp.compareGone": "A status line when Open it and compare could not open the SSP just exported (for example because it was moved).",
+    "notices.exportSsp.running": "The title of the Open it and compare panel while both runs are going. {model} is the original project's name.",
+    "notices.exportSsp.runFailed": "The title of the Open it and compare panel when a run failed; the error follows on the next line."
 }

@@ -170,3 +170,140 @@ export async function compareReadersWithOriginal({ originalReader, fmuReader, mo
             : t('fmuComparison.largest', { model: modelName, difference: largest.toPrecision(3), where });
     return { title, lines, compared };
 }
+
+// ---- Open it and compare (docs/proposals/ssp.md, The round trip) ------------------------------------------------------------------
+// A project's run against the run of the SSP it was exported as, opened as a project: states matched by name, at the times both runs
+// have. A state's name is its node's and its own, after the components it is in ("Sub.Pass.y"); in the opened project the part
+// Konjugate built is one FMU node whose states are named as the original's ("Room.Temperature"), so a state named with a dot is also
+// known by that name in the system it stands in.
+
+// Each state of `document` (a project document; components expanded, as the canvas keeps them) by name: Map(name → state id).
+export function sspStateNames(document) {
+    const subsystems = new Map((document?.subsystems ?? []).map((subsystem) => [subsystem.id, subsystem]));
+    const pathOf = (subsystemId) => {
+        const names = [];
+        for (let current = subsystems.get(subsystemId ?? null); current; current = subsystems.get(current.parentSubsystemId ?? null)) {
+            if (current.definitionId != null || current.definitionKey != null) names.unshift(current.name);
+        }
+        return names;
+    };
+    const names = new Map();
+    const later = [];
+    for (const node of document?.nodes ?? []) {
+        if (node.deleted) continue;
+        const path = pathOf(node.subsystemId);
+        for (const state of node.states ?? []) {
+            const name = [...path, node.name, state.name].join('.');
+            if (!names.has(name)) names.set(name, state.id);
+            if (node.implementation?.kind === 'fmi' && String(state.name).includes('.')) later.push([[...path, state.name].join('.'), state.id]);
+        }
+    }
+    for (const [name, id] of later) if (!names.has(name)) names.set(name, id);
+    return names;
+}
+
+// A difference in the last bits: the first one a few units in the last place of the state's own size over the run (a value passing
+// near zero keeps the size of the values around it), and none grown past a millionth of a millionth of its state's size as it is
+// carried through the model. `largestUlps` says how far it went, for a test to hold it closer.
+const ulpsOf = (a, b, size) => Math.abs(a - b) / (Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), size));
+const lastBits = (a, b, size) => ulpsOf(a, b, size) <= 4;
+const carriedLastBits = (a, b, size) => Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(a), Math.abs(b), size);
+// Two values the same: equal numbers, both NaN, or the same infinity.
+const sameValue = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
+const timeKey = (time) => Number(time).toPrecision(12);
+const runSettings = (settings) => settings ? { globalTimeStep: Number(settings.globalTimeStep), outputInterval: Number(settings.outputInterval) } : null;
+
+// The two runs compared: { status, title, lines, compared, values, mismatches, largest, largestUlps, first, identical, lastBitsOnly,
+// notInExport, timesDiffer, settingsDiffer }. `original` and `opened` are each { document, samples, settings? } (settings: the run's
+// { globalTimeStep, outputInterval }); `modelName` names the original. `contractsMultiplyAdd` says the FMU Konjugate built rounds a
+// multiply-add once (macOS's compiler), the one cause of a last-bits difference Konjugate knows; elsewhere it says only that they differ
+// by rounding. Every state of the original found in the opened project is compared at every time of the original's run: a value
+// missing there, or not a number where the original has one, is a difference, and so are runs at different times or with other
+// settings. A state the opened project does not show (inside the FMU Konjugate built) is listed, and the title says the comparison
+// left it out.
+export function compareSspRuns({ original, opened, modelName, contractsMultiplyAdd = false }) {
+    const originalNames = sspStateNames(original.document);
+    const openedNames = sspStateNames(opened.document);
+    const originalSamples = original.samples ?? [];
+    const openedSamples = opened.samples ?? [];
+    const openedByTime = new Map(openedSamples.map((sample) => [timeKey(sample.time), sample]));
+    const originalTimes = new Set(originalSamples.map((sample) => timeKey(sample.time)));
+    const timesDiffer = openedSamples.length !== originalSamples.length || openedSamples.some((sample) => !originalTimes.has(timeKey(sample.time)));
+    const settingsBefore = runSettings(original.settings);
+    const settingsAfter = runSettings(opened.settings);
+    const settingsDiffer = Boolean(settingsBefore && settingsAfter) && (settingsBefore.globalTimeStep !== settingsAfter.globalTimeStep || settingsBefore.outputInterval !== settingsAfter.outputInterval);
+    const valueIn = (sample, id) => sample?.states?.find((state) => state.stateId === id)?.value;
+    // A project's port is the SSP's system connector of the same name, which the opened project keeps as its port: a state that is a
+    // port is also found by its port's name (the FMU Konjugate built names a port's output after the port).
+    const originalPortOf = new Map((original.document?.component?.ports ?? []).map((port) => [port.stateId, port.name]));
+    const openedPortState = new Map((opened.document?.component?.ports ?? []).map((port) => [port.name, port.stateId]));
+    let largest = 0;
+    let largestAt = null;
+    let largestUlps = 0;
+    let first = null;
+    let values = 0;
+    let mismatches = 0;
+    let firstMismatch = null;
+    let allLastBits = true;
+    const compared = [];
+    const notInExport = [];
+    for (const [name, originalId] of originalNames) {
+        const openedId = openedNames.get(name) ?? openedPortState.get(originalPortOf.get(originalId));
+        if (openedId === undefined) { notInExport.push(name); continue; }
+        let size = 0;
+        for (const sample of originalSamples) { const value = valueIn(sample, originalId); if (Number.isFinite(value)) size = Math.max(size, Math.abs(value)); }
+        for (const sample of originalSamples) {
+            values += 1;
+            const a = valueIn(sample, originalId);
+            const b = valueIn(openedByTime.get(timeKey(sample.time)), openedId);
+            if (typeof a === 'number' && typeof b === 'number' && sameValue(a, b)) continue;
+            if (!Number.isFinite(a) || !Number.isFinite(b)) {
+                mismatches += 1;
+                if (!firstMismatch || sample.time < firstMismatch.time) firstMismatch = { name, time: sample.time, original: a ?? null, opened: b ?? null };
+                continue;
+            }
+            const gap = Math.abs(a - b);
+            if (!carriedLastBits(a, b, size)) allLastBits = false;
+            largestUlps = Math.max(largestUlps, ulpsOf(a, b, size));
+            if (gap > largest) { largest = gap; largestAt = { name, time: sample.time }; }
+            if (!first || sample.time < first.time) first = { name, time: sample.time, original: a, opened: b, lastBits: lastBits(a, b, size) };
+        }
+        compared.push(name);
+    }
+    const lines = [];
+    const notComparedLine = notInExport.length ? t('sspComparison.notInExport', { count: notInExport.length, names: notInExport.slice(0, 8).join(', ') + (notInExport.length > 8 ? ', …' : '') }) : null;
+    const exact = values > 0 && largest === 0 && mismatches === 0 && !timesDiffer && !settingsDiffer;
+    const identical = exact && !notInExport.length;
+    const lastBitsOnly = values > 0 && largest > 0 && mismatches === 0 && !timesDiffer && !settingsDiffer && allLastBits && first.lastBits;
+    let status;
+    let title;
+    if (!values) {
+        status = 'notCompared';
+        title = t('sspComparison.notCompared', { model: modelName });
+    } else if (settingsDiffer) {
+        status = 'settingsDiffer';
+        title = t('sspComparison.settingsDiffer', { model: modelName, step: settingsBefore.globalTimeStep, output: settingsBefore.outputInterval, openedStep: settingsAfter.globalTimeStep, openedOutput: settingsAfter.outputInterval });
+    } else if (timesDiffer) {
+        status = 'timesDiffer';
+        title = t('sspComparison.timesDiffer', { model: modelName, count: originalSamples.length, openedCount: openedSamples.length });
+    } else if (mismatches) {
+        status = 'missing';
+        title = t('sspComparison.missing', { model: modelName, count: mismatches, name: firstMismatch.name, time: firstMismatch.time });
+    } else if (exact) {
+        status = identical ? 'identical' : 'identicalPartial';
+        title = identical ? t('sspComparison.identical', { model: modelName, states: compared.length, count: values })
+            : t('sspComparison.identicalPartial', { model: modelName, states: compared.length, count: values, left: notInExport.length });
+    } else if (lastBitsOnly) {
+        status = notInExport.length ? 'lastBitsPartial' : 'lastBits';
+        title = t('sspComparison.lastBits', { model: modelName, difference: largest.toPrecision(3), name: largestAt.name, time: largestAt.time });
+        lines.push(t(contractsMultiplyAdd ? 'sspComparison.lastBitsWhy' : 'sspComparison.lastBitsRounding'));
+    } else {
+        status = 'different';
+        title = t('sspComparison.largest', { model: modelName, difference: largest.toPrecision(3), name: largestAt.name, time: largestAt.time });
+        lines.push(t('sspComparison.first', { name: first.name, time: first.time, original: first.original, opened: first.opened }));
+    }
+    if (status !== 'notCompared' && status !== 'different' && status !== 'lastBits' && status !== 'lastBitsPartial' && largest > 0 && first) lines.push(t('sspComparison.first', { name: first.name, time: first.time, original: first.original, opened: first.opened }));
+    if (notComparedLine) lines.push(notComparedLine);
+    if (values && !identical) lines.push(t('sspComparison.counted', { states: compared.length, count: values }));
+    return { status, title, lines, compared: compared.length, values, mismatches, largest, largestUlps, first, identical, lastBitsOnly, notInExport, timesDiffer, settingsDiffer };
+}

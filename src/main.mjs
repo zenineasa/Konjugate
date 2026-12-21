@@ -92,6 +92,9 @@ import { inspectFmuArchive, installOrReuseFmu, installProjectAttachments, listIn
 import { fmuLibraryRows, fmuRemovalRefusal } from './fmuLibrary.mjs';
 import { describeInstalledFmuPorts } from './fmiResolver.mjs';
 import { chooseFmuBinary } from './fmiBinary.mjs';
+import { readPackageSsd } from './sspPackage.mjs';
+import { createTokenStore, sspPackageAtPath } from './sspFiles.mjs';
+import { importSspSystem } from './sspImport.mjs';
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
 import { findCCompiler } from './fmuSourceBuild.mjs';
 import { createPackedToolchain, toolchainResourcesDirectory } from './appToolchains.mjs';
@@ -1189,6 +1192,32 @@ ipcMain.handle('welcomeOpenExamples', (event, category) => {
     guideWindow.close();
     projectWindow.webContents.send('examplesOpen', chosen);
     projectWindow.focus();
+    return true;
+});
+// The Welcome window's Open…: File › Open… in the project window it belongs to (docs/proposals/ssp.md, stage 1). A file dropped on it
+// (a project or an SSP) is opened there the same way, the window asking first whether to keep unsaved work, as Open… does.
+function welcomeProjectWindow(event) {
+    const guideWindow = BrowserWindow.fromWebContents(event.sender);
+    const projectWindow = [...projectWindows].find((window) => projectWindowState.get(window)?.exampleGuideWindow === guideWindow);
+    return projectWindow && !projectWindow.isDestroyed() ? { guideWindow, projectWindow } : null;
+}
+ipcMain.handle('welcomeOpenProject', (event) => {
+    const windows = welcomeProjectWindow(event);
+    if (!windows) return false;
+    windows.guideWindow.close();
+    windows.projectWindow.webContents.send('projectOpenAsked', null);
+    windows.projectWindow.focus();
+    return true;
+});
+// The path comes from the Welcome preload's webUtils.getPathForFile of the dropped File (the renderer hands over a File, never a
+// string), as a drop on the canvas reaches packageAddFmu; only a project or an SSP is taken, and it is read as File › Open… reads it.
+ipcMain.handle('welcomeOpenDropped', (event, path) => {
+    const windows = welcomeProjectWindow(event);
+    if (!windows || typeof path !== 'string' || !(isSspPath(path) || /\.kjt$/i.test(path))) return false;
+    const token = pendingDroppedOpens.put(path);
+    windows.guideWindow.close();
+    windows.projectWindow.webContents.send('projectOpenAsked', { token });
+    windows.projectWindow.focus();
     return true;
 });
 // Learn by doing's "See all tutorials": the Tutorials list, in the project window the Welcome window belongs to.
@@ -2564,15 +2593,31 @@ ipcMain.handle('projectOpen', async (event) => {
         title: t('dialog.openProject'),
         properties: ['openFile'],
         filters: [
-            { name: t('dialog.filter.project'), extensions: ['kjt'] }
+            { name: t('dialog.filter.projectOrSsp'), extensions: ['kjt', 'ssp', 'ssd'] },
+            { name: t('dialog.filter.project'), extensions: ['kjt'] },
+            { name: t('dialog.filter.ssp'), extensions: ['ssp', 'ssd'] }
         ]
     });
     if (result.canceled) return null;
     const [path] = result.filePaths;
+    return openPayloadForPath(event, path);
+});
+
+// What a window opens for a file chosen or dropped: a project's payload, or for an SSP the systems it holds (sspOpenOffer, below).
+async function openPayloadForPath(event, path) {
+    if (isSspPath(path)) return sspOpenOffer(path);
     if (!path.toLowerCase().endsWith('.kjt')) throw new LocalizedError('main.error.onlyKjt');
     // The file chosen: the window says it is opening it should reading it take a while.
     event.sender.send('projectWork', { kind: 'opening', fileName: basename(path) });
     return readProjectFilePayload(path);
+}
+
+// A file dropped on the Welcome window, opened in its project window (projectOpenDropped): named there by a token, read here.
+const pendingDroppedOpens = createTokenStore();
+ipcMain.handle('projectOpenDropped', (event, { token } = {}) => {
+    const path = pendingDroppedOpens.take(token);
+    if (!path) throw new LocalizedError('ssp.open.gone');
+    return openPayloadForPath(event, path);
 });
 
 ipcMain.handle('packageInstall', async (event) => {
@@ -2740,32 +2785,88 @@ ipcMain.handle('packageAddFmu', async (event, { path = null } = {}) => {
     }
     if (!chosenPath.toLowerCase().endsWith('.fmu')) return { error: t('main.error.notAnFmu', { name: basename(chosenPath) }) };
     try {
-        const archive = await readFile(chosenPath);
-        const inspected = inspectFmuArchive(archive);
-        const name = inspected.description.modelName;
-        const chosen = await chooseFmuBinary(inspected.description, async (entry) => inspected.files[entry] ?? null);
-        // With no binary for this computer, one that carries its sources is built here, once the person says so
-        // (docs/proposals/sourceFmuImport.md, stage 3); one that cannot be built says why.
-        const fromSources = Boolean(chosen.error && inspected.build && !inspected.build.problems.length);
-        if (chosen.error && !fromSources) {
-            return {
-                error: inspected.build ? t('fmiBinary.install.cannotRunOrBuild', { name, problem: chosen.problem, buildProblem: inspected.build.problems[0] })
-                    : t('fmiBinary.install.cannotRun', { name, problem: chosen.problem })
-            };
-        }
-        if (inspected.description.coSimulation?.needsExecutionTool) return { error: t('fmiBinary.install.needsTool', { name }) };
-        const directory = join(app.getPath('userData'), 'packages');
-        // The library's copy only when it is this very archive: a different build that kept its ID goes beside it (FMI review #1).
-        const installed = await installOrReuseFmu(directory, archive, { sourceFileName: basename(chosenPath) });
-        if (fromSources) {
-            const outcome = await buildFmuHere(event, { guid: installed.guid, version: installed.version });
-            if (outcome.status === 'declined' || outcome.status === 'cancelled') return null;
-            if (outcome.status !== 'built' && outcome.status !== 'cached') return { error: outcome.message, buildLog: outcome.log ?? null, name };
-        }
-        return { guid: installed.guid, version: installed.version, name: installed.displayName, reused: installed.reused, besideVersion: installed.besideVersion, builtFromSources: fromSources };
+        return await prepareFmuArchive(event, await readFile(chosenPath), basename(chosenPath));
     } catch (error) {
         return { error: t('fmuPackage.couldNotBeAdded', { file: basename(chosenPath), reason: localizedMessage(error) }) };
     }
+});
+
+// An FMU archive made ready to be a node, for Add › FMU…, a drop, and each FMU of an SSP opened (below): refused in words when its
+// binaries cannot run here and it cannot be built; built here from its sources once the person says so; used from the library when
+// it is this very archive, else installed. Returns { guid, version, name, reused, besideVersion, builtFromSources }, null when the
+// person declines or cancels a build, or { error, refusal, buildLog?, name } (refusal: cannotRun, needsTool or buildFailed). Throws
+// when the archive cannot be read.
+async function prepareFmuArchive(event, archive, sourceFileName) {
+    const inspected = inspectFmuArchive(archive);
+    const name = inspected.description.modelName;
+    const chosen = await chooseFmuBinary(inspected.description, async (entry) => inspected.files[entry] ?? null);
+    // With no binary for this computer, one that carries its sources is built here, once the person says so
+    // (docs/proposals/sourceFmuImport.md, stage 3); one that cannot be built says why.
+    const fromSources = Boolean(chosen.error && inspected.build && !inspected.build.problems.length);
+    if (chosen.error && !fromSources) {
+        return {
+            refusal: 'cannotRun', name,
+            error: inspected.build ? t('fmiBinary.install.cannotRunOrBuild', { name, problem: chosen.problem, buildProblem: inspected.build.problems[0] })
+                : t('fmiBinary.install.cannotRun', { name, problem: chosen.problem })
+        };
+    }
+    if (inspected.description.coSimulation?.needsExecutionTool) return { refusal: 'needsTool', name, error: t('fmiBinary.install.needsTool', { name }) };
+    const directory = join(app.getPath('userData'), 'packages');
+    // The library's copy only when it is this very archive: a different build that kept its ID goes beside it (FMI review #1).
+    const installed = await installOrReuseFmu(directory, archive, { sourceFileName });
+    if (fromSources) {
+        const outcome = await buildFmuHere(event, { guid: installed.guid, version: installed.version });
+        if (outcome.status === 'declined' || outcome.status === 'cancelled') return null;
+        if (outcome.status !== 'built' && outcome.status !== 'cached') return { refusal: 'buildFailed', error: outcome.message, buildLog: outcome.log ?? null, name };
+    }
+    return { guid: installed.guid, version: installed.version, name: installed.displayName, reused: installed.reused, besideVersion: installed.besideVersion, builtFromSources: fromSources };
+}
+
+// ---- SSP: a system of FMUs opened as a project (docs/proposals/ssp.md, stage 1) -------------------------------------------------
+// File › Open…, the Welcome window's Open and a drop on it take an .ssp, or a bare .ssd with its files beside it. Opening one first
+// says which systems it holds (sspOpenOffer: SystemStructure.ssd and any variants), the window asks which when there is more than
+// one, and projectImportSsp brings the chosen one in: each FMU made ready as Add › FMU… makes it (prepareFmuArchive), then the
+// project document and the report of what was not brought in (src/sspImport.mjs). A window names the file by a token it was given,
+// never by a path of its own choosing.
+const pendingSspOpens = createTokenStore();
+const isSspPath = (path) => /\.(ssp|ssd)$/i.test(path);
+
+async function sspOpenOffer(path) {
+    const pkg = await sspPackageAtPath(path);
+    const variants = pkg.ssds.map((ssdName) => {
+        try {
+            return { ssdName, name: readPackageSsd(pkg, ssdName).name };
+        } catch (error) {
+            return { ssdName, name: ssdName, error: localizedMessage(error) };
+        }
+    });
+    // Each SSD that cannot be read says why; with none to open, the file is refused with the first reason.
+    if (!variants.some((variant) => !variant.error)) throw new LocalizedError('ssp.open.unreadable', { file: basename(path), reason: variants[0]?.error ?? '' });
+    const token = pendingSspOpens.put(path);
+    return { ssp: { token, fileName: basename(path), variants } };
+}
+
+ipcMain.handle('projectImportSsp', async (event, { token, ssdName } = {}) => {
+    const path = pendingSspOpens.take(token);
+    if (!path) throw new LocalizedError('ssp.open.gone');
+    event.sender.send('projectWork', { kind: 'opening', fileName: basename(path) });
+    const pkg = await sspPackageAtPath(path);
+    if (!pkg.ssds.includes(ssdName)) throw new LocalizedError('ssp.open.noVariant', { name: String(ssdName ?? '') });
+    let declined = false;
+    const imported = await importSspSystem(pkg, {
+        ssdName,
+        prepareFmu: async (bytes, { path: fmuPath }) => {
+            try {
+                const prepared = await prepareFmuArchive(event, bytes, basename(fmuPath));
+                if (!prepared) { declined = true; return { refused: { reason: 'buildDeclined', detail: '' } }; } // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
+                if (prepared.error) return { refused: { reason: prepared.refusal ?? 'cannotRun', detail: prepared.error } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
+                return { guid: prepared.guid, version: prepared.version, ports: await describeInstalledFmuPorts(join(app.getPath('userData'), 'packages'), prepared.guid, prepared.version) };
+            } catch (error) {
+                return { refused: { reason: 'unreadable', detail: localizedMessage(error) } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
+            }
+        }
+    });
+    return { ...imported, fileName: basename(path), declined };
 });
 
 ipcMain.handle('packageList', async () => {

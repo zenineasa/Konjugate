@@ -1,0 +1,11 @@
+{
+    "about": "The FMUs OMSimulator packed into these SSPs are byte for byte the tutorial FMUs in examples/tutorialFmus; they are left out here and put back by tests/sspFixtures.mjs, which checks each one's SHA-256 and the re-assembled package's entries.",
+    "files": {
+        "resources/Dahlquist.fmu": { "from": "examples/tutorialFmus/Dahlquist.fmu", "sha256": "ef4eaef5bc6380c7febded6fcf6250ca79287dacf688330505a2d9b3032e1bce" },
+        "resources/Feedthrough.fmu": { "from": "examples/tutorialFmus/Feedthrough.fmu", "sha256": "598b6480c58293ee483f12aa2159e21774df2d2344038c5dce20cf9de839c74a" }
+    },
+    "packages": {
+        "TwoFmus": { "file": "omsTwoFmus.ssp", "sha256": "77c9810a036f40e8cd96ab8f0868ec375ff7c373631e0b2f481191b0fe2da1d7", "entries": ["SystemStructure.ssd", "resources/Feedthrough.fmu", "resources/Dahlquist.fmu", "resources/TwoFmus.ssv"] },
+        "Nested": { "file": "omsNested.ssp", "sha256": "a3fc88ed7618c12a004acfe4703fc927dcbdbc8a1ef9dfdfa457a20925980354", "entries": ["SystemStructure.ssd", "resources/Feedthrough.fmu", "resources/Dahlquist.fmu"] }
+    }
+}

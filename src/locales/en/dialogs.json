@@ -424,5 +424,9 @@
     "dialogs.arrayMembersPlot.kicker": "Relationship arrays",
     "dialogs.arrayMembersPlot.title": "Plot {node}'s array members",
     "dialogs.arrayMembersPlot.count": "{count} of {total} chosen (at most {limit})",
-    "dialogs.arrayMembersPlot.plot": "Plot"
+    "dialogs.arrayMembersPlot.plot": "Plot",
+    "dialogs.ssp.openSystem": "Open a system of FMUs",
+    "dialogs.ssp.whichSystem": "Which system?",
+    "dialogs.ssp.imported": "Opened from SSP",
+    "dialogs.ssp.close": "Close"
 }

@@ -140,7 +140,8 @@
                 "fmuReplacement",
                 "fmuInterface",
                 "fmuComparison",
-                "fmuSteps"
+                "fmuSteps",
+                "ssp"
             ]
         },
         {

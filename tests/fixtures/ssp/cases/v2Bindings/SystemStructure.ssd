@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SSP 2.0: binding priority. Component P binds k=1 inline and then k=2 (the later wins); the system's file binds P.k=3 and wins
+     over both; the system's second binding (a prefix and a mapping with a transformation) sets P.gain=2*5+1=11 and Q.k from Q_k. -->
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="Bindings">
+  <ssd:System name="Bindings">
+    <ssd:Connectors>
+      <ssd:Connector name="speed" kind="parameter"><ssc:Float64 unit="km/h"/></ssd:Connector>
+    </ssd:Connectors>
+    <ssd:ParameterBindings>
+      <ssd:ParameterBinding source="resources/System.ssv"/>
+      <ssd:ParameterBinding source="resources/Prefixed.ssv" prefix="Plant_">
+        <ssd:ParameterMapping source="resources/Mapping.ssm"/>
+      </ssd:ParameterBinding>
+      <ssd:ParameterBinding>
+        <ssd:ParameterValues>
+          <ssv:ParameterSet version="2.0" name="units">
+            <ssv:Parameters>
+              <ssv:Parameter name="speed"><ssv:Float64 value="36" unit="km/h"/></ssv:Parameter>
+              <ssv:Parameter name="Q.length"><ssv:Float64 value="250" unit="mm"/></ssv:Parameter>
+              <ssv:Parameter name="Nobody.k"><ssv:Float64 value="1"/></ssv:Parameter>
+              <ssv:Parameter name="Q.vector"><ssv:Float64 value="1 2 3"><ssc:Dimension size="3"/></ssv:Float64></ssv:Parameter>
+              <ssv:Parameter name="Q.label"><ssv:String value="hello"/></ssv:Parameter>
+              <ssv:Parameter name="Q.mode"><ssv:Enumeration value="on"/></ssv:Parameter>
+              <ssv:Parameter name="Q.on"><ssv:Boolean value="true"/></ssv:Parameter>
+              <ssv:Parameter name="Q.count"><ssv:Int32 value="7"/></ssv:Parameter>
+            </ssv:Parameters>
+            <ssv:Units>
+              <ssc:Unit name="km/h"><ssc:BaseUnit m="1" s="-1" factor="0.2777777777777778"/></ssc:Unit>
+              <ssc:Unit name="mm"><ssc:BaseUnit m="1" factor="0.001"/></ssc:Unit>
+            </ssv:Units>
+          </ssv:ParameterSet>
+        </ssd:ParameterValues>
+      </ssd:ParameterBinding>
+    </ssd:ParameterBindings>
+    <ssd:Elements>
+      <ssd:Component name="P" source="resources/P.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="k" kind="parameter"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="gain" kind="parameter"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="own" kind="parameter"><ssc:Float64/></ssd:Connector>
+        </ssd:Connectors>
+        <ssd:ParameterBindings>
+          <ssd:ParameterBinding>
+            <ssd:ParameterValues>
+              <ssv:ParameterSet version="2.0" name="first">
+                <ssv:Parameters>
+                  <ssv:Parameter name="k"><ssv:Float64 value="1"/></ssv:Parameter>
+                  <ssv:Parameter name="own"><ssv:Float64 value="4"/></ssv:Parameter>
+                </ssv:Parameters>
+              </ssv:ParameterSet>
+            </ssd:ParameterValues>
+          </ssd:ParameterBinding>
+          <ssd:ParameterBinding source="resources/Second.ssv" sourceBase="SSD"/>
+          <ssd:ParameterBinding source="resources/InsideFmu.ssv" sourceBase="component"/>
+        </ssd:ParameterBindings>
+      </ssd:Component>
+      <ssd:Component name="Q" source="resources/Q.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="k" kind="parameter"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="length" kind="parameter"><ssc:Float64 unit="m"/></ssd:Connector>
+          <ssd:Connector name="vector" kind="parameter"><ssc:Float64/><ssc:Dimension size="3"/></ssd:Connector>
+          <ssd:Connector name="label" kind="parameter"><ssc:String/></ssd:Connector>
+          <ssd:Connector name="mode" kind="parameter"><ssc:Enumeration name="Mode"/></ssd:Connector>
+          <ssd:Connector name="on" kind="parameter"><ssc:Boolean/></ssd:Connector>
+          <ssd:Connector name="count" kind="parameter"><ssc:Int32/></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startConnector="speed" endElement="P" endConnector="own"/>
+    </ssd:Connections>
+  </ssd:System>
+  <ssd:Enumerations>
+    <ssc:Enumeration name="Mode"><ssc:Item name="off" value="0"/><ssc:Item name="on" value="1"/></ssc:Enumeration>
+  </ssd:Enumerations>
+  <ssd:Units>
+    <ssc:Unit name="m"><ssc:BaseUnit m="1"/></ssc:Unit>
+    <ssc:Unit name="km/h"><ssc:BaseUnit m="1" s="-1" factor="0.2777777777777778"/></ssc:Unit>
+  </ssd:Units>
+</ssd:SystemStructureDescription>

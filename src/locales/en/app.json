@@ -495,5 +495,9 @@
     "welcome.updates.paused": "The download of Konjugate {version} is paused.",
     "welcome.updates.pausedDetail": "{done} of {total} MB downloaded. Resume continues from there.",
     "welcome.updates.automaticNote": "Konjugate downloads and installs updates by itself.",
-    "welcome.updates.askFirst": "Ask me first"
+    "welcome.updates.askFirst": "Ask me first",
+    "dialog.filter.projectOrSsp": "Konjugate project or SSP",
+    "dialog.filter.ssp": "SSP (system of FMUs)",
+    "welcome.open.button": "Open…",
+    "welcome.open.hint": "A project, or a system of FMUs from another tool (.ssp). You can also drop the file here."
 }

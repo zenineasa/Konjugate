@@ -59,5 +59,9 @@
     "dialogs.arrayMembersPlot.kicker": "Small heading above the dialog that chooses a node's relationship-array members to plot.",
     "dialogs.arrayMembersPlot.title": "Title of the dialog: {node} is the node's name; the person ticks which of its array members to plot on its Results tab.",
     "dialogs.arrayMembersPlot.count": "Under the dialog's list of members: how many are ticked, of how many the node has, and the most that can be plotted at once.",
-    "dialogs.arrayMembersPlot.plot": "The dialog's button: plot the ticked members on the node's Results tab."
+    "dialogs.arrayMembersPlot.plot": "The dialog's button: plot the ticked members on the node's Results tab.",
+    "dialogs.ssp.openSystem": "The kicker of the dialog that asks which system of an SSP package to open.",
+    "dialogs.ssp.whichSystem": "The title of the dialog that asks which system of an SSP package to open.",
+    "dialogs.ssp.imported": "The kicker of the report after an SSP file was opened as a project.",
+    "dialogs.ssp.close": "Closes the SSP import report."
 }

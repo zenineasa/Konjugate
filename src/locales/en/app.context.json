@@ -219,5 +219,9 @@
     "welcome.updates.paused": "Headline in the Updates section after the person paused the update's download.",
     "welcome.updates.pausedDetail": "Under the headline, after the update's download was paused. {done} and {total} are megabytes with one decimal. Resume is the button of that name.",
     "welcome.updates.automaticNote": "A quiet line at the bottom of the Updates section while updates download by themselves, before the Ask me first button.",
-    "welcome.updates.askFirst": "A small button after “Konjugate downloads and installs updates by itself.”: from now on a new version is only announced, and waits for Update now."
+    "welcome.updates.askFirst": "A small button after “Konjugate downloads and installs updates by itself.”: from now on a new version is only announced, and waits for Update now.",
+    "dialog.filter.projectOrSsp": "A file type in the Open dialog: a Konjugate project or an SSP file (a system of FMUs).",
+    "dialog.filter.ssp": "A file type in the Open dialog. SSP is the name of a standard and stays as it is.",
+    "welcome.open.button": "A button in the Welcome window that opens a file, as File › Open… does.",
+    "welcome.open.hint": "Beside the Welcome window's Open… button."
 }

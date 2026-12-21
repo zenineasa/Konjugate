@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SSP 2.0: a system inside a system, connected through its connectors, with geometry inside and out. -->
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="Nested">
+  <ssd:System name="Outer">
+    <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+    <ssd:Elements>
+      <ssd:Component name="Source" source="resources/Source.fmu">
+        <ssd:Connectors><ssd:Connector name="x" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+        <ssd:ElementGeometry x1="-30" y1="-5" x2="-20" y2="5"/>
+      </ssd:Component>
+      <ssd:System name="Inner">
+        <ssd:Connectors>
+          <ssd:Connector name="u" kind="input">
+            <ssc:Float64/>
+            <ssd:ConnectorGeometry x="0" y="0.5" systemInnerX="0" systemInnerY="0.5"/>
+          </ssd:Connector>
+          <ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector>
+        </ssd:Connectors>
+        <ssd:ElementGeometry x1="0" y1="-10" x2="20" y2="10"/>
+        <ssd:Elements>
+          <ssd:Component name="Pass" source="resources/Pass.fmu">
+            <ssd:Connectors>
+              <ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector>
+              <ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector>
+            </ssd:Connectors>
+          </ssd:Component>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startConnector="u" endElement="Pass" endConnector="u"/>
+          <ssd:Connection startElement="Pass" startConnector="y" endConnector="y"/>
+        </ssd:Connections>
+        <ssd:SystemGeometry x1="-100" y1="-100" x2="100" y2="100"/>
+      </ssd:System>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="Source" startConnector="x" endElement="Inner" endConnector="u"/>
+      <ssd:Connection startElement="Inner" startConnector="y" endConnector="y"/>
+    </ssd:Connections>
+  </ssd:System>
+</ssd:SystemStructureDescription>

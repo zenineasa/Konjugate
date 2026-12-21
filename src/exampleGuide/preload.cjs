@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // The app's language, chosen by the main process before this window opened (src/renderer/startLanguage.mjs).
 const languageAtStart = ipcRenderer.sendSync('languageAtStart');
@@ -48,6 +48,10 @@ contextBridge.exposeInMainWorld('exampleGuide', Object.freeze({
     // An example's tutorial (docs/proposals/tutorials.md), by the id the guide's content came with.
     startTutorial: (id) => ipcRenderer.invoke('exampleGuideStartTutorial', id),
     openHelpFeedback: () => ipcRenderer.invoke('appOpenHelpFeedback'),
+    // Open…: File › Open… in the project window (a project, or an SSP: docs/proposals/ssp.md, stage 1); a file dropped here is
+    // opened there the same way, by its place on disk (never its contents).
+    openProject: () => ipcRenderer.invoke('welcomeOpenProject'),
+    openDropped: (file) => ipcRenderer.invoke('welcomeOpenDropped', webUtils.getPathForFile(file)),
     // Community & help's "Use with an AI agent": Settings › AI agents in the project window.
     openAgentSettings: () => ipcRenderer.invoke('welcomeOpenAgentSettings'),
     // The Welcome window's one-time recommended-add-ons offer (see docs/extensionsExplorer.md) --

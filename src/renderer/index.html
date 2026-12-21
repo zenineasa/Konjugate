@@ -306,6 +306,26 @@
         </form>
     </dialog>
 
+    <dialog id="sspVariantDialog" class="passwordDialog">
+        <form method="dialog">
+            <span class="contextKicker" data-i18n="dialogs.ssp.openSystem">Open a system of FMUs</span>
+            <strong data-i18n="dialogs.ssp.whichSystem">Which system?</strong>
+            <p id="sspVariantIntro"></p>
+            <div id="sspVariantList" class="placeInWindowChoices"></div>
+            <footer><button id="sspVariantCancel" type="button" data-i18n="common.cancel">Cancel</button></footer>
+        </form>
+    </dialog>
+
+    <dialog id="sspReportDialog" class="passwordDialog sspReportDialog">
+        <form method="dialog">
+            <span class="contextKicker" data-i18n="dialogs.ssp.imported">Opened from SSP</span>
+            <strong id="sspReportTitle"></strong>
+            <p id="sspReportSummary"></p>
+            <div id="sspReportGroups" class="sspReportGroups"></div>
+            <footer><button id="sspReportClose" class="doneButton" type="button" data-i18n="dialogs.ssp.close">Close</button></footer>
+        </form>
+    </dialog>
+
     <dialog id="placeInWindowDialog" class="passwordDialog">
         <form method="dialog">
             <span class="contextKicker" data-i18n="dialogs.placeInWindow.placeInAnotherModel">Place in another model</span>

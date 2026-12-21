@@ -17473,6 +17473,10 @@ class Heater(Node):
             const rect = await evaluate(window, `(() => { const r = document.querySelector('#canvas').getBoundingClientRect(); return { x: r.left + r.width * 0.8, y: r.top + r.height / 2 }; })()`);
             await evaluate(window, `window.__debugFmuDrop(${pageLiteral(fmuPath)}, ${rect.x}, ${rect.y})`);
             await waitFor(window, `window.__debugProject.serialize().nodes.length === 5`, 'The dropped FMU was not added.', 10000);
+            // Every addition finished, its "Added …" said: one placed beside the model says it only once settled, which may be after
+            // its node appears, and must not land in the next scenario's status line.
+            await waitFor(window, `window.__debugFmuAdditionsUnderway() === 0`, 'An FMU addition did not finish.', 20000);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${pageLiteral(tr('notices.fmu.added', { name: 'Dahlquist', reused: 'true', beside: '', built: 'false' }))}`, 'The drop did not say it added the FMU.', 10000);
             added = await nodes();
             assert.ok(added[4].position[0] > added[0].position[0] + 0.5, `The dropped node lands where it was dropped (x ${added[4].position[0]} against ${added[0].position[0]}).`);
             // Any other file dropped on the canvas is said not to be an FMU, and does not replace the page.
@@ -17751,6 +17755,55 @@ class Heater(Node):
         assert.equal(await evaluate(window, `document.querySelector('#fmuNoticeTitle').textContent`), tr('cards.subsystem.fmu.desktopOnly'));
         await evaluate(window, `document.querySelector('#closeFmuNotice').click()`);
     }, { skip: driver.kind !== 'playwright' && 'the desktop app runs FMUs' });
+
+    // An SSP opened with File › Open… (docs/proposals/ssp.md, stage 1): OMSimulator's two FMUs come in as FMU nodes, connected and given
+    // their parameter set's values, the system's output a port; one report lists what was not brought in; and the project runs.
+    await run('File › Open… opens an SSP from OMSimulator as a project, says what it left out, and runs it', async () => {
+        const { omSimulatorPackage } = await import('./sspFixtures.mjs');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugateSspOpen-'));
+        const sspPath = join(folder, 'omsTwoFmus.ssp');
+        await writeFile(sspPath, (await omSimulatorPackage('TwoFmus')).bytes);
+        const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
+        try {
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'empty.kjt')`);
+            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
+            await driver.answerDialog({ filePaths: [sspPath] }, () => evaluate(window, `document.querySelector('#loadButton').click()`));
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening the SSP showed no report.', 60000);
+            assert.equal(await evaluate(window, `document.querySelector('#sspReportTitle').textContent`), tr('ssp.report.title', { name: 'TwoFmus' }));
+            const groups = await evaluate(window, `Object.fromEntries([...document.querySelectorAll('#sspReportGroups ul')].map((list) => [list.dataset.kind, [...list.children].map((item) => item.textContent)]))`);
+            const connectorLine = (name, detail) => tr('ssp.report.line', { name, reason: tr('ssp.report.reason.connectorType', { detail, count: 0, stage: 0 }) });
+            assert.deepEqual(groups.refused, [connectorLine('Pass.String_input', 'String'), connectorLine('Pass.String_output', 'String'), connectorLine('Pass.Binary_input', 'Binary'), connectorLine('Pass.Binary_output', 'Binary')]);
+            assert.deepEqual(groups.notYet, [tr('ssp.report.line', { name: 'Option', reason: tr('ssp.report.reason.enumerations', { detail: '', count: 0, stage: 3 }) })]);
+            await evaluate(window, `document.querySelector('#sspReportClose').click()`);
+            await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'The report did not close.');
+            // A new, unsaved project named after the system, its FMU nodes connected as Connect to… connects them.
+            assert.match(await evaluate(window, `document.querySelector('.documentTitle').textContent`), /TwoFmus/);
+            const project = await evaluate(window, `window.__debugProject.serialize()`);
+            const node = (name) => project.nodes.find((item) => item.name === name);
+            assert.deepEqual(project.nodes.map((item) => item.name).sort(), ['Pass', 'Source', 'y']);
+            const input = node('Pass').implementation.bindings.find((binding) => binding.key === 'float64ContinuousInput');
+            assert.equal(input.nodeId, node('Source').id);
+            assert.equal(node('Source').implementation.bindings.find((binding) => binding.key === 'k').value, 0.5);
+            assert.deepEqual(project.component.ports.map((port) => [port.name, port.direction]), [['y', 'out']]);
+            const saved = JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`));
+            assert.equal(saved.sspImport?.file, 'omsTwoFmus.ssp', 'the report is kept with the project');
+            assert.equal(project.sspImport, undefined, 'and is not part of the model');
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${pageLiteral(tr('ssp.open.opened', { name: 'TwoFmus', file: 'omsTwoFmus.ssp' }))}`, 'The status line did not say the SSP was opened.', 10000);
+            // And it runs.
+            await openRunDialog(window);
+            await evaluate(window, `document.querySelector('#startRun').click()`);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The SSP did not run.', 180000);
+            await evaluate(window, `document.querySelector('#closeResults').click()`);
+            await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing did not ask.');
+            await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
+            await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+        } finally {
+            await evaluate(window, `document.querySelector('#sspReportDialog').open && document.querySelector('#sspReportClose').click()`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
+            await rm(folder, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.fmuExport && 'SSPs open in the desktop app' });
 
     // Replace with its FMU in the web edition says, as Add › FMU… does, that FMUs run in the desktop app, and changes nothing.
     await run('Replace with its FMU in the web edition says FMUs run in the desktop app', async () => {

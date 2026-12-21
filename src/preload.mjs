@@ -146,6 +146,11 @@ contextBridge.exposeInMainWorld('projectFiles', {
     onOpenExamples: (callback) => ipcRenderer.on('examplesOpen', (_event, category) => callback(category)),
     openCausalInferenceInteractionHelp: () => ipcRenderer.invoke('projectOpenCausalInferenceInteractionHelp'),
     open: () => ipcRenderer.invoke('projectOpen'),
+    // An SSP opened (docs/proposals/ssp.md, stage 1): the system chosen from those `open` offered, by the token it came with.
+    importSsp: (token, ssdName) => ipcRenderer.invoke('projectImportSsp', { token, ssdName }),
+    // The Welcome window asked this window to open a file: { token } for one dropped on it, null for its Open….
+    onOpenAsked: (callback) => ipcRenderer.on('projectOpenAsked', (_event, request) => callback(request)),
+    openDropped: (token) => ipcRenderer.invoke('projectOpenDropped', { token }),
     pendingOpen: () => ipcRenderer.invoke('projectPendingOpen'),
     pathChanged: (path) => ipcRenderer.send('projectPathChanged', path),
     // The window's file changed on disk, by another program ({ path, fileName, version }); whether to open it as it is now, and doing so.

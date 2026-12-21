@@ -1,0 +1,8 @@
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+# FMPy's controlled drivetrain
+
+`ControlledDrivetrain.ssd` is the `SystemStructure.ssd` of FMPy's SSP example, `ControlledDrivetrain.ssp` (https://raw.githubusercontent.com/wiki/CATIA-Systems/FMPy/ControlledDrivetrain.ssp, the file `python -m fmpy.ssp.examples.controlled_drivetrain` downloads; 6 742 747 bytes, SHA-256 1b5946307a46d4edd81386563fb930aeaeb74f45faa9b3324ea22e2690b4d27d, fetched 21 December 2026). FMPy is BSD-2-Clause (Copyright Dassault Systèmes); the system is the PID_Controller example of the Modelica Standard Library (BSD-3-Clause), exported by Dymola as two FMI 2.0 FMUs, `Controller.fmu` and `Drivetrain.fmu`, with binaries for darwin64 (x86_64 only), linux64, win32 and win64.
+
+The FMUs (6.7 MB) are not kept here. tests/engine/sspImport.mjs downloads the package into a new directory, checks its SHA-256 and imports it; it says plainly when it cannot run it: on Apple silicon the FMUs carry no arm64 binary. A reference result from FMPy was not recorded with this fixture: producing one means running the downloaded Dymola binaries, which was not done on the machine these files were made on, so the engine test checks the run against the system's own behaviour (the drivetrain's speed follows the reference) rather than against FMPy's numbers.
+
+The wiki page that introduces the example (https://github.com/CATIA-Systems/FMPy/wiki/Simulate-SPPs) still shows the system in the draft format from before SSP 1.0 (namespace http://www.pmsf.net/xsd/SystemStructureDescriptionDraft, version "Draft20170606"); that text is kept as tests/fixtures/ssp/cases/refusedDraft/SystemStructure.ssd, the draft Konjugate refuses by name.

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SSP 1.0: two FMUs connected, a parameter set in a file and inline, units, a default experiment and the diagram's geometry. -->
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon"
+    xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription"
+    xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues"
+    xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping"
+    version="1.0" name="Basic system" author="Konjugate tests" generationTool="hand-written">
+  <ssd:System name="Basic" description="Decay into a gain">
+    <ssd:Connectors>
+      <ssd:Connector name="u" kind="input">
+        <ssc:Real unit="m"/>
+        <ssd:ConnectorGeometry x="0" y="0.5"/>
+      </ssd:Connector>
+      <ssd:Connector name="y" kind="output">
+        <ssc:Real unit="mm"/>
+        <ssd:ConnectorGeometry x="1" y="0.5"/>
+      </ssd:Connector>
+      <ssd:Connector name="rate" kind="parameter">
+        <ssc:Real unit="1/s"/>
+      </ssd:Connector>
+    </ssd:Connectors>
+    <ssd:ParameterBindings>
+      <ssd:ParameterBinding source="resources/Basic.ssv"/>
+    </ssd:ParameterBindings>
+    <ssd:Elements>
+      <ssd:Component name="Source" source="resources/Dahlquist.fmu" implementation="CoSimulation">
+        <ssd:Connectors>
+          <ssd:Connector name="x" kind="output">
+            <ssc:Real unit="m"/>
+            <ssd:ConnectorGeometry x="1" y="0.5"/>
+          </ssd:Connector>
+          <ssd:Connector name="k" kind="parameter">
+            <ssc:Real unit="1/s"/>
+            <ssd:ConnectorGeometry x="0.5" y="1"/>
+          </ssd:Connector>
+        </ssd:Connectors>
+        <ssd:ElementGeometry x1="-40" y1="-10" x2="-20" y2="10"/>
+        <ssd:ParameterBindings>
+          <ssd:ParameterBinding>
+            <ssd:ParameterValues>
+              <ssv:ParameterSet version="1.0" name="inline">
+                <ssv:Parameters>
+                  <ssv:Parameter name="k">
+                    <ssv:Real value="0.25" unit="1/s"/>
+                  </ssv:Parameter>
+                </ssv:Parameters>
+              </ssv:ParameterSet>
+            </ssd:ParameterValues>
+          </ssd:ParameterBinding>
+        </ssd:ParameterBindings>
+      </ssd:Component>
+      <ssd:Component name="Gain" type="application/x-fmu-sharedlibrary" source="resources/Feedthrough.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="Float64_continuous_input" kind="input">
+            <ssc:Real unit="m"/>
+          </ssd:Connector>
+          <ssd:Connector name="Float64_continuous_output" kind="output">
+            <ssc:Real unit="m"/>
+          </ssd:Connector>
+          <ssd:Connector name="Int32_input" kind="input">
+            <ssc:Integer/>
+          </ssd:Connector>
+          <ssd:Connector name="Boolean_input" kind="input">
+            <ssc:Boolean/>
+          </ssd:Connector>
+          <ssd:Connector name="String_input" kind="input">
+            <ssc:String/>
+          </ssd:Connector>
+        </ssd:Connectors>
+        <ssd:ElementGeometry x1="20" y1="-10" x2="40" y2="10" rotation="90"/>
+      </ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="Source" startConnector="x" endElement="Gain" endConnector="Float64_continuous_input">
+        <ssd:ConnectionGeometry pointsX="0 0" pointsY="0 5"/>
+      </ssd:Connection>
+      <ssd:Connection startElement="Gain" startConnector="Float64_continuous_output" endConnector="y"/>
+      <ssd:Connection startConnector="rate" endElement="Source" endConnector="k"/>
+    </ssd:Connections>
+    <ssd:SystemGeometry x1="-50" y1="-20" x2="50" y2="20"/>
+    <ssd:GraphicalElements>
+      <ssd:Note x1="-10" y1="12" x2="10" y2="18" text="Decay, then a gain&#10;in millimetres"/>
+    </ssd:GraphicalElements>
+  </ssd:System>
+  <ssd:Enumerations>
+    <ssc:Enumeration name="Mode">
+      <ssc:Item name="off" value="0"/>
+      <ssc:Item name="on" value="1"/>
+    </ssc:Enumeration>
+  </ssd:Enumerations>
+  <ssd:Units>
+    <ssc:Unit name="m">
+      <ssc:BaseUnit m="1"/>
+    </ssc:Unit>
+    <ssc:Unit name="mm">
+      <ssc:BaseUnit m="1" factor="0.001"/>
+    </ssc:Unit>
+    <ssc:Unit name="1/s">
+      <ssc:BaseUnit s="-1"/>
+    </ssc:Unit>
+    <ssc:Unit name="degC">
+      <ssc:BaseUnit K="1" offset="273.15"/>
+    </ssc:Unit>
+  </ssd:Units>
+  <ssd:DefaultExperiment startTime="0" stopTime="5">
+    <ssd:Annotations>
+      <ssc:Annotation type="com.example.tool">
+        <ex:Run xmlns:ex="http://example.com/tool" solver="fixed" step="0.1">kept as it came</ex:Run>
+      </ssc:Annotation>
+    </ssd:Annotations>
+  </ssd:DefaultExperiment>
+</ssd:SystemStructureDescription>

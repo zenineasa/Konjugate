@@ -350,6 +350,8 @@ export const assistantCoverage = Object.freeze([
         why: 'the configuration the model runs with, its name, how a run is shared across the computer\'s cores and which array parts it records', topic: 'runConfigurations'
     },
     { id: 'tuningSetup', paths: ['tuningSetup'], label: 'leaves', why: 'what Parameter tuning was last run with', topic: 'tuning' },
+    // What an SSP import left out and the names it changed (docs/proposals/ssp.md, stage 1), kept for the export that writes them back.
+    { id: 'sspImport', paths: ['sspImport'], label: 'leaves', why: 'the record of the SSP file the project was opened from: what it left out and the names it changed' },
 
     // The live twin.
     { id: 'twin', paths: ['twin'], label: 'leaves', why: 'the twin\'s connection to a device or file', topic: 'twin' },

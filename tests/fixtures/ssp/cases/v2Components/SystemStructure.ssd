@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SSP 2.0: every kind of component, and the sources Konjugate must refuse. -->
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="Components" description="Each element names a different kind of component">
+  <ssd:System name="Components">
+    <ssd:Elements>
+      <ssd:Component name="Fmu" source="resources/Fmu.fmu"/>
+      <ssd:Component name="FmuCs" type="application/x-fmu-sharedlibrary" source="resources/Fmu.fmu" implementation="CoSimulation"/>
+      <ssd:Component name="FmuMe" source="resources/Fmu.fmu" implementation="ModelExchange"/>
+      <ssd:Component name="FmuSe" source="resources/Fmu.fmu" implementation="ScheduledExecution"/>
+      <ssd:Component name="Abstract">
+        <ssd:Connectors><ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+      </ssd:Component>
+      <ssd:Component name="EmptySource" source=""/>
+      <ssd:Component name="Definition" type="application/x-ssp-definition" source="resources/Sub.ssd"/>
+      <ssd:Component name="Package" type="application/x-ssp-package" source="resources/Sub.ssp"/>
+      <ssd:Component name="PackageVariant" type="application/x-ssp-package" source="resources/Sub.ssp#Fast.ssd"/>
+      <ssd:Component name="Modelica" type="text/x-modelica" source="Modelica.Blocks.Continuous.PID"/>
+      <ssd:Component name="ModelicaFile" type="text/x-modelica" source="resources/Pid.mo?path=Pid"/>
+      <ssd:Component name="Absolute" source="file:///opt/models/Plant.fmu"/>
+      <ssd:Component name="Climbing" source="../Plant.fmu"/>
+      <ssd:Component name="Remote" source="https://example.com/Plant.fmu"/>
+      <ssd:Component name="Other" type="application/x-unknown" source="resources/thing.bin"/>
+      <ssd:SignalDictionaryReference name="Bus" dictionary="Signals">
+        <ssd:Connectors><ssd:Connector name="speed" kind="inout"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+      </ssd:SignalDictionaryReference>
+    </ssd:Elements>
+    <ssd:SignalDictionaries>
+      <ssd:SignalDictionary name="Signals">
+        <ssb:SignalDictionary version="2.0">
+          <ssb:DictionaryEntry name="speed"><ssc:Float64 unit="m/s"/></ssb:DictionaryEntry>
+        </ssb:SignalDictionary>
+      </ssd:SignalDictionary>
+    </ssd:SignalDictionaries>
+  </ssd:System>
+</ssd:SystemStructureDescription>

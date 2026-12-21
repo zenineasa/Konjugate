@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ssb:SignalDictionary xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0">
+  <ssb:DictionaryEntry name="speed"><ssc:Float64 unit="m/s"/></ssb:DictionaryEntry>
+  <ssb:DictionaryEntry name="gear"><ssc:Int32/></ssb:DictionaryEntry>
+  <ssb:Units><ssc:Unit name="m/s"><ssc:BaseUnit m="1" s="-1"/></ssc:Unit></ssb:Units>
+</ssb:SignalDictionary>

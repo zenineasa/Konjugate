@@ -1,0 +1,70 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// The SSP fixtures (tests/fixtures/ssp/) as the tests use them: the hand-written cases, the OMSimulator packages put back together
+// with the tutorial FMUs they were built from (each FMU's SHA-256 checked against fmus.json), and the tutorial FMUs installed in a
+// library for an import. No Electron.
+
+import { readFile, readdir } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { installOrReuseFmu, sha256Hex } from '../src/fmuPackage.mjs';
+import { describeInstalledFmuPorts } from '../src/fmiResolver.mjs';
+import { writeSspArchive } from '../src/sspPackage.mjs';
+
+export const root = join(import.meta.dirname, '..');
+export const fixtures = join(root, 'tests', 'fixtures', 'ssp');
+
+// Every file under `directory`, as { path in it: bytes }.
+export async function filesUnder(directory) {
+    const files = {};
+    const walk = async (folder) => {
+        for (const entry of await readdir(folder, { withFileTypes: true })) {
+            const path = join(folder, entry.name);
+            if (entry.isDirectory()) await walk(path);
+            else files[relative(directory, path).split('\\').join('/')] = new Uint8Array(await readFile(path));
+        }
+    };
+    await walk(directory);
+    return files;
+}
+
+// An OMSimulator fixture ('TwoFmus' or 'Nested') as the .ssp OMSimulator wrote: its SSD and parameter files, and the FMUs it
+// held, which are the tutorial FMUs byte for byte.
+export async function omSimulatorPackage(name) {
+    const about = JSON.parse(await readFile(join(fixtures, 'omsimulator', 'fmus.json'), 'utf8'));
+    const own = await filesUnder(join(fixtures, 'omsimulator', name));
+    delete own['reference.csv'];
+    const files = { ...own };
+    for (const entry of about.packages[name].entries) {
+        if (files[entry]) continue;
+        const fmu = about.files[entry];
+        const bytes = new Uint8Array(await readFile(join(root, fmu.from)));
+        if (sha256Hex(bytes) !== fmu.sha256) throw new Error(`${fmu.from} is not the FMU OMSimulator packed as ${entry} (its SHA-256 differs).`);
+        files[entry] = bytes;
+    }
+    return { bytes: writeSspArchive(files), files, entries: about.packages[name].entries };
+}
+
+// OMSimulator's results: { columns, rows } with the last row at each time (the one after the connections were updated).
+export async function omSimulatorReference(name) {
+    const lines = (await readFile(join(fixtures, 'omsimulator', name, 'reference.csv'), 'utf8')).trim().split('\n');
+    const columns = lines[0].split(',').map((column) => column.trim().replace(/^"|"$/g, ''));
+    const byTime = new Map();
+    for (const line of lines.slice(1)) {
+        const values = line.split(',').map(Number);
+        byTime.set(values[0], values);
+    }
+    return { columns, rows: [...byTime.values()] };
+}
+
+// What src/main.mjs's import does with an FMU, without the app: installed in `directory` (or the same archive reused) and its ports
+// read. An FMU that cannot be read is refused with its message.
+export function libraryPreparer(directory) {
+    return async (bytes) => {
+        try {
+            const installed = await installOrReuseFmu(directory, Buffer.from(bytes));
+            return { guid: installed.guid, version: installed.version, ports: await describeInstalledFmuPorts(directory, installed.guid, installed.version) };
+        } catch (error) {
+            return { refused: { reason: 'unreadable', detail: error.message } };
+        }
+    };
+}

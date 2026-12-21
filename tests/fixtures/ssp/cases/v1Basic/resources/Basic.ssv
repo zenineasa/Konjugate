@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ssv:ParameterSet xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="1.0" name="Basic">
+  <ssv:Parameters>
+    <ssv:Parameter name="rate">
+      <ssv:Real value="0.5" unit="1/s"/>
+    </ssv:Parameter>
+    <ssv:Parameter name="Gain.Int32_input">
+      <ssv:Integer value="3"/>
+    </ssv:Parameter>
+    <ssv:Parameter name="Gain.Boolean_input">
+      <ssv:Boolean value="true"/>
+    </ssv:Parameter>
+    <ssv:Parameter name="Gain.String_input">
+      <ssv:String value="a word"/>
+    </ssv:Parameter>
+  </ssv:Parameters>
+  <ssv:Units>
+    <ssc:Unit name="1/s">
+      <ssc:BaseUnit s="-1"/>
+    </ssc:Unit>
+  </ssv:Units>
+</ssv:ParameterSet>

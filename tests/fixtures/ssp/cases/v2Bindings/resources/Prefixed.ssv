@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ssv:ParameterSet xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="prefixed">
+  <ssv:Parameters>
+    <ssv:Parameter name="gain"><ssv:Float64 value="5"/></ssv:Parameter>
+    <ssv:Parameter name="Q_k"><ssv:Float64 value="6"/></ssv:Parameter>
+    <ssv:Parameter name="unmapped"><ssv:Float64 value="9"/></ssv:Parameter>
+  </ssv:Parameters>
+</ssv:ParameterSet>

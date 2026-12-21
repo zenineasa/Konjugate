@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ssm:ParameterMapping xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0">
+  <ssm:MappingEntry source="Plant_gain" target="P.gain">
+    <ssc:LinearTransformation factor="2" offset="1"/>
+  </ssm:MappingEntry>
+  <ssm:MappingEntry source="Plant_Q_k" target="Q.k"/>
+</ssm:ParameterMapping>

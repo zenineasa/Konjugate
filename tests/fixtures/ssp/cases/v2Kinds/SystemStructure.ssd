@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SSP 2.0: every connector kind and every connector type on one component and on the system, with dimensions and clocks. -->
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="Kinds">
+  <ssd:System name="Kinds">
+    <ssd:Connectors>
+      <ssd:Connector name="in" kind="input"><ssc:Float64 unit="K"/></ssd:Connector>
+      <ssd:Connector name="out" kind="output"><ssc:Float64 unit="K"/></ssd:Connector>
+      <ssd:Connector name="both" kind="inout"><ssc:Float64/></ssd:Connector>
+      <ssd:Connector name="gain" kind="parameter"><ssc:Float64/></ssd:Connector>
+      <ssd:Connector name="derived" kind="calculatedParameter"><ssc:Float64/></ssd:Connector>
+      <ssd:Connector name="size" kind="structuralParameter"><ssc:UInt64/></ssd:Connector>
+      <ssd:Connector name="pi" kind="constant"><ssc:Float64/></ssd:Connector>
+      <ssd:Connector name="inside" kind="local"><ssc:Float64/></ssd:Connector>
+      <ssd:Connector name="whatever" kind="unspecified"/>
+      <ssd:Connector name="tick" kind="input"><ssc:Clock intervalVariability="fixed" intervalDecimal="0.5"/></ssd:Connector>
+    </ssd:Connectors>
+    <ssd:Elements>
+      <ssd:Component name="Everything" source="resources/Everything.fmu" implementation="any">
+        <ssd:Connectors>
+          <ssd:Connector name="real" kind="input"><ssc:Real unit="K"/></ssd:Connector>
+          <ssd:Connector name="f64" kind="input"><ssc:Float64 unit="K"/></ssd:Connector>
+          <ssd:Connector name="f32" kind="input"><ssc:Float32/></ssd:Connector>
+          <ssd:Connector name="int" kind="input"><ssc:Integer/></ssd:Connector>
+          <ssd:Connector name="i8" kind="input"><ssc:Int8/></ssd:Connector>
+          <ssd:Connector name="u8" kind="input"><ssc:UInt8/></ssd:Connector>
+          <ssd:Connector name="i16" kind="input"><ssc:Int16/></ssd:Connector>
+          <ssd:Connector name="u16" kind="input"><ssc:UInt16/></ssd:Connector>
+          <ssd:Connector name="i32" kind="input"><ssc:Int32/></ssd:Connector>
+          <ssd:Connector name="u32" kind="input"><ssc:UInt32/></ssd:Connector>
+          <ssd:Connector name="i64" kind="input"><ssc:Int64/></ssd:Connector>
+          <ssd:Connector name="u64" kind="input"><ssc:UInt64/></ssd:Connector>
+          <ssd:Connector name="bool" kind="input"><ssc:Boolean/></ssd:Connector>
+          <ssd:Connector name="text" kind="input"><ssc:String/></ssd:Connector>
+          <ssd:Connector name="mode" kind="input"><ssc:Enumeration name="Mode"/></ssd:Connector>
+          <ssd:Connector name="blob" kind="input"><ssc:Binary mime-type="application/octet-stream"/></ssd:Connector>
+          <ssd:Connector name="vector" kind="input">
+            <ssc:Float64/>
+            <ssc:Dimension size="3"/>
+          </ssd:Connector>
+          <ssd:Connector name="matrix" kind="input">
+            <ssc:Float64/>
+            <ssc:Dimension sizeConnector="size"/>
+            <ssc:Dimension size="2"/>
+          </ssd:Connector>
+          <ssd:Connector name="sampled" kind="input">
+            <ssc:Float64/>
+            <ssd:Clock name="tick"/>
+          </ssd:Connector>
+          <ssd:Connector name="y" kind="output"><ssc:Float64 unit="K"/></ssd:Connector>
+          <ssd:Connector name="size" kind="structuralParameter"><ssc:UInt64/></ssd:Connector>
+          <ssd:Connector name="tick" kind="input"><ssc:Clock intervalVariability="triggered"/></ssd:Connector>
+          <ssd:Connector name="nothing" kind="unspecified"/>
+        </ssd:Connectors>
+        <ssd:ElementGeometry x1="0" y1="0" x2="10" y2="10" iconSource="resources/icon.png" iconRotation="0" iconFlip="false" iconFixedAspectRatio="true"/>
+      </ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startConnector="in" endElement="Everything" endConnector="f64"/>
+      <ssd:Connection startElement="Everything" startConnector="y" endConnector="out"/>
+      <ssd:Connection startConnector="tick" endElement="Everything" endConnector="tick"/>
+      <ssd:Connection startConnector="in" endElement="Everything" endConnector="vector" endIndices="1"/>
+    </ssd:Connections>
+  </ssd:System>
+  <ssd:Enumerations>
+    <ssc:Enumeration name="Mode"><ssc:Item name="off" value="0"/><ssc:Item name="on" value="1"/></ssc:Enumeration>
+  </ssd:Enumerations>
+  <ssd:Units><ssc:Unit name="K"><ssc:BaseUnit K="1"/></ssc:Unit></ssd:Units>
+  <ssd:DefaultExperiment startTime="1" stopTime="11"/>
+</ssd:SystemStructureDescription>

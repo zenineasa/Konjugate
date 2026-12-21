@@ -1,10 +1,10 @@
 ---
 type: Proposal
 title: "SSP: systems of FMUs in and out"
-description: "Proposed 21 December 2026, design only: SSP (System Structure and Parameterization, Modelica Association; 2.0 released 20 December 2024, 2.0.1 current since 5 May 2026) imported and exported, both, now that the FMU round trip, root ports, FMI 3.0 export and source builds exist. Import opens an .ssp as a project (or places it as a component): its FMUs as FMU nodes kept in the project, its connections drawn, its system connectors as root ports, its parameter sets as values, unit conversions and linear or mapping transformations on the connection, nested systems as components, abstract components as placeholders to replace, anything it cannot run refused by name in one report. Export writes the project as a system: each FMU node with its own FMU, the rest of the model as one FMU Konjugate builds (so an SSP master stepping like Konjugate gives the same numbers), root ports as system connectors, values as a parameter set, layout as geometry; components as their own FMUs on request. Tested round trip by round trip: Konjugate to SSP to Konjugate bit for bit, and against FMPy and OMSimulator."
+description: "Proposed 21 December 2026; stages 0 and 1 built (the reader and writer, and opening an SSP as a project with its report): SSP (System Structure and Parameterization, Modelica Association; 2.0 released 20 December 2024, 2.0.1 current since 5 May 2026) imported and exported, both, now that the FMU round trip, root ports, FMI 3.0 export and source builds exist. Import opens an .ssp as a project (or places it as a component): its FMUs as FMU nodes kept in the project, its connections drawn, its system connectors as root ports, its parameter sets as values, unit conversions and linear or mapping transformations on the connection, nested systems as components, abstract components as placeholders to replace, anything it cannot run refused by name in one report. Export writes the project as a system: each FMU node with its own FMU, the rest of the model as one FMU Konjugate builds (so an SSP master stepping like Konjugate gives the same numbers), root ports as system connectors, values as a parameter set, layout as geometry; components as their own FMUs on request. Tested round trip by round trip: Konjugate to SSP to Konjugate bit for bit, and against FMPy and OMSimulator."
 tags: [proposals, fmi, fmu, ssp, import, export, components, ports, interoperability]
 status: draft
-implementation: none
+implementation: partial
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
@@ -74,7 +74,7 @@ The rest of the earlier reasoning stands: SSP maps cleanly onto what the round t
 | Parameter binding (inline or `.ssv`, through an `.ssm` or not) | Values: an FMU's binding of kind `value`, an instance's parameter value, an exposed parameter's value, with SSP's priority rules (later bindings win at one level, outer levels win over inner) |
 | Units (`ssc:Unit` with `BaseUnit`) | The connector's unit string, kept; the exponents used for conversions and for matching units Konjugate's catalogue knows by another name |
 | `DefaultExperiment` | The run's start and stop time |
-| Element and connector geometry | Node and instance positions (millimetres to the canvas, y flipped), terminal positions |
+| Element and connector geometry | Node and instance positions (millimetres to the canvas; SSP draws y upwards, as the canvas does, so nothing is flipped), terminal positions |
 | Connection waypoints, notes, icons | Not kept; listed in the report (the canvas draws its own connections and has no notes) |
 | Annotations and `extra/` | Ignored, except Konjugate's own (Export, below) |
 

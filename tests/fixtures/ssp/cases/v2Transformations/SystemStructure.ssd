@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SSP 2.0: a unit conversion, every transformation, suppressUnitConversion, two connections into one input. -->
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="Transformations">
+  <ssd:System name="Transformations">
+    <ssd:Elements>
+      <ssd:Component name="A" source="resources/A.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="x" kind="output"><ssc:Float64 unit="m"/></ssd:Connector>
+          <ssd:Connector name="t" kind="output"><ssc:Float64 unit="degC"/></ssd:Connector>
+          <ssd:Connector name="on" kind="output"><ssc:Boolean/></ssd:Connector>
+          <ssd:Connector name="n" kind="output"><ssc:Int32/></ssd:Connector>
+          <ssd:Connector name="mode" kind="output"><ssc:Enumeration name="Mode"/></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+      <ssd:Component name="B" source="resources/B.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="mm" kind="input"><ssc:Float64 unit="mm"/></ssd:Connector>
+          <ssd:Connector name="kelvin" kind="input"><ssc:Float64 unit="K"/></ssd:Connector>
+          <ssd:Connector name="raw" kind="input"><ssc:Float64 unit="K"/></ssd:Connector>
+          <ssd:Connector name="scaled" kind="input"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="off" kind="input"><ssc:Boolean/></ssd:Connector>
+          <ssd:Connector name="m" kind="input"><ssc:Int32/></ssd:Connector>
+          <ssd:Connector name="state" kind="input"><ssc:Enumeration name="Mode"/></ssd:Connector>
+          <ssd:Connector name="twice" kind="input"><ssc:Float64/></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="mm"/>
+      <ssd:Connection startElement="A" startConnector="t" endElement="B" endConnector="kelvin"/>
+      <ssd:Connection startElement="A" startConnector="t" endElement="B" endConnector="raw" suppressUnitConversion="true"/>
+      <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="scaled">
+        <ssc:LinearTransformation factor="2" offset="-1"/>
+      </ssd:Connection>
+      <ssd:Connection startElement="A" startConnector="on" endElement="B" endConnector="off">
+        <ssc:BooleanMappingTransformation>
+          <ssc:MapEntry source="true" target="false"/>
+          <ssc:MapEntry source="false" target="true"/>
+        </ssc:BooleanMappingTransformation>
+      </ssd:Connection>
+      <ssd:Connection startElement="A" startConnector="n" endElement="B" endConnector="m">
+        <ssc:IntegerMappingTransformation>
+          <ssc:MapEntry source="1" target="10"/>
+          <ssc:MapEntry source="2" target="20"/>
+        </ssc:IntegerMappingTransformation>
+      </ssd:Connection>
+      <ssd:Connection startElement="A" startConnector="mode" endElement="B" endConnector="state">
+        <ssc:EnumerationMappingTransformation>
+          <ssc:MapEntry source="off" target="on"/>
+        </ssc:EnumerationMappingTransformation>
+      </ssd:Connection>
+      <ssd:Connection startElement="A" startConnector="x" endElement="B" endConnector="twice"/>
+      <ssd:Connection startElement="A" startConnector="t" endElement="B" endConnector="twice"/>
+    </ssd:Connections>
+  </ssd:System>
+  <ssd:Enumerations>
+    <ssc:Enumeration name="Mode"><ssc:Item name="off" value="0"/><ssc:Item name="on" value="1"/></ssc:Enumeration>
+  </ssd:Enumerations>
+  <ssd:Units>
+    <ssc:Unit name="m"><ssc:BaseUnit m="1"/></ssc:Unit>
+    <ssc:Unit name="mm"><ssc:BaseUnit m="1" factor="0.001"/></ssc:Unit>
+    <ssc:Unit name="K"><ssc:BaseUnit K="1"/></ssc:Unit>
+    <ssc:Unit name="degC"><ssc:BaseUnit K="1" offset="273.15"/></ssc:Unit>
+  </ssd:Units>
+</ssd:SystemStructureDescription>

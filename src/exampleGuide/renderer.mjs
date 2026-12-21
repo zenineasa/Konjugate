@@ -39,6 +39,19 @@ function renderCard(card, { opened = false } = {}) {
 let welcome = null;
 // The language picker in the heading: one, kept across re-renders so a choice and its Restart now stay.
 const welcomeLanguagePicker = createLanguagePicker(document, { id: 'welcomeLanguagePicker', compact: true });
+// A project or an SSP dropped on the Welcome window opens in the project window, as Open… does; anything else is left alone.
+const openableFile = (file) => /\.(kjt|ssp|ssd)$/i.test(file?.name ?? '');
+document.addEventListener('dragover', (event) => {
+    if (!welcome || !window.exampleGuide?.openDropped || ![...(event.dataTransfer?.items ?? [])].some((item) => item.kind === 'file')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+});
+document.addEventListener('drop', (event) => {
+    if (!welcome || !window.exampleGuide?.openDropped) return;
+    const file = [...(event.dataTransfer?.files ?? [])].find(openableFile);
+    event.preventDefault();
+    if (file) window.exampleGuide.openDropped(file);
+});
 
 function renderRecommendedAddons(entries, status) {
     const items = entries.map((entry) => `<li><strong>${escapeHtml(entry.title || entry.prefix)}</strong><span>${escapeHtml(entry.description || '')}</span></li>`).join('');
@@ -121,6 +134,13 @@ function renderWatch() {
         <p class="onRampMore">${extras}</p>`;
 }
 
+// Open…: a project, or a system of FMUs from another tool (an .ssp, docs/proposals/ssp.md, stage 1), opened in the project window; the
+// same as dropping the file on this window.
+function renderOpen() {
+    if (!window.exampleGuide?.openProject) return '';
+    return `<p class="welcomeOpen"><button type="button" class="communityLink" data-open-project>${escapeHtml(t('welcome.open.button'))}</button><span>${escapeHtml(t('welcome.open.hint'))}</span></p>`;
+}
+
 function renderCommunity() {
     return `<h2>${escapeHtml(t('welcome.community.title'))}</h2>
         <div class="communityRow">
@@ -133,7 +153,7 @@ function renderCommunity() {
 }
 
 const sectionRenderers = {
-    heading: () => `<div class="welcomeHeading"><h1>${escapeHtml(t('welcome.heading', { version: welcome.version }))}</h1><span id="welcomeLanguage"></span></div>`,
+    heading: () => `<div class="welcomeHeading"><h1>${escapeHtml(t('welcome.heading', { version: welcome.version }))}</h1><span id="welcomeLanguage"></span></div>${renderOpen()}`,
     status: () => '<section id="updatesSection" class="updatesSection" aria-live="polite" hidden></section>',
     recommended: () => renderRecommendedAddons(welcome.recommendedAddons, welcome.recommendedStatus),
     highlight: () => renderHighlight(welcome.highlight),
@@ -183,6 +203,7 @@ function wireWelcome() {
     content.querySelectorAll('[data-open-examples]').forEach((button) => button.addEventListener('click', () => window.exampleGuide.openExamples(
         button.dataset.openExamples === 'all' ? { facet: 'all' } : { facet: button.dataset.openExamples, id: button.dataset.category })));
     content.querySelectorAll('[data-highlight-open]').forEach((target) => target.addEventListener('click', (event) => window.exampleGuide.openHighlight(event.currentTarget.dataset.highlightOpen)));
+    content.querySelector('[data-open-project]')?.addEventListener('click', () => window.exampleGuide.openProject());
     content.querySelector('[data-help-feedback]')?.addEventListener('click', () => window.exampleGuide.openHelpFeedback());
     content.querySelector('[data-agent-settings]')?.addEventListener('click', () => window.exampleGuide.openAgentSettings());
     content.querySelector('#restartKonjugate')?.addEventListener('click', () => window.exampleGuide.restart());

@@ -1,0 +1,150 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" xmlns:oms="https://raw.githubusercontent.com/OpenModelica/OMSimulator/master/schema/oms.xsd" name="TwoFmus" version="2.0" generationTool="OMSimulator v3.0.0.post198-gf14b85b-mac" generationDateAndTime="2026-12-21T12:14:22.831576">
+  <ssd:System name="TwoFmus">
+    <ssd:Connectors>
+      <ssd:Connector name="y" kind="output">
+        <ssc:Float64/>
+      </ssd:Connector>
+    </ssd:Connectors>
+    <ssd:ParameterBindings>
+      <ssd:ParameterBinding source="resources/TwoFmus.ssv"/>
+    </ssd:ParameterBindings>
+    <ssd:Elements>
+      <ssd:Component name="Source" type="application/x-fmu-sharedlibrary" source="resources/Dahlquist.fmu" implementation="any">
+        <ssd:Connectors>
+          <ssd:Connector name="x" kind="output" description="the only state">
+            <ssc:Float64/>
+          </ssd:Connector>
+          <ssd:Connector name="k" kind="parameter">
+            <ssc:Float64/>
+          </ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+      <ssd:Component name="Pass" type="application/x-fmu-sharedlibrary" source="resources/Feedthrough.fmu" implementation="any">
+        <ssd:Connectors>
+          <ssd:Connector name="Float32_continuous_input" kind="input">
+            <ssc:Float32/>
+          </ssd:Connector>
+          <ssd:Connector name="Float32_continuous_output" kind="output">
+            <ssc:Float32/>
+          </ssd:Connector>
+          <ssd:Connector name="Float32_discrete_input" kind="input">
+            <ssc:Float32/>
+          </ssd:Connector>
+          <ssd:Connector name="Float32_discrete_output" kind="output">
+            <ssc:Float32/>
+          </ssd:Connector>
+          <ssd:Connector name="Float64_fixed_parameter" kind="parameter">
+            <ssc:Float64/>
+          </ssd:Connector>
+          <ssd:Connector name="Float64_tunable_parameter" kind="parameter">
+            <ssc:Float64/>
+          </ssd:Connector>
+          <ssd:Connector name="Float64_continuous_input" kind="input">
+            <ssc:Float64/>
+          </ssd:Connector>
+          <ssd:Connector name="Float64_continuous_output" kind="output">
+            <ssc:Float64/>
+          </ssd:Connector>
+          <ssd:Connector name="Float64_discrete_input" kind="input">
+            <ssc:Float64/>
+          </ssd:Connector>
+          <ssd:Connector name="Float64_discrete_output" kind="output">
+            <ssc:Float64/>
+          </ssd:Connector>
+          <ssd:Connector name="Int8_input" kind="input">
+            <ssc:Int8/>
+          </ssd:Connector>
+          <ssd:Connector name="Int8_output" kind="output">
+            <ssc:Int8/>
+          </ssd:Connector>
+          <ssd:Connector name="UInt8_input" kind="input">
+            <ssc:UInt8/>
+          </ssd:Connector>
+          <ssd:Connector name="UInt8_output" kind="output">
+            <ssc:UInt8/>
+          </ssd:Connector>
+          <ssd:Connector name="Int16_input" kind="input">
+            <ssc:Int16/>
+          </ssd:Connector>
+          <ssd:Connector name="Int16_output" kind="output">
+            <ssc:Int16/>
+          </ssd:Connector>
+          <ssd:Connector name="UInt16_input" kind="input">
+            <ssc:UInt16/>
+          </ssd:Connector>
+          <ssd:Connector name="UInt16_output" kind="output">
+            <ssc:UInt16/>
+          </ssd:Connector>
+          <ssd:Connector name="Int32_input" kind="input">
+            <ssc:Int32/>
+          </ssd:Connector>
+          <ssd:Connector name="Int32_output" kind="output">
+            <ssc:Int32/>
+          </ssd:Connector>
+          <ssd:Connector name="UInt32_input" kind="input">
+            <ssc:UInt32/>
+          </ssd:Connector>
+          <ssd:Connector name="UInt32_output" kind="output">
+            <ssc:UInt32/>
+          </ssd:Connector>
+          <ssd:Connector name="Int64_input" kind="input">
+            <ssc:Int64/>
+          </ssd:Connector>
+          <ssd:Connector name="Int64_output" kind="output">
+            <ssc:Int64/>
+          </ssd:Connector>
+          <ssd:Connector name="UInt64_input" kind="input">
+            <ssc:UInt64/>
+          </ssd:Connector>
+          <ssd:Connector name="UInt64_output" kind="output">
+            <ssc:UInt64/>
+          </ssd:Connector>
+          <ssd:Connector name="Boolean_input" kind="input">
+            <ssc:Boolean/>
+          </ssd:Connector>
+          <ssd:Connector name="Boolean_output" kind="output">
+            <ssc:Boolean/>
+          </ssd:Connector>
+          <ssd:Connector name="String_input" kind="input">
+            <ssc:String/>
+          </ssd:Connector>
+          <ssd:Connector name="String_output" kind="output">
+            <ssc:String/>
+          </ssd:Connector>
+          <ssd:Connector name="Binary_input" kind="input">
+            <ssc:Binary/>
+          </ssd:Connector>
+          <ssd:Connector name="Binary_output" kind="output">
+            <ssc:Binary/>
+          </ssd:Connector>
+          <ssd:Connector name="Enumeration_input" kind="input">
+            <ssc:Enumeration name="Option"/>
+          </ssd:Connector>
+          <ssd:Connector name="Enumeration_output" kind="output">
+            <ssc:Enumeration name="Option"/>
+          </ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="Source" startConnector="x" endElement="Pass" endConnector="Float64_continuous_input"/>
+      <ssd:Connection startElement="Pass" startConnector="Float64_continuous_output" endElement="" endConnector="y"/>
+    </ssd:Connections>
+  </ssd:System>
+  <ssd:Enumerations>
+    <ssc:Enumeration name="Option">
+      <ssc:Item name="Option 1" value="1"/>
+      <ssc:Item name="Option 2" value="2"/>
+    </ssc:Enumeration>
+  </ssd:Enumerations>
+  <ssd:DefaultExperiment startTime="0.0" stopTime="3.0">
+    <ssd:Annotations>
+      <ssc:Annotation type="org.openmodelica">
+        <oms:Annotations>
+          <oms:SimulationInformation resultFile="TwoFmus_res.mat" loggingInterval="0.0" bufferSize="10"/>
+        </oms:Annotations>
+      </ssc:Annotation>
+    </ssd:Annotations>
+  </ssd:DefaultExperiment>
+</ssd:SystemStructureDescription>

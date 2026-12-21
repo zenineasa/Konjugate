@@ -80,6 +80,8 @@ function attachmentsFor(content) {
 const createBrowserProjectFileError = (key, values, code) => new BrowserProjectFileError(key, values, code);
 
 async function fileFromBytes(bytes, fileName, handle = null, password = null) {
+    // An SSP (a system of FMUs, docs/proposals/ssp.md) needs the desktop app, which runs its FMUs: the window says so, with the download.
+    if (/\.(ssp|ssd)$/i.test(fileName ?? '')) return { sspDesktopOnly: true, fileName };
     const inspection = inspectProjectContent(bytes);
     if (!password && inspection.encrypted) {
         const path = String(++handleCounter);
@@ -112,7 +114,7 @@ async function open() {
         let handle;
         try {
             [handle] = await window.showOpenFilePicker({
-                types: [{ description: t('dialog.filter.project'), accept: { 'application/octet-stream': ['.kjt'] } }]
+                types: [{ description: t('dialog.filter.projectOrSsp'), accept: { 'application/octet-stream': ['.kjt', '.ssp', '.ssd'] } }]
             });
         } catch (error) {
             if (error.name === 'AbortError') return null;
@@ -124,7 +126,7 @@ async function open() {
     return new Promise((resolve, reject) => {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.kjt';
+        input.accept = '.kjt,.ssp,.ssd';
         input.addEventListener('change', async () => {
             const file = input.files?.[0];
             if (!file) { resolve(null); return; }

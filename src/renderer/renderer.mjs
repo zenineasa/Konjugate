@@ -178,6 +178,7 @@ import { describeLoggerCsv, readLoggerCsv } from '../loggerCsv.mjs';
 import { formatDataLog } from '../dataLogFormat.mjs';
 import { fitPlanFromLog } from '../dataLogFit.mjs';
 import { draftScenario, modelFingerprint, normalizeScenarios, withScenario } from '../scenarios.mjs';
+import { normalizeSspImport } from '../sspImportRecord.mjs';
 import { describeChange, sameTwinModel, twinModel, twinOutline, withValues } from '../twinOutline.mjs';
 import { objectiveTemplate, objectiveTemplateIds, programBindingsProblem } from '../objectiveTemplates.mjs';
 import { mayTakeOfferedTour } from '../firstLaunchTour.mjs';
@@ -759,6 +760,9 @@ let projectTwinSetup = null;
 // Scenarios tried in a live twin's sandbox (src/scenarios.mjs), kept with the project the same way: read on open, written on save,
 // and counted as unsaved work when one is added, renamed or deleted.
 let projectScenarios = [];
+// What an SSP import left out and the names it changed (docs/proposals/ssp.md, stage 1), kept with the project as `sspImport` the
+// same way: read on open, written on save, never part of the model.
+let projectSspImport = null;
 // The documents the assistant is pointed at (docs/projectSchema.md, `documents`), and what this window knows of each (Documents, below).
 let projectDocuments = [];
 const documentRuntime = new Map();
@@ -14506,6 +14510,7 @@ async function loadProjectDocumentNow(document, {
     projectIntendedGrowth = normalizeIntendedGrowth(document?.intendedGrowth);
     projectTwinSetup = normalizeTwinSetup(document?.twin);
     projectScenarios = normalizeScenarios(document?.scenarios);
+    projectSspImport = normalizeSspImport(document?.sspImport);
     projectDocuments = normalizeDocuments(document?.documents);
     projectDocumentFolders = normalizeDocumentFolders(document?.documentFolders, projectDocuments);
     projectDocumentsGeneration += 1;
@@ -21581,7 +21586,19 @@ function fmuBesideNote(added) {
     return added?.besideVersion ? ` ${t('notices.fmu.keptBeside', { version: added.version, other: added.besideVersion })}` : '';
 }
 
-async function addFmuToModel({ path = null, position = null, installed = null } = {}) {
+// FMU additions not yet finished: one placed beside the model says "Added …" only once it has settled clear of it, which can be a
+// second or two after its node appears (the interaction tests wait for none, so a late "Added …" is not read by the next scenario).
+let fmuAdditionsUnderway = 0;
+async function addFmuToModel(options) {
+    fmuAdditionsUnderway += 1;
+    try {
+        return await addFmuToModelNow(options);
+    } finally {
+        fmuAdditionsUnderway -= 1;
+    }
+}
+
+async function addFmuToModelNow({ path = null, position = null, installed = null } = {}) {
     if (activeResult) {
         showFmuNotice(t('notices.fmu.closeResults'), [t('notices.fmu.closeResultsWhy')]);
         return null;
@@ -21649,6 +21666,7 @@ async function settleClearOfDrawnModel(object) {
 // For the interaction tests, which cannot drop a file with a place on disk: what a drop of the .fmu at `path` at the screen point
 // (clientX, clientY) does.
 window.__debugFmuDrop = (path, clientX, clientY) => addFmuToModel({ path, position: modelPointUnder({ clientX, clientY }) }).then(Boolean);
+window.__debugFmuAdditionsUnderway = () => fmuAdditionsUnderway;
 
 // A node just placed, and the label to its right, fitted into the view when either stands outside it.
 function bringIntoViewWithLabel(object) {
@@ -25120,14 +25138,17 @@ const projectWork = (() => {
 })();
 window.projectFiles?.onProjectWork?.(({ kind, fileName }) => projectWork.begin(kind, fileName));
 
-async function openProject() {
+async function openProject({ token = null } = {}) {
     if (simulationRunning) return;
     try {
         if ((documentController.dirty || (activeResult && !activeResultPersistedInProject) || addonDataUnsaved) &&
             !await window.projectFiles.confirmDiscard()) return;
-        const file = await window.projectFiles.open();
+        // A file dropped on the Welcome window comes by the token it was given there; otherwise the person picks one.
+        const file = token ? await window.projectFiles.openDropped(token) : await window.projectFiles.open();
         if (!file) return;
-        await loadOpenedProjectFile(file);
+        if (file.sspDesktopOnly) showFmuNotice(t('ssp.open.desktopOnly', { file: file.fileName }), [t('ssp.open.desktopOnlyWhy')], { desktopOnly: true });
+        else if (file.ssp) await openSsp(file.ssp);
+        else await loadOpenedProjectFile(file);
     } catch (error) {
         console.error(error);
         $('#statusText').textContent = t('dialogs.load.failed', { error: localizedMessage(error) });
@@ -25135,6 +25156,95 @@ async function openProject() {
         projectWork.end();
     }
 }
+
+// ---- An SSP opened as a project (docs/proposals/ssp.md, stage 1) ---------------------------------------------------------------
+// The systems the file holds, from main (sspOpenOffer): with more than one (variants), a short list asks which, SystemStructure.ssd
+// first. The chosen one comes in as a new, unsaved project named after its SSD's name (src/sspImport.mjs), and one dialog lists what
+// was not brought in, by name and why; the list is kept with the project as `sspImport` (docs/projectSchema.md).
+async function openSsp(offer) {
+    const readable = offer.variants.filter((variant) => !variant.error);
+    const chosen = readable.length > 1 || offer.variants.length > 1 ? await chooseSspVariant(offer) : readable[0];
+    if (!chosen) return;
+    projectWork.begin('opening', offer.fileName);
+    let imported;
+    try {
+        imported = await window.projectFiles.importSsp(offer.token, chosen.ssdName);
+    } finally {
+        projectWork.end();
+    }
+    const fileName = `${(imported.name || offer.fileName.replace(/\.(ssp|ssd)$/i, '')).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'System'}.kjt`;
+    await loadProjectDocument(imported.document, { path: null, fileName, saved: false });
+    activeExampleId = null;
+    $('#exampleGuideButton').hidden = true;
+    $('#statusText').textContent = t('ssp.open.opened', { name: imported.name, file: offer.fileName });
+    showSspReport(imported.report);
+}
+
+function chooseSspVariant(offer) {
+    return new Promise((resolve) => {
+        const dialog = $('#sspVariantDialog');
+        $('#sspVariantIntro').textContent = t('ssp.variants.intro', { file: offer.fileName, count: offer.variants.length });
+        const list = $('#sspVariantList');
+        list.replaceChildren(...offer.variants.map((variant, index) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'sspVariant';
+            button.disabled = Boolean(variant.error);
+            const title = document.createElement('strong');
+            title.textContent = variant.name;
+            const detail = document.createElement('small');
+            detail.textContent = variant.error ? t('ssp.variants.unreadable', { file: variant.ssdName, reason: variant.error })
+                : index === 0 && variant.ssdName === 'SystemStructure.ssd' ? t('ssp.variants.default', { file: variant.ssdName }) : variant.ssdName;
+            button.append(title, detail);
+            button.addEventListener('click', () => { dialog.close(); resolve(variant); });
+            return button;
+        }));
+        const cancel = () => { resolve(null); };
+        dialog.addEventListener('close', cancel, { once: true });
+        $('#sspVariantCancel').onclick = () => dialog.close();
+        dialog.showModal();
+        list.querySelector('button:not(:disabled)')?.focus();
+    });
+}
+
+// The import's report: what was not brought in, in three groups, each item its name and why (src/sspImport.mjs reasons).
+function sspReportLine(item) {
+    const reason = t(`ssp.report.reason.${item.reason}`, { detail: item.detail ?? '', count: item.count ?? 0, stage: item.stage ?? 0 });
+    if (item.what === 'waypoints') return reason;
+    return t('ssp.report.line', { name: item.name, reason });
+}
+
+function showSspReport(report) {
+    const items = report?.notBroughtIn ?? [];
+    const renamed = report?.renamed ?? [];
+    $('#sspReportTitle').textContent = t('ssp.report.title', { name: report?.name ?? '' });
+    $('#sspReportSummary').textContent = items.length || renamed.length
+        ? t('ssp.report.summary', { count: items.filter((item) => item.kind !== 'notKept').length })
+        : t('ssp.report.everything');
+    const groups = $('#sspReportGroups');
+    groups.replaceChildren();
+    for (const kind of ['refused', 'notYet', 'notKept']) {
+        const inKind = items.filter((item) => item.kind === kind);
+        if (!inKind.length) continue;
+        const heading = document.createElement('h3');
+        heading.textContent = t(`ssp.report.group.${kind}`, { count: inKind.length });
+        const list = document.createElement('ul');
+        list.dataset.kind = kind;
+        list.replaceChildren(...inKind.map((item) => { const entry = document.createElement('li'); entry.textContent = sspReportLine(item); return entry; }));
+        groups.append(heading, list);
+    }
+    if (renamed.length) {
+        const heading = document.createElement('h3');
+        heading.textContent = t('ssp.report.group.renamed', { count: renamed.length });
+        const list = document.createElement('ul');
+        list.dataset.kind = 'renamed';
+        list.replaceChildren(...renamed.map((item) => { const entry = document.createElement('li'); entry.textContent = t('ssp.report.renamed', { original: item.original, name: item.name }); return entry; }));
+        groups.append(heading, list);
+    }
+    $('#sspReportDialog').showModal();
+}
+$('#sspReportClose')?.addEventListener('click', () => $('#sspReportDialog').close());
+window.projectFiles?.onOpenAsked?.((request) => { void openProject({ token: request?.token ?? null }); });
 
 // The window's file changed on disk, saved by another program (an agent through Konjugate's MCP server, a sync service, Git): the
 // person is asked whether to open it as it is now, which loses this window's unsaved changes, or keep the window's (docs/proposals/
@@ -25550,7 +25660,7 @@ function projectFileDocument(projectDocument, ownership, { documents = projectDo
     // Relationship arrays packed as the file holds them, a member compared with its array as saving writes a relationship; a model without
     // arrays is written as it is.
     projectDocument = fileFormOfHeld(heldRelationshipArrays(projectDocument));
-    return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(documents.length ? { documents } : {}), ...(documentFolders.length ? { documentFolders } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectIntendedGrowth ? { intendedGrowth: projectIntendedGrowth } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
+    return { ...projectDocument, ...(ownership ? { ownership } : {}), ...(documents.length ? { documents } : {}), ...(documentFolders.length ? { documentFolders } : {}), ...(Object.keys(projectAddonData).length ? { addonData: projectAddonData } : {}), ...(projectTuningSetup ? { tuningSetup: projectTuningSetup } : {}), ...(projectIntendedGrowth ? { intendedGrowth: projectIntendedGrowth } : {}), ...(projectTwinSetup ? { twin: projectTwinSetup } : {}), ...(projectScenarios.length ? { scenarios: projectScenarios } : {}), ...(projectSspImport ? { sspImport: projectSspImport } : {}), ...(projectPythonPackages.length ? { python: { packages: projectPythonPackages } } : {}) };
 }
 
 function projectFileText(fileDocument) {

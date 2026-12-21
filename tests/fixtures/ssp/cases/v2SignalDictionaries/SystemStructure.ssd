@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SSP 2.0: a signal dictionary in a file and one written inline, with references to both. -->
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="Signals">
+  <ssd:System name="Signals">
+    <ssd:Elements>
+      <ssd:Component name="Sensor" source="resources/Sensor.fmu">
+        <ssd:Connectors><ssd:Connector name="v" kind="output"><ssc:Float64 unit="m/s"/></ssd:Connector></ssd:Connectors>
+      </ssd:Component>
+      <ssd:SignalDictionaryReference name="CanBus" dictionary="Bus">
+        <ssd:Connectors><ssd:Connector name="speed" kind="inout"><ssc:Float64 unit="m/s"/></ssd:Connector></ssd:Connectors>
+      </ssd:SignalDictionaryReference>
+      <ssd:SignalDictionaryReference name="Local" dictionary="Inline"/>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="Sensor" startConnector="v" endElement="CanBus" endConnector="speed"/>
+    </ssd:Connections>
+    <ssd:SignalDictionaries>
+      <ssd:SignalDictionary name="Bus" source="resources/Bus.ssb"/>
+      <ssd:SignalDictionary name="Inline">
+        <ssb:SignalDictionary version="2.0">
+          <ssb:DictionaryEntry name="flag"><ssc:Boolean/></ssb:DictionaryEntry>
+        </ssb:SignalDictionary>
+      </ssd:SignalDictionary>
+    </ssd:SignalDictionaries>
+  </ssd:System>
+</ssd:SystemStructureDescription>

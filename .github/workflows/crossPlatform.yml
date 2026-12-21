@@ -46,9 +46,10 @@ jobs:
               # build on macOS (a combination that previously corrupted the live simulation event
               # stream at runtime instead of failing at build time) -- it must come from Homebrew.
               run: brew install metis
+            # libxml2-utils: xmllint, which tests/sspModel.test.mjs checks written SSP files with against the official schemas.
             - name: Install Linux Electron prerequisites
               if: runner.os == 'Linux'
-              run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libasound2t64
+              run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libasound2t64 libxml2-utils
             - run: npm ci
             # As in coverage.yml and tests.yml: Ubuntu 24.04 lets Electron start only with its setuid sandbox helper owned by root, or
             # every launch aborts (npm test's cat tests start Electron, and the interaction suite does throughout). Electron fetches its

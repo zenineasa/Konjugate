@@ -104,12 +104,13 @@ test('Each kind of component: FMUs come in, the rest is refused or not yet suppo
     const { document, report } = sspProjectDocument({ ssd, fmus: new Map([['Fmu', fmu], ['FmuCs', fmu]]) });
     assert.deepEqual(document.nodes.map((node) => node.name).sort(), ['Fmu', 'FmuCs', 'Signals', 'u'].sort());
     assert.deepEqual(reasons(report, 'component'), [
-        'placeholder FmuMe: implementation', 'placeholder FmuSe: implementation', 'placeholder Abstract: abstract', 'refused EmptySource: emptySource',
+        'placeholder FmuMe: implementation', 'placeholder FmuSe: implementation', 'placeholder Abstract: abstract', 'placeholder EmptySource: abstract',
         'refused Definition: missingFile', 'refused Package: missingFile', 'refused PackageVariant: missingFile', 'placeholder Modelica: modelica', 'placeholder ModelicaFile: modelica',
         'refused Absolute: sourceAbsolute', 'refused Climbing: sourceClimbs', 'refused Remote: sourceAbsolute', 'refused Other: componentType'
     ]);
     assert.ok(!report.notBroughtIn.some((item) => item.kind === 'notYet'), 'no stage-3 items remain in notYet');
-    assert.deepEqual(document.subsystems.map((sub) => sub.name).sort(), ['Abstract', 'FmuMe', 'FmuSe', 'Modelica', 'ModelicaFile'].sort());
+    // easySSP writes `source=""` for a component without an implementation: abstract, as one without a source is.
+    assert.deepEqual(document.subsystems.map((sub) => sub.name).sort(), ['Abstract', 'EmptySource', 'FmuMe', 'FmuSe', 'Modelica', 'ModelicaFile'].sort());
     const originOf = (subName) => document.subsystemDefinitions.find((def) => def.id === document.subsystems.find((sub) => sub.name === subName).definitionId).sspOrigin;
     assert.deepEqual(originOf('Abstract'), { kind: 'placeholder', reason: 'abstract', connectors: [{ name: 'u', kind: 'input', type: 'Float64' }] });
     assert.deepEqual(originOf('Modelica'), { kind: 'placeholder', reason: 'modelica', type: 'text/x-modelica', source: 'Modelica.Blocks.Continuous.PID' });
@@ -122,6 +123,21 @@ test('Each kind of component: FMUs come in, the rest is refused or not yet suppo
     const refused = sspProjectDocument({ ssd, fmus: new Map([['Fmu', { refused: { reason: 'cannotRun', detail: 'no binary for this computer' } }]]) }).report;
     assert.deepEqual(refused.notBroughtIn.find((item) => item.name === 'Fmu'), { kind: 'refused', what: 'component', name: 'Fmu', reason: 'cannotRun', detail: 'no binary for this computer' });
     assert.equal(refused.notBroughtIn.find((item) => item.name === 'FmuCs').reason, 'missingFile');
+});
+
+test('An empty source: abstract in SSP 2.0 (as easySSP writes a component without an implementation), refused in SSP 1.0, which has no abstract components', () => {
+    const ssdOf = (version) => parseSsd(`<?xml version="1.0" encoding="UTF-8"?>
+<ssd:SystemStructureDescription version="${version}" name="S" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon">
+  <ssd:System name="S"><ssd:Elements>
+    <ssd:Component type="" source="" implementation="any" name="mycomponent" description="">
+      <ssd:Connectors><ssd:Connector name="myinput" kind="input"><ssc:Real/></ssd:Connector><ssd:Connector name="myoutput" kind="output"><ssc:Real/></ssd:Connector></ssd:Connectors>
+    </ssd:Component>
+  </ssd:Elements></ssd:System>
+</ssd:SystemStructureDescription>`);
+    const two = sspProjectDocument({ ssd: ssdOf('2.0'), fmus: new Map() });
+    assert.deepEqual(reasons(two.report, 'component'), ['placeholder mycomponent: abstract']);
+    assert.deepEqual(two.document.subsystems.map((sub) => sub.name), ['mycomponent']);
+    assert.deepEqual(reasons(sspProjectDocument({ ssd: ssdOf('1.0'), fmus: new Map() }).report, 'component'), ['refused mycomponent: emptySource']);
 });
 
 test('Connections: unit conversions and every transformation kind become binding transforms; two into one input refused', async () => {

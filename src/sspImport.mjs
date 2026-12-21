@@ -579,7 +579,9 @@ function sspProjectDocumentCore({
             if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
             continue;
         }
-        if (element.source === undefined) {
+        // An empty source in SSP 2.0 is an abstract component too: easySSP writes `source=""` (and `type=""`) for a component it
+        // has no implementation for, where the standard leaves the attribute out. SSP 1.0 has no abstract components, and requires one.
+        if (element.source === undefined || (ssd.version !== '1.0' && element.source.trim() === '')) {
             // Abstract component (SSP 2.0): placeholder with its connectors as ports, out ports held at 0.
             report('placeholder', 'component', name, 'abstract');
             const built = buildPlaceholderComponent({ element, reason: 'abstract', counter, report });
@@ -590,7 +592,7 @@ function sspProjectDocumentCore({
             if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
             continue;
         }
-        if (element.source === '') { report('refused', 'component', name, 'emptySource'); continue; }
+        if (element.source.trim() === '') { report('refused', 'component', name, 'emptySource'); continue; }
         const type = element.type;
         if (isNestedType(type)) {
             const resolved = packagePath(element.source);

@@ -14,6 +14,22 @@ Report a bug or ask for a feature in [GitHub issues](https://github.com/zenineas
 - **Style.** Follow [Coding style](docs/codingStyle.md): each source file starts with its copyright line, and documentation and interface text use plain English, without em dashes. Where it says nothing, follow the code around your change. `npm test` checks the parts a test can check.
 - **Documentation.** A change that users or add-on developers would notice updates the matching page in `docs/`.
 
+## Small tasks to start with
+
+Issues labelled [good first issue](https://github.com/zenineasa/Konjugate/labels/good%20first%20issue) are small and self-contained: a change in one or two files, with the place to start named in the issue. Translating the interface or the README into your language, or checking a translation marked as not yet reviewed, is another good start ([Translating](docs/translating.md)). Say in the issue that you are taking it, so two people do not do the same work.
+
+## How a pull request is reviewed
+
+The maintainer reviews every pull request before it is merged, usually within a week. The review checks:
+
+- **That it is worth having.** It fits the [roadmap](docs/roadmap.md), or fixes a real problem, and does not make another part worse. A larger change has been discussed in an issue first, as [GOVERNANCE.md](GOVERNANCE.md) describes.
+- **That it is correct.** The code does what the pull request says, including at the edges: empty input, a project saved by an older version, the web edition and each platform.
+- **That it is tested.** Its tests fail without the change and pass with it, and the checks on the pull request pass: the unit and engine tests (`.github/workflows/tests.yml`), CodeQL and the CLA check.
+- **That it is safe.** Nothing crosses a trust boundary in [Assurance case](docs/assuranceCase.md) without being checked: input from a project file, an add-on, the network or a window is validated, and no secret ends up in a file or a log.
+- **That it reads well.** It follows [Coding style](docs/codingStyle.md), and documentation that users would notice is updated.
+
+A pull request is accepted when all of these hold and every check passes. Review comments are answered in the pull request; a change the reviewer asks for is made there, and the pull request is reviewed again. The maintainer's own changes go to `master` directly and are checked by the same tests and CodeQL on every push.
+
 ## The CLA
 
 Konjugate is licensed under the Mozilla Public License 2.0, and the copyright in everything published in this repository is held by its owner, Zenin Easa Panthakkalakath. To keep it that way, everyone who contributes signs the [Contributor Copyright Assignment Agreement](CLA.md) (the "CLA"), which assigns the copyright in their contributions to the owner. The CLA also gives you a license back to keep using your own work, and it only covers what you actually own. Please read it; it is short.

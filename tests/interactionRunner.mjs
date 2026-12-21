@@ -17773,7 +17773,7 @@ class Heater(Node):
             const groups = await evaluate(window, `Object.fromEntries([...document.querySelectorAll('#sspReportGroups ul')].map((list) => [list.dataset.kind, [...list.children].map((item) => item.textContent)]))`);
             const connectorLine = (name, detail) => tr('ssp.report.line', { name, reason: tr('ssp.report.reason.connectorType', { detail, count: 0, stage: 0 }) });
             assert.deepEqual(groups.refused, [connectorLine('Pass.String_input', 'String'), connectorLine('Pass.String_output', 'String'), connectorLine('Pass.Binary_input', 'Binary'), connectorLine('Pass.Binary_output', 'Binary')]);
-            assert.deepEqual(groups.notYet, [tr('ssp.report.line', { name: 'Option', reason: tr('ssp.report.reason.enumerations', { detail: '', count: 0, stage: 3 }) })]);
+            assert.equal(groups.notYet, undefined, 'no stage-3 items remain in notYet');
             await evaluate(window, `document.querySelector('#sspReportClose').click()`);
             await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'The report did not close.');
             // A new, unsaved project named after the system, its FMU nodes connected as Connect to… connects them.
@@ -17887,6 +17887,220 @@ class Heater(Node):
             await rm(folder, { recursive: true, force: true });
         }
     }, { skip: !driver.capabilities.fmuExport && 'SSPs are added in the desktop app' });
+
+    // Replace with its FMU on an imported SSP placeholder (docs/proposals/ssp.md, stage 3): opens an SSP containing an abstract
+    // placeholder component between Feedthrough (Driver) and an out port, checks the placeholder report group, verifies y holds 0
+    // before replacement, verifies ME/SE & Modelica placeholder text, replaces Stage with Feedthrough.fmu, verifies tag & banner
+    // are gone, runs to completion checking y = 3.5, undoes to restore Stage, and also replaces a placeholder inside a nested system.
+    await run('Replace with its FMU on an imported SSP placeholder keeps its connections and runs', async () => {
+        const { writeSspArchive } = await import('../src/sspPackage.mjs');
+        const { referenceFmuArchive } = await import('./engine/fixtures/referenceFmuFidelity.mjs');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugateSspPlaceholder-'));
+        const fmuPath = join(folder, 'Feedthrough.fmu');
+        const feedthroughBytes = await referenceFmuArchive('3.0', 'Feedthrough');
+        await writeFile(fmuPath, feedthroughBytes);
+        const ssdXml = `<?xml version="1.0" encoding="UTF-8"?>
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="PlaceholderApp">
+  <ssd:System name="PlaceholderApp">
+    <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+    <ssd:Elements>
+      <ssd:Component name="Driver" source="resources/Feedthrough.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
+        </ssd:Connectors>
+        <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Float64_continuous_input"><ssv:Float64 value="3.5"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
+        <ssd:ElementGeometry x1="-45" y1="-10" x2="-15" y2="10"/>
+      </ssd:Component>
+      <ssd:Component name="Stage">
+        <ssd:Connectors>
+          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
+        </ssd:Connectors>
+        <ssd:ElementGeometry x1="15" y1="-10" x2="45" y2="10"/>
+      </ssd:Component>
+      <ssd:Component name="Pump" source="resources/Pump.fmu" implementation="ModelExchange">
+        <ssd:Connectors><ssd:Connector name="q" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+        <ssd:ElementGeometry x1="15" y1="25" x2="45" y2="45"/>
+      </ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="Driver" startConnector="Float64_continuous_output" endElement="Stage" endConnector="Float64_continuous_input"/>
+      <ssd:Connection startElement="Stage" startConnector="Float64_continuous_output" endConnector="y"/>
+    </ssd:Connections>
+  </ssd:System>
+  <ssd:DefaultExperiment startTime="0.0" stopTime="0.4"/>
+</ssd:SystemStructureDescription>`;
+        const sspPath = join(folder, 'placeholder.ssp');
+        await writeFile(sspPath, writeSspArchive({ 'SystemStructure.ssd': ssdXml, 'resources/Feedthrough.fmu': feedthroughBytes }));
+        const nestedSsdXml = `<?xml version="1.0" encoding="UTF-8"?>
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="NestedPlaceholderApp">
+  <ssd:System name="NestedPlaceholderApp">
+    <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+    <ssd:Elements>
+      <ssd:Component name="Driver" source="resources/Feedthrough.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
+        </ssd:Connectors>
+        <ssd:ParameterBindings><ssd:ParameterBinding><ssd:ParameterValues><ssv:ParameterSet version="2.0" name="p"><ssv:Parameters><ssv:Parameter name="Float64_continuous_input"><ssv:Float64 value="3.5"/></ssv:Parameter></ssv:Parameters></ssv:ParameterSet></ssd:ParameterValues></ssd:ParameterBinding></ssd:ParameterBindings>
+        <ssd:ElementGeometry x1="-45" y1="-10" x2="-15" y2="10"/>
+      </ssd:Component>
+      <ssd:System name="Sub">
+        <ssd:Connectors>
+          <ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="out" kind="output"><ssc:Float64/></ssd:Connector>
+        </ssd:Connectors>
+        <ssd:Elements>
+          <ssd:Component name="InnerStage">
+            <ssd:Connectors>
+              <ssd:Connector name="Float64_continuous_input" kind="input"><ssc:Float64/></ssd:Connector>
+              <ssd:Connector name="Float64_continuous_output" kind="output"><ssc:Float64/></ssd:Connector>
+            </ssd:Connectors>
+            <ssd:ElementGeometry x1="-15" y1="30" x2="15" y2="50"/>
+          </ssd:Component>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startElement="" startConnector="u" endElement="InnerStage" endConnector="Float64_continuous_input"/>
+          <ssd:Connection startElement="InnerStage" startConnector="Float64_continuous_output" endElement="" endConnector="out"/>
+        </ssd:Connections>
+        <ssd:ElementGeometry x1="15" y1="-10" x2="45" y2="10"/>
+      </ssd:System>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="Driver" startConnector="Float64_continuous_output" endElement="Sub" endConnector="u"/>
+      <ssd:Connection startElement="Sub" startConnector="out" endConnector="y"/>
+    </ssd:Connections>
+  </ssd:System>
+  <ssd:DefaultExperiment startTime="0.0" stopTime="0.4"/>
+</ssd:SystemStructureDescription>`;
+        const nestedSspPath = join(folder, 'nestedPlaceholder.ssp');
+        await writeFile(nestedSspPath, writeSspArchive({ 'SystemStructure.ssd': nestedSsdXml, 'resources/Feedthrough.fmu': feedthroughBytes }));
+        const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
+        const runAndReadY = async (what) => {
+            await openRunDialog(window);
+            await evaluate(window, `document.querySelector('#startRun').click()`);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, `${what} did not run.`, 180000);
+            const samples = await evaluate(window, `window.__debugSteering.result().samples`);
+            const doc = await evaluate(window, `window.__debugProject.serialize()`);
+            const yId = doc.nodes.find((node) => node.name === 'y').states[0].id;
+            const values = samples.map((sample) => sample.states.find((state) => state.stateId === yId)?.value);
+            await evaluate(window, `document.querySelector('#closeResults').click()`);
+            await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing did not ask.');
+            await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
+            await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+            await evaluate(window, `document.querySelector('#closeExecutionSummary')?.click()`);
+            return values;
+        };
+        try {
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] }, 'empty.kjt')`);
+            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
+            await driver.answerDialog({ filePaths: [sspPath] }, () => evaluate(window, `document.querySelector('#loadButton').click()`));
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening the placeholder SSP showed no report.', 60000);
+            const groups = await evaluate(window, `Object.fromEntries([...document.querySelectorAll('#sspReportGroups ul')].map((list) => [list.dataset.kind, [...list.children].map((item) => item.textContent)]))`);
+            assert.equal(groups.refused, undefined, 'placeholders are not reported under refused');
+            assert.ok(groups.placeholder?.some((line) => line.includes('Stage') && line.includes(tr('ssp.report.reason.abstract'))), `report lists Stage under placeholder group: ${JSON.stringify(groups)}`);
+            assert.ok(groups.placeholder?.some((line) => line.includes('Pump') && line.includes('ModelExchange')), `report lists Pump under placeholder group: ${JSON.stringify(groups)}`);
+            assert.equal(groups.notYet, undefined, 'no notYet group for abstract placeholder');
+            await evaluate(window, `document.querySelector('#sspReportClose').click()`);
+            await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'The report did not close.');
+
+            // Verify ME/SE placeholder card reads "ModelExchange", NOT "resources/Pump.fmu".
+            const pumpLabel = `[...document.querySelectorAll('.subsystemLabel')].find((item) => item.querySelector('strong').textContent === 'Pump')`;
+            await waitFor(window, `Boolean(${pumpLabel})`, 'Pump placeholder box is not drawn.');
+            await clickElement(window, `${pumpLabel}.querySelector('strong')`);
+            await waitFor(window, `!document.querySelector('#subsystemPlaceholderNotice').hidden`, 'Pump placeholder notice did not appear.');
+            const pumpText = await evaluate(window, `document.querySelector('#subsystemPlaceholderText').textContent`);
+            assert.equal(pumpText, tr('cards.subsystem.placeholder.implementation', { detail: 'ModelExchange' }), `Pump placeholder text should name ModelExchange, got: ${pumpText}`);
+            assert.ok(!pumpText.includes('resources/Pump.fmu'), 'Pump placeholder text must not show resources/Pump.fmu');
+
+            // Before replacement, y holds 0 throughout the run.
+            const beforeValues = await runAndReadY('Placeholder project before replacement');
+            assert.ok(beforeValues.length > 0 && beforeValues.every((value) => value === 0), `expected y held at 0 before replacement, got ${JSON.stringify(beforeValues)}`);
+
+            // Placeholder tag is visible on the canvas box, and its card shows the amber notice with Replace with its FMU….
+            const label = `[...document.querySelectorAll('.subsystemLabel')].find((item) => item.querySelector('strong').textContent === 'Stage' && item.closest('.subsystem-label')?.style.display !== 'none')`;
+            await waitFor(window, `Boolean(${label})`, 'The placeholder box is not drawn.');
+            assert.equal(await evaluate(window, `${label}.querySelector('.subsystemPlaceholderTag').hidden`), false, 'placeholder pill tag is shown');
+            await clickElement(window, `${label}.querySelector('strong')`);
+            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && !document.querySelector('#subsystemPlaceholderNotice').hidden`, 'Placeholder notice did not appear on the card.');
+            assert.equal(await evaluate(window, `document.querySelector('#subsystemPlaceholderReplace').textContent`), tr('cards.subsystem.placeholder.replace'));
+
+            // Click Replace with its FMU… on the notice banner and pick Feedthrough.fmu.
+            await evaluate(window, `document.querySelector('#subsystemPlaceholderReplace').click()`);
+            await waitFor(window, `document.querySelector('#replaceFmuDialog').open`, 'Replace with its FMU dialog did not open.');
+            assert.equal(await evaluate(window, `document.querySelector('#replaceFmuReach').hidden`), true, 'A top-level placeholder reaches no other instance.');
+            await driver.answerDialog({ filePaths: [fmuPath] }, () => evaluate(window, `document.querySelector('#replaceFmuChooseFile').click()`));
+            await waitFor(window, `!document.querySelector('#replaceFmuMatch').hidden && !document.querySelector('#replaceFmuConfirm').disabled`, 'Replacement FMU did not match placeholder ports.', 60000);
+            await evaluate(window, `document.querySelector('#replaceFmuConfirm').click()`);
+            await waitFor(window, `!document.querySelector('#replaceFmuDialog').open`, 'Replace dialog did not close.');
+
+            // Wait for async replacement to finish, then verify placeholder tag and banner are gone.
+            await waitFor(window, `!window.__debugProject.serialize().subsystems.some((sub) => sub.name === 'Stage') && !(${label})`, 'Stage placeholder label and tag are gone.');
+            const replaced = await evaluate(window, `window.__debugProject.serialize()`);
+            assert.ok(!replaced.subsystems.some((sub) => sub.name === 'Stage'), 'Stage placeholder replaced with FMU node');
+            assert.equal(await evaluate(window, `document.querySelector('#subsystemEditor').classList.contains('hidden')`), true, 'placeholder subsystem card is hidden');
+            assert.equal(await evaluate(window, `document.querySelector('#subsystemPlaceholderNotice').hidden`), true, 'placeholder notice banner is hidden');
+            const stageNode = replaced.nodes.find((node) => node.name === 'Stage');
+            assert.equal(stageNode?.implementation?.kind, 'fmi');
+            assert.equal(stageNode.implementation.bindings.find((b) => b.key === 'float64ContinuousInput')?.nodeId, replaced.nodes.find((n) => n.name === 'Driver').id, 'upstream connection kept');
+            const yNode = replaced.nodes.find((node) => node.name === 'y');
+            assert.ok(replaced.edges.some((edge) => edge.source.nodeId === stageNode.id && edge.target.nodeId === yNode.id), 'downstream connection kept');
+
+            // Run the replaced project to completion and verify y gets 3.5 from Feedthrough.fmu.
+            const afterValues = await runAndReadY('Replaced placeholder project');
+            assert.equal(afterValues.at(-1), 3.5, `expected y to equal 3.5 after replacement, got ${JSON.stringify(afterValues)}`);
+
+            // Undo brings the Stage placeholder back with its pill tag.
+            await evaluate(window, `document.querySelector('#undoButton').click()`);
+            await waitFor(window, `window.__debugProject.serialize().subsystems.some((sub) => sub.name === 'Stage')`, 'Undo did not restore Stage placeholder.');
+            await waitFor(window, `Boolean(${label}) && !${label}.querySelector('.subsystemPlaceholderTag').hidden`, 'Restored Stage placeholder tag did not reappear.');
+
+            // Nested placeholder inside imported nested system Sub: open Sub, replace InnerStage directly, and run.
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [], subsystems: [] }, 'empty.kjt')`);
+            await driver.answerDialog({ filePaths: [nestedSspPath] }, () => evaluate(window, `document.querySelector('#loadButton').click()`));
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening nested placeholder SSP showed no report.', 60000);
+            await evaluate(window, `document.querySelector('#sspReportClose').click()`);
+            await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'Report did not close.');
+            const subLabel = `[...document.querySelectorAll('.subsystemLabel')].find((item) => item.querySelector('strong').textContent === 'Sub')`;
+            await waitFor(window, `Boolean(${subLabel})`, 'Sub box is not drawn.');
+            // A second instance of Sub: replacing inside one edits their shared component, which the dialog says.
+            await clickElement(window, `${subLabel}.querySelector('strong')`);
+            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorHeading').textContent === 'Sub'`, 'Sub\'s card did not open.');
+            await evaluate(window, `document.querySelector('#subsystemPlaceAnother').click()`);
+            await waitFor(window, `window.__debugProject.serialize().subsystems.filter((sub) => sub.parentSubsystemId == null).length === 2`, 'Another instance of Sub was not placed.');
+            await evaluate(window, `document.querySelector('#subsystemEditor [data-close-card]').click()`);
+            await clickElement(window, `${subLabel}.querySelector('.subsystemOpen')`);
+            const innerLabel = `[...document.querySelectorAll('.subsystemLabel')].find((item) => item.querySelector('strong').textContent === 'InnerStage' && item.closest('.subsystem-label')?.style.display !== 'none')`;
+            await waitFor(window, `Boolean(${innerLabel}) && !${innerLabel}.querySelector('.subsystemPlaceholderTag').hidden`, 'Nested placeholder tag did not appear inside Sub.');
+            await clickElement(window, `${innerLabel}.querySelector('strong')`);
+            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden')`, 'Nested placeholder card did not open.');
+            const nestedCardState = await evaluate(window, `({ heading: document.querySelector('#subsystemEditorHeading').textContent, noticeHidden: document.querySelector('#subsystemPlaceholderNotice').hidden, btnDisabled: document.querySelector('#subsystemPlaceholderReplace').disabled, btnTitle: document.querySelector('#subsystemPlaceholderReplace').title, noticeText: document.querySelector('#subsystemPlaceholderText').textContent })`);
+            assert.equal(nestedCardState.noticeHidden, false, `Nested placeholder notice should be shown: ${JSON.stringify(nestedCardState)}`);
+            assert.equal(nestedCardState.btnDisabled, false, `Nested placeholder Replace button should be enabled: ${JSON.stringify(nestedCardState)}`);
+            await evaluate(window, `document.querySelector('#subsystemPlaceholderReplace').click()`);
+            await waitFor(window, `document.querySelector('#replaceFmuDialog').open`, 'Replace dialog did not open for nested placeholder.');
+            assert.equal(await evaluate(window, `document.querySelector('#replaceFmuReach').hidden`), false, 'The dialog says every instance of Sub changes.');
+            assert.equal(await evaluate(window, `document.querySelector('#replaceFmuReach').textContent`), tr('dialogs.replaceFmu.changesAllInstances', { count: 2, name: 'Sub' }));
+            await driver.answerDialog({ filePaths: [fmuPath] }, () => evaluate(window, `document.querySelector('#replaceFmuChooseFile').click()`));
+            await waitFor(window, `!document.querySelector('#replaceFmuMatch').hidden && !document.querySelector('#replaceFmuConfirm').disabled`, 'Replacement FMU did not match nested placeholder ports.', 60000);
+            await evaluate(window, `document.querySelector('#replaceFmuConfirm').click()`);
+            await waitFor(window, `!document.querySelector('#replaceFmuDialog').open`, 'Replace dialog did not close.');
+            await waitFor(window, `!window.__debugProject.serialize().subsystems.some((sub) => sub.name === 'InnerStage') && !(${innerLabel})`, 'Nested placeholder did not finish replacing.');
+            const nestedAfter = await runAndReadY('Replaced nested placeholder project');
+            assert.equal(nestedAfter.at(-1), 3.5, `expected y = 3.5 after replacing nested placeholder, got ${JSON.stringify(nestedAfter)}`);
+            assert.equal((await evaluate(window, `window.__debugProject.serialize()`)).nodes.filter((node) => node.name === 'InnerStage' && node.implementation?.kind === 'fmi').length, 2, 'Both instances of Sub hold the FMU.');
+            // One undo brings the nested placeholder back, in both instances.
+            await evaluate(window, `document.querySelector('#undoButton').click()`);
+            await waitFor(window, `window.__debugProject.serialize().subsystems.filter((sub) => sub.name === 'InnerStage').length === 2 && !window.__debugProject.serialize().nodes.some((node) => node.name === 'InnerStage' && node.implementation?.kind === 'fmi')`, 'Undo did not bring the nested placeholder back.');
+        } finally {
+            await evaluate(window, `document.querySelector('#sspReportDialog').open && document.querySelector('#sspReportClose').click()`).catch(() => {});
+            await evaluate(window, `document.querySelector('#replaceFmuDialog').open && document.querySelector('#replaceFmuCancel').click()`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
+            await rm(folder, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.fmuExport && 'SSPs open in the desktop app' });
 
     // Replace with its FMU in the web edition says, as Add › FMU… does, that FMUs run in the desktop app, and changes nothing.
     await run('Replace with its FMU in the web edition says FMUs run in the desktop app', async () => {

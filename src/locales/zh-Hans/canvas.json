@@ -337,5 +337,7 @@
     "toolstrip.selectionActions": "所选内容操作",
     "toolstrip.statusText": "模型就绪",
     "toolstrip.transform": "变换",
-    "toolstrip.undoButtonLabel": "撤销"
+    "toolstrip.undoButtonLabel": "撤销",
+    "canvas.subsystem.placeholderTag": "占位符",
+    "canvas.subsystem.placeholderTitle": "尚无实现的占位符组件；打开其卡片以替换为对应的 FMU。"
 }

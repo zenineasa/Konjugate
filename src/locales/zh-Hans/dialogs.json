@@ -323,6 +323,7 @@
     "dialogs.placeInWindow.placeInWindowTitle": "组件",
     "dialogs.placeInWindow.savingFirst": "先保存它：它以链接到其文件的方式放置",
     "dialogs.placeInWindow.sent": "已将 {name} 发送到 {window}：请在那里放置它",
+    "dialogs.replaceFmu.changesAllInstances": "{count, plural, other {这会更改 {name} 的全部 # 个实例：它们共用一个组件。}}",
     "dialogs.replaceFmu.chooseAnFmuExported": "选择从此组件导出的 FMU，或任何输入和输出名称与其端口相同的 FMU。每个连接都会移到 FMU 中同名的端子上，其公开参数的值会传给 FMU 中同名的参数；撤销一次即可恢复该实例。",
     "dialogs.replaceFmu.compared": "运行后，其仿真会与该实例保留的仿真逐个输出进行比较。",
     "dialogs.replaceFmu.inYourLibraryMatching": "在您的库中，与其端口匹配",

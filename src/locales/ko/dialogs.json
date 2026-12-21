@@ -323,6 +323,7 @@
     "dialogs.placeInWindow.placeInWindowTitle": "컴포넌트",
     "dialogs.placeInWindow.savingFirst": "먼저 저장하는 중: 파일에 연결된 채 배치됩니다",
     "dialogs.placeInWindow.sent": "{name}을(를) {window}(으)로 보냈습니다: 그곳에서 배치하십시오",
+    "dialogs.replaceFmu.changesAllInstances": "{count, plural, other {{name}의 인스턴스 #개가 모두 바뀝니다. 이들은 하나의 컴포넌트를 공유합니다.}}",
     "dialogs.replaceFmu.chooseAnFmuExported": "이 컴포넌트에서 내보낸 FMU 또는 입력과 출력의 이름이 이 컴포넌트의 포트 이름과 같은 FMU를 고르십시오. 각 연결은 같은 이름의 FMU 단자로 옮겨지고, 노출된 파라미터 값은 같은 이름의 FMU 파라미터로 갑니다. 실행 취소 한 번이면 인스턴스가 돌아옵니다.",
     "dialogs.replaceFmu.compared": "실행하면 그 결과를 인스턴스의 보관된 시뮬레이션과 출력별로 비교합니다.",
     "dialogs.replaceFmu.inYourLibraryMatching": "내 라이브러리에서 포트가 일치하는 것",

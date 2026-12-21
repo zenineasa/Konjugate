@@ -925,6 +925,14 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .subsystemLabel small { margin-top: 4px; color: #6fa89f; font-size: 8px; }
 .subsystemLinkTag { display: inline-block; margin-top: 4px; padding: 1px 6px; color: #8cfff5; border: 1px solid #3c8f88; border-radius: 999px; font-size: 7px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .subsystemLinkTag[hidden] { display: none; }
+.subsystemPlaceholderTag { display: inline-block; margin-top: 4px; padding: 1px 6px; color: #ffd98a; border: 1px solid #c9923a; background: rgb(201 146 58 / 14%); border-radius: 999px; font-size: 7px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.subsystemLinkTag:not([hidden]) + .subsystemPlaceholderTag { margin-left: 4px; }
+.subsystemPlaceholderTag[hidden] { display: none; }
+.subsystemPlaceholderNotice { margin: 8px 12px 0; padding: 10px 12px; border: 1px solid #c9923a; border-radius: 6px; background: rgb(201 146 58 / 12%); color: #f6e7c8; }
+.subsystemPlaceholderNotice[hidden] { display: none; }
+.subsystemPlaceholderNotice strong { display: block; font-size: 10px; color: #ffd98a; }
+.subsystemPlaceholderNotice p { margin: 4px 0 8px; font-size: 9px; line-height: 1.45; color: #e8d9bd; }
+.subsystemPlaceholderNotice button { width: 100%; }
 .subsystemTerminal { display: flex; align-items: stretch; gap: 2px; pointer-events: none; }
 .subsystemTerminal.left { flex-direction: row-reverse; }
 .subsystemTerminal button { pointer-events: auto; color: #d9e8ec; background: rgb(17 43 51 / 94%); border: 1px dashed #4aa99f; border-radius: 6px; box-shadow: 0 8px 20px rgb(0 0 0 / 26%); cursor: pointer; user-select: none; }
@@ -3361,3 +3369,5 @@ td > .valueSourceLine { font-size: 10px; }
 .assistantComposerBar .assistantComposerModel select { width: 100%; min-width: 0; height: 28px; margin: 0; padding: 0 4px 0 6px; overflow: hidden; color: #9fb2ba; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: var(--assistant-caption); text-align: left; text-overflow: ellipsis; cursor: pointer; }
 .assistantComposerBar .assistantComposerModel select:hover, .assistantComposerBar .assistantComposerModel select:focus-visible { color: #c8d6dc; background: #12232c; border-color: #2c404a; outline: none; }
 
+.replaceFmuReach { margin: 6px 0; padding: 6px 8px; border: 1px solid #c9923a; border-radius: 6px; background: rgb(201 146 58 / 12%); color: #f6e7c8; font-size: 9px; }
+.replaceFmuReach[hidden] { display: none; }

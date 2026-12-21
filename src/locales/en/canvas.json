@@ -337,5 +337,7 @@
     "toolstrip.selectionActions": "Selection actions",
     "toolstrip.statusText": "Model ready",
     "toolstrip.transform": "Transform",
-    "toolstrip.undoButtonLabel": "Undo"
+    "toolstrip.undoButtonLabel": "Undo",
+    "canvas.subsystem.placeholderTag": "Placeholder",
+    "canvas.subsystem.placeholderTitle": "Placeholder component with no implementation yet; open its card to replace it with its FMU."
 }

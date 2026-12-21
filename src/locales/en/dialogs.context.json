@@ -63,5 +63,6 @@
     "dialogs.ssp.openSystem": "The kicker of the dialog that asks which system of an SSP package to open.",
     "dialogs.ssp.whichSystem": "The title of the dialog that asks which system of an SSP package to open.",
     "dialogs.ssp.imported": "The kicker of the report after an SSP file was opened as a project.",
-    "dialogs.ssp.close": "Closes the SSP import report."
+    "dialogs.ssp.close": "Closes the SSP import report.",
+    "dialogs.replaceFmu.changesAllInstances": "In the Replace with its FMU dialog, when the subsystem being replaced sits inside a component placed more than once: the replacement edits the component, so every instance changes. {name} is the instance holding it; {count} how many instances share its component."
 }

@@ -92,7 +92,8 @@ import { inspectFmuArchive, installOrReuseFmu, installProjectAttachments, listIn
 import { fmuLibraryRows, fmuRemovalRefusal } from './fmuLibrary.mjs';
 import { describeInstalledFmuPorts } from './fmiResolver.mjs';
 import { chooseFmuBinary } from './fmiBinary.mjs';
-import { readPackageSsd } from './sspPackage.mjs';
+import { parseOutputStartValues } from './fmiModelDescription.mjs';
+import { readArchiveText, readPackageSsd } from './sspPackage.mjs';
 import { createTokenStore, sspPackageAtPath } from './sspFiles.mjs';
 import { importSspSystem } from './sspImport.mjs';
 import { buildInstalledFmu, buildLog, buildsKept, fmuWithThisComputersBinary, removeBuilds, setBuildPreferred } from './fmuBuilds.mjs';
@@ -2912,6 +2913,14 @@ ipcMain.handle('projectImportSsp', async (event, { token, ssdName } = {}) => {
                 if (prepared.error) return { refused: { reason: prepared.refusal ?? 'cannotRun', detail: prepared.error } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
                 return { guid: prepared.guid, version: prepared.version, ports: await describeInstalledFmuPorts(join(app.getPath('userData'), 'packages'), prepared.guid, prepared.version) };
             } catch (error) {
+                if (error?.key === 'fmiModelDescription.modelExchangeOnly') {
+                    let starts = {};
+                    try {
+                        const xml = readArchiveText(bytes, 'modelDescription.xml', basename(fmuPath));
+                        if (xml) starts = parseOutputStartValues(xml);
+                    } catch { /* placeholder holds 0 when unreadable */ }
+                    return { refused: { reason: 'modelExchangeOnly', detail: localizedMessage(error), starts } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
+                }
                 return { refused: { reason: 'unreadable', detail: localizedMessage(error) } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
             }
         }

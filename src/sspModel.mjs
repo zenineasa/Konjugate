@@ -204,10 +204,17 @@ function unitsOf(node) {
     });
 }
 
+function enumIntegerOf(text, what) {
+    if (text === undefined) return undefined;
+    const trimmed = String(text).trim();
+    if (!/^[-+]?\d+$/.test(trimmed)) throw new SspError('ssp.notNumber', { what, text: trimmed }, 'SSP_INVALID');
+    return String(BigInt(trimmed));
+}
+
 function enumerationsOf(node) {
     return childrenNamed(childNamed(node, 'Enumerations'), 'Enumeration').map((enumeration) => ({
         name: enumeration.attributes.name ?? '', ...baseAttributes(enumeration),
-        items: childrenNamed(enumeration, 'Item').map((item) => ({ name: item.attributes.name ?? '', value: String(integerOf(item.attributes.value, 'Item value')) })),
+        items: childrenNamed(enumeration, 'Item').map((item) => ({ name: item.attributes.name ?? '', value: enumIntegerOf(item.attributes.value, 'Item value') })),
         annotations: annotationsOf(enumeration)
     }));
 }
@@ -714,12 +721,12 @@ export function unitConversion(from, to, units) {
 // values, under the names they are mapped to, each through its transformation; a prefix is put before every name of its set first.
 // `readFile(path, { base, component })` gives the text of a file a binding names (its `source`, resolved against `base`: 'SSD' or
 // the component's source), or throws. `resolveSystem(component)` optionally returns `{ system, readFile?, units? }` for a
-// component referencing an SSD/SSP. Returns { values: Map(name → { parameter, transformation, suppressUnitConversion, origin, units }),
+// component referencing an SSD/SSP. Returns { values: Map(name → { parameter, transformation, suppressUnitConversion, origin, units, enumerations }),
 // problems: [{ name, origin, error }] }.
-export function resolveParameterValues(system, { readFile = () => { throw new SspError('ssp.noFile', {}, 'SSP_MISSING_FILE'); }, resolveSystem = null, units = [] } = {}) {
+export function resolveParameterValues(system, { readFile = () => { throw new SspError('ssp.noFile', {}, 'SSP_MISSING_FILE'); }, resolveSystem = null, units = [], enumerations = [] } = {}) {
     const values = new Map();
     const problems = [];
-    const applyBindings = (item, prefixPath, component, reader, ownerUnits) => {
+    const applyBindings = (item, prefixPath, component, reader, ownerUnits, ownerEnumerations) => {
         for (const binding of item.parameterBindings ?? []) {
             let set = binding.values;
             const origin = binding.source ?? 'inline';
@@ -743,52 +750,90 @@ export function resolveParameterValues(system, { readFile = () => { throw new Ss
             }
             const prefix = binding.prefix ?? '';
             const setUnits = [...(set.units ?? []), ...(ownerUnits ?? [])];
+            const setEnumerations = [...(set.enumerations ?? []), ...(ownerEnumerations ?? [])];
             for (const parameter of set.parameters) {
                 const named = `${prefix}${parameter.name}`;
                 const targets = mapping ? mapping.entries.filter((entry) => entry.source === named) : [{ target: named, transformation: null }];
                 for (const target of targets) {
                     const name = prefixPath ? `${prefixPath}.${target.target}` : target.target;
-                    values.set(name, { parameter, transformation: target.transformation ?? null, suppressUnitConversion: target.suppressUnitConversion ?? false, origin, units: setUnits });
+                    values.set(name, { parameter, transformation: target.transformation ?? null, suppressUnitConversion: target.suppressUnitConversion ?? false, origin, units: setUnits, enumerations: setEnumerations });
                 }
             }
         }
     };
-    const visit = (item, path, reader, ownerUnits, extraBindings = null, extraComponent = null, extraReader = null) => {
+    const visit = (item, path, reader, ownerUnits, ownerEnumerations, extraBindings = null, extraComponent = null, extraReader = null) => {
         for (const child of item.elements ?? []) {
             const childPath = path ? `${path}.${child.name}` : child.name;
             if (child.kind === 'system') {
-                visit(child, childPath, reader, ownerUnits);
+                visit(child, childPath, reader, ownerUnits, ownerEnumerations);
             } else {
                 const referenced = resolveSystem ? resolveSystem(child) : null;
                 if (referenced?.system) {
-                    visit(referenced.system, childPath, referenced.readFile ?? reader, referenced.units ?? ownerUnits, child.parameterBindings, child, reader);
+                    visit(referenced.system, childPath, referenced.readFile ?? reader, referenced.units ?? ownerUnits, referenced.enumerations ?? ownerEnumerations, child.parameterBindings, child, reader);
                 } else {
-                    applyBindings(child, childPath, child, reader, ownerUnits);
+                    applyBindings(child, childPath, child, reader, ownerUnits, ownerEnumerations);
                 }
             }
         }
         // The system's own bindings last: they win over everything inside it.
-        applyBindings(item, path, null, reader, ownerUnits);
+        applyBindings(item, path, null, reader, ownerUnits, ownerEnumerations);
         // Bindings on a component referencing an SSD/SSP act as top-level bindings of that system, winning over its own.
         if (extraBindings?.length) {
-            applyBindings({ name: extraComponent?.name ?? item.name, parameterBindings: extraBindings }, path, extraComponent, extraReader ?? reader, ownerUnits);
+            applyBindings({ name: extraComponent?.name ?? item.name, parameterBindings: extraBindings }, path, extraComponent, extraReader ?? reader, ownerUnits, ownerEnumerations);
         }
     };
-    visit(system, '', readFile, units);
+    visit(system, '', readFile, units, enumerations);
     return { values, problems };
 }
 
+// Looks up an enumeration item's integer value by item name. Checks `enumName` across `list` (in scope order).
+// Returns { value } (as a safe JS number), or { reason, detail } when missing or outside safe integer precision.
+function enumerationItemValue(itemName, enumName, list) {
+    if (!enumName) return { reason: 'enumerationUnknown', detail: itemName };
+    const definition = (list ?? []).find((item) => item.name === enumName);
+    if (!definition) return { reason: 'enumerationUnknown', detail: `${enumName}.${itemName}` };
+    const found = (definition.items ?? []).find((item) => item.name === itemName);
+    if (!found) return { reason: 'enumerationUnknown', detail: `${enumName}.${itemName}` };
+    const num = Number(found.value);
+    if (!Number.isSafeInteger(num)) return { reason: 'enumerationRange', detail: `${enumName}.${itemName} = ${found.value}` };
+    return { value: num };
+}
+
 // A parameter's value as Konjugate takes it: one finite number, or { reason } saying why not (a String, Binary or array; an
-// Enumeration, whose items are names). Booleans as 1 or 0. Per SSP 2.0.1 §5.3.2, automatic unit conversion runs *before* a linear
-// transformation (`target = lFactor * (uFactor * source + uOffset) + lOffset`). Integer/boolean mappings match after rounding to the
-// nearest integer (`Math.floor(value + 0.5)`).
-export function parameterNumber(entry, { targetUnit = null, convertUnit = null } = {}) {
-    const { parameter, transformation, suppressUnitConversion = false, units = [] } = entry;
+// Enumeration whose type or item name cannot be resolved). Booleans as 1 or 0. Enumerations are resolved by item name using
+// `entry.enumerations` then `enumerations` (and falling back to `targetEnumeration` when the SSV omits `name`). Per SSP 2.0.1
+// §5.3.2, automatic unit conversion runs *before* a linear transformation (`target = lFactor * (uFactor * source + uOffset) + lOffset`).
+// Integer/boolean mappings match after rounding to the nearest integer (`Math.floor(value + 0.5)`).
+export function parameterNumber(entry, { targetUnit = null, convertUnit = null, targetEnumeration = null, enumerations = [], targetEnumerations = null } = {}) {
+    const { parameter, transformation, suppressUnitConversion = false, units = [], enumerations: entryEnumerations = [] } = entry;
+    const allEnumerations = [...entryEnumerations, ...(enumerations ?? [])];
+    const resolvedTargetEnumerations = targetEnumerations ? [...targetEnumerations, ...entryEnumerations] : allEnumerations;
     if (!parameter.type) return { reason: 'noValue' };
     if (['String', 'Binary'].includes(parameter.type)) return { reason: 'type', type: parameter.type };
-    if (parameter.type === 'Enumeration') return { reason: 'enumeration' };
     if (parameter.values.length !== 1 || parameter.dimensions?.length) return { reason: 'array' };
     const text = parameter.values[0].trim();
+    if (parameter.type === 'Enumeration') {
+        const sourceEnum = parameter.enumeration ?? targetEnumeration;
+        if (transformation?.kind === 'enumeration') {
+            const match = transformation.entries.find((item) => item.source === text);
+            const targetEnum = targetEnumeration ?? sourceEnum;
+            if (!match) return { reason: 'enumerationUnknown', detail: sourceEnum ? `${sourceEnum}.${text}` : text };
+            return enumerationItemValue(match.target, targetEnum, targetEnumeration ? resolvedTargetEnumerations : allEnumerations);
+        }
+        const resolved = enumerationItemValue(text, sourceEnum, parameter.enumeration ? allEnumerations : resolvedTargetEnumerations);
+        if (resolved.reason) return resolved;
+        if (!transformation) return { value: resolved.value };
+        let value = resolved.value;
+        if (transformation.kind === 'linear') {
+            return { value: (transformation.factor ?? 1) * value + (transformation.offset ?? 0) };
+        }
+        if (transformation.kind === 'integer' || transformation.kind === 'boolean') {
+            const rounded = Math.floor(value + 0.5);
+            const found = transformation.entries.find((item) => Number(item.source === true ? 1 : item.source === false ? 0 : item.source) === rounded);
+            if (found) value = Number(found.target === true ? 1 : found.target === false ? 0 : found.target);
+        }
+        return { value };
+    }
     let value;
     if (parameter.type === 'Boolean') value = text === 'true' || text === '1' ? 1 : text === 'false' || text === '0' ? 0 : NaN;
     else value = text === 'INF' ? Infinity : text === '-INF' ? -Infinity : Number(text);
@@ -809,8 +854,9 @@ export function parameterNumber(entry, { targetUnit = null, convertUnit = null }
         const rounded = Math.floor(value + 0.5);
         const found = transformation.entries.find((item) => Number(item.source === true ? 1 : item.source === false ? 0 : item.source) === rounded);
         if (found) value = Number(found.target === true ? 1 : found.target === false ? 0 : found.target);
-    } else if (transformation) return { reason: 'enumeration' };
-    else {
+    } else if (transformation?.kind === 'enumeration') {
+        return { reason: 'enumerationUnknown', detail: parameter.type };
+    } else {
         const unitError = applyUnitConversion();
         if (unitError) return unitError;
     }

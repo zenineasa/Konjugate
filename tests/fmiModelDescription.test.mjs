@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseModelDescription, FmiModelDescriptionError } from '../src/fmiModelDescription.mjs';
+import { parseModelDescription, parseOutputStartValues, FmiModelDescriptionError } from '../src/fmiModelDescription.mjs';
 
 function fmi2Xml({ coSimulation = true, variables = '', fmiVersion = '2.0', guid = 'guid-1' } = {}) {
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -223,4 +223,62 @@ test('UnitDefinitions without BaseUnit omit baseUnit; explicit empty BaseUnit st
     assert.equal('baseUnit' in mystery, false, 'Unit without BaseUnit must not get an empty baseUnit object');
     assert.deepEqual(ratio.baseUnit, {}, 'Explicit empty BaseUnit stays dimensionless {}');
     assert.deepEqual(mm.baseUnit, { m: 1, factor: 0.001 });
+});
+
+test('FMI 2.0 and 3.0 Enumeration type definitions are parsed with items and attached to variables', () => {
+    const fmi2 = parseModelDescription(`<?xml version="1.0" encoding="UTF-8"?>
+<fmiModelDescription fmiVersion="2.0" modelName="Enum2" guid="g2">
+  <TypeDefinitions>
+    <SimpleType name="ModeType">
+      <Enumeration>
+        <Item name="Idle" value="0"/>
+        <Item name="Active" value="2"/>
+      </Enumeration>
+    </SimpleType>
+  </TypeDefinitions>
+  <CoSimulation modelIdentifier="enum2"/>
+  <ModelVariables>
+    <ScalarVariable name="mode" valueReference="0" causality="input" variability="discrete">
+      <Enumeration declaredType="ModeType" start="2"/>
+    </ScalarVariable>
+  </ModelVariables>
+</fmiModelDescription>`);
+    assert.deepEqual(fmi2.enumerations, [{ name: 'ModeType', items: [{ name: 'Idle', value: '0' }, { name: 'Active', value: '2' }] }]);
+    assert.equal(fmi2.variables[0].enumeration, 'ModeType');
+
+    const fmi3 = parseModelDescription(`<?xml version="1.0" encoding="UTF-8"?>
+<fmiModelDescription fmiVersion="3.0" modelName="Enum3" instantiationToken="t3">
+  <TypeDefinitions>
+    <EnumerationType name="StateKind">
+      <Item name="Big" value="9007199254740993"/>
+    </EnumerationType>
+  </TypeDefinitions>
+  <CoSimulation modelIdentifier="enum3"/>
+  <ModelVariables>
+    <Enumeration name="state" valueReference="1" causality="output" declaredType="StateKind" start="0"/>
+  </ModelVariables>
+</fmiModelDescription>`);
+    assert.deepEqual(fmi3.enumerations, [{ name: 'StateKind', items: [{ name: 'Big', value: '9007199254740993' }] }]);
+    assert.equal(fmi3.variables[0].enumeration, 'StateKind');
+});
+
+test('parseOutputStartValues extracts output start values from Model Exchange only FMUs', () => {
+    const me2 = `<?xml version="1.0" encoding="UTF-8"?>
+<fmiModelDescription fmiVersion="2.0" modelName="MeOnly" guid="gm2">
+  <ModelExchange modelIdentifier="meOnly"/>
+  <ModelVariables>
+    <ScalarVariable name="u" valueReference="0" causality="input"><Real start="5"/></ScalarVariable>
+    <ScalarVariable name="y" valueReference="1" causality="output"><Real start="7.5"/></ScalarVariable>
+    <ScalarVariable name="flag" valueReference="2" causality="output"><Boolean start="true"/></ScalarVariable>
+  </ModelVariables>
+</fmiModelDescription>`;
+    assert.deepEqual(parseOutputStartValues(me2), { y: 7.5, flag: 1 });
+    const me3 = `<?xml version="1.0" encoding="UTF-8"?>
+<fmiModelDescription fmiVersion="3.0" modelName="MeOnly3" instantiationToken="tm3">
+  <ModelExchange modelIdentifier="meOnly3"/>
+  <ModelVariables>
+    <Float64 name="y" valueReference="1" causality="output" start="3.25"/>
+  </ModelVariables>
+</fmiModelDescription>`;
+    assert.deepEqual(parseOutputStartValues(me3), { y: 3.25 });
 });

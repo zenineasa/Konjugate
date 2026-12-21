@@ -17,6 +17,7 @@ import { readSspArchive, writeSspArchive } from '../src/sspPackage.mjs';
 import { importSspSystem, sspFmuComponents, sspProjectDocument } from '../src/sspImport.mjs';
 import { readLatex } from '../src/latexReader.mjs';
 import { rootPorts } from '../src/components.mjs';
+import { normalizeSspImport } from '../src/sspImportRecord.mjs';
 import { fixtures, filesUnder, libraryPreparer, omSimulatorPackage, root } from './sspFixtures.mjs';
 
 const cases = join(fixtures, 'cases');
@@ -77,11 +78,12 @@ test('SSP 1.0 with the tutorial FMUs: FMU nodes, root ports, an exposed paramete
     assert.deepEqual(source.position, [-6, 0, 0]);
     assert.deepEqual(gain.position, [6, 0, 0]);
     assert.ok(nodeNamed(document, 'u').position[0] < source.position[0] && nodeNamed(document, 'y').position[0] > gain.position[0]);
+    // An In port's label is drawn to its right: it stands well off, so it does not cover the box it feeds.
+    assert.ok(source.position[0] - nodeNamed(document, 'u').position[0] >= 12, `In port u at ${nodeNamed(document, 'u').position}`);
     assert.deepEqual(document.requires, ['fmuStartValues', 'fmuAttachments']);
     // The report: every part not brought in, by name and why; unit conversion Gain.Float64_continuous_output → y applied on the setting edge.
     assert.deepEqual(reasons(report).sort(), [
         'notKept 1: waypoints', 'notKept Decay, then a gain\nin millimetres: note', 'notKept Gain: rotation', 'notKept u: connectorGeometry', 'notKept y: connectorGeometry',
-        'notYet Mode: enumerations',
         'refused Gain.String_input: connectorType', 'refused Gain.String_input: value.type', 'refused Source.k: valueBesideConnection'
     ].sort());
     assert.deepEqual(report.unitConversions, [{ name: 'Gain.Float64_continuous_output → y', from: 'm', to: 'mm', factor: 1000, offset: 0 }]);
@@ -98,13 +100,22 @@ test('Each kind of component: FMUs come in, the rest is refused or not yet suppo
     assert.deepEqual(sspFmuComponents(ssd), [{ element: 'Fmu', source: 'resources/Fmu.fmu', path: 'resources/Fmu.fmu' }, { element: 'FmuCs', source: 'resources/Fmu.fmu', path: 'resources/Fmu.fmu' }]);
     const fmu = describedFmu('Plant', ['u'], ['y']);
     const { document, report } = sspProjectDocument({ ssd, fmus: new Map([['Fmu', fmu], ['FmuCs', fmu]]) });
-    assert.deepEqual(document.nodes.map((node) => node.name), ['Fmu', 'FmuCs']);
+    assert.deepEqual(document.nodes.map((node) => node.name).sort(), ['Fmu', 'FmuCs', 'Signals', 'u'].sort());
     assert.deepEqual(reasons(report, 'component'), [
-        'refused FmuMe: implementation', 'refused FmuSe: implementation', 'notYet Abstract: abstract', 'refused EmptySource: emptySource',
-        'refused Definition: missingFile', 'refused Package: missingFile', 'refused PackageVariant: missingFile', 'refused Modelica: modelica', 'refused ModelicaFile: modelica',
-        'refused Absolute: sourceAbsolute', 'refused Climbing: sourceClimbs', 'refused Remote: sourceAbsolute', 'refused Other: componentType', 'notYet Bus: signalDictionary'
+        'placeholder FmuMe: implementation', 'placeholder FmuSe: implementation', 'placeholder Abstract: abstract', 'refused EmptySource: emptySource',
+        'refused Definition: missingFile', 'refused Package: missingFile', 'refused PackageVariant: missingFile', 'placeholder Modelica: modelica', 'placeholder ModelicaFile: modelica',
+        'refused Absolute: sourceAbsolute', 'refused Climbing: sourceClimbs', 'refused Remote: sourceAbsolute', 'refused Other: componentType'
     ]);
-    assert.ok(reasons(report).includes('notYet Signals: signalDictionary'));
+    assert.ok(!report.notBroughtIn.some((item) => item.kind === 'notYet'), 'no stage-3 items remain in notYet');
+    assert.deepEqual(document.subsystems.map((sub) => sub.name).sort(), ['Abstract', 'FmuMe', 'FmuSe', 'Modelica', 'ModelicaFile'].sort());
+    const originOf = (subName) => document.subsystemDefinitions.find((def) => def.id === document.subsystems.find((sub) => sub.name === subName).definitionId).sspOrigin;
+    assert.deepEqual(originOf('Abstract'), { kind: 'placeholder', reason: 'abstract', connectors: [{ name: 'u', kind: 'input', type: 'Float64' }] });
+    assert.deepEqual(originOf('Modelica'), { kind: 'placeholder', reason: 'modelica', type: 'text/x-modelica', source: 'Modelica.Blocks.Continuous.PID' });
+    assert.deepEqual(originOf('ModelicaFile'), { kind: 'placeholder', reason: 'modelica', type: 'text/x-modelica', source: 'resources/Pid.mo?path=Pid' });
+    assert.deepEqual(originOf('FmuMe'), { kind: 'placeholder', reason: 'implementation', source: 'resources/Fmu.fmu', implementation: 'ModelExchange' });
+    assert.deepEqual(originOf('FmuSe'), { kind: 'placeholder', reason: 'implementation', source: 'resources/Fmu.fmu', implementation: 'ScheduledExecution' });
+    assert.equal(nodeNamed(document, 'Signals').states[0].sspSignalDictionary, 'Signals');
+    assert.equal(nodeNamed(document, 'Signals').states[0].sspSignalDictionaryEntry, 'speed');
     // An FMU the main process could not use is refused with its reason.
     const refused = sspProjectDocument({ ssd, fmus: new Map([['Fmu', { refused: { reason: 'cannotRun', detail: 'no binary for this computer' } }]]) }).report;
     assert.deepEqual(refused.notBroughtIn.find((item) => item.name === 'Fmu'), { kind: 'refused', what: 'component', name: 'Fmu', reason: 'cannotRun', detail: 'no binary for this computer' });
@@ -157,11 +168,12 @@ test('Parameter values: SSP\'s priority, mappings, units converted, and what can
     const speed = document.sharedParameters.find((shared) => shared.name === 'speed');
     assert.equal(speed.value, 36);
     assert.deepEqual(binding(p, 'own'), { key: 'own', kind: 'parameter', sharedParameterId: speed.id });
-    assert.deepEqual(reasons(report).filter((line) => !line.includes('enumerations')).sort(), [
-        'notYet Q.mode: value.enumeration', 'refused Nobody.k: valueMatchesNothing', 'refused P.own: valueBesideConnection',
-        'refused Q.label: value.type', 'refused Q.vector: value.array', 'refused resources/InsideFmu.ssv: parameterFile',
-        // The connectors themselves: a String and an array are not passed, and Q's FMU (made here) has no `mode`.
-        'refused Q.label: connectorType', 'refused Q.vector: connectorArray', 'refused Q.mode: noSuchVariable'
+    assert.deepEqual(reasons(report).sort(), [
+        'refused Nobody.k: valueMatchesNothing', 'refused P.own: valueBesideConnection',
+        'refused Q.label: connectorType', 'refused Q.label: value.type',
+        'refused Q.mode: noSuchVariable', 'refused Q.mode: value.enumerationUnknown',
+        'refused Q.vector: connectorArray', 'refused Q.vector: value.array',
+        'refused resources/InsideFmu.ssv: parameterFile'
     ].sort());
 });
 
@@ -224,15 +236,14 @@ test('OMSimulator\'s systems: two FMUs and a parameter set come in; a nested sys
     assert.deepEqual(rootPorts(two.document).map((port) => port.name), ['y']);
     assert.equal(two.document.runConfigurations[0].targetTime, 3);
     assert.equal(two.document.runConfigurations[0].globalTimeStep, 0.1, 'Dahlquist\'s fixed internal step');
-    assert.deepEqual(reasons(two.report).sort(), ['notYet Option: enumerations', 'refused Pass.Binary_input: connectorType', 'refused Pass.Binary_output: connectorType', 'refused Pass.String_input: connectorType', 'refused Pass.String_output: connectorType']);
+    assert.deepEqual(reasons(two.report).sort(), ['refused Pass.Binary_input: connectorType', 'refused Pass.Binary_output: connectorType', 'refused Pass.String_input: connectorType', 'refused Pass.String_output: connectorType']);
     assert.equal(two.report.generationTool, 'OMSimulator v3.0.0.post198-gf14b85b-mac');
     assert.ok(!two.document.requires.includes('bindingTransforms'), 'no transform when units match');
 
     const nested = await importSspSystem(readSspArchive((await omSimulatorPackage('Nested')).bytes, { fileName: 'omsNested.ssp' }), { prepareFmu: libraryPreparer(library) });
     assert.deepEqual(reasons(nested.report), [
         'refused Sub.Pass.String_input: connectorType', 'refused Sub.Pass.String_output: connectorType',
-        'refused Sub.Pass.Binary_input: connectorType', 'refused Sub.Pass.Binary_output: connectorType',
-        'notYet Option: enumerations'
+        'refused Sub.Pass.Binary_input: connectorType', 'refused Sub.Pass.Binary_output: connectorType'
     ]);
     assert.equal(binding(nodeNamed(nested.document, 'Source'), 'k').value, 2);
     assert.equal(nested.document.subsystems.length, 1);
@@ -586,4 +597,428 @@ test('Nested systems recurse cleanly across 3 levels (Outer → Mid → Inner �
     }]]);
     const { document } = sspProjectDocument({ ssd, nestedSystems });
     assert.equal(binding(nodeNamed(document, 'Pass'), 'k').value, 99, 'outer parameter override reaches 3 levels deep');
+});
+
+test('Placeholders: ME-only FMU holds start value, and Replace with its FMU keeps matching connections', async () => {
+    const { replaceInstanceWithFmu } = await import('../src/fmuReplacement.mjs');
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="Ph">
+      <ssd:System name="Ph">
+        <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+        <ssd:Elements>
+          <ssd:Component name="Src" source="resources/Src.fmu"><ssd:Connectors><ssd:Connector name="out" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:Component>
+          <ssd:Component name="Mid" source="resources/Mid.fmu">
+            <ssd:Connectors>
+              <ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector>
+              <ssd:Connector name="out" kind="output"><ssc:Float64/></ssd:Connector>
+            </ssd:Connectors>
+          </ssd:Component>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startElement="Src" startConnector="out" endElement="Mid" endConnector="u"/>
+          <ssd:Connection startElement="Mid" startConnector="out" endConnector="y"/>
+        </ssd:Connections>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const srcFmu = describedFmu('Src', [], ['out']);
+    const meRefused = { refused: { reason: 'modelExchangeOnly', detail: 'ME only', starts: { out: 7.5 } } };
+    const { document, report } = sspProjectDocument({ ssd, fmus: new Map([['Src', srcFmu], ['Mid', meRefused]]) });
+    const midSub = document.subsystems.find((sub) => sub.name === 'Mid');
+    assert.ok(midSub);
+    const midDef = document.subsystemDefinitions.find((def) => def.id === midSub.definitionId);
+    assert.deepEqual(midDef.sspOrigin, {
+        kind: 'placeholder', reason: 'modelExchangeOnly', source: 'resources/Mid.fmu',
+        connectors: [{ name: 'u', kind: 'input', type: 'Float64' }, { name: 'out', kind: 'output', type: 'Float64' }]
+    });
+    const midOutNode = document.nodes.find((node) => node.subsystemId === midSub.id && node.name === 'out');
+    assert.equal(midOutNode.states[0].initialValue, 7.5, 'placeholder output holds ME FMU start value');
+    const midReport = report.notBroughtIn.find((item) => item.name === 'Mid');
+    assert.equal(midReport.kind, 'placeholder');
+    assert.equal(midReport.reason, 'modelExchangeOnly');
+
+    const realMid = describedFmu('Mid', ['u'], ['out']);
+    const { document: replaced, nodeId } = replaceInstanceWithFmu(document, midSub.id, { fmuPorts: realMid.ports, guid: realMid.guid, version: realMid.version });
+    assert.equal(replaced.subsystems.length, 0);
+    const midNode = replaced.nodes.find((node) => node.id === nodeId);
+    assert.equal(midNode.name, 'Mid');
+    assert.equal(midNode.implementation.kind, 'fmi');
+    assert.equal(midNode.implementation.bindings[0].nodeId, nodeNamed(replaced, 'Src').id, 'upstream connection kept');
+    const yEdge = replaced.edges.find((edge) => edge.target.nodeId === nodeNamed(replaced, 'y').id);
+    assert.equal(yEdge.source.nodeId, nodeId, 'downstream connection kept');
+});
+
+test('Signal dictionaries: inline, external .ssb, nested-system references, and refusals', async () => {
+    const ssd = parseSsd(await readFile(join(cases, 'v2SignalDictionaries', 'SystemStructure.ssd'), 'utf8'));
+    const ssbText = await readFile(join(cases, 'v2SignalDictionaries', 'resources', 'Bus.ssb'), 'utf8');
+    const { document, report } = sspProjectDocument({
+        ssd,
+        fmus: new Map([
+            ['Sensor', describedFmu('Sensor', [], ['v:m/s'])]
+        ]),
+        readText: (source) => {
+            if (source === 'resources/Bus.ssb') return ssbText;
+            throw new Error(`missing ${source}`);
+        }
+    });
+    const busNode = nodeNamed(document, 'Bus');
+    assert.ok(busNode, 'owning system gets a node for Bus');
+    const speedState = busNode.states.find((state) => state.name === 'speed');
+    assert.equal(speedState.sspSignalDictionary, 'Bus');
+    assert.equal(speedState.sspSignalDictionaryEntry, 'speed');
+    assert.equal(speedState.unit, 'm/s');
+    const edgeIntoBus = document.edges.find((edge) => edge.target.nodeId === busNode.id && edge.target.stateId === speedState.id);
+    assert.ok(edgeIntoBus && edgeIntoBus.source.nodeId === nodeNamed(document, 'Sensor').id);
+    const inlineNode = nodeNamed(document, 'Inline');
+    assert.ok(inlineNode && inlineNode.states[0].sspSignalDictionary === 'Inline' && inlineNode.states[0].sspSignalDictionaryEntry === 'flag');
+    assert.ok(!report.notBroughtIn.some((item) => item.kind === 'notYet'), 'signal dictionaries moved out of notYet');
+
+    // Nested-system reference + duplicate writer refusal + missing dictionary / entry refusals.
+    const nestedDictSsd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="NestedDict">
+      <ssd:System name="Root">
+        <ssd:Elements>
+          <ssd:Component name="A" source="resources/A.fmu"><ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:Component>
+          <ssd:SignalDictionaryReference name="Writer" dictionary="Bus"><ssd:Connectors><ssd:Connector name="sig" kind="input"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:SignalDictionaryReference>
+          <ssd:SignalDictionaryReference name="Writer2" dictionary="Bus"><ssd:Connectors><ssd:Connector name="sig" kind="input"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:SignalDictionaryReference>
+          <ssd:SignalDictionaryReference name="NoDict" dictionary="Missing"><ssd:Connectors><ssd:Connector name="sig" kind="input"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:SignalDictionaryReference>
+          <ssd:SignalDictionaryReference name="BadEntry" dictionary="Bus"><ssd:Connectors><ssd:Connector name="nope" kind="input"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:SignalDictionaryReference>
+          <ssd:System name="Sub">
+            <ssd:Elements>
+              <ssd:SignalDictionaryReference name="SubReader" dictionary="Bus"><ssd:Connectors><ssd:Connector name="sig" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:SignalDictionaryReference>
+              <ssd:Component name="B" source="resources/B.fmu"><ssd:Connectors><ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:Component>
+            </ssd:Elements>
+            <ssd:Connections>
+              <ssd:Connection startElement="SubReader" startConnector="sig" endElement="B" endConnector="u"/>
+            </ssd:Connections>
+          </ssd:System>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startElement="A" startConnector="y" endElement="Writer" endConnector="sig"/>
+          <ssd:Connection startElement="A" startConnector="y" endElement="Writer2" endConnector="sig"/>
+        </ssd:Connections>
+        <ssd:SignalDictionaries>
+          <ssd:SignalDictionary name="Bus">
+            <ssb:SignalDictionary version="2.0"><ssb:DictionaryEntry name="sig"><ssc:Float64/></ssb:DictionaryEntry></ssb:SignalDictionary>
+          </ssd:SignalDictionary>
+        </ssd:SignalDictionaries>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const res = sspProjectDocument({
+        ssd: nestedDictSsd,
+        fmus: new Map([['A', describedFmu('A', [], ['y'])]]),
+        nestedSystems: new Map([['Sub', {
+            ssd: { version: '2.0', name: 'Sub', system: nestedDictSsd.system.elements.find((e) => e.name === 'Sub'), units: [], enumerations: [] },
+            fmus: new Map([['B', describedFmu('B', ['u'], [])]]), readText: () => '', nestedSystems: new Map(), sspOrigin: { kind: 'system' }
+        }]])
+    });
+    const bus = nodeNamed(res.document, 'Bus');
+    const sig = bus.states.find((s) => s.name === 'sig');
+    assert.ok(res.document.edges.some((edge) => edge.source.nodeId === bus.id && edge.source.stateId === sig.id), 'Root dictionary feeds nested system bridge port');
+    assert.ok(reasons(res.report).includes('refused NoDict: missingDictionary'));
+    assert.ok(reasons(res.report).includes('refused BadEntry.nope: noSuchDictionaryEntry'));
+    assert.equal(reasons(res.report, 'connection').filter((line) => line.includes('twoIntoOne')).length, 2, 'two writers to same dictionary entry across refs both refused');
+});
+
+test('Enumerations: FMU and SSD enumerations resolve EnumerationMappingTransformation and parameter bindings by item name', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="EnumSys">
+      <ssd:System name="EnumSys">
+        <ssd:Elements>
+          <ssd:Component name="A" source="resources/A.fmu">
+            <ssd:Connectors>
+              <ssd:Connector name="mode" kind="output"><ssc:Enumeration name="FmuMode"/></ssd:Connector>
+            </ssd:Connectors>
+          </ssd:Component>
+          <ssd:Component name="B" source="resources/B.fmu">
+            <ssd:Connectors>
+              <ssd:Connector name="mode" kind="input"><ssc:Enumeration name="SsdMode"/></ssd:Connector>
+              <ssd:Connector name="initMode" kind="parameter"><ssc:Enumeration name="SsdMode"/></ssd:Connector>
+              <ssd:Connector name="badMode" kind="input"><ssc:Enumeration name="SsdMode"/></ssd:Connector>
+            </ssd:Connectors>
+            <ssd:ParameterBindings>
+              <ssd:ParameterBinding><ssd:ParameterValues>
+                <ssv:ParameterSet version="2.0" name="p">
+                  <ssv:Parameters>
+                    <ssv:Parameter name="initMode"><ssv:Enumeration value="Active"/></ssv:Parameter>
+                  </ssv:Parameters>
+                </ssv:ParameterSet>
+              </ssd:ParameterValues></ssd:ParameterBinding>
+            </ssd:ParameterBindings>
+          </ssd:Component>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startElement="A" startConnector="mode" endElement="B" endConnector="mode">
+            <ssc:EnumerationMappingTransformation>
+              <ssc:MapEntry source="Idle" target="Stopped"/>
+              <ssc:MapEntry source="Run" target="Active"/>
+            </ssc:EnumerationMappingTransformation>
+          </ssd:Connection>
+          <ssd:Connection startElement="A" startConnector="mode" endElement="B" endConnector="badMode">
+            <ssc:EnumerationMappingTransformation>
+              <ssc:MapEntry source="NoSuchItem" target="Active"/>
+            </ssc:EnumerationMappingTransformation>
+          </ssd:Connection>
+        </ssd:Connections>
+      </ssd:System>
+      <ssd:Enumerations>
+        <ssc:Enumeration name="SsdMode">
+          <ssc:Item name="Stopped" value="10"/>
+          <ssc:Item name="Active" value="20"/>
+        </ssc:Enumeration>
+      </ssd:Enumerations>
+    </ssd:SystemStructureDescription>`);
+    const fmuA = describedFmu('A', [], ['mode']);
+    fmuA.ports.outputs[0].enumeration = 'FmuMode';
+    fmuA.ports.enumerations = [{ name: 'FmuMode', items: [{ name: 'Idle', value: '0' }, { name: 'Run', value: '1' }] }];
+    const fmuB = describedFmu('B', ['mode', 'initMode', 'badMode'], []);
+    const { document, report } = sspProjectDocument({ ssd, fmus: new Map([['A', fmuA], ['B', fmuB]]) });
+    assert.deepEqual(binding(nodeNamed(document, 'B'), 'mode').transform, { map: [[0, 10], [1, 20]], from: 'map' });
+    assert.equal(binding(nodeNamed(document, 'B'), 'initMode').value, 20);
+    assert.ok(reasons(report, 'connection').includes('refused A.mode → B.badMode: enumerationUnknown'));
+    assert.ok(!report.notBroughtIn.some((item) => item.kind === 'notYet'), 'enumerations moved out of notYet');
+});
+
+test('Placeholder sspOrigin preserves full connector details in order and reports kind placeholder', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="PhMeta">
+      <ssd:System name="PhMeta">
+        <ssd:Elements>
+          <ssd:Component name="AbstractBox">
+            <ssd:Connectors>
+              <ssd:Connector name="count" kind="input" description="Step count"><ssc:Integer/></ssd:Connector>
+              <ssd:Connector name="flag" kind="output" description="Enabled flag"><ssc:Boolean/></ssd:Connector>
+              <ssd:Connector name="gain" kind="parameter" description="Tunable gain"><ssc:Float32 unit="m/s"/></ssd:Connector>
+              <ssd:Connector name="derived" kind="calculatedParameter" description="Computed value"><ssc:Float64 unit="s"/></ssd:Connector>
+              <ssd:Connector name="mode" kind="input" description="Operating mode"><ssc:Enumeration name="OpMode"/></ssd:Connector>
+            </ssd:Connectors>
+          </ssd:Component>
+          <ssd:Component name="ModComp" type="text/x-modelica" source="Modelica://Pkg.Mod"/>
+          <ssd:Component name="MeReq" source="resources/Pump.fmu" implementation="ModelExchange"/>
+        </ssd:Elements>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const { document, report } = sspProjectDocument({ ssd, fmus: new Map() });
+    const absSub = document.subsystems.find((sub) => sub.name === 'AbstractBox');
+    const absDef = document.subsystemDefinitions.find((def) => def.id === absSub.definitionId);
+    assert.deepEqual(absDef.sspOrigin, {
+        kind: 'placeholder',
+        reason: 'abstract',
+        connectors: [
+            { name: 'count', kind: 'input', type: 'Integer', description: 'Step count' },
+            { name: 'flag', kind: 'output', type: 'Boolean', description: 'Enabled flag' },
+            { name: 'gain', kind: 'parameter', type: 'Float32', unit: 'm/s', description: 'Tunable gain' },
+            { name: 'derived', kind: 'calculatedParameter', type: 'Float64', unit: 's', description: 'Computed value' },
+            { name: 'mode', kind: 'input', type: 'Enumeration', enumeration: 'OpMode', description: 'Operating mode' }
+        ]
+    });
+    assert.deepEqual(reasons(report, 'component'), [
+        'placeholder AbstractBox: abstract',
+        'placeholder ModComp: modelica',
+        'placeholder MeReq: implementation'
+    ]);
+    // The record kept with the project keeps placeholders and notices as their own kinds when it is opened again.
+    const kept = normalizeSspImport({ version: 1, notBroughtIn: [...report.notBroughtIn, { kind: 'notice', what: 'signalDictionaryEntry', name: 'Bus.unused', reason: 'dictionaryEntryNoWriter' }] });
+    assert.deepEqual(kept.notBroughtIn.map((item) => `${item.kind} ${item.name}`).filter((line) => !line.startsWith('notKept')), ['placeholder AbstractBox', 'placeholder ModComp', 'placeholder MeReq', 'notice Bus.unused']);
+});
+
+test('Enumerations: SSD connector name wins over FMU, and two FMUs sharing type name Mode stay scoped (also against an SSD Mode)', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="EnumScope">
+      <ssd:System name="EnumScope">
+        <ssd:Elements>
+          <ssd:Component name="A" source="resources/A.fmu">
+            <ssd:Connectors>
+              <ssd:Connector name="out" kind="output"><ssc:Enumeration name="SsdOverride"/></ssd:Connector>
+              <ssd:Connector name="sharedOut" kind="output"><ssc:Enumeration/></ssd:Connector>
+            </ssd:Connectors>
+          </ssd:Component>
+          <ssd:Component name="B" source="resources/B.fmu">
+            <ssd:Connectors>
+              <ssd:Connector name="in1" kind="input"><ssc:Enumeration/></ssd:Connector>
+              <ssd:Connector name="in2" kind="input"><ssc:Enumeration/></ssd:Connector>
+              <ssd:Connector name="p" kind="parameter"><ssc:Enumeration/></ssd:Connector>
+            </ssd:Connectors>
+            <ssd:ParameterBindings>
+              <ssd:ParameterBinding><ssd:ParameterValues>
+                <ssv:ParameterSet version="2.0" name="p">
+                  <ssv:Parameters>
+                    <ssv:Parameter name="p"><ssv:Enumeration value="Run"/></ssv:Parameter>
+                  </ssv:Parameters>
+                </ssv:ParameterSet>
+              </ssd:ParameterValues></ssd:ParameterBinding>
+            </ssd:ParameterBindings>
+          </ssd:Component>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startElement="A" startConnector="out" endElement="B" endConnector="in1">
+            <ssc:EnumerationMappingTransformation>
+              <ssc:MapEntry source="SsdA" target="Run"/>
+            </ssc:EnumerationMappingTransformation>
+          </ssd:Connection>
+          <ssd:Connection startElement="A" startConnector="sharedOut" endElement="B" endConnector="in2">
+            <ssc:EnumerationMappingTransformation>
+              <ssc:MapEntry source="Run" target="Run"/>
+            </ssc:EnumerationMappingTransformation>
+          </ssd:Connection>
+        </ssd:Connections>
+      </ssd:System>
+      <ssd:Enumerations>
+        <ssc:Enumeration name="SsdOverride">
+          <ssc:Item name="SsdA" value="77"/>
+        </ssc:Enumeration>
+        <ssc:Enumeration name="Mode">
+          <ssc:Item name="Run" value="999"/>
+        </ssc:Enumeration>
+      </ssd:Enumerations>
+    </ssd:SystemStructureDescription>`);
+    const fmuA = describedFmu('A', [], ['out', 'sharedOut']);
+    fmuA.ports.outputs[0].enumeration = 'FmuOther';
+    fmuA.ports.outputs[1].enumeration = 'Mode';
+    fmuA.ports.enumerations = [
+        { name: 'FmuOther', items: [{ name: 'FmuItem', value: '1' }] },
+        { name: 'Mode', items: [{ name: 'Run', value: '5' }] }
+    ];
+    const fmuB = describedFmu('B', ['in1', 'in2', 'p'], []);
+    fmuB.ports.inputs.forEach((port) => { port.enumeration = 'Mode'; });
+    fmuB.ports.enumerations = [
+        { name: 'Mode', items: [{ name: 'Run', value: '50' }] }
+    ];
+    const { document, report } = sspProjectDocument({ ssd, fmus: new Map([['A', fmuA], ['B', fmuB]]) });
+    assert.deepEqual(binding(nodeNamed(document, 'B'), 'in1').transform, { map: [[77, 50]], from: 'map' }, 'SSD connector enum SsdOverride wins over FMU FmuOther');
+    assert.deepEqual(binding(nodeNamed(document, 'B'), 'in2').transform, { map: [[5, 50]], from: 'map' }, 'each FMU resolves its own Mode definition (5 vs 50), not the SSD\'s Mode (999)');
+    assert.equal(binding(nodeNamed(document, 'B'), 'p').value, 50, 'B parameter resolves B own Mode (50), not A (5)');
+    assert.equal(report.notBroughtIn.filter((item) => item.kind === 'refused').length, 0);
+});
+
+test('Signal dictionaries: inout nested bridge wires both ways, cross-level duplicate writer refused, unwritten entry noticed', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="CrossDict">
+      <ssd:System name="Root">
+        <ssd:Elements>
+          <ssd:Component name="RootSrc" source="resources/Src.fmu"><ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:Component>
+          <ssd:SignalDictionaryReference name="RootWriter" dictionary="Bus"><ssd:Connectors><ssd:Connector name="clash" kind="input"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:SignalDictionaryReference>
+          <ssd:System name="Sub">
+            <ssd:Elements>
+              <ssd:SignalDictionaryReference name="SubBus" dictionary="Bus">
+                <ssd:Connectors>
+                  <ssd:Connector name="sig" kind="inout"><ssc:Float64/></ssd:Connector>
+                  <ssd:Connector name="clash" kind="input"><ssc:Float64/></ssd:Connector>
+                </ssd:Connectors>
+              </ssd:SignalDictionaryReference>
+              <ssd:Component name="Inner" source="resources/Inner.fmu">
+                <ssd:Connectors>
+                  <ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector>
+                  <ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector>
+                </ssd:Connectors>
+              </ssd:Component>
+            </ssd:Elements>
+            <ssd:Connections>
+              <ssd:Connection startElement="Inner" startConnector="y" endElement="SubBus" endConnector="sig"/>
+              <ssd:Connection startElement="SubBus" startConnector="sig" endElement="Inner" endConnector="u"/>
+              <ssd:Connection startElement="Inner" startConnector="y" endElement="SubBus" endConnector="clash"/>
+            </ssd:Connections>
+          </ssd:System>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startElement="RootSrc" startConnector="y" endElement="RootWriter" endConnector="clash"/>
+        </ssd:Connections>
+        <ssd:SignalDictionaries>
+          <ssd:SignalDictionary name="Bus">
+            <ssb:SignalDictionary version="2.0">
+              <ssb:DictionaryEntry name="sig"><ssc:Float64/></ssb:DictionaryEntry>
+              <ssb:DictionaryEntry name="clash"><ssc:Float64/></ssb:DictionaryEntry>
+              <ssb:DictionaryEntry name="unused"><ssc:Float64/></ssb:DictionaryEntry>
+            </ssb:SignalDictionary>
+          </ssd:SignalDictionary>
+        </ssd:SignalDictionaries>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const { document, report } = sspProjectDocument({
+        ssd,
+        fmus: new Map([['RootSrc', describedFmu('Src', [], ['y'])]]),
+        nestedSystems: new Map([['Sub', {
+            ssd: { version: '2.0', name: 'Sub', system: ssd.system.elements.find((e) => e.name === 'Sub'), units: [], enumerations: [] },
+            fmus: new Map([['Inner', describedFmu('Inner', ['u'], ['y'])]]), readText: () => '', nestedSystems: new Map(), sspOrigin: { kind: 'system' }
+        }]])
+    });
+    const bus = nodeNamed(document, 'Bus');
+    const sigState = bus.states.find((s) => s.name === 'sig');
+    const clashState = bus.states.find((s) => s.name === 'clash');
+    assert.ok(document.edges.some((edge) => edge.target.nodeId === bus.id && edge.target.stateId === sigState.id), 'inout child writes into parent Bus.sig');
+    assert.ok(document.edges.some((edge) => edge.source.nodeId === bus.id && edge.source.stateId === sigState.id), 'inout child ALSO reads back from parent Bus.sig');
+    assert.equal(document.edges.filter((edge) => edge.target.nodeId === bus.id && edge.target.stateId === clashState.id).length, 1, 'cross-level extra writer is dropped (only one writer edge kept)');
+    assert.ok(reasons(report, 'connection').some((line) => line.includes('clash') && line.includes('twoIntoOne')), 'cross-level duplicate writer refused as twoIntoOne');
+    assert.ok(reasons(report, 'signalDictionaryEntry').includes('notice Bus.unused: dictionaryEntryNoWriter'), 'unwritten dictionary entry reported');
+    // Sub's refused write leaves no Out port behind, in its component or in the instance; its inout entry keeps both ports.
+    const subDef = document.subsystemDefinitions.find((def) => def.id === document.subsystems.find((sub) => sub.name === 'Sub').definitionId);
+    assert.equal(subDef.document.nodes.some((node) => node.name.startsWith('Bus.clash')), false, 'no Bus.clash bridge node in Sub\'s component');
+    assert.equal(document.nodes.some((node) => node.name.startsWith('Bus.clash')), false, 'no Bus.clash bridge node in the instance');
+    assert.equal(rootPorts(subDef.document).filter((port) => port.name.startsWith('Bus.sig')).length, 2, 'Bus.sig In and Out ports kept');
+    assert.equal(rootPorts(subDef.document).some((port) => port.name.startsWith('Bus.clash')), false);
+});
+
+test('Signal dictionaries: two sibling nested systems writing one entry, the second is refused and keeps no Out port', () => {
+    const sibling = (name) => `
+          <ssd:System name="${name}">
+            <ssd:Elements>
+              <ssd:SignalDictionaryReference name="Ref" dictionary="Bus"><ssd:Connectors><ssd:Connector name="e" kind="input"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:SignalDictionaryReference>
+              <ssd:Component name="W" source="resources/W.fmu"><ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors></ssd:Component>
+            </ssd:Elements>
+            <ssd:Connections><ssd:Connection startElement="W" startConnector="y" endElement="Ref" endConnector="e"/></ssd:Connections>
+          </ssd:System>`;
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="Siblings">
+      <ssd:System name="Root">
+        <ssd:Elements>${sibling('SubA')}${sibling('SubB')}
+        </ssd:Elements>
+        <ssd:SignalDictionaries>
+          <ssd:SignalDictionary name="Bus"><ssb:SignalDictionary version="2.0"><ssb:DictionaryEntry name="e"><ssc:Float64/></ssb:DictionaryEntry></ssb:SignalDictionary></ssd:SignalDictionary>
+        </ssd:SignalDictionaries>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const nestedOf = (name) => [name, {
+        ssd: { version: '2.0', name, system: ssd.system.elements.find((e) => e.name === name), units: [], enumerations: [] },
+        fmus: new Map([['W', describedFmu('W', [], ['y'])]]), readText: () => '', nestedSystems: new Map(), sspOrigin: { kind: 'system' }
+    }];
+    const { document, report } = sspProjectDocument({ ssd, nestedSystems: new Map([nestedOf('SubA'), nestedOf('SubB')]) });
+    const bus = nodeNamed(document, 'Bus');
+    const eState = bus.states.find((state) => state.name === 'e');
+    const writers = document.edges.filter((edge) => edge.target.nodeId === bus.id && edge.target.stateId === eState.id);
+    assert.equal(writers.length, 1, 'one writer into Bus.e');
+    const instance = (name) => document.subsystems.find((sub) => sub.name === name);
+    const inside = (name) => new Set(document.nodes.filter((node) => node.subsystemId === instance(name).id).map((node) => node.id));
+    assert.ok(inside('SubA').has(writers[0].source.nodeId), 'SubA, placed first, writes it');
+    assert.deepEqual(reasons(report, 'connection').filter((line) => line.includes('twoIntoOne')), ['refused SubB.W.y → Ref.e: twoIntoOne']);
+    const definitionOf = (name) => document.subsystemDefinitions.find((def) => def.id === instance(name).definitionId).document;
+    assert.equal(rootPorts(definitionOf('SubA')).some((port) => port.name.startsWith('Bus.e')), true, 'SubA keeps its Out port');
+    assert.equal(rootPorts(definitionOf('SubB')).some((port) => port.name.startsWith('Bus.e')), false, 'SubB keeps no Out port');
+    assert.equal(document.nodes.some((node) => inside('SubB').has(node.id) && node.name.startsWith('Bus.e')), false, 'no Bus.e node in SubB');
+    assert.equal(reasons(report, 'signalDictionaryEntry').length, 0, 'Bus.e is written');
+});
+
+test('Enumeration parameter with EnumerationMappingTransformation and no matching MapEntry is refused', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" version="2.0" name="EnumParamMiss">
+      <ssd:System name="EnumParamMiss">
+        <ssd:Elements>
+          <ssd:Component name="A" source="resources/A.fmu">
+            <ssd:Connectors><ssd:Connector name="mode" kind="parameter"><ssc:Enumeration name="Dst"/></ssd:Connector></ssd:Connectors>
+            <ssd:ParameterBindings>
+              <ssd:ParameterBinding>
+                <ssd:ParameterValues>
+                  <ssv:ParameterSet version="2.0" name="p">
+                    <ssv:Parameters><ssv:Parameter name="mode"><ssv:Enumeration value="Unmapped" name="Src"/></ssv:Parameter></ssv:Parameters>
+                  </ssv:ParameterSet>
+                </ssd:ParameterValues>
+                <ssd:ParameterMapping>
+                  <ssm:ParameterMapping version="2.0">
+                    <ssm:MappingEntry source="mode" target="mode">
+                      <ssc:EnumerationMappingTransformation><ssc:MapEntry source="Known" target="Target"/></ssc:EnumerationMappingTransformation>
+                    </ssm:MappingEntry>
+                  </ssm:ParameterMapping>
+                </ssd:ParameterMapping>
+              </ssd:ParameterBinding>
+            </ssd:ParameterBindings>
+          </ssd:Component>
+        </ssd:Elements>
+      </ssd:System>
+      <ssd:Enumerations>
+        <ssc:Enumeration name="Src"><ssc:Item name="Known" value="1"/><ssc:Item name="Unmapped" value="2"/></ssc:Enumeration>
+        <ssc:Enumeration name="Dst"><ssc:Item name="Target" value="10"/></ssc:Enumeration>
+      </ssd:Enumerations>
+    </ssd:SystemStructureDescription>`);
+    const { report } = sspProjectDocument({ ssd, fmus: new Map([['A', describedFmu('A', ['mode'], [])]]) });
+    assert.ok(reasons(report, 'parameter').includes('refused A.mode: value.enumerationUnknown'));
 });

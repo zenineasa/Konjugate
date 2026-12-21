@@ -110,14 +110,39 @@ function modelInformation(root) {
     }).filter(([, value]) => value !== undefined));
 }
 
-// What a variable says of itself beyond its type: its description, unit (its own, or its declared type's) and bounds.
-function variableDetails({ description, unit, declaredType, min, max }, unitsByType) {
+// What a variable says of itself beyond its type: its description, unit (its own, or its declared type's), enumeration type and bounds.
+function variableDetails({ description, unit, declaredType, min, max, isEnumeration = false }, unitsByType) {
     return Object.fromEntries(Object.entries({
         description: textAttribute(description),
         unit: textAttribute(unit) ?? (declaredType ? unitsByType.get(declaredType) : undefined),
+        enumeration: isEnumeration ? textAttribute(declaredType) : undefined,
         min: numberAttribute(min),
         max: numberAttribute(max)
     }).filter(([, value]) => value !== undefined));
+}
+
+// Enumeration definitions with named integer items (FMI 2.0 §2.2.3, FMI 3.0 §2.4.4), matching src/sspModel.mjs's shape.
+function parseEnumerationDefinitions(root, fmiVersion) {
+    const rawTypes = fmiVersion.startsWith('2.')
+        ? asArray(root.TypeDefinitions?.SimpleType)
+            .map((type) => ({ name: textAttribute(type?.['@_name']), enumNode: asArray(type?.Enumeration)[0] }))
+            .filter(({ name, enumNode }) => name && enumNode)
+        : asArray(root.TypeDefinitions?.EnumerationType)
+            .map((type) => ({ name: textAttribute(type?.['@_name']), enumNode: type }))
+            .filter(({ name, enumNode }) => name && enumNode);
+    return rawTypes.map(({ name, enumNode }) => ({
+        name,
+        items: asArray(enumNode.Item)
+            .map((item) => {
+                const itemName = textAttribute(item?.['@_name']);
+                const rawValue = item?.['@_value'];
+                if (!itemName || rawValue === undefined || rawValue === null) return null;
+                const trimmed = String(rawValue).trim();
+                if (!/^[-+]?\d+$/.test(trimmed)) return null;
+                return { name: itemName, value: String(BigInt(trimmed)) };
+            })
+            .filter(Boolean)
+    })).filter((entry) => entry.items.length);
 }
 
 // Unit definitions with SI BaseUnit exponents, factor and offset (FMI 2.0 §2.2.2, FMI 3.0 §2.4.3), matching the shape
@@ -188,12 +213,14 @@ function parseFmi2(root) {
             variability: rawVariable['@_variability'] || 'continuous',
             start: startValue(startText, type),
             ...variableDetails({
-                description: rawVariable['@_description'], unit: typed?.['@_unit'], declaredType: typed?.['@_declaredType'], min: typed?.['@_min'], max: typed?.['@_max']
+                description: rawVariable['@_description'], unit: typed?.['@_unit'], declaredType: typed?.['@_declaredType'], min: typed?.['@_min'], max: typed?.['@_max'],
+                isEnumeration: type === 'Enumeration'
             }, unitsByType)
         });
     }
 
     const units = parseUnitDefinitions(root);
+    const enumerations = parseEnumerationDefinitions(root, '2.0');
     return {
         fmiVersion: '2.0',
         guid,
@@ -204,6 +231,7 @@ function parseFmi2(root) {
         variables,
         notExposed,
         ...(units.length ? { units } : {}),
+        ...(enumerations.length ? { enumerations } : {}),
         ...modelInformation(root),
         // The C files its Co-Simulation sources are built from (FMI 2.0 §2.3), relative to sources/: what Konjugate builds it from
         // when no buildDescription.xml says more (docs/proposals/sourceFmuImport.md).
@@ -262,13 +290,15 @@ function parseFmi3(root) {
                 variability: rawVariable['@_variability'] || (typeName.startsWith('Float') ? 'continuous' : 'discrete'),
                 start: startValue(startText, typeName),
                 ...variableDetails({
-                    description: rawVariable['@_description'], unit: rawVariable['@_unit'], declaredType: rawVariable['@_declaredType'], min: rawVariable['@_min'], max: rawVariable['@_max']
+                    description: rawVariable['@_description'], unit: rawVariable['@_unit'], declaredType: rawVariable['@_declaredType'], min: rawVariable['@_min'], max: rawVariable['@_max'],
+                    isEnumeration: typeName === 'Enumeration'
                 }, unitsByType)
             });
         }
     }
 
     const units = parseUnitDefinitions(root);
+    const enumerations = parseEnumerationDefinitions(root, '3.0');
     return {
         fmiVersion: '3.0',
         guid: instantiationToken,
@@ -279,6 +309,7 @@ function parseFmi3(root) {
         variables,
         notExposed,
         ...(units.length ? { units } : {}),
+        ...(enumerations.length ? { enumerations } : {}),
         ...modelInformation(root),
         coSimulation: {
             canHandleVariableCommunicationStepSize: flag(root.CoSimulation['@_canHandleVariableCommunicationStepSize']),
@@ -301,6 +332,39 @@ function parseFmi3(root) {
 // parameter that is not a number Konjugate can bind (see numericFmi2Types above). Throws FmiModelDescriptionError on
 // malformed XML or an FMU without Co-Simulation (Konjugate runs FMUs in Co-Simulation only: Model Exchange would need
 // Konjugate to integrate the FMU's equations itself, which it does not).
+// Output variables' start values from a modelDescription.xml even when the FMU offers only Model Exchange (no Co-Simulation),
+// used to hold a placeholder component's output ports at their start values when importing an SSP (docs/proposals/ssp.md, stage 3).
+export function parseOutputStartValues(xmlText) {
+    if (XMLValidator.validate(xmlText) !== true) return {};
+    const root = parser.parse(xmlText)?.fmiModelDescription;
+    if (!root) return {};
+    const starts = {};
+    const fmiVersion = root['@_fmiVersion'] || '';
+    if (fmiVersion.startsWith('2.')) {
+        for (const rawVariable of root.ModelVariables?.ScalarVariable ?? []) {
+            if ((rawVariable['@_causality'] || 'local') !== 'output') continue;
+            const name = rawVariable['@_name'];
+            const type = scalarVariableType(rawVariable);
+            if (!name || !numericFmi2Types.has(type)) continue;
+            const typed = Array.isArray(rawVariable[type]) ? rawVariable[type][0] : rawVariable[type];
+            const value = startValue(typed?.['@_start'], type);
+            if (value !== undefined && Number.isFinite(value)) starts[name] = value;
+        }
+    } else if (fmiVersion.startsWith('3.')) {
+        const modelVariables = root.ModelVariables ?? {};
+        for (const typeName of fmi3TypeElementNames) {
+            if (!numericFmi3Types.has(typeName)) continue;
+            for (const rawVariable of modelVariables[typeName] ?? []) {
+                if ((rawVariable['@_causality'] || 'local') !== 'output' || rawVariable.Dimension !== undefined) continue;
+                const name = rawVariable['@_name'];
+                const value = startValue(rawVariable['@_start'], typeName);
+                if (name && value !== undefined && Number.isFinite(value)) starts[name] = value;
+            }
+        }
+    }
+    return starts;
+}
+
 export function parseModelDescription(xmlText) {
     const validation = XMLValidator.validate(xmlText);
     if (validation !== true) {

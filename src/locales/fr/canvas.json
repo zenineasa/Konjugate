@@ -337,5 +337,7 @@
     "toolstrip.selectionActions": "Actions sur la sélection",
     "toolstrip.statusText": "Modèle prêt",
     "toolstrip.transform": "Transformer",
-    "toolstrip.undoButtonLabel": "Annuler"
+    "toolstrip.undoButtonLabel": "Annuler",
+    "canvas.subsystem.placeholderTag": "Espace réservé",
+    "canvas.subsystem.placeholderTitle": "Composant espace réservé sans implémentation ; ouvrez sa carte pour le remplacer par sa FMU."
 }

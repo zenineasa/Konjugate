@@ -125,6 +125,15 @@ export function readComponentText(pkg, source, componentSource) {
     return readPackageText(pkg, `${folder}${resolved.path}`);
 }
 
+// One entry's text from a ZIP archive (such as an FMU's modelDescription.xml), using the same path and size limits as an SSP.
+export function readArchiveText(archive, entryPath, archiveName = 'archive.fmu') {
+    const resolved = packagePath(entryPath);
+    if (resolved.refused) return null;
+    const files = unzipPackage(archive, archiveName, (name) => name === resolved.path);
+    if (!Object.hasOwn(files, resolved.path)) return null;
+    return new TextDecoder().decode(files[resolved.path]);
+}
+
 // One root SSD of a package, parsed.
 export function readPackageSsd(pkg, ssdName = pkg.ssds[0]) {
     const bytes = pkg.read(ssdName);

@@ -511,5 +511,13 @@
     "cards.equation.tolerance.default": "A button in the tolerance panel: sets the comparison's tolerance back to the default, {tolerance} (10⁻¹²).",
     "cards.equation.tolerance.explanation": "One line in the tolerance panel saying what the number means: two values count as equal when their difference is at most the tolerance multiplied by the larger of 1 and the size (absolute value) of the values.",
     "cards.equation.tolerance.problem": "Shown in the tolerance panel when what was typed is not a tolerance. {examples} lists ways to write one: 1e-9, 0.001, 10^-9 (kept as written).",
-    "cards.equation.tolerance.goTo": "A button beside the warning that = or ≠ is used on something that changes continuously: opens the node or relationship and puts the cursor on that comparison, where its tolerance can be set. Short."
+    "cards.equation.tolerance.goTo": "A button beside the warning that = or ≠ is used on something that changes continuously: opens the node or relationship and puts the cursor on that comparison, where its tolerance can be set. Short.",
+    "cards.subsystem.placeholder.heading": "Heading of the amber notice banner at the top of a placeholder component's card.",
+    "cards.subsystem.placeholder.abstract": "Notice text on a placeholder component card imported from an abstract SSP component (no source).",
+    "cards.subsystem.placeholder.modelica": "Notice text on a placeholder component card imported from a Modelica component. {detail} is the Modelica class or file.",
+    "cards.subsystem.placeholder.modelExchangeOnly": "Notice text on a placeholder component card imported from an FMU that offers only Model Exchange.",
+    "cards.subsystem.placeholder.implementation": "Notice text on a placeholder component card imported from an FMU component asking for ModelExchange or ScheduledExecution. {detail} is the requested implementation.",
+    "cards.subsystem.placeholder.replace": "Primary button inside the placeholder notice banner on the component card, opening the Replace with its FMU dialog.",
+    "cards.subsystem.placeholder.linkedDisabled": "Shown and used as tooltip when a placeholder component is inside a linked component, where Replace with its FMU is disabled.",
+    "cards.subsystem.placeholder.linkedInside": "Notice text on a placeholder component card when the placeholder is inside a linked component, where Replace with its FMU is disabled. {reason} is the placeholder's own notice sentence (why it is a placeholder), already translated; put it where the language reads best."
 }

@@ -428,5 +428,6 @@
     "dialogs.ssp.openSystem": "Open a system of FMUs",
     "dialogs.ssp.whichSystem": "Which system?",
     "dialogs.ssp.imported": "Opened from SSP",
-    "dialogs.ssp.close": "Close"
+    "dialogs.ssp.close": "Close",
+    "dialogs.replaceFmu.changesAllInstances": "{count, plural, one {This changes the one instance of {name}.} other {This changes all # instances of {name}: they share one component.}}"
 }

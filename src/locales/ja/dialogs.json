@@ -323,6 +323,7 @@
     "dialogs.placeInWindow.placeInWindowTitle": "コンポーネント",
     "dialogs.placeInWindow.savingFirst": "先に保存します。ファイルにリンクして配置されるためです",
     "dialogs.placeInWindow.sent": "{name} を {window} に送りました。そこで配置してください",
+    "dialogs.replaceFmu.changesAllInstances": "{count, plural, other {{name} の # 個のインスタンスすべてが変更されます。これらは 1 つのコンポーネントを共有しています。}}",
     "dialogs.replaceFmu.chooseAnFmuExported": "このコンポーネントからエクスポートした FMU か、入力と出力の名前がポートと同じ FMU を選んでください。各接続は FMU の同じ名前の端子に移り、公開パラメーターの値は FMU の同じ名前のパラメーターに渡されます。1 回元に戻せばインスタンスが戻ります。",
     "dialogs.replaceFmu.compared": "シミュレーションすると、インスタンスの保持されたシミュレーションと出力ごとに比較されます。",
     "dialogs.replaceFmu.inYourLibraryMatching": "ライブラリ内でポートが一致するもの",

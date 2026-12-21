@@ -8,7 +8,7 @@
 // match is said, and the replacement is refused while anything would be lost. The result is one document, so one undo step brings
 // the instance and its connections back. No DOM, so `npm test` runs it.
 
-import { instanceParameters, instancePorts, subsystemMembers, idAllocator } from './components.mjs';
+import { instanceCount, instanceParameters, instancePorts, refreshDefinition, subsystemMembers, idAllocator } from './components.mjs';
 import { fmiNodeFromPorts, fmuInputRows } from './nodeProgram.mjs';
 import { fmuInputBinding } from './boxPorts.mjs';
 import { joinList, t } from './i18n.mjs';
@@ -52,12 +52,21 @@ export function fmuReplacementPlan(document_, subsystemId, fmuPorts) {
     const problems = [];
     const notes = [];
     const result = (plan = null) => ({ name: record?.name ?? '', rows, problems, notes, ok: !problems.length, plan });
-    if (!record || record.definitionId == null) {
+    if (!record) {
         problems.push(t('fmuReplacement.notInstance'));
         return result();
     }
-    if (insideAnotherInstance(document, record)) {
+    const nestedChain = nestedInstanceChain(document, subsystemId);
+    if (nestedChain?.linked) {
         problems.push(t('fmuReplacement.insideAnother', { name: record.name }));
+        return result();
+    }
+    if (nestedChain) {
+        const inner = fmuReplacementPlan(nestedChain.targetDoc, nestedChain.targetSubsystemId, fmuPorts);
+        return inner.plan ? { ...inner, plan: { ...inner.plan, nestedChain } } : inner;
+    }
+    if (record.definitionId == null) {
+        problems.push(t('fmuReplacement.notInstance'));
         return result();
     }
     const ports = instancePorts(document, subsystemId).filter((port) => port.declared);
@@ -223,12 +232,61 @@ function sharedName(document, id) {
     return shared ? `${shared.name ?? shared.symbol} (${shared.symbol})` : t('fmuReplacement.sharedGone');
 }
 
-function insideAnotherInstance(document, record) {
+// Walks from an expanded nested subsystem up to its outermost owning instance and back down through definition documents.
+// Returns `{ targetDoc, targetSubsystemId, layers, linked }` for a subsystem inside another instance, or null for a top-level one.
+function nestedInstanceChain(document, subsystemId) {
     const subsystems = document.subsystems ?? [];
+    const record = subsystems.find((subsystem) => subsystem.id === subsystemId && !subsystem.deleted);
+    if (!record) return null;
+    const ancestry = [record];
     for (let parent = subsystems.find((item) => item.id === record.parentSubsystemId); parent; parent = subsystems.find((item) => item.id === parent.parentSubsystemId)) {
-        if (parent.definitionId != null) return true;
+        ancestry.unshift(parent);
     }
-    return false;
+    const rootIndex = ancestry.findIndex((item) => item.definitionId != null);
+    if (rootIndex < 0 || rootIndex === ancestry.length - 1) return null;
+    const path = ancestry.slice(rootIndex);
+    let containerDoc = document;
+    let currentInstance = path[0];
+    const layers = [];
+    for (let index = 1; index < path.length; index += 1) {
+        const def = (containerDoc.subsystemDefinitions ?? []).find((item) => item.id === currentInstance.definitionId);
+        if (!def?.document) return null;
+        if (def.link && !def.link.editing) return { linked: true, name: record.name };
+        const childInExpanded = path[index];
+        if (childInExpanded.definitionKey == null) return null;
+        const childInDef = (def.document.subsystems ?? []).find((item) => item.id === childInExpanded.definitionKey);
+        if (!childInDef) return null;
+        layers.push({ containerDoc, instanceId: currentInstance.id, definitionId: def.id, targetKey: childInDef.id });
+        containerDoc = def.document;
+        currentInstance = childInDef;
+    }
+    return { targetDoc: containerDoc, targetSubsystemId: currentInstance.id, layers, linked: false };
+}
+
+// What replacing a subsystem nested inside an instance reaches beyond it: the replacement edits the component's definition, so every
+// instance of the outermost component holding it changes. `{ name, instances }` (that instance's name, how many share its definition)
+// when more than one does, else null.
+export function nestedReplacementReach(document, subsystemId) {
+    const chain = nestedInstanceChain(document, subsystemId);
+    if (!chain || chain.linked || !chain.layers.length) return null;
+    const outer = chain.layers[0].instanceId;
+    const instances = instanceCount(document, outer);
+    if (instances < 2) return null;
+    return { name: (document.subsystems ?? []).find((item) => item.id === outer)?.name ?? '', instances };
+}
+
+// The component definition behind `subsystemId`, including when it is nested inside an enclosing instance's definition document.
+export function nestedDefinitionOf(document, subsystemId) {
+    const record = (document?.subsystems ?? []).find((item) => item.id === subsystemId && !item.deleted);
+    if (!record) return null;
+    if (record.definitionId != null) {
+        return (document.subsystemDefinitions ?? []).find((item) => item.id === record.definitionId) ?? null;
+    }
+    const chain = nestedInstanceChain(document, subsystemId);
+    if (!chain || chain.linked) return null;
+    const target = (chain.targetDoc.subsystems ?? []).find((item) => item.id === chain.targetSubsystemId);
+    if (target?.definitionId == null) return null;
+    return (chain.targetDoc.subsystemDefinitions ?? []).find((item) => item.id === target.definitionId) ?? null;
 }
 
 // Every { nodeId, stateId } an entity refers to (equation bindings, an FMU's or program's bindings, endpoints), at nodes in `nodeIds`.
@@ -260,6 +318,21 @@ export function replaceInstanceWithFmu(document_, subsystemId, { fmuPorts, guid,
     const document = withMembersAtInstance(document_, subsystemId);
     const outcome = fmuReplacementPlan(document, subsystemId, fmuPorts);
     if (!outcome.ok) throw new Error(outcome.problems.join(' '));
+    if (outcome.plan.nestedChain) {
+        const { targetDoc, targetSubsystemId, layers } = outcome.plan.nestedChain;
+        const inner = replaceInstanceWithFmu(targetDoc, targetSubsystemId, { fmuPorts, guid, version });
+        let currentDoc = inner.document;
+        let currentNodeId = inner.nodeId;
+        const allocate = newId ?? idAllocator(document);
+        for (let index = layers.length - 1; index >= 0; index -= 1) {
+            const layer = layers[index];
+            currentDoc = refreshDefinition(layer.containerDoc, layer.definitionId, currentDoc, { allocateId: allocate }).document;
+            const expandedNode = (currentDoc.nodes ?? []).find((node) => node.subsystemId === layer.instanceId && node.definitionKey === currentNodeId && node.implementation?.kind === 'fmi')
+                ?? (currentDoc.nodes ?? []).find((node) => node.definitionKey === currentNodeId && node.implementation?.kind === 'fmi');
+            if (expandedNode) currentNodeId = expandedNode.id;
+        }
+        return { document: currentDoc, nodeId: currentNodeId };
+    }
     const { record, members, inputBindings, parameterBindings, outputMoves, removedEdgeIds, insideNodeIds, insideEdgeIds } = outcome.plan;
     const next = clone(document);
     const allocate = newId ?? idAllocator(next);

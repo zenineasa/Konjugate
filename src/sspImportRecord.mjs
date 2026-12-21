@@ -5,7 +5,7 @@
 // was not brought in, by name and why. Read when a project opens, as every field beside the model is: what cannot be used is dropped,
 // never guessed at. No DOM and no dependencies, so the canvas and `npm test` both use it.
 
-export const sspReportKinds = Object.freeze(['refused', 'notYet', 'notKept']);
+export const sspReportKinds = Object.freeze(['refused', 'placeholder', 'notYet', 'notice', 'notKept']);
 const renamedKinds = new Set(['node', 'port', 'subsystem']);
 const text = (value, limit = 2000) => (typeof value === 'string' ? value.slice(0, limit) : null);
 

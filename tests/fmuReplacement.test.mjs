@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { instanceCount, placeAnotherInstance } from '../src/components.mjs';
-import { fmuReplacementPlan, instanceRunByPortName, replaceInstanceWithFmu } from '../src/fmuReplacement.mjs';
+import { fmuReplacementPlan, instanceRunByPortName, nestedDefinitionOf, nestedReplacementReach, replaceInstanceWithFmu } from '../src/fmuReplacement.mjs';
 import { replacementHost as host } from './fixtures/fmuReplacementHost.mjs';
 
 // The FMU an export of the controller gives, as describeInstalledFmuPorts describes it (FMI 3.0: units said).
@@ -142,4 +142,92 @@ test('the instance\'s run by its out ports\' names is what Compare with original
     const samples = [0, 0.1].map((time, index) => ({ time, states: [{ stateId: command.stateId, value: index * 0.16 }, { stateId: 1006, value: 1 }] }));
     assert.deepEqual(instanceRunByPortName(document, subsystemId, samples, 'Ported controller'), { modelName: 'Ported controller', times: [0, 0.1], outputs: { command: [0, 0.16] } });
     assert.equal(instanceRunByPortName(document, subsystemId, [], 'x'), null);
+});
+
+test('a placeholder inside an imported nested system is replaced inside its containing component definition', async () => {
+    const { parseSsd } = await import('../src/sspModel.mjs');
+    const { sspProjectDocument } = await import('../src/sspImport.mjs');
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="NestedPh">
+      <ssd:System name="Root">
+        <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+        <ssd:Elements>
+          <ssd:System name="Sub">
+            <ssd:Connectors>
+              <ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector>
+              <ssd:Connector name="out" kind="output"><ssc:Float64/></ssd:Connector>
+            </ssd:Connectors>
+            <ssd:Elements>
+              <ssd:Component name="Stage">
+                <ssd:Connectors>
+                  <ssd:Connector name="setpoint" kind="input"><ssc:Float64/></ssd:Connector>
+                  <ssd:Connector name="command" kind="output"><ssc:Float64/></ssd:Connector>
+                </ssd:Connectors>
+              </ssd:Component>
+            </ssd:Elements>
+            <ssd:Connections>
+              <ssd:Connection startElement="" startConnector="u" endElement="Stage" endConnector="setpoint"/>
+              <ssd:Connection startElement="Stage" startConnector="command" endElement="" endConnector="out"/>
+            </ssd:Connections>
+          </ssd:System>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startElement="Sub" startConnector="out" endConnector="y"/>
+        </ssd:Connections>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const { document } = sspProjectDocument({ ssd });
+    const stageSub = document.subsystems.find((sub) => sub.name === 'Stage');
+    assert.ok(stageSub, 'nested placeholder exists');
+    assert.equal(nestedDefinitionOf(document, stageSub.id)?.sspOrigin?.kind, 'placeholder');
+    const stagePorts = {
+        name: 'StageFmu', fmiVersion: '2.0',
+        inputs: [{ key: 'setpoint', name: 'setpoint', causality: 'input', start: 0 }],
+        outputs: [{ key: 'command', name: 'command' }]
+    };
+    const plan = fmuReplacementPlan(document, stageSub.id, stagePorts);
+    assert.equal(plan.ok, true, plan.problems.join('; '));
+    const { document: replaced, nodeId } = replaceInstanceWithFmu(document, stageSub.id, { fmuPorts: stagePorts, guid: 'stage-fmu', version: '1.0.0' });
+    assert.ok(!replaced.subsystems.some((sub) => sub.name === 'Stage'), 'Stage placeholder is gone');
+    const stageNode = replaced.nodes.find((node) => node.id === nodeId);
+    assert.equal(stageNode?.name, 'Stage');
+    assert.equal(stageNode?.implementation?.kind, 'fmi');
+    assert.equal(stageNode.implementation.bindings.length, 1, 'upstream connection to Sub.u kept');
+    assert.equal(nestedReplacementReach(document, stageSub.id), null, 'one instance of Sub: nothing more to say');
+
+    // Two instances of Sub: the replacement edits Sub's component, so both change, and that is said before replacing.
+    const sub = document.subsystems.find((item) => item.name === 'Sub');
+    const { document: twice, subsystemId: secondSub } = placeAnotherInstance(document, sub.id);
+    assert.equal(instanceCount(twice, sub.id), 2);
+    const firstStage = twice.subsystems.find((item) => item.name === 'Stage' && item.parentSubsystemId === sub.id);
+    assert.deepEqual(nestedReplacementReach(twice, firstStage.id), { name: 'Sub', instances: 2 });
+    const { document: both } = replaceInstanceWithFmu(twice, firstStage.id, { fmuPorts: stagePorts, guid: 'stage-fmu', version: '1.0.0' });
+    assert.ok(!both.subsystems.some((item) => item.name === 'Stage'), 'neither instance keeps the Stage placeholder');
+    for (const instanceId of [sub.id, secondSub]) {
+        assert.equal(both.nodes.filter((node) => node.name === 'Stage' && node.implementation?.kind === 'fmi' && node.subsystemId === instanceId).length, 1, `instance ${instanceId} has the FMU`);
+    }
+});
+
+test('a placeholder inside a linked component is still refused with insideAnother', async () => {
+    const { parseSsd } = await import('../src/sspModel.mjs');
+    const { sspProjectDocument } = await import('../src/sspImport.mjs');
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="LinkedPh">
+      <ssd:System name="Root">
+        <ssd:Elements>
+          <ssd:System name="Sub">
+            <ssd:Elements>
+              <ssd:Component name="Stage">
+                <ssd:Connectors><ssd:Connector name="out" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+              </ssd:Component>
+            </ssd:Elements>
+          </ssd:System>
+        </ssd:Elements>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const { document } = sspProjectDocument({ ssd });
+    const subDef = document.subsystemDefinitions.find((def) => def.id === document.subsystems.find((sub) => sub.name === 'Sub').definitionId);
+    subDef.link = { kind: 'file', fileName: 'sub.kjt' };
+    const stageSub = document.subsystems.find((sub) => sub.name === 'Stage');
+    const plan = fmuReplacementPlan(document, stageSub.id, { name: 'StageFmu', fmiVersion: '2.0', inputs: [], outputs: [{ key: 'out', name: 'out' }] });
+    assert.equal(plan.ok, false);
+    assert.match(plan.problems[0], /inside another component/);
 });

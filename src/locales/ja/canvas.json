@@ -337,5 +337,7 @@
     "toolstrip.selectionActions": "選択範囲の操作",
     "toolstrip.statusText": "モデルの準備完了",
     "toolstrip.transform": "変形",
-    "toolstrip.undoButtonLabel": "元に戻す"
+    "toolstrip.undoButtonLabel": "元に戻す",
+    "canvas.subsystem.placeholderTag": "プレースホルダー",
+    "canvas.subsystem.placeholderTitle": "実装のないプレースホルダーコンポーネントです。カードを開いて FMU に置き換えてください。"
 }

@@ -387,7 +387,7 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
 
 // What a variable says of itself, for the node's card: its start value, unit, description and bounds, where it says them.
 function variableExtras(variable) {
-    return Object.fromEntries(['start', 'unit', 'description', 'min', 'max'].filter((name) => variable[name] !== undefined).map((name) => [name, variable[name]]));
+    return Object.fromEntries(['start', 'unit', 'enumeration', 'description', 'min', 'max'].filter((name) => variable[name] !== undefined).map((name) => [name, variable[name]]));
 }
 
 // The binaries an installed FMU carries, by its binaries/ directory names.
@@ -481,6 +481,7 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
         outputs: outputVariables.map((variable) => ({ key: outputKeys.get(variable.name), name: variable.name, type: variable.type, ...variableExtras(variable) })),
         notExposed: description.notExposed,
         ...(description.units?.length ? { units: description.units } : {}),
+        ...(description.enumerations?.length ? { enumerations: description.enumerations } : {}),
         binary: built ? t(chosen.error ? 'fmiResolver.runsBuild' : 'fmiResolver.runsBuildInPlace', { library: built.record.library }) : describeChosenBinary(chosen, description.fmiVersion),
         about: {
             ...fmuAbout(description, await installedPlatforms(fmuRoot), chosen, await installedBuildSummary(fmuRoot, description), built),

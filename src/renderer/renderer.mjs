@@ -26,7 +26,7 @@ import { ProgramSourceSection, ProgramSummaryView } from './programSourceSection
 import { programStatusKey } from './programSummary.mjs';
 import { compareWithOriginal } from '../fmuComparison.mjs';
 import { endpointFlag, endpointReach, staysOffInternet } from '../endpointReach.mjs';
-import { fmuReplacementPlan, instanceOutputPorts, instanceRunByPortName, replaceInstanceWithFmu } from '../fmuReplacement.mjs';
+import { fmuReplacementPlan, instanceOutputPorts, instanceRunByPortName, nestedDefinitionOf, nestedReplacementReach, replaceInstanceWithFmu } from '../fmuReplacement.mjs';
 import { bindPort, entryIndexByKey, referenceToProviderBinding, sourceTermReferenceToBinding } from '../programBinding.mjs';
 import { measuredAt, objectivePorts } from '../objectiveTest.mjs';
 import { ConnectionsPanel } from './connectionsPanel.mjs';
@@ -1765,9 +1765,10 @@ function createSubsystemObject(definition) {
     const wrapper = document.createElement('div');
     wrapper.className = 'subsystem-label';
     // The label lets clicks through to the box behind it, which selects the subsystem; only its Open button steps inside.
-    wrapper.innerHTML = `<div class="subsystemLabel"><strong>${escapeHtml(definition.name)}</strong><span class="subsystemLinkTag" hidden>${escapeHtml(t('canvas.subsystem.linkedTag'))}</span><small>${boundaryPortCountText(liveBoundaryCrossings(definition.id).length)}</small><button class="subsystemOpen" type="button">${escapeHtml(t('canvas.subsystem.open'))}</button></div>`;
+    wrapper.innerHTML = `<div class="subsystemLabel"><strong>${escapeHtml(definition.name)}</strong><span class="subsystemLinkTag" hidden>${escapeHtml(t('canvas.subsystem.linkedTag'))}</span><span class="subsystemPlaceholderTag" hidden>${escapeHtml(t('canvas.subsystem.placeholderTag'))}</span><small>${boundaryPortCountText(liveBoundaryCrossings(definition.id).length)}</small><button class="subsystemOpen" type="button">${escapeHtml(t('canvas.subsystem.open'))}</button></div>`;
     object.userData.summary = $('.subsystemLabel small', wrapper);
     object.userData.linkTag = $('.subsystemLinkTag', wrapper);
+    object.userData.placeholderTag = $('.subsystemPlaceholderTag', wrapper);
     object.userData.nameElement = $('.subsystemLabel strong', wrapper);
     object.userData.labelElement = $('.subsystemLabel', wrapper);
     $('.subsystemOpen', wrapper).setAttribute('aria-label', t('canvas.subsystem.openNamed', { name: definition.name }));
@@ -2164,11 +2165,19 @@ function syncSubsystemBoundaries() {
             : boundaryPortCountText(liveBoundaryCrossings(object.userData.id).length);
         if (object.userData.summary.textContent !== text) object.userData.summary.textContent = text;
         // A linked component's box says so, in compact labels too, naming what it is linked to.
-        const link = subsystemDefinitionOf(subsystemById(object.userData.id))?.link;
+        const sub = subsystemById(object.userData.id);
+        const def = subsystemDefinitionOf(sub);
+        const link = def?.link;
         const tag = object.userData.linkTag;
         if (tag && tag.hidden !== !link) tag.hidden = !link;
         const title = link ? t('canvas.subsystem.linkedTitle', { link: linkLabel(link), advice: changeLinkedAdvice(link) }) : '';
         if (tag && tag.title !== title) tag.title = title;
+        const effectiveDef = def ?? (sub?.definitionKey != null ? nestedDefinitionOf({ subsystems: model.subsystems, subsystemDefinitions: model.subsystemDefinitions }, sub.id) : null);
+        const placeholder = effectiveDef?.sspOrigin?.kind === 'placeholder';
+        const pTag = object.userData.placeholderTag;
+        if (pTag && pTag.hidden !== !placeholder) pTag.hidden = !placeholder;
+        const pTitle = placeholder ? t('canvas.subsystem.placeholderTitle') : '';
+        if (pTag && pTag.title !== pTitle) pTag.title = pTitle;
     });
     const crossings = activeSubsystemId === null ? [] : liveBoundaryCrossings(activeSubsystemId).map(describeBoundaryCrossing);
     // A declared port nothing is connected to shows as an empty terminal, keyed by its port's key, negated.
@@ -25292,10 +25301,16 @@ function showSspReport(report) {
     const items = report?.notBroughtIn ?? [];
     const renamed = report?.renamed ?? [];
     const conversions = report?.unitConversions ?? [];
+    const missingCount = items.filter((item) => item.kind === 'refused' || item.kind === 'notYet').length;
+    const placeholderCount = items.filter((item) => item.kind === 'placeholder').length;
     $('#sspReportTitle').textContent = t('ssp.report.title', { name: report?.name ?? '' });
-    $('#sspReportSummary').textContent = items.length || renamed.length || conversions.length
-        ? t('ssp.report.summary', { count: items.filter((item) => item.kind !== 'notKept').length })
-        : t('ssp.report.everything');
+    $('#sspReportSummary').textContent = missingCount
+        ? t('ssp.report.summary', { count: missingCount })
+        : placeholderCount
+            ? t('ssp.report.summaryPlaceholders', { count: placeholderCount })
+            : items.length || renamed.length || conversions.length
+                ? t('ssp.report.summary', { count: 0 })
+                : t('ssp.report.everything');
     const groups = $('#sspReportGroups');
     groups.replaceChildren();
     if (conversions.length) {
@@ -25312,7 +25327,7 @@ function showSspReport(report) {
         }));
         groups.append(heading, list);
     }
-    for (const kind of ['refused', 'notYet', 'notKept']) {
+    for (const kind of ['refused', 'placeholder', 'notYet', 'notice', 'notKept']) {
         const inKind = items.filter((item) => item.kind === kind);
         if (!inKind.length) continue;
         const heading = document.createElement('h3');
@@ -30412,7 +30427,8 @@ function currentSubsystemCardId() {
 function renderSubsystemEditor(id) {
     const subsystem = subsystemById(id);
     const card = $('#subsystemEditor');
-    if (!subsystem) {
+    if (!subsystem || subsystem.deleted) {
+        $('#subsystemPlaceholderNotice').hidden = true;
         card.classList.add('hidden');
         return;
     }
@@ -30434,6 +30450,27 @@ function renderSubsystemEditor(id) {
         return item;
     }));
     const locked = Boolean(activeResult);
+    const origin = (subsystemDefinitionOf(subsystem)
+        ?? (subsystem.definitionKey != null ? nestedDefinitionOf({ subsystems: model.subsystems, subsystemDefinitions: model.subsystemDefinitions }, id) : null))?.sspOrigin;
+    const isPlaceholder = origin?.kind === 'placeholder';
+    const placeholderNotice = $('#subsystemPlaceholderNotice');
+    placeholderNotice.hidden = !isPlaceholder;
+    if (isPlaceholder) {
+        const reason = origin.reason;
+        const detail = reason === 'implementation' ? (origin.implementation ?? '')
+            : reason === 'modelica' ? (origin.source ?? '')
+                : '';
+        const key = reason === 'modelica' ? 'cards.subsystem.placeholder.modelica'
+            : reason === 'modelExchangeOnly' ? 'cards.subsystem.placeholder.modelExchangeOnly'
+                : reason === 'implementation' ? 'cards.subsystem.placeholder.implementation'
+                    : 'cards.subsystem.placeholder.abstract';
+        const linkedInside = isInsideLinkedComponent(subsystem);
+        $('#subsystemPlaceholderText').textContent = linkedInside
+            ? t('cards.subsystem.placeholder.linkedInside', { reason: t(key, { detail }) })
+            : t(key, { detail });
+        $('#subsystemPlaceholderReplace').disabled = locked || linkedInside;
+        $('#subsystemPlaceholderReplace').title = linkedInside ? t('cards.subsystem.placeholder.linkedDisabled') : '';
+    }
     ['#subsystemEditorName', '#subsystemEditorDissolve', '#subsystemEditorDelete'].forEach((selector) => { $(selector).disabled = locked; });
     renderSubsystemUpdatesSetting(subsystem, locked);
     renderSubsystemComponent(subsystem, locked);
@@ -30521,6 +30558,7 @@ function renderSubsystemComponent(subsystem, locked) {
     $('#subsystemOpenComponent').textContent = openLabel ?? '';
     $('#subsystemOpenComponent').disabled = locked && definition.link?.kind === 'library';
     $('#subsystemReplaceWithFmu').disabled = locked;
+    $('#subsystemReplaceWithFmu').hidden = definition.sspOrigin?.kind === 'placeholder';
     const editable = !locked && !linked;
     $('#subsystemEditorPortList').replaceChildren(...instancePorts(document_, subsystem.id).map((port) => {
         const row = document.createElement('div');
@@ -30640,6 +30678,10 @@ async function openReplaceWithFmu(id) {
     replaceFmuSubsystemId = id;
     replaceFmuChoice = null;
     $('#replaceFmuTitle').textContent = t('cards.subsystem.fmu.title', { subsystem: subsystem.name });
+    // Inside an instance, the replacement edits the component's definition: every instance of it changes, and that is said.
+    const reach = subsystem.definitionKey != null ? nestedReplacementReach(serializeProjectDocument(), id) : null;
+    $('#replaceFmuReach').hidden = !reach;
+    $('#replaceFmuReach').textContent = reach ? t('dialogs.replaceFmu.changesAllInstances', { count: reach.instances, name: reach.name }) : '';
     $('#replaceFmuMatch').hidden = true;
     $('#replaceFmuError').textContent = '';
     $('#replaceFmuConfirm').disabled = true;
@@ -30753,6 +30795,7 @@ async function replaceSubsystemWithFmu(id, fmu, ports) {
         showFmuNotice(t('dialogs.replaceFmu.notReplaced', { name }), [error ? localizedMessage(error) : t('dialogs.replaceFmu.nothingChanged')]);
         return;
     }
+    $('#subsystemPlaceholderNotice').hidden = true;
     if (original) {
         if (originalComparison?.comparisonId && originalComparison.comparisonId !== original.comparisonId) {
             releaseComparisonHandle(originalComparison);
@@ -30767,6 +30810,10 @@ async function replaceSubsystemWithFmu(id, fmu, ports) {
 }
 
 $('#subsystemReplaceWithFmu').addEventListener('click', () => {
+    const id = currentSubsystemCardId();
+    if (id !== null) openReplaceWithFmu(id);
+});
+$('#subsystemPlaceholderReplace').addEventListener('click', () => {
     const id = currentSubsystemCardId();
     if (id !== null) openReplaceWithFmu(id);
 });
@@ -30830,7 +30877,8 @@ function openSubsystemContextMenu(id, clientX, clientY) {
     const locked = Boolean(activeResult);
     ['#subsystemContextRename', '#subsystemContextDissolve', '#subsystemContextDelete'].forEach((selector) => { $(selector).hidden = locked; });
     const instance = subsystemById(id);
-    $('#subsystemContextReplaceFmu').hidden = locked || instance?.definitionId == null || instance?.definitionKey != null;
+    const nestedUnlinkedPlaceholder = instance?.definitionKey != null && !isInsideLinkedComponent(instance) && nestedDefinitionOf({ subsystems: model.subsystems, subsystemDefinitions: model.subsystemDefinitions }, id)?.sspOrigin?.kind === 'placeholder';
+    $('#subsystemContextReplaceFmu').hidden = locked || ((instance?.definitionId == null || instance?.definitionKey != null) && !nestedUnlinkedPlaceholder);
     // Only a file opens in a new window; a library component is edited from its card or the link bar.
     const link = subsystemDefinitionOf(instance)?.link;
     $('#subsystemContextOpenComponent').hidden = link?.kind === 'library' || !editComponentLabel(link);

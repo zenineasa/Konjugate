@@ -34,13 +34,14 @@
 // connector, so an export writes the same names back (stage 4). A name Konjugate must change (two parts with one name, a port name
 // over 80 characters) is changed as the canvas would change it ("Pump 2") and recorded with the original in `sspImport`.
 //
-// Not in stage 2, and said so in the report as "not yet supported" (stage 3 brings them in): abstract and Modelica components,
-// signal dictionaries, enumerations' names (when an enumeration mapping cannot resolve its items to numbers). Refused for good, by
-// name: Model Exchange or Scheduled Execution asked for, an FMU that cannot run here, a source that is absolute or climbs out of the
-// package, a missing file, a cyclic nested reference, String, Binary and Clock connectors and arrays, two connections into one
-// input, an unknown or incompatible unit conversion.
+// Not in stage 3, and refused for good by name: FMI 1.0 FMUs, an FMU that cannot run here, a source that is absolute or climbs out of
+// the package, a missing file, a missing signal dictionary or entry, an unresolved enumeration type or item name, a cyclic nested
+// reference, String, Binary and Clock connectors and arrays, two connections into one input or dictionary entry, an unknown or
+// incompatible unit conversion. Abstract components, Modelica components, and Model Exchange / Scheduled Execution FMUs become
+// placeholder components with their connectors as ports (out ports held at their start value, 0 if none) and Replace with its FMU,
+// and are listed in the report with their reason.
 
-import { declareRootPort, placeComponent, portNameLimit, setInstanceParameter } from './components.mjs';
+import { declareRootPort, placeComponent, portNameLimit, pruneRootPorts, setInstanceParameter } from './components.mjs';
 import { distinctPartName, fmuInputBinding, settingRelationship } from './boxPorts.mjs';
 import { documentRequires, fmiNodeFromPorts, implementationForFile } from './nodeProgram.mjs';
 import { portNodeDocument, portSymbolFromName } from './rootPortTerminals.mjs';
@@ -50,7 +51,7 @@ import { packagePath, readComponentText, readPackageSsd, readPackageText, readSs
 import { localizedMessage } from './i18n.mjs';
 import { parseUnit, sameDimension, unitConversion as catalogueUnitConversion } from './units.mjs';
 import {
-    fmuComponentType, modelicaComponentType, parameterNumber, parseSsd, resolveParameterValues, sspComponentType, ssdComponentType,
+    fmuComponentType, modelicaComponentType, parameterNumber, parseSsb, parseSsd, resolveParameterValues, sspComponentType, ssdComponentType,
     unitConversion as sspUnitConversion
 } from './sspModel.mjs';
 
@@ -59,6 +60,9 @@ export const canvasUnitsPerMillimetre = 1 / 5;
 const rowStep = 8;
 const portStep = 2.6;
 const portMargin = 6;
+// An In port's node is drawn with its label to its right, towards what it feeds: kept further off, so the label does not cover
+// the box beside it (a placeholder's box inside a nested system was hidden under its In port's label and could not be clicked).
+const inPortMargin = 12;
 
 export const sspNestedLimits = Object.freeze({
     maxDepth: 8,
@@ -74,11 +78,13 @@ async function sha256Hex(bytes) {
 
 // Where an item of the report belongs: refused (Konjugate does not run it), notYet (a later stage of the proposal brings it in),
 // notKept (drawing only: waypoints, notes, icons).
-export const reportKinds = Object.freeze(['refused', 'notYet', 'notKept']);
+export const reportKinds = Object.freeze(['refused', 'placeholder', 'notYet', 'notice', 'notKept']);
 
 const unsupportedTypes = new Set(['String', 'Binary', 'Clock']);
 const floatTypes = new Set(['Real', 'Float64', 'Float32']);
+const signalDictionaryMimeType = 'application/x-ssp-signal-dictionary';
 const connectorUnit = (connector) => (floatTypes.has(connector?.type?.name) ? connector.type.unit : undefined);
+const connectorEnumeration = (connector) => (connector?.type?.name === 'Enumeration' ? connector.type.enumeration : undefined);
 const isFmuType = (type) => type === undefined || type === fmuComponentType;
 const isNestedType = (type) => type === ssdComponentType || type === sspComponentType;
 const round = (value) => Math.round(value * 1000) / 1000;
@@ -123,7 +129,7 @@ export function resolveUnitConversion(fromUnit, toUnit, units = []) {
 // source value is already converted to the target unit before `factor * value + offset` is applied:
 //   target = lFactor * (uFactor * source + uOffset) + lOffset
 //          = (lFactor * uFactor) * source + (lFactor * uOffset + lOffset)
-function resolveConnectionTransform({ connection, fromConnector, toConnector, fromUnit, toUnit, units, enumerations, name }) {
+function resolveConnectionTransform({ connection, fromConnector, toConnector, fromUnit, toUnit, fromEnumeration, toEnumeration, fromEnumerations = [], toEnumerations = [], units, enumerations, name }) {
     let appliedConversion = null;
     if (fromUnit && toUnit && fromUnit !== toUnit && !connection.suppressUnitConversion) {
         const conversion = resolveUnitConversion(fromUnit, toUnit, units);
@@ -157,24 +163,46 @@ function resolveConnectionTransform({ connection, fromConnector, toConnector, fr
         return { transform: { map, from: 'map' }, appliedConversion: null, refused: null };
     }
     if (transformation.kind === 'enumeration') {
-        const startEnumName = fromConnector?.type?.enumeration;
-        const endEnumName = toConnector?.type?.enumeration;
-        const startEnum = (enumerations ?? []).find((item) => item.name === startEnumName);
-        const endEnum = (enumerations ?? []).find((item) => item.name === endEnumName);
-        if (startEnum && endEnum) {
-            const startMap = new Map(startEnum.items.map((item) => [item.name, Number(item.value)]));
-            const endMap = new Map(endEnum.items.map((item) => [item.name, Number(item.value)]));
-            const map = [];
-            let allFound = true;
-            for (const entry of transformation.entries) {
-                const from = startMap.get(entry.source);
-                const to = endMap.get(entry.target);
-                if (!Number.isFinite(from) || !Number.isFinite(to)) { allFound = false; break; }
-                map.push([from, to]);
-            }
-            if (allFound && map.length) return { transform: { map, from: 'map' }, appliedConversion: null, refused: null };
+        // SSP 2.0.1: prefer the SSD connector's declared enumeration over the FMU's; scope FMU enumerations per component.
+        const ssdStartEnumName = connectorEnumeration(fromConnector);
+        const ssdEndEnumName = connectorEnumeration(toConnector);
+        const startEnumName = ssdStartEnumName ?? fromEnumeration;
+        const endEnumName = ssdEndEnumName ?? toEnumeration;
+        const startScope = ssdStartEnumName
+            ? [...(enumerations ?? []), ...(fromEnumerations ?? [])]
+            : [...(fromEnumerations ?? []), ...(enumerations ?? [])];
+        const endScope = ssdEndEnumName
+            ? [...(enumerations ?? []), ...(toEnumerations ?? [])]
+            : [...(toEnumerations ?? []), ...(enumerations ?? [])];
+        const startEnum = startEnumName ? startScope.find((item) => item.name === startEnumName) : null;
+        const endEnum = endEnumName ? endScope.find((item) => item.name === endEnumName) : null;
+        if (!startEnum || !endEnum) {
+            return { transform: null, appliedConversion: null, refused: { kind: 'refused', reason: 'enumerationUnknown', detail: [startEnumName, endEnumName].filter(Boolean).join(' → ') } };
         }
-        return { transform: null, appliedConversion: null, refused: { kind: 'notYet', reason: 'enumerations', stage: 3, detail: [startEnumName, endEnumName].filter(Boolean).join(' → ') } };
+        const startMap = new Map(startEnum.items.map((item) => [item.name, item.value]));
+        const endMap = new Map(endEnum.items.map((item) => [item.name, item.value]));
+        const map = [];
+        for (const entry of transformation.entries) {
+            const rawFrom = startMap.get(entry.source);
+            const rawTo = endMap.get(entry.target);
+            if (rawFrom === undefined) {
+                return { transform: null, appliedConversion: null, refused: { kind: 'refused', reason: 'enumerationUnknown', detail: `${startEnumName}.${entry.source}` } };
+            }
+            if (rawTo === undefined) {
+                return { transform: null, appliedConversion: null, refused: { kind: 'refused', reason: 'enumerationUnknown', detail: `${endEnumName}.${entry.target}` } };
+            }
+            const from = Number(rawFrom);
+            const to = Number(rawTo);
+            if (!Number.isSafeInteger(from)) {
+                return { transform: null, appliedConversion: null, refused: { kind: 'refused', reason: 'enumerationRange', detail: `${startEnumName}.${entry.source} = ${rawFrom}` } };
+            }
+            if (!Number.isSafeInteger(to)) {
+                return { transform: null, appliedConversion: null, refused: { kind: 'refused', reason: 'enumerationRange', detail: `${endEnumName}.${entry.target} = ${rawTo}` } };
+            }
+            map.push([from, to]);
+        }
+        if (map.length) return { transform: { map, from: 'map' }, appliedConversion: null, refused: null };
+        return { transform: null, appliedConversion: null, refused: { kind: 'refused', reason: 'enumerationUnknown', detail: [startEnumName, endEnumName].filter(Boolean).join(' → ') } };
     }
     return { transform: null, appliedConversion: null, refused: { kind: 'refused', reason: 'transformation', detail: String(transformation.kind ?? '') } };
 }
@@ -218,15 +246,107 @@ function collectFmuUnits(fmus, nestedSystems) {
     return collected;
 }
 
+// Builds a placeholder component document for an abstract, Modelica, Model Exchange only, or ME/SE-requested component
+// (docs/proposals/ssp.md, stage 3). Its connectors become ports (output ports held at their start value, 0 if none), ready for
+// Replace with its FMU (src/fmuReplacement.mjs), with `sspOrigin` keeping what export needs to write it back.
+function buildPlaceholderComponent({ element, reason, startValues = {}, counter, report }) {
+    const newId = () => { counter.value += 1; return counter.value; };
+    const portNodes = [];
+    const subSystemConnectors = new Map();
+    const sharedParameters = [];
+    const sharedSymbols = new Set();
+    const takenNames = [];
+    const refused = new Set();
+    for (const connector of element.connectors ?? []) {
+        const cname = connector.name;
+        const problem = connectorProblem(connector);
+        if (problem) { report('refused', 'connector', `${element.name}.${cname}`, problem.reason, problem.detail ? { detail: problem.detail } : {}); refused.add(cname); continue; }
+        if (connector.kind === 'input' || connector.kind === 'output') {
+            const direction = connector.kind === 'input' ? 'in' : 'out';
+            const nodeId = newId();
+            const stateId = newId();
+            const nodeName = distinctPartName(cname, takenNames);
+            takenNames.push(nodeName);
+            const node = portNodeDocument({ name: nodeName, unit: connectorUnit(connector) ?? '', direction, position: [0, 0, 0], ids: { nodeId, stateId } });
+            if (direction === 'out' && Number.isFinite(startValues[cname])) {
+                node.states[0].initialValue = startValues[cname];
+            }
+            const enumName = connectorEnumeration(connector);
+            if (enumName) node.states[0].sspEnumeration = enumName;
+            portNodes.push({ node, direction, connector });
+            subSystemConnectors.set(cname, { kind: direction, node, stateId, ...(enumName ? { enumeration: enumName } : {}) });
+        } else if (connector.kind === 'parameter' || connector.kind === 'calculatedParameter') {
+            const id = newId();
+            let symbol = portSymbolFromName(cname, 'in');
+            for (let suffix = 2; sharedSymbols.has(symbol); suffix += 1) symbol = `${portSymbolFromName(cname, 'in')}${suffix}`;
+            sharedSymbols.add(symbol);
+            const enumName = connectorEnumeration(connector);
+            const shared = {
+                id, name: cname, symbol, value: 0, mode: 'constant', exposed: true,
+                ...(connectorUnit(connector) ? { unit: connectorUnit(connector) } : {}),
+                ...(enumName ? { sspEnumeration: enumName } : {})
+            };
+            sharedParameters.push(shared);
+            subSystemConnectors.set(cname, { kind: 'parameter', shared, ...(enumName ? { enumeration: enumName } : {}) });
+        } else {
+            report('refused', 'connector', `${element.name}.${cname}`, 'connectorKind', { detail: connector.kind });
+            refused.add(cname);
+        }
+        if (connector.geometry) report('notKept', 'connectorGeometry', `${element.name}.${cname}`, 'connectorGeometry');
+    }
+    const left = -4;
+    const right = 4;
+    for (const direction of ['in', 'out']) {
+        portNodes.filter((entry) => entry.direction === direction).forEach((entry, index) => {
+            entry.node.position = [direction === 'in' ? left : right, round(-index * portStep), 0];
+        });
+    }
+    let componentDoc = {
+        format: 'konjugate', version: 1, metadata: { units: 'SI' },
+        nodes: portNodes.map((entry) => entry.node), edges: [],
+        ...(sharedParameters.length ? { sharedParameters } : {}),
+        runConfigurations: [{ id: newId(), name: 'Default', globalTimeStep: 0.01, outputInterval: 0.01 }],
+        activeRunConfigurationId: counter.value
+    };
+    for (const { node, direction } of portNodes) {
+        const kept = [...node.name].length > portNameLimit ? [...node.name].slice(0, portNameLimit).join('').trim() : node.name;
+        componentDoc = declareRootPort(componentDoc, { stateId: node.states[0].id, name: kept, direction, componentName: element.name }).document;
+    }
+    const subParamTargets = new Map();
+    for (const [cname, info] of subSystemConnectors) {
+        if (info.kind === 'parameter') subParamTargets.set(cname, { kind: 'shared', shared: info.shared, unit: info.shared.unit, enumeration: info.enumeration });
+        else if (info.kind === 'in') subParamTargets.set(cname, { kind: 'portState', nodeId: info.node.id, stateId: info.stateId, state: info.node.states[0], unit: info.node.states[0].unit || undefined, enumeration: info.enumeration });
+    }
+    const originConnectors = (element.connectors ?? []).map((connector) => ({
+        name: connector.name,
+        kind: connector.kind,
+        ...(connector.type?.name !== undefined ? { type: connector.type.name } : {}),
+        ...(connector.type?.unit !== undefined ? { unit: connector.type.unit } : {}),
+        ...(connector.type?.enumeration !== undefined ? { enumeration: connector.type.enumeration } : {}),
+        ...(connector.description !== undefined ? { description: connector.description } : {})
+    }));
+    const sspOrigin = {
+        kind: 'placeholder', reason,
+        ...(element.type !== undefined ? { type: element.type } : {}),
+        ...(element.source !== undefined ? { source: element.source } : {}),
+        ...(element.implementation !== undefined ? { implementation: element.implementation } : {}),
+        ...(originConnectors.length ? { connectors: originConnectors } : {})
+    };
+    return {
+        componentDoc, sspOrigin, subSystemConnectors, subParamTargets, refused,
+        subPortsOf: new Map(), subSinks: new Set(), subExternalDictBridges: []
+    };
+}
+
 // The project document for `ssd` and the report of what it leaves out. `fmus` maps each FMU component's name to what the main
 // process made of its file: { guid, version, ports } (ports as describeInstalledFmuPorts gives them), or { refused: { reason,
-// detail } }. `nestedSystems` maps each nested `System` element or SSD/SSP component's name to `{ ssd, fmus, readText,
+// detail, starts? } }. `nestedSystems` maps each nested `System` element or SSD/SSP component's name to `{ ssd, fmus, readText,
 // nestedSystems, sspOrigin }` (or `{ refused: { reason, detail } }`). `readText(source, { base, component })` gives the text of a
-// parameter set or mapping a binding names (base "SSD" or "component"), or throws.
+// parameter set, mapping or signal dictionary a binding/dictionary names (base "SSD" or "component"), or throws.
 function sspProjectDocumentCore({
     ssd, ssdName = 'SystemStructure.ssd', fileName = '', fmus = new Map(), nestedSystems = new Map(),
-    readText = () => { throw new Error('no file'); }, inheritedUnits = [], inheritedEnumerations = [], resolveParameters = true,
-    idCounter = null
+    readText = () => { throw new Error('no file'); }, inheritedUnits = [], inheritedEnumerations = [],
+    inheritedSignalDictionaries = new Map(), resolveParameters = true, idCounter = null
 }) {
     const counter = idCounter ?? { value: 0 };
     const newId = () => { counter.value += 1; return counter.value; };
@@ -236,27 +356,146 @@ function sspProjectDocumentCore({
     const renamed = [];
     const system = ssd.system;
     const systemName = system.name;
-    const allUnits = [...(ssd.units ?? []), ...inheritedUnits, ...collectFmuUnits(fmus, nestedSystems)];
-    const allEnumerations = [...(ssd.enumerations ?? []), ...inheritedEnumerations];
 
-    // ---- Components (FMUs and nested systems / SSD / SSP packages) --------------------------------------------------------
-    const fmuNodes = []; // top-level FMU node entries: { element, node, ports, connectors, refusedConnectors }
-    const nestedEntries = []; // nested system instances: { element, subsystemId, definitionId, name, portsOfMap, ... }
-    const elementNodes = new Map(); // element name → FMU entry OR nested entry
+    // ---- Signal dictionaries (owned by this system, inline or external .ssb) -----------------------------------------------
+    const localDictionaries = new Map(); // dictName → { name, source?, entries: Map(entryName → { state, stateId, unit, enumeration }), node, isLocal: true }
+    const dictNodes = []; // nodes holding dictionary entry states
+    const dictUnits = [];
+    const dictEnumerations = [];
     const takenNames = [];
-    const nestedDocuments = []; // [{ name, subsystemId, definitionId, doc, sspOrigin, nestedPortsOf, nestedSinks, childElementMap, childSystemConnectors }]
-    const allPortsOf = new Map(); // node.implementation → ports (including nodes inside nested instances)
+
+    for (const dictRef of system.signalDictionaries ?? []) {
+        const dictName = dictRef.name;
+        if (dictRef.type && dictRef.type !== signalDictionaryMimeType) {
+            report('refused', 'signalDictionary', dictName, 'componentType', { detail: dictRef.type });
+            continue;
+        }
+        let ssb = dictRef.inline ?? null;
+        if (!ssb && dictRef.source !== undefined) {
+            const resolved = packagePath(dictRef.source);
+            if (resolved.refused) {
+                report('refused', 'signalDictionary', dictName, resolved.refused === 'climbs' ? 'sourceClimbs' : 'sourceAbsolute', { detail: dictRef.source });
+                continue;
+            }
+            try {
+                ssb = parseSsb(readText(dictRef.source, { base: 'SSD' }), dictRef.source);
+            } catch (error) {
+                report('refused', 'signalDictionary', dictName, 'missingFile', { detail: dictRef.source || localizedMessage(error) });
+                continue;
+            }
+        }
+        if (!ssb) {
+            report('refused', 'signalDictionary', dictName, 'missingFile', { detail: dictRef.source ?? dictName });
+            continue;
+        }
+        if (ssb.units?.length) dictUnits.push(...ssb.units);
+        if (ssb.enumerations?.length) dictEnumerations.push(...ssb.enumerations);
+        const nodeId = newId();
+        const nodeName = distinctPartName(dictName, takenNames);
+        if (nodeName !== dictName) renamed.push({ kind: 'node', id: nodeId, original: dictName, name: nodeName });
+        takenNames.push(nodeName);
+        const states = [];
+        const usedSymbols = new Set();
+        const entries = new Map();
+        for (const entry of ssb.entries ?? []) {
+            const problem = connectorProblem(entry);
+            if (problem) {
+                report('refused', 'connector', `${dictName}.${entry.name}`, problem.reason, problem.detail ? { detail: problem.detail } : {});
+                continue;
+            }
+            const stateId = newId();
+            let symbol = portSymbolFromName(entry.name, 'in');
+            for (let suffix = 2; usedSymbols.has(symbol); suffix += 1) symbol = `${portSymbolFromName(entry.name, 'in')}${suffix}`;
+            usedSymbols.add(symbol);
+            const unit = connectorUnit(entry) ?? '';
+            const enumName = connectorEnumeration(entry);
+            const state = {
+                id: stateId, name: entry.name, symbol, initialValue: 0, unit, kind: 'update',
+                sspSignalDictionary: dictName, sspSignalDictionaryEntry: entry.name,
+                ...(enumName ? { sspEnumeration: enumName } : {})
+            };
+            states.push(state);
+            entries.set(entry.name, { state, stateId, unit: unit || undefined, enumeration: enumName });
+        }
+        const node = {
+            id: nodeId, name: nodeName, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+            states, sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#4d6a7a' }
+        };
+        if (states.length) dictNodes.push(node);
+        localDictionaries.set(dictName, { name: dictName, source: dictRef.source, node, entries, isLocal: true });
+    }
+
+    // Effective dictionary scope for this system and its children (local shadows inherited).
+    const effectiveDictionaries = new Map();
+    for (const [name, dict] of inheritedSignalDictionaries) effectiveDictionaries.set(name, { ...dict, isLocal: false });
+    for (const [name, dict] of localDictionaries) effectiveDictionaries.set(name, dict);
+    const childInheritedDictionaries = new Map();
+    for (const [name, dict] of effectiveDictionaries) childInheritedDictionaries.set(name, { ...dict, isLocal: false });
+
+    const allUnits = [...(ssd.units ?? []), ...dictUnits, ...inheritedUnits, ...collectFmuUnits(fmus, nestedSystems)];
+    const ssdEnumerations = [...(ssd.enumerations ?? []), ...dictEnumerations, ...inheritedEnumerations];
+
+    // ---- Components (FMUs, placeholders, signal dictionary references, and nested systems / SSD / SSP packages) -----------
+    const fmuNodes = []; // top-level FMU node entries: { element, node, ports, connectors, refusedConnectors }
+    const nestedEntries = []; // nested system and placeholder instances
+    const dictRefEntries = []; // signalDictionaryReference entries
+    const elementNodes = new Map(); // element name → FMU entry OR nested entry OR dictRef entry
+    const nestedDocuments = [];
+    const allPortsOf = new Map(); // node.id → ports (including nodes inside nested instances)
     const allSinks = new Set(); // "nodeId:key" of inputs already bound by a connection (including inside nested instances)
     const allStepNodes = []; // for runConfigurationFor (including FMUs inside nested instances)
     const pendingNestedBuilds = [];
+    const pendingExternalDictBridges = new Map(); // `${dictName}\0${entryName}` → { dictName, entryName, unit, enumeration, reads, writes }
 
     for (const element of system.elements ?? []) {
         const name = element.name;
-        if (element.kind === 'signalDictionaryReference') { report('notYet', 'component', name, 'signalDictionary', { stage: 3 }); continue; }
+        if (element.kind === 'signalDictionaryReference') {
+            const dict = effectiveDictionaries.get(element.dictionary);
+            if (!dict) {
+                report('refused', 'component', name, 'missingDictionary', { detail: element.dictionary });
+                continue;
+            }
+            const refusedConnectors = new Set();
+            const connectors = new Map();
+            for (const connector of element.connectors ?? []) {
+                const problem = connectorProblem(connector);
+                const where = `${name}.${connector.name}`;
+                if (problem) { report('refused', 'connector', where, problem.reason, problem.detail ? { detail: problem.detail } : {}); refusedConnectors.add(connector.name); continue; }
+                const entry = dict.entries.get(connector.name);
+                if (!entry) { report('refused', 'connector', where, 'noSuchDictionaryEntry', { detail: `${element.dictionary}.${connector.name}` }); refusedConnectors.add(connector.name); continue; }
+                connectors.set(connector.name, entry);
+            }
+            if (!dict.isLocal) {
+                // Scan connections touching this reference to know whether each entry is read, written, or both.
+                for (const connection of system.connections ?? []) {
+                    const isStart = connection.startElement === name;
+                    const isEnd = connection.endElement === name;
+                    if (isStart && connectors.has(connection.startConnector)) {
+                        const entry = connectors.get(connection.startConnector);
+                        const key = `${dict.name}\u0000${connection.startConnector}`;
+                        const existing = pendingExternalDictBridges.get(key) ?? { dictName: dict.name, entryName: connection.startConnector, unit: entry.unit, enumeration: entry.enumeration, reads: false, writes: false };
+                        existing.reads = true;
+                        pendingExternalDictBridges.set(key, existing);
+                    }
+                    if (isEnd && connectors.has(connection.endConnector)) {
+                        const entry = connectors.get(connection.endConnector);
+                        const key = `${dict.name}\u0000${connection.endConnector}`;
+                        const existing = pendingExternalDictBridges.get(key) ?? { dictName: dict.name, entryName: connection.endConnector, unit: entry.unit, enumeration: entry.enumeration, reads: false, writes: false };
+                        existing.writes = true;
+                        pendingExternalDictBridges.set(key, existing);
+                    }
+                }
+            }
+            const entry = { kind: 'signalDictionaryReference', element, dictionary: dict, connectors, refusedConnectors };
+            dictRefEntries.push(entry);
+            elementNodes.set(name, entry);
+            if (element.geometry?.iconSource !== undefined) report('notKept', 'icon', name, 'icon');
+            if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
+            continue;
+        }
         if (element.kind === 'system') {
             const nested = nestedSystems.get(name);
             if (!nested) {
-                // Direct caller of sspProjectDocument without pre-built nestedSystems map: treat the inline System directly.
                 const subSsd = {
                     version: ssd.version, name, system: element, units: [], enumerations: [],
                     defaultExperiment: ssd.defaultExperiment, ...(ssd.generationTool ? { generationTool: ssd.generationTool } : {})
@@ -271,7 +510,17 @@ function sspProjectDocumentCore({
             if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
             continue;
         }
-        if (element.source === undefined) { report('notYet', 'component', name, 'abstract', { stage: 3 }); continue; }
+        if (element.source === undefined) {
+            // Abstract component (SSP 2.0): placeholder with its connectors as ports, out ports held at 0.
+            report('placeholder', 'component', name, 'abstract');
+            const built = buildPlaceholderComponent({ element, reason: 'abstract', counter, report });
+            const subName = distinctPartName(name, takenNames);
+            takenNames.push(subName);
+            nestedDocuments.push({ element, name, subName, ...built, isPlaceholder: true });
+            if (element.geometry?.iconSource !== undefined) report('notKept', 'icon', name, 'icon');
+            if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
+            continue;
+        }
         if (element.source === '') { report('refused', 'component', name, 'emptySource'); continue; }
         const type = element.type;
         if (isNestedType(type)) {
@@ -288,15 +537,46 @@ function sspProjectDocumentCore({
             if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
             continue;
         }
-        if (type?.startsWith(modelicaComponentType)) { report('refused', 'component', name, 'modelica', { stage: 3, detail: element.source }); continue; }
+        if (type?.startsWith(modelicaComponentType)) {
+            report('placeholder', 'component', name, 'modelica', { detail: element.source });
+            const built = buildPlaceholderComponent({ element, reason: 'modelica', counter, report });
+            const subName = distinctPartName(name, takenNames);
+            takenNames.push(subName);
+            nestedDocuments.push({ element, name, subName, ...built, isPlaceholder: true });
+            if (element.geometry?.iconSource !== undefined) report('notKept', 'icon', name, 'icon');
+            if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
+            continue;
+        }
         if (!isFmuType(type)) { report('refused', 'component', name, 'componentType', { detail: type }); continue; }
-        if (['ModelExchange', 'ScheduledExecution'].includes(element.implementation)) { report('refused', 'component', name, 'implementation', { detail: element.implementation }); continue; }
+        if (['ModelExchange', 'ScheduledExecution'].includes(element.implementation)) {
+            report('placeholder', 'component', name, 'implementation', { detail: element.implementation });
+            const built = buildPlaceholderComponent({ element, reason: 'implementation', counter, report });
+            const subName = distinctPartName(name, takenNames);
+            takenNames.push(subName);
+            nestedDocuments.push({ element, name, subName, ...built, isPlaceholder: true });
+            if (element.geometry?.iconSource !== undefined) report('notKept', 'icon', name, 'icon');
+            if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
+            continue;
+        }
         const resolved = packagePath(element.source);
         if (resolved.refused) { report('refused', 'component', name, resolved.refused === 'climbs' ? 'sourceClimbs' : 'sourceAbsolute', { detail: element.source }); continue; }
         if (resolved.fragment !== null) { report('refused', 'component', name, 'componentType', { detail: element.source }); continue; }
         const fmu = fmus.get(name);
         if (!fmu) { report('refused', 'component', name, 'missingFile', { detail: element.source }); continue; }
-        if (fmu.refused) { report('refused', 'component', name, fmu.refused.reason, { detail: fmu.refused.detail }); continue; }
+        if (fmu.refused) {
+            if (fmu.refused.reason === 'modelExchangeOnly') {
+                report('placeholder', 'component', name, 'modelExchangeOnly', fmu.refused.detail ? { detail: fmu.refused.detail } : {});
+                const built = buildPlaceholderComponent({ element, reason: 'modelExchangeOnly', startValues: fmu.refused.starts ?? {}, counter, report });
+                const subName = distinctPartName(name, takenNames);
+                takenNames.push(subName);
+                nestedDocuments.push({ element, name, subName, ...built, isPlaceholder: true });
+                if (element.geometry?.iconSource !== undefined) report('notKept', 'icon', name, 'icon');
+                if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
+                continue;
+            }
+            report('refused', 'component', name, fmu.refused.reason, { detail: fmu.refused.detail });
+            continue;
+        }
 
         const id = newId();
         const built = fmiNodeFromPorts({ id, name, states: [] }, { guid: fmu.guid, version: fmu.version, ports: fmu.ports, newId, takenNames: [] });
@@ -340,7 +620,8 @@ function sspProjectDocumentCore({
         const subResult = sspProjectDocumentCore({
             ssd: pending.subSsd, ssdName: pending.sspOrigin.variant ?? 'SystemStructure.ssd', fileName: pending.sspOrigin.source ?? '',
             fmus: pending.fmus, nestedSystems: pending.nestedSystems, readText: pending.readText,
-            inheritedUnits: allUnits, inheritedEnumerations: allEnumerations, resolveParameters: false, idCounter: counter
+            inheritedUnits: allUnits, inheritedEnumerations: ssdEnumerations,
+            inheritedSignalDictionaries: childInheritedDictionaries, resolveParameters: false, idCounter: counter
         });
         const subName = distinctPartName(name, takenNames);
         takenNames.push(subName);
@@ -357,13 +638,43 @@ function sspProjectDocumentCore({
         nestedDocuments.push({
             element: pending.element, name, subName, componentDoc, sspOrigin: pending.sspOrigin,
             subPortsOf: subResult.allPortsOf, subSinks: subResult.allSinks,
-            subSystemConnectors: subResult.systemConnectors, subParamTargets: subResult.paramTargets
+            subSystemConnectors: subResult.systemConnectors, subParamTargets: subResult.paramTargets,
+            subExternalDictBridges: subResult.externalDictBridges ?? []
         });
     }
 
-    // ---- System connectors ------------------------------------------------------------------------------------------------
+    // ---- Writers into signal dictionary entries, counted across levels before anything is placed ---------------------------
+    // A connection here writing an entry claims it first, then the nested systems in order. A nested system's write into an entry
+    // already claimed is refused as twoIntoOne, and its Out bridge port (with the connection inside feeding it) is taken out of its
+    // component before it is placed, so the component shows no port nothing outside reads.
+    const entryClaims = new Set();
+    for (const connection of system.connections ?? []) {
+        const endEntry = connection.endElement ? elementNodes.get(connection.endElement) : null;
+        if (endEntry?.kind === 'signalDictionaryReference' && !endEntry.refusedConnectors.has(connection.endConnector) && endEntry.connectors.has(connection.endConnector)) {
+            entryClaims.add(`${endEntry.dictionary.name}\u0000${connection.endConnector}`);
+        }
+    }
+    for (const nested of nestedDocuments) {
+        const refusedBridgeIds = new Set();
+        for (const childBridge of nested.subExternalDictBridges ?? []) {
+            if (childBridge.direction !== 'out') continue;
+            const dkey = `${childBridge.dictName}\u0000${childBridge.entryName}`;
+            if (!entryClaims.has(dkey)) { entryClaims.add(dkey); continue; }
+            const detail = `${childBridge.dictName}.${childBridge.entryName}`;
+            report('refused', 'connection', childBridge.writerNames?.length ? `${nested.name}.${childBridge.writerNames[0]}` : `${nested.name}.${detail}`, 'twoIntoOne', { detail });
+            refusedBridgeIds.add(childBridge.nodeId);
+        }
+        if (!refusedBridgeIds.size) continue;
+        nested.subExternalDictBridges = nested.subExternalDictBridges.filter((childBridge) => !refusedBridgeIds.has(childBridge.nodeId));
+        const doc = nested.componentDoc;
+        doc.nodes = (doc.nodes ?? []).filter((node) => !refusedBridgeIds.has(node.id));
+        doc.edges = (doc.edges ?? []).filter((edge) => !refusedBridgeIds.has(edge.source?.nodeId) && !refusedBridgeIds.has(edge.target?.nodeId));
+        nested.componentDoc = pruneRootPorts(doc);
+    }
+
+    // ---- System connectors (+ bridge ports for inherited signal dictionaries referenced here) -----------------------------
     const portNodes = [];
-    const systemConnectors = new Map(); // connector name → { kind: 'in' | 'out' | 'parameter', node?, stateId?, shared? }
+    const systemConnectors = new Map(); // connector name → { kind: 'in' | 'out' | 'parameter', node?, stateId?, shared?, enumeration? }
     const sharedParameters = [];
     const sharedSymbols = new Set();
     for (const connector of system.connectors ?? []) {
@@ -378,42 +689,89 @@ function sspProjectDocumentCore({
             if (nodeName !== name) renamed.push({ kind: 'node', id: nodeId, original: name, name: nodeName });
             takenNames.push(nodeName);
             const node = portNodeDocument({ name: nodeName, unit: connectorUnit(connector) ?? '', direction, position: [0, 0, 0], ids: { nodeId, stateId } });
+            const enumName = connectorEnumeration(connector);
+            if (enumName) node.states[0].sspEnumeration = enumName;
             portNodes.push({ node, direction, connector });
-            systemConnectors.set(name, { kind: direction, node, stateId });
+            systemConnectors.set(name, { kind: direction, node, stateId, ...(enumName ? { enumeration: enumName } : {}) });
         } else if (connector.kind === 'parameter' || connector.kind === 'calculatedParameter') {
             const id = newId();
             let symbol = portSymbolFromName(name, 'in');
             for (let suffix = 2; sharedSymbols.has(symbol); suffix += 1) symbol = `${portSymbolFromName(name, 'in')}${suffix}`;
             sharedSymbols.add(symbol);
-            const shared = { id, name, symbol, value: 0, mode: 'constant', exposed: true, ...(connectorUnit(connector) ? { unit: connectorUnit(connector) } : {}) };
+            const enumName = connectorEnumeration(connector);
+            const shared = {
+                id, name, symbol, value: 0, mode: 'constant', exposed: true,
+                ...(connectorUnit(connector) ? { unit: connectorUnit(connector) } : {}),
+                ...(enumName ? { sspEnumeration: enumName } : {})
+            };
             sharedParameters.push(shared);
-            systemConnectors.set(name, { kind: 'parameter', shared });
+            systemConnectors.set(name, { kind: 'parameter', shared, ...(enumName ? { enumeration: enumName } : {}) });
         } else {
             report('refused', 'connector', name, 'connectorKind', { detail: connector.kind });
         }
         if (connector.geometry) report('notKept', 'connectorGeometry', name, 'connectorGeometry');
     }
 
+    // Create bridge ports for inherited signal dictionaries used by this system or its children.
+    for (const nested of nestedDocuments) {
+        for (const childBridge of nested.subExternalDictBridges ?? []) {
+            const owner = effectiveDictionaries.get(childBridge.dictName);
+            if (owner && owner.isLocal) continue;
+            const key = `${childBridge.dictName}\u0000${childBridge.entryName}`;
+            const existing = pendingExternalDictBridges.get(key) ?? {
+                dictName: childBridge.dictName, entryName: childBridge.entryName,
+                unit: childBridge.unit, enumeration: childBridge.enumeration, reads: false, writes: false
+            };
+            if (childBridge.direction === 'in' || childBridge.direction === 'both') existing.reads = true;
+            if (childBridge.direction === 'out' || childBridge.direction === 'both') existing.writes = true;
+            pendingExternalDictBridges.set(key, existing);
+        }
+    }
+    const externalDictBridges = []; // [{ dictName, entryName, nodeId, stateId, direction: 'in' | 'out', unit, enumeration, writerNames? }]
+    const externalDictBridgeByKey = new Map(); // dictKey → { in?: bridge, out?: bridge }
+    const makeBridgePort = (info, direction) => {
+        const nodeId = newId();
+        const stateId = newId();
+        const bridgeName = `${info.dictName}.${info.entryName}`;
+        const nodeName = distinctPartName(bridgeName, takenNames);
+        takenNames.push(nodeName);
+        const node = portNodeDocument({ name: nodeName, unit: info.unit ?? '', direction, position: [0, 0, 0], ids: { nodeId, stateId } });
+        node.states[0].sspSignalDictionary = info.dictName;
+        node.states[0].sspSignalDictionaryEntry = info.entryName;
+        if (info.enumeration) node.states[0].sspEnumeration = info.enumeration;
+        portNodes.push({ node, direction, isBridge: true });
+        const bridge = { dictName: info.dictName, entryName: info.entryName, nodeId, stateId, direction, unit: info.unit, enumeration: info.enumeration, writerNames: [] };
+        externalDictBridges.push(bridge);
+        return bridge;
+    };
+    for (const [key, info] of pendingExternalDictBridges) {
+        const pair = {};
+        if (info.reads) pair.in = makeBridgePort(info, 'in');
+        if (info.writes) pair.out = makeBridgePort(info, 'out');
+        externalDictBridgeByKey.set(key, pair);
+    }
+
     // ---- Assemble initial document and place nested system instances ------------------------------------------------------
     const fmuDocumentNodes = fmuNodes.map((entry) => entry.node);
     const portDocumentNodes = portNodes.map((entry) => entry.node);
-    // Port states say they are Updates; the FMU nodes then say their states' kinds too, as the canvas makes them when a port is
+    // Port and dictionary states say they are Updates; the FMU nodes then say their states' kinds too, as the canvas makes them when a port is
     // added to a model (sayKindsAlike), their numbers unchanged.
     const edges = [];
-    sayKindsAlike(portDocumentNodes, fmuDocumentNodes, edges);
+    sayKindsAlike([...portDocumentNodes, ...dictNodes], fmuDocumentNodes, edges);
     for (const entry of fmuNodes) entry.node.implementation = implementationForFile(entry.node.implementation);
     const projectName = ssd.name || systemName;
     let document = {
         format: 'konjugate', version: 1, metadata: { units: 'SI' },
-        nodes: [...fmuDocumentNodes, ...portDocumentNodes], edges,
+        nodes: [...fmuDocumentNodes, ...dictNodes, ...portDocumentNodes], edges,
         ...(sharedParameters.length ? { sharedParameters } : {}),
         runConfigurations: [{ id: newId(), name: 'Default', globalTimeStep: 0.01, outputInterval: 0.01 }],
         activeRunConfigurationId: counter.value
     };
-    for (const { node, direction } of portNodes) {
+    for (const entry of portNodes) {
+        const { node, direction } = entry;
         const name = node.name;
         const kept = [...name].length > portNameLimit ? [...name].slice(0, portNameLimit).join('').trim() : name;
-        if (kept !== name) renamed.push({ kind: 'port', id: node.id, original: name, name: kept });
+        if (!entry.isBridge && kept !== name) renamed.push({ kind: 'port', id: node.id, original: name, name: kept });
         document = declareRootPort(document, { stateId: node.states[0].id, name: kept, direction, componentName: projectName }).document;
     }
 
@@ -475,7 +833,8 @@ function sspProjectDocumentCore({
                     connectors.set(connName, {
                         role: info.kind === 'in' ? 'portOut' : 'output',
                         nodeId: projNodeId, stateId: projStateId,
-                        unit: info.node.states[0].unit || undefined
+                        unit: info.node.states[0].unit || undefined,
+                        enumeration: info.enumeration ?? info.node.states[0].sspEnumeration
                     });
                 }
             } else if (info.kind === 'parameter') {
@@ -483,11 +842,36 @@ function sspProjectDocumentCore({
                 if (projShared) {
                     connectors.set(connName, {
                         role: 'nestedParameter', shared: projShared, subsystemId: placed.subsystemId,
-                        parameterKey: projShared.definitionKey, unit: projShared.unit
+                        parameterKey: projShared.definitionKey, unit: projShared.unit,
+                        enumeration: info.enumeration ?? projShared.sspEnumeration
                     });
                 }
             }
         }
+        // Collect child external dictionary bridges to wire (in bridges immediately; out bridges after counting writers across levels).
+        const pendingChildOutBridges = [];
+        for (const childBridge of nested.subExternalDictBridges ?? []) {
+            const projNodeId = defNodeIdToProj.get(childBridge.nodeId);
+            const projStateId = defStateIdToProj.get(childBridge.stateId);
+            if (projNodeId == null || projStateId == null) continue;
+            const owner = effectiveDictionaries.get(childBridge.dictName);
+            const parentBridgePair = owner?.isLocal ? null : externalDictBridgeByKey.get(`${childBridge.dictName}\u0000${childBridge.entryName}`);
+            const target = owner?.isLocal
+                ? owner.entries.get(childBridge.entryName)
+                : (childBridge.direction === 'out' ? parentBridgePair?.out : parentBridgePair?.in);
+            const targetNodeId = owner?.isLocal ? owner.node.id : target?.nodeId;
+            const targetStateId = target?.stateId;
+            if (targetNodeId == null || targetStateId == null) continue;
+            if (childBridge.direction === 'out') {
+                pendingChildOutBridges.push({
+                    childBridge, nestedName: nested.name, isLocal: Boolean(owner?.isLocal),
+                    projNodeId, projStateId, targetNodeId, targetStateId, targetBridge: owner?.isLocal ? null : target
+                });
+            } else {
+                document.edges.push(settingRelationship({ id: newId(), source: { nodeId: targetNodeId, stateId: targetStateId }, target: { nodeId: projNodeId, stateId: projStateId }, nodes: document.nodes }));
+            }
+        }
+        nested.pendingChildOutBridges = pendingChildOutBridges;
         for (const connector of subRef) {
             const problem = connectorProblem(connector);
             const where = `${nested.name}.${connector.name}`;
@@ -531,7 +915,7 @@ function sspProjectDocumentCore({
 
         const entry = {
             kind: 'nested', element: nested.element, name: nested.subName, subsystemId: placed.subsystemId, definitionId: placed.definitionId,
-            position: [0, 0, 0], connectors, refusedConnectors, remappedTargets
+            position: [0, 0, 0], connectors, refusedConnectors: nested.refused ?? refusedConnectors, remappedTargets
         };
         nestedEntries.push(entry);
         elementNodes.set(nested.name, entry);
@@ -548,26 +932,44 @@ function sspProjectDocumentCore({
         const end = { element: elementOf(connection.endElement), connector: connection.endConnector };
         return { connection, start, end, name: `${label(start.element, start.connector)} → ${label(end.element, end.connector)}` };
     });
-    // Two connections into one input: SSP forbids it (5.3.4), and neither is taken.
+    // Two connections into one input (or two writers into the same signal dictionary entry): SSP forbids it (5.3.4), and neither is taken.
     const into = new Map();
+    const dictWriters = new Map();
+    const claimedLocalDictWriters = new Set();
+    const claimedExternalDictWriters = new Set();
     for (const item of connections) {
         const key = `${item.end.element ?? ''}\u0000${item.end.connector}`;
         into.set(key, [...(into.get(key) ?? []), item]);
+        const endEntry = item.end.element ? elementNodes.get(item.end.element) : null;
+        if (endEntry?.kind === 'signalDictionaryReference' && !endEntry.refusedConnectors.has(item.end.connector) && endEntry.connectors.has(item.end.connector)) {
+            const dkey = `${endEntry.dictionary.name}\u0000${item.end.connector}`;
+            dictWriters.set(dkey, [...(dictWriters.get(dkey) ?? []), item]);
+        }
     }
     let waypoints = 0;
     for (const item of connections) {
         const { connection, start, end, name } = item;
         if (connection.geometry) waypoints += 1;
         if (into.get(`${end.element ?? ''}\u0000${end.connector}`).length > 1) { report('refused', 'connection', name, 'twoIntoOne', { detail: label(end.element, end.connector) }); continue; }
-        const from = endpoint(start);
-        const to = endpoint(end);
+        const endEntry = end.element ? elementNodes.get(end.element) : null;
+        let dictWriteTarget = null;
+        if (endEntry?.kind === 'signalDictionaryReference' && !endEntry.refusedConnectors.has(end.connector) && endEntry.connectors.has(end.connector)) {
+            const dkey = `${endEntry.dictionary.name}\u0000${end.connector}`;
+            if ((dictWriters.get(dkey)?.length ?? 0) > 1) { report('refused', 'connection', name, 'twoIntoOne', { detail: `${endEntry.dictionary.name}.${end.connector}` }); continue; }
+            dictWriteTarget = { dkey, isLocal: endEntry.dictionary.isLocal, detail: `${endEntry.dictionary.name}.${end.connector}` };
+        }
+        const from = endpoint(start, 'start');
+        const to = endpoint(end, 'end');
         if (from.missing || to.missing) { report('refused', 'connection', name, 'endNotBroughtIn', { detail: from.missing ?? to.missing }); continue; }
         const fromConnector = connectorOf(start.element, start.connector);
         const toConnector = connectorOf(end.element, end.connector);
         const fromUnit = connectorUnit(fromConnector) ?? from.unit;
         const toUnit = connectorUnit(toConnector) ?? to.unit;
         const { transform, appliedConversion, refused } = resolveConnectionTransform({
-            connection, fromConnector, toConnector, fromUnit, toUnit, units: allUnits, enumerations: allEnumerations, name
+            connection, fromConnector, toConnector, fromUnit, toUnit,
+            fromEnumeration: from.enumeration, toEnumeration: to.enumeration,
+            fromEnumerations: from.enumerations, toEnumerations: to.enumerations,
+            units: allUnits, enumerations: ssdEnumerations, name
         });
         if (refused) { report(refused.kind, 'connection', name, refused.reason, { ...(refused.stage ? { stage: refused.stage } : {}), ...(refused.detail ? { detail: refused.detail } : {}) }); continue; }
         if (from.role === 'output' && to.role === 'input') {
@@ -587,44 +989,115 @@ function sspProjectDocumentCore({
         } else if (from.role === 'output' && to.role === 'portOut') {
             document.edges.push(settingRelationship({ id: newId(), source: { nodeId: from.nodeId, stateId: from.stateId }, target: { nodeId: to.nodeId, stateId: to.stateId }, nodes: document.nodes, transform }));
             if (appliedConversion) unitConversions.push(appliedConversion);
+            if (dictWriteTarget) {
+                if (dictWriteTarget.isLocal) {
+                    claimedLocalDictWriters.add(dictWriteTarget.dkey);
+                } else {
+                    claimedExternalDictWriters.add(dictWriteTarget.dkey);
+                    const bridge = externalDictBridgeByKey.get(dictWriteTarget.dkey)?.out;
+                    if (bridge) bridge.writerNames.push(name);
+                }
+            }
         } else if (from.role === 'parameter' && to.role === 'nestedParameter' && !transform) {
             document = setInstanceParameter(document, to.subsystemId, to.parameterKey, { sharedParameterId: from.shared.id }, { allocateId: newId });
         } else {
             report('refused', 'connection', name, 'connectionKinds');
         }
     }
+    // Wire child signal dictionary out bridges now, counting writers across levels and refusing any extra writer as twoIntoOne.
+    for (const nested of nestedDocuments) {
+        for (const pending of nested.pendingChildOutBridges ?? []) {
+            const { childBridge, nestedName, isLocal, projNodeId, projStateId, targetNodeId, targetStateId, targetBridge } = pending;
+            const dkey = `${childBridge.dictName}\u0000${childBridge.entryName}`;
+            const detail = `${childBridge.dictName}.${childBridge.entryName}`;
+            const writerLabel = childBridge.writerNames?.length
+                ? `${nestedName}.${childBridge.writerNames[0]}`
+                : `${nestedName}.${detail}`;
+            if (isLocal) {
+                if ((dictWriters.get(dkey)?.length ?? 0) > 1 || claimedLocalDictWriters.has(dkey)) {
+                    report('refused', 'connection', writerLabel, 'twoIntoOne', { detail });
+                    continue;
+                }
+                document.edges.push(settingRelationship({ id: newId(), source: { nodeId: projNodeId, stateId: projStateId }, target: { nodeId: targetNodeId, stateId: targetStateId }, nodes: document.nodes }));
+                claimedLocalDictWriters.add(dkey);
+            } else {
+                if ((dictWriters.get(dkey)?.length ?? 0) > 1 || claimedExternalDictWriters.has(dkey)) {
+                    report('refused', 'connection', writerLabel, 'twoIntoOne', { detail });
+                    continue;
+                }
+                document.edges.push(settingRelationship({ id: newId(), source: { nodeId: projNodeId, stateId: projStateId }, target: { nodeId: targetNodeId, stateId: targetStateId }, nodes: document.nodes }));
+                claimedExternalDictWriters.add(dkey);
+                if (targetBridge) targetBridge.writerNames.push(writerLabel);
+            }
+        }
+    }
+    // An Out bridge port is made before its writers are counted; one left with no writer (each refused as twoIntoOne, or none) is taken
+    // away again with its root port, so the component shows no port nothing feeds.
+    const unwrittenBridges = new Set(externalDictBridges.filter((bridge) => bridge.direction === 'out' && !bridge.writerNames.length).map((bridge) => bridge.nodeId));
+    if (unwrittenBridges.size) {
+        document.nodes = document.nodes.filter((node) => !unwrittenBridges.has(node.id));
+        document.edges = document.edges.filter((edge) => !unwrittenBridges.has(edge.source?.nodeId) && !unwrittenBridges.has(edge.target?.nodeId));
+        document = pruneRootPorts(document);
+        for (let index = portNodes.length - 1; index >= 0; index -= 1) if (unwrittenBridges.has(portNodes[index].node.id)) portNodes.splice(index, 1);
+    }
+    // Report any local signal dictionary entry nobody writes (it stays at its start value, 0).
+    for (const [dictName, dict] of localDictionaries) {
+        for (const entryName of dict.entries.keys()) {
+            if (!claimedLocalDictWriters.has(`${dictName}\u0000${entryName}`)) {
+                report('notice', 'signalDictionaryEntry', `${dictName}.${entryName}`, 'dictionaryEntryNoWriter');
+            }
+        }
+    }
     if (waypoints) report('notKept', 'waypoints', String(waypoints), 'waypoints', { count: waypoints });
 
     // One end of a connection: what it is in the project, or { missing } naming the part not brought in.
-    function endpoint({ element, connector }) {
+    function endpoint({ element, connector }, side = 'start') {
         if (element === null) {
             const own = systemConnectors.get(connector);
             if (!own) return { missing: connector };
-            if (own.kind === 'in') return { role: 'output', nodeId: own.node.id, stateId: own.stateId, unit: own.node.states[0].unit || undefined };
-            if (own.kind === 'out') return { role: 'portOut', nodeId: own.node.id, stateId: own.stateId, unit: own.node.states[0].unit || undefined };
-            return { role: 'parameter', shared: own.shared, unit: own.shared.unit };
+            if (own.kind === 'in') return { role: 'output', nodeId: own.node.id, stateId: own.stateId, unit: own.node.states[0].unit || undefined, enumeration: own.enumeration };
+            if (own.kind === 'out') return { role: 'portOut', nodeId: own.node.id, stateId: own.stateId, unit: own.node.states[0].unit || undefined, enumeration: own.enumeration };
+            return { role: 'parameter', shared: own.shared, unit: own.shared.unit, enumeration: own.enumeration };
         }
         const entry = elementNodes.get(element);
         if (!entry) return { missing: element };
         if (entry.refusedConnectors.has(connector)) return { missing: `${element}.${connector}` };
         const found = entry.connectors.get(connector);
         if (!found) return { missing: `${element}.${connector}` };
+        if (entry.kind === 'signalDictionaryReference') {
+            const dict = entry.dictionary;
+            if (dict.isLocal) {
+                return { role: side === 'end' ? 'portOut' : 'output', nodeId: dict.node.id, stateId: found.stateId, unit: found.unit, enumeration: found.enumeration };
+            }
+            const pair = externalDictBridgeByKey.get(`${dict.name}\u0000${connector}`);
+            const bridge = side === 'end' ? pair?.out : pair?.in;
+            if (!bridge) return { missing: `${element}.${connector}` };
+            return { role: side === 'end' ? 'portOut' : 'output', nodeId: bridge.nodeId, stateId: bridge.stateId, unit: bridge.unit, enumeration: bridge.enumeration };
+        }
         if (entry.kind === 'nested') return found;
-        if (found.role === 'output') return { role: 'output', nodeId: entry.node.id, stateId: found.stateId, unit: found.port.unit };
-        return { role: 'input', node: entry.node, port: found.port, unit: found.port.unit };
+        const fmuEnumerations = entry.ports?.enumerations ?? [];
+        if (found.role === 'output') return { role: 'output', nodeId: entry.node.id, stateId: found.stateId, unit: found.port.unit, enumeration: found.port.enumeration, enumerations: fmuEnumerations };
+        return { role: 'input', node: entry.node, port: found.port, unit: found.port.unit, enumeration: found.port.enumeration, enumerations: fmuEnumerations };
     }
 
     // Flat map of every parameter target in this system (for hierarchical resolution when placed inside a parent system).
     const paramTargets = new Map();
     for (const [connName, info] of systemConnectors) {
-        if (info.kind === 'parameter') paramTargets.set(connName, { kind: 'shared', shared: info.shared, unit: info.shared.unit });
-        else if (info.kind === 'in') paramTargets.set(connName, { kind: 'portState', nodeId: info.node.id, stateId: info.stateId, state: info.node.states[0], unit: info.node.states[0].unit || undefined });
+        if (info.kind === 'parameter') paramTargets.set(connName, { kind: 'shared', shared: info.shared, unit: info.shared.unit, enumeration: info.enumeration });
+        else if (info.kind === 'in') paramTargets.set(connName, { kind: 'portState', nodeId: info.node.id, stateId: info.stateId, state: info.node.states[0], unit: info.node.states[0].unit || undefined, enumeration: info.enumeration });
     }
     for (const entry of fmuNodes) {
         for (const [connName, found] of entry.connectors) {
             if (found.role !== 'input' || entry.refusedConnectors.has(connName)) continue;
             const connector = entry.element.connectors?.find((item) => item.name === connName);
-            paramTargets.set(`${entry.element.name}.${connName}`, { kind: 'input', node: entry.node, port: found.port, unit: connectorUnit(connector) ?? found.port.unit });
+            const ssdEnum = connectorEnumeration(connector) ?? null;
+            paramTargets.set(`${entry.element.name}.${connName}`, {
+                kind: 'input', node: entry.node, port: found.port,
+                unit: connectorUnit(connector) ?? found.port.unit,
+                enumeration: ssdEnum ?? found.port.enumeration,
+                connectorEnumeration: ssdEnum,
+                enumerations: entry.ports?.enumerations ?? []
+            });
         }
     }
     for (const entry of nestedEntries) {
@@ -636,27 +1109,31 @@ function sspProjectDocumentCore({
         const resolveSystem = (component) => {
             if (component.kind === 'system') {
                 const nested = nestedSystems.get(component.name);
-                if (nested?.ssd) return { system: nested.ssd.system, readFile: nested.readText ?? readText, units: nested.ssd.units ?? [] };
-                return { system: component, readFile: readText, units: ssd.units ?? [] };
+                if (nested?.ssd) return { system: nested.ssd.system, readFile: nested.readText ?? readText, units: nested.ssd.units ?? [], enumerations: nested.ssd.enumerations ?? [] };
+                return { system: component, readFile: readText, units: ssd.units ?? [], enumerations: ssd.enumerations ?? [] };
             }
             if (isNestedType(component.type)) {
                 const nested = nestedSystems.get(component.name);
-                if (nested?.ssd) return { system: nested.ssd.system, readFile: nested.readText ?? readText, units: nested.ssd.units ?? [] };
+                if (nested?.ssd) return { system: nested.ssd.system, readFile: nested.readText ?? readText, units: nested.ssd.units ?? [], enumerations: nested.ssd.enumerations ?? [] };
             }
             return null;
         };
-        const resolved = resolveParameterValues(system, { readFile: (source, where) => readText(source, where), resolveSystem, units: allUnits });
+        const resolved = resolveParameterValues(system, { readFile: (source, where) => readText(source, where), resolveSystem, units: allUnits, enumerations: ssdEnumerations });
         for (const problem of resolved.problems) {
             report('refused', 'parameterFile', problem.origin, 'parameterFile', { detail: problem.error ? localizedMessage(problem.error) : '' });
         }
         for (const [name, entry] of resolved.values) {
             const target = paramTargets.get(name) ?? null;
             const convertUnit = (from, to, entryUnits) => resolveUnitConversion(from, to, [...entryUnits, ...allUnits]);
+            const targetFmuEnums = target?.enumerations ?? [];
+            const targetEnumerations = target?.connectorEnumeration
+                ? [...ssdEnumerations, ...targetFmuEnums]
+                : [...targetFmuEnums, ...ssdEnumerations];
             // SSP 2.0.1 §5.3.2: unit conversion runs before any linear transformation inside parameterNumber.
-            const number = parameterNumber(entry, { targetUnit: target?.unit ?? null, convertUnit });
+            const number = parameterNumber(entry, { targetUnit: target?.unit ?? null, convertUnit, targetEnumeration: target?.enumeration ?? null, enumerations: ssdEnumerations, targetEnumerations });
             if (number.reason && number.reason !== 'unitConversion') {
-                const notYet = number.reason === 'enumeration';
-                report(notYet ? 'notYet' : 'refused', 'parameter', name, `value.${number.reason}`, { ...(notYet ? { stage: 3 } : {}), ...(number.type ? { detail: number.type } : {}), origin: entry.origin });
+                const detail = number.detail ?? number.type;
+                report('refused', 'parameter', name, `value.${number.reason}`, { ...(detail ? { detail } : {}), origin: entry.origin });
                 continue;
             }
             if (!target) { report('refused', 'parameter', name, 'valueMatchesNothing', { origin: entry.origin }); continue; }
@@ -684,14 +1161,12 @@ function sspProjectDocumentCore({
     }
 
     // ---- What else the file holds ------------------------------------------------------------------------------------------
-    if ((ssd.enumerations ?? []).length) report('notYet', 'enumerations', ssd.enumerations.map((item) => item.name).join(', '), 'enumerations', { stage: 3 });
-    if ((system.signalDictionaries ?? []).length) report('notYet', 'signalDictionary', system.signalDictionaries.map((item) => item.name).join(', '), 'signalDictionary', { stage: 3 });
     for (const note of system.notes ?? []) report('notKept', 'note', note.text, 'note');
     const experiment = ssd.defaultExperiment;
     if (experiment?.startTime && experiment.startTime !== 0) report('notKept', 'experiment', String(experiment.startTime), 'startTime', { detail: String(experiment.startTime) });
 
     // ---- Layout ------------------------------------------------------------------------------------------------------------
-    layOut(fmuNodes, nestedEntries, portNodes, document);
+    layOut(fmuNodes, nestedEntries, portNodes.filter((entry) => !entry.isBridge), dictNodes, document);
 
     // ---- The run -----------------------------------------------------------------------------------------------------------
     const runConfiguration = runConfigurationFor(allStepNodes, experiment, newId);
@@ -714,7 +1189,8 @@ function sspProjectDocumentCore({
     document.sspImport = record;
     return {
         document, report: record, name: projectName,
-        allPortsOf, allSinks, allStepNodes, elementNodes, systemConnectors, paramTargets
+        allPortsOf, allSinks, allStepNodes, elementNodes, systemConnectors, paramTargets,
+        externalDictBridges: externalDictBridges.filter((bridge) => bridge.direction === 'in' || bridge.writerNames.length > 0)
     };
 
     function setBinding(node, binding) {
@@ -909,12 +1385,13 @@ export async function importSspSystem(pkg, { ssdName = pkg.ssds[0], prepareFmu, 
     return sspProjectDocument({ ssd, ssdName, fileName: pkg.fileName, fmus, nestedSystems, readText: packageTextReader(pkg) });
 }
 
-// Places the nodes and nested component instances: by their element geometry where the file gives it (centre of the rectangle, in
+// Places the nodes, nested component instances and dictionary nodes: by their element geometry where the file gives it (centre of the rectangle, in
 // canvas units, centred on the origin), in a row below for the rest; In ports stacked left of everything and Out ports right of it.
-function layOut(fmuNodes, nestedEntries, portNodes, document) {
+function layOut(fmuNodes, nestedEntries, portNodes, dictNodes, document) {
     const items = [
         ...fmuNodes.map((entry) => ({ kind: 'fmu', element: entry.element, target: entry.node })),
-        ...nestedEntries.map((entry) => ({ kind: 'nested', element: entry.element, entry }))
+        ...nestedEntries.map((entry) => ({ kind: 'nested', element: entry.element, entry })),
+        ...dictNodes.map((node) => ({ kind: 'dict', element: {}, target: node }))
     ];
     const placed = items.filter((item) => item.element.geometry);
     const centre = (geometry) => [(geometry.x1 + geometry.x2) / 2, (geometry.y1 + geometry.y2) / 2];
@@ -925,7 +1402,7 @@ function layOut(fmuNodes, nestedEntries, portNodes, document) {
         middle = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
     }
     const setItemPosition = (item, position) => {
-        if (item.kind === 'fmu') {
+        if (item.kind === 'fmu' || item.kind === 'dict') {
             const live = document.nodes.find((candidate) => candidate.id === item.target.id);
             if (live) live.position = position;
             item.target.position = position;
@@ -936,7 +1413,7 @@ function layOut(fmuNodes, nestedEntries, portNodes, document) {
             shiftInstanceSubtree(document, item.entry.subsystemId, position);
         }
     };
-    const itemPosition = (item) => (item.kind === 'fmu' ? item.target.position : item.entry.position);
+    const itemPosition = (item) => (item.kind === 'fmu' || item.kind === 'dict' ? item.target.position : item.entry.position);
     for (const item of placed) {
         const [x, y] = centre(item.element.geometry);
         setItemPosition(item, [round((x - middle[0]) * canvasUnitsPerMillimetre), round((y - middle[1]) * canvasUnitsPerMillimetre), 0]);
@@ -946,7 +1423,7 @@ function layOut(fmuNodes, nestedEntries, portNodes, document) {
     unplaced.forEach((item, index) => { setItemPosition(item, [round((index - (unplaced.length - 1) / 2) * rowStep), lowest, 0]); });
     const xs = items.map((item) => itemPosition(item)[0]);
     const ys = items.map((item) => itemPosition(item)[1]);
-    const left = (xs.length ? Math.min(...xs) : 0) - portMargin;
+    const left = (xs.length ? Math.min(...xs) : 0) - inPortMargin;
     const right = (xs.length ? Math.max(...xs) : 0) + portMargin;
     const top = ys.length ? Math.max(...ys) : 0;
     for (const direction of ['in', 'out']) {

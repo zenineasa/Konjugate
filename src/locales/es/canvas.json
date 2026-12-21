@@ -337,5 +337,7 @@
     "toolstrip.selectionActions": "Acciones de la selección",
     "toolstrip.statusText": "Modelo listo",
     "toolstrip.transform": "Transformar",
-    "toolstrip.undoButtonLabel": "Deshacer"
+    "toolstrip.undoButtonLabel": "Deshacer",
+    "canvas.subsystem.placeholderTag": "Marcador",
+    "canvas.subsystem.placeholderTitle": "Componente marcador de posición sin implementación; abra su tarjeta para reemplazarlo por su FMU."
 }

@@ -91,5 +91,7 @@
     "canvas.paste.linked": "In the status bar, after a copied subsystem that follows a component file is pasted: it still follows it. {link} is the file's name.",
     "canvas.paste.linkedToLibrary": "In the status bar, after a copied subsystem that follows a component in my library is pasted: it still follows it.",
     "canvas.paste.ownCopy": "In the status bar, after a copied subsystem is pasted as a copy of its own, following nothing.",
-    "canvas.terminal.portMoved": "In the status bar, after the terminal of one of the model's own ports is dragged elsewhere on the model's block (one undo step)."
+    "canvas.terminal.portMoved": "In the status bar, after the terminal of one of the model's own ports is dragged elsewhere on the model's block (one undo step).",
+    "canvas.subsystem.placeholderTag": "Short pill badge on a placeholder component box on the canvas (imported from SSP without a runnable implementation).",
+    "canvas.subsystem.placeholderTitle": "Tooltip on the Placeholder pill badge on a component box on the canvas."
 }

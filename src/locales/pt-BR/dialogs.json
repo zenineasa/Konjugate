@@ -323,6 +323,7 @@
     "dialogs.placeInWindow.placeInWindowTitle": "Componente",
     "dialogs.placeInWindow.savingFirst": "Salvando primeiro: ele é inserido vinculado ao seu arquivo",
     "dialogs.placeInWindow.sent": "{name} enviado para {window}: insira-o lá",
+    "dialogs.replaceFmu.changesAllInstances": "{count, plural, one {Isso altera a única instância de {name}.} other {Isso altera todas as # instâncias de {name}: elas compartilham um mesmo componente.} many {Isso altera todas as # instâncias de {name}: elas compartilham um mesmo componente.}}",
     "dialogs.replaceFmu.chooseAnFmuExported": "Escolha uma FMU exportada deste componente, ou qualquer FMU cujas entradas e saídas tenham os nomes das portas dele. Cada conexão passa para o terminal da FMU de mesmo nome, e os valores dos parâmetros expostos vão para os parâmetros da FMU de mesmo nome; um único desfazer traz a instância de volta.",
     "dialogs.replaceFmu.compared": "A simulação dela é comparada com a simulação guardada da instância, saída por saída, assim que você a executar.",
     "dialogs.replaceFmu.inYourLibraryMatching": "Na sua biblioteca, correspondendo às portas dele",

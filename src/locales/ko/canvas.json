@@ -337,5 +337,7 @@
     "toolstrip.selectionActions": "선택 항목 작업",
     "toolstrip.statusText": "모델 준비됨",
     "toolstrip.transform": "변환",
-    "toolstrip.undoButtonLabel": "실행 취소"
+    "toolstrip.undoButtonLabel": "실행 취소",
+    "canvas.subsystem.placeholderTag": "자리 표시자",
+    "canvas.subsystem.placeholderTitle": "구현이 없는 자리 표시자 구성 요소입니다. 카드를 열어 FMU로 교체하세요."
 }

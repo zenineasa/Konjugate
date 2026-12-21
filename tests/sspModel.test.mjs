@@ -209,7 +209,8 @@ test('Parameter bindings: a later binding wins at one level, the system over its
     assert.equal(value('Q.on'), 1);
     assert.equal(value('Q.count'), 7);
     assert.deepEqual(parameterNumber(resolved.values.get('Q.label')), { reason: 'type', type: 'String' });
-    assert.deepEqual(parameterNumber(resolved.values.get('Q.mode')), { reason: 'enumeration' });
+    assert.deepEqual(parameterNumber(resolved.values.get('Q.mode')), { reason: 'enumerationUnknown', detail: 'on' });
+    assert.deepEqual(parameterNumber(resolved.values.get('Q.mode'), { targetEnumeration: 'Mode', enumerations: read.enumerations }), { value: 1 });
     assert.deepEqual(parameterNumber(resolved.values.get('Q.vector')), { reason: 'array' });
     assert.ok(resolved.values.has('Nobody.k'), 'a value naming nothing is still listed (the import reports it)');
     assert.deepEqual(resolved.problems.map((problem) => problem.origin), ['resources/InsideFmu.ssv'], 'a file that cannot be read is a problem, by name');
@@ -353,4 +354,82 @@ test('resolveParameterValues: referencing component bindings win over referenced
     assert.equal(resolved.values.get('Sub.P.a').parameter.values[0], '2', 'referenced system beats inner component');
     assert.equal(resolved.values.get('Sub.P.b').parameter.values[0], '3', 'referencing component beats referenced system');
     assert.equal(resolved.values.get('Sub.P.c').parameter.values[0], '4', 'outer system beats referencing component');
+});
+
+test('Stage 3 SSD elements (abstract, Modelica, signal dictionaries, 64-bit enumerations) round-trip and validate against 2.0.1 XSD', { skip: schemaSkip }, async () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" xmlns:ssm="http://ssp-standard.org/SSP1/SystemStructureParameterMapping" xmlns:ssb="http://ssp-standard.org/SSP1/SystemStructureSignalDictionary" version="2.0" name="Stage3">
+  <ssd:System name="Stage3">
+    <ssd:Elements>
+      <ssd:Component name="Abstract">
+        <ssd:Connectors>
+          <ssd:Connector name="mode" kind="input"><ssc:Enumeration name="Mode"/></ssd:Connector>
+          <ssd:Connector name="y" kind="output"><ssc:Float64 unit="m"/></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+      <ssd:Component name="Mod" type="text/x-modelica" source="Modelica.Blocks.Math.Gain">
+        <ssd:Connectors>
+          <ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector>
+          <ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+      <ssd:SignalDictionaryReference name="BusRef" dictionary="Bus">
+        <ssd:Connectors>
+          <ssd:Connector name="speed" kind="inout"><ssc:Float64 unit="m/s"/></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:SignalDictionaryReference>
+    </ssd:Elements>
+    <ssd:Connections>
+      <ssd:Connection startElement="Abstract" startConnector="y" endElement="Mod" endConnector="u"/>
+    </ssd:Connections>
+    <ssd:SignalDictionaries>
+      <ssd:SignalDictionary name="Bus">
+        <ssb:SignalDictionary version="2.0">
+          <ssb:DictionaryEntry name="speed"><ssc:Float64 unit="m/s"/></ssb:DictionaryEntry>
+        </ssb:SignalDictionary>
+      </ssd:SignalDictionary>
+    </ssd:SignalDictionaries>
+  </ssd:System>
+  <ssd:Enumerations>
+    <ssc:Enumeration name="Mode">
+      <ssc:Item name="Off" value="0"/>
+      <ssc:Item name="Big" value="9007199254740993"/>
+    </ssc:Enumeration>
+  </ssd:Enumerations>
+</ssd:SystemStructureDescription>`;
+    const parsed = parseSsd(xml, 'Stage3.ssd');
+    assert.equal(parsed.enumerations[0].items[1].value, '9007199254740993', '64-bit integer preserved as exact string');
+    const written = writeSsd(parsed, { version: '2.0' });
+    await assertValid(written, 'ssd', '2.0', 'Stage 3 SSD');
+    const reparsed = parseSsd(written, 'Stage3.ssd');
+    assert.deepEqual(reparsed, parsed, 'read -> write -> read produces identical model');
+
+    // Enumeration parameter & EnumerationMappingTransformation by item name.
+    const ssv = parseSsv(`<?xml version="1.0" encoding="UTF-8"?>
+<ssv:ParameterSet xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssv="http://ssp-standard.org/SSP1/SystemStructureParameterValues" version="2.0" name="Enums">
+  <ssv:Parameters>
+    <ssv:Parameter name="mode"><ssv:Enumeration value="Run" name="SrcMode"/></ssv:Parameter>
+  </ssv:Parameters>
+  <ssv:Enumerations>
+    <ssc:Enumeration name="SrcMode"><ssc:Item name="Idle" value="0"/><ssc:Item name="Run" value="1"/></ssc:Enumeration>
+    <ssc:Enumeration name="DstMode"><ssc:Item name="Stopped" value="10"/><ssc:Item name="Active" value="20"/></ssc:Enumeration>
+  </ssv:Enumerations>
+</ssv:ParameterSet>`);
+    await assertValid(writeSsv(ssv, { version: '2.0' }), 'ssv', '2.0', 'Enum SSV');
+    assert.deepEqual(parameterNumber({ parameter: ssv.parameters[0], enumerations: ssv.enumerations }), { value: 1 });
+    assert.deepEqual(parameterNumber({
+        parameter: ssv.parameters[0],
+        enumerations: ssv.enumerations,
+        transformation: { kind: 'enumeration', entries: [{ source: 'Idle', target: 'Stopped' }, { source: 'Run', target: 'Active' }] }
+    }, { targetEnumeration: 'DstMode' }), { value: 20 });
+    assert.deepEqual(parameterNumber({
+        parameter: { type: 'Enumeration', enumeration: 'Mode', values: ['Big'] },
+        enumerations: parsed.enumerations
+    }), { reason: 'enumerationRange', detail: 'Mode.Big = 9007199254740993' });
+    // Enumeration parameter with EnumerationMappingTransformation and no matching MapEntry is refused (never falls back to unmapped value).
+    assert.deepEqual(parameterNumber({
+        parameter: { type: 'Enumeration', enumeration: 'SrcMode', values: ['Run'] },
+        enumerations: ssv.enumerations,
+        transformation: { kind: 'enumeration', entries: [{ source: 'Idle', target: 'Stopped' }] }
+    }, { targetEnumeration: 'DstMode' }), { reason: 'enumerationUnknown', detail: 'SrcMode.Run' });
 });

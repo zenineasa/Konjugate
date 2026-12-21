@@ -1157,5 +1157,13 @@
     "cards.equation.tolerance.default": "Default ({tolerance})",
     "cards.equation.tolerance.explanation": "Equal when they differ by at most this, times the larger of 1 and their size.",
     "cards.equation.tolerance.problem": "Write a number of at least 0, such as {examples}.",
-    "cards.equation.tolerance.goTo": "Go to the comparison"
+    "cards.equation.tolerance.goTo": "Go to the comparison",
+    "cards.subsystem.placeholder.heading": "No implementation yet",
+    "cards.subsystem.placeholder.abstract": "Its output ports hold their start values (0 if none) until you replace it with its FMU.",
+    "cards.subsystem.placeholder.modelica": "Konjugate cannot run Modelica source ({detail}); export it as an FMU and replace this placeholder.",
+    "cards.subsystem.placeholder.modelExchangeOnly": "This FMU offers only Model Exchange. Konjugate runs FMUs as Co-Simulation; export a Co-Simulation FMU and replace this placeholder.",
+    "cards.subsystem.placeholder.implementation": "This component asks for {detail}. Konjugate runs FMUs as Co-Simulation; replace this placeholder with a Co-Simulation FMU.",
+    "cards.subsystem.placeholder.replace": "Replace with its FMU…",
+    "cards.subsystem.placeholder.linkedDisabled": "This placeholder is inside a linked component; open that component to replace it with its FMU.",
+    "cards.subsystem.placeholder.linkedInside": "{reason} This placeholder is inside a linked component; open that component to replace it with its FMU."
 }

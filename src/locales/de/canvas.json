@@ -337,5 +337,7 @@
     "toolstrip.selectionActions": "Aktionen für die Auswahl",
     "toolstrip.statusText": "Modell bereit",
     "toolstrip.transform": "Transformieren",
-    "toolstrip.undoButtonLabel": "Rückgängig"
+    "toolstrip.undoButtonLabel": "Rückgängig",
+    "canvas.subsystem.placeholderTag": "Platzhalter",
+    "canvas.subsystem.placeholderTitle": "Platzhalter-Komponente ohne Implementierung; öffnen Sie ihre Karte, um sie durch ihre FMU zu ersetzen."
 }

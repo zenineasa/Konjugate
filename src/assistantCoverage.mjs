@@ -324,7 +324,8 @@ export const assistantCoverage = Object.freeze([
         label: 'makes', operations: ['addSubsystem', 'placeComponent', 'updateSubsystem'], context: 'subsystems[].instances', rule: 'subsystems'
     },
     { id: 'componentLink', paths: ['subsystemDefinitions[].link'], label: 'makes', operations: ['placeComponent', 'updateSubsystem'], context: 'subsystems[].linked', rule: 'subsystems' },
-    { id: 'sspOrigin', paths: ['subsystemDefinitions[].sspOrigin'], label: 'leaves', why: 'whether a component definition came from a nested SSP System, SSD or package, kept for export' },
+    { id: 'sspOrigin', paths: ['subsystemDefinitions[].sspOrigin'], label: 'leaves', why: 'whether a component definition came from a nested SSP System, SSD, package, or placeholder (abstract/Modelica/ME/SE), kept for export' },
+    { id: 'sspSignalDictionary', fields: ['nodes[].states[].sspSignalDictionary', 'nodes[].states[].sspSignalDictionaryEntry', 'nodes[].states[].sspEnumeration', 'sharedParameters[].sspEnumeration'], label: 'leaves', why: 'SSP signal dictionary and enumeration metadata kept on states and shared parameters for export' },
     { id: 'instanceParameterValues', paths: ['subsystems[].parameterValues'], label: 'makes', operations: ['updateSubsystem'], context: 'subsystems[].parameters', rule: 'subsystems' },
     { id: 'exposedParameters', fields: ['sharedParameters[].exposed'], label: 'makes', operations: ['exposeParameter'], context: 'subsystems[].parameters', rule: 'subsystems' },
     // Written by the app as it expands a definition into the model: each entity's id in the definition's document, and the instance a

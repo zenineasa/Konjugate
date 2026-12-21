@@ -337,5 +337,7 @@
     "toolstrip.selectionActions": "Azioni sulla selezione",
     "toolstrip.statusText": "Modello pronto",
     "toolstrip.transform": "Trasforma",
-    "toolstrip.undoButtonLabel": "Annulla"
+    "toolstrip.undoButtonLabel": "Annulla",
+    "canvas.subsystem.placeholderTag": "Segnaposto",
+    "canvas.subsystem.placeholderTitle": "Componente segnaposto senza implementazione; apri la sua scheda per sostituirlo con la sua FMU."
 }

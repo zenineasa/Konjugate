@@ -337,5 +337,7 @@
     "toolstrip.selectionActions": "Ações da seleção",
     "toolstrip.statusText": "Modelo pronto",
     "toolstrip.transform": "Transformar",
-    "toolstrip.undoButtonLabel": "Desfazer"
+    "toolstrip.undoButtonLabel": "Desfazer",
+    "canvas.subsystem.placeholderTag": "Reservado",
+    "canvas.subsystem.placeholderTitle": "Componente reservado sem implementação; abra o cartão para substituí-lo pela sua FMU."
 }

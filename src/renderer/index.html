@@ -250,6 +250,7 @@
             <span class="contextKicker" data-i18n="dialogs.replaceFmu.replaceWithItsFmu">Replace with its FMU</span>
             <strong id="replaceFmuTitle" data-i18n="dialogs.replaceFmu.replaceFmuTitle">Replace with its FMU</strong>
             <p class="builderHint" data-i18n="dialogs.replaceFmu.chooseAnFmuExported">Choose an FMU exported from this component, or any FMU whose inputs and outputs have its ports' names. Each connection moves to the FMU's terminal of the same name and its exposed parameters' values go to the FMU's parameters of the same name; one undo brings the instance back.</p>
+            <p id="replaceFmuReach" class="replaceFmuReach" hidden></p>
             <div id="replaceFmuLibrary" hidden>
                 <span class="contextKicker" data-i18n="dialogs.replaceFmu.inYourLibraryMatching">In your library, matching its ports</span>
                 <div id="replaceFmuLibraryList" class="replaceFmuLibraryList"></div>
@@ -1557,6 +1558,11 @@
         <div id="subsystemEditor" class="contextCard editorCard subsystemEditor hidden">
             <header><div><span class="contextKicker" data-i18n="cards.subsystem.subsystem">Subsystem</span><strong id="subsystemEditorHeading" data-i18n="cards.subsystem.subsystemEditorHeading">Subsystem</strong></div><button data-close-card type="button">×</button></header>
             <div class="resultReadOnlyNotice" data-result-readonly hidden><strong data-i18n="cards.subsystem.resultsModeModelLocked">Results mode · Model locked</strong><span data-i18n="cards.subsystem.closeResultsToMake">Close results to make changes.</span></div>
+            <div id="subsystemPlaceholderNotice" class="subsystemPlaceholderNotice" hidden>
+                <strong id="subsystemPlaceholderHeading" data-i18n="cards.subsystem.placeholder.heading">No implementation yet</strong>
+                <p id="subsystemPlaceholderText"></p>
+                <button id="subsystemPlaceholderReplace" class="doneButton" type="button" data-i18n="cards.subsystem.placeholder.replace">Replace with its FMU…</button>
+            </div>
             <section>
                 <label class="editorField"><span data-i18n="common.name">Name</span><input id="subsystemEditorName" autocomplete="off" maxlength="120"></label>
                 <p id="subsystemEditorSummary" class="builderHint"></p>

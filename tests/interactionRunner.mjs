@@ -12866,6 +12866,7 @@ export async function runInteractionTests(driver) {
             let before = driver.allHandles();
             const review = await driver.answerDialog({ button: tr('common.cancel') }, () => driver.simulateOsFileOpen(path));
             assert.equal(await evaluate(window, `document.querySelector('#extensionsDialog').open`), true, 'The opened package did not open Extensions.');
+            assert.equal(await evaluate(window, `document.querySelector('[data-extensions-tab="plugin"]').classList.contains('active')`), true, 'Extensions did not open on Plugins for a .kjp.');
             assert.deepEqual(driver.allHandles(), before, 'The package opened a window of its own.');
             assert.equal(review.message, tr('dialog.installNamed', { name: 'Opened Node' }));
             assert.match(review.detail, /Opened Node 1\.0\.0/);

@@ -1965,7 +1965,7 @@ async function openedFilePayload(path) {
     const kind = openedFileKind(path);
     if (kind === 'ssp') return sspOpenOffer(path);
     if (kind === 'fmu') return { openFmu: { path, fileName: basename(path) } };
-    if (kind === 'addon' || kind === 'plugin') return { installPackage: { token: pendingPackageInstalls.put(path) } };
+    if (kind === 'addon' || kind === 'plugin') return { installPackage: { token: pendingPackageInstalls.put(path), packageType: kind } };
     return readProjectFilePayload(path);
 }
 
@@ -2768,16 +2768,18 @@ ipcMain.handle('packageInstallOffered', (event, { token } = {}) => {
     return installPackageAtPath(getWindowFromEvent(event), path);
 });
 // The window in front takes it once it has loaded (its Extensions dialog opens on it); with none, a new window asks for it as it starts.
+// `packageType` ('addon' or 'plugin', by its extension) opens Extensions on that tab, so the list behind the review is the one it joins.
 function offerPackageFromOutside(path) {
     const token = pendingPackageInstalls.put(path);
+    const packageType = openedFileKind(path);
     const focused = BrowserWindow.getFocusedWindow();
     const window = (focused && projectWindows.has(focused) ? focused : null) ?? [...projectWindows].find((candidate) => !candidate.isDestroyed());
     if (window && !window.webContents.isLoading()) {
         bringToFront(window);
-        window.webContents.send('packageInstallAsked', { token });
+        window.webContents.send('packageInstallAsked', { token, packageType });
         return;
     }
-    createProjectWindow(Promise.resolve({ installPackage: { token } }));
+    createProjectWindow(Promise.resolve({ installPackage: { token, packageType } }));
 }
 
 // The review and install of a package at `path` (Install package…, or one opened from outside): refused before the review if this

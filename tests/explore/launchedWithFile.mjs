@@ -29,6 +29,7 @@ export async function explore(driver, { window, waitFor, sleep, log }) {
     } else if (which === 'package') {
         // Extensions opens in the first window, and the review is asked over it; cancelled, nothing is installed.
         await waitFor(window, `document.querySelector('#extensionsDialog')?.open`, 'The package given at launch did not open Extensions.', 60000);
+        assert.equal(await window.evaluate(`document.querySelector('[data-extensions-tab="plugin"]').classList.contains('active')`), true, 'Extensions did not open on Plugins for a .kjp.');
         let review = null;
         for (let attempt = 0; attempt < 200 && !review; attempt += 1) {
             review = driver.nativeDialogs().find((record) => record.kind === 'message' && /Launched Node 1\.0\.0/.test(record.detail ?? '')) ?? null;

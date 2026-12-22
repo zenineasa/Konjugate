@@ -27318,7 +27318,8 @@ async function loadDiscoverRegistry({ force = false } = {}) {
     }
 }
 
-async function openExtensionsDialog() {
+// `tab` opens it on that tab ('addon' or 'plugin'), as a package opened from outside does; otherwise on updates when there are some.
+async function openExtensionsDialog({ tab = null } = {}) {
     try {
         await refreshExtensionsList();
     } catch (error) {
@@ -27329,8 +27330,8 @@ async function openExtensionsDialog() {
     // The title bar badge says there are updates; opening the dialog from it lands on them, with the first
     // one selected so its detail and Update button are already showing.
     const firstOutdated = installedOutdated()[0];
-    extensionsTab = firstOutdated ? 'updates' : 'addon';
-    extensionsSelectedKey = firstOutdated ? extensionsPackageKey(firstOutdated) : null;
+    extensionsTab = tab ?? (firstOutdated ? 'updates' : 'addon');
+    extensionsSelectedKey = !tab && firstOutdated ? extensionsPackageKey(firstOutdated) : null;
     discoverSelectedPrefix = null;
     $('#extensionsRestartNotice').hidden = true;
     $('#extensionsDiscoverStale').hidden = true;
@@ -27471,9 +27472,21 @@ async function installPackageWith(install) {
     }
 }
 
-// A package opened from outside: Extensions opens, and main shows the review over it.
-async function installOfferedPackage({ token }) {
-    if (!$('#extensionsDialog').open) await openExtensionsDialog();
+// A package opened from outside: Extensions opens on its tab (add-ons or plugins), and main shows the review over it.
+async function installOfferedPackage({ token, packageType = null }) {
+    const tab = ['addon', 'plugin'].includes(packageType) ? packageType : null;
+    if (!$('#extensionsDialog').open) await openExtensionsDialog({ tab });
+    else if (tab) {
+        extensionsMode = 'installed';
+        extensionsTab = tab;
+        extensionsSelectedKey = null;
+        $$('.extensionsModes .extensionsTab').forEach((mode) => mode.classList.toggle('active', mode.dataset.extensionsMode === extensionsMode));
+        $('#extensionsTabs').hidden = false;
+        $('#extensionsDomains').hidden = true;
+        $$('#extensionsTabs .extensionsTab').forEach((each) => each.classList.toggle('active', each.dataset.extensionsTab === extensionsTab));
+        renderExtensionsResults();
+        renderExtensionsDetail();
+    }
     await installPackageWith(() => window.extensions.installOffered(token));
 }
 window.extensions?.onInstallAsked?.((request) => { void installOfferedPackage(request); });
@@ -27825,8 +27838,8 @@ $('#tutorialsSearch').addEventListener('input', renderTutorialsList);
 // Enter in the search field would submit the dialog's form, which closes it.
 $('#tutorialsSearch').addEventListener('keydown', (event) => { if (event.key === 'Enter') event.preventDefault(); });
 
-$('#extensionsButton').addEventListener('click', openExtensionsDialog);
-$('#extensionsTitleButton').addEventListener('click', openExtensionsDialog);
+$('#extensionsButton').addEventListener('click', () => openExtensionsDialog());
+$('#extensionsTitleButton').addEventListener('click', () => openExtensionsDialog());
 $('#saveButton').addEventListener('click', () => saveProject());
 $('#saveEncryptedButton').addEventListener('click', async (event) => {
     if (!currentProjectPassword) {

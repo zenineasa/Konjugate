@@ -4,6 +4,7 @@
 
 #include "executionPlan.hpp"
 #include <memory>
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -126,6 +127,10 @@ private:
 };
 
 bool planRequiresProviders(const ExecutionPlan& plan);
+
+// A digest of every file in the C++ SDK's include folder, part of a compiled program's cache key: a program is compiled with those
+// headers (an imported FMU's whole driver among them), so a Konjugate that changes one builds it again. Read once a folder a process.
+std::string sdkHeadersDigest(const std::filesystem::path& includeDirectory);
 
 // Check program (docs/programs.md, "Testing a program"): a version 2 program loaded as a run loads it, and the standard checks run on it
 // at `time` with these inputs (by key; one not given reads its default, or 0): every port declared once with a key a file can bind;

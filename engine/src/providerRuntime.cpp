@@ -155,7 +155,7 @@ std::string buildCppProvider(const std::string& source, const ProviderConfigurat
 
     // The compiler, its version and its whole argument list are part of the key (docs/proposals/oneCompilerEveryPlatform.md,
     // recommendation 5): a build by another compiler, an updated one or other flags is never reused.
-    const auto hash = sha256Hex(source + '\0' + glueContent + '\0' +
+    const auto hash = sha256Hex(source + '\0' + glueContent + '\0' + sdkHeadersDigest(sdkRoot / "include") + '\0' +
         cppToolchain::nativeArtifactIdentity(sdkRoot / "include", sharedLibrary, config.cppCompiler, needsDynamicLoaderLibrary));
     const std::filesystem::path buildRoot = config.buildDirectory.empty()
         ? std::filesystem::temp_directory_path() / "konjugateProviders"
@@ -188,6 +188,31 @@ std::string buildCppProvider(const std::string& source, const ProviderConfigurat
 }
 
 } // anonymous namespace
+
+std::string sdkHeadersDigest(const std::filesystem::path& includeDirectory) {
+    static std::mutex mutex;
+    static std::unordered_map<std::string, std::string> digests;
+    const auto key = includeDirectory.generic_u8string();
+    const std::scoped_lock lock(mutex);
+    if (const auto found = digests.find(std::string(key.begin(), key.end())); found != digests.end()) return found->second;
+    // Each file's path in the folder and its bytes, in the order of their paths, so the digest is the same wherever the folder is.
+    std::vector<std::pair<std::string, std::filesystem::path>> files;
+    std::error_code error;
+    for (std::filesystem::recursive_directory_iterator entry(includeDirectory, error), end; !error && entry != end; entry.increment(error)) {
+        if (!entry->is_regular_file(error)) continue;
+        const auto relative = entry->path().lexically_relative(includeDirectory).generic_u8string();
+        files.emplace_back(std::string(relative.begin(), relative.end()), entry->path());
+    }
+    std::sort(files.begin(), files.end());
+    std::string all;
+    for (const auto& [relative, path] : files) {
+        std::ifstream stream(path, std::ios::binary);
+        all += relative + '\0' + std::string((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>()) + '\0';
+    }
+    const auto digest = sha256Hex(all);
+    digests.emplace(std::string(key.begin(), key.end()), digest);
+    return digest;
+}
 
 class ProviderBackend {
 public:

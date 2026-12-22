@@ -7,6 +7,7 @@
 #include "providerRuntime.hpp"
 #include <boost/property_tree/json_parser.hpp>
 #include <cstdio>
+#include <fstream>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -442,7 +443,64 @@ void importedFmuIsLocatedInTheFolderTheEngineGives() {
         refused = std::string(error.what()).find("KONJUGATE_FMU_DIRECTORY") != std::string::npos;
     }
     require(refused, "An FMU loaded by a run that did not say where installed FMUs are should be refused, saying so.");
+#else
+    // On Windows the folder goes through the environment as wide text, and comes back in UTF-8 whatever the computer's code page.
+    const auto locate = [](const std::string& directory, const std::string& resources, bool fmi3) {
+        konjugate::ProviderConfiguration configuration;
+        configuration.fmuDirectory = directory;
+        konjugate::ProviderRuntime runtime(configuration);
+        konjugate::fmi::ImportedFmuSpec spec;
+        spec.modelName = "Decay";
+        spec.binaryPath = "fmus/{221063D2-EF4A}/1.0.0/binaries/x86_64-windows/Decay.dll";
+        spec.resourceLocation = resources;
+        return konjugate::fmi::locate(spec, fmi3);
+    };
+    const std::string folder = "C:\\Users\\ada\\AppData\\Roaming\\Konjugate\\packages";
+    const auto fmi2 = locate(folder, "fmus/{221063D2-EF4A}/1.0.0/resources", false);
+    require(fmi2.binaryPath == folder + "\\fmus\\{221063D2-EF4A}\\1.0.0\\binaries\\x86_64-windows\\Decay.dll", "The FMU's binary was not found in the folder given: " + fmi2.binaryPath);
+    require(fmi2.resourceLocation == "file:///C:/Users/ada/AppData/Roaming/Konjugate/packages/fmus/%7B221063D2-EF4A%7D/1.0.0/resources",
+        "FMI 2.0's resources were not the file: URI the host wrote: " + fmi2.resourceLocation);
+    require(locate(folder, "fmus/{221063D2-EF4A}/1.0.0/resources", true).resourceLocation == folder + "\\fmus\\{221063D2-EF4A}\\1.0.0\\resources\\",
+        "FMI 3.0's resources were not an absolute path ending in a separator.");
+    require(locate(folder, "", true).resourceLocation.empty(), "An FMI 3.0 FMU without resources was given some.");
+    // A user name with letters outside any one code page: the binary and FMI 3.0's resources in UTF-8, FMI 2.0's URI as Node writes it.
+    const std::string odd = "C:\\Users\\na\xc3\xafve \xe4\xb8\xad\xe6\x96\x87\\packages";
+    const auto oddFmi2 = locate(odd, "resources", false);
+    require(oddFmi2.binaryPath == odd + "\\fmus\\{221063D2-EF4A}\\1.0.0\\binaries\\x86_64-windows\\Decay.dll", "A binary in a folder named outside ASCII was not named in UTF-8: " + oddFmi2.binaryPath);
+    require(oddFmi2.resourceLocation == "file:///C:/Users/na%C3%AFve%20%E4%B8%AD%E6%96%87/packages/resources", "A URI of a path outside ASCII differs from Node's: " + oddFmi2.resourceLocation);
+    require(locate(odd, "resources", true).resourceLocation == odd + "\\resources\\", "FMI 3.0's resources in a folder named outside ASCII were not in UTF-8.");
+    ::_wputenv_s(L"KONJUGATE_FMU_DIRECTORY", L"");
+    bool refused = false;
+    try {
+        static_cast<void>(konjugate::fmi::locate(konjugate::fmi::ImportedFmuSpec{"fmi.x", "Decay", "x", "Decay.dll", "", {}}, false));
+    } catch (const std::runtime_error& error) {
+        refused = std::string(error.what()).find("KONJUGATE_FMU_DIRECTORY") != std::string::npos;
+    }
+    require(refused, "An FMU loaded by a run that did not say where installed FMUs are should be refused, saying so.");
 #endif
+}
+
+// A compiled program's cache key has a digest of the SDK's headers: the same headers anywhere give the same digest, and a changed or
+// added header another, so a Konjugate whose headers changed (the FMU driver above, say) does not reuse programs built with the old.
+void sdkHeadersDigestFollowsTheHeadersContents() {
+    const auto root = std::filesystem::temp_directory_path() / "konjugateSdkHeadersDigest";
+    std::filesystem::remove_all(root);
+    const auto write = [](const std::filesystem::path& file, const std::string& text) {
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary) << text;
+    };
+    for (const char* folder : {"a", "b", "c", "d"}) {
+        write(root / folder / "konjugate" / "fmiImportedNode.hpp", "// driver\n");
+        write(root / folder / "executionPlan.hpp", "// plan\n");
+    }
+    write(root / "c" / "konjugate" / "fmiImportedNode.hpp", "// driver, fixed\n");
+    write(root / "d" / "konjugate" / "fmiDynamicLoad.hpp", "// loader\n");
+    const auto a = konjugate::sdkHeadersDigest(root / "a");
+    require(a.size() == 64, "The SDK headers' digest is not a SHA-256.");
+    require(konjugate::sdkHeadersDigest(root / "b") == a, "The same headers in another folder gave another digest.");
+    require(konjugate::sdkHeadersDigest(root / "c") != a, "A changed header left the digest as it was.");
+    require(konjugate::sdkHeadersDigest(root / "d") != a, "An added header left the digest as it was.");
+    std::filesystem::remove_all(root);
 }
 
 void validatorAcceptsACompleteComputationalNodeProvider() {
@@ -1001,6 +1059,7 @@ int main() {
         nodeProviderReceivesASharedParametersValueLiveOverrideAndSchedule();
         nodeProviderReceivesAValueBindingThatNothingOverrides();
         importedFmuIsLocatedInTheFolderTheEngineGives();
+        sdkHeadersDigestFollowsTheHeadersContents();
         providerRuntimeExecutesNodeProviderPythonWorkerEndToEnd();
         providerRuntimeExecutesNodeProviderCppInProcessEndToEnd();
         providerRuntimeCheckpointsAndRestoresPrngStateBitForBit();

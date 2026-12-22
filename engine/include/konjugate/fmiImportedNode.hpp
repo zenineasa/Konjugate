@@ -61,7 +61,7 @@ struct ImportedFmuSpec {
     std::string providerId;
     std::string modelName;
     std::string instantiationToken;
-    // As generated: relative to KONJUGATE_FMU_DIRECTORY, with forward slashes; made absolute by locate() below before it is loaded.
+    // As generated: relative to KONJUGATE_FMU_DIRECTORY, with forward slashes; made absolute, in UTF-8, by locate() below before it is loaded.
     std::string binaryPath;
     // As generated: the resources directory relative to KONJUGATE_FMU_DIRECTORY, or empty when an FMI 3.0 FMU has none. Made by
     // locate() into what the FMU is instantiated with: FMI 2.0 its file: URI, FMI 3.0 its absolute path ending in a separator.
@@ -105,7 +105,8 @@ inline std::string fileUri(const std::filesystem::path& directory) {
 // The spec with its binary and resources made absolute in the folder installed FMUs are in.
 inline ImportedFmuSpec locate(ImportedFmuSpec spec, bool fmi3) {
     const auto directory = installedFmuDirectory(spec.modelName);
-    spec.binaryPath = (directory / utf8Path(spec.binaryPath)).make_preferred().string();
+    const auto binary = (directory / utf8Path(spec.binaryPath)).make_preferred().u8string(); // UTF-8, opened through utf8Path
+    spec.binaryPath.assign(binary.begin(), binary.end());
     if (!spec.resourceLocation.empty()) {
         const auto resources = (directory / utf8Path(spec.resourceLocation)).make_preferred().lexically_normal();
         if (fmi3) {
@@ -349,7 +350,7 @@ private:
 class ImportedFmu2 final : public ImportedFmuBase {
 public:
     explicit ImportedFmu2(ImportedFmuSpec spec)
-        : ImportedFmuBase(locate(std::move(spec), false)), library_(spec_.binaryPath), api_(library_),
+        : ImportedFmuBase(locate(std::move(spec), false)), library_(utf8Path(spec_.binaryPath)), api_(library_),
           callbacks_{&ImportedFmu2::logger, &std::calloc, &std::free, nullptr, this} {}
 
     ~ImportedFmu2() override { release(); }
@@ -486,7 +487,7 @@ private:
 
 class ImportedFmu3 final : public ImportedFmuBase {
 public:
-    explicit ImportedFmu3(ImportedFmuSpec spec) : ImportedFmuBase(locate(std::move(spec), true)), library_(spec_.binaryPath), api_(library_) {}
+    explicit ImportedFmu3(ImportedFmuSpec spec) : ImportedFmuBase(locate(std::move(spec), true)), library_(utf8Path(spec_.binaryPath)), api_(library_) {}
 
     ~ImportedFmu3() override { release(); }
 

@@ -9,6 +9,9 @@
 #include <stdexcept>
 #include <string>
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX // or <windows.h> makes min and max macros, breaking std::max in whatever includes this after it
+#endif
 #include <windows.h>
 #else
 #include <dlfcn.h>
@@ -28,8 +31,12 @@ class LoadedLibrary {
 public:
     explicit LoadedLibrary(const std::filesystem::path& path) {
 #ifdef _WIN32
-        handle_ = ::LoadLibraryA(path.string().c_str());
-        if (!handle_) throw std::runtime_error("Failed to load FMU shared library '" + path.string() + "'.");
+        // Wide, so a path with letters outside the computer's code page (a user name, say) opens as it is.
+        handle_ = ::LoadLibraryW(path.c_str());
+        if (!handle_) {
+            const auto text = path.u8string();
+            throw std::runtime_error("Failed to load FMU shared library '" + std::string(text.begin(), text.end()) + "'.");
+        }
 #else
         handle_ = ::dlopen(path.string().c_str(), RTLD_LOCAL | RTLD_NOW);
         if (!handle_) throw std::runtime_error("Failed to load FMU shared library '" + path.string() + "': " + std::string(::dlerror()));

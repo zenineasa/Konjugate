@@ -17813,8 +17813,9 @@ class Heater(Node):
             await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening the SSP showed no report.', 60000);
             assert.equal(await evaluate(window, `document.querySelector('#sspReportTitle').textContent`), tr('ssp.report.title', { name: 'TwoFmus' }));
             const groups = await evaluate(window, `Object.fromEntries([...document.querySelectorAll('#sspReportGroups ul')].map((list) => [list.dataset.kind, [...list.children].map((item) => item.textContent)]))`);
-            const connectorLine = (name, detail) => tr('ssp.report.line', { name, reason: tr('ssp.report.reason.connectorType', { detail, count: 0, stage: 0 }) });
-            assert.deepEqual(groups.refused, [connectorLine('Pass.String_input', 'String'), connectorLine('Pass.String_output', 'String'), connectorLine('Pass.Binary_input', 'Binary'), connectorLine('Pass.Binary_output', 'Binary')]);
+            // The connectors refused for the same reason are one line naming each.
+            const connectorLine = (names, detail) => tr('ssp.report.lineEach', { names: names.join(tr('common.listSeparator')), reason: tr('ssp.report.reason.connectorType', { detail, count: 0, stage: 0 }) });
+            assert.deepEqual(groups.refused, [connectorLine(['Pass.String_input', 'Pass.String_output'], 'String'), connectorLine(['Pass.Binary_input', 'Pass.Binary_output'], 'Binary')]);
             assert.equal(groups.notYet, undefined, 'no stage-3 items remain in notYet');
             await evaluate(window, `document.querySelector('#sspReportClose').click()`);
             await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'The report did not close.');
@@ -20210,6 +20211,9 @@ class Heater(Node):
                 // The export's notice listed what does not come back under the line that counts it, OMSimulator's annotation named by its tool.
                 const lost = await evaluate(window, `[...document.querySelectorAll('#exportSspNoticeLines > li > .exportSspLosses > li')].map((item) => item.textContent)`);
                 assert.ok(lost.includes(tr('sspExport.loss.annotationsOf', { count: 1, tools: 'org.openmodelica' })), `The notice did not name the annotation's tool: ${lost.join(' | ')}`);
+                // Pass's String connectors, refused when it was opened for the same reason, are one line naming each.
+                assert.ok(lost.includes(tr('sspExport.loss.refusedEach', { names: ['Pass.String_input', 'Pass.String_output'].join(tr('common.listSeparator')),
+                    reason: tr('ssp.report.reason.connectorType', { detail: 'String', count: 0, stage: 0 }) })), `The notice did not group the String connectors: ${lost.join(' | ')}`);
                 await evaluate(window, `document.querySelector('#closeExportSspNotice')?.click()`).catch(() => {});
             } else if (id === 'tuneController') {
                 assert.equal(saved.edges.find((edge) => edge.name === 'Position control').parameters.find((parameter) => parameter.symbol === 'gain').value, 10);

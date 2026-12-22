@@ -12241,14 +12241,38 @@ async function sspIncludedProject() {
     return { content, fileName: shownFilename(currentProjectFilename), password: currentProjectPassword ?? null };
 }
 
+// Items in groups of those that share a key (null: a group of its own), in the order each group first appears.
+function groupedBy(items, keyOf) {
+    const groups = new Map();
+    items.forEach((item, index) => {
+        const key = keyOf(item) ?? `\u0000${index}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+    });
+    return [...groups.values()];
+}
+
+// The names of a group of the SSP reports' items said once: at most six, then how many more.
+function sspGroupNames(names) {
+    const shown = names.slice(0, 6);
+    if (names.length > 6) shown.push(t('dialogs.exportCode.sspMore', { count: names.length - 6 }));
+    return joinList(shown);
+}
+
 // A line for each thing that does not come back when the package is opened (the import's refusals kept with the project, other
-// variants, other tools' annotations and extra files, a placeholder's file), at most ten, then how many more.
+// variants, other tools' annotations and extra files, a placeholder's file), at most ten, then how many more. Refusals for the same
+// reason (four String connectors) are one line naming each.
 function sspLossLines(losses) {
     // A list among the values (the tools of other tools' annotations) is said as a list.
     const values = (loss) => Object.fromEntries(Object.entries(loss.values ?? {}).map(([key, value]) => [key, Array.isArray(value) ? joinList(value) : value]));
-    const line = (loss) => t(loss.key, { ...values(loss), reason: loss.reason ? t(`ssp.report.reason.${loss.reason}`, { detail: loss.values.detail ?? '', count: 0, stage: 0 }) : '' });
-    const lines = losses.slice(0, 10).map(line);
-    if (losses.length > 10) lines.push(t('dialogs.exportCode.sspMore', { count: losses.length - 10 }));
+    const reason = (loss) => loss.reason ? t(`ssp.report.reason.${loss.reason}`, { detail: loss.values.detail ?? '', count: 0, stage: 0 }) : '';
+    const groups = groupedBy(losses, (loss) => loss.key === 'sspExport.loss.refused' ? `${loss.reason}\u0000${loss.values.detail ?? ''}` : null);
+    const line = (group) => group.length > 1
+        ? t('sspExport.loss.refusedEach', { names: sspGroupNames(group.map((loss) => loss.values.name)), reason: reason(group[0]) })
+        : t(group[0].key, { ...values(group[0]), reason: reason(group[0]) });
+    const lines = groups.slice(0, 10).map(line);
+    const more = groups.slice(10).reduce((count, group) => count + group.length, 0);
+    if (more) lines.push(t('dialogs.exportCode.sspMore', { count: more }));
     return lines;
 }
 
@@ -25781,10 +25805,13 @@ function chooseSspVariant(offer) {
 }
 
 // The import's report: what was not brought in, in three groups, each item its name and why (src/sspImport.mjs reasons).
+function sspReportReason(item) {
+    return t(`ssp.report.reason.${item.reason}`, { detail: item.detail ?? '', count: item.count ?? 0, stage: item.stage ?? 0 });
+}
+
 function sspReportLine(item) {
-    const reason = t(`ssp.report.reason.${item.reason}`, { detail: item.detail ?? '', count: item.count ?? 0, stage: item.stage ?? 0 });
-    if (item.what === 'waypoints') return reason;
-    return t('ssp.report.line', { name: item.name, reason });
+    if (item.what === 'waypoints') return sspReportReason(item);
+    return t('ssp.report.line', { name: item.name, reason: sspReportReason(item) });
 }
 
 function showSspReport(report) {
@@ -25824,7 +25851,11 @@ function showSspReport(report) {
         heading.textContent = t(`ssp.report.group.${kind}`, { count: inKind.length });
         const list = document.createElement('ul');
         list.dataset.kind = kind;
-        list.replaceChildren(...inKind.map((item) => { const entry = document.createElement('li'); entry.textContent = sspReportLine(item); return entry; }));
+        // Those refused for the same reason (four String connectors) are one line naming each.
+        const lines = groupedBy(inKind, (item) => item.what === 'waypoints' ? null : `${item.reason}\u0000${item.detail ?? ''}`).map((group) => group.length > 1
+            ? t('ssp.report.lineEach', { names: sspGroupNames(group.map((item) => item.name)), reason: sspReportReason(group[0]) })
+            : sspReportLine(group[0]));
+        list.replaceChildren(...lines.map((line) => { const entry = document.createElement('li'); entry.textContent = line; return entry; }));
         groups.append(heading, list);
     }
     if (renamed.length) {

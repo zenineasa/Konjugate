@@ -41,19 +41,17 @@ namespace konjugate::fmi {
 enum class ValueType { float64, float32, int8, uint8, int16, uint16, int32, uint32, int64, uint64, boolean, enumeration };
 enum class Role { input, fixedParameter, tunableParameter, output };
 
+// `given`: an input or parameter the project gives a value of its own (`kind: "value"`), which reaches the driver as an input
+// port holding that value (the engine's value binding), so changing it does not build the provider again: set once, in
+// initialization mode, and never again. Inputs and parameters neither bound nor given a value are not in the spec at all, so the
+// FMU keeps its start values.
 struct ImportedVariable {
     std::string key;
     std::string name;
     std::uint32_t valueReference = 0;
     ValueType type = ValueType::float64;
     Role role = Role::input;
-};
-
-// An input or parameter the project gives a value of its own (`kind: "value"`): set once, in initialization mode, and never
-// again. Inputs and parameters neither bound nor given a value are not in the spec at all, so the FMU keeps its start values.
-struct ImportedValue {
-    ImportedVariable variable;
-    double value = 0.0;
+    bool given = false;
 };
 
 struct ImportedFmuSpec {
@@ -64,7 +62,6 @@ struct ImportedFmuSpec {
     // FMI 2.0: the resources directory's file: URI; FMI 3.0: its absolute path ending in a separator.
     std::string resourceLocation;
     std::vector<ImportedVariable> variables;
-    std::vector<ImportedValue> values{};
 };
 
 inline const char* typeName(ValueType type) {
@@ -145,6 +142,7 @@ public:
             } else {
                 for (std::size_t port = 0; port < inputIndexes_.size(); ++port) {
                     const auto& variable = spec_.variables[inputIndexes_[port]];
+                    if (variable.given) continue;
                     const double value = context.inputs.at(port);
                     if (variable.role == Role::input) setInput(port, value, context.simulationTime);
                     else if (!known_[port]) { lastSet_[port] = value; known_[port] = true; if (variable.role == Role::tunableParameter) setInput(port, value, context.simulationTime); }
@@ -275,7 +273,6 @@ private:
     void start(const konjugate::sdk::v1::EvaluationContext& context) {
         enterInitializationMode(context.simulationTime);
         for (std::size_t port = 0; port < inputIndexes_.size(); ++port) setInput(port, context.inputs.at(port), context.simulationTime);
-        for (const auto& given : spec_.values) set(given.variable, given.value, context.simulationTime);
         exitInitializationMode(context.simulationTime);
         started_ = true;
     }

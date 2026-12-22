@@ -125,6 +125,7 @@
     "engine.issue.providerBindingMissing.parameter": "실행 환경 할당이 존재하지 않는 파라미터를 참조합니다.",
     "engine.issue.providerBindingMissing.sourceTermParameter": "실행 환경 할당이 존재하지 않는 소스항 파라미터를 참조합니다.",
     "engine.issue.providerBindingMissing.state": "실행 환경 할당이 존재하지 않는 상태를 참조합니다.",
+    "engine.issue.providerBindingMissing.value": "실행 환경 할당 “{key}”의 값이 유한한 수가 아닙니다.",
     "engine.issue.providerBindingParameterNotShared": "계산 노드 실행 환경은 sharedParameterId로 공유 파라미터만 할당합니다. 노드에는 자체 파라미터가 없습니다.",
     "engine.issue.providerBindingStateDisabled": "실행 환경 할당이 비활성화된 노드의 상태를 읽습니다.",
     "engine.issue.providerImplementationIncomplete": "이 프로그래밍 가능 관계에는 입력 할당이 없고 생성된 템플릿이 그대로 있습니다.",

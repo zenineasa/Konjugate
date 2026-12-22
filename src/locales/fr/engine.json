@@ -125,6 +125,7 @@
     "engine.issue.providerBindingMissing.parameter": "L’affectation du fournisseur désigne un paramètre absent.",
     "engine.issue.providerBindingMissing.sourceTermParameter": "L’affectation du fournisseur désigne un paramètre de terme source absent.",
     "engine.issue.providerBindingMissing.state": "L’affectation du fournisseur désigne un état absent.",
+    "engine.issue.providerBindingMissing.value": "L’affectation de fournisseur « {key} » donne une valeur qui n’est pas un nombre fini.",
     "engine.issue.providerBindingParameterNotShared": "Un fournisseur de nœud de calcul n’affecte que des paramètres partagés, par sharedParameterId : un nœud n’a pas de paramètres propres.",
     "engine.issue.providerBindingStateDisabled": "L’affectation du fournisseur lit un état d’un nœud désactivé.",
     "engine.issue.providerImplementationIncomplete": "Cette relation programmable n’a aucune affectation d’entrée et contient encore le gabarit généré.",

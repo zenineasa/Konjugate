@@ -125,6 +125,7 @@
     "engine.issue.providerBindingMissing.parameter": "L’associazione del provider indica un parametro mancante.",
     "engine.issue.providerBindingMissing.sourceTermParameter": "L’associazione del provider indica un parametro del termine sorgente mancante.",
     "engine.issue.providerBindingMissing.state": "L’associazione del provider indica uno stato mancante.",
+    "engine.issue.providerBindingMissing.value": "L’associazione del provider «{key}» dà un valore che non è un numero finito.",
     "engine.issue.providerBindingParameterNotShared": "Un provider di nodo di calcolo associa solo parametri condivisi, tramite sharedParameterId: un nodo non ha parametri propri.",
     "engine.issue.providerBindingStateDisabled": "L’associazione del provider legge uno stato di un nodo disattivato.",
     "engine.issue.providerImplementationIncomplete": "Questa relazione programmabile non ha associazioni di ingresso e contiene ancora il template generato.",

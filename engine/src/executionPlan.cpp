@@ -2877,6 +2877,18 @@ ExecutionPlan compileExecutionPlan(const ModelSource& source) {
                             existing = std::prev(providerTask.parameters.end());
                         }
                         compiled.parameterIndex = static_cast<std::size_t>(std::distance(providerTask.parameters.begin(), existing));
+                    } else if (value(binding, "kind") == "value") {
+                        // A value of its own (an imported FMU's input or parameter given one, src/fmiResolver.mjs): a parameter
+                        // of this provider that stays what it is, its control id one no parameter has, so no live control,
+                        // schedule, intervention or fitting run reaches it. The value comes with the run, not in the compiled
+                        // program, so changing it does not build the provider again.
+                        const auto given = binding.get_optional<double>("value");
+                        if (!given || !std::isfinite(*given)) {
+                            throw std::runtime_error("A computational-node provider's value binding \"" + compiled.symbol + "\" must give a finite number.");
+                        }
+                        compiled.source = BindingSource::parameter;
+                        compiled.parameterIndex = providerTask.parameters.size();
+                        providerTask.parameters.push_back(CompiledParameter{0, *given, false, std::numeric_limits<EntityId>::max()});
                     } else if (value(binding, "kind") == "time") {
                         compiled.source = BindingSource::simulationTime;
                     } else {

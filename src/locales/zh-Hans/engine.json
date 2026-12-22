@@ -125,6 +125,7 @@
     "engine.issue.providerBindingMissing.parameter": "运行环境绑定引用了不存在的参数。",
     "engine.issue.providerBindingMissing.sourceTermParameter": "运行环境绑定引用了不存在的源项参数。",
     "engine.issue.providerBindingMissing.state": "运行环境绑定引用了不存在的状态。",
+    "engine.issue.providerBindingMissing.value": "运行环境绑定“{key}”给出的值不是有限数。",
     "engine.issue.providerBindingParameterNotShared": "计算节点运行环境只通过 sharedParameterId 绑定共享参数：节点没有自己的参数。",
     "engine.issue.providerBindingStateDisabled": "运行环境绑定读取了一个已停用节点的状态。",
     "engine.issue.providerImplementationIncomplete": "此可编程关系没有输入绑定，且仍包含生成的模板。",

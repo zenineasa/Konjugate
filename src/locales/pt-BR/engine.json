@@ -125,6 +125,7 @@
     "engine.issue.providerBindingMissing.parameter": "Uma ligação do ambiente de execução se refere a um parâmetro que não existe.",
     "engine.issue.providerBindingMissing.sourceTermParameter": "Uma ligação do ambiente de execução se refere a um parâmetro de termo fonte que não existe.",
     "engine.issue.providerBindingMissing.state": "Uma ligação do ambiente de execução se refere a um estado que não existe.",
+    "engine.issue.providerBindingMissing.value": "A ligação “{key}” do ambiente de execução dá um valor que não é um número finito.",
     "engine.issue.providerBindingParameterNotShared": "Um ambiente de execução de nó computacional liga só parâmetros compartilhados, por sharedParameterId: um nó não tem parâmetros próprios.",
     "engine.issue.providerBindingStateDisabled": "Uma ligação do ambiente de execução lê um estado de um nó desativado.",
     "engine.issue.providerImplementationIncomplete": "Esta relação programável não tem ligações de entrada e ainda contém o template gerado.",

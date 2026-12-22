@@ -380,6 +380,32 @@ void nodeProviderReceivesASharedParametersValueLiveOverrideAndSchedule() {
         "A node whose provider reads a scheduled parameter should re-resolve it every substep.");
 }
 
+// A value of its own (an imported FMU's input given one, src/fmiResolver.mjs): it reaches the provider as written, beside the shared
+// parameter, and no live override, whatever id it is keyed by, reaches it. One that is not a finite number is refused.
+void nodeProviderReceivesAValueBindingThatNothingOverrides() {
+    const auto project = projectWithNodeProviderParameter(R"json(, "mode": "live", "control": {"minimum": 0, "maximum": 10, "step": 0.5})json",
+        R"json({"key": "payload", "kind": "value", "value": 3.25})json");
+    require(konjugate::validateModel(project).valid, "A computational-node provider with a value binding was rejected.");
+    const auto plan = konjugate::compileExecutionPlan(project);
+    const auto& task = *plan.nodes.front().nodeProvider;
+    require(task.parameters.size() == 2, "A value binding should compile to a parameter of its own, beside the shared one.");
+    RemoteInputRecorder evaluator;
+    static_cast<void>(konjugate::integrateNode(plan.nodes.front(), plan.initialStates, {{0, 9}, {50, 7.5}}, 0, 0.1, &evaluator));
+    require(evaluator.inputs.size() == 2 && evaluator.inputs[0] == 3.25 && evaluator.inputs[1] == 7.5,
+        "The value binding should read its value, untouched by live overrides, and the shared parameter its override.");
+    for (const auto* given : {R"json("x")json", R"json(null)json"}) {
+        const auto invalid = projectWithNodeProviderParameter(R"json(, "mode": "constant")json", std::string(R"json({"key": "payload", "kind": "value", "value": )json") + given + "}");
+        require(hasIssue(konjugate::validateModel(invalid), "providerBindingMissing"), "A value binding that is not a finite number should be providerBindingMissing.");
+        bool refused = false;
+        try {
+            static_cast<void>(konjugate::compileExecutionPlan(invalid));
+        } catch (const std::runtime_error&) {
+            refused = true;
+        }
+        require(refused, "Compiling a value binding that is not a finite number should fail clearly.");
+    }
+}
+
 void validatorAcceptsACompleteComputationalNodeProvider() {
     const auto project = projectWithNodeImplementation(validNodeImplementation());
     const auto result = konjugate::validateModel(project);
@@ -934,6 +960,7 @@ int main() {
         executionPlanReadsAnotherNodesStateFromTheSnapshotForANodeProvider();
         validatorAcceptsANodeProviderBindingToASharedParameterOnly();
         nodeProviderReceivesASharedParametersValueLiveOverrideAndSchedule();
+        nodeProviderReceivesAValueBindingThatNothingOverrides();
         providerRuntimeExecutesNodeProviderPythonWorkerEndToEnd();
         providerRuntimeExecutesNodeProviderCppInProcessEndToEnd();
         providerRuntimeCheckpointsAndRestoresPrngStateBitForBit();

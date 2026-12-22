@@ -125,6 +125,7 @@
     "engine.issue.providerBindingMissing.parameter": "実行環境の割り当てが存在しないパラメーターを参照しています。",
     "engine.issue.providerBindingMissing.sourceTermParameter": "実行環境の割り当てが存在しないソース項のパラメーターを参照しています。",
     "engine.issue.providerBindingMissing.state": "実行環境の割り当てが存在しない状態を参照しています。",
+    "engine.issue.providerBindingMissing.value": "実行環境の割り当て「{key}」の値が有限の数ではありません。",
     "engine.issue.providerBindingParameterNotShared": "計算ノード実行環境が割り当てるのは sharedParameterId による共有パラメーターだけです。ノードは独自のパラメーターを持ちません。",
     "engine.issue.providerBindingStateDisabled": "実行環境の割り当てが、無効になっているノードの状態を読み取っています。",
     "engine.issue.providerImplementationIncomplete": "このプログラム可能な関係には入力の割り当てがなく、生成されたテンプレートのままです。",

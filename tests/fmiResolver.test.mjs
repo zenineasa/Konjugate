@@ -119,29 +119,31 @@ test('a variable with no start value of its own must be bound or given a value',
         await assert.rejects(resolveFmiSource({ ...reference, bindings: [] }, directory),
             (error) => error instanceof FmiResolutionError && error.code === 'FMU_BINDING_MISSING' && /'gain' has no start value of its own/.test(error.message));
         const resolved = await resolveFmiSource({ ...reference, bindings: [{ key: 'gain', kind: 'value', value: 2 }] }, directory);
-        assert.ok(resolved.source.includes('{{"gain", "gain", 2u, ValueType::float64, Role::tunableParameter}, 2.0}'));
+        assert.ok(resolved.source.includes('{"gain", "gain", 2u, ValueType::float64, Role::tunableParameter, true}'));
+        assert.deepEqual(resolved.bindings, [{ key: 'gain', kind: 'value', value: 2 }]);
     }, { variables });
 });
 
-test('a value given in the file is set once when the run starts, and is not one of the node\'s inputs', async () => {
+test('a value given in the file is set once when the run starts, from a value binding: the source is the same whatever the value', async () => {
     await withInstalledFmu(async (directory, installed) => {
         const resolved = await resolveFmiSource({
             kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,
             bindings: [{ key: 'k', kind: 'value', value: 0.125 }], outputs: [{ key: 'decayLevel', stateId: 12 }]
         }, directory);
-        assert.deepEqual(resolved.bindings, [], 'The engine sees no binding for it.');
+        assert.deepEqual(resolved.bindings, [{ key: 'k', kind: 'value', value: 0.125 }], 'The engine gives the value to the port when the run starts.');
         assert.ok(resolved.source.endsWith(`        {
+        {"k", "k", 1u, ValueType::float64, Role::input, true},
         {"decayLevel", "Decay.Level", 0u, ValueType::float64, Role::output}
-        },
-        {
-        {{"k", "k", 1u, ValueType::float64, Role::input}, 0.125}
         }
     });
 }
-`), 'The given value follows the variable table.');
-        for (const [value, literal] of [[3, '3.0'], [-2.5, '-2.5'], [1e21, '1e+21'], [1e-7, '1e-7']]) {
+`), 'The given variable is a row of the table, marked given, after the bound ones.');
+        assert.equal(resolved.source.includes('0.125'), false, 'The value is not in the source.');
+        // Another value builds nothing again: the source, which the engine's build cache is keyed by, does not change.
+        for (const value of [3, -2.5, 1e21, 1e-7]) {
             const given = await resolveFmiSource({ kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version, bindings: [{ key: 'k', kind: 'value', value }], outputs: [{ key: 'decayLevel', stateId: 12 }] }, directory);
-            assert.ok(given.source.includes(`Role::input}, ${literal}}`), `${value} is written as ${literal}.`);
+            assert.equal(given.source, resolved.source, `${value} gives the same source.`);
+            assert.deepEqual(given.bindings, [{ key: 'k', kind: 'value', value }]);
         }
         for (const value of [Number.NaN, '1', null]) {
             await assert.rejects(resolveFmiSource({ kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version, bindings: [{ key: 'k', kind: 'value', value }], outputs: [{ key: 'decayLevel', stateId: 12 }] }, directory),

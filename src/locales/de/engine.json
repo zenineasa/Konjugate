@@ -125,6 +125,7 @@
     "engine.issue.providerBindingMissing.parameter": "Ein Eingang verweist auf einen Parameter, den es nicht gibt.",
     "engine.issue.providerBindingMissing.sourceTermParameter": "Ein Eingang verweist auf einen Quellterm-Parameter, den es nicht gibt.",
     "engine.issue.providerBindingMissing.state": "Ein Eingang verweist auf einen Zustand, den es nicht gibt.",
+    "engine.issue.providerBindingMissing.value": "Der Eingang „{key}“ gibt einen Wert, der keine endliche Zahl ist.",
     "engine.issue.providerBindingParameterNotShared": "Ein Knotenprogramm liest nur gemeinsame Parameter, über sharedParameterId: Ein Knoten hat keine eigenen Parameter.",
     "engine.issue.providerBindingStateDisabled": "Ein Eingang liest einen Zustand eines deaktivierten Knotens.",
     "engine.issue.providerImplementationIncomplete": "Das Programm dieser Beziehung hat keine Eingänge und enthält noch die erzeugte Vorlage.",

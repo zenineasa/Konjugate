@@ -125,6 +125,7 @@
     "engine.issue.providerBindingMissing.parameter": "La asignación del proveedor hace referencia a un parámetro que no existe.",
     "engine.issue.providerBindingMissing.sourceTermParameter": "La asignación del proveedor hace referencia a un parámetro de término fuente que no existe.",
     "engine.issue.providerBindingMissing.state": "La asignación del proveedor hace referencia a un estado que no existe.",
+    "engine.issue.providerBindingMissing.value": "La asignación del proveedor «{key}» da un valor que no es un número finito.",
     "engine.issue.providerBindingParameterNotShared": "Un proveedor de nodo computacional solo asigna parámetros compartidos, mediante sharedParameterId: un nodo no tiene parámetros propios.",
     "engine.issue.providerBindingStateDisabled": "La asignación del proveedor lee un estado de un nodo desactivado.",
     "engine.issue.providerImplementationIncomplete": "Esta relación programable no tiene asignaciones de entrada y todavía contiene la plantilla generada.",

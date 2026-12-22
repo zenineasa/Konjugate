@@ -1466,6 +1466,13 @@ ValidationResult validateModel(const ModelSource& source) {
                             add(result, "sharedParameterMissing", "error", "Provider binding \"" + key + "\" links to a shared parameter that does not exist.", "node", id, "implementation")
                                 .arguments.variant("binding").text("key", key);
                         }
+                    } else if (value(binding, "kind") == "value") {
+                        // A value of its own, as the host writes an imported FMU's input or parameter given one (src/fmiResolver.mjs).
+                        const auto given = binding.get_optional<double>("value");
+                        if (!given || !std::isfinite(*given)) {
+                            add(result, "providerBindingMissing", "error", "Provider binding \"" + key + "\" gives a value that is not a finite number.", "node", id, "implementation")
+                                .arguments.variant("value").text("key", key);
+                        }
                     } else if (value(binding, "kind") != "state" || value(binding, "stateId").empty()) {
                         add(result, "providerBindingMissing", "error", "Provider binding references a missing state.", "node", id, "implementation").arguments.variant("state");
                     } else if (stateIds[id].contains(value(binding, "stateId"))) {

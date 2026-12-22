@@ -127,6 +127,7 @@
     "engine.issue.providerBindingMissing.parameter": "Provider binding references a missing parameter.",
     "engine.issue.providerBindingMissing.sourceTermParameter": "Provider binding references a missing source-term parameter.",
     "engine.issue.providerBindingMissing.state": "Provider binding references a missing state.",
+    "engine.issue.providerBindingMissing.value": "Provider binding \"{key}\" gives a value that is not a finite number.",
     "engine.issue.providerBindingParameterNotShared": "A computational-node provider binds only shared parameters, by sharedParameterId: a node has no parameters of its own.",
     "engine.issue.providerBindingStateDisabled": "Provider binding reads a state of a disabled node.",
     "engine.issue.providerImplementationIncomplete": "This programmable relationship has no input bindings and still contains the generated template.",

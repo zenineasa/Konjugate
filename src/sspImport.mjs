@@ -94,9 +94,19 @@ export function konjugateAnnotation(annotations, name) {
 const positiveNumber = (text) => { const value = Number(text); return Number.isFinite(value) && value > 0 ? value : null; };
 
 // The annotations in an SSD from other tools: counted, for the export to say they do not come back.
-function foreignAnnotationCount(ssd) {
+// Other tools' annotations, which export does not write back: how many, and the tools they are for (each one's `type`, as the file names
+// it, in the order first met), for the export notice to say which.
+function foreignAnnotations(ssd) {
     let count = 0;
-    const add = (annotations) => { for (const annotation of annotations ?? []) if (annotation?.attributes?.type !== konjugateAnnotationType) count += 1; };
+    const types = [];
+    const add = (annotations) => {
+        for (const annotation of annotations ?? []) {
+            const type = annotation?.attributes?.type;
+            if (type === konjugateAnnotationType) continue;
+            count += 1;
+            if (typeof type === 'string' && type && !types.includes(type)) types.push(type);
+        }
+    };
     const visitSystem = (system) => {
         add(system.annotations);
         for (const connector of system.connectors ?? []) add(connector.annotations);
@@ -112,7 +122,7 @@ function foreignAnnotationCount(ssd) {
     for (const unit of ssd.units ?? []) add(unit.annotations);
     for (const enumeration of ssd.enumerations ?? []) add(enumeration.annotations);
     visitSystem(ssd.system);
-    return count;
+    return { count, types };
 }
 
 // What an import keeps of a connector for export to write it back as it came: everything SSP says of it but other tools' annotations.
@@ -1315,6 +1325,7 @@ function sspProjectDocumentCore({
         return node ? allPortsOf.get(node.id) ?? null : null;
     }, document.edges);
     if (requires.length) document.requires = requires;
+    const foreign = resolveParameters ? foreignAnnotations(ssd) : { count: 0, types: [] };
     const record = {
         version: 1, file: fileName, ssd: ssdName, sspVersion: ssd.version, name: projectName, system: systemName,
         ...(ssd.generationTool ? { generationTool: ssd.generationTool } : {}),
@@ -1322,7 +1333,7 @@ function sspProjectDocumentCore({
         ...(unitConversions.length ? { unitConversions } : {}),
         notBroughtIn: items,
         kept,
-        ...(resolveParameters && foreignAnnotationCount(ssd) ? { foreignAnnotations: foreignAnnotationCount(ssd) } : {})
+        ...(foreign.count ? { foreignAnnotations: foreign.count, ...(foreign.types.length ? { foreignAnnotationTypes: foreign.types } : {}) } : {})
     };
     document.sspImport = record;
     return {

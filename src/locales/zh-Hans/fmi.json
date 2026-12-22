@@ -317,6 +317,7 @@
     "sspComparison.settingsDiffer": "设置不相同：打开的 SSP 以 {openedStep} s 的时间步运行、每 {openedOutput} s 输出一次，而 {model} 以 {step} s 的时间步运行、每 {output} s 输出一次。",
     "sspComparison.timesDiffer": "不相同：SSP 的仿真给出值的时刻与 {model} 的不同（{openedCount, plural, other {# 个数据点}}，而后者为 {count, plural, other {# 个}}）。",
     "sspExport.loss.annotations": "{count, plural, other {# 条其他工具的注解}}",
+    "sspExport.loss.annotationsOf": "{count, plural, other {# 条为 {tools} 写的注解}}",
     "sspExport.loss.extra": "{count, plural, other {包中的 # 个额外文件}}",
     "sspExport.loss.icon": "{name} 的图标",
     "sspExport.loss.inlined": "{name} 原本来自单独的文件（{source}），现写入此包内部",

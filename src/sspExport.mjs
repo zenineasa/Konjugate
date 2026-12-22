@@ -339,7 +339,12 @@ export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fm
         else if (item.kind === 'notKept' && !['rotation', 'connectorGeometry'].includes(item.what)) losses.push({ key: `sspExport.loss.${item.what === 'waypoints' ? 'waypoints' : item.what === 'note' ? 'note' : item.what === 'icon' ? 'icon' : 'notKept'}`, values: { name: item.name, count: item.count ?? 0 } });
     }
     for (const variant of record?.otherVariants ?? []) losses.push({ key: 'sspExport.loss.variant', values: { name: variant } });
-    if (record?.foreignAnnotations) losses.push({ key: 'sspExport.loss.annotations', values: { count: record.foreignAnnotations } });
+    // Which tools, when the import kept them (an older project's record has only the count).
+    if (record?.foreignAnnotations) {
+        losses.push(record.foreignAnnotationTypes?.length
+            ? { key: 'sspExport.loss.annotationsOf', values: { count: record.foreignAnnotations, tools: record.foreignAnnotationTypes } }
+            : { key: 'sspExport.loss.annotations', values: { count: record.foreignAnnotations } });
+    }
     if (record?.extraFiles) losses.push({ key: 'sspExport.loss.extra', values: { count: record.extraFiles } });
     losses.push(...ctx.losses);
     return {

@@ -317,6 +317,7 @@
     "sspComparison.settingsDiffer": "설정이 같지 않음: 연 SSP는 시간 스텝 {openedStep} s, 출력 간격 {openedOutput} s로 실행되고, {model}은(는) 시간 스텝 {step} s, 출력 간격 {output} s로 실행됩니다.",
     "sspComparison.timesDiffer": "같지 않음: SSP 시뮬레이션은 {model}과(와) 다른 시각에 값을 냅니다(데이터 점 {openedCount, plural, other {#개}} 대 {count, plural, other {#개}}).",
     "sspExport.loss.annotations": "{count, plural, other {다른 도구의 주석 #개}}",
+    "sspExport.loss.annotationsOf": "{count, plural, other {{tools}용 주석 #개}}",
     "sspExport.loss.extra": "{count, plural, other {패키지의 추가 파일 #개}}",
     "sspExport.loss.icon": "{name}의 아이콘",
     "sspExport.loss.inlined": "{name}은(는) 자체 파일({source})에서 왔으며 이 패키지 안에 쓰입니다",

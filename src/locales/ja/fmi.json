@@ -317,6 +317,7 @@
     "sspComparison.settingsDiffer": "設定が同じではありません：開いた SSP はタイムステップ {openedStep} s、出力間隔 {openedOutput} s で実行され、{model} はタイムステップ {step} s、出力間隔 {output} s です。",
     "sspComparison.timesDiffer": "同じではありません：SSP のシミュレーションは {model} とは異なる時刻で値を出しています（{openedCount, plural, other {データ点 # 個}}に対して {count, plural, other {# 個}}）。",
     "sspExport.loss.annotations": "{count, plural, other {ほかのツールの注釈 # 個}}",
+    "sspExport.loss.annotationsOf": "{count, plural, other {{tools} 向けの注釈 # 個}}",
     "sspExport.loss.extra": "{count, plural, other {パッケージの追加ファイル # 個}}",
     "sspExport.loss.icon": "{name} のアイコン",
     "sspExport.loss.inlined": "{name} は独自のファイル（{source}）から来たもので、このパッケージの内部に書き込まれます",

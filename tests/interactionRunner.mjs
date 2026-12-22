@@ -20207,6 +20207,9 @@ class Heater(Node):
                 assert.ok(systemOpened(saved), `The SSP's FMUs are in the project: ${saved.nodes.map((node) => node.name).join(', ')}`);
                 assert.equal(JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`)).sspImport?.file, 'TwoFmus.ssp', 'The project came from the tutorial\'s SSP.');
                 assert.ok(valueChanged(saved), 'Source\'s decay rate is 1.');
+                // The export's notice listed what does not come back under the line that counts it, OMSimulator's annotation named by its tool.
+                const lost = await evaluate(window, `[...document.querySelectorAll('#exportSspNoticeLines > li > .exportSspLosses > li')].map((item) => item.textContent)`);
+                assert.ok(lost.includes(tr('sspExport.loss.annotationsOf', { count: 1, tools: 'org.openmodelica' })), `The notice did not name the annotation's tool: ${lost.join(' | ')}`);
                 await evaluate(window, `document.querySelector('#closeExportSspNotice')?.click()`).catch(() => {});
             } else if (id === 'tuneController') {
                 assert.equal(saved.edges.find((edge) => edge.name === 'Position control').parameters.find((parameter) => parameter.symbol === 'gain').value, 10);

@@ -317,6 +317,7 @@
     "sspComparison.settingsDiffer": "Impostazioni diverse: l’SSP aperto viene eseguito con un passo di {openedStep} s e uscita ogni {openedOutput} s, {model} con un passo di {step} s e uscita ogni {output} s.",
     "sspComparison.timesDiffer": "Non uguale: la simulazione dell’SSP dà i suoi valori in istanti diversi da quella di {model} ({openedCount, plural, one {# punto} many {# di punti} other {# punti}} contro {count, plural, one {#} many {#} other {#}}).",
     "sspExport.loss.annotations": "{count, plural, one {# annotazione di un altro strumento} many {# di annotazioni di altri strumenti} other {# annotazioni di altri strumenti}}",
+    "sspExport.loss.annotationsOf": "{count, plural, one {# annotazione scritta per {tools}} many {# di annotazioni scritte per {tools}} other {# annotazioni scritte per {tools}}}",
     "sspExport.loss.extra": "{count, plural, one {# file aggiuntivo del pacchetto} many {# di file aggiuntivi del pacchetto} other {# file aggiuntivi del pacchetto}}",
     "sspExport.loss.icon": "L’icona di {name}",
     "sspExport.loss.inlined": "{name} proveniva da un proprio file ({source}) ed è scritto all’interno di questo pacchetto",

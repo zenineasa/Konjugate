@@ -327,6 +327,7 @@
     "sspExport.loss.notKept": "{name}, drawn differently",
     "sspExport.loss.variant": "The other variant {name}",
     "sspExport.loss.annotations": "{count, plural, one {# annotation of another tool} other {# annotations of other tools}}",
+    "sspExport.loss.annotationsOf": "{count, plural, one {# annotation written for {tools}} other {# annotations written for {tools}}}",
     "sspExport.loss.extra": "{count, plural, one {# extra file of the package} other {# extra files of the package}}",
     "sspExport.loss.placeholderSource": "The file of {name} ({source}), which was not brought in, so the placeholder goes without it",
     "sspExport.loss.inlined": "{name} came from its own file ({source}) and is written inside this package",

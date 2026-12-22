@@ -12244,7 +12244,9 @@ async function sspIncludedProject() {
 // A line for each thing that does not come back when the package is opened (the import's refusals kept with the project, other
 // variants, other tools' annotations and extra files, a placeholder's file), at most ten, then how many more.
 function sspLossLines(losses) {
-    const line = (loss) => t(loss.key, { ...loss.values, reason: loss.reason ? t(`ssp.report.reason.${loss.reason}`, { detail: loss.values.detail ?? '', count: 0, stage: 0 }) : '' });
+    // A list among the values (the tools of other tools' annotations) is said as a list.
+    const values = (loss) => Object.fromEntries(Object.entries(loss.values ?? {}).map(([key, value]) => [key, Array.isArray(value) ? joinList(value) : value]));
+    const line = (loss) => t(loss.key, { ...values(loss), reason: loss.reason ? t(`ssp.report.reason.${loss.reason}`, { detail: loss.values.detail ?? '', count: 0, stage: 0 }) : '' });
     const lines = losses.slice(0, 10).map(line);
     if (losses.length > 10) lines.push(t('dialogs.exportCode.sspMore', { count: losses.length - 10 }));
     return lines;
@@ -12311,12 +12313,17 @@ function showExportSspNotice(outcome) {
         ...(outcome.unitsByName.length ? [t('dialogs.exportCode.sspUnitsByName', { count: outcome.unitsByName.length, units: joinList(outcome.unitsByName) })] : []),
         ...(outcome.componentFmus && outcome.componentParts.length ? [t('dialogs.exportCode.sspComponentFmus', { count: outcome.componentParts.length, files: joinList(outcome.componentParts.map((part) => part.file)), instances: outcome.componentParts.reduce((total, part) => total + part.instances.length, 0) }),
             outcome.componentCuts ? t('dialogs.exportCode.sspComponentCuts', { count: outcome.componentCuts }) : t('dialogs.exportCode.sspComponentNoCuts')] : []),
-        ...(outcome.includedProject ? [t('notices.exportSsp.projectIncluded')] : []),
-        outcome.losses.length ? t('notices.exportSsp.losses', { count: outcome.losses.length }) : t('notices.exportSsp.nothingLost'),
-        ...sspLossLines(outcome.losses),
-        t('notices.exportSsp.compareHint')
-    ];
-    $('#exportSspNoticeLines').replaceChildren(...lines.map(listItem));
+        ...(outcome.includedProject ? [t('notices.exportSsp.projectIncluded')] : [])
+    ].map(listItem);
+    // What does not come back, as a list of its own under the line that counts it, so it stands apart from what the package holds.
+    const lost = listItem(outcome.losses.length ? t('notices.exportSsp.losses', { count: outcome.losses.length }) : t('notices.exportSsp.nothingLost'));
+    if (outcome.losses.length) {
+        const items = document.createElement('ul');
+        items.className = 'exportSspLosses';
+        items.replaceChildren(...sspLossLines(outcome.losses).map(listItem));
+        lost.append(items);
+    }
+    $('#exportSspNoticeLines').replaceChildren(...lines, lost, listItem(t('notices.exportSsp.compareHint')));
     $('#exportSspCompare').disabled = !window.projectFiles?.openSspAndCompare;
     $('#exportSspNotice').hidden = false;
 }

@@ -317,6 +317,7 @@
     "sspComparison.settingsDiffer": "Nicht dieselben Einstellungen: Die geöffnete SSP läuft mit einem Zeitschritt von {openedStep} s und einer Ausgabe alle {openedOutput} s, {model} mit einem Zeitschritt von {step} s und einer Ausgabe alle {output} s.",
     "sspComparison.timesDiffer": "Nicht gleich: Die Simulation der SSP liefert ihre Werte zu anderen Zeitpunkten als die von {model} ({openedCount, plural, one {# Stützstelle} other {# Stützstellen}} gegenüber {count, plural, one {#} other {#}}).",
     "sspExport.loss.annotations": "{count, plural, one {# Annotation eines anderen Werkzeugs} other {# Annotationen anderer Werkzeuge}}",
+    "sspExport.loss.annotationsOf": "{count, plural, one {# Annotation für {tools}} other {# Annotationen für {tools}}}",
     "sspExport.loss.extra": "{count, plural, one {# zusätzliche Datei des Pakets} other {# zusätzliche Dateien des Pakets}}",
     "sspExport.loss.icon": "Das Symbol von {name}",
     "sspExport.loss.inlined": "{name} stammte aus einer eigenen Datei ({source}) und wird in dieses Paket eingebettet",

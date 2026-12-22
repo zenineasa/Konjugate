@@ -318,6 +318,7 @@
     "sspExport.loss.notKept": "A line of the list after an SSP export: a drawing detail of the SSP that Konjugate does not keep.",
     "sspExport.loss.variant": "A line of the list after an SSP export: a system variant of the SSP package this project was opened from; only the opened one is written back.",
     "sspExport.loss.annotations": "A line of the list after an SSP export: tool-specific data in the SSP this project was opened from, which is not written back.",
+    "sspExport.loss.annotationsOf": "A line of the list after an SSP export: tool-specific data in the SSP this project was opened from, which is not written back. {tools} is a list of the tools it was written for, as the SSP names them (for example org.openmodelica): identifiers, not translated.",
     "sspExport.loss.extra": "A line of the list after an SSP export: files under extra/ in the SSP this project was opened from, not written back.",
     "sspExport.loss.placeholderSource": "A line of the list after an SSP export: a placeholder component whose original FMU or Modelica file is not in the project. {source} is that file's path.",
     "sspExport.loss.inlined": "A line of the list after an SSP export: a nested system that was a separate file is now written inside the system.",

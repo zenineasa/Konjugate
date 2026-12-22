@@ -413,7 +413,13 @@ test('What the import keeps is read back when a project opens; a damaged record 
     assert.equal(normalizeSspKept({ elements: [{ id: 1, name: 'A', big: 'x'.repeat(9 * 1024 * 1024) }] }), null, 'too large');
     // The losses an export lists from it.
     const plan = planSspExport({ ...konjugateOnly(), sspImport: record }, { name: 'Body' });
-    assert.deepEqual(plan.losses.map((loss) => loss.key), ['sspExport.loss.variant', 'sspExport.loss.annotations', 'sspExport.loss.extra']);
+    assert.deepEqual(plan.losses.map((loss) => loss.key), ['sspExport.loss.variant', 'sspExport.loss.annotations', 'sspExport.loss.extra'], 'a record with only the count, as before the tools were kept');
+    // The tools of other tools' annotations, kept by the import: named in the line; what is not a name is dropped, and without a count they go.
+    const named = normalizeSspImport({ version: 1, notBroughtIn: [], foreignAnnotations: 3, foreignAnnotationTypes: ['org.openmodelica', 7, 'com.example.tool'] });
+    assert.deepEqual(named.foreignAnnotationTypes, ['org.openmodelica', 'com.example.tool']);
+    assert.equal(normalizeSspImport({ version: 1, notBroughtIn: [], foreignAnnotationTypes: ['org.openmodelica'] }).foreignAnnotationTypes, undefined);
+    const namedPlan = planSspExport({ ...konjugateOnly(), sspImport: named }, { name: 'Body' });
+    assert.deepEqual(namedPlan.losses.find((loss) => loss.key === 'sspExport.loss.annotationsOf')?.values, { count: 3, tools: ['org.openmodelica', 'com.example.tool'] });
 });
 
 test('Open it and compare: states matched by name, identical said plainly, a difference named by its first state and time', () => {

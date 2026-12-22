@@ -309,6 +309,9 @@ test('OMSimulator\'s systems: two FMUs and a parameter set come in; a nested sys
     assert.equal(two.document.runConfigurations[0].globalTimeStep, 0.1, 'Dahlquist\'s fixed internal step');
     assert.deepEqual(reasons(two.report).sort(), ['refused Pass.Binary_input: connectorType', 'refused Pass.Binary_output: connectorType', 'refused Pass.String_input: connectorType', 'refused Pass.String_output: connectorType']);
     assert.equal(two.report.generationTool, 'OMSimulator v3.0.0.post198-gf14b85b-mac');
+    // OMSimulator's own annotation is not written back on export: counted, and named by its tool for the export notice.
+    assert.equal(two.report.foreignAnnotations, 1);
+    assert.deepEqual(two.report.foreignAnnotationTypes, ['org.openmodelica']);
     assert.ok(!two.document.requires.includes('bindingTransforms'), 'no transform when units match');
 
     const nested = await importSspSystem(readSspArchive((await omSimulatorPackage('Nested')).bytes, { fileName: 'omsNested.ssp' }), { prepareFmu: libraryPreparer(library) });

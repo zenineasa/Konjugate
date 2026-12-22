@@ -37,6 +37,8 @@ export function normalizeSspImport(value) {
     const otherVariants = (Array.isArray(value.otherVariants) ? value.otherVariants : []).map((item) => text(item, 400)).filter((item) => item !== null).slice(0, 100);
     if (otherVariants.length) record.otherVariants = otherVariants;
     for (const key of ['foreignAnnotations', 'extraFiles']) if (Number.isSafeInteger(value[key]) && value[key] > 0) record[key] = value[key];
+    const foreignAnnotationTypes = (Array.isArray(value.foreignAnnotationTypes) ? value.foreignAnnotationTypes : []).map((item) => text(item, 200)).filter((item) => item !== null).slice(0, 20);
+    if (record.foreignAnnotations && foreignAnnotationTypes.length) record.foreignAnnotationTypes = foreignAnnotationTypes;
     const kept = normalizeSspKept(value.kept);
     if (kept) record.kept = kept;
     return record;

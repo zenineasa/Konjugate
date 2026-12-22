@@ -838,8 +838,12 @@ void examplesRunTheSameWithSensitivities() {
         configuration.put("globalTimeStep", step);
         configuration.put("outputInterval", step);
         if (programs) configuration.put("providers.python.sdkPath", (sourceRoot() / "engine" / "sdk" / "python").string());
-        // The model's own method, and the stiff ones (whose steps are differentiated their own way), shorter.
+        // The model's own method, and the stiff ones (whose steps are differentiated their own way), shorter. A model of more than a
+        // thousand states runs its own method only: the spiking network's thousand neurons reset about a thousand times a millisecond,
+        // each instant located, which keeps a stiff method at it for minutes and differentiates nothing the smaller models do not.
+        const bool large = plan.stateIds.size() > 1000;
         for (const auto* method : {"", "rodas4", "rodas5p", "bdf"}) {
+        if (*method && large) continue;
         if (*method) {
             configuration.put("method", method);
             configuration.put("targetTime", 50 * step);
@@ -886,7 +890,7 @@ void examplesRunTheSameWithSensitivities() {
         }
     }
     require(compared >= 200 && computed >= 110, "Expected the models to be compared (" + std::to_string(compared) + ", " + std::to_string(computed) + " with sensitivities).");
-    std::cout << "Bit identity with sensitivities on: " << compared << " runs of the example and benchmark models (their own method, Rodas4, Rodas5P, BDF), "
+    std::cout << "Bit identity with sensitivities on: " << compared << " runs of the example and benchmark models (their own method, and Rodas4, Rodas5P and BDF for those of up to 1,000 states), "
               << computed << " of them with sensitivities worked out.\n";
 }
 

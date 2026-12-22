@@ -2038,6 +2038,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         providerConfig.pythonInterpreter = providers->get<std::string>("python.interpreter", "");
         providerConfig.pythonSdkPath = providers->get<std::string>("python.sdkPath", "");
         providerConfig.buildDirectory = providers->get<std::string>("buildDirectory", "");
+        providerConfig.fmuDirectory = providers->get<std::string>("fmuDirectory", "");
         // See ProviderExecutionMode. Absent or unrecognized always defaults to the
         // always-available pipe transport.
         const auto executionModeText = providers->get<std::string>("executionMode", "");

@@ -12,7 +12,6 @@ import test from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { zipSync } from 'fflate';
 import { installFmuArchive } from '../src/fmuPackage.mjs';
 import { cppStringLiteral, describeInstalledFmuPorts, resolveFmiSource, resolveInstalledFmus, FmiResolutionError } from '../src/fmiResolver.mjs';
@@ -85,8 +84,16 @@ test('resolves a valid fmi implementation into a cpp node-provider implementatio
         assert.ok(resolved.source.includes('konjugate::fmi::makeImportedFmu2({'));
         assert.ok(resolved.source.includes('{"k", "k", 1u, ValueType::float64, Role::input}'));
         assert.ok(resolved.source.includes('{"decayLevel", "Decay.Level", 0u, ValueType::float64, Role::output}'));
-        // FMI 2.0 gives an FMU its resources directory as a file: URI.
-        assert.ok(resolved.source.includes(`"${pathToFileURL(join(directory, 'fmus', installed.guid, installed.version, 'resources')).href}"`));
+        // The binary and the resources directory are named relative to the packages folder, which the driver makes absolute (FMI 2.0's
+        // resources as a file: URI): the source has no path of this profile, so it is the same in every profile and built once.
+        assert.ok(resolved.source.includes(`"fmus/${installed.guid}/${installed.version}/resources"`));
+        assert.match(resolved.source, new RegExp(`"fmus/${installed.guid.replace(/[{}]/g, '\\$&')}/${installed.version}/binaries/[^"]+"`));
+        assert.equal(resolved.source.includes(directory), false, 'No absolute path of this profile is in the source.');
+        await withInstalledFmu(async (elsewhere, again) => {
+            const there = await resolveFmiSource({ kind: 'fmi', fmuId: again.guid, fmuVersion: again.version, bindings: [{ key: 'k', kind: 'state', stateId: 11 }], outputs: [{ key: 'decayLevel', stateId: 12 }] }, elsewhere);
+            assert.notEqual(elsewhere, directory);
+            assert.equal(there.source, resolved.source, 'The same FMU installed in another profile gives the same source.');
+        });
     });
 });
 

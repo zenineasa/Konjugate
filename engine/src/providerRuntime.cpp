@@ -2813,7 +2813,22 @@ bool isProgramKey(const std::string& key) { return key.rfind("py2:", 0) == 0 || 
 } // namespace
 
 ProviderRuntime::ProviderRuntime(ProviderConfiguration configuration)
-    : configuration_(std::move(configuration)) {}
+    : configuration_(std::move(configuration)) {
+    // Read by an imported FMU's program when it loads (konjugate/fmiImportedNode.hpp): the folder its binary and resources are named
+    // relative to. In-process only, so this process's environment reaches it. Set before any provider is loaded, and the same for every
+    // run of a session, which all come from one host.
+    if (!configuration_.fmuDirectory.empty()) {
+#ifdef _WIN32
+        const auto& text = configuration_.fmuDirectory;
+        const int length = ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+        std::wstring wide(static_cast<std::size_t>(length), L'\0');
+        ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), length);
+        ::_wputenv_s(L"KONJUGATE_FMU_DIRECTORY", wide.c_str());
+#elif !defined(__EMSCRIPTEN__)
+        ::setenv("KONJUGATE_FMU_DIRECTORY", configuration_.fmuDirectory.c_str(), 1);
+#endif
+    }
+}
 
 ProviderRuntime::~ProviderRuntime() {
     shutdown();

@@ -25,8 +25,7 @@
 
 import { createHash } from 'node:crypto';
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseModelDescription } from './fmiModelDescription.mjs';
 import { chooseInstalledFmuBinary, describeChosenBinary } from './fmiBinary.mjs';
 import { bindingTransformsRequirement, fmuAttachmentsRequirement, fmuStartValuesRequirement } from './nodeProgram.mjs';
@@ -108,14 +107,23 @@ function variableRole(variable) {
     return variable.variability === 'tunable' ? 'tunableParameter' : 'fixedParameter';
 }
 
-// The FMU's resources directory as its FMI version asks for it at instantiation: FMI 2.0 a file: URI, FMI 3.0 an
-// absolute path ending in a separator (the Reference FMUs refuse one without), or none (null) when the FMU has no
-// resources directory. FMI 2.0's URI is given either way, as FMPy gives it.
-async function resourceLocation(fmuRoot, fmiVersion) {
+// A path inside the packages folder as the generated source names it: relative to that folder, with forward slashes, so the source
+// (which the engine's build cache is keyed by) is the same in every profile. The driver makes it absolute again from
+// KONJUGATE_FMU_DIRECTORY, which the engine sets from the run's providers.fmuDirectory (konjugate/fmiImportedNode.hpp, locate).
+function packagesRelative(fmuDirectory, path) {
+    const inside = relative(resolve(fmuDirectory), path);
+    if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new FmiResolutionError('fmiResolver.unsafePath', {}, 'FMU_REFERENCE_INVALID');
+    return inside.split(sep).join('/');
+}
+
+// The FMU's resources directory, relative to the packages folder, as the driver makes it into what its FMI version asks for at
+// instantiation: FMI 2.0 a file: URI, FMI 3.0 an absolute path ending in a separator (the Reference FMUs refuse one without), or
+// none (empty) when an FMI 3.0 FMU has no resources directory. FMI 2.0's URI is given either way, as FMPy gives it.
+async function resourceLocation(fmuDirectory, fmuRoot, fmiVersion) {
     const directory = resolve(fmuRoot, 'resources');
-    if (!fmiVersion.startsWith('3.')) return pathToFileURL(directory).href;
+    if (!fmiVersion.startsWith('3.')) return packagesRelative(fmuDirectory, directory);
     const exists = await stat(directory).then((entry) => entry.isDirectory(), () => false);
-    return exists ? `${directory}${sep}` : '';
+    return exists ? packagesRelative(fmuDirectory, directory) : '';
 }
 
 // A finite JS number as a C++ double literal that reads back exactly.
@@ -365,8 +373,8 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
     }
 
     const source = generateGlue({
-        description, binaryPath: platformBinaryPath, binaryRelativePath: chosen.relativePath,
-        resources: await resourceLocation(fmuRoot, description.fmiVersion), guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms, givenVariables
+        description, binaryPath: packagesRelative(fmuDirectory, platformBinaryPath), binaryRelativePath: chosen.relativePath,
+        resources: await resourceLocation(fmuDirectory, fmuRoot, description.fmiVersion), guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms, givenVariables
     });
 
     // Every FMU output is algebraic (see the file header comment), so this resolver marks each one

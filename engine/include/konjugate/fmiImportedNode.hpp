@@ -6,8 +6,10 @@
 // variable table to (makeImportedFmu2/makeImportedFmu3 below), written once here rather than generated as text for
 // every FMU. It runs the FMU in Co-Simulation through the FMI 2.0 or 3.0 C API, as the standards order it:
 //
-//  - The FMU is instantiated with its resources directory (FMI 2.0: a file: URI; FMI 3.0: an absolute path ending in
-//    a separator) and a logger, so whatever it says about a failure is in the error Konjugate reports.
+//  - Its binary and resources directory are named relative to the folder installed FMUs are in, which the engine gives as
+//    KONJUGATE_FMU_DIRECTORY (the run's providers.fmuDirectory), so the generated program is the same in every profile and
+//    is built once. The FMU is instantiated with its resources directory (FMI 2.0: a file: URI; FMI 3.0: an absolute path
+//    ending in a separator) and a logger, so whatever it says about a failure is in the error Konjugate reports.
 //  - Initialization waits for the first step, when the run's start time and the node's input values are known:
 //    every parameter and input is set inside initialization mode, the one place a fixed parameter may be set.
 //  - Between steps each input is set before every step; a tunable parameter only when its value has changed; a fixed
@@ -29,6 +31,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -58,11 +61,63 @@ struct ImportedFmuSpec {
     std::string providerId;
     std::string modelName;
     std::string instantiationToken;
+    // As generated: relative to KONJUGATE_FMU_DIRECTORY, with forward slashes; made absolute by locate() below before it is loaded.
     std::string binaryPath;
-    // FMI 2.0: the resources directory's file: URI; FMI 3.0: its absolute path ending in a separator.
+    // As generated: the resources directory relative to KONJUGATE_FMU_DIRECTORY, or empty when an FMI 3.0 FMU has none. Made by
+    // locate() into what the FMU is instantiated with: FMI 2.0 its file: URI, FMI 3.0 its absolute path ending in a separator.
     std::string resourceLocation;
     std::vector<ImportedVariable> variables;
 };
+
+// The folder installed FMUs are in, as the engine gave it.
+inline std::filesystem::path installedFmuDirectory(const std::string& modelName) {
+#ifdef _WIN32
+    const wchar_t* given = ::_wgetenv(L"KONJUGATE_FMU_DIRECTORY");
+#else
+    const char* given = std::getenv("KONJUGATE_FMU_DIRECTORY");
+#endif
+    if (!given || !*given) {
+        throw std::runtime_error("The FMU '" + modelName + "' cannot be loaded: the run did not say where installed FMUs are (KONJUGATE_FMU_DIRECTORY).");
+    }
+    return std::filesystem::path(given);
+}
+
+// A path written in UTF-8, as the generated program writes them.
+inline std::filesystem::path utf8Path(const std::string& text) { return std::filesystem::path(std::u8string(text.begin(), text.end())); }
+
+// An absolute directory as a file: URI, as the host's pathToFileURL writes one: forward slashes, a drive letter after a third
+// slash on Windows, and every byte outside the characters a URI path keeps as they are percent-encoded.
+inline std::string fileUri(const std::filesystem::path& directory) {
+    const auto generic = directory.generic_u8string();
+    std::string uri = "file://";
+    if (generic.empty() || generic.front() != u8'/') uri += '/';
+    static constexpr char hex[] = "0123456789ABCDEF";
+    for (const char8_t unit : generic) {
+        const auto byte = static_cast<unsigned char>(unit);
+        const bool kept = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
+            std::strchr("-._!$&'()*+,;=:@/", byte) != nullptr;
+        if (kept && byte != 0) uri += static_cast<char>(byte);
+        else { uri += '%'; uri += hex[byte >> 4]; uri += hex[byte & 15]; }
+    }
+    return uri;
+}
+
+// The spec with its binary and resources made absolute in the folder installed FMUs are in.
+inline ImportedFmuSpec locate(ImportedFmuSpec spec, bool fmi3) {
+    const auto directory = installedFmuDirectory(spec.modelName);
+    spec.binaryPath = (directory / utf8Path(spec.binaryPath)).make_preferred().string();
+    if (!spec.resourceLocation.empty()) {
+        const auto resources = (directory / utf8Path(spec.resourceLocation)).make_preferred().lexically_normal();
+        if (fmi3) {
+            const auto text = resources.u8string(); // UTF-8, as the standard has every string it is given
+            spec.resourceLocation.assign(text.begin(), text.end());
+            if (spec.resourceLocation.back() != std::filesystem::path::preferred_separator) spec.resourceLocation += static_cast<char>(std::filesystem::path::preferred_separator);
+        } else {
+            spec.resourceLocation = fileUri(resources);
+        }
+    }
+    return spec;
+}
 
 inline const char* typeName(ValueType type) {
     switch (type) {
@@ -294,7 +349,7 @@ private:
 class ImportedFmu2 final : public ImportedFmuBase {
 public:
     explicit ImportedFmu2(ImportedFmuSpec spec)
-        : ImportedFmuBase(std::move(spec)), library_(spec_.binaryPath), api_(library_),
+        : ImportedFmuBase(locate(std::move(spec), false)), library_(spec_.binaryPath), api_(library_),
           callbacks_{&ImportedFmu2::logger, &std::calloc, &std::free, nullptr, this} {}
 
     ~ImportedFmu2() override { release(); }
@@ -431,7 +486,7 @@ private:
 
 class ImportedFmu3 final : public ImportedFmuBase {
 public:
-    explicit ImportedFmu3(ImportedFmuSpec spec) : ImportedFmuBase(std::move(spec)), library_(spec_.binaryPath), api_(library_) {}
+    explicit ImportedFmu3(ImportedFmuSpec spec) : ImportedFmuBase(locate(std::move(spec), true)), library_(spec_.binaryPath), api_(library_) {}
 
     ~ImportedFmu3() override { release(); }
 

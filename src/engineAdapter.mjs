@@ -5,7 +5,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { LocalizedError, t } from './i18n.mjs';
 import { openResult } from './resultFile.mjs';
@@ -478,6 +478,9 @@ export function buildProvidersConfiguration(configuration, options, resolvedDocu
         // In the strict snap, program builds in $SNAP_USER_COMMON, kept across refreshes (src/snapEnvironment.mjs); elsewhere the engine's
         // own temporary folder.
         ...(snapLayout() && !configuration.providers?.buildDirectory ? { buildDirectory: snapLayout().programBuilds } : {}),
+        // Where installed FMUs are: an imported FMU's generated program names its binary and resources relative to it
+        // (src/fmiResolver.mjs), and the engine gives it to the program as KONJUGATE_FMU_DIRECTORY.
+        ...(options.fmuDirectory ? { fmuDirectory: resolve(options.fmuDirectory) } : {}),
         python: {
             sdkPath: pythonProviderSdkPath(options),
             ...(options.providerToolchains?.python?.interpreterPath ? { interpreter: options.providerToolchains.python.interpreterPath } : {}),

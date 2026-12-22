@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "konjugate/relationshipProvider.hpp"
+#include "konjugate/fmiImportedNode.hpp"
 #include "executionPlan.hpp"
 #include "modelValidator.hpp"
 #include "providerRuntime.hpp"
@@ -404,6 +405,44 @@ void nodeProviderReceivesAValueBindingThatNothingOverrides() {
         }
         require(refused, "Compiling a value binding that is not a finite number should fail clearly.");
     }
+}
+
+// An imported FMU's program names its binary and resources relative to the folder installed FMUs are in, which the engine gives as
+// KONJUGATE_FMU_DIRECTORY from the run's providers.fmuDirectory: made absolute there, FMI 2.0's resources as the file: URI the host's
+// pathToFileURL wrote before (the expected URIs are Node's), FMI 3.0's as a path ending in a separator, and none kept as none.
+void importedFmuIsLocatedInTheFolderTheEngineGives() {
+#ifndef _WIN32
+    const auto locate = [](const std::string& directory, const std::string& resources, bool fmi3) {
+        konjugate::ProviderConfiguration configuration;
+        configuration.fmuDirectory = directory;
+        konjugate::ProviderRuntime runtime(configuration);
+        konjugate::fmi::ImportedFmuSpec spec;
+        spec.modelName = "Decay";
+        spec.binaryPath = "fmus/{221063D2-EF4A}/1.0.0/binaries/aarch64-darwin/Decay.dylib";
+        spec.resourceLocation = resources;
+        return konjugate::fmi::locate(spec, fmi3);
+    };
+    const std::string folder = "/Users/ada/Library/Application Support/Konjugate/packages";
+    const auto fmi2 = locate(folder, "fmus/{221063D2-EF4A}/1.0.0/resources", false);
+    require(fmi2.binaryPath == folder + "/fmus/{221063D2-EF4A}/1.0.0/binaries/aarch64-darwin/Decay.dylib", "The FMU's binary was not found in the folder given: " + fmi2.binaryPath);
+    require(fmi2.resourceLocation == "file:///Users/ada/Library/Application%20Support/Konjugate/packages/fmus/%7B221063D2-EF4A%7D/1.0.0/resources",
+        "FMI 2.0's resources were not the file: URI the host wrote: " + fmi2.resourceLocation);
+    require(locate(folder, "fmus/{221063D2-EF4A}/1.0.0/resources", true).resourceLocation == folder + "/fmus/{221063D2-EF4A}/1.0.0/resources/",
+        "FMI 3.0's resources were not an absolute path ending in a separator.");
+    require(locate(folder, "", true).resourceLocation.empty(), "An FMI 3.0 FMU without resources was given some.");
+    require(locate("/tmp/na\xc3\xafve dir/\xe4\xb8\xad\xe6\x96\x87/a+b=c;d@e~f", "resources", false).resourceLocation ==
+        "file:///tmp/na%C3%AFve%20dir/%E4%B8%AD%E6%96%87/a+b=c;d@e%7Ef/resources", "A URI of a path with spaces, letters outside ASCII and marks differs from Node's.");
+    require(locate("/tmp/odd#name?x%y'z/[x]^y|z`w\"v<u>", "resources", false).resourceLocation == "file:///tmp/odd%23name%3Fx%25y'z/%5Bx%5D%5Ey%7Cz%60w%22v%3Cu%3E/resources",
+        "A URI of a path with characters a URI reserves differs from Node's.");
+    ::unsetenv("KONJUGATE_FMU_DIRECTORY");
+    bool refused = false;
+    try {
+        static_cast<void>(konjugate::fmi::locate(konjugate::fmi::ImportedFmuSpec{"fmi.x", "Decay", "x", "Decay.dylib", "", {}}, false));
+    } catch (const std::runtime_error& error) {
+        refused = std::string(error.what()).find("KONJUGATE_FMU_DIRECTORY") != std::string::npos;
+    }
+    require(refused, "An FMU loaded by a run that did not say where installed FMUs are should be refused, saying so.");
+#endif
 }
 
 void validatorAcceptsACompleteComputationalNodeProvider() {
@@ -961,6 +1000,7 @@ int main() {
         validatorAcceptsANodeProviderBindingToASharedParameterOnly();
         nodeProviderReceivesASharedParametersValueLiveOverrideAndSchedule();
         nodeProviderReceivesAValueBindingThatNothingOverrides();
+        importedFmuIsLocatedInTheFolderTheEngineGives();
         providerRuntimeExecutesNodeProviderPythonWorkerEndToEnd();
         providerRuntimeExecutesNodeProviderCppInProcessEndToEnd();
         providerRuntimeCheckpointsAndRestoresPrngStateBitForBit();

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -67,8 +68,9 @@ inline bool switchingHolds(unsigned char comparison, double g) {
 // A model's switching conditions and what the event location knows of them. `evaluate(time, states, values)` writes every switching
 // function's value at (time, states) into `values`. The latches are what the equations read for the conditions through a step (1 holds,
 // 0 does not); a condition is armed to be located again once its function has moved away from zero after its last event, so one that
-// would flip straight back (a diode at zero current) does not make events without end; and a global step stops locating after `limit`
-// events, reading its conditions as they are at each step's start for the rest of it (chattering).
+// would flip straight back (a diode at zero current) does not make events without end; and a global step stops locating once one
+// condition has flipped `limit` times in it, reading its conditions as they are at each step's start for the rest of it (chattering).
+// The count is each condition's own: a thousand neurons firing once each in a step of a network's burst is no chattering.
 template <typename Evaluate>
 struct Switching {
     Evaluate evaluate;
@@ -83,7 +85,9 @@ struct Switching {
     std::vector<unsigned char> resetArming;
     std::vector<double> overshoots;
     std::size_t limit = 100;
-    std::size_t eventsThisGlobalStep = 0;
+    // How many times each condition has flipped in this global step, and those that have (to clear only them).
+    std::vector<std::uint32_t> flipsThisGlobalStep;
+    std::vector<std::size_t> flippedThisGlobalStep;
     bool chattering = false;
     // Whether the latches have been read once: a change at a global step's start after that is an event (a switch on the boundary, or
     // one an Update, a control or a schedule made), the first reading of a run is not.
@@ -106,7 +110,7 @@ struct Switching {
 
     Switching(Evaluate evaluateFunctions, std::vector<unsigned char> functionComparisons)
         : evaluate(std::move(evaluateFunctions)), comparisons(std::move(functionComparisons)), latches(comparisons.size(), 0.0),
-          armed(comparisons.size(), 1), scales(comparisons.size(), 0.0), values(comparisons.size(), 0.0) {}
+          armed(comparisons.size(), 1), scales(comparisons.size(), 0.0), flipsThisGlobalStep(comparisons.size(), 0), values(comparisons.size(), 0.0) {}
 
     bool active() const { return !comparisons.empty(); }
 
@@ -120,7 +124,8 @@ struct Switching {
     // A global step's start: each armed condition latched as it holds there (Updates, controls and schedules may have changed it since
     // the last step), a condition that flipped at an event and has not yet moved away from zero kept as the event left it.
     void beginGlobalStep(double time, const std::vector<double>& states) {
-        eventsThisGlobalStep = 0;
+        for (const auto index : flippedThisGlobalStep) flipsThisGlobalStep[index] = 0;
+        flippedThisGlobalStep.clear();
         chattering = false;
         relatch(time, states, established);
         established = true;
@@ -254,12 +259,15 @@ struct Switching {
     }
 
     // The step has landed on the event: the conditions found changing there flip and wait to move away from zero before they are
-    // located again. Past `limit` events in a global step, the rest of it reads its conditions as they are at each step's start.
+    // located again. Once a condition has flipped `limit` times in a global step, the rest of it reads its conditions as they are at each
+    // step's start.
     void fire(double time) {
         for (std::size_t position = 0; position < flipping.size(); ++position) {
             const auto index = flipping[position];
             latches[index] = latches[index] != 0.0 ? 0.0 : 1.0;
             armed[index] = 0;
+            if (!flipsThisGlobalStep[index]++) flippedThisGlobalStep.push_back(index);
+            if (flipsThisGlobalStep[index] >= limit) chattering = true;
             if (!resetArming.empty() && resetArming[index]) overshoots[index] = flippingOvershoots[position];
             fired.emplace_back(time, index);
         }
@@ -268,7 +276,6 @@ struct Switching {
             lastFired = time;
         }
         flipping.clear();
-        if (++eventsThisGlobalStep >= limit) chattering = true;
     }
 
     // At an event the step landed on, before its resets (docs/proposals/resetAtEvent.md): the state the step retaken to land there reached

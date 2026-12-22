@@ -75,19 +75,10 @@ async function exportedRun(folder) {
     });
 }
 
-// On Windows the Reference FMUs turn FMI 2.0's resource URI into a path with PathCreateFromUrlA, which makes the UTF-8 a URI's
-// percent escapes stand for into other letters ("naÃ¯ve"): the URI is as RFC 3986 has it (and as FMPy writes it), the FMU cannot read
-// it, so that one case is left out there. FMI 3.0 gives the FMU a path, which it opens.
-const leftOut = (fmiVersion, name) => process.platform === 'win32' && fmiVersion === '2.0' && name === 'Resource';
-
 try {
     const lines = [];
     for (const fmiVersion of ['2.0', '3.0']) {
         for (const testCase of referenceCases.cases.filter((entry) => ['Dahlquist', 'BouncingBall', 'Resource'].includes(entry.name))) {
-            if (leftOut(fmiVersion, testCase.name)) {
-                console.log(`- FMI ${fmiVersion} ${testCase.name} left out here: the FMU reads its resource URI with PathCreateFromUrlA, which cannot read UTF-8 in it.`);
-                continue;
-            }
             const plain = await referenceRun(fmiVersion, testCase, folders.plain);
             const odd = await referenceRun(fmiVersion, testCase, folders.odd);
             assert.equal(odd.length, plain.length, `FMI ${fmiVersion} ${testCase.name}: ${odd.length} values in the folder named outside ASCII, ${plain.length} in the plain one.`);

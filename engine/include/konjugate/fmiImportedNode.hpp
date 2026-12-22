@@ -86,7 +86,10 @@ inline std::filesystem::path installedFmuDirectory(const std::string& modelName)
 inline std::filesystem::path utf8Path(const std::string& text) { return std::filesystem::path(std::u8string(text.begin(), text.end())); }
 
 // An absolute directory as a file: URI, as the host's pathToFileURL writes one: forward slashes, a drive letter after a third
-// slash on Windows, and every byte outside the characters a URI path keeps as they are percent-encoded.
+// slash on Windows, and every byte outside the characters a URI path keeps as they are percent-encoded. On Windows a letter
+// outside ASCII is kept as its UTF-8 instead: FMUs there turn the URI into a path with PathCreateFromUrlA (the Reference FMUs
+// do), which makes each escape one letter of its own ("na%C3%AFve" becomes "naÃ¯ve"), and reads UTF-8 as it is, the engine's
+// code page being UTF-8. An FMU that decodes the escapes itself gets the same bytes either way.
 inline std::string fileUri(const std::filesystem::path& directory) {
     const auto generic = directory.generic_u8string();
     std::string uri = "file://";
@@ -95,7 +98,11 @@ inline std::string fileUri(const std::filesystem::path& directory) {
     for (const char8_t unit : generic) {
         const auto byte = static_cast<unsigned char>(unit);
         const bool kept = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
-            std::strchr("-._!$&'()*+,;=:@/", byte) != nullptr;
+            std::strchr("-._!$&'()*+,;=:@/", byte) != nullptr
+#ifdef _WIN32
+            || byte >= 0x80
+#endif
+            ;
         if (kept && byte != 0) uri += static_cast<char>(byte);
         else { uri += '%'; uri += hex[byte >> 4]; uri += hex[byte & 15]; }
     }

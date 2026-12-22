@@ -467,7 +467,8 @@ void importedFmuIsLocatedInTheFolderTheEngineGives() {
     const std::string odd = "C:\\Users\\na\xc3\xafve \xe4\xb8\xad\xe6\x96\x87\\packages";
     const auto oddFmi2 = locate(odd, "resources", false);
     require(oddFmi2.binaryPath == odd + "\\fmus\\{221063D2-EF4A}\\1.0.0\\binaries\\x86_64-windows\\Decay.dll", "A binary in a folder named outside ASCII was not named in UTF-8: " + oddFmi2.binaryPath);
-    require(oddFmi2.resourceLocation == "file:///C:/Users/na%C3%AFve%20%E4%B8%AD%E6%96%87/packages/resources", "A URI of a path outside ASCII differs from Node's: " + oddFmi2.resourceLocation);
+    // Letters outside ASCII kept as UTF-8, which PathCreateFromUrlA reads (it makes each escape a letter of its own).
+    require(oddFmi2.resourceLocation == "file:///C:/Users/na\xc3\xafve%20\xe4\xb8\xad\xe6\x96\x87/packages/resources", "A URI of a path outside ASCII was not kept in UTF-8: " + oddFmi2.resourceLocation);
     require(locate(odd, "resources", true).resourceLocation == odd + "\\resources\\", "FMI 3.0's resources in a folder named outside ASCII were not in UTF-8.");
     ::_wputenv_s(L"KONJUGATE_FMU_DIRECTORY", L"");
     bool refused = false;

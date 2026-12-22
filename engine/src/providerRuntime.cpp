@@ -3,6 +3,7 @@
 #include "providerRuntime.hpp"
 #include "childProcess.hpp"
 #include "cppToolchain.hpp"
+#include "windowsCommandLine.hpp"
 #include "relationshipProvider.pb.h"
 #include "konjugate/providerSharedMemoryChannel.hpp"
 #include "konjugate/providerInProcessAbi.hpp"
@@ -857,7 +858,7 @@ public:
 private:
     void loadLibrary(const std::string& path) {
 #ifdef _WIN32
-        handle_ = ::LoadLibraryA(path.c_str());
+        handle_ = ::LoadLibraryW(windowsCommandLine::wide(path).c_str());
         if (!handle_) throw std::runtime_error("Failed to load in-process provider library '" + path + "'.");
         auto entryPoint = reinterpret_cast<KonjugateInProcessProviderV1Fn>(
             ::GetProcAddress(handle_, kKonjugateInProcessProviderEntryPoint));
@@ -1041,7 +1042,7 @@ private:
 
     void loadLibrary(const std::string& path) {
 #ifdef _WIN32
-        handle_ = ::LoadLibraryA(path.c_str());
+        handle_ = ::LoadLibraryW(windowsCommandLine::wide(path).c_str());
         if (!handle_) throw std::runtime_error("Failed to load in-process computational-node provider library '" + path + "'.");
         auto entryPoint = reinterpret_cast<KonjugateInProcessNodeProviderV1Fn>(
             ::GetProcAddress(handle_, kKonjugateInProcessNodeProviderEntryPoint));
@@ -1719,7 +1720,7 @@ class InProcessProgramTransport final : public ProgramTransport {
 public:
     InProcessProgramTransport(std::string processKey, const std::string& libraryPath) : processKey_(std::move(processKey)) {
 #ifdef _WIN32
-        handle_ = ::LoadLibraryA(libraryPath.c_str());
+        handle_ = ::LoadLibraryW(windowsCommandLine::wide(libraryPath).c_str());
         if (!handle_) throw std::runtime_error("The program's library could not be loaded from '" + libraryPath + "'.");
         auto entryPoint = reinterpret_cast<KonjugateInProcessProgramV2Fn>(::GetProcAddress(handle_, kKonjugateInProcessProgramEntryPoint));
 #else
@@ -2844,11 +2845,7 @@ ProviderRuntime::ProviderRuntime(ProviderConfiguration configuration)
     // run of a session, which all come from one host.
     if (!configuration_.fmuDirectory.empty()) {
 #ifdef _WIN32
-        const auto& text = configuration_.fmuDirectory;
-        const int length = ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-        std::wstring wide(static_cast<std::size_t>(length), L'\0');
-        ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), length);
-        ::_wputenv_s(L"KONJUGATE_FMU_DIRECTORY", wide.c_str());
+        ::_wputenv_s(L"KONJUGATE_FMU_DIRECTORY", windowsCommandLine::wide(configuration_.fmuDirectory).c_str());
 #elif !defined(__EMSCRIPTEN__)
         ::setenv("KONJUGATE_FMU_DIRECTORY", configuration_.fmuDirectory.c_str(), 1);
 #endif

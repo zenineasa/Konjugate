@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- The engine's code page on Windows is UTF-8 (Windows 10 1903 and later): every narrow string it hands Windows, or gets from it, is
+     UTF-8, so a folder named outside the computer's own code page (a user name, the temp folder under it) is read and written as it is,
+     by the engine and by the FMUs and programs it loads. Merged into the manifest the linker writes. -->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

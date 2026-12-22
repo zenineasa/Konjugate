@@ -12,6 +12,12 @@
 
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace konjugate::windowsCommandLine {
 
@@ -41,5 +47,18 @@ inline std::string commandLine(const std::string& program, const std::vector<std
     for (const auto& argument : arguments) line += " " + quoteArgument(argument);
     return line;
 }
+
+#ifdef _WIN32
+// UTF-8 text as the wide text CreateProcessW and the other wide calls take. The engine's narrow strings are UTF-8 on Windows too:
+// its manifest makes UTF-8 its code page (engine/konjugateEngine.manifest), so a path turned into text and one read from a project
+// are written alike, and a folder named outside any one code page (a user name, say) reaches the program started as it is.
+inline std::wstring wide(const std::string& text) {
+    if (text.empty()) return {};
+    const int length = ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring result(static_cast<std::size_t>(length), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), length);
+    return result;
+}
+#endif
 
 } // namespace konjugate::windowsCommandLine

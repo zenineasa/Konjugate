@@ -192,7 +192,7 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
                            bool echoDiagnostics)
     : impl_(new Impl) {
     impl_->echo = echoDiagnostics;
-    for (const auto& [name, value] : environment) SetEnvironmentVariableA(name.c_str(), value.c_str());
+    for (const auto& [name, value] : environment) SetEnvironmentVariableW(windowsCommandLine::wide(name).c_str(), windowsCommandLine::wide(value).c_str());
     std::string tried;
     for (const auto& command : commands) {
         if (command.empty()) continue;
@@ -204,15 +204,15 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
         SetHandleInformation(inWrite, HANDLE_FLAG_INHERIT, 0);
         SetHandleInformation(outRead, HANDLE_FLAG_INHERIT, 0);
         SetHandleInformation(errRead, HANDLE_FLAG_INHERIT, 0);
-        STARTUPINFOA startup{};
+        STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
         startup.hStdInput = inRead;
         startup.hStdOutput = outWrite;
         startup.hStdError = errWrite;
         startup.dwFlags = STARTF_USESTDHANDLES;
         PROCESS_INFORMATION information{};
-        std::string line = konjugate::windowsCommandLine::commandLine(command.front(), {command.begin() + 1, command.end()});
-        const BOOL started = CreateProcessA(NULL, line.data(), NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup, &information);
+        std::wstring line = konjugate::windowsCommandLine::wide(konjugate::windowsCommandLine::commandLine(command.front(), {command.begin() + 1, command.end()}));
+        const BOOL started = CreateProcessW(NULL, line.data(), NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup, &information);
         CloseHandle(inRead);
         CloseHandle(outWrite);
         CloseHandle(errWrite);

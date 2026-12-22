@@ -128,20 +128,18 @@ CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vec
     }
 
     PROCESS_INFORMATION piProcInfo;
-    STARTUPINFOA siStartInfo;
+    STARTUPINFOW siStartInfo;
     ZeroMemory(&piProcInfo, sizeof(PROCESS_INFORMATION));
-    ZeroMemory(&siStartInfo, sizeof(STARTUPINFOA));
-    siStartInfo.cb = sizeof(STARTUPINFOA);
+    ZeroMemory(&siStartInfo, sizeof(STARTUPINFOW));
+    siStartInfo.cb = sizeof(STARTUPINFOW);
     siStartInfo.hStdError = hChildStd_OUT_Wr;
     siStartInfo.hStdOutput = hChildStd_OUT_Wr;
     siStartInfo.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     siStartInfo.dwFlags |= STARTF_USESTDHANDLES;
 
-    std::vector<char> cmdLineBuf(commandLine.begin(), commandLine.end());
-    cmdLineBuf.push_back('\0');
-    const std::string workingDirectoryString = workingDirectory.string();
-
-    BOOL bSuccess = CreateProcessA(
+    // Wide, the command line from UTF-8 and the folder as the path holds it, so neither goes through a code page.
+    std::wstring cmdLineBuf = windowsCommandLine::wide(commandLine);
+    BOOL bSuccess = CreateProcessW(
         NULL,
         cmdLineBuf.data(),
         NULL,
@@ -149,7 +147,7 @@ CompilerRunResult runCppCompiler(const std::string& compilerPath, const std::vec
         TRUE,
         0,
         NULL,
-        workingDirectoryString.empty() ? NULL : workingDirectoryString.c_str(),
+        workingDirectory.empty() ? NULL : workingDirectory.c_str(),
         &siStartInfo,
         &piProcInfo
     );
@@ -614,16 +612,14 @@ LimitedRunResult runWithLimits(const std::string& compilerPath, const std::vecto
     if (!CreatePipe(&readEnd, &writeEnd, &attributes, 0)) throw std::runtime_error("Failed to create a pipe for the build.");
     SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
     PROCESS_INFORMATION process{};
-    STARTUPINFOA startup{};
-    startup.cb = sizeof(STARTUPINFOA);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(STARTUPINFOW);
     startup.hStdError = writeEnd;
     startup.hStdOutput = writeEnd;
     startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     startup.dwFlags |= STARTF_USESTDHANDLES;
-    std::vector<char> buffer(commandLine.begin(), commandLine.end());
-    buffer.push_back('\0');
-    const std::string directory = workingDirectory.string();
-    const BOOL started = CreateProcessA(NULL, buffer.data(), NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, directory.c_str(), &startup, &process);
+    std::wstring buffer = windowsCommandLine::wide(commandLine);
+    const BOOL started = CreateProcessW(NULL, buffer.data(), NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, workingDirectory.c_str(), &startup, &process);
     CloseHandle(writeEnd);
     if (!started) {
         CloseHandle(readEnd);

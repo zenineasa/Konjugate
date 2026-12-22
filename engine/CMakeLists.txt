@@ -196,6 +196,10 @@ set_target_properties(konjugateEngine PROPERTIES
     INSTALL_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@loader_path,$ORIGIN>"
 )
 target_link_libraries(konjugateEngine PRIVATE konjugateCore)
+if(WIN32)
+    # UTF-8 as the engine's code page (the manifest says why).
+    target_sources(konjugateEngine PRIVATE konjugateEngine.manifest)
+endif()
 target_compile_definitions(konjugateEngine PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS})
 if(KONJUGATE_HAS_METIS)
     target_include_directories(konjugateEngine PRIVATE ${METIS_INCLUDE_DIR})

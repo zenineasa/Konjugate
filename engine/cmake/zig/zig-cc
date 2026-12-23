@@ -1,0 +1,15 @@
+#!/bin/sh
+# Konjugate's Zig as a C compiler for CMake and vcpkg (engine/cmake/zig/zigToolchain.cmake): KONJUGATE_ZIG names the zig
+# executable, KONJUGATE_ZIG_TARGET the target it builds for (aarch64-macos.11.0, x86_64-linux-gnu.2.28, x86_64-windows-gnu, ...).
+# For macOS, Apple's frameworks (CoreFoundation, for Abseil's time zones) come from the Mac's SDK, KONJUGATE_ZIG_SDK or xcrun's: its
+# headers, frameworks and libraries; Zig's own macOS headers cover libSystem only. Clang 22 refuses a form of enum declaration the
+# SDK's CoreFoundation headers use, which Apple's clang allows, so that diagnostic is off. Zig compiles a build with no -O under UBSan
+# unless told not to, which needs a runtime only Zig's linker supplies; a build asks for a sanitizer itself when it wants one.
+target="${KONJUGATE_ZIG_TARGET:?KONJUGATE_ZIG_TARGET must name the target}"
+case "$target" in
+    *macos*)
+        sdk="${KONJUGATE_ZIG_SDK:-$(xcrun --show-sdk-path)}"
+        exec "${KONJUGATE_ZIG:?KONJUGATE_ZIG must name the zig executable}" cc -target "$target" -isysroot "$sdk" -F"$sdk/System/Library/Frameworks" -L"$sdk/usr/lib" -Wno-elaborated-enum-base -fno-sanitize=all "$@" ;;
+    *)
+        exec "${KONJUGATE_ZIG:?KONJUGATE_ZIG must name the zig executable}" cc -target "$target" -fno-sanitize=all "$@" ;;
+esac

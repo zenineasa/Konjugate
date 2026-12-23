@@ -52,8 +52,12 @@ option(KONJUGATE_WEB_THREADS "Build with Emscripten pthread support (web-threads
 if(KONJUGATE_REQUIRE_METIS AND NOT KONJUGATE_ENABLE_METIS)
     message(FATAL_ERROR "KONJUGATE_REQUIRE_METIS cannot be enabled when KONJUGATE_ENABLE_METIS is disabled")
 endif()
+# KONJUGATE_VCPKG_METIS: on macOS too, vcpkg's METIS, built for the engine's own target (docs/proposals/zigEngine.md), linked statically
+# as on Linux and Windows, instead of the build computer's Homebrew dylib, which is built for that computer's macOS (26.0 on the release
+# runner in v2.3.5) and so refuses to load on an older one.
+option(KONJUGATE_VCPKG_METIS "Use vcpkg's METIS on macOS too, instead of Homebrew's" OFF)
 if(KONJUGATE_ENABLE_METIS)
-    if(APPLE)
+    if(APPLE AND NOT KONJUGATE_VCPKG_METIS)
         # Prefer a system/Homebrew METIS on macOS: it is the long-verified configuration here
         # (see the dylib rpath-fixup below), whereas vcpkg's statically-linked metis+GKlib port
         # is only exercised on Windows/Linux, where there is no equivalent system package.
@@ -70,7 +74,7 @@ endif()
 if(METIS_INCLUDE_DIR AND METIS_LIBRARY)
     set(KONJUGATE_HAS_METIS 1)
     message(STATUS "METIS partitioning enabled: ${METIS_LIBRARY}")
-    if(APPLE AND NOT METIS_LIBRARY MATCHES "\\.dylib$")
+    if(APPLE AND NOT KONJUGATE_VCPKG_METIS AND NOT METIS_LIBRARY MATCHES "\\.dylib$")
         message(FATAL_ERROR "METIS resolved to a static library (${METIS_LIBRARY}) on macOS instead of a "
             "Homebrew dylib. This exact combination previously corrupted the live simulation event stream at "
             "runtime (surfacing as 'The engine protocol frame is too large' on the Electron side) rather than "

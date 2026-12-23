@@ -1,0 +1,83 @@
+#!/bin/sh
+# Konjugate's Zig as a C++ compiler for CMake and vcpkg (engine/cmake/zig/zigToolchain.cmake): KONJUGATE_ZIG names the zig
+# executable, KONJUGATE_ZIG_TARGET the target it builds for (aarch64-macos.11.0, x86_64-linux-gnu.2.28, x86_64-windows-gnu, ...).
+#
+# macOS differs (docs/proposals/zigEngine.md, "macOS: Zig compiles, Apple links"). Zig compiles every source, but against macOS's own
+# C++ library, the one Apple's clang uses: its headers from the SDK, /usr/lib/libc++.1.dylib at run time. Zig would otherwise build
+# its own libc++ into the program, which then defines operator new and delete, and dyld rewrites every system library that calls them
+# as the program starts: 3.5 ms and 7.7 MB more for each process, measured. Zig's own Mach-O linker cannot link that (it fails
+# resolving a GOT load of libc++'s bad_function_call vtable in Abseil), so Apple's linker links, through Apple's clang driver given
+# only objects Zig compiled; a compile-and-link in one step (CMake's compiler checks) compiles each source with Zig first. Apple's
+# frameworks (CoreFoundation, for Abseil's time zones) come from the Mac's SDK, KONJUGATE_ZIG_SDK or xcrun's. Clang 22 refuses a
+# form of enum declaration the SDK's CoreFoundation headers use, which Apple's clang allows, so that diagnostic is off. Zig's implicit
+# UBSan for a build with no -O is off, as in zig-cc.
+target="${KONJUGATE_ZIG_TARGET:?KONJUGATE_ZIG_TARGET must name the target}"
+zig="${KONJUGATE_ZIG:?KONJUGATE_ZIG must name the zig executable}"
+case "$target" in
+    *macos*) ;;
+    *) exec "$zig" c++ -target "$target" -fno-sanitize=all "$@" ;;
+esac
+
+sdk="${KONJUGATE_ZIG_SDK:-$(xcrun --show-sdk-path)}"
+compile() {
+    "$zig" cc -target "$target" -isysroot "$sdk" -F"$sdk/System/Library/Frameworks" -nostdinc++ -I"$sdk/usr/include/c++/v1" \
+        -Wno-elaborated-enum-base -fno-sanitize=all "$@"
+}
+# compileSource <source> <object> <the command line...>: the source compiled with every argument but the sources and the output.
+compileSource() {
+    source="$1"; object="$2"; shift 2
+    first=yes
+    skipNext=
+    for argument in "$@"; do
+        [ -z "$first" ] || { set --; first=; }
+        if [ -n "$skipNext" ]; then skipNext=; continue; fi
+        case "$argument" in
+            -o) skipNext=yes ;;
+            *.c|*.cc|*.cpp|*.cxx|*.c++|*.C|*.m|*.mm) ;;
+            *) set -- "$@" "$argument" ;;
+        esac
+    done
+    compile -Wno-unused-command-line-argument "$@" -c "$source" -o "$object"
+}
+linking=yes
+sources=
+language=
+for argument in "$@"; do
+    case "$argument" in
+        -c|-E|-S|-M|-MM|-fsyntax-only) linking= ;;
+        -x) language=yes ;;
+        *.c|*.cc|*.cpp|*.cxx|*.c++|*.C|*.m|*.mm) sources=yes ;;
+    esac
+done
+if [ -z "$linking" ]; then compile "$@"; exit $?; fi
+# A language named for the sources (-x) would be read by the link below as well; no build here links that way.
+if [ -n "$language" ]; then echo "zig-c++: -x is not supported when compiling and linking in one step" >&2; exit 1; fi
+
+# Apple's clang names the same target arm64-apple-macos11.0 where Zig says aarch64-macos.11.0.
+version="${target#*macos}"; version="${version#.}"
+case "$target" in aarch64*) appleTarget="arm64-apple-macos$version" ;; *) appleTarget="x86_64-apple-macos$version" ;; esac
+if [ -n "$sources" ]; then
+    objects="$(mktemp -d "${TMPDIR:-/tmp}/zig-c++.XXXXXX")" || exit 1
+    trap 'rm -rf "$objects"' EXIT
+    count=0
+    for argument in "$@"; do
+        case "$argument" in
+            *.c|*.cc|*.cpp|*.cxx|*.c++|*.C|*.m|*.mm)
+                count=$((count + 1))
+                compileSource "$argument" "$objects/$count.o" "$@" || exit 1 ;;
+        esac
+    done
+    # The same arguments again, each source replaced by its object.
+    count=0
+    first=yes
+    for argument in "$@"; do
+        [ -z "$first" ] || { set --; first=; }
+        case "$argument" in
+            *.c|*.cc|*.cpp|*.cxx|*.c++|*.C|*.m|*.mm) count=$((count + 1)); set -- "$@" "$objects/$count.o" ;;
+            *) set -- "$@" "$argument" ;;
+        esac
+    done
+    /usr/bin/clang++ -target "$appleTarget" -isysroot "$sdk" -Wno-unused-command-line-argument "$@"
+    exit $?
+fi
+exec /usr/bin/clang++ -target "$appleTarget" -isysroot "$sdk" -Wno-unused-command-line-argument "$@"

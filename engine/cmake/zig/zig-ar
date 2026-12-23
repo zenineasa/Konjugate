@@ -1,0 +1,3 @@
+#!/bin/sh
+# Konjugate's Zig as the archiver; see zig-cc beside it.
+exec "${KONJUGATE_ZIG:?KONJUGATE_ZIG must name the zig executable}" ar "$@"

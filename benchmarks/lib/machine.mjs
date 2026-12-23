@@ -8,7 +8,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
-import { shippedBuildType } from './shippedEngine.mjs';
+import { configuredCxxCompiler } from '../../scripts/engineZig.mjs';
+import { zigPin } from '../../src/toolchainPins.mjs';
+import { repositoryRoot, shippedBuildType } from './shippedEngine.mjs';
 
 function command(file, args) {
     try {
@@ -128,19 +130,31 @@ function engineCompileFlags(directory) {
 // How the engine being timed was built, from the CMake cache beside it: its build type, compiler and that compiler's version, the flags
 // of its build type, the flags its sources were actually compiled with, and whether it is the build the app ships (the development
 // preset's RelWithDebInfo). Null when the executable was not built by CMake in its own directory.
+// The compiler's first --version line. The Zig build's compiler is engine/cmake/zig's wrapper, which runs the Zig in KONJUGATE_ZIG and
+// says nothing without it: Zig is asked instead (that variable, else the pinned one in .tools/zig), and named with its version.
+function compilerVersion(compiler) {
+    if (/[\\/]cmake[\\/]zig[\\/]zig-c\+\+(\.cmd)?$/.test(compiler)) {
+        const zig = process.env.KONJUGATE_ZIG || join(repositoryRoot, '.tools', 'zig', zigPin.version, process.platform === 'win32' ? 'zig.exe' : 'zig');
+        // Its version pins its clang; not \`zig c++ --version\`, which leaves an empty a.o in the working folder.
+        const version = command(zig, ['version']);
+        return version ? `Zig ${version}` : null;
+    }
+    return command(compiler, ['--version']).split('\n')[0] || null;
+}
+
 export function engineBuild(executable) {
     const cachePath = join(dirname(executable), 'CMakeCache.txt');
     if (!existsSync(cachePath)) return null;
     const cache = readFileSync(cachePath, 'utf8');
     const entry = (name) => new RegExp(`^${name}:[A-Z]+=(.*)$`, 'm').exec(cache)?.[1] ?? null;
     const buildType = entry('CMAKE_BUILD_TYPE');
-    const compiler = entry('CMAKE_CXX_COMPILER');
+    const compiler = configuredCxxCompiler(dirname(executable)) || null;
     const compileFlags = engineCompileFlags(dirname(executable));
     const flags = [entry('CMAKE_CXX_FLAGS'), buildType ? entry(`CMAKE_CXX_FLAGS_${buildType.toUpperCase()}`) : null].filter(Boolean).join(' ').trim() || null;
     const optimisation = [...`${compileFlags ?? flags ?? ''}`.matchAll(/(?:^|\s)(-O\S*)/g)].at(-1)?.[1] ?? null;
     return {
         buildType, compiler,
-        compilerVersion: compiler ? command(compiler, ['--version']).split('\n')[0] || null : null,
+        compilerVersion: compiler ? compilerVersion(compiler) : null,
         flags, compileFlags, optimisation, shipped: buildType === shippedBuildType
     };
 }

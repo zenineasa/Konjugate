@@ -6,6 +6,7 @@
 // cmake, vcpkg and every compile they start see it.
 
 import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { access, mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchUpstream, extractUpstream, upstreamCache } from './packToolchains.mjs';
@@ -74,13 +75,28 @@ export async function useEngineZig({ platform = platformKey(), log = console.log
     return ['-G', 'Ninja', `-DCMAKE_MAKE_PROGRAM=${ninja}`];
 }
 
+// The C++ compiler a build folder was configured with: its CMake cache's entry or, when the compiler was set by a toolchain file as
+// Zig's is (no cache entry then), the one CMake recorded in CMakeFiles/<CMake version>/CMakeCXXCompiler.cmake. '' when neither says.
+export function configuredCxxCompiler(binaryDir) {
+    const read = (path) => { try { return readFileSync(path, 'utf8'); } catch { return ''; } };
+    const cached = /^CMAKE_CXX_COMPILER:[A-Z]+=(.*)$/m.exec(read(join(binaryDir, 'CMakeCache.txt')))?.[1];
+    if (cached) return cached;
+    let versions = [];
+    try { versions = readdirSync(join(binaryDir, 'CMakeFiles')).filter((name) => /^\d/.test(name)).sort().reverse(); } catch { /* not configured */ }
+    for (const version of versions) {
+        const recorded = /^set\(CMAKE_CXX_COMPILER "([^"]*)"\)/m.exec(read(join(binaryDir, 'CMakeFiles', version, 'CMakeCXXCompiler.cmake')))?.[1];
+        if (recorded) return recorded;
+    }
+    return '';
+}
+
 // A build folder configured before by another compiler or generator (out/engine was Apple clang's, GCC's or MSVC's before the
 // switch) cannot be configured again with Zig's: its CMake cache is removed first. The dependencies vcpkg built stay, under their
 // own triplet.
 export async function forgetOtherCompiler(binaryDir, { generator = process.platform === 'win32' ? 'Ninja' : null } = {}) {
     const cache = await readFile(join(binaryDir, 'CMakeCache.txt'), 'utf8').catch(() => null);
     if (cache === null) return false;
-    const compiler = /^CMAKE_CXX_COMPILER:[A-Z]+=(.*)$/m.exec(cache)?.[1] ?? '';
+    const compiler = configuredCxxCompiler(binaryDir);
     const cachedGenerator = /^CMAKE_GENERATOR:INTERNAL=(.*)$/m.exec(cache)?.[1] ?? '';
     const sameCompiler = /[\\/]cmake[\\/]zig[\\/]zig-c\+\+/.test(compiler);
     const sameGenerator = !generator || cachedGenerator === generator;

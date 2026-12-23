@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { cloneRepository, configureEngine, runDownload, vcpkgCommit, vcpkgDownloadFailed } from '../scripts/developmentEnvironment.mjs';
 import { downloadRetryPauses } from '../scripts/downloadRetry.mjs';
-import { engineZigTargets, forgetOtherCompiler, pathWithSystemFirst } from '../scripts/engineZig.mjs';
+import { configuredCxxCompiler, engineZigTargets, forgetOtherCompiler, pathWithSystemFirst } from '../scripts/engineZig.mjs';
 import { zigPin } from '../src/toolchainPins.mjs';
 
 const rootDirectory = join(import.meta.dirname, '..');
@@ -83,6 +83,17 @@ test('a build folder another compiler or generator configured loses its CMake ca
     await configured('C:\\repo\\engine\\cmake\\zig\\zig-c++.cmd', 'Ninja');
     assert.equal(await forgetOtherCompiler(folder, { generator: 'Ninja' }), false);
     assert.equal(await forgetOtherCompiler(join(folder, 'none')), false);
+    // As a Zig build folder really is: the toolchain file sets the compiler, so the cache has no entry for it and CMake records it in
+    // CMakeFiles/<version>/CMakeCXXCompiler.cmake. Kept (configuring it again once wiped it and recompiled the whole engine).
+    await mkdir(join(folder, 'CMakeFiles', '4.4.4'), { recursive: true });
+    await writeFile(join(folder, 'CMakeCache.txt'), 'CMAKE_CXX_COMPILER_AR:FILEPATH=CMAKE_CXX_COMPILER_AR-NOTFOUND\nCMAKE_GENERATOR:INTERNAL=Unix Makefiles\n');
+    await writeFile(join(folder, 'CMakeFiles', '4.4.4', 'CMakeCXXCompiler.cmake'), 'set(CMAKE_CXX_COMPILER "/repo/engine/cmake/zig/zig-c++")\nset(CMAKE_CXX_COMPILER_ARG1 "")\n');
+    assert.equal(configuredCxxCompiler(folder), '/repo/engine/cmake/zig/zig-c++');
+    assert.equal(await forgetOtherCompiler(folder, { generator: null }), false);
+    assert.equal(await kept(), true);
+    await writeFile(join(folder, 'CMakeFiles', '4.4.4', 'CMakeCXXCompiler.cmake'), 'set(CMAKE_CXX_COMPILER "/usr/bin/c++")\n');
+    assert.equal(await forgetOtherCompiler(folder, { generator: null }), true);
+    assert.equal(configuredCxxCompiler(join(folder, 'none')), '');
 });
 
 // A command that counts its runs in a file and fails until the given one.

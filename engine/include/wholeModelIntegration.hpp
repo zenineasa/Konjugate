@@ -153,16 +153,15 @@ struct WholeModelPlan {
     std::vector<TermBatch> termBatches;
     std::size_t termBatchSlots = 0;
     // The nodes whose every stage term has a slot in the stage's shared values (summedNodes[index] and summedNodeList, in node order):
-    // their derivatives are summed straight from those values in one pass over sharedSums (sumSharedTerms), each node's in its kernel's
-    // order, with its sign and check, rather than node by node. summedTerms: each listed node's number of terms, its kernel's count.
+    // their derivatives are summed straight from those values in one pass (sumSharedTerms) rather than node by node. Each summed state
+    // (sharedSumStates) has its terms at sharedSumStarts[i] up to sharedSumStarts[i + 1] of sharedSumSlots and sharedSumSigns, in its
+    // kernel's order, so that each state's sum is kept in a register and added in the order the kernel adds it; a sign is 1 or -1, by
+    // which the term's value is multiplied (exactly its negation). summedTerms: each listed node's number of terms, its kernel's count.
     // everyNodeSummed: no node that takes part in stages is left to the step executor.
-    struct SharedSum {
-        std::uint32_t state = 0;
-        std::uint32_t slot = 0;
-        bool first = false;
-        bool negate = false;
-    };
-    std::vector<SharedSum> sharedSums;
+    std::vector<std::uint32_t> sharedSumStates;
+    std::vector<std::uint32_t> sharedSumStarts;
+    std::vector<std::uint32_t> sharedSumSlots;
+    std::vector<double> sharedSumSigns;
     std::vector<unsigned char> summedNodes;
     std::vector<std::uint32_t> summedNodeList;
     std::vector<std::uint64_t> summedTerms;

@@ -621,7 +621,10 @@ namespace {
 // integrated states are exactly the states its terms add to (it has no program and holds nothing), so the sums set them all.
 void planSharedSums(WholeModelPlan& whole) {
     constexpr auto most = std::numeric_limits<std::uint32_t>::max();
-    whole.sharedSums.clear();
+    whole.sharedSumStates.clear();
+    whole.sharedSumStarts.assign(1, 0);
+    whole.sharedSumSlots.clear();
+    whole.sharedSumSigns.clear();
     whole.summedNodes.assign(whole.nodes.size(), 0);
     whole.summedNodeList.clear();
     whole.summedTerms.clear();
@@ -638,6 +641,12 @@ void planSharedSums(WholeModelPlan& whole) {
                 const auto global = wholeNode.stageNode.stateIndexes.at(state);
                 if (global >= most || std::find(wholeNode.integratedStates.begin(), wholeNode.integratedStates.end(), global) == wholeNode.integratedStates.end()) return false;
             }
+            // Each derivative's first sum starts it and the rest add to it, as the kernel's finalize sums them.
+            std::vector<unsigned char> started(kernel.outputStates.size(), 0);
+            for (const auto& sum : kernel.sums) {
+                if (sum.slot >= started.size() || sum.first == static_cast<bool>(started[sum.slot])) return false;
+                started[sum.slot] = 1;
+            }
             return true;
         };
         if (!summable()) {
@@ -645,9 +654,18 @@ void planSharedSums(WholeModelPlan& whole) {
             continue;
         }
         const auto& kernel = *wholeNode.kernel;
-        for (const auto& sum : kernel.sums) {
-            whole.sharedSums.push_back({static_cast<std::uint32_t>(wholeNode.stageNode.stateIndexes.at(kernel.outputStates[sum.slot])),
-                kernel.sharedTermSlots[sum.term], sum.first, kernel.terms[sum.term].negate});
+        // Each derivative's sums together, in the kernel's order.
+        for (std::size_t slot = 0; slot < kernel.outputStates.size(); ++slot) {
+            bool any = false;
+            for (const auto& sum : kernel.sums) {
+                if (sum.slot != slot) continue;
+                any = true;
+                whole.sharedSumSlots.push_back(kernel.sharedTermSlots[sum.term]);
+                whole.sharedSumSigns.push_back(kernel.terms[sum.term].negate ? -1.0 : 1.0);
+            }
+            if (!any) continue;
+            whole.sharedSumStates.push_back(static_cast<std::uint32_t>(wholeNode.stageNode.stateIndexes.at(kernel.outputStates[slot])));
+            whole.sharedSumStarts.push_back(static_cast<std::uint32_t>(whole.sharedSumSlots.size()));
         }
         whole.summedNodes[index] = 1;
         whole.summedNodeList.push_back(static_cast<std::uint32_t>(index));
@@ -715,16 +733,26 @@ void compileStageKernels(const ExecutionPlan& plan, WholeModelPlan& whole) {
 
 bool sumSharedTerms(const WholeModelPlan& whole, const std::vector<double>& sharedTermValues, std::vector<double>& derivatives) {
     const auto* values = sharedTermValues.data();
+    const auto* slots = whole.sharedSumSlots.data();
+    const auto* signs = whole.sharedSumSigns.data();
+    const auto* starts = whole.sharedSumStarts.data();
     auto* out = derivatives.data();
-    for (const auto& sum : whole.sharedSums) {
-        // As the kernel's finalize gives a term's value: its sign, then refused when not finite.
-        const double raw = values[sum.slot];
-        const double value = sum.negate ? -raw : raw;
-        if (!std::isfinite(value)) return false;
-        if (sum.first) out[sum.state] = value;
-        else out[sum.state] += value;
+    // As the kernel's finalize gives a term's value: its sign, then refused when not finite. The check is kept without a branch and
+    // answered at the end: a stage refused here goes to the nodes, which set every derivative again.
+    bool finite = true;
+    for (std::size_t index = 0; index < whole.sharedSumStates.size(); ++index) {
+        auto at = starts[index];
+        const auto end = starts[index + 1];
+        double sum = values[slots[at]] * signs[at];
+        finite &= std::isfinite(sum);
+        for (++at; at < end; ++at) {
+            const double value = values[slots[at]] * signs[at];
+            finite &= std::isfinite(value);
+            sum += value;
+        }
+        out[whole.sharedSumStates[index]] = sum;
     }
-    return true;
+    return finite;
 }
 
 void evaluateTermBatches(const WholeModelPlan& whole, const StateValues& stageStates, const EntityValues& liveParameterValues,

@@ -1924,12 +1924,16 @@ private:
     std::uint64_t summedStages = 0;
     std::uint64_t summedNanoseconds = 0;
     void settleSummedMetrics();
-    // Under an executor that does not time its nodes (the serial one), the terms each node evaluated in the current whole-model global
-    // step, its summed stages counted apart: the step's time is shared among the nodes by these at its end.
+    // Under an executor that does not time its nodes (the serial one), the terms each node evaluated in the whole-model global steps
+    // since the metrics were last settled, its summed stages counted apart, and those steps' time less what their stepped nodes timed
+    // themselves: shared among the nodes by these terms when the metrics are written (settleSummedMetrics), not at every step, whose
+    // pass over every node cost a large graph's step as much as its sums. And the whole-model global steps taken since, and the
+    // integrator steps they took, which every node's invocations and every staged node's substeps count.
     std::vector<std::uint64_t> stepTermWeights;
-    std::vector<bool> stepTermIncluded;
-    std::vector<std::uint64_t> stepTermShares;
     std::uint64_t stepSummedStages = 0;
+    std::uint64_t stepUntimedNanoseconds = 0;
+    std::uint64_t wholeModelSteps = 0;
+    std::uint64_t wholeModelTakenSteps = 0;
     std::uint64_t synchronizationComputeNanoseconds = 0;
     std::vector<Sample> samples;
     // The parts recorded with each sample (recordedParts), and their values from the states as they stand at `time`, with the
@@ -2954,6 +2958,29 @@ void Simulation::endFailed() {
 
 // What a result says besides its samples and checkpoints.
 void Simulation::settleSummedMetrics() {
+    if (wholeModelSteps) {
+        for (std::size_t index = 0; index < nodeMetrics.size(); ++index) {
+            nodeMetrics[index].invocations += wholeModelSteps;
+            if (!wholeModel.nodes[index].stepped) nodeMetrics[index].executedSubsteps += wholeModelTakenSteps;
+        }
+        wholeModelSteps = 0;
+        wholeModelTakenSteps = 0;
+    }
+    if (stepUntimedNanoseconds || stepSummedStages) {
+        // The steps' time among the nodes that take part in stages, by the terms each evaluated; the shares add up to it exactly.
+        stepTermWeights.resize(nodeMetrics.size(), 0);
+        for (std::size_t position = 0; position < wholeModel.summedNodeList.size(); ++position) {
+            stepTermWeights[wholeModel.summedNodeList[position]] += stepSummedStages * wholeModel.summedTerms[position];
+        }
+        std::vector<bool> included(nodeMetrics.size(), true);
+        for (const auto index : wholeModel.steppedNodes) included[index] = false;
+        std::vector<std::uint64_t> shares(nodeMetrics.size(), 0);
+        shareMeasuredTime(stepTermWeights, included, stepUntimedNanoseconds, shares);
+        for (std::size_t index = 0; index < nodeMetrics.size(); ++index) nodeMetrics[index].computeNanoseconds += shares[index];
+        std::fill(stepTermWeights.begin(), stepTermWeights.end(), 0);
+        stepSummedStages = 0;
+        stepUntimedNanoseconds = 0;
+    }
     if (!summedStages && !summedNanoseconds) return;
     const auto& list = wholeModel.summedNodeList;
     std::vector<std::uint64_t> shares(list.size(), 0);
@@ -4467,13 +4494,10 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     // states; on any other each node's kernel evaluates them.
     const bool batchTerms = !wholeModel.termBatches.empty() && stepExecutor->nodesReadStageStates();
     // And the nodes whose every term then has a slot, summed from the slots in one pass (sumSharedTerms) rather than node by node.
-    const bool sumShared = batchTerms && !wholeModel.sharedSums.empty();
+    const bool sumShared = batchTerms && !wholeModel.sharedSumStates.empty();
     // Whether the executor times its nodes; when not, the whole step's time is shared among them at its end, by the terms each evaluated.
     const bool timesNodes = stepExecutor->timesItsNodes();
-    if (!timesNodes) {
-        stepTermWeights.assign(executionPlan.nodes.size(), 0);
-        stepSummedStages = 0;
-    }
+    if (!timesNodes) stepTermWeights.resize(executionPlan.nodes.size(), 0);
     const auto evaluateAt = [&](bool atStart, double time, const Values& stageStates, Values& derivatives) {
         request.stageTime = time;
         request.evaluateHeld = atStart;
@@ -4881,25 +4905,15 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         metrics.evaluatedContributions += node.substeps * (node.contributions.size() + node.algebraicTasks.size());
         metrics.computeNanoseconds += stepped[position].computeNanoseconds;
     }
-    for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
-        ++nodeMetrics[index].invocations;
-        if (!wholeModel.nodes[index].stepped) nodeMetrics[index].executedSubsteps += takenSteps;
-    }
+    ++wholeModelSteps;
+    wholeModelTakenSteps += takenSteps;
     const auto stepNanoseconds = computeClockSince(synchronizationStartedAt);
     synchronizationComputeNanoseconds += stepNanoseconds;
     if (!timesNodes) {
-        // The step's time less what its stepped nodes measured themselves, shared among the nodes that take part in stages by the terms
-        // each evaluated; the shares add up to it exactly.
+        // The step's time less what its stepped nodes measured themselves, shared when the metrics are settled.
         std::uint64_t steppedNanoseconds = 0;
         for (const auto& result : stepped) steppedNanoseconds += result.computeNanoseconds;
-        for (std::size_t position = 0; position < wholeModel.summedNodeList.size(); ++position) {
-            stepTermWeights[wholeModel.summedNodeList[position]] += stepSummedStages * wholeModel.summedTerms[position];
-        }
-        stepTermIncluded.assign(executionPlan.nodes.size(), true);
-        for (const auto index : wholeModel.steppedNodes) stepTermIncluded[index] = false;
-        stepTermShares.assign(executionPlan.nodes.size(), 0);
-        shareMeasuredTime(stepTermWeights, stepTermIncluded, stepNanoseconds > steppedNanoseconds ? stepNanoseconds - steppedNanoseconds : 0, stepTermShares);
-        for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) nodeMetrics[index].computeNanoseconds += stepTermShares[index];
+        stepUntimedNanoseconds += stepNanoseconds > steppedNanoseconds ? stepNanoseconds - steppedNanoseconds : 0;
     }
     states = std::move(reached);
     currentTime = elapsed;

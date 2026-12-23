@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { cloneRepository, configureEngine, runDownload, vcpkgCommit, vcpkgDownloadFailed } from '../scripts/developmentEnvironment.mjs';
 import { downloadRetryPauses } from '../scripts/downloadRetry.mjs';
-import { engineZigTargets, forgetOtherCompiler } from '../scripts/engineZig.mjs';
+import { engineZigTargets, forgetOtherCompiler, pathWithSystemFirst } from '../scripts/engineZig.mjs';
 import { zigPin } from '../src/toolchainPins.mjs';
 
 const rootDirectory = join(import.meta.dirname, '..');
@@ -185,4 +185,13 @@ test('a directory that was there before a clone is kept when the clone fails', a
     await writeFile(join(directory, 'mine'), 'x');
     await assert.rejects(cloneRepository(['--quiet', join(directory, 'noSuchRepository')], directory, { pause: async () => {} }), /git exited with code/);
     assert.equal(await readFile(join(directory, 'mine'), 'utf8'), 'x');
+});
+
+test('the Zig build on Windows puts System32 first on PATH, ahead of other Unix tools, so that vcpkg\'s MSYS2 comes first', () => {
+    // GitHub's Windows runner: Git for Windows and a MinGW before System32 (OpenSSL's configure took Git's bash and MinGW's ranlib).
+    const runner = 'C:\\Program Files\\Git\\bin;C:\\mingw64\\bin;C:\\Windows\\system32;C:\\Windows;C:\\Tools\\cmake';
+    assert.equal(pathWithSystemFirst(runner, 'C:\\Windows'), 'C:\\Windows\\System32;C:\\Program Files\\Git\\bin;C:\\mingw64\\bin;C:\\Windows;C:\\Tools\\cmake');
+    // Already first, written another way, or missing: one System32, first; empty entries dropped.
+    assert.equal(pathWithSystemFirst('C:/Windows/System32/;;C:\\Tools', 'C:\\Windows'), 'C:\\Windows\\System32;C:\\Tools');
+    assert.equal(pathWithSystemFirst('', 'D:\\WINNT'), 'D:\\WINNT\\System32');
 });

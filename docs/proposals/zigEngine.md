@@ -27,6 +27,8 @@ On Linux, Zig links an optimised build with `--gc-sections`, where GCC's toolcha
 
 On Windows, MSVC's linker merged `engine/konjugateEngine.manifest` (UTF-8 as the engine's code page) into the executable; with any other linker CMake leaves a `.manifest` source out without a word, and the first Zig engine ran in the computer's code page and could not open a project in a folder named outside it (found by the "Folders named outside ASCII" check on the Windows computer). `engine/konjugateEngine.rc` puts the same manifest in as a resource, which `zig c++` compiles. The Zig engine has the same ASLR, high-entropy and DEP flags as MSVC's, and needs no DLL of its own (MSVC's carried six).
 
+vcpkg builds OpenSSL, the one make-based dependency, with its own MSYS2 tools, which it puts on PATH just before Windows' System32 rather than first. GitHub's Windows runners name Git for Windows' bash and a MinGW before System32, so OpenSSL's configure ran Git's bash, which turned its install paths into Windows paths, and its Makefile took that MinGW's ranlib: the install failed there and nowhere else (the Windows computer's PATH has System32 near the front). `scripts/engineZig.mjs` now puts System32 first for the Zig build on Windows, which puts vcpkg's MSYS2 tools ahead of whatever else a computer has; OpenSSL built on the Windows computer with the runner's order then installs.
+
 ### macOS: Zig compiles, Apple links
 
 Zig compiles every source on macOS too, but three things differ from the other platforms.

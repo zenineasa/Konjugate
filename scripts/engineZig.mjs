@@ -44,6 +44,17 @@ export async function ensureEngineZig({ platform = platformKey(), log = console.
     return executable;
 }
 
+// PATH with Windows' System32 first. vcpkg builds a make-based port (OpenSSL) with its own MSYS2 tools, which it puts on PATH just
+// before System32 rather than first (vcpkg_configure_make). Where PATH names other Unix tools before System32, as on GitHub's Windows
+// runners (Git for Windows' bash, C:\mingw64\bin), OpenSSL's configure (#!/usr/bin/env bash) then runs that other bash, which turns
+// its install paths into Windows paths, and its Makefile takes that MinGW's ranlib: its install fails. With System32 first, vcpkg's
+// MSYS2 tools come before every other.
+export function pathWithSystemFirst(path, systemRoot) {
+    const system = `${systemRoot}\\System32`;
+    const same = (entry) => entry.replace(/[\\/]+$/, '').replaceAll('/', '\\').toLowerCase() === system.toLowerCase();
+    return [system, ...path.split(';').filter((entry) => entry && !same(entry))].join(';');
+}
+
 // Sets KONJUGATE_ZIG, KONJUGATE_ZIG_TARGET, KONJUGATE_ZIG_TRIPLET (which the presets name as vcpkg's triplets) and, on macOS,
 // KONJUGATE_ZIG_SDK, unless already set. Returns the extra arguments `cmake --preset` needs here: on Windows the Ninja generator, as
 // the Visual Studio one builds only with MSVC, with vcpkg's own Ninja.
@@ -57,6 +68,7 @@ export async function useEngineZig({ platform = platformKey(), log = console.log
         process.env.KONJUGATE_ZIG_SDK ||= execFileSync('xcrun', ['--show-sdk-path'], { encoding: 'utf8' }).trim();
     }
     if (process.platform !== 'win32') return [];
+    process.env.PATH = pathWithSystemFirst(process.env.PATH ?? '', process.env.SystemRoot ?? 'C:\\Windows');
     const vcpkg = join(root, '.tools', 'vcpkg', 'vcpkg.exe');
     const ninja = execFileSync(vcpkg, ['fetch', 'ninja'], { encoding: 'utf8' }).trim().split(/\r?\n/).pop();
     return ['-G', 'Ninja', `-DCMAKE_MAKE_PROGRAM=${ninja}`];

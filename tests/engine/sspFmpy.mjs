@@ -25,8 +25,8 @@ import { readSspArchive, writeSspArchive } from '../../src/sspPackage.mjs';
 import { importSspSystem } from '../../src/sspImport.mjs';
 import { buildSspExport } from '../../src/sspExportBuild.mjs';
 import { sspStateNames } from '../../src/fmuComparison.mjs';
-import { exampleFolder, exportDocument, fmiExamples } from '../../scripts/fmiExamples.mjs';
-import { libraryPreparer, root } from '../sspFixtures.mjs';
+import { exportDocument, fmiExamples } from '../../scripts/fmiExamples.mjs';
+import { exampleFmuHere, libraryPreparer, root } from '../sspFixtures.mjs';
 import { chainedGains, fmuBesideKonjugate, kelvinPid } from '../sspExportCases.mjs';
 import { ssp1Case } from '../sspSyntheticCases.mjs';
 
@@ -48,7 +48,7 @@ async function cases() {
         const document = await exportDocument(example);
         document.runConfigurations[0].targetTime = example.stopTime;
         list.push({ name: `${example.name}`, document });
-        const fmuPath = join(root, 'examples', 'fmi', exampleFolder(example, '2.0'), `${example.name}.fmu`);
+        const fmuPath = await exampleFmuHere(example, '2.0', directory);
         list.push({ name: `${example.name} as a node`, document: await fmuBesideKonjugate(directory, fmuPath, { step: example.stepSize, output: example.stepSize, stop: example.stopTime }) });
     }
     const bundle = await decodeProjectBundle(await readFile(join(root, 'examples', 'pidController', 'HeatedRoomPid.kjt')));
@@ -58,7 +58,7 @@ async function cases() {
     list.push({ name: 'HeatedRoomPid in kelvin', document: kelvinPid(pid) });
     list.push({ name: 'Chained gains as their own FMUs', document: chainedGains().document, componentFmus: true });
     const ssp1 = ssp1Case({
-        thermalEquilibrium: new Uint8Array(await readFile(join(root, 'examples', 'fmi', 'ThermalEquilibrium', 'ThermalEquilibrium.fmu'))),
+        thermalEquilibrium: new Uint8Array(await readFile(await exampleFmuHere(fmiExamples.find((example) => example.name === 'ThermalEquilibrium'), '2.0', directory))),
         pidController: new Uint8Array(await readFile(join(root, 'examples', 'pidController', 'PidController.fmu')))
     });
     const opened = await importSspSystem(readSspArchive(writeSspArchive(ssp1.files), { fileName: ssp1.fileName }), { prepareFmu: libraryPreparer(directory) });

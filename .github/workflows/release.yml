@@ -402,7 +402,8 @@ jobs:
                   Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\.tools"
             - name: Install release check prerequisites
               # metis on macOS for the engine, as in the build job; libomp for the exported C++'s OpenMP mode; FMPy, the independent
-              # FMI simulator; Open MPI and mpi4py on Linux for the MPI modes. Windows needs only FMPy (vcpkg brings the engine's own).
+              # FMI simulator; Open MPI and mpi4py on Linux for the MPI modes, and libxml2's xmllint, which checks exported SSP files
+              # against the official schemas (macOS has it). Windows needs only FMPy (vcpkg brings the engine's own).
               # Homebrew no longer has libomp prebuilt for Intel Macs (it compiled it and CMake for half an hour), so the Intel runner
               # takes conda-forge's build instead: pinned with its checksum, unpacked outside Homebrew and named by
               # KONJUGATE_LIBOMP_PREFIX. To move it, change the file name and checksum together (api.anaconda.org lists both).
@@ -411,7 +412,7 @@ jobs:
                   python -m pip install fmpy
                   if [ "$RUNNER_OS" = Linux ]; then
                       sudo apt-get update
-                      sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin
+                      sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin libxml2-utils
                       python -m pip install mpi4py
                   elif [ "$RUNNER_OS" = macOS ] && [ "$RUNNER_ARCH" = X64 ]; then
                       brew install metis

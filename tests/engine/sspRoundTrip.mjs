@@ -31,7 +31,8 @@ import { parseOutputStartValues } from '../../src/fmiModelDescription.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { fixtures, libraryPreparer, omSimulatorPackage, root } from '../sspFixtures.mjs';
+import { exampleFmuHere, fixtures, libraryPreparer, omSimulatorPackage, root } from '../sspFixtures.mjs';
+import { fmiExamples } from '../../scripts/fmiExamples.mjs';
 import { meModelDesc, ssp1Case, syntheticSspCases } from '../sspSyntheticCases.mjs';
 import { shapeDifferences, sspShape } from '../sspShape.mjs';
 
@@ -42,9 +43,19 @@ const xmllint = ['/usr/bin/xmllint', '/opt/homebrew/bin/xmllint', '/usr/local/bi
     ?? (() => { try { execFileSync('xmllint', ['--version'], { stdio: 'ignore' }); return 'xmllint'; } catch { return null; } })();
 const schemaFiles = { ssd: 'SystemStructureDescription.xsd', ssv: 'SystemStructureParameterValues.xsd', ssb: 'SystemStructureSignalDictionary.xsd' };
 let schemaChecked = 0;
+// On Windows, which has no xmllint, the schema checks are skipped and say so once, as tests/sspModel.test.mjs skips them: the files
+// written are the same on every computer, and Linux and macOS check them. Missing on Linux or macOS is a failure, never a silent pass.
+let schemaSkipSaid = false;
+function schemaCheckSkipped() {
+    if (xmllint || process.platform !== 'win32') return false;
+    if (!schemaSkipSaid) console.log('  (skipping the schema checks: xmllint is not available on Windows; they run on Linux and macOS)');
+    schemaSkipSaid = true;
+    return true;
+}
 
 // Every SSD, parameter set and signal dictionary of an export against the official schema of its version (1.0.1 or 2.0.1).
 async function assertSchemaValid(plan, what) {
+    if (schemaCheckSkipped()) return;
     assert.ok(xmllint, `${what}: schema check not run: xmllint (libxml2) is missing, and it is needed to check exported SSP files against the official schemas.`);
     for (const [path, text] of Object.entries(plan.files)) {
         const kind = path.endsWith('.ssd') ? 'ssd' : path.endsWith('.ssv') ? 'ssv' : path.endsWith('.ssb') ? 'ssb' : null;
@@ -137,7 +148,7 @@ try {
     // same numbers. The tutorial FMUs are FMI 3.0, so the systems above need SSP 2.0; `ssp1Pid` is an SSP 1.0 system of two FMI 2.0
     // FMUs with a K → degC conversion, a linear transformation, a parameter value and a system output.
     const ssp1 = ssp1Case({
-        thermalEquilibrium: new Uint8Array(await readFile(join(root, 'examples', 'fmi', 'ThermalEquilibrium', 'ThermalEquilibrium.fmu'))),
+        thermalEquilibrium: new Uint8Array(await readFile(await exampleFmuHere(fmiExamples.find((example) => example.name === 'ThermalEquilibrium'), '2.0', directory))),
         pidController: new Uint8Array(await readFile(join(root, 'examples', 'pidController', 'PidController.fmu')))
     });
     const ssp1Package = readSspArchive(writeSspArchive(ssp1.files), { fileName: ssp1.fileName });

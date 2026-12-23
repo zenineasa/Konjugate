@@ -4,11 +4,15 @@
 // with the tutorial FMUs they were built from (each FMU's SHA-256 checked against fmus.json), and the tutorial FMUs installed in a
 // library for an import. No Electron.
 
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { unzipSync } from 'fflate';
 import { installOrReuseFmu, sha256Hex } from '../src/fmuPackage.mjs';
 import { describeInstalledFmuPorts } from '../src/fmiResolver.mjs';
+import { chooseFmuBinary } from '../src/fmiBinary.mjs';
+import { generateFmuPackage } from '../src/fmiExport.mjs';
 import { writeSspArchive } from '../src/sspPackage.mjs';
+import { engineOptions, exampleFolder, exportDocument } from '../scripts/fmiExamples.mjs';
 
 export const root = join(import.meta.dirname, '..');
 export const fixtures = join(root, 'tests', 'fixtures', 'ssp');
@@ -67,4 +71,24 @@ export function libraryPreparer(directory) {
             return { refused: { reason: 'unreadable', detail: error.message } };
         }
     };
+}
+
+// A shipped example FMU (examples/fmi/) that runs on this computer, as a path: the committed file where its binary runs here, else the
+// same FMU exported here from its project as tests/engine/fmiExamples.mjs exports it (the committed files carry only the binary of the
+// computer that generated them, see examples/fmi/README.md, so on Linux and Windows the checks run today's export, whose
+// modelDescription.xml, GUID included, fmiExamples.mjs holds equal to the committed one). Written into `directory`, once a run.
+const examplesHere = new Map();
+export function exampleFmuHere(example, fmiVersion, directory) {
+    const key = `${example.name} ${fmiVersion} ${directory}`;
+    if (!examplesHere.has(key)) examplesHere.set(key, (async () => {
+        const committedPath = join(root, 'examples', 'fmi', exampleFolder(example, fmiVersion), `${example.name}.fmu`);
+        const committed = unzipSync(new Uint8Array(await readFile(committedPath)));
+        const modelIdentifier = /modelIdentifier="([^"]*)"/.exec(Buffer.from(committed['modelDescription.xml']).toString('utf8'))[1];
+        const choice = await chooseFmuBinary({ fmiVersion, modelIdentifier }, async (path) => committed[path] ?? null);
+        if (!choice.error) return committedPath;
+        const freshPath = join(directory, `${example.name}-${fmiVersion}-here.fmu`);
+        await writeFile(freshPath, await generateFmuPackage(await exportDocument(example), { modelName: example.name, engineOptions, fmiVersion, stopTime: example.stopTime }));
+        return freshPath;
+    })());
+    return examplesHere.get(key);
 }

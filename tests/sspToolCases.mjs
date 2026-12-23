@@ -15,8 +15,8 @@ import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
 import { installOrReuseFmu } from '../src/fmuPackage.mjs';
 import { readSspArchive, writeSspArchive } from '../src/sspPackage.mjs';
 import { importSspSystem } from '../src/sspImport.mjs';
-import { exampleFolder, exportDocument, fmiExamples } from '../scripts/fmiExamples.mjs';
-import { libraryPreparer, root } from './sspFixtures.mjs';
+import { exportDocument, fmiExamples } from '../scripts/fmiExamples.mjs';
+import { exampleFmuHere, libraryPreparer, root } from './sspFixtures.mjs';
 import { chainedGains, fmuBesideKonjugate, kelvinPid, nestedWithKonjugatePart } from './sspExportCases.mjs';
 import { ssp1Case, syntheticSspCases } from './sspSyntheticCases.mjs';
 
@@ -31,7 +31,7 @@ export async function toolCases(directory) {
     }
     for (const example of fmiExamples) {
         for (const fmiVersion of ['2.0', '3.0']) {
-            const fmuPath = join(root, 'examples', 'fmi', exampleFolder(example, fmiVersion), `${example.name}.fmu`);
+            const fmuPath = await exampleFmuHere(example, fmiVersion, directory);
             const document = await fmuBesideKonjugate(directory, fmuPath, { step: example.stepSize, output: example.stepSize, stop: example.stopTime });
             list.push({ name: `${example.name} FMI ${fmiVersion} as a node SSP 2.0`, kind: 'node', example: example.name, document, sspVersion: '2.0', fmiVersion });
             if (fmiVersion === '2.0') list.push({ name: `${example.name} FMI 2.0 as a node SSP 1.0`, kind: 'node', example: example.name, document, sspVersion: '1.0', fmiVersion });
@@ -62,7 +62,7 @@ export async function toolCases(directory) {
     };
     const synthetic = Object.entries(syntheticSspCases(fmus)).filter(([name]) => !['placeholder', 'meOnly'].includes(name));
     const ssp1 = ssp1Case({
-        thermalEquilibrium: new Uint8Array(await readFile(join(root, 'examples', 'fmi', 'ThermalEquilibrium', 'ThermalEquilibrium.fmu'))),
+        thermalEquilibrium: new Uint8Array(await readFile(await exampleFmuHere(fmiExamples.find((example) => example.name === 'ThermalEquilibrium'), '2.0', directory))),
         pidController: new Uint8Array(await readFile(join(root, 'examples', 'pidController', 'PidController.fmu')))
     });
     for (const [name, item] of [...synthetic, ['ssp1Pid', ssp1]]) {

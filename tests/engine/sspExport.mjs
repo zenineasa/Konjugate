@@ -45,8 +45,8 @@ import { readSspArchive } from '../../src/sspPackage.mjs';
 import { importSspSystem } from '../../src/sspImport.mjs';
 import { buildSspExport } from '../../src/sspExportBuild.mjs';
 import { compareSspRuns } from '../../src/fmuComparison.mjs';
-import { exampleFolder, exportDocument, fmiExamples } from '../../scripts/fmiExamples.mjs';
-import { libraryPreparer, root, fixtures } from '../sspFixtures.mjs';
+import { exportDocument, fmiExamples } from '../../scripts/fmiExamples.mjs';
+import { exampleFmuHere, libraryPreparer, root, fixtures } from '../sspFixtures.mjs';
 import { fmuBesideKonjugate, kelvinPid, nestedWithKonjugatePart } from '../sspExportCases.mjs';
 import { buildFused, mismatchMessage } from './fixtures/multiplyAddRounding.mjs';
 import { chainedGains } from '../sspExportCases.mjs';
@@ -63,14 +63,22 @@ const engineOptions = { applicationPath: root, resourcesPath: '', packaged: fals
 const xmllint = ['/usr/bin/xmllint', '/opt/homebrew/bin/xmllint', '/usr/local/bin/xmllint'].find((path) => existsSync(path))
     ?? (() => { try { execFileSync('xmllint', ['--version'], { stdio: 'ignore' }); return 'xmllint'; } catch { return null; } })();
 const schemaFiles = { ssd: 'SystemStructureDescription.xsd', ssv: 'SystemStructureParameterValues.xsd', ssb: 'SystemStructureSignalDictionary.xsd' };
+// On Windows, which has no xmllint, the schema checks are skipped and say so once, as tests/sspModel.test.mjs skips them: the files
+// written are the same on every computer, and Linux and macOS check them. Missing on Linux or macOS is a failure, never a silent pass.
+let schemaSkipSaid = false;
+function schemaCheckSkipped() {
+    if (xmllint || process.platform !== 'win32') return false;
+    if (!schemaSkipSaid) console.log('  (skipping the schema checks: xmllint is not available on Windows; they run on Linux and macOS)');
+    schemaSkipSaid = true;
+    return true;
+}
 
 const directory = await mkdtemp(join(tmpdir(), 'konjugateSspExport-'));
 const summary = { exports: 0, values: 0, schemaChecked: 0 };
 
 // Every SSD, parameter set and signal dictionary of an export, against the official schema of its version.
 async function assertSchemaValid(plan, what) {
-    // Without xmllint the files cannot be checked, and a run that cannot check them fails: the release checks run on Linux and macOS,
-    // where it is installed (on Windows install libxml2's xmllint to run this test).
+    if (schemaCheckSkipped()) return;
     assert.ok(xmllint, `${what}: schema check not run: xmllint (libxml2) is missing, and it is needed to check exported SSP files against the official schemas.`);
     for (const [path, text] of Object.entries(plan.files)) {
         const kind = path.endsWith('.ssd') ? 'ssd' : path.endsWith('.ssv') ? 'ssv' : path.endsWith('.ssb') ? 'ssb' : null;
@@ -205,7 +213,7 @@ try {
     // ---- 2. Each shipped example FMU as a node beside a part Konjugate runs ---------------------------------------------------
     for (const example of fmiExamples) {
         for (const fmiVersion of ['2.0', '3.0']) {
-            const fmuPath = join(root, 'examples', 'fmi', exampleFolder(example, fmiVersion), `${example.name}.fmu`);
+            const fmuPath = await exampleFmuHere(example, fmiVersion, directory);
             const document = await fmuBesideKonjugate(directory, fmuPath, { step: example.stepSize, output: example.stepSize, stop: example.stopTime });
             const { plan } = await roundTrip(document, { what: `${example.name} FMI ${fmiVersion} as a node`, fmiVersion, expectParts: 1 });
             assert.equal(plan.fmuFiles.length, 1);

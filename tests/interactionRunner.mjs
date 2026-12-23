@@ -20492,6 +20492,34 @@ class Heater(Node):
             } finally {
                 await evaluate(window, `document.querySelector('#tallerTerminals')?.remove()`);
             }
+            // A read of an FMU's output starts at that output's terminal, on its edge facing the reader: a second controller to the right
+            // reading this one's command left from the middle of this one's box (a screenshot of an SSP's compare window).
+            const withReader = await savedProject();
+            const first = withReader.nodes.find((node) => node.id === id);
+            const commandState = first.states.find((state) => state.symbol === 'command');
+            const reader = structuredClone(first);
+            reader.id = 900;
+            reader.name = 'Second controller';
+            reader.position = [14, 0, 0];
+            reader.states = reader.states.map((state, index) => ({ ...state, id: 901 + index }));
+            reader.implementation.outputs = reader.implementation.outputs.map((output) => ({ ...output, stateId: 901 + first.states.findIndex((state) => state.id === output.stateId) }));
+            reader.implementation.bindings = [{ key: 'measurement', kind: 'state', nodeId: id, stateId: commandState.id }];
+            withReader.nodes.push(reader);
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(withReader)}, 'Room.kjt')`);
+            await waitFor(window, `Boolean(${terminal(id, 'output', 'command')}) && Boolean(${terminal(900, 'input', 'measurement')})`, 'The second controller has no terminals.', 15000);
+            await evaluate(window, `document.querySelector('[data-nav-action="fit"]').click()`);
+            await waitForCanvasAtRest(window);
+            const readStart = `(() => {
+                const end = window.__debugProgramReadEnds().find((candidate) => candidate.nodeId === 900 && candidate.inputKey === 'measurement');
+                const rect = ${terminal(id, 'output', 'command')}.getBoundingClientRect();
+                return end && { fromId: end.fromId, outputKey: end.outputKey, start: end.start, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+            })()`;
+            await waitFor(window, `(() => { const read = ${readStart}; return Boolean(read?.start) && read.outputKey === 'command' && read.start.y >= read.top - 1 && read.start.y <= read.bottom + 1 && Math.abs(read.start.x - read.right) <= 3; })()`,
+                'The read of the first controller\'s command does not start at its command terminal\'s edge facing its reader (on the right).', 10000)
+                .catch(async (error) => { throw new Error(`${error.message} ${JSON.stringify(await evaluate(window, readStart))}`); });
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(document_)}, 'Room.kjt')`);
+            await waitFor(window, `Boolean(${terminal(id, 'input', 'measurement')})`, 'The room with one controller did not load again.', 15000);
+            await evaluate(window, `document.querySelector('[data-nav-action="fit"]').click()`);
             await waitForCanvasAtRest(window);
             // The FMU's own output to its own input, as Connect to… offers "this.command": accepted, the same entry the card writes.
             await dragBetween(window, await centreOf(window, terminal(id, 'output', 'command')), await centreOf(window, terminal(id, 'input', 'measurement')));

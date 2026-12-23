@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boxDropProblem, distinctPartName, fmuBoxPorts, fmuPortsRetryMs, shouldAskFmuPorts, fmuInputBinding, inputArrowhead, inputTerminalLineEnd, inputTerminalOrder, inputTerminalText, instanceBoxPorts, placementBeside, settingRefusal, settingRelationship } from '../src/boxPorts.mjs';
+import { boxDropProblem, distinctPartName, fmuBoxPorts, fmuPortsRetryMs, shouldAskFmuPorts, fmuInputBinding, inputArrowhead, inputTerminalLineEnd, inputTerminalOrder, inputTerminalText, instanceBoxPorts, outputTerminalLineStart, placementBeside, settingRefusal, settingRelationship } from '../src/boxPorts.mjs';
 import { fmiNodeFromPorts } from '../src/nodeProgram.mjs';
 import { readFile } from 'node:fs/promises';
 
@@ -172,6 +172,15 @@ test('a read\'s line ends at the edge of its input\'s terminal that faces its so
     assert.deepEqual(inputTerminalLineEnd(measurement, 400), { x: 180, y: 125 });
     // Straight above or below its middle counts as the right, the side the box is on, as before.
     assert.deepEqual(inputTerminalLineEnd(setpoint, 140), { x: 180, y: 100 });
+});
+
+// From a screenshot of an SSP opened in the compare window: HeatedRoomPid's Room.Heater reads PidController's command, and the line left
+// from the middle of PidController's box, not from its "command" output beside it.
+test('a read of an FMU output starts at the output terminal, on the edge facing its reader', () => {
+    const command = { left: 300, right: 380, top: 200, height: 24 };
+    assert.deepEqual(outputTerminalLineStart(command, 600), { x: 380, y: 212 }, 'A reader to the right: the outer edge, which faces it.');
+    assert.deepEqual(outputTerminalLineStart(command, 100), { x: 300, y: 212 }, 'A reader to the left: the edge against the box, by its diamond.');
+    assert.deepEqual(outputTerminalLineStart(command, 340), { x: 300, y: 212 }, 'Straight above or below counts as the box\'s side, as an input\'s does.');
 });
 
 // From the screenshots of HeatedRoomPid.kjt (round 5): a read's arrowhead sat mid-line, so which input it fed was read off the line's

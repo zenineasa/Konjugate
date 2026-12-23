@@ -181,6 +181,14 @@ export function inputTerminalLineEnd(rect, sourceX) {
     return { x: sourceX < (rect.left + rect.right) / 2 ? rect.left : rect.right, y: rect.top + rect.height / 2 };
 }
 
+// Where a read's line starts on the FMU output terminal of the state it reads, on screen: its mirror, at the middle of the terminal's
+// edge that faces the reading node (`targetX`, its x on screen) -- its right edge for a reader to its right, its left edge, against the
+// box, for one to its left or straight above or below. The line started at the middle of the box, so a read of an FMU's output seemed
+// to come from the box rather than from the output drawn beside it. `rect` is the terminal's on-screen box; returns { x, y }.
+export function outputTerminalLineStart(rect, targetX) {
+    return { x: targetX > (rect.left + rect.right) / 2 ? rect.right : rect.left, y: rect.top + rect.height / 2 };
+}
+
 // A read's arrowhead, at the end of its line into an FMU input: its tip on the end (the terminal), pointing along the line, so which
 // input a line feeds is read off its arrow. A cone `length` long, centred half its length back from the end. `start` and `end` are
 // points ({ x, y, z }); returns { position, direction } (a unit vector), or null for a line of no length.

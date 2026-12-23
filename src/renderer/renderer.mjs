@@ -146,7 +146,7 @@ import {
     applyRootPortSignals, constantSignalNumber, portNameAsKept, portNameLimit, rootPortRequires, rootPortSignalUsable, setRootPortSignal
 } from '../components.mjs';
 import { exposeBakedParameters, fmuExportInterface, fmuInterfaceSummary } from '../fmuInterface.mjs';
-import { boxDropProblem, fmuBoxPorts, fmuPortsRetryMs, shouldAskFmuPorts, fmuInputBinding, inputArrowhead, inputTerminalLineEnd, inputTerminalOrder, inputTerminalText, instanceBoxPorts, placementBeside, settingRefusal, settingRelationship } from '../boxPorts.mjs';
+import { boxDropProblem, fmuBoxPorts, fmuPortsRetryMs, shouldAskFmuPorts, fmuInputBinding, inputArrowhead, inputTerminalLineEnd, inputTerminalOrder, inputTerminalText, instanceBoxPorts, outputTerminalLineStart, placementBeside, settingRefusal, settingRelationship } from '../boxPorts.mjs';
 import { componentInterfaceLine, layoutRootPortTerminals, linkedChangeWarning, placedTerminalPositions, portCountText, portNodeDocument, rootPortSignalSentence, rootPortSignalText, rootPortStatus, rootPortTerminalText, takesFromOutside } from '../rootPortTerminals.mjs';
 import {
     executionProjectDocument, hydrateSubsystems, normalizeSubsystemName, subsystemBoundaryCrossings, subsystemContains, subsystemContents, subsystemDeletion,
@@ -3018,7 +3018,9 @@ function programReads() {
             if (implementation.kind === 'fmi') {
                 try { input = fmuPortsFor(implementation)?.inputs?.find((port) => port.key === binding.key)?.name ?? binding.key; } catch { /* not yet */ }
             }
-            reads.push({ id: `${node.id}:${binding.key}`, from: source, to: node, state, input });
+            // Read from an FMU's output: its line starts at that output's terminal, not at the box's middle.
+            const output = source.implementation?.kind === 'fmi' ? (source.implementation.outputs ?? []).find((candidate) => candidate.stateId === state.id) : null;
+            reads.push({ id: `${node.id}:${binding.key}`, from: source, to: node, state, input, outputKey: output ? output.key : null });
         }
     }
     return reads;
@@ -3059,7 +3061,7 @@ function updateProgramReads() {
             object = { line, marker, label };
             programReadObjects.set(read.id, object);
         }
-        object.read = { fromId: read.from.id, toId: read.to.id, inputKey: read.id.slice(read.id.indexOf(':') + 1), fmu: read.to.implementation?.kind === 'fmi' };
+        object.read = { fromId: read.from.id, toId: read.to.id, inputKey: read.id.slice(read.id.indexOf(':') + 1), fmu: read.to.implementation?.kind === 'fmi', outputKey: read.outputKey };
         positionProgramRead(object);
         const visible = fromObject.visible !== false && toObject.visible !== false;
         object.line.visible = visible;
@@ -3073,13 +3075,18 @@ function updateProgramReads() {
     }
 }
 
-// A read's line, from its source to where it ends: an FMU's own input terminal (fmuInputEnd), else the reading node.
+// A read's line, from where it starts -- the source FMU's output terminal (fmuOutputStart), else the source node -- to where it ends:
+// an FMU's own input terminal (fmuInputEnd), else the reading node.
+function programReadPoints(object, fromObject, toObject) {
+    const start = object.read.outputKey != null ? fmuOutputStart(fromObject, object.read.outputKey, toObject.position) : fromObject.position.clone();
+    const end = object.read.fmu ? fmuInputEnd(toObject, object.read.inputKey, start) : toObject.position.clone();
+    return { start, end };
+}
 function positionProgramRead(object) {
     const fromObject = nodeObjects.get(object.read.fromId);
     const toObject = nodeObjects.get(object.read.toId);
     if (!fromObject || !toObject) return;
-    const start = fromObject.position.clone();
-    const end = object.read.fmu ? fmuInputEnd(toObject, object.read.inputKey, start) : toObject.position.clone();
+    const { start, end } = programReadPoints(object, fromObject, toObject);
     object.line.geometry.dispose();
     object.line.geometry = new THREE.BufferGeometry().setFromPoints([start, end]);
     object.line.computeLineDistances();
@@ -3108,25 +3115,28 @@ function refreshProgramReadEnds() {
     programReadEndsStale = false;
     let moved = false;
     for (const object of programReadObjects.values()) {
-        if (!object.read?.fmu) continue;
+        if (!onTerminal(object)) continue;
         const toObject = nodeObjects.get(object.read.toId);
         const fromObject = nodeObjects.get(object.read.fromId);
         if (!toObject || !fromObject) continue;
-        const end = fmuInputEnd(toObject, object.read.inputKey, fromObject.position);
-        if (!object.end || end.distanceToSquared(object.end) > 1e-8) {
+        const { start, end } = programReadPoints(object, fromObject, toObject);
+        if (!object.end || !object.start || end.distanceToSquared(object.end) > 1e-8 || start.distanceToSquared(object.start) > 1e-8) {
             positionProgramRead(object);
             moved = true;
         }
     }
     return moved;
 }
-const readsIntoFmus = () => [...programReadObjects.values()].some((object) => object.read?.fmu);
+// A read with an end on an FMU's terminal: into one of its inputs, or from one of its outputs.
+const onTerminal = (object) => Boolean(object.read?.fmu || object.read?.outputKey != null);
+const readsIntoFmus = () => [...programReadObjects.values()].some(onTerminal);
 
 // For the interaction tests: where each read into a node ends on screen, by the reading node and its input.
+// Where it starts too (`start`), by the source node and the output it reads (`fromId`, `outputKey`, null when not an FMU's output).
 window.__debugProgramReadEnds = () => [...programReadObjects.values()].filter((object) => object.read && object.end).map((object) => {
     const canvas = renderer.domElement.getBoundingClientRect();
-    const point = object.end.clone().project(camera);
-    return { nodeId: object.read.toId, inputKey: object.read.inputKey, x: canvas.left + ((point.x + 1) / 2) * canvas.width, y: canvas.top + ((1 - point.y) / 2) * canvas.height };
+    const onScreen = (point) => { const projected = point.clone().project(camera); return { x: canvas.left + ((projected.x + 1) / 2) * canvas.width, y: canvas.top + ((1 - projected.y) / 2) * canvas.height }; };
+    return { nodeId: object.read.toId, inputKey: object.read.inputKey, ...onScreen(object.end), fromId: object.read.fromId, outputKey: object.read.outputKey ?? null, start: object.start ? onScreen(object.start) : null };
 });
 
 // ---- FMU nodes and component instances as boxes with ports (docs/proposals/rootPorts.md, stage 5) -------------------------
@@ -3360,6 +3370,25 @@ function fmuInputEnd(nodeObject, inputKey = null, from = null) {
     const sourceX = from ? canvas.left + ((from.clone().project(camera).x + 1) / 2) * canvas.width : rect.right;
     const end = inputTerminalLineEnd(rect, sourceX);
     return new THREE.Vector3(((end.x - canvas.left) / canvas.width) * 2 - 1, -((end.y - canvas.top) / canvas.height) * 2 + 1, depth).unproject(camera);
+}
+
+// Where a read's line starts on an FMU node: at the output terminal of the state it reads, on the terminal's edge that faces the reader
+// (`to`, a point in the scene; outputTerminalLineStart), as fmuInputEnd mirrored. The box's right edge when the terminal is not laid
+// out yet; its middle when it has no terminals.
+function fmuOutputStart(nodeObject, outputKey, to = null) {
+    const entry = boxTerminals.get(`n${nodeObject.userData.id}`);
+    if (!entry) return nodeObject.position.clone();
+    const edges = boxEdges(nodeObject);
+    const edge = nodeObject.localToWorld(new THREE.Vector3(edges.right, edges.middle, 0));
+    const column = entry.labels.map((label) => label.element).find((element) => element.classList.contains('right'));
+    const terminal = [...(column?.querySelectorAll('.boxPort') ?? [])].find((button) => button.dataset.portKey === String(outputKey));
+    const rect = terminal?.getBoundingClientRect();
+    const canvas = renderer.domElement.getBoundingClientRect();
+    if (!rect?.height || !canvas.width || !canvas.height) return edge;
+    const depth = edge.clone().project(camera).z;
+    const targetX = to ? canvas.left + ((to.clone().project(camera).x + 1) / 2) * canvas.width : rect.right;
+    const start = outputTerminalLineStart(rect, targetX);
+    return new THREE.Vector3(((start.x - canvas.left) / canvas.width) * 2 - 1, -((start.y - canvas.top) / canvas.height) * 2 + 1, depth).unproject(camera);
 }
 
 // ---- Dragging to connect ----

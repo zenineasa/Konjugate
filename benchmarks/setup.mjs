@@ -24,6 +24,8 @@ import { join } from 'node:path';
 import {
     downloads, juliaEnvironment, juliaExecutable, juliaProject, juliaVersion, omcExecutable, openModelica, openModelicaHome, openModelicaMethods, toolHome
 } from './comparisons/tools.mjs';
+import { configureEngine } from '../scripts/developmentEnvironment.mjs';
+import { useEngineZig } from '../scripts/engineZig.mjs';
 import { engineDirectory, engineExecutable, repositoryRoot, shippedBuildType } from './lib/shippedEngine.mjs';
 import { describeEngineBuild, engineBuild } from './lib/machine.mjs';
 import { checkTimedSources } from './lib/sourceGuard.mjs';
@@ -85,7 +87,7 @@ function buildJobs() {
 
 // The engine the app ships: the development preset's RelWithDebInfo build in out/engine, the one npm run build:engine builds and the
 // accuracy checks use, so accuracy, timing and the app run one engine. Only konjugateEngine is built, not the engine's tests.
-function engine() {
+async function engine() {
     const cache = join(engineDirectory, 'CMakeCache.txt');
     const buildType = existsSync(cache) ? /^CMAKE_BUILD_TYPE:STRING=(.*)$/m.exec(readFileSync(cache, 'utf8'))?.[1] ?? null : null;
     const shipped = buildType === shippedBuildType;
@@ -103,9 +105,13 @@ function engine() {
     const jobs = buildJobs();
     console.log(`    at most ${jobs} compilers at once${process.env.CMAKE_BUILD_PARALLEL_LEVEL ? ' (CMAKE_BUILD_PARALLEL_LEVEL)' : ''}`);
     // The development preset sets CMAKE_BUILD_TYPE itself, so configuring again puts a directory configured otherwise back to the shipped
-    // build; vcpkg, building the engine's dependencies the first time, is held to the same number of jobs.
-    const env = { VCPKG_MAX_CONCURRENCY: String(jobs), ...process.env };
-    if (!shipped) run('cmake', ['--preset', 'development'], { cwd: join(repositoryRoot, 'engine'), env });
+    // build; vcpkg, building the engine's dependencies the first time, is held to the same number of jobs. The preset builds with
+    // Konjugate's Zig, whose location and target CMake reads from the environment whenever it configures, also when cmake --build
+    // finds the build files out of date: configureEngine (as npm run build:engine) or useEngineZig puts them there first.
+    process.env.VCPKG_MAX_CONCURRENCY ??= String(jobs);
+    if (!shipped) await configureEngine('development');
+    else await useEngineZig();
+    const env = process.env;
     // Incremental: nothing is compiled when the build is current.
     run('cmake', ['--build', engineDirectory, '--config', shippedBuildType, '--target', 'konjugateEngine', '--parallel', String(jobs)], { cwd: join(repositoryRoot, 'engine'), env });
     run(process.execPath, [join(repositoryRoot, 'scripts', 'generateReportProtocol.mjs')]);

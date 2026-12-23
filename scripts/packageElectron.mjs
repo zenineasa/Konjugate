@@ -149,6 +149,9 @@ export function createPackageOptions({ platform, arch, appVersion, icon, name, a
         // the legacy declaration most of macOS still keys off; UTExportedTypeDeclarations is the
         // modern UTI counterpart Launch Services increasingly expects alongside it.
         extendInfo: platform === 'darwin' ? {
+            // The oldest macOS Konjugate supports, 15 (Sequoia), not Electron's own 13: what is tested, and what the engine and its
+            // libraries are built for. Homebrew's cask says the same (scripts/generateHomebrewCask.mjs).
+            LSMinimumSystemVersion: '15.0',
             CFBundleDocumentTypes: [{
                 CFBundleTypeName: 'Konjugate Project',
                 CFBundleTypeRole: 'Editor',

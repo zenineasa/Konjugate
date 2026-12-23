@@ -83,7 +83,7 @@ cask "konjugate" do
   on_macos do
     url "https://github.com/${repo}/releases/download/v#{version}/Konjugate-#{version}-#{arch}.dmg",
         verified: "github.com/${repo}/"
-    depends_on macos: :big_sur
+    depends_on macos: :sequoia
 
     app "Konjugate.app"
     # \`konjugate\` on PATH, as the snap and the Microsoft Store give it: the command line (\`konjugate --cli ...\`,

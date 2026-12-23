@@ -7,11 +7,17 @@
 # { name: { "time": [...], "columns": { "Component.variable": [...] } } } or { name: { "error": "..." } }.
 
 import json
+import os
 import sys
 import traceback
 
-from fmpy.ssp.simulation import simulate_ssp
-from fmpy.ssp.ssd import ParameterSet, read_ssd
+# FMPy runs an FMU's ARM Linux or Windows binary (binaries/aarch64-linux) only with this, as the other FMU checks' drivers do
+# (tests/engine/fixtures/fmpyPlatforms.py): its FMI 2.0 loader looks only in binaries/linux64, the x86-64 folder. Changes nothing elsewhere.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures'))
+import fmpyPlatforms  # noqa: E402,F401
+
+from fmpy.ssp.simulation import simulate_ssp  # noqa: E402
+from fmpy.ssp.ssd import ParameterSet, read_ssd  # noqa: E402
 
 
 def system_parameters(path):

@@ -201,8 +201,16 @@ set_target_properties(konjugateEngine PROPERTIES
 )
 target_link_libraries(konjugateEngine PRIVATE konjugateCore)
 if(WIN32)
-    # UTF-8 as the engine's code page (the manifest says why).
-    target_sources(konjugateEngine PRIVATE konjugateEngine.manifest)
+    # UTF-8 as the engine's code page (the manifest says why). MSVC's linker merges a .manifest source into the manifest it writes;
+    # any other linker would leave it out without a word (Zig's did: the engine then ran in the computer's code page and could not
+    # open a project in a folder named outside it), so there the manifest goes in as a resource, which zig c++ compiles from the .rc.
+    if(MSVC)
+        target_sources(konjugateEngine PRIVATE konjugateEngine.manifest)
+    else()
+        target_link_options(konjugateEngine PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/konjugateEngine.rc")
+        set_property(TARGET konjugateEngine APPEND PROPERTY LINK_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/konjugateEngine.rc" "${CMAKE_CURRENT_SOURCE_DIR}/konjugateEngine.manifest")
+    endif()
 endif()
 target_compile_definitions(konjugateEngine PRIVATE KONJUGATE_HAS_METIS=${KONJUGATE_HAS_METIS})
 if(KONJUGATE_HAS_METIS)

@@ -8,7 +8,7 @@
 
 # vcpkg keys a built package to this file's text, not to the wrappers': change this line whenever a wrapper changes what it builds, so
 # packages built by the old wrappers are built again.
-set(KONJUGATE_ZIG_WRAPPERS_REVISION 4) # 4: on macOS, the system libc++ and Apple's linker (zig-c++); no implicit UBSan
+set(KONJUGATE_ZIG_WRAPPERS_REVISION 5) # 4: on macOS, the system libc++ and Apple's linker (zig-c++); no implicit UBSan. 5: PIE on Linux
 
 if(NOT DEFINED ENV{KONJUGATE_ZIG} OR NOT DEFINED ENV{KONJUGATE_ZIG_TARGET})
     message(FATAL_ERROR "The Zig build needs KONJUGATE_ZIG (the zig executable) and KONJUGATE_ZIG_TARGET (its target) in the environment.")
@@ -40,6 +40,12 @@ elseif(_konjugateZigTarget MATCHES "linux")
     foreach(_konjugateLinkKind EXE SHARED MODULE)
         set(CMAKE_${_konjugateLinkKind}_LINKER_FLAGS_INIT "-Wl,--no-gc-sections")
     endforeach()
+    # A position-independent executable, as Ubuntu's GCC makes by default, so the system loads the engine at a random address: Zig
+    # links a non-PIE executable for glibc unless told. Every dependency is compiled -fPIE to be linked into it; CMake still compiles a
+    # shared library -fPIC, its flag coming after these.
+    set(CMAKE_C_FLAGS_INIT "-fPIE")
+    set(CMAKE_CXX_FLAGS_INIT "-fPIE")
+    string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -pie")
 endif()
 if(_konjugateZigTarget MATCHES "^aarch64")
     set(CMAKE_SYSTEM_PROCESSOR aarch64)

@@ -15,8 +15,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { unzipSync } from 'fflate';
 import { join } from 'node:path';
 import { runWithEngine } from '../../src/engineAdapter.mjs';
+import { chooseFmuBinary } from '../../src/fmiBinary.mjs';
 import { decodeProjectBundle } from '../../src/projectFile.mjs';
 import { installOrReuseFmu } from '../../src/fmuPackage.mjs';
 import { executionProjectDocument } from '../../src/subsystems.mjs';
@@ -51,15 +53,24 @@ async function cases() {
         const fmuPath = await exampleFmuHere(example, '2.0', directory);
         list.push({ name: `${example.name} as a node`, document: await fmuBesideKonjugate(directory, fmuPath, { step: example.stepSize, output: example.stepSize, stop: example.stopTime }) });
     }
+    list.push({ name: 'Chained gains as their own FMUs', document: chainedGains().document, componentFmus: true });
+    // The PID controller is OpenModelica's FMU (examples/pidController), with binaries for macOS on Apple silicon and Linux only. Elsewhere
+    // (Windows, an Intel Mac) Konjugate builds it from its sources for its own run, but the SSP carries the FMU as it came, so FMPy has
+    // no binary to load: those cases are left out there, and said so. The SSP export and round-trip checks run them in Konjugate.
+    const pidFmu = new Uint8Array(await readFile(join(root, 'examples', 'pidController', 'PidController.fmu')));
+    const pidFiles = unzipSync(pidFmu);
+    if ((await chooseFmuBinary({ fmiVersion: '2.0', modelIdentifier: 'PidController' }, async (path) => pidFiles[path] ?? null)).error) {
+        console.log(`  (left out here: HeatedRoomPid, HeatedRoomPid in kelvin and ssp1Pid, as examples/pidController/PidController.fmu has no binary for ${process.platform} ${process.arch} for FMPy to load)`);
+        return list;
+    }
     const bundle = await decodeProjectBundle(await readFile(join(root, 'examples', 'pidController', 'HeatedRoomPid.kjt')));
     for (const attachment of bundle.attachments ?? []) await installOrReuseFmu(directory, Buffer.from(attachment.buffer));
     const pid = JSON.parse(bundle.content);
     list.push({ name: 'HeatedRoomPid', document: pid });
     list.push({ name: 'HeatedRoomPid in kelvin', document: kelvinPid(pid) });
-    list.push({ name: 'Chained gains as their own FMUs', document: chainedGains().document, componentFmus: true });
     const ssp1 = ssp1Case({
         thermalEquilibrium: new Uint8Array(await readFile(await exampleFmuHere(fmiExamples.find((example) => example.name === 'ThermalEquilibrium'), '2.0', directory))),
-        pidController: new Uint8Array(await readFile(join(root, 'examples', 'pidController', 'PidController.fmu')))
+        pidController: pidFmu
     });
     const opened = await importSspSystem(readSspArchive(writeSspArchive(ssp1.files), { fileName: ssp1.fileName }), { prepareFmu: libraryPreparer(directory) });
     list.push({ name: 'ssp1Pid', document: opened.document });

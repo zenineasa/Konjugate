@@ -23,7 +23,9 @@ The plan is staged, each stage measured before the next: 0, macOS; 1, Linux and 
 
 Every wrapper turns off the UBSan that Zig adds to a build with no `-O`: CMake's compiler checks compile without optimisation, and the sanitizer's runtime comes only from Zig's own linker.
 
-On Linux, Zig links an optimised build with `--gc-sections`, where GCC's toolchain keeps every section; LLD then drops the section behind protobuf's `__start_`/`__stop_linkarr_upb_AllExts` and its plugins fail to link. The toolchain links with `--no-gc-sections`, as GCC did.
+On Linux, Zig links an optimised build with `--gc-sections`, where GCC's toolchain keeps every section; LLD then drops the section behind protobuf's `__start_`/`__stop_linkarr_upb_AllExts` and its plugins fail to link. The toolchain links with `--no-gc-sections`, as GCC did. It also compiles everything `-fPIE` and links a position-independent executable (`-pie`), as Ubuntu's GCC does by default and Zig does not for glibc, so the engine is loaded at a random address; measured on the VM, the same bits and the same speed within noise.
+
+On Windows, MSVC's linker merged `engine/konjugateEngine.manifest` (UTF-8 as the engine's code page) into the executable; with any other linker CMake leaves a `.manifest` source out without a word, and the first Zig engine ran in the computer's code page and could not open a project in a folder named outside it (found by the "Folders named outside ASCII" check on the Windows computer). `engine/konjugateEngine.rc` puts the same manifest in as a resource, which `zig c++` compiles. The Zig engine has the same ASLR, high-entropy and DEP flags as MSVC's, and needs no DLL of its own (MSVC's carried six).
 
 ### macOS: Zig compiles, Apple links
 

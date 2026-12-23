@@ -1,0 +1,3 @@
+// The engine's manifest (konjugateEngine.manifest: UTF-8 as its code page) as the executable's own resource, for a Windows build
+// whose linker does not take a .manifest file as MSVC's does: Zig's (engine/cmake/zig/zigToolchain.cmake), which compiles this.
+1 24 "konjugateEngine.manifest"

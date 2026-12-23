@@ -363,6 +363,15 @@ jobs:
                   path: out/interactionArtifacts
                   if-no-files-found: ignore
                   retention-days: 14
+            # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
+            - name: Keep vcpkg's build logs
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vcpkg-logs-${{ github.job }}-${{ strategy.job-index }}
+                  path: .tools/vcpkg/buildtrees/**/*.log
+                  retention-days: 14
+                  if-no-files-found: ignore
 
     # Every release checks that what it exports gives the engine's own numbers (C++ in each parallel mode and Python, under every
     # integration method; the FMU through FMPy and through the engine's own FMI driver), and that the accuracy benchmarks still meet
@@ -474,6 +483,15 @@ jobs:
                   name: benchmark-accuracy-${{ runner.os }}-${{ runner.arch }}
                   path: out/benchmarks/accuracy/
                   retention-days: 30
+                  if-no-files-found: ignore
+            # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
+            - name: Keep vcpkg's build logs
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vcpkg-logs-${{ github.job }}-${{ strategy.job-index }}
+                  path: .tools/vcpkg/buildtrees/**/*.log
+                  retention-days: 14
                   if-no-files-found: ignore
 
     # The snap under strict confinement (docs/proposals/oneCompilerEveryPlatform.md, Part E, recommendation 26), checked where it runs:
@@ -645,6 +663,15 @@ jobs:
                   path: out/crossBuiltFmus/
                   retention-days: 30
                   if-no-files-found: error
+            # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
+            - name: Keep vcpkg's build logs
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vcpkg-logs-${{ github.job }}-${{ strategy.job-index }}
+                  path: .tools/vcpkg/buildtrees/**/*.log
+                  retention-days: 14
+                  if-no-files-found: ignore
 
     crossBuiltFmuChecks:
         needs: crossBuiltFmus
@@ -712,6 +739,15 @@ jobs:
                   name: cross-built-checks-${{ runner.os }}-${{ runner.arch }}
                   path: out/crossBuiltChecks/
                   retention-days: 30
+                  if-no-files-found: ignore
+            # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
+            - name: Keep vcpkg's build logs
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vcpkg-logs-${{ github.job }}-${{ strategy.job-index }}
+                  path: .tools/vcpkg/buildtrees/**/*.log
+                  retention-days: 14
                   if-no-files-found: ignore
 
     crossBuiltFmuSummary:

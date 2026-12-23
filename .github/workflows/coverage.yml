@@ -101,6 +101,15 @@ jobs:
                       out/coverage/notRun.json
                   if-no-files-found: error
                   retention-days: 30
+            # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
+            - name: Keep vcpkg's build logs
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vcpkg-logs-${{ github.job }}-${{ strategy.job-index }}
+                  path: .tools/vcpkg/buildtrees/**/*.log
+                  retention-days: 14
+                  if-no-files-found: ignore
 
     engine:
         runs-on: ubuntu-latest
@@ -165,6 +174,15 @@ jobs:
                       out/coverage/engine/report.txt
                   if-no-files-found: error
                   retention-days: 30
+            # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
+            - name: Keep vcpkg's build logs
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vcpkg-logs-${{ github.job }}-${{ strategy.job-index }}
+                  path: .tools/vcpkg/buildtrees/**/*.log
+                  retention-days: 14
+                  if-no-files-found: ignore
 
     page:
         needs: [javascript, engine]

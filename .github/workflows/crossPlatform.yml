@@ -133,6 +133,15 @@ jobs:
             - name: Test dependency-free partitioner
               working-directory: engine
               run: ctest --preset development-no-metis
+            # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
+            - name: Keep vcpkg's build logs
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vcpkg-logs-${{ github.job }}-${{ strategy.job-index }}
+                  path: .tools/vcpkg/buildtrees/**/*.log
+                  retention-days: 14
+                  if-no-files-found: ignore
 
     sanitize:
         # A separate, focused job rather than a matrix entry on `verify` above: this only needs
@@ -168,3 +177,12 @@ jobs:
             - run: npm ci
             - run: npm run setup
             - run: npm run test:engine:sanitize
+            # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
+            - name: Keep vcpkg's build logs
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vcpkg-logs-${{ github.job }}-${{ strategy.job-index }}
+                  path: .tools/vcpkg/buildtrees/**/*.log
+                  retention-days: 14
+                  if-no-files-found: ignore

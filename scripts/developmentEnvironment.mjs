@@ -43,7 +43,7 @@ if (process.platform === 'win32') {
         process.env[envVar] = current.join(';');
     }
 } else if (process.platform === 'darwin') {
-    process.env.MACOSX_DEPLOYMENT_TARGET ??= '11.0';
+    process.env.MACOSX_DEPLOYMENT_TARGET ??= '15.0'; // The oldest macOS Konjugate supports.
 }
 
 // emsdk (the web build's only consumer of this) requires Python 3.10+, but macOS ships an older
@@ -116,14 +116,22 @@ export function vcpkgDownloadFailed(log) {
 
 // Configures the engine. Doing so has vcpkg download and build the dependencies, so a download that fails is tried again; the packages
 // already installed are kept. vcpkg.cmake writes the log once vcpkg has ended, so it is removed first, or an old one could be read.
-export async function configureEngine(preset, {
-    configure = () => run('cmake', ['--preset', preset], { cwd: join(rootDirectory, 'engine') }), logPath, ...retryOptions
-} = {}) {
-    if (!logPath) {
-        const presets = JSON.parse(await readFile(join(rootDirectory, 'engine', 'CMakePresets.json'), 'utf8'));
-        const { binaryDir } = presets.configurePresets.find(({ name }) => name === preset);
-        logPath = join(binaryDir.replace('${sourceDir}', join(rootDirectory, 'engine')), 'vcpkg-manifest-install.log');
+// The presets built by Zig (development, development-no-metis) first get the pinned Zig and its environment (scripts/engineZig.mjs),
+// which the build that follows inherits too, and lose a CMake cache another compiler left in their folder.
+export const zigPresets = new Set(['development', 'development-no-metis']);
+
+export async function configureEngine(preset, { configure, logPath, ...retryOptions } = {}) {
+    const presets = JSON.parse(await readFile(join(rootDirectory, 'engine', 'CMakePresets.json'), 'utf8'));
+    const { binaryDir } = presets.configurePresets.find(({ name }) => name === preset);
+    const buildFolder = binaryDir.replace('${sourceDir}', join(rootDirectory, 'engine'));
+    let extraArguments = [];
+    if (!configure && zigPresets.has(preset)) {
+        const { forgetOtherCompiler, useEngineZig } = await import('./engineZig.mjs');
+        extraArguments = await useEngineZig();
+        if (await forgetOtherCompiler(buildFolder)) console.log(`${buildFolder} was configured by another compiler; configuring it again for Zig.`);
     }
+    configure ??= () => run('cmake', ['--preset', preset, ...extraArguments], { cwd: join(rootDirectory, 'engine') });
+    logPath ??= join(buildFolder, 'vcpkg-manifest-install.log');
     return withRetries(async () => {
         await rm(logPath, { force: true });
         return configure();

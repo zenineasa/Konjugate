@@ -20,7 +20,7 @@ jobs:
             # Caches vcpkg's built dependency binaries in GitHub's own Actions cache instead of
             # rebuilding all of them from source on every run -- see release.yml for the same.
             VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
-            MACOSX_DEPLOYMENT_TARGET: '11.0'
+            MACOSX_DEPLOYMENT_TARGET: '15.0'
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-node@v7
@@ -40,12 +40,6 @@ jobs:
               run: |
                   Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\out"
                   Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\.tools"
-            - name: Install macOS METIS
-              if: runner.os == 'macOS'
-              # engine/CMakeLists.txt refuses to configure if METIS resolves to vcpkg's static
-              # build on macOS (a combination that previously corrupted the live simulation event
-              # stream at runtime instead of failing at build time) -- it must come from Homebrew.
-              run: brew install metis
             # libxml2-utils: xmllint, which tests/sspModel.test.mjs checks written SSP files with against the official schemas.
             - name: Install Linux Electron prerequisites
               if: runner.os == 'Linux'

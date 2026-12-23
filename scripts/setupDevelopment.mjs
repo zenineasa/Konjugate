@@ -15,12 +15,10 @@ for (const command of ['cmake', 'git']) {
     }
 }
 
-const compilerCommand = process.platform === 'win32' ? 'cl' : 'c++';
-if (!await commandExists(compilerCommand)) {
-    const hint = process.platform === 'win32'
-        ? 'Run setup from a Visual Studio Developer PowerShell or Developer Command Prompt.'
-        : 'Install the platform C++ compiler described in docs/developmentSetup.md.';
-    throw new Error(`A C++20 compiler is required. ${hint}`);
+// The engine is built by the pinned Zig, which setup downloads (scripts/engineZig.mjs). On macOS it still needs Apple's SDK and linker,
+// which come with the Xcode Command Line Tools; Linux and Windows need no compiler of their own.
+if (process.platform === 'darwin' && !await commandExists('xcrun')) {
+    throw new Error('The Xcode Command Line Tools are required (xcode-select --install). See docs/developmentSetup.md.');
 }
 
 await ensureVcpkgBootstrapped();

@@ -4,15 +4,23 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildParallelArguments, configureEngine, pathExists, rootDirectory, run, vcpkgDirectory } from './developmentEnvironment.mjs';
 
+// The engine is built by Zig (docs/proposals/zigEngine.md), the pinned one the app ships for programs and FMUs, downloaded into .tools
+// on first use. --system-compiler builds it with this computer's own compiler instead (Apple clang, GCC or MSVC), into engine-system/.
 // --sanitize builds engine-sanitize/ with ASan+UBSan (Linux only -- see engine/CMakePresets.json)
 // for local reproduction of what the sanitize CI job runs; it is never combined with --install
 // since a sanitizer-instrumented binary is a diagnostic build, not something to package.
 // --coverage builds engine-coverage/ with Clang's source-based coverage (scripts/engineCoverage.mjs), a diagnostic build like
-// --sanitize's, never installed.
+// --sanitize's, never installed. Both use the computer's own compiler: Zig ships neither runtime.
+const systemCompiler = process.argv.includes('--system-compiler');
+const noMetis = process.argv.includes('--no-metis');
 const preset = process.argv.includes('--sanitize') ? 'sanitize' :
     process.argv.includes('--coverage') ? 'coverage' :
-    process.argv.includes('--no-metis') ? 'development-no-metis' : 'development';
-const presetBinaryDirName = { development: 'engine', 'development-no-metis': 'engine-no-metis', sanitize: 'engine-sanitize', coverage: 'engine-coverage' }[preset];
+    systemCompiler ? (noMetis ? 'system-no-metis' : 'system') :
+    noMetis ? 'development-no-metis' : 'development';
+const presetBinaryDirName = {
+    development: 'engine', 'development-no-metis': 'engine-no-metis', system: 'engine-system', 'system-no-metis': 'engine-system-no-metis',
+    sanitize: 'engine-sanitize', coverage: 'engine-coverage'
+}[preset];
 if (!await pathExists(join(vcpkgDirectory, 'scripts', 'buildsystems', 'vcpkg.cmake'))) {
     throw new Error('The development dependencies are not configured. Run npm run setup first.');
 }

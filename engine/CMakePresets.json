@@ -8,20 +8,20 @@
     "configurePresets": [
         {
             "name": "development",
-            "displayName": "Konjugate development with METIS",
+            "displayName": "Konjugate development with METIS, built by Zig (docs/proposals/zigEngine.md; npm run build:engine sets its environment)",
+            "inherits": "system",
             "binaryDir": "${sourceDir}/../out/engine",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/../.tools/vcpkg/scripts/buildsystems/vcpkg.cmake",
-                "CMAKE_OSX_DEPLOYMENT_TARGET": "11.0",
-                "VCPKG_MANIFEST_DIR": "${sourceDir}/..",
-                "KONJUGATE_REQUIRE_METIS": "ON",
-                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+                "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/cmake/zig/zigToolchain.cmake",
+                "VCPKG_TARGET_TRIPLET": "$env{KONJUGATE_ZIG_TRIPLET}",
+                "VCPKG_HOST_TRIPLET": "$env{KONJUGATE_ZIG_TRIPLET}",
+                "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/../vcpkgOverlays/triplets",
+                "KONJUGATE_VCPKG_METIS": "ON"
             }
         },
         {
             "name": "development-no-metis",
-            "displayName": "Konjugate dependency-free partitioner development",
+            "displayName": "Konjugate dependency-free partitioner development, built by Zig",
             "inherits": "development",
             "binaryDir": "${sourceDir}/../out/engine-no-metis",
             "cacheVariables": {
@@ -30,9 +30,32 @@
             }
         },
         {
+            "name": "system",
+            "displayName": "Konjugate with METIS, built by this computer's own compiler (Apple clang, GCC or MSVC)",
+            "binaryDir": "${sourceDir}/../out/engine-system",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/../.tools/vcpkg/scripts/buildsystems/vcpkg.cmake",
+                "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0",
+                "VCPKG_MANIFEST_DIR": "${sourceDir}/..",
+                "KONJUGATE_REQUIRE_METIS": "ON",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+            }
+        },
+        {
+            "name": "system-no-metis",
+            "displayName": "Konjugate dependency-free partitioner, built by this computer's own compiler",
+            "inherits": "system",
+            "binaryDir": "${sourceDir}/../out/engine-system-no-metis",
+            "cacheVariables": {
+                "KONJUGATE_ENABLE_METIS": "OFF",
+                "KONJUGATE_REQUIRE_METIS": "OFF"
+            }
+        },
+        {
             "name": "web",
             "displayName": "Konjugate experimental web build (docs/proposals/webEdition.md)",
-            "inherits": "development-no-metis",
+            "inherits": "system-no-metis",
             "binaryDir": "${sourceDir}/../out/engineWeb",
             "cacheVariables": {
                 "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/../.tools/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
@@ -56,8 +79,8 @@
         },
         {
             "name": "sanitize",
-            "displayName": "Konjugate with ASan+UBSan (Clang/GCC only -- CI runs it on Linux)",
-            "inherits": "development-no-metis",
+            "displayName": "Konjugate with ASan+UBSan, built by this computer's own compiler (Clang/GCC only -- CI runs it on Linux; Zig ships no sanitizer runtime)",
+            "inherits": "system-no-metis",
             "binaryDir": "${sourceDir}/../out/engine-sanitize",
             "condition": {
                 "type": "notEquals",
@@ -73,8 +96,8 @@
         },
         {
             "name": "coverage",
-            "displayName": "Konjugate with Clang's source-based coverage (scripts/engineCoverage.mjs; Clang only, not on Windows)",
-            "inherits": "development",
+            "displayName": "Konjugate with Clang's source-based coverage (scripts/engineCoverage.mjs; Clang only, not on Windows; Zig ships no profiling runtime)",
+            "inherits": "system",
             "binaryDir": "${sourceDir}/../out/engine-coverage",
             "condition": {
                 "type": "notEquals",
@@ -101,6 +124,16 @@
         {
             "name": "development-no-metis",
             "configurePreset": "development-no-metis",
+            "configuration": "RelWithDebInfo"
+        },
+        {
+            "name": "system",
+            "configurePreset": "system",
+            "configuration": "RelWithDebInfo"
+        },
+        {
+            "name": "system-no-metis",
+            "configurePreset": "system-no-metis",
             "configuration": "RelWithDebInfo"
         },
         {
@@ -136,6 +169,14 @@
         {
             "name": "development-no-metis",
             "configurePreset": "development-no-metis",
+            "configuration": "RelWithDebInfo",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "system",
+            "configurePreset": "system",
             "configuration": "RelWithDebInfo",
             "output": {
                 "outputOnFailure": true

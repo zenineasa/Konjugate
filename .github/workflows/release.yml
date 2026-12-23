@@ -14,13 +14,12 @@ on:
 
 env:
     VCPKG_DISABLE_METRICS: 1
-    # Caches vcpkg's built dependency binaries (boost, protobuf, openssl, metis) in GitHub's own
-    # Actions cache instead of rebuilding all of them from source on every run -- by far the
-    # biggest cost on Windows specifically, since MSVC compiles noticeably slower than clang/gcc
-    # for the same code. The first run after this is added still populates the cache from cold;
-    # every run after that should reuse it.
+    # Caches vcpkg's built dependency binaries (boost, protobuf, openssl, metis), built by Zig like the engine
+    # (docs/proposals/zigEngine.md), in GitHub's own Actions cache instead of rebuilding all of them from source
+    # on every run. The first run after the toolchain changes populates the cache from cold; every run after that
+    # reuses it.
     VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
-    MACOSX_DEPLOYMENT_TARGET: '11.0'
+    MACOSX_DEPLOYMENT_TARGET: '15.0'
 
 jobs:
     verifyAppMetainfo:
@@ -57,8 +56,8 @@ jobs:
             # on either runner, so no other build-side change is needed for this to work.
             #
             # Linux is pinned to ubuntu-22.04 rather than ubuntu-latest on purpose: the AppImage
-            # isn't self-contained (the engine links the system's glibc/libstdc++), so it only
-            # runs on distributions at least as new as the one it was built on. The AppImage
+            # isn't self-contained (Electron links the system's glibc; the engine, built by Zig, needs only
+            # glibc 2.28), so it only runs on distributions at least as new as the one it was built on. The AppImage
             # catalog's test flagged the ubuntu-latest (24.04, glibc 2.38+) build as too new;
             # the convention is to build on the oldest still-supported Ubuntu LTS. Move this
             # forward only when that release leaves standard support (22.04: April 2027).
@@ -97,11 +96,8 @@ jobs:
                   Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\.tools"
             - name: Install macOS packaging prerequisites
               if: runner.os == 'macOS'
-              # metis specifically: engine/CMakeLists.txt refuses to configure if METIS resolves
-              # to vcpkg's static build on macOS (a combination that previously corrupted the
-              # live simulation event stream at runtime instead of failing at build time) -- it
-              # must come from Homebrew, found via its own explicit /opt/homebrew|/usr/local search.
-              run: brew install metis create-dmg
+              # The engine's METIS is vcpkg's, built by Zig and linked statically (docs/proposals/zigEngine.md), not Homebrew's.
+              run: brew install create-dmg
             - name: Install Windows packaging prerequisites
               if: runner.os == 'Windows'
               # make is required because this
@@ -367,7 +363,7 @@ jobs:
     # runs the interaction tests for far longer, so the release waits no longer for it; the release job needs both. On every runner the
     # builds use. Open MPI is installed on Linux only, and required there, so its modes are checked on every release and said to be
     # skipped elsewhere. On Windows the runner's MinGW-w64 g++ (c++ on PATH) runs the checks that compile with GCC/Clang-style flags and
-    # builds the FMUs the checks export (their DLLs carry its runtime, so FMPy loads them); MSVC builds the engine and FMUs from sources.
+    # builds the FMUs the checks export (their DLLs carry its runtime, so FMPy loads them); MSVC builds FMUs from sources. Zig builds the engine.
     releaseChecks:
         strategy:
             fail-fast: false
@@ -385,7 +381,7 @@ jobs:
             - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
-            # As in the build job: MSVC for the engine and for the FMUs the checks build from their sources.
+            # MSVC for the FMUs the checks build from their sources (Zig builds the engine).
             - uses: ilammy/msvc-dev-cmd@v1
               if: runner.os == 'Windows'
             # See the build job: vcpkg's cache in GitHub's own Actions cache needs these two variables.
@@ -401,7 +397,7 @@ jobs:
                   Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\out"
                   Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE\.tools"
             - name: Install release check prerequisites
-              # metis on macOS for the engine, as in the build job; libomp for the exported C++'s OpenMP mode; FMPy, the independent
+              # libomp for the exported C++'s OpenMP mode; FMPy, the independent
               # FMI simulator; Open MPI and mpi4py on Linux for the MPI modes, and libxml2's xmllint, which checks exported SSP files
               # against the official schemas (macOS has it). Windows needs only FMPy (vcpkg brings the engine's own).
               # Homebrew no longer has libomp prebuilt for Intel Macs (it compiled it and CMake for half an hour), so the Intel runner
@@ -415,7 +411,6 @@ jobs:
                       sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin libxml2-utils
                       python -m pip install mpi4py
                   elif [ "$RUNNER_OS" = macOS ] && [ "$RUNNER_ARCH" = X64 ]; then
-                      brew install metis
                       package=llvm-openmp-23.1.7-h6158462_0.conda
                       sha256=127c799086f485fb6d742cd15d6c0645b490d5ceb49da0a007a6822578f38fc1
                       libomp="$RUNNER_TEMP/libomp"
@@ -426,7 +421,7 @@ jobs:
                       test -f "$libomp/include/omp.h" && test -f "$libomp/lib/libomp.dylib"
                       echo "KONJUGATE_LIBOMP_PREFIX=$libomp" >> "$GITHUB_ENV"
                   elif [ "$RUNNER_OS" = macOS ]; then
-                      brew install metis libomp
+                      brew install libomp
                   fi
             - name: Install the pinned CMake
               shell: bash
@@ -636,7 +631,7 @@ jobs:
             - uses: actions/setup-python@v7
               with:
                   python-version: '3.x'
-            # As releaseChecks: MSVC for the engine and the builds from sources.
+            # As releaseChecks: MSVC for the builds from sources.
             - uses: ilammy/msvc-dev-cmd@v1
               if: runner.os == 'Windows'
             - name: Export GitHub Actions cache environment variables
@@ -657,7 +652,6 @@ jobs:
               run: |
                   python -m pip install fmpy cmake==4.3.4
                   cmake --version | head -n1 | grep -q "version 4.3.4"
-                  if [ "$RUNNER_OS" = macOS ]; then brew install metis; fi
             - run: npm ci
             - name: Build the engine
               run: make engine

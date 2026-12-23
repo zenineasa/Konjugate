@@ -1,12 +1,14 @@
 // Copyright © 2026 Zenin Easa Panthakkalakath
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { cloneRepository, configureEngine, runDownload, vcpkgCommit, vcpkgDownloadFailed } from '../scripts/developmentEnvironment.mjs';
 import { downloadRetryPauses } from '../scripts/downloadRetry.mjs';
+import { engineZigTargets, forgetOtherCompiler } from '../scripts/engineZig.mjs';
+import { zigPin } from '../src/toolchainPins.mjs';
 
 const rootDirectory = join(import.meta.dirname, '..');
 
@@ -16,13 +18,71 @@ test('development dependencies and bootstrap use the same pinned vcpkg baseline'
     assert.deepEqual(manifest.dependencies.toSorted(), ['boost-property-tree', 'eigen3', 'metis', 'nlopt', 'openssl', 'protobuf', 'zlib']);
 });
 
+// A configure preset's cache variables with those it inherits.
+function resolvedPreset(presets, name) {
+    const preset = presets.configurePresets.find((candidate) => candidate.name === name);
+    const inherited = [preset.inherits ?? []].flat().map((parent) => resolvedPreset(presets, parent).cacheVariables);
+    return { ...preset, cacheVariables: Object.assign({}, ...inherited, preset.cacheVariables) };
+}
+
 test('normal development requires METIS while the fallback preset disables it explicitly', async () => {
     const presets = JSON.parse(await readFile(join(rootDirectory, 'engine', 'CMakePresets.json'), 'utf8'));
-    const development = presets.configurePresets.find((preset) => preset.name === 'development');
-    const fallback = presets.configurePresets.find((preset) => preset.name === 'development-no-metis');
+    const development = resolvedPreset(presets, 'development');
+    const fallback = resolvedPreset(presets, 'development-no-metis');
     assert.equal(development.cacheVariables.KONJUGATE_REQUIRE_METIS, 'ON');
     assert.equal(fallback.cacheVariables.KONJUGATE_ENABLE_METIS, 'OFF');
     assert.equal(fallback.cacheVariables.KONJUGATE_REQUIRE_METIS, 'OFF');
+    assert.equal(resolvedPreset(presets, 'system').cacheVariables.KONJUGATE_REQUIRE_METIS, 'ON');
+});
+
+test('development builds with Zig into out/engine; the computer\'s own compiler builds system, sanitize, coverage and the web', async () => {
+    const presets = JSON.parse(await readFile(join(rootDirectory, 'engine', 'CMakePresets.json'), 'utf8'));
+    const zigToolchain = '${sourceDir}/cmake/zig/zigToolchain.cmake';
+    for (const name of ['development', 'development-no-metis']) {
+        const { cacheVariables } = resolvedPreset(presets, name);
+        assert.equal(cacheVariables.VCPKG_CHAINLOAD_TOOLCHAIN_FILE, zigToolchain, name);
+        assert.equal(cacheVariables.VCPKG_TARGET_TRIPLET, '$env{KONJUGATE_ZIG_TRIPLET}', name);
+        assert.equal(cacheVariables.VCPKG_HOST_TRIPLET, '$env{KONJUGATE_ZIG_TRIPLET}', name);
+        assert.equal(cacheVariables.KONJUGATE_VCPKG_METIS, 'ON', name);
+    }
+    assert.equal(presets.configurePresets.find(({ name }) => name === 'development').binaryDir, '${sourceDir}/../out/engine');
+    for (const name of ['system', 'system-no-metis', 'sanitize', 'coverage', 'web', 'web-threads']) {
+        assert.notEqual(resolvedPreset(presets, name).cacheVariables.VCPKG_CHAINLOAD_TOOLCHAIN_FILE, zigToolchain, name);
+    }
+    // macOS 15, the oldest Konjugate supports, for every desktop build.
+    for (const name of ['development', 'system', 'sanitize', 'coverage']) {
+        assert.equal(resolvedPreset(presets, name).cacheVariables.CMAKE_OSX_DEPLOYMENT_TARGET, '15.0', name);
+    }
+});
+
+test('every computer the engine is built on with Zig has a pinned Zig, a triplet and a target for the same macOS and glibc', async () => {
+    for (const [platform, { target, triplet }] of Object.entries(engineZigTargets)) {
+        assert.ok(zigPin.sources[platform], `${platform} has a pinned Zig`);
+        await access(join(rootDirectory, 'vcpkgOverlays', 'triplets', `${triplet}.cmake`));
+        if (platform.startsWith('darwin')) assert.match(target, /-macos\.15\.0$/);
+        if (platform.startsWith('linux')) assert.match(target, /-linux-gnu\.2\.28$/);
+    }
+});
+
+test('a build folder another compiler or generator configured loses its CMake cache; one Zig configured keeps it', async (t) => {
+    const folder = await mkdtemp(join(tmpdir(), 'konjugate-cache-'));
+    t.after(() => rm(folder, { recursive: true, force: true }));
+    const configured = async (compiler, generator) => {
+        await mkdir(join(folder, 'CMakeFiles'), { recursive: true });
+        await writeFile(join(folder, 'CMakeCache.txt'), `CMAKE_CXX_COMPILER:FILEPATH=${compiler}\nCMAKE_GENERATOR:INTERNAL=${generator}\n`);
+    };
+    const kept = async () => access(join(folder, 'CMakeCache.txt')).then(() => true, () => false);
+    await configured('/Library/Developer/CommandLineTools/usr/bin/c++', 'Unix Makefiles');
+    assert.equal(await forgetOtherCompiler(folder, { generator: null }), true);
+    assert.equal(await kept(), false);
+    await configured('/repo/engine/cmake/zig/zig-c++', 'Unix Makefiles');
+    assert.equal(await forgetOtherCompiler(folder, { generator: null }), false);
+    assert.equal(await kept(), true);
+    await configured('C:\\repo\\engine\\cmake\\zig\\zig-c++.cmd', 'Visual Studio 17 2022');
+    assert.equal(await forgetOtherCompiler(folder, { generator: 'Ninja' }), true);
+    await configured('C:\\repo\\engine\\cmake\\zig\\zig-c++.cmd', 'Ninja');
+    assert.equal(await forgetOtherCompiler(folder, { generator: 'Ninja' }), false);
+    assert.equal(await forgetOtherCompiler(join(folder, 'none')), false);
 });
 
 // A command that counts its runs in a file and fails until the given one.

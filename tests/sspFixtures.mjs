@@ -11,6 +11,8 @@ import { installOrReuseFmu, sha256Hex } from '../src/fmuPackage.mjs';
 import { describeInstalledFmuPorts } from '../src/fmiResolver.mjs';
 import { chooseFmuBinary } from '../src/fmiBinary.mjs';
 import { generateFmuPackage } from '../src/fmiExport.mjs';
+import { buildInstalledFmu } from '../src/fmuBuilds.mjs';
+import { findCCompiler } from '../src/fmuSourceBuild.mjs';
 import { writeSspArchive } from '../src/sspPackage.mjs';
 import { engineOptions, exampleFolder, exportDocument } from '../scripts/fmiExamples.mjs';
 
@@ -61,16 +63,34 @@ export async function omSimulatorReference(name) {
 }
 
 // What src/main.mjs's import does with an FMU, without the app: installed in `directory` (or the same archive reused) and its ports
-// read. An FMU that cannot be read is refused with its message.
-export function libraryPreparer(directory) {
+// read. An FMU that cannot be read is refused with its message. One with no binary for this computer and its sources (the tutorial
+// FMUs on an Intel Mac) is built from them, as the app builds it when its run asks (src/fmuBuilds.mjs), with this computer's compiler
+// or KONJUGATE_CXX's, by the engine at `engine`; a build that fails throws, naming the FMU and the compiler's first error.
+export function libraryPreparer(directory, { engine = defaultEngine } = {}) {
     return async (bytes) => {
+        let installed;
         try {
-            const installed = await installOrReuseFmu(directory, Buffer.from(bytes));
-            return { guid: installed.guid, version: installed.version, ports: await describeInstalledFmuPorts(directory, installed.guid, installed.version) };
+            installed = await installOrReuseFmu(directory, Buffer.from(bytes));
         } catch (error) {
             return { refused: { reason: 'unreadable', detail: error.message } };
         }
+        await buildWhereNoBinary(directory, installed, bytes, engine);
+        return { guid: installed.guid, version: installed.version, ports: await describeInstalledFmuPorts(directory, installed.guid, installed.version) };
     };
+}
+
+const defaultEngine = join(root, 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine');
+let compilerHere = null;
+async function buildWhereNoBinary(directory, installed, bytes, engine) {
+    const files = unzipSync(new Uint8Array(bytes));
+    const description = Buffer.from(files['modelDescription.xml'] ?? []).toString('utf8');
+    const modelIdentifier = /modelIdentifier="([^"]*)"/.exec(description)?.[1];
+    const fmiVersion = /fmiVersion="([^"]*)"/.exec(description)?.[1];
+    if (!modelIdentifier || !fmiVersion || !Object.keys(files).some((path) => path.startsWith('sources/'))) return;
+    if (!(await chooseFmuBinary({ fmiVersion, modelIdentifier }, async (path) => files[path] ?? null)).error) return;
+    compilerHere ??= findCCompiler(process.env.KONJUGATE_CXX ? { cxxOverride: process.env.KONJUGATE_CXX } : {});
+    const built = await buildInstalledFmu({ fmuDirectory: directory, guid: installed.guid, version: installed.version, engine, sdkPath: join(root, 'engine'), compiler: await compilerHere });
+    if (built.status !== 'built' && built.status !== 'cached') throw new Error(`${modelIdentifier} has no binary for this computer, and building it from its sources ${built.status}: ${built.message ?? ''}`);
 }
 
 // A shipped example FMU (examples/fmi/) that runs on this computer, as a path: the committed file where its binary runs here, else the

@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// Which C++ compiler builds programs and FMUs (src/konjugateCompiler.mjs): Settings first, then this computer's, then Konjugate's.
+// Which C++ compiler builds programs and FMUs (src/konjugateCompiler.mjs): Settings first, then Konjugate's, then this computer's.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -13,17 +13,19 @@ const konjugate = (usable = true) => {
     return { calls, usable: async () => usable, prepare: async () => { calls.prepared += 1; return '/data/toolchains/zig-0.17.1/zig'; } };
 };
 
-test('automatic: this computer\'s compiler when one runs, without unpacking Konjugate\'s', async () => {
+test('automatic: Konjugate\'s compiler, the engine\'s own, even when this computer has one, without asking for it', async () => {
     const zig = konjugate();
-    assert.deepEqual(await chooseCppCompiler({ detectComputer: async () => computer, konjugate: zig }), { ...computer, source: 'computer', reason: 'automaticComputer' });
-    assert.equal(zig.calls.prepared, 0);
-});
-
-test('automatic: Konjugate\'s compiler when this computer has none', async () => {
-    const zig = konjugate();
-    assert.deepEqual(await chooseCppCompiler({ detectComputer: async () => null, konjugate: zig }),
+    let asked = 0;
+    assert.deepEqual(await chooseCppCompiler({ detectComputer: async () => { asked += 1; return computer; }, konjugate: zig }),
         { compiler: '/data/toolchains/zig-0.17.1/zig', flavor: 'zig', source: 'konjugate', reason: 'automaticKonjugate' });
     assert.equal(zig.calls.prepared, 1);
+    assert.equal(asked, 0);
+});
+
+test('automatic: this computer\'s compiler when this installation does not carry Konjugate\'s, without unpacking anything', async () => {
+    const zig = konjugate(false);
+    assert.deepEqual(await chooseCppCompiler({ detectComputer: async () => computer, konjugate: zig }), { ...computer, source: 'computer', reason: 'automaticComputer' });
+    assert.equal(zig.calls.prepared, 0);
 });
 
 test('automatic with neither: today\'s bare compiler name, so the build says what is missing', async () => {

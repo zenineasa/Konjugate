@@ -135,7 +135,7 @@ const checks = [
     { name: 'FMU import fidelity (FMI 2.0; Reference FMUs against FMPy)', script: 'tests/engine/fmiImportFidelity.mjs', args: [engine] },
     { name: 'FMI 3.0 FMU import fidelity (Reference FMUs against FMPy)', script: 'tests/engine/fmi3ImportFidelity.mjs', args: [engine], gccStyle: true },
     { name: 'FMU start values (Reference FMUs against FMPy)', script: 'tests/engine/fmiStartValues.mjs', args: [engine] },
-    { name: 'Folders named outside ASCII: FMUs installed, programs built and an FMU exported there, as in a plain folder', script: 'tests/engine/foldersOutsideAscii.mjs', args: [engine] },
+    { name: 'Folders named outside ASCII: FMUs installed, programs built and an FMU exported there, as in a plain folder, with Konjugate\'s compiler (and each this computer has, reported)', script: 'tests/engine/foldersOutsideAscii.mjs', args: [engine] },
     { name: 'FMUs built from their sources', script: 'tests/engine/fmuSourceBuild.mjs', args: [engine] },
     { name: 'FMU import building from sources', script: 'tests/engine/fmuSourceImport.mjs', args: [engine] },
     { name: 'FMU export with its C++ sources, built from them', script: 'tests/engine/fmuSourcesExport.mjs', args: [engine] },

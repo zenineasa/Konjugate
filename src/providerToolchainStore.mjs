@@ -10,8 +10,9 @@ export const providerToolchainStoreVersion = 1;
 // ProviderExecutionMode in the engine). The other three mirror the engine's enum exactly.
 export const providerExecutionModes = ['', 'pipeWorker', 'sharedMemoryWorker', 'inProcess'];
 
-// Which C++ compiler builds programs and FMUs (docs/proposals/oneCompilerEveryPlatform.md, Part A): '' automatic (this computer's when
-// it has one that runs, else Konjugate's own), 'computer', 'konjugate', or 'other' (the path in compilerPath).
+// Which C++ compiler builds programs and FMUs (docs/proposals/oneCompilerEveryPlatform.md, Part A): '' automatic (Konjugate's own when
+// the installation carries it, else this computer's; docs/proposals/zigEngine.md), 'computer', 'konjugate', or 'other' (the path in
+// compilerPath).
 export const cppCompilerChoices = ['', 'computer', 'konjugate', 'other'];
 
 function defaultState() {

@@ -6,9 +6,15 @@
 // On Windows that name is outside every code page, so a narrow call anywhere on the way (starting the compiler, loading a library, an
 // FMU opening its resource) fails it; the engine's code page there is UTF-8 (engine/konjugateEngine.manifest).
 //
+// Run with Konjugate's own compiler, Zig, the automatic choice (src/konjugateCompiler.mjs; docs/proposals/zigEngine.md, stage 3), which
+// must pass; then with each compiler this computer has (on a Mac Xcode's clang++, else c++ on PATH, and on Windows cl.exe too), each
+// named with its result: a compiler that cannot build there fails only when chosen in Settings (MinGW-w64's GCC cannot write its
+// object file in such a folder: "can't create …\\naïve ?? Müller\\temp\\cc….o: Invalid argument"), so it is reported, not failed.
+//
 //   node tests/engine/foldersOutsideAscii.mjs
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,10 +25,13 @@ import { fmiNodeFromPorts, implementationForFile } from '../../src/nodeProgram.m
 import { runWithEngine } from '../../src/engineAdapter.mjs';
 import { engineOptionsFor, installReferenceFmu, referenceCases, referenceHostDocument } from './fixtures/referenceFmuFidelity.mjs';
 import { document } from './fixtures/fmuFidelityFixture.mjs';
+import { ensureEngineZig } from '../../scripts/engineZig.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
 const base = await mkdtemp(join(tmpdir(), 'konjugateFoldersOutsideAscii-'));
-const folders = { plain: join(base, 'plain'), odd: join(base, 'na\u00efve \u4e2d\u6587 M\u00fcller') };
+// A plain folder and one named outside ASCII for each compiler's run, so none finds what another installed.
+let runs = 0;
+const foldersFor = () => { runs += 1; return { plain: join(base, `plain${runs}`), odd: join(base, `na\u00efve \u4e2d\u6587 M\u00fcller ${runs}`) }; };
 
 // `work` with the temp folder of this process, and so of the engine it starts, in `folder`.
 async function inTemp(folder, work) {
@@ -75,21 +84,61 @@ async function exportedRun(folder) {
     });
 }
 
+// This computer's compilers, as the engine finds them when none is named: on a Mac Xcode's clang++, else c++; on Windows cl.exe too.
+function computerCompilers() {
+    const found = (command, args) => {
+        try {
+            return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split(/\r?\n/).find(Boolean)?.trim() || null;
+        } catch {
+            return null;
+        }
+    };
+    const compilers = [];
+    if (process.platform === 'darwin') compilers.push(found('xcrun', ['-find', 'clang++']));
+    else compilers.push(found(process.platform === 'win32' ? 'where' : 'which', ['c++']));
+    if (process.platform === 'win32') compilers.push(found('where', ['cl.exe']));
+    return compilers.filter(Boolean);
+}
+
+// Every check, with KONJUGATE_CXX naming `compiler` for the engine and the builds it starts; the values compared, or the error.
+async function checkWith(compiler) {
+    const kept = process.env.KONJUGATE_CXX;
+    process.env.KONJUGATE_CXX = compiler;
+    const folders = foldersFor();
+    try {
+        const lines = [];
+        for (const fmiVersion of ['2.0', '3.0']) {
+            for (const testCase of referenceCases.cases.filter((entry) => ['Dahlquist', 'BouncingBall', 'Resource'].includes(entry.name))) {
+                const plain = await referenceRun(fmiVersion, testCase, folders.plain);
+                const odd = await referenceRun(fmiVersion, testCase, folders.odd);
+                assert.equal(odd.length, plain.length, `FMI ${fmiVersion} ${testCase.name}: ${odd.length} values in the folder named outside ASCII, ${plain.length} in the plain one.`);
+                odd.forEach((value, index) => assert.ok(Object.is(value, plain[index]), `FMI ${fmiVersion} ${testCase.name}: value ${index} is ${value} in the folder named outside ASCII, ${plain[index]} in the plain one.`));
+                lines.push(`FMI ${fmiVersion} ${testCase.name}`);
+            }
+        }
+        const plain = await exportedRun(folders.plain);
+        const odd = await exportedRun(folders.odd);
+        assert.deepEqual(odd, plain, 'The FMU exported, built and run in the folder named outside ASCII ran otherwise than in the plain one.');
+        return `${lines.join(', ')} and an FMU Konjugate exports (${odd.length} values)`;
+    } finally {
+        if (kept === undefined) delete process.env.KONJUGATE_CXX;
+        else process.env.KONJUGATE_CXX = kept;
+    }
+}
+
 try {
-    const lines = [];
-    for (const fmiVersion of ['2.0', '3.0']) {
-        for (const testCase of referenceCases.cases.filter((entry) => ['Dahlquist', 'BouncingBall', 'Resource'].includes(entry.name))) {
-            const plain = await referenceRun(fmiVersion, testCase, folders.plain);
-            const odd = await referenceRun(fmiVersion, testCase, folders.odd);
-            assert.equal(odd.length, plain.length, `FMI ${fmiVersion} ${testCase.name}: ${odd.length} values in the folder named outside ASCII, ${plain.length} in the plain one.`);
-            odd.forEach((value, index) => assert.ok(Object.is(value, plain[index]), `FMI ${fmiVersion} ${testCase.name}: value ${index} is ${value} in the folder named outside ASCII, ${plain[index]} in the plain one.`));
-            lines.push(`FMI ${fmiVersion} ${testCase.name}`);
+    const zig = process.env.KONJUGATE_ZIG || await ensureEngineZig();
+    const ran = await checkWith(zig);
+    console.log(`✓ Folders named outside ASCII, with Konjugate's compiler (${zig}): ${ran} run bit for bit as in a plain folder.`);
+    for (const compiler of computerCompilers()) {
+        try {
+            await checkWith(compiler);
+            console.log(`✓ The same with this computer's ${compiler}.`);
+        } catch (error) {
+            const reason = String(error?.message ?? error).split(/\r?\n/).find((line) => /can't create|cannot|error/i.test(line)) ?? String(error?.message ?? error).split(/\r?\n/)[0];
+            console.log(`ℹ This computer's ${compiler} cannot build in a folder named outside ASCII (only when chosen in Settings): ${reason.trim()}`);
         }
     }
-    const plain = await exportedRun(folders.plain);
-    const odd = await exportedRun(folders.odd);
-    assert.deepEqual(odd, plain, 'The FMU exported, built and run in the folder named outside ASCII ran otherwise than in the plain one.');
-    console.log(`✓ Folders named outside ASCII: ${lines.join(', ')} and an FMU Konjugate exports (${odd.length} values) run bit for bit as in a plain folder.`);
 } finally {
     await rm(base, { recursive: true, force: true });
 }

@@ -1,9 +1,9 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // Which C++ compiler builds a program, an FMU export or an FMU from its sources (docs/proposals/oneCompilerEveryPlatform.md, Part A,
-// recommendations 3 and 4): the one set in Settings › Providers; else this computer's own, when it has one that runs, since every
-// existing setup and every measured equality rests on it; else Konjugate's own compiler, Zig, which the installation carries and
-// unpacks the first time it is needed. Nothing here starts a process: the main process passes what finds and prepares compilers.
+// recommendations 3 and 4): the one set in Settings › Providers; else Konjugate's own compiler, Zig, which the installation carries and
+// unpacks the first time it is needed, the compiler the engine itself is built with (docs/proposals/zigEngine.md, stage 3), so a program
+// or FMU rounds as the engine does on every computer; else this computer's own, when it has one that runs. Nothing here starts a process: the main process passes what finds and prepares compilers.
 
 import { join } from 'node:path';
 
@@ -37,10 +37,13 @@ export async function chooseCppCompiler({ choice = '', compilerPath = '', detect
         const computer = await detectComputer();
         return computer ? { ...computer, source: 'computer', reason: 'konjugateMissing' } : { ...fallbackComputer, source: 'missing', reason: 'konjugateMissing' };
     }
-    const computer = await detectComputer();
-    if (choice === 'computer') return computer ? { ...computer, source: 'computer', reason: 'chosenComputer' } : { ...fallbackComputer, source: 'missing', reason: 'noneFound' };
-    if (computer) return { ...computer, source: 'computer', reason: 'automaticComputer' };
+    if (choice === 'computer') {
+        const computer = await detectComputer();
+        return computer ? { ...computer, source: 'computer', reason: 'chosenComputer' } : { ...fallbackComputer, source: 'missing', reason: 'noneFound' };
+    }
     if (await konjugate.usable()) return useKonjugate('automaticKonjugate');
+    const computer = await detectComputer();
+    if (computer) return { ...computer, source: 'computer', reason: 'automaticComputer' };
     return { ...fallbackComputer, source: 'missing', reason: 'noneFound' };
 }
 

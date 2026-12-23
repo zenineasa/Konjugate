@@ -446,7 +446,12 @@ std::string escape(const std::string& input) {
 
 void atomicWrite(const std::filesystem::path& path, const std::string& content) {
     const auto temporary = path.string() + ".tmp";
-    std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+    // A buffer of 1 MiB, set before the file is opened: with the stream's own 4 KiB one, macOS's libc++ (the system's, when
+    // the engine targets macOS 15) writes a result of tens of megabytes in thousands of small write calls.
+    std::vector<char> buffer(std::size_t{1} << 20);
+    std::ofstream stream;
+    stream.rdbuf()->pubsetbuf(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    stream.open(temporary, std::ios::binary | std::ios::trunc);
     if (!stream) throw CodedError("resultNotCreated", "The simulation result could not be created.");
     stream << content;
     stream.close();

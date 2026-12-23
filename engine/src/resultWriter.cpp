@@ -13,6 +13,7 @@
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
 namespace konjugate {
 
@@ -524,7 +525,12 @@ std::uint32_t sectionLength(std::uint64_t length) {
 }
 
 void convertToVersion2(const std::filesystem::path& from, const std::filesystem::path& to) {
-    std::ofstream out(to, std::ios::binary | std::ios::trunc);
+    // A buffer of 1 MiB, set before the file is opened, as atomicWrite() in simulationRunner.cpp does: the stream's own 4 KiB
+    // one costs a write call per 4 KiB with macOS's libc++.
+    std::vector<char> buffer(std::size_t{1} << 20);
+    std::ofstream out;
+    out.rdbuf()->pubsetbuf(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    out.open(to, std::ios::binary | std::ios::trunc);
     if (!out) throw CodedError("resultNotCreated", "The simulation result could not be created.");
     std::uint64_t position = 0;
     const auto write = [&](const std::string& bytes) {

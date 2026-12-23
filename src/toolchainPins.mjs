@@ -17,6 +17,15 @@ export const zigPin = {
     // From https://ziglang.org/download/ ("minisign -Vm <file> -P <key>").
     minisignPublicKey: 'RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U',
     signatureSuffix: '.minisig',
+    // Zig's community mirrors, tried in a shuffled order before ziglang.org (scripts/packToolchains.mjs, upstreamCandidates), from
+    // https://ziglang.org/download/community-mirrors.txt on 24 December 2026. Written here, since reading the list would itself
+    // depend on ziglang.org; one that has gone away is passed over. Each serves <mirror>/<file> and <mirror>/<file>.minisig.
+    mirrors: [
+        'https://pkg.hexops.org/zig', 'https://zigmirror.hryx.net/zig', 'https://zig.linus.dev/zig', 'https://zig.squirl.dev',
+        'https://zig.mirror.mschae23.de/zig', 'https://ziglang.freetls.fastly.net', 'https://zig.tilok.dev', 'https://zig-mirror.tsimnet.eu/zig',
+        'https://pkg.earth/zig', 'https://fs.liujiacai.net/zigbuilds', 'https://zigmirror.com', 'https://zig.chainsafe.dev',
+        'https://zig.savalione.com', 'https://zig.bcr.ist', 'https://zig.vortan.dev/zig', 'https://pkg.alexrp.com/zig'
+    ],
     sources: {
         'darwin-arm64': { url: 'https://ziglang.org/download/0.17.1/zig-aarch64-macos-0.17.1.tar.xz', size: 54001240, sha256: '75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d' },
         'darwin-x64': { url: 'https://ziglang.org/download/0.17.1/zig-x86_64-macos-0.17.1.tar.xz', size: 59496824, sha256: '9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7' },

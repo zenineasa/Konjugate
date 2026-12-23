@@ -68,6 +68,14 @@ jobs:
         runs-on: ${{ matrix.os }}
         steps:
             - uses: actions/checkout@v7
+            # The pinned toolchains' upstream archives (src/toolchainPins.mjs), kept between runs so that a slow or unreachable download
+            # site does not fail the job: scripts/packToolchains.mjs checks each against its pin on every use, and Zig comes from its
+            # community mirrors first when it has to be downloaded.
+            - name: Cache the pinned toolchains' downloads
+              uses: actions/cache@v6
+              with:
+                  path: .tools/downloads
+                  key: toolchain-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/toolchainPins.mjs') }}
             - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
@@ -374,6 +382,14 @@ jobs:
         timeout-minutes: 180
         steps:
             - uses: actions/checkout@v7
+            # The pinned toolchains' upstream archives (src/toolchainPins.mjs), kept between runs so that a slow or unreachable download
+            # site does not fail the job: scripts/packToolchains.mjs checks each against its pin on every use, and Zig comes from its
+            # community mirrors first when it has to be downloaded.
+            - name: Cache the pinned toolchains' downloads
+              uses: actions/cache@v6
+              with:
+                  path: .tools/downloads
+                  key: toolchain-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/toolchainPins.mjs') }}
             - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
@@ -488,6 +504,14 @@ jobs:
         timeout-minutes: 90
         steps:
             - uses: actions/checkout@v7
+            # The pinned toolchains' upstream archives (src/toolchainPins.mjs), kept between runs so that a slow or unreachable download
+            # site does not fail the job: scripts/packToolchains.mjs checks each against its pin on every use, and Zig comes from its
+            # community mirrors first when it has to be downloaded.
+            - name: Cache the pinned toolchains' downloads
+              uses: actions/cache@v6
+              with:
+                  path: .tools/downloads
+                  key: toolchain-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/toolchainPins.mjs') }}
             - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
@@ -583,6 +607,14 @@ jobs:
         timeout-minutes: 90
         steps:
             - uses: actions/checkout@v7
+            # The pinned toolchains' upstream archives (src/toolchainPins.mjs), kept between runs so that a slow or unreachable download
+            # site does not fail the job: scripts/packToolchains.mjs checks each against its pin on every use, and Zig comes from its
+            # community mirrors first when it has to be downloaded.
+            - name: Cache the pinned toolchains' downloads
+              uses: actions/cache@v6
+              with:
+                  path: .tools/downloads
+                  key: toolchain-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/toolchainPins.mjs') }}
             - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0
@@ -624,6 +656,14 @@ jobs:
         timeout-minutes: 120
         steps:
             - uses: actions/checkout@v7
+            # The pinned toolchains' upstream archives (src/toolchainPins.mjs), kept between runs so that a slow or unreachable download
+            # site does not fail the job: scripts/packToolchains.mjs checks each against its pin on every use, and Zig comes from its
+            # community mirrors first when it has to be downloaded.
+            - name: Cache the pinned toolchains' downloads
+              uses: actions/cache@v6
+              with:
+                  path: .tools/downloads
+                  key: toolchain-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/toolchainPins.mjs') }}
             - uses: actions/setup-node@v7
               with:
                   node-version: 24.19.0

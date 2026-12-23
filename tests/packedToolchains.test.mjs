@@ -15,6 +15,7 @@ import {
     ToolchainError, unpackedDirectory, verifyMinisign
 } from '../src/packedToolchains.mjs';
 import { packedFileName, zigPin } from '../src/toolchainPins.mjs';
+import { fetchUpstream, upstreamCandidates } from '../scripts/packToolchains.mjs';
 
 const scratch = await mkdtemp(join(tmpdir(), 'konjugatePackedToolchains-'));
 after(() => rm(scratch, { recursive: true, force: true }));
@@ -255,5 +256,83 @@ describe('a pack that does not complete fails and leaves nothing behind', () => 
         const result = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'packToolchains.mjs'), '--toolchain', 'zig', '--platform', 'darwin', '--arch', 'arm64', '--from', empty, '--out', out], { encoding: 'utf8' });
         assert.notEqual(result.status, 0, result.stdout + result.stderr);
         assert.deepEqual(await readdir(out), []);
+    });
+});
+
+describe('fetching an upstream archive', () => {
+    const { publicText, signFile } = minisignKey();
+    const archive = Buffer.from('the pinned archive');
+    const source = { url: 'https://upstream.example/download/1.0/thing.tar.xz', size: archive.length, sha256: createHash('sha256').update(archive).digest('hex') };
+    const pin = { name: 'thing', version: '1.0', minisignPublicKey: publicText, mirrors: ['https://a.example/thing', 'https://b.example', 'https://c.example/x'], sources: { 'linux-x64': source } };
+    const signature = signFile(archive);
+    // A fake network: each URL answers with what `routes` gives (a Buffer or string, an HTTP status, or 'stall'); everything asked is noted.
+    const network = (routes) => {
+        const asked = [];
+        const fetchImpl = async (url, { signal } = {}) => {
+            asked.push(url);
+            const answer = routes[url] ?? 404;
+            if (typeof answer === 'number') return new Response('', { status: answer });
+            if (answer === 'stall') {
+                return new Response(new ReadableStream({ start(controller) { signal?.addEventListener('abort', () => controller.error(new Error('aborted'))); } }));
+            }
+            return new Response(answer);
+        };
+        return { asked, fetchImpl };
+    };
+    const quiet = () => {};
+
+    test('the mirrors come first, shuffled, each with ?source=, and the pinned URL last', () => {
+        const order = upstreamCandidates(pin, source, { random: () => 0 });
+        assert.deepEqual(order.map((c) => c.archive), [
+            'https://b.example/thing.tar.xz?source=konjugate', 'https://c.example/x/thing.tar.xz?source=konjugate',
+            'https://a.example/thing/thing.tar.xz?source=konjugate', source.url
+        ]);
+        assert.equal(order[0].signature, 'https://b.example/thing.tar.xz.minisig?source=konjugate');
+        assert.equal(order.at(-1).signature, `${source.url}.minisig`);
+        const orders = new Set(Array.from({ length: 40 }, (_, i) => upstreamCandidates(pin, source, { random: () => (i * 0.37) % 1 })[0].archive));
+        assert.ok(orders.size > 1, 'The first mirror changes from run to run.');
+        assert.deepEqual(upstreamCandidates({ ...pin, mirrors: undefined }, source).map((c) => c.archive), [source.url], 'A pin without mirrors uses its URL alone.');
+    });
+
+    test('Zig is pinned with its community mirrors, each written as a base URL', () => {
+        assert.ok(zigPin.mirrors.length >= 3);
+        for (const mirror of zigPin.mirrors) assert.match(mirror, /^https:\/\/[^/]+(\/[^/]+)*[^/]$/, `${mirror} is https and has no trailing slash`);
+        assert.equal(new Set(zigPin.mirrors).size, zigPin.mirrors.length);
+    });
+
+    test('a mirror that fails, stalls, serves another file or a bad signature is passed over', async () => {
+        const cache = await fresh('upstream');
+        const order = upstreamCandidates(pin, source, { random: () => 0 });
+        const { asked, fetchImpl } = network({
+            [order[0].archive]: 'stall',
+            [order[1].archive]: Buffer.from('not the pinned file'),
+            [order[2].archive]: archive, [order[2].signature]: signFile(Buffer.from('another archive')),
+            [order[3].signature]: signature
+        });
+        const path = await fetchUpstream(pin, 'linux-x64', { cache, fetchImpl, log: quiet, random: () => 0, stallMs: 50 });
+        assert.deepEqual(await readFile(path), archive);
+        assert.deepEqual(asked, [order[0].archive, order[1].archive, order[2].archive, order[2].signature, order[3].signature],
+            'The archive the third mirror served matched the pin, so only the signature was asked again, of the last source.');
+    });
+
+    test('a checked archive in the cache is used again with only its signature fetched', async () => {
+        const cache = await fresh('upstream');
+        const order = upstreamCandidates(pin, source, { random: () => 0 });
+        await writeFile(join(cache, 'thing.tar.xz'), archive);
+        const { asked, fetchImpl } = network({ [order[0].signature]: signature });
+        await fetchUpstream(pin, 'linux-x64', { cache, fetchImpl, log: quiet, random: () => 0 });
+        assert.deepEqual(asked, [order[0].signature]);
+    });
+
+    test('when every source fails, the error names each failure and nothing is kept', async () => {
+        const cache = await fresh('upstream');
+        const { fetchImpl } = network({});
+        await assert.rejects(fetchUpstream(pin, 'linux-x64', { cache, fetchImpl, log: quiet }), (error) => {
+            assert.equal(error.code, 'download');
+            assert.equal(error.details.failures.length, 4);
+            assert.match(error.message, /could not be fetched from any source/);
+            return true;
+        });
+        await assert.rejects(stat(join(cache, 'thing.tar.xz')));
     });
 });

@@ -8,7 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { access, mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fetchUpstream, extractUpstream } from './packToolchains.mjs';
+import { fetchUpstream, extractUpstream, upstreamCache } from './packToolchains.mjs';
 import { platformKey, zigPin } from '../src/toolchainPins.mjs';
 
 const root = join(import.meta.dirname, '..');
@@ -32,9 +32,8 @@ export async function ensureEngineZig({ platform = platformKey(), log = console.
     const folder = join(root, '.tools', 'zig', zigPin.version);
     const executable = join(folder, process.platform === 'win32' ? 'zig.exe' : 'zig');
     if (await exists(executable)) return executable;
-    const downloads = join(root, '.tools', 'downloads');
-    await mkdir(downloads, { recursive: true });
-    const archive = await fetchUpstream(zigPin, platform, { cache: downloads, log });
+    await mkdir(upstreamCache, { recursive: true });
+    const archive = await fetchUpstream(zigPin, platform, { cache: upstreamCache, log });
     const unpacking = `${folder}.unpacking`;
     await rm(unpacking, { recursive: true, force: true });
     const top = await extractUpstream(archive, unpacking);

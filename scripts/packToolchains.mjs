@@ -9,7 +9,8 @@
 //   node scripts/packToolchains.mjs [--toolchain zig | --all] [--platform darwin] [--arch arm64] [--out out/packageResources/toolchains]
 //                                   [--cache <folder>] [--from <upstream archive>] [--no-darwin-headers] [--mac-sign-identity <id>]
 //
-// Upstream archives are cached in --cache (by default the system temporary folder) and checked again on every use.
+// Upstream archives are cached in --cache (by default .tools/downloads, where scripts/engineZig.mjs keeps the Zig the engine is built
+// with, so one download serves both) and checked again on every use. Zig comes from its community mirrors first, ziglang.org last.
 
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
@@ -37,28 +38,73 @@ function run(command, args) {
     });
 }
 
-// The upstream archive, downloaded into `cache` unless a checked copy is there, and its signature checked when the pin has a key.
-export async function fetchUpstream(pin, platform, { cache, from = null, fetchImpl = globalThis.fetch, log = console.log } = {}) {
+// Where upstream archives are kept between runs.
+export const upstreamCache = join(import.meta.dirname, '..', '.tools', 'downloads');
+
+// Where the archive and its signature are fetched from, in order: the pin's mirrors, shuffled to spread the load, then the pinned URL,
+// as https://ziglang.org/download/ asks of tools (ziglang.org is the last resort; ?source= names the tool). A mirror serves each file
+// under its own name. Whatever any of them serves is held to the pinned size and SHA-256 and to the signature by the pinned key, so a
+// mirror can only hand over the pinned archive or fail.
+export function upstreamCandidates(pin, source, { random = Math.random } = {}) {
+    const name = basename(new URL(source.url).pathname);
+    const suffix = pin.signatureSuffix ?? '.minisig';
+    const mirrors = [...(pin.mirrors ?? [])];
+    for (let index = mirrors.length - 1; index > 0; index -= 1) {
+        const other = Math.floor(random() * (index + 1));
+        [mirrors[index], mirrors[other]] = [mirrors[other], mirrors[index]];
+    }
+    return [
+        ...mirrors.map((mirror) => ({ archive: `${mirror}/${name}?source=konjugate`, signature: `${mirror}/${name}${suffix}?source=konjugate` })),
+        { archive: source.url, signature: `${source.url}${suffix}` }
+    ];
+}
+
+async function checkSignature(pin, source, path, signatureUrl, { fetchImpl, timeoutMs }) {
+    let text;
+    try {
+        const response = await fetchImpl(signatureUrl, { signal: AbortSignal.timeout(timeoutMs) });
+        if (!response.ok) throw new ToolchainError('signature', `Downloading ${signatureUrl} failed (HTTP ${response.status}).`);
+        text = await response.text();
+    } catch (error) {
+        if (error instanceof ToolchainError) throw error;
+        throw new ToolchainError('signature', `Downloading ${signatureUrl} failed: ${error.message}`);
+    }
+    const trusted = verifyMinisign(await readFile(path), text, pin.minisignPublicKey);
+    if (!trusted.includes(`file:${basename(new URL(source.url).pathname)}`)) {
+        throw new ToolchainError('signature', `The signature's trusted comment names another file: ${trusted}`);
+    }
+    return trusted;
+}
+
+// The upstream archive, downloaded into `cache` unless a checked copy is there, and its signature checked when the pin has a key. Each
+// source in turn (upstreamCandidates); one that fails, stalls or serves anything else is passed over for the next.
+export async function fetchUpstream(pin, platform, {
+    cache = upstreamCache, from = null, fetchImpl = globalThis.fetch, log = console.log, random = Math.random, stallMs = 30_000, signatureTimeoutMs = 60_000
+} = {}) {
     const source = pin.sources[platform];
     if (!source) throw new ToolchainError('noSource', `${pin.name} ${pin.version} has no archive pinned for ${platform}.`);
-    let path = from ? resolve(from) : join(cache, basename(new URL(source.url).pathname));
+    const path = from ? resolve(from) : join(cache, basename(new URL(source.url).pathname));
     const matches = async () => (await stat(path).then((info) => info.size === source.size, () => false)) && (await sha256OfFile(path)) === source.sha256;
-    if (!(await matches())) {
-        if (from) throw new ToolchainError('archiveDamaged', `${from} is not ${pin.name} ${pin.version} for ${platform} (size or SHA-256 differ).`);
-        log(`Downloading ${source.url}`);
-        path = await downloadChecked(source.url, path, source, { fetchImpl });
-    }
-    if (pin.minisignPublicKey) {
-        const signatureUrl = `${source.url}${pin.signatureSuffix ?? '.minisig'}`;
-        const response = await fetchImpl(signatureUrl);
-        if (!response.ok) throw new ToolchainError('signature', `Downloading ${signatureUrl} failed (HTTP ${response.status}).`);
-        const trusted = verifyMinisign(await readFile(path), await response.text(), pin.minisignPublicKey);
-        if (!trusted.includes(`file:${basename(new URL(source.url).pathname)}`)) {
-            throw new ToolchainError('signature', `The signature's trusted comment names another file: ${trusted}`);
+    if (from && !(await matches())) throw new ToolchainError('archiveDamaged', `${from} is not ${pin.name} ${pin.version} for ${platform} (size or SHA-256 differ).`);
+    const failures = [];
+    for (const candidate of upstreamCandidates(pin, source, { random })) {
+        try {
+            if (!(await matches())) {
+                log(`Downloading ${candidate.archive}`);
+                await downloadChecked(candidate.archive, path, source, { fetchImpl, stallMs });
+            }
+            if (pin.minisignPublicKey) {
+                const trusted = await checkSignature(pin, source, path, candidate.signature, { fetchImpl, timeoutMs: signatureTimeoutMs });
+                log(`Signature verified (${trusted}).`);
+            }
+            return path;
+        } catch (error) {
+            if (!(error instanceof ToolchainError)) throw error;
+            failures.push(error.message);
+            log(`${error.message} Trying the next source.`);
         }
-        log(`Signature verified (${trusted}).`);
     }
-    return path;
+    throw new ToolchainError('download', `${pin.name} ${pin.version} for ${platform} could not be fetched from any source:\n  ${failures.join('\n  ')}`, { failures });
 }
 
 // Extracts an upstream archive into `destination` and returns its one top folder (or `destination` when it has several entries).
@@ -142,7 +188,7 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
     }
     const platform = platformKey(option(args, '--platform', process.platform), option(args, '--arch', process.arch));
     const out = resolve(option(args, '--out', join('out', 'packageResources', 'toolchains')));
-    const cache = resolve(option(args, '--cache', join(tmpdir(), 'konjugateToolchainSources')));
+    const cache = resolve(option(args, '--cache', upstreamCache));
     const switches = args.includes('--no-darwin-headers') ? { darwinHeaders: false } : {};
     // Failed until every pack has finished: a stream that ends without settling its promise lets Node exit, and that must not
     // read as success.

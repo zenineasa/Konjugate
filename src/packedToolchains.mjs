@@ -461,18 +461,28 @@ async function withLock(path, action, { staleMs = 10 * 60 * 1000, pollMs = 250, 
 }
 
 // Downloads `url` to `path` with `fetchImpl` (the app passes Electron's net.fetch; tests a fake), checking its size and SHA-256 as it
-// goes; nothing is kept unless both match.
-export async function downloadChecked(url, path, { size, sha256 }, { fetchImpl = globalThis.fetch, onProgress = () => {} } = {}) {
+// goes; nothing is kept unless both match. With `stallMs`, a server that sends nothing for that long is given up on, so the caller
+// can try another.
+export async function downloadChecked(url, path, { size, sha256 }, { fetchImpl = globalThis.fetch, onProgress = () => {}, stallMs = 0 } = {}) {
     const partial = `${path}.partial-${randomBytes(4).toString('hex')}`;
     await mkdir(dirname(path), { recursive: true });
+    const controller = new AbortController();
+    let stall = null;
+    const watch = () => {
+        if (!stallMs) return;
+        clearTimeout(stall);
+        stall = setTimeout(() => controller.abort(), stallMs);
+    };
     try {
-        const response = await fetchImpl(url);
+        watch();
+        const response = await (stallMs ? fetchImpl(url, { signal: controller.signal }) : fetchImpl(url));
         if (!response.ok || !response.body) throw new ToolchainError('download', `Downloading ${url} failed (HTTP ${response.status}).`, { url, status: response.status });
         const hash = createHash('sha256');
         let received = 0;
         const meter = new Transform({
             transform(chunk, _encoding, done) {
                 received += chunk.length;
+                watch();
                 if (size && received > size) { done(new ToolchainError('download', `${url} is larger than expected.`, { url })); return; }
                 hash.update(chunk);
                 onProgress(received, size);
@@ -489,7 +499,10 @@ export async function downloadChecked(url, path, { size, sha256 }, { fetchImpl =
     } catch (error) {
         await rm(partial, { force: true });
         if (error instanceof ToolchainError) throw error;
+        if (controller.signal.aborted) throw new ToolchainError('download', `Downloading ${url} stalled: nothing arrived for ${stallMs / 1000} s.`, { url });
         throw new ToolchainError('download', `Downloading ${url} failed: ${error.message}`, { url });
+    } finally {
+        clearTimeout(stall);
     }
 }
 

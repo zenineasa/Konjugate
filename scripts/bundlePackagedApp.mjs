@@ -125,8 +125,8 @@ async function bundleMainProcess(buildPath, includeTests) {
         outbase: 'src',
         outExtension: { '.js': '.mjs' },
         bundle: true,
-        // No code splitting: with it, esbuild loses the named exports of a CommonJS package loaded with import()
-        // (@peculiar/x509 in src/pushCertificate.mjs), which plain Node keeps. Costs about 0.6 MB of shared code.
+        // No code splitting: with it, esbuild loses the named exports of a CommonJS package loaded with import(), which plain
+        // Node keeps (as @peculiar/x509 2 in src/pushCertificate.mjs was). Costs about 0.6 MB of shared code.
         format: 'esm',
         platform: 'node',
         target: 'node24',

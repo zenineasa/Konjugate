@@ -63,7 +63,7 @@ const dryRunProblems = ['robertson', 'vanDerPol', 'lorenz', 'rcNetwork', 'stiffG
 // The engine the app ships (lib/shippedEngine.mjs): the one timed is the one the accuracy checks run and the app runs.
 const engine = engineExecutable;
 // About how long each part takes on an Apple M1 (8 GB), without waiting for quiet; a slower or busier computer takes longer.
-const expectedMinutes = dryRun ? { problems: 6, scaling: 4, comparisons: 25 } : { problems: 20, scaling: 110, comparisons: 150 };
+const expectedMinutes = dryRun ? { problems: 6, scaling: 4, comparisons: 25 } : { problems: 20, scaling: 110, comparisons: 60 };
 
 const started = Date.now();
 const clock = (milliseconds) => {

@@ -261,6 +261,12 @@ A reading's `time` is seconds since 1970 or an ISO 8601 date and time with its z
 
 On a computer with no screen, `konjugate --cli serve` runs the same service in the foreground and writes what arrives to a data log (`--record <file.csv>`, `--inputs` naming the signals that are inputs), which a Konjugate elsewhere can follow as it grows (`--network` listens on the network, encrypted, and prints the certificate's fingerprint and file); `konjugate --cli serve keys add <name> --signals a,b`, `keys list` and `keys revoke <name>` manage the same keys ([engineCli.md](engineCli.md#the-push-service-from-the-command-line)). [tests/engine/liveTwinPush.mjs](../tests/engine/liveTwinPush.mjs) pushes the simulated rig's six hours over HTTP, a WebSocket and gRPC in turn, and checks that the moves are the same, to the bit, as from the rig's own log.
 
+## How each connection is protected
+
+Each source card shows how its connection is protected, under the address or the security choice, and changes as you edit them, before anything is connected ([Connection security](proposals/connectionSecurity.md)). Red, with ⛔ and a sentence, is a connection that leaves this computer unencrypted where an encrypted one exists: `mqtt://` or `ws://` to a broker, or OPC UA with **None**. It is red on your own network as across the internet: anyone on that network can read the readings and change them, so it is fine only on a network you really trust. Yellow, with ⚠, is protection weaker than it could be: OPC UA with **Sign**, which stops the readings being changed but not read, or a broker over `mqtts://` that agreed TLS 1.2, or TLS 1.3 without the post-quantum key exchange (known once the card has listened to it). Modbus over the network and BACnet have a plain note, with ⓘ, since neither protocol has any encryption: use them on a network you control. A connection on this computer, such as the demonstrations' simulated devices, is never marked, and neither is a Modbus serial line.
+
+While the twin runs, the control room shows the same mark under its toolstrip, until the twin stops. For the push service, a yellow line in Settings › Push service names the scripts that connected with TLS 1.2, with their addresses, so you know which to update (OpenSSL 3.5 or later gives them today's protection); the twin window's push card and the control room show it too. A script on this computer is never marked, and the service on the network takes only encrypted connections, so plain ones never appear.
+
 ## Checking your log
 
 ```bash

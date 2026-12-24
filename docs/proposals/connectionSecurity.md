@@ -1,17 +1,17 @@
 ---
 type: Proposal
 title: Connection security shown where a connection is made
-description: Proposed, design only. A red or yellow mark, with an icon and a sentence, on each connection that sends data unencrypted or with weaker encryption than it could, where the person sets it up and on its line in the Connections panel; a plain note for protocols that have no encryption; nothing for connections that stay on this computer.
+description: "Built (24 December 2026). A red or yellow mark, with an icon and a sentence, on each connection that sends data unencrypted or with weaker encryption than it could, where the person sets it up and while it is in use: Settings › Assistant, the live twin's source cards and control room, and Settings › Push service for the push clients on TLS 1.2; a plain note for Modbus and BACnet; nothing for connections that stay on this computer."
 tags: [proposals, security, tls, connections, live-twin, assistant, push-service]
 status: draft
-implementation: none
+implementation: complete
 ---
 
 <!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
 
 # Connection security shown where a connection is made
 
-**Status: proposed, design only (2026-12-20). Nothing is built.** The maintainer decided the three open questions the same day; the decisions are at the end and are written into the design above them.
+**Status: built (2026-12-24), in the five steps of the [order of work](#order-of-work)** (the function and the assistant 299c90cd; MQTT, OPC UA, Modbus and BACnet bf74d08a; push clients 06b818df; this documentation after them). The maintainer decided the three open questions on 2026-12-20; the decisions are at the end and are written into the design above them. What step 4 measured, and where the app differs from the design as written, is in [As built](#as-built).
 
 ## Why
 
@@ -99,6 +99,16 @@ For push clients, `PushService` records each TLS connection's `tlsSocket.getProt
 3. **The Modbus and BACnet note.**
 4. **Push clients' TLS**, after measuring what Node and gRPC report: in Settings › Push service, the Connections panel and the live twin's source status.
 5. **Documentation.** [Assurance case](../assuranceCase.md) says that the app shows each connection's protection where it is made; the user guide's live twin and assistant pages show the marks.
+
+## As built
+
+**What step 4 measured.** A TLS server in Node 24 (OpenSSL 3.5) and in Electron's main process (BoringSSL) reports each connection's version (`getProtocol()`) and cipher suite, but not the key exchange group: `getEphemeralKeyInfo()` answers only on the client side, and null on the server's. So the push service cannot tell TLS 1.3 with the post-quantum key exchange from TLS 1.3 without it, and only clients on TLS 1.2 (or older) are marked, as the design allowed; the yellow push sentence names TLS 1.2 alone. grpc-js tells a call nothing of its TLS, but its channelz record of the server's sockets gives each socket's cipher suite, from which the version follows (TLS 1.3's suites are named `TLS_AES_*` and `TLS_CHACHA20_*`, and no earlier version's are); the call's socket is the one on its peer's port. The client side does see the group, so an MQTT broker reached over `mqtts://` is read in full: TLS 1.2, or TLS 1.3 with a classical group, is yellow, with a new sentence (`common.connectionSecurity.olderTls`) that says which. A broker over `wss://` is not marked, since mqtt.js does not show the socket under its WebSocket.
+
+**Where the marks are.** The "Connections panel" of this design is Settings › Push service ([The push service](pushService.md)), which lists the push clients only; MQTT, OPC UA, Modbus and BACnet have no line there. Their line while in use is the live twin's control room: a mark under its toolstrip while the twin runs, gone once it stops. The push line is in Settings › Push service, on the twin window's push card (asked for every two seconds while the card is shown) and in the control room while a twin follows the push service.
+
+**Decided while building.** An MQTT broker over TLS is unmarked until the card has listened to it, and then marked by what it agreed. A Modbus serial line (RTU) is on no network and has no note. A Modbus or BACnet device on this computer, as the twin window's demonstrations are, has no note either, by rule 2; one whose address is not typed yet has it, since the protocol has no encryption wherever the device is. An address that cannot be read is not marked: the field says what is wrong with it. OPC UA's choice is named **Sign and encrypt**, as in the app.
+
+**Tests.** `tests/connectionSecurity.test.mjs` covers every row of the tables for each kind; `tests/mqttSource.test.mjs` a real broker on TLS 1.2 and on TLS 1.3; `tests/pushService.test.mjs` clients on TLS 1.2 and 1.3 over HTTPS, the secure WebSocket and gRPC. The interaction suite checks icon, sentence, `role` and colour in Settings › Assistant, on the MQTT, OPC UA, Modbus and BACnet cards as they are edited, in the control room following a broker on this computer's network address, and for a script on TLS 1.2 in Settings › Push service and on the twin's push card.
 
 ## Not part of this
 

@@ -16,7 +16,7 @@ import { isStateStrip } from '../twinTabs.mjs';
 import { createHumanInput } from '../renderer/humanInput.mjs';
 import { createSteering } from '../renderer/inputSteering.mjs';
 import { formatNumber, listSeparator, t } from '../i18n.mjs';
-import { connectionSecurity } from '../connectionSecurity.mjs';
+import { connectionSecurity, pushClientsSecurity } from '../connectionSecurity.mjs';
 import { showConnectionMark } from '../connectionMark.mjs';
 
 const keptCycles = 1000;
@@ -195,6 +195,7 @@ export function openRoom(run) {
     $('#healthSource').className = 'healthItem';
     $('#healthSource').textContent = run.sourceLabel;
     showRoomSecurity();
+    watchPushSecurity();
     $('#healthDrift').textContent = '';
     $('#roomStatus').textContent = '';
     $('#modelBanner').hidden = true;
@@ -1714,7 +1715,8 @@ async function askOlder() {
 
 // The running source's protection, under the room's toolstrip while it is true (docs/proposals/connectionSecurity.md): decided as the
 // setup's card decided it, and again once an encrypted broker says which TLS it agreed.
-function sourceSecurity(source, tls) {
+function sourceSecurity(source, tls, push) {
+    if (source.kind === 'push') return push?.listening ? pushClientsSecurity(push.olderTls ?? []) : null;
     if (source.kind === 'mqtt') return connectionSecurity({ kind: 'mqtt', address: source.url, tls });
     if (source.kind === 'opcua') return connectionSecurity({ kind: 'opcua', address: source.url, security: source.security });
     if (source.kind === 'modbus') return connectionSecurity({ kind: 'modbus', address: source.device?.host ?? '', transport: source.device?.transport ?? 'tcp' });
@@ -1723,7 +1725,20 @@ function sourceSecurity(source, tls) {
 }
 function showRoomSecurity() {
     // Said while the connection is open: a stopped twin has closed it.
-    showConnectionMark($('#roomSecurity'), twin?.running ? sourceSecurity(twin.run.source, twin.tls) : null, t);
+    showConnectionMark($('#roomSecurity'), twin?.running ? sourceSecurity(twin.run.source, twin.tls, twin.push) : null, t);
+}
+// A twin following the push service: its clients come and go while it runs, so their protection is asked for every two seconds.
+let pushSecurityTimer = null;
+function watchPushSecurity() {
+    clearInterval(pushSecurityTimer);
+    if (twin?.run.source.kind !== 'push' || !host.api.pushService) return;
+    const watched = twin;
+    const ask = () => {
+        if (twin !== watched || !watched.running) { clearInterval(pushSecurityTimer); return; }
+        host.api.pushService.state().then((state) => { if (twin === watched) { watched.push = state; showRoomSecurity(); } }).catch(() => {});
+    };
+    pushSecurityTimer = setInterval(ask, 2000);
+    ask();
 }
 
 export function handleEvent(update) {

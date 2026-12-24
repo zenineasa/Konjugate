@@ -32,7 +32,7 @@ import { eventFromText } from '../twinEventText.mjs';
 import { enhanceSelect } from './picker.mjs';
 import { installNumberFields } from '../renderer/numberFields.mjs';
 import { formatNumber, listSeparator, t } from '../i18n.mjs';
-import { connectionSecurity } from '../connectionSecurity.mjs';
+import { connectionSecurity, pushClientsSecurity } from '../connectionSecurity.mjs';
 import { showConnectionMark } from '../connectionMark.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
@@ -675,10 +675,14 @@ $('#mapDialog').addEventListener('close', () => {
     if (state.source?.kind === 'modbus') readModbus({ keep: true, demoInterval: state.source.clock ? state.source.interval : null });
 });
 
+// The push service as the card shows it, with the clients that agreed older encryption (docs/proposals/connectionSecurity.md), kept
+// current every two seconds while the card is shown, as a script connects or goes.
 async function refreshPushState() {
     const service = await api.pushService.state();
     $('#pushState').textContent = service.listening ? t('twin.setup.source.pushListening', { encrypted: String(Boolean(service.encrypted)) }) : t('twin.setup.source.pushNotListening');
+    showConnectionMark($('#pushSecurityMark'), service.listening ? pushClientsSecurity(service.olderTls ?? []) : null, t);
 }
+setInterval(() => { if (shownCard() === 'push' && !$('#setup').hidden && !document.hidden) refreshPushState().catch(() => {}); }, 2000);
 $('#pushConnections').addEventListener('click', () => api.openConnections());
 $('#pushRefresh').addEventListener('click', async () => {
     const keys = (await api.pushService.keys()).filter((key) => !key.revoked);

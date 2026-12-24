@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
-import { connect as tlsConnect } from 'node:tls';
+import { connect as tlsConnect, createSecureContext } from 'node:tls';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import * as grpc from '@grpc/grpc-js';
@@ -442,6 +442,57 @@ describe('push service on the network', () => {
         } finally {
             await service.stop();
         }
+    });
+
+    // Each client's TLS version is kept while it counts as a client, so Settings › Push service and the live twin can name those on TLS
+    // 1.2 (docs/proposals/connectionSecurity.md): over HTTPS and the secure WebSocket from the socket, over gRPC from channelz's
+    // record of the connection's cipher suite. A client on TLS 1.3 is not listed.
+    test('over TLS the clients that agreed TLS 1.2 are listed by name and address, on every front end; those on TLS 1.3 are not', async () => {
+        const store = new PushKeyStore(directory);
+        const keys = {};
+        for (const name of ['old script', 'new script', 'old socket', 'old grpc', 'new grpc']) keys[name] = (await store.add(name, ['level'])).key;
+        const tls = await ensurePushCertificate(directory, { addresses: { ips: [], names: [] } });
+        const service = new PushService({ keyStore: store, deliver: () => {} });
+        const status = await service.start({ host: '127.0.0.1', port: 0, grpcPort: 0, tls });
+        const body = JSON.stringify({ readings: [{ signal: 'level', value: 1.5, time: fixed }] });
+        const post = (name, maxVersion) => new Promise((resolve, reject) => {
+            const request = httpsRequest({ host: '127.0.0.1', port: status.port, path: '/v1/readings', method: 'POST', agent: false, headers: { 'content-type': 'application/json', authorization: `Bearer ${keys[name]}` }, ca: tls.certificate, maxVersion }, (response) => {
+                response.resume();
+                response.on('end', () => resolve(response.statusCode));
+            });
+            request.on('error', reject);
+            request.end(body);
+        });
+        const grpcPush = async (name, maxVersion) => {
+            const client = new ReadingPush(`127.0.0.1:${status.grpcPort}`, grpc.credentials.createFromSecureContext(createSecureContext({ ca: tls.certificate, maxVersion })));
+            const metadata = new grpc.Metadata();
+            metadata.set('authorization', `Bearer ${keys[name]}`);
+            const call = client.Push(metadata);
+            await new Promise((resolve, reject) => { call.once('data', resolve); call.once('error', reject); call.write(asProtobufObject({ readings: [{ signal: 'level', value: 2, time: fixed }] })); });
+            return { client, call };
+        };
+        const listed = () => service.status().olderTls.map(({ name, protocol }) => `${name} ${protocol}`).sort();
+        const open = [];
+        try {
+            assert.deepEqual(service.status().olderTls, []);
+            assert.equal(await post('old script', 'TLSv1.2'), 202);
+            assert.equal(await post('new script', 'TLSv1.3'), 202);
+            const socket = new WebSocket(`wss://127.0.0.1:${status.port}/v1/stream`, { headers: { authorization: `Bearer ${keys['old socket']}` }, ca: tls.certificate, maxVersion: 'TLSv1.2' });
+            await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+            open.push(socket);
+            open.push(await grpcPush('old grpc', 'TLSv1.2'), await grpcPush('new grpc', 'TLSv1.3'));
+            // gRPC's version is read from channelz a moment after the call opened.
+            for (let tries = 0; tries < 50 && !listed().includes('old grpc TLSv1.2'); tries += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+            assert.deepEqual(listed(), ['old grpc TLSv1.2', 'old script TLSv1.2', 'old socket TLSv1.2']);
+            assert.ok(service.status().olderTls.every((client) => client.address === '127.0.0.1'));
+        } finally {
+            for (const entry of open) {
+                if (entry instanceof WebSocket) entry.close();
+                else { entry.call.end(); entry.client.close(); }
+            }
+            await service.stop();
+        }
+        assert.deepEqual(service.status().olderTls, [], 'Stopped, no client is listed.');
     });
 
     // Readings recorded on a lab network today could be read once a quantum computer can break X25519: every front end agrees on

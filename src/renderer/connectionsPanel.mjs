@@ -6,6 +6,8 @@
 // Desktop only: a web page cannot listen on a port.
 
 import { formatDate, formatNumber, formatTime, listSeparator, localizedMessage, t } from '../i18n.mjs';
+import { pushClientsSecurity } from '../connectionSecurity.mjs';
+import { showConnectionMark } from '../connectionMark.mjs';
 
 const escapeHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -187,7 +189,7 @@ export class ConnectionsPanel {
             examples: find('pushExamples'), saveDemo: find('pushSaveDemoScripts'), saveDemoStatus: find('pushSaveDemoStatus'),
             network: find('pushServiceNetwork'), certificate: find('pushCertificate'), certificateText: find('pushCertificateText'),
             certificateSave: find('pushCertificateSave'), certificateChoose: find('pushCertificateChoose'), certificateKonjugate: find('pushCertificateKonjugate'),
-            certificateStatus: find('pushCertificateStatus')
+            certificateStatus: find('pushCertificateStatus'), security: find('pushServiceSecurity')
         };
         const { port, toggle, keyAdd, madeCopy, examples, network, certificateSave, certificateChoose, certificateKonjugate } = this.parts;
         network.addEventListener('change', () => this.#showNetwork());
@@ -242,6 +244,9 @@ export class ConnectionsPanel {
         toggle.classList.toggle('doneButton', !state.listening);
         line.textContent = pushServiceSentence(state);
         line.classList.toggle('warning', !state.listening && Boolean(state.failure));
+        // The clients that agreed older encryption, by name and address, so the person knows which script to update
+        // (docs/proposals/connectionSecurity.md); none on this computer.
+        showConnectionMark(this.parts.security, state.listening ? pushClientsSecurity(state.olderTls ?? []) : null, t);
         log.replaceChildren(...(state.log ?? []).slice(-5).reverse().map((entry) => {
             const item = document.createElement('li');
             item.textContent = `${formatTime(entry.time)} ${entry.line}`;

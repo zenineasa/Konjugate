@@ -56,6 +56,33 @@ const isLoopback = (host) => host === 'localhost' || host === '::1' || /^127\./.
 
 // The address a request came from, without the IPv4-in-IPv6 prefix.
 const addressOf = (socket) => String(socket?.remoteAddress ?? 'unknown').replace(/^::ffff:/, '');
+// The TLS version a connection agreed ('TLSv1.3', 'TLSv1.2', ...), or null where it is not encrypted.
+const protocolOf = (socket) => (typeof socket?.getProtocol === 'function' ? socket.getProtocol() : null) || null;
+
+// The TLS version a gRPC call's connection agreed. grpc-js tells a call nothing of its TLS, but its channelz record of the server's
+// sockets names each one's cipher suite, and the version follows from the suite: TLS 1.3's are named TLS_AES_* and TLS_CHACHA20_*, and
+// no earlier version's are. The call's socket is the one on its peer's port. The key exchange group is not recorded, so a TLS 1.3
+// client is never marked (docs/proposals/connectionSecurity.md, step 4).
+async function grpcProtocolOf(server, call) {
+    const handlers = grpc.getChannelzHandlers?.();
+    const peer = /^(?:ipv[46]:)?\[?(.*?)\]?:(\d+)$/.exec(String(call.getPeer?.() ?? ''));
+    if (!handlers || !server?.getChannelzRef || !peer) return null;
+    const [, address, port] = peer;
+    const plain = (name) => String(name ?? '').replace(/^::ffff:/, '');
+    const ask = (name, request) => new Promise((resolve, reject) => handlers[name]({ request }, (error, value) => (error ? reject(error) : resolve(value))));
+    try {
+        const { socket_ref: sockets = [] } = await ask('GetServerSockets', { server_id: server.getChannelzRef().id, start_socket_id: 0, max_results: 1000 });
+        for (const reference of sockets.filter((entry) => !entry.name || plain(entry.name) === plain(address))) {
+            const { socket } = await ask('GetSocket', { socket_id: reference.socket_id });
+            if (socket?.remote?.tcpip_address?.port !== Number(port)) continue;
+            const suite = socket.security?.tls?.standard_name;
+            return suite ? (/^TLS_(AES|CHACHA20)_/.test(suite) ? 'TLSv1.3' : 'TLSv1.2') : null;
+        }
+    } catch {
+        // No record to read: the version stays unknown, and the client unmarked.
+    }
+    return null;
+}
 const grpcAddressOf = (call) => String(call.getPeer?.() ?? 'unknown').replace(/^ipv[46]:/, '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').replace(/^::ffff:/, '');
 
 export class PushService {
@@ -69,6 +96,8 @@ export class PushService {
     #healthWatchers = new Set();
     #recentClients = new Map();
     #openClients = new Map();
+    // Each client's last connection's TLS version, by the same name as the two above: { name, address, protocol }.
+    #protocols = new Map();
     #stopping = false;
     #listening = null;
 
@@ -136,8 +165,9 @@ export class PushService {
         return this.status();
     }
 
-    // { listening, host, port, grpcPort, clients, connections: { webSocket, grpc }, taken, readingsPerSecond, lastUsed }. `clients`
-    // counts each key at each address heard from in the last ten seconds or with a connection open.
+    // { listening, host, port, grpcPort, clients, connections: { webSocket, grpc }, olderTls, taken, readingsPerSecond, lastUsed }.
+    // `clients` counts each key at each address heard from in the last ten seconds or with a connection open; `olderTls` lists those of
+    // them whose connection agreed TLS 1.2 or older, [{ name, address, protocol }], for the yellow line (src/connectionSecurity.mjs).
     status() {
         const now = this.now();
         const clients = new Set([...this.#openClients.keys()]);
@@ -147,18 +177,27 @@ export class PushService {
         }
         const connections = { webSocket: 0, grpc: 0 };
         for (const open of this.#openClients.values()) for (const [kind, count] of Object.entries(open)) connections[kind] += count;
+        for (const client of this.#protocols.keys()) if (!clients.has(client)) this.#protocols.delete(client);
+        const olderTls = [...this.#protocols.values()].filter((client) => /^TLSv1(\.[0-2])?$/.test(client.protocol ?? '')).map((client) => ({ ...client }));
         return {
             listening: Boolean(this.#listening), ...(this.#listening ?? { host: null, port: null, grpcPort: null, encrypted: false }),
-            clients: clients.size, connections, ...this.#gate.figures()
+            clients: clients.size, connections, olderTls, ...this.#gate.figures()
         };
     }
 
-    #seen(client) {
+    // protocol: the TLS version the client's connection agreed, when it is known (undefined keeps what was known).
+    #seen(client, protocol) {
         this.#recentClients.set(`${client.name} at ${client.address}`, this.now());
+        if (protocol !== undefined) this.#agreed(client, protocol);
     }
 
-    #opened(client, kind) {
+    #agreed(client, protocol) {
+        this.#protocols.set(`${client.name} at ${client.address}`, { name: client.name, address: client.address, protocol });
+    }
+
+    #opened(client, kind, protocol) {
         const id = `${client.name} at ${client.address}`;
+        if (protocol !== undefined) this.#agreed(client, protocol);
         const open = this.#openClients.get(id) ?? { webSocket: 0, grpc: 0 };
         open[kind] += 1;
         this.#openClients.set(id, open);
@@ -191,7 +230,7 @@ export class PushService {
         }
         try {
             const client = await this.#gate.admit(bearerKey(request.headers.authorization), addressOf(request.socket));
-            this.#seen(client);
+            this.#seen(client, protocolOf(request.socket));
             const answer = await this.#gate.take(client, codec.decode(Buffer.concat(chunks)));
             send(codec, answer);
         } catch (error) {
@@ -216,7 +255,7 @@ export class PushService {
             return refuse(answer.status, answer.reason);
         }
         webSocketServer.handleUpgrade(request, socket, head, (webSocket) => {
-            const closed = this.#opened(client, 'webSocket');
+            const closed = this.#opened(client, 'webSocket', protocolOf(socket));
             webSocket.once('close', closed);
             let queue = Promise.resolve();
             webSocket.on('message', (data, isBinary) => {
@@ -263,6 +302,8 @@ export class PushService {
             if (this.#stopping) throw new PushRefusal(503, stoppedReason);
             const client = await this.#admitCall(call);
             closed = this.#opened(client, 'grpc');
+            // Read from channelz, while the call goes on: known a moment after it opened.
+            if (this.#listening?.encrypted) grpcProtocolOf(this.#grpcServer, call).then((protocol) => { if (closed) this.#agreed(client, protocol); });
             call.on('data', (message) => {
                 // One message at a time: reading stops while a message is taken, so HTTP/2's flow control holds back a faster sender.
                 call.pause();
@@ -335,5 +376,6 @@ export class PushService {
         this.#grpcServer = null;
         this.#listening = null;
         this.#openClients.clear();
+        this.#protocols.clear();
     }
 }

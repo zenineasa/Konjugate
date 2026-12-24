@@ -12531,6 +12531,50 @@ export async function runInteractionTests(driver) {
         assert.equal(answer.status, 202, `A script at ${address} trusting the certificate was taken.`);
         await waitFor(window, `document.querySelector('#pushServiceState').textContent.includes(${trIn('settings.push.clients', { count: 1 })})`, 'The panel did not count the script.', 5000);
 
+        // The script agreed TLS 1.3, so it is not marked. Sent again on TLS 1.2, as an old library would, it is named on a yellow line,
+        // with its icon, in Settings › Push service and on the twin's push card (docs/proposals/connectionSecurity.md). A script on this
+        // computer is never marked, so this needs the computer's own network address.
+        const pushMark = (handle, id) => evaluate(handle, `(() => { const mark = document.querySelector('#${id}'); return mark.hidden ? null : [mark.dataset.level, mark.querySelector('.connectionMarkIcon')?.textContent, mark.querySelector('.connectionMarkText')?.textContent, mark.getAttribute('role')]; })()`);
+        assert.equal(await pushMark(window, 'pushServiceSecurity'), null, 'A script on TLS 1.3 was marked.');
+        if (address !== '127.0.0.1') {
+            const older = await new Promise((resolve, reject) => {
+                const request = httpsRequest({ host: address, port, path: '/v1/readings', method: 'POST', ca: certificate, maxVersion: 'TLSv1.2', agent: false, headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` } }, (response) => {
+                    response.resume();
+                    response.on('end', () => resolve(response.statusCode));
+                });
+                request.on('error', reject);
+                request.end(JSON.stringify({ readings: [{ signal: 'level', value: 1.5 }] }));
+            });
+            assert.equal(older, 202);
+            const yellow = ['yellow', '⚠', tr('common.connectionSecurity.pushOlderTls', { count: 1, addresses: `remote rig (${address})` }), 'status'];
+            await waitFor(window, `!document.querySelector('#pushServiceSecurity').hidden`, 'Settings › Push service did not name the script on TLS 1.2.', 5000);
+            assert.deepEqual(await pushMark(window, 'pushServiceSecurity'), yellow);
+            assert.equal(await isRenderedVisible(window, '#pushServiceSecurity'), true);
+            assert.equal(await evaluate(window, `getComputedStyle(document.querySelector('#pushServiceSecurity')).color`), 'rgb(214, 163, 95)', 'The line is not yellow.');
+            // The twin's push card says it too, where the person setting the twin up sees it.
+            const directory = await mkdtemp(join(tmpdir(), 'konjugate-push-tls-'));
+            try {
+                const projectPath = join(directory, 'rig.kjt');
+                await writeFile(projectPath, await readFile(join(process.cwd(), 'examples', 'dataSources', 'simulatedTankRig.kjt')));
+                const before = driver.allHandles();
+                await driver.simulateOsFileOpen(projectPath);
+                const opened = await driver.waitForNewHandle(before);
+                await waitFor(opened, `document.querySelectorAll('.node-label-container').length === 3`, 'The rig model did not load.');
+                await evaluate(opened, `document.querySelector('#parameterTuningButton').click()`);
+                await waitFor(opened, `!document.querySelector('#parameterTuning').classList.contains('hidden')`, 'The tuning card did not open.');
+                const twin = await openTwinWindow(opened);
+                await evaluate(twin, `document.querySelector('[data-source="push"]').click()`);
+                await waitFor(twin, `!document.querySelector('#pushSecurityMark').hidden`, 'The twin\'s push card did not name the script on TLS 1.2.', 5000);
+                assert.deepEqual(await pushMark(twin, 'pushSecurityMark'), yellow);
+                assert.equal(await evaluate(twin, `getComputedStyle(document.querySelector('#pushSecurityMark')).color`), 'rgb(237, 159, 82)', 'The twin\'s line is not yellow.');
+                await twin.close();
+                await evaluate(opened, `window.confirm = () => true; undefined`);
+                await closeWhenValidated(opened);
+            } finally {
+                await rm(directory, { recursive: true, force: true });
+            }
+        }
+
         await evaluate(window, `document.querySelector('#pushServiceToggle').click()`);
         await waitFor(window, `document.querySelector('#pushServiceState').textContent.startsWith(${trIn('settings.push.notListening')})`, 'The push service did not stop.', 15000);
         assert.equal(await evaluate(window, `document.querySelector('#pushServiceNetwork').disabled`), false, 'Stopped, the choice can be changed again.');

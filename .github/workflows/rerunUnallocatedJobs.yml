@@ -1,0 +1,39 @@
+# Copyright © 2026 Zenin Easa Panthakkalakath
+
+name: Re-run jobs that got no runner
+
+# When GitHub cannot place a job (too few macOS runners on Apple silicon, December 2026), it cancels it after about 15 minutes with
+# "The job was not acquired by Runner of type hosted even after multiple attempts", and the run fails though nothing ran. This runs
+# that run's failed jobs again when every one of them is such a job (scripts/rerunUnallocatedJobs.mjs), up to three times: the
+# watched workflows run a re-run attempt's macos-latest jobs on macos-15 (their runs-on), so it also tries other Mac runners. A run
+# with any real failure is left for a person.
+on:
+    workflow_run:
+        workflows: [Release, Cross-platform verification, Tests, Test coverage]
+        types: [completed]
+
+permissions:
+    actions: write
+    checks: read
+
+concurrency:
+    group: rerun-unallocated-${{ github.event.workflow_run.id }}
+    cancel-in-progress: false
+
+jobs:
+    rerun:
+        # Attempts 1 to 3 may be re-run, so a run gets at most four attempts.
+        if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.19.0
+            - name: Re-run the jobs that got no runner
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  RUN_ID: ${{ github.event.workflow_run.id }}
+                  RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+              run: node scripts/rerunUnallocatedJobs.mjs

@@ -14,7 +14,8 @@ jobs:
             fail-fast: false
             matrix:
                 os: [macos-latest, ubuntu-latest, windows-latest]
-        runs-on: ${{ matrix.os }}
+        # A re-run attempt (rerunUnallocatedJobs.yml re-runs jobs GitHub found no runner for) asks for macos-15 in place of macos-latest.
+        runs-on: ${{ matrix.os == 'macos-latest' && github.run_attempt != '1' && 'macos-15' || matrix.os }}
         env:
             VCPKG_DISABLE_METRICS: 1
             # Caches vcpkg's built dependency binaries in GitHub's own Actions cache instead of

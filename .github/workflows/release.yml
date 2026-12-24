@@ -65,7 +65,8 @@ jobs:
             # nothing is cross-compiled; the Makefile derives the architecture from the machine.
             matrix:
                 os: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
-        runs-on: ${{ matrix.os }}
+        # A re-run attempt (rerunUnallocatedJobs.yml re-runs jobs GitHub found no runner for) asks for macos-15 in place of macos-latest.
+        runs-on: ${{ matrix.os == 'macos-latest' && github.run_attempt != '1' && 'macos-15' || matrix.os }}
         steps:
             - uses: actions/checkout@v7
             # The pinned toolchains' upstream archives (src/toolchainPins.mjs), kept between runs so that a slow or unreachable download
@@ -386,7 +387,8 @@ jobs:
             fail-fast: false
             matrix:
                 os: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
-        runs-on: ${{ matrix.os }}
+        # A re-run attempt (rerunUnallocatedJobs.yml re-runs jobs GitHub found no runner for) asks for macos-15 in place of macos-latest.
+        runs-on: ${{ matrix.os == 'macos-latest' && github.run_attempt != '1' && 'macos-15' || matrix.os }}
         # The Intel Mac runner needs about 135 minutes (an hour to build the engine, about an hour of checks); the others under 60.
         timeout-minutes: 180
         steps:
@@ -679,7 +681,8 @@ jobs:
             fail-fast: false
             matrix:
                 os: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-latest]
-        runs-on: ${{ matrix.os }}
+        # A re-run attempt (rerunUnallocatedJobs.yml re-runs jobs GitHub found no runner for) asks for macos-15 in place of macos-latest.
+        runs-on: ${{ matrix.os == 'macos-latest' && github.run_attempt != '1' && 'macos-15' || matrix.os }}
         timeout-minutes: 120
         steps:
             - uses: actions/checkout@v7

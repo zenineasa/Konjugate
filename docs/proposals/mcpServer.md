@@ -11,7 +11,7 @@ implementation: partial
 
 # Konjugate as a tool for AI agents (an MCP server)
 
-**Status: proposed 6 December 2026; stages 0 to 3 built the same day** (see [Staged plan](#staged-plan)). Still to come: the hand checks (Claude Desktop, stage 2 on a person's own project, stage 3 with a C++ program and an FMU in a packaged app), the results of the CI runs, the Flatpak, recommendation 9's measurements, and the [questions for the maintainer](#questions-for-the-maintainer). The recommendations at the end are numbered so they can be accepted one at a time.
+**Status: proposed 6 December 2026; stages 0 to 3 built the same day** (see [Staged plan](#staged-plan)). Still to come: the hand checks (Claude Desktop, stage 2 on a person's own project, stage 3 with a C++ program and an FMU in a packaged app), the Flatpak (which waits on a Flatpak of the app itself), and the [questions for the maintainer](#questions-for-the-maintainer). The CI runs passed (release run 51491805333, 24 December 2026). Work towards a listing in Claude's directory, as a plugin, started on 25 December 2026: see [Listed in Claude's directory](#listed-in-claudes-directory). The recommendations at the end are numbered so they can be accepted one at a time.
 
 ## The idea
 
@@ -248,7 +248,7 @@ Could this help more people find and use Konjugate? Some, if it is done for the 
   A server listed there is found by people searching for simulation, not for Konjugate. The server here is not a package of its own (below), so a listing points to installing the app.
 - **One thing to install, update and trust.** The server could also be published on its own: npm packages carrying the engine for each platform, an MCP Bundle (`.mcpb`) for Claude Desktop, and an executable for people without Node. It is not. Each would be a second copy of the engine to build for five platforms, publish and keep in step with the app, and a person with both could have an agent's server older or newer than their app. Inside the app, the server is the app's version, the app's updater keeps it current, and the person who sees a model in the app already has the app.
 
-  What this gives up: the smallest first step. `npx` installs in seconds; the app is a larger download, and Konjugate ships unsigned for now ([Package manager distribution](../packageManagerDistribution.md)), so it meets the warnings an unsigned app meets on first open. Signing the app removes that barrier for the server too. The Microsoft Store and the snap, which sign the app themselves, already avoid it.
+  What this gives up: the smallest first step. `npx` installs in seconds; the app is a larger download, and on Windows the installer is not signed yet ([Package manager distribution](../packageManagerDistribution.md)), so it meets SmartScreen's warning on first open; the macOS app has been signed and notarized since 12 December 2026. Signing the Windows installer removes that barrier for the server too. The Microsoft Store and the snap, which sign the app themselves, already avoid it.
 - **Lead into the app.** Every model an agent makes can be saved as a `.kjt` and opened in the desktop app. That is where Konjugate's own strengths are: the canvas, forks and comparing two scenarios. The server's output says so in one line where it saves a model. A person who sees their tank simulated by their agent, then sees it on the canvas, has met Konjugate at its best.
 
 **What it cannot do.**
@@ -329,9 +329,10 @@ Checked by CI, once it runs:
 - `fit_model` still refuses such a project (its many runs would each need the same agreement): the person fits it in Konjugate. Writing programs stays refused too: `setProgram` is the assistant's only through **Write it in C++**, and an agent can only propose changes to the equations around a program;
 - a live twin, or a project that requires what this Konjugate does not know, is still refused.
 
+Checked by CI (release run 51491805333, 24 December 2026): the packaged app's `--cli mcp` on all five platforms (`scripts/testPackagedCli.mjs`, the build jobs), and through the strict snap's launcher on x64 and arm64 (`strictSnap`).
+
 Still to come in stage 1:
-- the results of those two runs;
-- the Flatpak, whose manifest is not yet built at all;
+- the Flatpak: Konjugate has no Flatpak yet (`distribution/flatpak/` is a first draft, never built), so there is nothing to check `--cli mcp` in until there is one;
 - Claude Desktop;
 - recommendation 9's measurements on the whole set, which decide when the server is announced. The harness is built (`scripts/evalAgent.mjs`, [Model assistant evaluation harness](../assistantEvaluation.md#agents-through-the-mcp-server)): Claude Code through the server on the assistant's cases, scored as proposals are, with calls, refusals, tokens, time and cost. A first sample of four cases passed, in a median of 4 calls and $0.27 a case; the whole set (1,037 cases, about $250–300 at that rate) or a chosen sample, and the level to reach, are the maintainer's to choose.
 
@@ -347,6 +348,21 @@ Still to come in stage 1:
   - `--cli mcp` checked on Windows, and in the snap and the Flatpak.
 - **Stage 2: inside the app** (built). The connection from an MCP client to a running app; changes as proposals in the panel; `show`, `get_selection` and `fork_run`; the question before an agent sees a confidential project; **Settings › AI agents** extended to the live connection. Still to do by hand: the same with Claude Code on a person's own project, as stage 1's hand check.
 - **Stage 3: programs and FMUs with consent** (built). Only in the app, each program or FMU shown to the person before it runs, as the [FMU source build](sourceFmuImport.md) asks before building. Still to do by hand: an agent running a project with a C++ program and one with an FMU, in a packaged app.
+
+## Listed in Claude's directory
+
+Started 25 December 2026, on the maintainer's request to work towards a listing. Claude's directory takes a local server only inside a **plugin** read from a public GitHub repository; it no longer takes MCP Bundles, and lists only remote servers as connectors ([Submit your connector](https://claude.com/docs/connectors/building/submission), [Submit your plugin](https://claude.com/docs/plugins/submit)). A plugin's local server loads in Claude Code and in Cowork when the task runs on the person's computer, not in chat on the web or a phone, where only its skill loads ([Plugin feature support across platforms](https://claude.com/docs/plugins/platform-support)). The directory's checks want each server started by a plain command, with no variable in it but the plugin's own folder ([Plugin pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist)), so the plugin starts `konjugate --cli mcp` by that name alone, and every installer has to give the command.
+
+The maintainer's decisions (25 December 2026):
+
+- **The plugin lives in this repository**, in `plugins/claude/konjugate/` (its manifest, `.mcp.json`, the skill `konjugate-models`, a README with the privacy section the directory requires, the license, the app's icon), with a marketplace file at the root (`.claude-plugin/marketplace.json`), so it installs with `/plugin install konjugate --marketplace zenineasa/Konjugate` before any listing. `claude plugin validate` passes on both.
+- **The Windows installer puts its folder on PATH**, and the uninstaller takes it off. The install is for every user and already runs as an administrator, so the folder goes on the machine's PATH, through `packaging/windows/konjugatePath.ps1`: NSIS's own registry calls read at most 1,024 characters on its usual build, which would cut a long PATH short, and .NET's `SetEnvironmentVariable` would expand every `%SystemRoot%` entry for good. The uninstaller is now named `Uninstall Konjugate.exe`, as a plain `Uninstall.exe` would be a command named `uninstall` in every shell. The release workflow checks the script on a scratch key (`packaging/windows/testKonjugatePath.ps1`), then that a silent install puts `konjugate` on PATH and the uninstall takes it off. Chocolatey runs this installer, so it gives the command too.
+- **macOS: Settings › AI agents › Add the konjugate command**, for the app dragged from its disk image, which links `/usr/local/bin/konjugate` after macOS asks for an administrator's password, as VS Code's `code` command does; it also points an older link at this copy, and removes the link it made (`src/konjugateCommand.mjs`). The link goes to a script in the app, `Contents/Resources/bin/konjugate` (`packaging/macos/bin/konjugate`), which runs the app by its real path: started through a link straight to `Contents/MacOS/Konjugate`, as Homebrew's cask linked it until now, Electron does not find its helper apps and logs two FATAL lines. The cask now links the script too, and `scripts/testPackagedCli.mjs` starts the server through such a link and fails on those lines.
+- **Recommendation 9's measurements on a sample of 100 cases** before submitting (see below).
+
+Where the command comes from, after this: Homebrew, apt, the snap, the Microsoft Store, Chocolatey and the Windows installer give it; the macOS disk image's app gets it from Settings; an AppImage has none, and the plugin's README says to use another installer.
+
+Still to do before submitting: the measurements' results and what they show to fix; a hand check of the plugin in Claude Code and in Cowork on this Mac, the Settings button with a real password, and the Windows installer's PATH on the Windows machine or the release run; a release carrying these changes; then the submission itself from the maintainer's account (a paid plan, the GitHub account connected), which is theirs to make.
 
 ## Questions for the maintainer
 

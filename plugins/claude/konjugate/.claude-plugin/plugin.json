@@ -1,0 +1,22 @@
+{
+  "name": "konjugate",
+  "displayName": "Konjugate",
+  "version": "1.0.0",
+  "description": "Build, run and fit engineering simulations with Konjugate, the open-source simulation app installed on your computer: Claude writes the model, Konjugate's engine does the numbers, and you open the result in the app.",
+  "icon": ".claude-plugin/icon.png",
+  "author": {
+    "name": "Zenin Easa Panthakkalakath",
+    "url": "https://github.com/zenineasa"
+  },
+  "homepage": "https://github.com/zenineasa/Konjugate/tree/master/plugins/claude/konjugate#readme",
+  "repository": "https://github.com/zenineasa/Konjugate",
+  "license": "MPL-2.0",
+  "keywords": [
+    "simulation",
+    "engineering",
+    "modelling",
+    "differential equations",
+    "digital twin",
+    "physics"
+  ]
+}

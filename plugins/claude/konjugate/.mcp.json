@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "konjugate": {
+      "command": "konjugate",
+      "args": ["--cli", "mcp"]
+    }
+  }
+}

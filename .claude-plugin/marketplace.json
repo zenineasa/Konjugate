@@ -1,0 +1,17 @@
+{
+  "name": "konjugate",
+  "owner": {
+    "name": "Zenin Easa Panthakkalakath",
+    "url": "https://github.com/zenineasa"
+  },
+  "metadata": {
+    "description": "Konjugate's plugin for Claude: engineering simulations built, run and fitted with the Konjugate app on your computer."
+  },
+  "plugins": [
+    {
+      "name": "konjugate",
+      "source": "./plugins/claude/konjugate",
+      "description": "Build, run and fit engineering simulations with Konjugate, the open-source simulation app installed on your computer."
+    }
+  ]
+}

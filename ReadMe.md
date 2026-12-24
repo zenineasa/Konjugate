@@ -61,15 +61,15 @@ which heats with power $P$ from 08:00 to 18:00 on the first day ($t$ in seconds)
 
 **Speed at matched accuracy:** the fastest solve whose error is at most 1e-6, the same equations, tolerances and output samples in each tool, with the method that achieved it. Lower is better; ★ marks the fastest in each row.
 
-| Problem | Konjugate | Julia | SciPy |
+| Problem | Konjugate | Julia | OpenModelica |
 | :--- | :---: | :---: | :---: |
-| **Robertson's kinetics**<br><sub>Three chemical species with rate constants from 0.04 to 3·10⁷, a classic stiff test</sub> | ★&nbsp;**0.78&nbsp;ms**<br><sub>Rodas4</sub> | 1.17&nbsp;ms<br><sub>Rodas5P</sub> | 74.2&nbsp;ms<br><sub>Radau</sub> |
-| **Buck converter**<br><sub>A switched power converter over 156 switching periods</sub> | ★&nbsp;**6.56&nbsp;ms**<br><sub>Rodas4</sub> | 37.0&nbsp;ms<br><sub>Rodas4</sub> | 1.45&nbsp;s<br><sub>Radau</sub> |
-| **Van der Pol, μ = 1000**<br><sub>A relaxation oscillator, stiff</sub> | 2.15&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.38&nbsp;ms**<br><sub>Rodas5P</sub> | 151&nbsp;ms<br><sub>Radau</sub> |
-| **Lorenz system**<br><sub>Chaotic, its first 10 s, with adaptive explicit methods</sub> | ★&nbsp;**0.54&nbsp;ms**<br><sub>Tsit5</sub> | 0.56&nbsp;ms<br><sub>Tsit5</sub> | 10.9&nbsp;ms<br><sub>DOP853</sub> |
-| **Thermal grid, 1,024 nodes**<br><sub>Heat conduction on a 32 × 32 grid of thermal masses, stiff</sub> | ★&nbsp;**13.9&nbsp;ms**<br><sub>Rodas5P</sub> | 15.1&nbsp;ms<br><sub>Rodas5P</sub> | 104&nbsp;ms<br><sub>Radau</sub> |
+| **Robertson's kinetics**<br><sub>Three chemical species with rate constants from 0.04 to 3·10⁷, a classic stiff test</sub> | ★&nbsp;**0.79&nbsp;ms**<br><sub>Rodas4</sub> | 1.14&nbsp;ms<br><sub>Rodas5P</sub> | 1.20&nbsp;ms<br><sub>Radau IIA</sub> |
+| **Buck converter**<br><sub>A switched power converter over 156 switching periods</sub> | 6.53&nbsp;ms<br><sub>Rodas4</sub> | 38.1&nbsp;ms<br><sub>Rodas4</sub> | ★&nbsp;**6.27&nbsp;ms**<br><sub>ESDIRK</sub> |
+| **Van der Pol, μ = 1000**<br><sub>A relaxation oscillator, stiff</sub> | 2.14&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.41&nbsp;ms**<br><sub>Rodas5P</sub> | 4.52&nbsp;ms<br><sub>Radau IIA</sub> |
+| **Lorenz system**<br><sub>Chaotic, its first 10 s, with adaptive explicit methods</sub> | ★&nbsp;**0.53&nbsp;ms**<br><sub>Tsit5</sub> | 0.55&nbsp;ms<br><sub>Tsit5</sub> | 1.77&nbsp;ms<br><sub>Tsit5</sub> |
+| **Thermal grid, 1,024 nodes**<br><sub>Heat conduction on a 32 × 32 grid of thermal masses, stiff</sub> | 13.9&nbsp;ms<br><sub>Rodas5P</sub> | 15.0&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**13.8&nbsp;ms**<br><sub>ESDIRK</sub> |
 
-<sub>One MacBook Air (M1), Konjugate 3.0.0 against Julia's DifferentialEquations.jl and SciPy's `solve_ivp`. 5 of the report's rows: the full comparison, Konjugate's exported C++ included, has 7 problems at 8 tolerances, and shows where Konjugate trails most (adaptive methods on the 1,024-node grid, 10.4 ms against Julia's 6.3 ms). In the buck converter every tool finds the switches from the equations; told the exact switching instants, Julia takes 1.6 ms. Each cell is that tool's fastest method; both offer Rodas4 and Rodas5P. Method for method, Konjugate's Rodas4 solves Robertson's kinetics in 0.78 ms against Julia's 2.24 ms, and its Rodas5P in 0.92 ms against Julia's 1.17 ms.</sub>
+<sub>One MacBook Air (M1), Konjugate 3.0.9 against Julia's DifferentialEquations.jl and OpenModelica 1.28 (a beta). 5 of the report's rows: the full comparison, Konjugate's exported C++ included, has 7 problems at 8 tolerances, and shows where Konjugate trails most (adaptive methods on the 1,024-node grid, 10.4 ms against OpenModelica's 5.6 ms and Julia's 6.4 ms). In the buck converter every tool is given only the equations, and Konjugate and OpenModelica find the switches from them; told the exact switching instants, Julia takes 1.5 ms. Each cell is that tool's fastest stiff method (adaptive explicit for the Lorenz system): Konjugate and Julia both offer Rodas4 and Rodas5P, OpenModelica Radau IIA and ESDIRK. Method for method, Konjugate's Rodas4 solves Robertson's kinetics in 0.79 ms against Julia's 2.27 ms, and its Rodas5P in 0.91 ms against Julia's 1.14 ms.</sub>
 
 Every number, plot and the raw data are in the [benchmark report](https://web.konjugate.com/benchmarks/); how it was measured, and where it stops, is in [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) The suite itself is in [benchmarks/](benchmarks/README.md).
 

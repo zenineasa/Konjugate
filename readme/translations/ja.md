@@ -62,15 +62,15 @@ s_i = \begin{cases} P & 28800 \le t < 64800 \\ 0 & \text{otherwise} \end{cases}
 
 **同じ精度での速度：** 誤差が 1e-6 以下となる最速の求解。どのツールでも同じ方程式、許容誤差、出力サンプルを使い、それを達成した手法を示します。小さいほど良く、★ は各行で最速のものです。
 
-| 問題 | Konjugate | Julia | SciPy |
+| 問題 | Konjugate | Julia | OpenModelica |
 | :--- | :---: | :---: | :---: |
-| **Robertson の反応速度論**<br><sub>速度定数が 0.04 から 3·10⁷ にわたる三つの化学種、硬い系の古典的なテスト</sub> | ★&nbsp;**0.78&nbsp;ms**<br><sub>Rodas4</sub> | 1.17&nbsp;ms<br><sub>Rodas5P</sub> | 74.2&nbsp;ms<br><sub>Radau</sub> |
-| **降圧コンバーター**<br><sub>156 スイッチング周期にわたるスイッチング電源</sub> | ★&nbsp;**6.56&nbsp;ms**<br><sub>Rodas4</sub> | 37.0&nbsp;ms<br><sub>Rodas4</sub> | 1.45&nbsp;s<br><sub>Radau</sub> |
-| **Van der Pol、μ = 1000**<br><sub>弛張発振器、硬い系</sub> | 2.15&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.38&nbsp;ms**<br><sub>Rodas5P</sub> | 151&nbsp;ms<br><sub>Radau</sub> |
-| **Lorenz 系**<br><sub>カオス、最初の 10 秒、適応的な陽解法で</sub> | ★&nbsp;**0.54&nbsp;ms**<br><sub>Tsit5</sub> | 0.56&nbsp;ms<br><sub>Tsit5</sub> | 10.9&nbsp;ms<br><sub>DOP853</sub> |
-| **熱グリッド、1,024 ノード**<br><sub>32 × 32 の熱容量の格子上の熱伝導、硬い系</sub> | ★&nbsp;**13.9&nbsp;ms**<br><sub>Rodas5P</sub> | 15.1&nbsp;ms<br><sub>Rodas5P</sub> | 104&nbsp;ms<br><sub>Radau</sub> |
+| **Robertson の反応速度論**<br><sub>速度定数が 0.04 から 3·10⁷ にわたる三つの化学種、硬い系の古典的なテスト</sub> | ★&nbsp;**0.79&nbsp;ms**<br><sub>Rodas4</sub> | 1.14&nbsp;ms<br><sub>Rodas5P</sub> | 1.20&nbsp;ms<br><sub>Radau IIA</sub> |
+| **降圧コンバーター**<br><sub>156 スイッチング周期にわたるスイッチング電源</sub> | 6.53&nbsp;ms<br><sub>Rodas4</sub> | 38.1&nbsp;ms<br><sub>Rodas4</sub> | ★&nbsp;**6.27&nbsp;ms**<br><sub>ESDIRK</sub> |
+| **Van der Pol、μ = 1000**<br><sub>弛張発振器、硬い系</sub> | 2.14&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**1.41&nbsp;ms**<br><sub>Rodas5P</sub> | 4.52&nbsp;ms<br><sub>Radau IIA</sub> |
+| **Lorenz 系**<br><sub>カオス、最初の 10 秒、適応的な陽解法で</sub> | ★&nbsp;**0.53&nbsp;ms**<br><sub>Tsit5</sub> | 0.55&nbsp;ms<br><sub>Tsit5</sub> | 1.77&nbsp;ms<br><sub>Tsit5</sub> |
+| **熱グリッド、1,024 ノード**<br><sub>32 × 32 の熱容量の格子上の熱伝導、硬い系</sub> | 13.9&nbsp;ms<br><sub>Rodas5P</sub> | 15.0&nbsp;ms<br><sub>Rodas5P</sub> | ★&nbsp;**13.8&nbsp;ms**<br><sub>ESDIRK</sub> |
 
-<sub>MacBook Air（M1）1 台で、Konjugate 3.0.0 を Julia の DifferentialEquations.jl および SciPy の `solve_ivp` と比較。レポートのうち 5 行です。完全な比較は Konjugate のエクスポートした C++ も含めて 7 問題 × 8 許容誤差からなり、Konjugate が最も遅れをとる箇所も示しています（1,024 ノードのグリッドでの適応手法、Julia の 6.3 ms に対して 10.4 ms）。降圧コンバーターでは、どのツールも方程式から切り替えを見つけます。正確な切り替え時刻を与えると、Julia は 1.6 ms です。各セルはそのツールで最速の手法で、両者とも Rodas4 と Rodas5P を備えています。手法どうしで比べると、Konjugate の Rodas4 は Robertson の反応速度論を Julia の 2.24 ms に対して 0.78 ms で解き、Rodas5P どうしでは Julia の 1.17 ms に対して 0.92 ms です。</sub>
+<sub>MacBook Air（M1）1 台で、Konjugate 3.0.9 を Julia の DifferentialEquations.jl および OpenModelica 1.28（ベータ版）と比較。レポートのうち 5 行です。完全な比較は Konjugate のエクスポートした C++ も含めて 7 問題 × 8 許容誤差からなり、Konjugate が最も遅れをとる箇所も示しています（1,024 ノードのグリッドでの適応手法、OpenModelica の 5.6 ms、Julia の 6.4 ms に対して 10.4 ms）。降圧コンバーターでは、どのツールにも方程式だけを与え、Konjugate と OpenModelica はそこから切り替えを見つけます。正確な切り替え時刻を与えると、Julia は 1.5 ms です。各セルはそのツールで最速の硬い系向け手法で（Lorenz 系では適応型の陽的手法）、Konjugate と Julia はどちらも Rodas4 と Rodas5P、OpenModelica は Radau IIA と ESDIRK を備えています。手法どうしで比べると、Konjugate の Rodas4 は Robertson の反応速度論を Julia の 2.27 ms に対して 0.79 ms で解き、Rodas5P どうしでは Julia の 1.14 ms に対して 0.91 ms です。</sub>
 
 すべての数値、プロット、生データは[ベンチマークレポート](https://web.konjugate.com/benchmarks/)にあります。どう測ったか、そしてどこまで言えるかは [How far can you trust Konjugate's answers?](https://www.konjugate.com/2026/11/how-far-can-you-trust-konjugates_01629947874.html) にあります。テスト一式そのものは [benchmarks/](benchmarks/README.md) にあります。
 

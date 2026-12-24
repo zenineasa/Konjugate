@@ -29,6 +29,9 @@ const ignoredTopLevelDirectories = new Set([
     'scripts',
     'distribution',
     'vcpkgOverlays',
+    // Claude's plugin for Konjugate and its marketplace file, read from the repository by Claude, never by the app.
+    'plugins',
+    '.claude-plugin',
 ]);
 
 // tests/ is otherwise entirely test-authoring machinery that has no business in a package shipped
@@ -213,6 +216,9 @@ export function createPackageOptions({ platform, arch, appVersion, icon, name, a
             // The icons of the files Konjugate opens (scripts/renderFileIcons.mjs): in Resources/ for Info.plist on macOS, in resources\ for the
             // installer's DefaultIcon on Windows; Linux installs its PNGs from assets/icons/files (scripts/createDebPackage.mjs).
             ...(platform === 'darwin' ? ALL_FILE_TYPES.map((type) => `assets/icons/files/${type.icon}.icns`) : []),
+            // `konjugate` on macOS (packaging/macos/bin/konjugate, Contents/Resources/bin/): the script Homebrew's cask and Settings › AI
+            // agents link from PATH, which runs the app by its real path so Electron finds its helper apps.
+            ...(platform === 'darwin' ? ['packaging/macos/bin'] : []),
             ...(platform === 'win32' ? ALL_FILE_TYPES.map((type) => `assets/icons/files/${type.icon}.ico`) : []),
         ],
         ignore: (filePath) => shouldIgnorePackagePath(filePath, { platform, arch }),

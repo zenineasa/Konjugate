@@ -232,6 +232,10 @@ jobs:
               env:
                   APPIMAGE_EXTRACT_AND_RUN: 1
               run: make distributable
+            - name: Check the script that puts Konjugate on PATH
+              if: runner.os == 'Windows'
+              shell: powershell
+              run: packaging/windows/testKonjugatePath.ps1
             - name: Verify Windows installer's silent-install path
               if: runner.os == 'Windows'
               # installer.nsi has never had its /S (unattended) path actually exercised -- reading
@@ -251,8 +255,20 @@ jobs:
                   $installDir = (Get-ItemProperty -Path 'HKLM:\Software\com.konjugate' -Name InstallDir -ErrorAction Stop).InstallDir
                   if (-not (Test-Path (Join-Path $installDir 'Konjugate.exe'))) { Write-Error "Konjugate.exe was not found under the recorded InstallDir after a silent install."; exit 1 }
                   Write-Host "Silent install verified at $installDir"
-                  $uninstaller = Join-Path $installDir 'Uninstall.exe'
-                  Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait
+                  # `konjugate` on the machine's PATH (packaging/windows/konjugatePath.ps1): its folder in the stored value, and the
+                  # command found by a process started with the PATH a new shell would have.
+                  $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+                  $entries = $machinePath -split ';' | ForEach-Object { $_.TrimEnd('\') }
+                  if ($entries -notcontains $installDir.TrimEnd('\')) { Write-Error "The install folder is not on the machine's PATH after install."; exit 1 }
+                  $found = cmd /c "set PATH=$machinePath&& where konjugate" 2>$null | Select-Object -First 1
+                  if (-not $found -or -not $found.EndsWith('Konjugate.exe')) { Write-Error "konjugate is not found on PATH after install (found: $found)."; exit 1 }
+                  Write-Host "konjugate on PATH: $found"
+                  # _?= runs the uninstaller in place, so this waits until it is done; it then leaves itself and the folder behind.
+                  $uninstaller = Join-Path $installDir 'Uninstall Konjugate.exe'
+                  Start-Process -FilePath $uninstaller -ArgumentList '/S', "_?=$installDir" -Wait
+                  $entries = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | ForEach-Object { $_.TrimEnd('\') }
+                  if ($entries -contains $installDir.TrimEnd('\')) { Write-Error "The install folder is still on the machine's PATH after uninstall."; exit 1 }
+                  Write-Host "Uninstall took the folder off PATH"
             - name: Verify packaged engine
               run: make verifyPackagedEngine
             # The command line with the packaged app's own executable (scripts/testPackagedCli.mjs), `konjugate --cli mcp` among it

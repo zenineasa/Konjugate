@@ -111,6 +111,8 @@ test('Electron Packager options retain resources and macOS bundle ID', () => {
         'assets/icons/files/fmu.icns',
         'assets/icons/files/kja.icns',
         'assets/icons/files/kjp.icns',
+        // The `konjugate` command's script, in Contents/Resources/bin/ (packaging/macos/bin/konjugate).
+        'packaging/macos/bin',
     ]);
     assert.equal(options.ignore('/node_modules/bufferutil/prebuilds/darwin-arm64/bufferutil.node'), false);
     assert.equal(options.ignore('/node_modules/bufferutil/prebuilds/win32-x64/bufferutil.node'), true);
@@ -122,7 +124,7 @@ test('Electron Packager options retain resources and macOS bundle ID', () => {
 
 test('Electron Packager leaves build files and dependency sources, maps and docs out of the app', () => {
     for (const excluded of [
-        '/scripts/buildEngine.mjs', '/distribution/snap/snapcraft.yaml', '/vcpkgOverlays/x', '/Makefile', '/package-lock.json', '/ReadMe.md', '/ThirdPartyNotices.md',
+        '/scripts/buildEngine.mjs', '/distribution/snap/snapcraft.yaml', '/vcpkgOverlays/x', '/plugins/claude/konjugate/README.md', '/.claude-plugin/marketplace.json', '/Makefile', '/package-lock.json', '/ReadMe.md', '/ThirdPartyNotices.md',
         '/node_modules/three/build/three.module.js.map', '/node_modules/foo/index.d.ts', '/node_modules/foo/src/index.ts', '/node_modules/foo/README.md', '/node_modules/foo/CHANGELOG.md', '/node_modules/foo/History',
         '/node_modules/@types/node/index.d.ts', '/node_modules/three/src/Three.js', '/node_modules/three/build/three.webgpu.js', '/node_modules/@cortex-js/compute-engine/dist/types/x.d.ts',
     ]) assert.equal(shouldIgnorePackagePath(excluded, { platform: 'darwin', arch: 'arm64' }), true, excluded);

@@ -875,6 +875,12 @@
                             <p id="agentsLinkStatus" class="settingsNote" role="status"></p>
                             <p class="settingsNote" data-i18n="settings.agents.openProjectsNote">A project marked confidential, or kept with a password, is shown to an agent only once you agree. The agent connects through this computer only, never the network.</p>
                         </section>
+                        <section id="agentsCommandSection" class="settingsSection" hidden>
+                            <h3 class="settingsSectionTitle" data-i18n="settings.agents.command.title">The konjugate command</h3>
+                            <div class="settingsCard">
+                                <div class="settingsItem"><div class="settingsItemText"><span id="agentsCommandState" class="settingsItemLabel"></span><small class="settingsItemHint" data-i18n="settings.agents.command.hint">Claude’s plugin for Konjugate, and any terminal, start Konjugate by this name.</small></div><div class="settingsItemControl"><button id="agentsCommandAdd" class="settingsButton" type="button" hidden></button><button id="agentsCommandRemove" class="settingsButton" type="button" data-i18n="settings.agents.command.remove" hidden>Remove</button></div></div>
+                            </div>
+                        </section>
                         <section class="settingsSection">
                             <h3 class="settingsSectionTitle" data-i18n="settings.agents.claudeCode">Claude Code</h3>
                             <div class="settingsCard">

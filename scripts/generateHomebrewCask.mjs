@@ -87,8 +87,9 @@ cask "konjugate" do
 
     app "Konjugate.app"
     # \`konjugate\` on PATH, as the snap and the Microsoft Store give it: the command line (\`konjugate --cli ...\`,
-    # docs/engineCli.md), Konjugate's MCP server for an AI agent (\`konjugate --cli mcp\`) among it.
-    binary "#{appdir}/Konjugate.app/Contents/MacOS/Konjugate", target: "konjugate"
+    # docs/engineCli.md), Konjugate's MCP server for an AI agent (\`konjugate --cli mcp\`) among it. The app's own script, which runs
+    # it by its real path: a link straight to Contents/MacOS/Konjugate leaves Electron unable to find its helper apps.
+    binary "#{appdir}/Konjugate.app/Contents/Resources/bin/konjugate", target: "konjugate"
 
     zap trash: [
       "~/Library/Application Support/Konjugate",

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Copyright © 2026 Zenin Easa Panthakkalakath
+#
+# `konjugate` on macOS: the app's command line (docs/engineCli.md) and the MCP server an AI agent's client starts as
+# `konjugate --cli mcp`. Shipped in Konjugate.app/Contents/Resources/bin/ and linked from PATH by Homebrew's cask and by Settings ›
+# AI agents › Add the konjugate command. A link straight to Contents/MacOS/Konjugate starts Electron by the link's path, where it does
+# not find its helper apps ("Unable to find helper app"); this script runs the app by its real path instead.
+here=$(dirname "$(realpath "$0")")
+exec "$here/../../MacOS/Konjugate" "$@"

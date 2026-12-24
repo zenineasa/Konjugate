@@ -92,10 +92,10 @@ konjugate --cli mcp [--workspace <folder>]
 In the development tree (unpackaged), invoke it as `electron . --cli run ...` from the repo root; the packaged/installed `konjugate` binary accepts the same `--cli run|validate|cat ...` arguments directly. Call the app's own executable, not a shortcut or `open`, so that output streams back and the exit code is the run's:
 
 ```bash
-# macOS (installed with Homebrew, `konjugate` is on PATH)
+# macOS (installed with Homebrew, or after Settings › AI agents › Add the konjugate command, `konjugate` is on PATH)
 /Applications/Konjugate.app/Contents/MacOS/Konjugate --cli run model.kjt --target-time 30 --output-csv result.csv
 
-# Windows
+# Windows (the installer, Chocolatey and the Microsoft Store put `konjugate` on PATH)
 Konjugate.exe --cli run model.kjt --target-time 30 --output-csv result.csv
 
 # Linux: the apt package puts konjugate on PATH; an AppImage is run directly

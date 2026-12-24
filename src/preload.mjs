@@ -201,6 +201,10 @@ contextBridge.exposeInMainWorld('projectFiles', {
 contextBridge.exposeInMainWorld('agentConnection', {
     describe: () => ipcRenderer.invoke('agentConnectionDescribe'),
     openFolder: () => ipcRenderer.invoke('agentConnectionOpenFolder'),
+    // The konjugate command on macOS (src/konjugateCommand.mjs): its status, and adding or removing it as an administrator.
+    commandStatus: () => ipcRenderer.invoke('agentCommandStatus'),
+    addCommand: () => ipcRenderer.invoke('agentCommandAdd'),
+    removeCommand: () => ipcRenderer.invoke('agentCommandRemove'),
     // The Welcome window's "Use with an AI agent" asks this window to show the page.
     onOpenSettings: (callback) => ipcRenderer.on('agentConnectionOpenSettings', () => callback()),
     // Agents on the project open in this window (src/agentLinkMain.mjs, stage 2): a request is answered with respond, and may be

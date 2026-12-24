@@ -66,6 +66,10 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 Zenin Easa Panthakkalakath"
 !insertmacro MUI_LANGUAGE "English"
 
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
+; The uninstaller's name has the app's in it: the install folder is on PATH (below), where a plain Uninstall.exe would be a command
+; named "uninstall" in every shell.
+!define UNINSTALLER "Uninstall ${APP_NAME}.exe"
+!define POWERSHELL "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
 
 Section "-Application" SecApp
   SetRegView 64
@@ -74,18 +78,19 @@ Section "-Application" SecApp
   File /r "${SOURCE_DIR}\*"
 
   WriteRegStr HKLM "Software\${APP_ID}" "InstallDir" "$INSTDIR"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  Delete "$INSTDIR\Uninstall.exe" ; an earlier version's uninstaller, before it was named for the app
+  WriteUninstaller "$INSTDIR\${UNINSTALLER}"
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe"
-  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk" "$INSTDIR\${UNINSTALLER}"
   CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe"
 
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "Publisher" "Zenin Easa Panthakkalakath"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${APP_NAME}.exe"
-  WriteRegStr HKLM "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKLM "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\${UNINSTALLER}"'
   WriteRegStr HKLM "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoRepair" 1
@@ -138,11 +143,26 @@ Section "-Application" SecApp
   WriteRegStr HKCR "konjugate\DefaultIcon" "" "$INSTDIR\${APP_NAME}.exe,0"
   WriteRegStr HKCR "konjugate\shell\open\command" "" '"$INSTDIR\${APP_NAME}.exe" "%1"'
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)' ; SHCNE_ASSOCCHANGED, SHCNF_IDLIST
+
+  ; `konjugate` on PATH, as Homebrew, apt, the snap and the Microsoft Store give it: the command line (docs/engineCli.md) and the MCP
+  ; server an AI agent's client starts as `konjugate --cli mcp`, which Claude's plugin for Konjugate names by that command alone. The
+  ; folder goes on the machine's PATH, as this install is for every user; packaging/windows/konjugatePath.ps1 says why it is a script.
+  ; A failure is reported in the details and does not stop the install: the app works without it.
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\konjugatePath.ps1" "packaging\windows\konjugatePath.ps1"
+  nsExec::ExecToLog '"${POWERSHELL}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\konjugatePath.ps1" -Add -Folder "$INSTDIR"'
+  Pop $0
+  StrCmp $0 "0" +2
+    DetailPrint "Konjugate's folder could not be put on PATH ($0); start it by its full path, $INSTDIR\${APP_NAME}.exe."
 SectionEnd
 
 Section "Uninstall"
   SetRegView 64
   SetShellVarContext all
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\konjugatePath.ps1" "packaging\windows\konjugatePath.ps1"
+  nsExec::ExecToLog '"${POWERSHELL}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\konjugatePath.ps1" -Remove -Folder "$INSTDIR"'
+  Pop $0
   RMDir /r "$INSTDIR"
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"

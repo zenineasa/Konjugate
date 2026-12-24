@@ -20,6 +20,7 @@ import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiEx
 import { executionProjectDocument } from './subsystems.mjs';
 import { applyRootPortSignals } from './components.mjs';
 import { agentConnection } from './mcpServer/connection.mjs';
+import { administratorScript, cancelledByPerson, commandStatus, linkCommand, unlinkCommand } from './konjugateCommand.mjs';
 import { defaultWorkspace as defaultAgentWorkspace } from './mcpServer/workspace.mjs';
 import { installAgentLink } from './agentLinkMain.mjs';
 import { engineDocument } from './edgeGroups.mjs';
@@ -4313,6 +4314,32 @@ ipcMain.handle('agentConnectionDescribe', async () => {
 // Agents on the projects open in this app's windows (src/agentLinkMain.mjs, docs/proposals/mcpServer.md, stage 2): listening from the
 // first window on, until the app quits or Settings › AI agents turns it off. Never in --cli mode, which is the server's side.
 let agentLinkInstance = null;
+// Settings › AI agents › The konjugate command (src/konjugateCommand.mjs): on macOS, `konjugate` on PATH for the app dragged from its
+// disk image, as Homebrew's cask gives it, so Claude's plugin for Konjugate, which starts `konjugate --cli mcp`, finds it. Adding and
+// removing link /usr/local/bin/konjugate as an administrator, after macOS asks for the password; a cancelled prompt changes nothing.
+const konjugateCommandStatus = () => commandStatus({ platform: process.platform, packaged: app.isPackaged, executable: process.execPath, resourcesPath: process.resourcesPath });
+async function runAsAdministrator(command, prompt) {
+    try {
+        await new Promise((resolve, reject) => execFile('/usr/bin/osascript', administratorScript(command, prompt), (error) => (error ? reject(error) : resolve())));
+        return true;
+    } catch (error) {
+        if (cancelledByPerson(error)) return false;
+        throw new LocalizedError('settings.agents.command.failed', { reason: String(error?.message ?? error).split('\n').pop() });
+    }
+}
+ipcMain.handle('agentCommandStatus', () => konjugateCommandStatus());
+ipcMain.handle('agentCommandAdd', async () => {
+    const status = await konjugateCommandStatus();
+    if (status.state !== 'missing' && status.state !== 'elsewhere') return status;
+    await runAsAdministrator(linkCommand(status.script), t('settings.agents.command.addPrompt'));
+    return konjugateCommandStatus();
+});
+ipcMain.handle('agentCommandRemove', async () => {
+    const status = await konjugateCommandStatus();
+    if (!(status.state === 'ready' && status.removable)) return status;
+    await runAsAdministrator(unlinkCommand(), t('settings.agents.command.removePrompt'));
+    return konjugateCommandStatus();
+});
 ipcMain.handle('agentConnectionOpenFolder', async () => {
     const folder = defaultAgentWorkspace();
     await mkdir(folder, { recursive: true });

@@ -13781,6 +13781,7 @@ async function refreshAgentSettings() {
         $('#agentsConfiguration').textContent = agentConnectionShown.configuration;
         $('#agentsStatus').textContent = '';
         showAgentLinkStatus(await window.agentConnection.linkStatus());
+        showAgentCommand(await window.agentConnection.commandStatus?.());
     } catch (error) {
         $('#agentsStatus').textContent = localizedMessage(error);
     }
@@ -13803,6 +13804,32 @@ const copyAgentText = async (text) => {
 };
 $('#agentsCopyClaudeCode')?.addEventListener('click', () => { void copyAgentText(agentConnectionShown?.claudeCode); });
 $('#agentsCopyConfiguration')?.addEventListener('click', () => { void copyAgentText(agentConnectionShown?.configuration); });
+// "The konjugate command", on macOS only (src/konjugateCommand.mjs): whether `konjugate` on PATH runs this copy, and the button that adds
+// it, points it here, or removes the one Settings made.
+function showAgentCommand(status) {
+    const section = $('#agentsCommandSection');
+    if (!section) return;
+    section.hidden = !status || status.state === 'unavailable';
+    if (section.hidden) return;
+    const add = $('#agentsCommandAdd');
+    const states = {
+        ready: t('settings.agents.command.ready', { path: status.path }),
+        missing: t('settings.agents.command.missing'),
+        elsewhere: t('settings.agents.command.elsewhere', { path: status.path }),
+        taken: t('settings.agents.command.taken', { path: status.path }),
+        moveFirst: t('settings.agents.command.moveFirst')
+    };
+    $('#agentsCommandState').textContent = states[status.state] ?? '';
+    add.hidden = status.state !== 'missing' && status.state !== 'elsewhere';
+    add.textContent = status.state === 'elsewhere' ? t('settings.agents.command.pointHere') : t('settings.agents.command.add');
+    $('#agentsCommandRemove').hidden = !(status.state === 'ready' && status.removable);
+}
+const changeAgentCommand = (change) => {
+    $('#agentsStatus').textContent = '';
+    change().then(showAgentCommand, (error) => { $('#agentsStatus').textContent = localizedMessage(error); });
+};
+$('#agentsCommandAdd')?.addEventListener('click', () => changeAgentCommand(() => window.agentConnection.addCommand()));
+$('#agentsCommandRemove')?.addEventListener('click', () => changeAgentCommand(() => window.agentConnection.removeCommand()));
 $('#agentsOpenFolder')?.addEventListener('click', () => {
     window.agentConnection.openFolder().catch((error) => { $('#agentsStatus').textContent = localizedMessage(error); });
 });

@@ -3510,6 +3510,8 @@ export async function runInteractionTests(driver) {
         const claudeCode = await evaluate(window, `document.querySelector('#agentsClaudeCodeCommand').textContent`);
         assert.match(claudeCode, /^claude mcp add konjugate -- .+ --cli mcp$/, 'The app\'s own command line, `konjugate --cli mcp`.');
         assert.match(await evaluate(window, `document.querySelector('#agentsFolderPath').textContent`), /Konjugate agent$/);
+        // The konjugate command (src/konjugateCommand.mjs) is for the macOS app as packaged; this run, the repository's, has none to offer.
+        assert.equal(await evaluate(window, `document.querySelector('#agentsCommandSection').hidden`), true, 'The konjugate command is offered outside the packaged macOS app.');
         const { mcpServers: { konjugate: server } } = JSON.parse(await evaluate(window, `document.querySelector('#agentsConfiguration').textContent`));
         await evaluate(window, `document.querySelector('#settingsClose').click()`);
         await waitFor(window, `!document.querySelector('#settingsDialog').open`, 'Settings did not close.');

@@ -2774,6 +2774,13 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .passwordDialog.settingsSheet :is(.settingsNote, .assistantConfigurationStatus).error { color: #d48288; }
 /* The endpoint's flag sits inside the configuration's card, under its field: inset as the card's items are. */
 .passwordDialog.settingsSheet #assistantEndpointFlag { margin: -2px 0 0; padding: 0 12px 9px; }
+/* A connection's protection (src/connectionMark.mjs): an icon and its sentence, red where it is not encrypted, yellow where it is more
+   weakly than it could be, plain where the protocol has no encryption. */
+.connectionMark:not([hidden]) { display: flex; gap: 5px; align-items: baseline; }
+.connectionMarkIcon { flex: none; }
+.passwordDialog.settingsSheet #assistantEndpointSecurity { margin: -2px 0 0; padding: 0 12px 9px; }
+.passwordDialog.settingsSheet .connectionMark.red, .connectionMark.red { color: #d48288; }
+.passwordDialog.settingsSheet .connectionMark.yellow, .connectionMark.yellow { color: #d6a35f; }
 .settingsSectionActions { display: flex; gap: 6px; margin-top: 8px; }
 .settingsUnit { color: #8aa0aa; font-size: 9px; }
 .settingsBadge { color: #66c8bf; font-size: 7px; font-style: normal; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }

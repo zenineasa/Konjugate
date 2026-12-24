@@ -26,6 +26,8 @@ import { ProgramSourceSection, ProgramSummaryView } from './programSourceSection
 import { programStatusKey } from './programSummary.mjs';
 import { compareSspRuns, compareWithOriginal } from '../fmuComparison.mjs';
 import { endpointFlag, endpointReach, staysOffInternet } from '../endpointReach.mjs';
+import { connectionSecurity } from '../connectionSecurity.mjs';
+import { showConnectionMark } from '../connectionMark.mjs';
 import { fmuReplacementPlan, instanceOutputPorts, instanceRunByPortName, nestedDefinitionOf, nestedReplacementReach, replaceInstanceWithFmu } from '../fmuReplacement.mjs';
 import { bindPort, entryIndexByKey, referenceToProviderBinding, sourceTermReferenceToBinding } from '../programBinding.mjs';
 import { measuredAt, objectivePorts } from '../objectiveTest.mjs';
@@ -19640,14 +19642,18 @@ function syncAssistantProviderFields({ replaceEndpoint = false } = {}) {
     syncAssistantEndpointFlag();
 }
 
-// Plain HTTP is allowed to any address; one across the internet is flagged as unencrypted, and an Ollama on the internet as
-// outside the person's network (a hosted provider at its own HTTPS address is not flagged).
+// Plain HTTP is allowed to any address. One that leaves this computer unencrypted, on the network or across the internet, has the red
+// mark of docs/proposals/connectionSecurity.md (src/connectionSecurity.mjs decides it); an Ollama on the internet over HTTPS keeps its
+// own note, about privacy rather than encryption (a hosted provider at its own HTTPS address has neither).
 function syncAssistantEndpointFlag() {
     const provider = selectedProviderDescriptor();
-    const flag = provider && !provider.vendorTool ? endpointFlag($('#assistantConfigurationEndpoint').value.trim(), provider.locality) : null;
+    const endpoint = $('#assistantConfigurationEndpoint').value.trim();
+    const shown = provider && !provider.vendorTool;
+    showConnectionMark($('#assistantEndpointSecurity'), shown ? connectionSecurity({ kind: 'http', address: endpoint }) : null, t);
+    const flag = shown && endpointFlag(endpoint, provider.locality) === 'internet' ? 'internet' : null;
     $('#assistantEndpointFlag').hidden = !flag;
     $('#assistantEndpointFlag').dataset.flag = flag ?? '';
-    $('#assistantEndpointFlag').textContent = flag ? t(flag === 'unencrypted' ? 'settings.assistant.endpointUnencrypted' : 'settings.assistant.endpointInternet') : '';
+    $('#assistantEndpointFlag').textContent = flag ? t('settings.assistant.endpointInternet') : '';
 }
 
 function syncAssistantThinkNote() {

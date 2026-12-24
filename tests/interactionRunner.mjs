@@ -1681,17 +1681,24 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#addNetworkOllama').click()`);
         assert.deepEqual(await evaluate(window, `[document.querySelector('#assistantConfigurationProvider').value, document.querySelector('#assistantConfigurationEndpoint').value, document.querySelector('#assistantConfigurationEndpoint').placeholder, document.querySelector('#assistantConfigurationName').value, document.activeElement?.id]`),
             ['ollama', '', 'http://192.168.1.20:11434', tr('settings.assistant.ollamaElsewhere'), 'assistantConfigurationEndpoint']);
-        // Plain HTTP is taken to any address. One on the network is not flagged; across the internet it is flagged as unencrypted, and
-        // an Ollama on the internet over HTTPS as outside the network.
+        // Plain HTTP is taken to any address. One that leaves this computer unencrypted has the red mark, its icon and a sentence
+        // (docs/proposals/connectionSecurity.md): on the network as across the internet, each saying where; an Ollama on the internet
+        // over HTTPS keeps its own note, about privacy. This computer is never marked.
         const typeEndpoint = async (endpoint) => {
             await evaluate(window, `(() => { const field = document.querySelector('#assistantConfigurationEndpoint'); field.value = ${pageLiteral(endpoint)}; field.dispatchEvent(new Event('input')); })()`);
-            return evaluate(window, `(() => { const flag = document.querySelector('#assistantEndpointFlag'); return flag.hidden ? null : [flag.dataset.flag, flag.textContent]; })()`);
+            return evaluate(window, `(() => {
+                const mark = document.querySelector('#assistantEndpointSecurity');
+                const flag = document.querySelector('#assistantEndpointFlag');
+                return { mark: mark.hidden ? null : [mark.dataset.level, mark.querySelector('.connectionMarkIcon')?.textContent, mark.querySelector('.connectionMarkText')?.textContent, mark.getAttribute('role')], flag: flag.hidden ? null : [flag.dataset.flag, flag.textContent] };
+            })()`);
         };
-        assert.equal(await typeEndpoint('http://192.168.1.20:11434'), null, 'An Ollama on the network was flagged.');
-        assert.deepEqual(await typeEndpoint('http://ollama.example.com:11434'), ['unencrypted', tr('settings.assistant.endpointUnencrypted')]);
-        assert.deepEqual(await typeEndpoint('https://ollama.example.com'), ['internet', tr('settings.assistant.endpointInternet')]);
+        assert.deepEqual(await typeEndpoint('http://192.168.1.20:11434'), { mark: ['red', '⛔', tr('common.connectionSecurity.unencryptedNetwork'), 'status'], flag: null }, 'An Ollama on the network over plain HTTP had no red mark.');
+        assert.equal(await isRenderedVisible(window, '#assistantEndpointSecurity'), true);
+        assert.deepEqual(await typeEndpoint('http://ollama.example.com:11434'), { mark: ['red', '⛔', tr('settings.assistant.endpointUnencrypted'), 'status'], flag: null });
+        assert.deepEqual(await typeEndpoint('https://ollama.example.com'), { mark: null, flag: ['internet', tr('settings.assistant.endpointInternet')] });
         assert.equal(await isRenderedVisible(window, '#assistantEndpointFlag'), true);
-        assert.equal(await typeEndpoint('http://workstation.local:11434'), null);
+        assert.deepEqual(await typeEndpoint('http://workstation.local:11434'), { mark: ['red', '⛔', tr('common.connectionSecurity.unencryptedNetwork'), 'status'], flag: null });
+        assert.deepEqual(await typeEndpoint('http://127.0.0.1:11434'), { mark: null, flag: null }, 'An Ollama on this computer was marked.');
         await evaluate(window, `(() => { window.confirm = () => true; document.querySelector('#assistantConfigurationBack').click(); })()`);
         await evaluate(window, `document.querySelector('#assistantTabKeys').click()`);
         assert.equal(await evaluate(window, `document.querySelector('#assistantKeySection').checkVisibility()`), true, 'Use an API key was not shown on its tab.');

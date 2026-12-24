@@ -84,6 +84,21 @@ test('a pasted relationship keeps its program and its description but not its gr
     assert.deepEqual(pasted.waypoints, []);
 });
 
+// A state's initial value taken from a document (docs/proposals/assistantDocuments.md): the card reads `source` from the live
+// definition, as it does a parameter's, so it is a field of the state there, not one of its unknown fields; and it is written
+// first, where it was while it was kept among them, so a project saves to the same bytes.
+test('a state\'s source is on the live definition, and written back first, byte for byte', () => {
+    const source = { documentId: 1, page: 2, quote: 'Rated temperature 298.15 K' };
+    const sourced = { ...node, states: [{ source, id: 2, name: 'Current', symbol: 'current', initialValue: 1.5, unit: 'A', kind: 'update' }] };
+    const definition = nodeFromDocument(sourced, context);
+    assert.deepEqual(definition.states[0].source, source);
+    assert.equal(definition.states[0].extraFields, undefined);
+    const written = nodeToDocument(definition, context);
+    assert.equal(JSON.stringify(written.states), JSON.stringify(sourced.states));
+    written.states[0].source.page = 3;
+    assert.equal(definition.states[0].source.page, 2, 'The written source is not shared with the live definition.');
+});
+
 test('fields the codec has never heard of survive and are not shared with the live definition', () => {
     const definition = nodeFromDocument(node, context);
     assert.deepEqual(definition.extraFields, { futureNodeField: { added: 'later' } });

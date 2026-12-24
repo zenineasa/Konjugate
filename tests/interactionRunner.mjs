@@ -2303,6 +2303,33 @@ export async function runInteractionTests(driver) {
             const cited = await evaluate(window, `window.konjugateAssistant.getModelSummary().nodes.flatMap((node) => node.states).find((state) => state.source)`);
             assert.equal(cited?.initialValue, 318);
             assert.deepEqual(cited?.source, { document: 1, page: 2 });
+            // The state's card says where its starting value came from, as a parameter's row does (issue #8), and a hand edit of the
+            // value leaves it saying it was changed by hand; Undo brings the source back.
+            const sourcedNode = await evaluate(window, `window.__debugProject.serialize().nodes.find((node) => node.states.some((state) => state.source))`);
+            const sourcedState = sourcedNode.states.find((state) => state.source);
+            const stateLine = `document.querySelector('#nodeEditorStates .stateCard[data-symbol="${sourcedState.symbol}"] .valueSourceLine')`;
+            const sourcedLabel = `[...document.querySelectorAll('.objectLabel')].find((label) => label.querySelector('strong')?.textContent === ${pageLiteral(sourcedNode.name)})`;
+            // The viewer's window was in front: the project window is brought back, and draws its labels again once it is shown.
+            await window.focus();
+            await waitFor(window, `!document.hidden && Boolean(${sourcedLabel})`, 'The sourced state\'s node had no label on the canvas.');
+            await evaluate(window, `${sourcedLabel}.click()`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${pageLiteral(sourcedNode.name)}`, 'The sourced state\'s node did not open.');
+            await openStateFields(window, sourcedState.symbol);
+            await waitFor(window, `Boolean(${stateLine})`, 'The state\'s card did not say where its starting value came from.');
+            assert.equal(await evaluate(window, `${stateLine}.querySelector('.documentSource').textContent`), tr('documents.from', { name: 'battery-datasheet.pdf', page: 2 }));
+            assert.equal(await isRenderedVisible(window, `#nodeEditorStates .stateCard[data-symbol="${sourcedState.symbol}"] .valueSourceLine`), true);
+            await evaluate(window, `(() => { const field = document.querySelector('#nodeEditorStates .stateCard[data-symbol="${sourcedState.symbol}"] input[data-field="value"]'); field.value = '320'; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await waitFor(window, `${stateLine}?.querySelector('.changedByHand')?.textContent === ${trIn('documents.changedByHand', { name: 'battery-datasheet.pdf' })}`, 'A hand edit of the state\'s value did not say it was changed by hand.');
+            // Undo closes the editor; opened again, the card has the source back.
+            await evaluate(window, `document.querySelector('#undoButton').click()`);
+            await waitFor(window, `window.__debugProject.serialize().nodes.flatMap((node) => node.states).some((state) => state.symbol === ${pageLiteral(sourcedState.symbol)} && state.initialValue === 318 && state.source?.quote)`, 'Undo did not bring the state\'s value and source back.');
+            if (await evaluate(window, `document.querySelector('#nodeEditor').classList.contains('hidden')`)) {
+                await waitFor(window, `Boolean(${sourcedLabel})`, 'The sourced state\'s node had no label on the canvas.');
+                await evaluate(window, `${sourcedLabel}.click()`);
+                await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The sourced state\'s node did not open again.');
+            }
+            await openStateFields(window, sourcedState.symbol);
+            await waitFor(window, `${stateLine}?.querySelector('button.documentSource')?.textContent === ${trIn('documents.from', { name: 'battery-datasheet.pdf', page: 2 })}`, 'Undo did not bring the state\'s source back on its card.');
             await evaluate(window, `document.querySelector('#assistantDocumentList .assistantDocumentRemove').click()`);
             assert.equal(await evaluate(window, `window.konjugateAssistant.getDocuments().length`), 1, 'A document a value cites was taken out of the list.');
             await evaluate(window, `document.querySelector('#undoButton').click()`);

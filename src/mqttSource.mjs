@@ -54,13 +54,26 @@ export function unreachableBroker(url, error) {
     return t('liveTwin.source.couldNotConnect', { url, reason: message || String(error) });
 }
 
-export async function listenToBroker(url, { seconds = 3, filter = '#', options = {}, connect = mqtt.connectAsync } = {}) {
+// The TLS a client agreed with its broker, as connectionSecurity reads it (docs/proposals/connectionSecurity.md): { protocol, group }
+// for mqtts://, whose stream is a TLS socket; null for a plain connection, or one over WebSocket, whose socket the client does not show.
+export function brokerTls(client) {
+    const stream = client?.stream;
+    if (typeof stream?.getProtocol !== 'function') return null;
+    const protocol = stream.getProtocol();
+    if (!protocol) return null;
+    return { protocol, group: stream.getEphemeralKeyInfo?.()?.name ?? null };
+}
+
+// onTls(tls) is called once the broker has answered, with brokerTls's answer, when there is one.
+export async function listenToBroker(url, { seconds = 3, filter = '#', options = {}, connect = mqtt.connectAsync, onTls = () => {} } = {}) {
     let client;
     try {
         client = await connect(url, { connectTimeout: 5000, reconnectPeriod: 0, ...options });
     } catch (error) {
         throw new Error(unreachableBroker(url, error));
     }
+    const tls = brokerTls(client);
+    if (tls) onTls(tls);
     const heard = new Map();
     client.on('message', (topic, payload) => {
         const reading = parseMqttPayload(payload, Date.now() / 1000);
@@ -83,8 +96,9 @@ export async function listenToBroker(url, { seconds = 3, filter = '#', options =
 }
 
 // Follows topics as signals. signals: [{ topic, name, role, unit }]. onHeader(header) is called once, at once; onObservations
-// with each batch of readings (gathered for `batchMilliseconds`, so a burst becomes one batch); onError if the connection fails.
-export function followMqtt(url, { signals, options = {}, onHeader = () => {}, onObservations = () => {}, onError = () => {}, batchMilliseconds = 20, now = () => Date.now(), connect = mqtt.connectAsync }) {
+// with each batch of readings (gathered for `batchMilliseconds`, so a burst becomes one batch); onError if the connection fails; onTls
+// with the TLS agreed (brokerTls), once connected over TLS.
+export function followMqtt(url, { signals, options = {}, onHeader = () => {}, onObservations = () => {}, onError = () => {}, onTls = () => {}, batchMilliseconds = 20, now = () => Date.now(), connect = mqtt.connectAsync }) {
     // On a whole second, so readings stamped on whole seconds come out as exact times, not 60.0000000000018.
     const epoch = Math.floor(now() / 1000) * 1000;
     const byTopic = new Map(signals.map((signal) => [signal.topic, signal]));
@@ -108,6 +122,8 @@ export function followMqtt(url, { signals, options = {}, onHeader = () => {}, on
     let client = null;
     const connected = (async () => {
         client = await connect(url, { connectTimeout: 5000, ...options });
+        const tls = brokerTls(client);
+        if (tls) onTls(tls);
         client.on('message', (topic, payload) => {
             const signal = byTopic.get(topic);
             if (!signal) return;

@@ -16,6 +16,8 @@ import { isStateStrip } from '../twinTabs.mjs';
 import { createHumanInput } from '../renderer/humanInput.mjs';
 import { createSteering } from '../renderer/inputSteering.mjs';
 import { formatNumber, listSeparator, t } from '../i18n.mjs';
+import { connectionSecurity } from '../connectionSecurity.mjs';
+import { showConnectionMark } from '../connectionMark.mjs';
 
 const keptCycles = 1000;
 // Readings of a signal held here, between this many and twice as many: what came before them is read from the twin's record to be drawn.
@@ -192,6 +194,7 @@ export function openRoom(run) {
     $('#healthTwin').textContent = settings.timingFromReadings ? t('twin.room.startingReadingPace') : t('twin.room.starting');
     $('#healthSource').className = 'healthItem';
     $('#healthSource').textContent = run.sourceLabel;
+    showRoomSecurity();
     $('#healthDrift').textContent = '';
     $('#roomStatus').textContent = '';
     $('#modelBanner').hidden = true;
@@ -1709,8 +1712,27 @@ async function askOlder() {
     if (twin === asked) renderView();
 }
 
+// The running source's protection, under the room's toolstrip while it is true (docs/proposals/connectionSecurity.md): decided as the
+// setup's card decided it, and again once an encrypted broker says which TLS it agreed.
+function sourceSecurity(source, tls) {
+    if (source.kind === 'mqtt') return connectionSecurity({ kind: 'mqtt', address: source.url, tls });
+    if (source.kind === 'opcua') return connectionSecurity({ kind: 'opcua', address: source.url, security: source.security });
+    if (source.kind === 'modbus') return connectionSecurity({ kind: 'modbus', address: source.device?.host ?? '', transport: source.device?.transport ?? 'tcp' });
+    if (source.kind === 'bacnet') return connectionSecurity({ kind: 'bacnet', address: source.device?.address ?? '' });
+    return null;
+}
+function showRoomSecurity() {
+    // Said while the connection is open: a stopped twin has closed it.
+    showConnectionMark($('#roomSecurity'), twin?.running ? sourceSecurity(twin.run.source, twin.tls) : null, t);
+}
+
 export function handleEvent(update) {
     if (!twin) return;
+    if (update.type === 'tls') {
+        twin.tls = update.tls;
+        showRoomSecurity();
+        return;
+    }
     if (update.type === 'cycle') {
         const { stats, cycle } = update;
         twin.cycles.push(cycle);
@@ -1780,6 +1802,7 @@ export function handleEvent(update) {
         // A move still waiting to be drawn is drawn now: the end is seen as it is.
         if (viewTimer !== null) renderView();
         twin.running = false;
+        showRoomSecurity();
         twin.ended = update.reason;
         twin.recordedTo = update.recordedTo ?? null;
         // A twin that stopped on an error has said why (the end that follows it does not say it again over the reason).
@@ -1804,6 +1827,7 @@ export function handleEvent(update) {
     } else if (update.type === 'error') {
         if (viewTimer !== null) renderView();
         twin.running = false;
+        showRoomSecurity();
         twin.failed = update.message;
         $('#healthTwin').className = 'healthItem bad';
         $('#healthTwin').textContent = t('twin.room.stoppedBecause', { message: update.message });

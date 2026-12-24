@@ -250,6 +250,8 @@ export class LiveTwin {
                 ...(clock ? { now: () => clock.start + (Date.now() - clock.realStart) * clock.speed } : {}),
                 // What a polled source has to say while it runs (a device stopped answering, and answers again): the twin's events.
                 onNote: (message) => { if (!this.#stopped) this.#onEvent({ type: 'note', message }); },
+                // The TLS an encrypted broker agreed: the control room shows the connection's protection with it.
+                onTls: (tls) => { if (!this.#stopped) this.#onEvent({ type: 'tls', tls }); },
                 onHeader: (header) => {
                     onHeader(header);
                     if (source.recordTo) {

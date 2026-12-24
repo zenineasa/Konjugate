@@ -18,7 +18,7 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import { mulberry32, gaussianFrom, buildThermalSystemCsv } from './fixtures/thermalSystemCsv.mjs';
 import { unzipSync, zipSync } from 'fflate';
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { decodeProjectFile, encodeProjectFile } from '../src/projectFile.mjs';
 import { arrayParameterIds, detachArrayMember, fileFormOfHeld, heldRelationshipArrays, packRelationshipArrays, storeAsRelationshipArray } from '../src/relationshipArrays.mjs';
 import { describeComponentDocument as describeInV1, placeComponentAsReleased as placeInV1 } from './fixtures/olderVersions/v1.4.15/readers/componentPlacement.mjs';
@@ -12261,10 +12261,13 @@ export async function runInteractionTests(driver) {
     await run('a live twin follows an MQTT broker: listening finds the topics, and what arrives is recorded', async () => {
         // A broker in this process, and a gateway publishing the tank's readings as a lab's would: one topic each, JSON with the
         // reading's own time, a minute of the tank every 20 ms, for as long as the test needs.
+        // On this computer's own address on its network where it has one, so the control room shows the red mark a broker reached
+        // unencrypted over the network has (docs/proposals/connectionSecurity.md); on the loopback, which is never marked, otherwise.
+        const ownNetworkAddress = Object.values(networkInterfaces()).flat().find((entry) => entry?.family === 'IPv4' && !entry.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(entry.address))?.address ?? null;
         const broker = await Aedes.createBroker();
         const server = createServer(broker.handle);
-        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-        const url = `mqtt://127.0.0.1:${server.address().port}`;
+        await new Promise((resolve) => server.listen(0, ownNetworkAddress ?? '127.0.0.1', resolve));
+        const url = `mqtt://${ownNetworkAddress ?? '127.0.0.1'}:${server.address().port}`;
         const gateway = await mqtt.connectAsync(url);
         const epoch = Date.parse('2026-11-06T09:00:00Z') / 1000;
         const capacitance = 209000, heatLoss = 20, ambient = 293.15;
@@ -12294,6 +12297,39 @@ export async function runInteractionTests(driver) {
 
             const twin = await openTwinWindow(opened);
             await evaluate(twin, `document.querySelector('[data-source="mqtt"]').click()`);
+            // Each card shows its connection's protection under the address or security choice, kept as it is edited, before Connect
+            // (docs/proposals/connectionSecurity.md): red with its icon for what leaves this computer unencrypted, yellow for OPC UA's
+            // Sign, the plain note for Modbus and BACnet, which have no encryption, and nothing on this computer.
+            const markOf = (id) => evaluate(twin, `(() => {
+                const mark = document.querySelector('#${id}');
+                return mark.hidden ? null : [mark.dataset.level, mark.querySelector('.connectionMarkIcon')?.textContent, mark.querySelector('.connectionMarkText')?.textContent, mark.getAttribute('role'), getComputedStyle(mark).color];
+            })()`);
+            const colours = { red: 'rgb(224, 112, 122)', yellow: 'rgb(237, 159, 82)' };
+            const typed = async (selector, value, id) => { await setField(twin, selector, value, 'input'); return markOf(id); };
+            assert.deepEqual(await typed('#mqttUrl', 'mqtt://192.168.1.20:1883', 'mqttSecurityMark'), ['red', '⛔', tr('common.connectionSecurity.unencryptedNetwork'), 'status', colours.red], 'A broker on the network over plain MQTT had no red mark.');
+            assert.deepEqual(await typed('#mqttUrl', 'mqtt://broker.example.com:1883', 'mqttSecurityMark'), ['red', '⛔', tr('common.connectionSecurity.unencryptedInternet'), 'status', colours.red]);
+            assert.equal(await typed('#mqttUrl', 'mqtts://broker.example.com:8883', 'mqttSecurityMark'), null, 'A broker over TLS was marked before its TLS was known.');
+            assert.equal(await typed('#mqttUrl', 'mqtt://localhost:1883', 'mqttSecurityMark'), null, 'A broker on this computer was marked.');
+            await evaluate(twin, `document.querySelector('[data-source="opcua"]').click()`);
+            assert.equal(await markOf('opcuaSecurityMark'), null, 'The default OPC UA server, on this computer, was marked.');
+            assert.deepEqual(await typed('#opcuaUrl', 'opc.tcp://192.168.1.30:4840', 'opcuaSecurityMark'), ['red', '⛔', tr('common.connectionSecurity.unencryptedNetwork'), 'status', colours.red], 'OPC UA None on the network had no red mark.');
+            assert.deepEqual(await typed('#opcuaSecurity', 'sign', 'opcuaSecurityMark'), ['yellow', '⚠', tr('common.connectionSecurity.signOnly'), 'status', colours.yellow], 'OPC UA Sign was not yellow.');
+            assert.equal(await typed('#opcuaSecurity', 'signAndEncrypt', 'opcuaSecurityMark'), null, 'OPC UA Sign and encrypt was marked.');
+            assert.deepEqual(await typed('#opcuaSecurity', 'none', 'opcuaSecurityMark'), ['red', '⛔', tr('common.connectionSecurity.unencryptedNetwork'), 'status', colours.red]);
+            assert.equal(await isRenderedVisible(twin, '#opcuaSecurityMark'), true);
+            await evaluate(twin, `document.querySelector('[data-source="modbus"]').click()`);
+            const modbusNote = ['note', 'ⓘ', tr('common.connectionSecurity.noEncryption', { protocol: 'Modbus' }), 'status'];
+            assert.equal(await markOf('modbusSecurityMark'), null, 'A Modbus device on this computer had the note.');
+            assert.deepEqual((await typed('#modbusHost', '192.168.1.40', 'modbusSecurityMark'))?.slice(0, 4), modbusNote, 'Modbus TCP had no note.');
+            assert.equal(await typed('#modbusTransport', 'rtu', 'modbusSecurityMark'), null, 'A Modbus serial line had the note.');
+            assert.deepEqual((await typed('#modbusTransport', 'tcp', 'modbusSecurityMark'))?.slice(0, 4), modbusNote);
+            await evaluate(twin, `document.querySelector('[data-source="bacnet"]').click()`);
+            assert.deepEqual((await markOf('bacnetSecurityMark'))?.slice(0, 4), ['note', 'ⓘ', tr('common.connectionSecurity.noEncryption', { protocol: 'BACnet' }), 'status'], 'BACnet had no note before an address was typed.');
+            assert.equal(await typed('#bacnetAddress', '127.0.0.1:47808', 'bacnetSecurityMark'), null, 'A BACnet device on this computer had the note.');
+            await setField(twin, '#bacnetAddress', '', 'input');
+            await setField(twin, '#modbusHost', 'localhost', 'input');
+            await setField(twin, '#opcuaUrl', 'opc.tcp://localhost:4840', 'input');
+            await evaluate(twin, `document.querySelector('[data-source="mqtt"]').click()`);
             await setField(twin, '#mqttUrl', url);
             await evaluate(twin, `document.querySelector('#mqttListen').click()`);
             await waitFor(twin, `${inPage(atStart(new RegExp(trPattern('twin.setup.source.heard', { count: 2, words: 'false' }, { within: true }).source.replace(/\\\.$/, ''))))}.test(document.querySelector('#sourceStatus').textContent)`, 'Listening did not find the two topics.', 15000);
@@ -12303,10 +12339,16 @@ export async function runInteractionTests(driver) {
             assert.match(await evaluate(twin, `document.querySelector('#mappingRows .mappingRow[data-signal="lab/rig/tank/temperature"] select[data-field="target"]').selectedOptions[0].textContent`), /Water temperature/);
             await evaluate(twin, `document.querySelector('#openRoom').click()`);
             await waitFor(twin, `(window.__debugTwinWindow.summary()?.moves ?? 0) >= 3`, 'The live twin made no moves from the broker.', 30000);
+            const roomMark = await evaluate(twin, `(() => { const mark = document.querySelector('#roomSecurity'); return mark.hidden ? null : [mark.dataset.level, mark.querySelector('.connectionMarkIcon')?.textContent, mark.querySelector('.connectionMarkText')?.textContent, mark.getAttribute('role')]; })()`);
+            if (ownNetworkAddress) {
+                assert.deepEqual(roomMark, ['red', '⛔', tr('common.connectionSecurity.unencryptedNetwork'), 'status'], 'The room did not mark a broker reached unencrypted over the network.');
+                assert.equal(await isRenderedVisible(twin, '#roomSecurity'), true);
+            } else assert.equal(roomMark, null, 'The room marked a broker on this computer.');
             // A broker says nothing of how often its readings come: with no timing kept, the twin chose it from the first few readings.
             assert.ok((await twinEvents(twin)).some((text) => new RegExp(`${escapeForPattern(tr('twin.room.event.timingFollows'))}.*${trPattern('twin.room.event.timingDetail', { spacing: ANY, timing: ANY, horizon: ANY, step: ANY, span: ANY }, { within: true }).source}`).test(text)), 'The twin did not say the timing it chose from the readings.');
             await evaluate(twin, `document.querySelector('#roomStop').click()`);
             await waitFor(twin, `Boolean(window.__debugTwinWindow.summary()?.recordedTo)`, 'Stopping did not say where the readings were recorded.', 15000);
+            assert.equal(await evaluate(twin, `document.querySelector('#roomSecurity').hidden`), true, 'A stopped twin still marked the connection it closed.');
             const recordedTo = (await evaluate(twin, `window.__debugTwinWindow.summary()`)).recordedTo;
             assert.ok(recordedTo.startsWith(join(directory, 'recordings')), `The recording is beside the project: ${recordedTo}.`);
             const recorded = readDataLog(await readFile(recordedTo, 'utf8'));

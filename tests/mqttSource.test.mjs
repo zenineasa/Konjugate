@@ -1,16 +1,19 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // Reading an MQTT payload as a reading (src/mqttSource.mjs), and writing what a source sent as a data log that reads back
-// (src/dataLogWriter.mjs).
+// (src/dataLogWriter.mjs); the TLS a broker agreed, for the connection's mark (src/connectionSecurity.mjs).
 
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { createServer as createTlsServer } from 'node:tls';
+import { Aedes } from 'aedes';
+import { ensurePushCertificate } from '../src/pushCertificate.mjs';
 import { readDataLog } from '../src/dataLog.mjs';
 import { DataLogWriter } from '../src/dataLogWriter.mjs';
-import { listenToBroker, parseMqttPayload, unreachableBroker } from '../src/mqttSource.mjs';
+import { brokerTls, followMqtt, listenToBroker, parseMqttPayload, unreachableBroker } from '../src/mqttSource.mjs';
 
 const arrived = 1793955600; // 2026-11-06T09:00:00Z
 
@@ -53,4 +56,50 @@ test('a broker that cannot be reached is said in words, not as the client\'s Agg
     const refused = Object.assign(new AggregateError([Object.assign(new Error('connect ECONNREFUSED ::1:1883'), { code: 'ECONNREFUSED' }), Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:1883'), { code: 'ECONNREFUSED' })]), { code: 'ECONNREFUSED' });
     await assert.rejects(listenToBroker('mqtt://localhost:1883', { connect: async () => { throw refused; } }), { message: 'No MQTT broker is answering at mqtt://localhost:1883. Is the broker running, and is this its address and port?' });
     assert.match(unreachableBroker('mqtt://nowhere.invalid:1883', Object.assign(new Error('getaddrinfo ENOTFOUND nowhere.invalid'), { code: 'ENOTFOUND' })), /no computer called nowhere\.invalid/);
+});
+
+test('the TLS a broker agreed is reported, for the connection\'s mark; a plain connection reports none', async () => {
+    const client = (stream) => ({ stream, on() {}, async subscribeAsync() {}, async endAsync() {} });
+    const tls12 = { getProtocol: () => 'TLSv1.2', getEphemeralKeyInfo: () => ({ type: 'ECDH', name: 'X25519', size: 253 }) };
+    assert.deepEqual(brokerTls(client(tls12)), { protocol: 'TLSv1.2', group: 'X25519' });
+    assert.deepEqual(brokerTls(client({ getProtocol: () => 'TLSv1.3', getEphemeralKeyInfo: () => ({}) })), { protocol: 'TLSv1.3', group: null });
+    assert.equal(brokerTls(client({})), null);
+    assert.equal(brokerTls(client({ getProtocol: () => null })), null);
+
+    const heard = [];
+    await listenToBroker('mqtts://broker.example.com', { seconds: 0, connect: async () => client(tls12), onTls: (tls) => heard.push(tls) });
+    await listenToBroker('mqtt://broker.example.com', { seconds: 0, connect: async () => client({}), onTls: (tls) => heard.push(tls) });
+    assert.deepEqual(heard, [{ protocol: 'TLSv1.2', group: 'X25519' }]);
+
+    const followed = [];
+    const following = followMqtt('mqtts://broker.example.com', { signals: [{ topic: 'rig/t', name: 't', role: 'output' }], connect: async () => client(tls12), onTls: (tls) => followed.push(tls) });
+    await following.ready;
+    await following.stop();
+    assert.deepEqual(followed, [{ protocol: 'TLSv1.2', group: 'X25519' }]);
+});
+
+test('a real broker over TLS 1.2 is reported as TLS 1.2, and one on TLS 1.3 with its key exchange group', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'konjugate-mqtts-'));
+    const tls = await ensurePushCertificate(directory, { addresses: { ips: [], names: [] } });
+    const agreed = async (serverOptions) => {
+        const broker = await Aedes.createBroker();
+        const server = createTlsServer({ cert: tls.certificate, key: tls.key, ...serverOptions }, broker.handle);
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        try {
+            let heard = null;
+            await listenToBroker(`mqtts://127.0.0.1:${server.address().port}`, { seconds: 0, options: { ca: tls.certificate }, onTls: (answer) => { heard = answer; } });
+            return heard;
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            broker.close();
+        }
+    };
+    try {
+        assert.equal((await agreed({ maxVersion: 'TLSv1.2' })).protocol, 'TLSv1.2');
+        const modern = await agreed({});
+        assert.equal(modern.protocol, 'TLSv1.3');
+        assert.equal(typeof modern.group, 'string', 'The key exchange group is known on the client side.');
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
 });

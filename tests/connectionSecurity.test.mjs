@@ -73,12 +73,16 @@ describe('connection security', () => {
         }
     });
 
-    test('Modbus over the network and BACnet have the plain note, always; a serial line has none', () => {
-        for (const host of [...where.thisComputer, ...where.network, ...where.internet]) {
+    test('Modbus over the network and BACnet have the plain note, wherever the device is; on this computer or a serial line, none', () => {
+        for (const host of ['', ...where.network, ...where.internet]) {
             assert.deepEqual(connectionSecurity({ kind: 'modbus', address: host }), { level: 'note', key: 'common.connectionSecurity.noEncryption', values: { protocol: 'Modbus' } }, host);
             assert.deepEqual(connectionSecurity({ kind: 'bacnet', address: host }), { level: 'note', key: 'common.connectionSecurity.noEncryption', values: { protocol: 'BACnet' } }, host);
         }
         assert.equal(level({ kind: 'modbus', transport: 'rtu', address: '/dev/tty.usbserial' }), null);
+        for (const host of [...where.thisComputer, '127.0.0.1:47808']) {
+            assert.equal(level({ kind: 'modbus', address: host }), null, host);
+            assert.equal(level({ kind: 'bacnet', address: host }), null, host);
+        }
     });
 
     test('an address that cannot be read is not marked', () => {

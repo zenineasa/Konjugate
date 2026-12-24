@@ -171,11 +171,13 @@
                 </div>
                 <div data-form="mqtt" hidden>
                     <label class="field"><span data-i18n="twin.setup.broker">Broker</span><input id="mqttUrl" type="text" spellcheck="false" value="mqtt://localhost:1883"></label>
+                    <p id="mqttSecurityMark" class="connectionMark" role="status" hidden></p>
                     <button id="mqttListen" type="button" data-i18n="twin.setup.mqttListen">Listen for 3 seconds</button>
                 </div>
                 <div data-form="opcua" hidden>
                     <label class="field"><span data-i18n="twin.setup.server">Server</span><input id="opcuaUrl" type="text" spellcheck="false" value="opc.tcp://localhost:4840"></label>
                     <label class="field"><span data-i18n="twin.setup.security">Security</span><select id="opcuaSecurity"><option value="none" data-i18n="twin.setup.none">None</option><option value="sign" data-i18n="twin.setup.sign">Sign</option><option value="signAndEncrypt" data-i18n="twin.setup.signAndEncrypt">Sign and encrypt</option></select></label>
+                    <p id="opcuaSecurityMark" class="connectionMark" role="status" hidden></p>
                     <button id="opcuaBrowse" type="button" data-i18n="twin.setup.opcuaBrowse">Browse the tags</button>
                 </div>
                 <div data-form="bacnet" hidden>
@@ -191,6 +193,7 @@
                         </details>
                     </div>
                     <label class="field"><span data-i18n="twin.setup.bacnetAddress">Device</span><input id="bacnetAddress" type="text" spellcheck="false" placeholder="192.168.1.20"></label>
+                    <p id="bacnetSecurityMark" class="connectionMark" role="status" hidden></p>
                     <label class="field"><span data-i18n="twin.setup.bacnetInstance">Instance</span><input id="bacnetInstance" class="narrow" type="number" min="0" max="4194302"></label>
                     <details class="bacnetRoute"><summary data-i18n="twin.setup.bacnetBehindRouter">Behind a BACnet router</summary>
                         <div class="bacnetRouteFields">
@@ -207,6 +210,7 @@
                     <label class="field"><span data-i18n="twin.setup.modbusConnection">Connection</span><select id="modbusTransport"><option value="tcp" data-i18n="twin.setup.modbusTcp">Network (TCP)</option><option value="rtu" data-i18n="twin.setup.modbusRtu">Serial line (RTU)</option></select></label>
                     <label class="field modbusTcp"><span data-i18n="twin.setup.modbusDevice">Device</span><input id="modbusHost" type="text" spellcheck="false" value="localhost"></label>
                     <label class="field modbusTcp"><span data-i18n="twin.setup.modbusPort">Port</span><input id="modbusPort" class="narrow" type="number" min="1" max="65535" value="502"></label>
+                    <p id="modbusSecurityMark" class="connectionMark" role="status" hidden></p>
                     <label class="field modbusRtu" hidden><span data-i18n="twin.setup.modbusSerialPort">Serial port</span><select id="modbusSerialPort"></select></label>
                     <button id="modbusRefreshPorts" type="button" class="linkButton modbusRtu" data-i18n="twin.setup.modbusRefreshPorts" hidden>Look again</button>
                     <label class="field modbusRtu" hidden><span data-i18n="twin.setup.modbusSpeed">Speed</span><select id="modbusBaud"><option value="1200">1200</option><option value="2400">2400</option><option value="4800">4800</option><option value="9600" selected>9600</option><option value="19200">19200</option><option value="38400">38400</option><option value="57600">57600</option><option value="115200">115200</option></select></label>
@@ -288,6 +292,8 @@
             <span id="healthDrift" class="healthItem"></span>
             <button id="roomStop" class="toolButton stopTool" type="button" data-i18n="twin.room.roomStop">Stop</button>
         </div>
+        <!-- How the running twin's connection to its source is protected (docs/proposals/connectionSecurity.md), while it is true. -->
+        <p id="roomSecurity" class="connectionMark roomSecurity" role="status" hidden></p>
         <div id="modelBanner" class="banner" hidden>
             <span id="modelBannerText"></span>
             <button id="modelApply" type="button" class="primary" aria-describedby="modelBannerText" data-i18n="twin.room.modelApply">Apply to the twin</button>

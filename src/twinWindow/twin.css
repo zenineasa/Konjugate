@@ -63,6 +63,12 @@ input:focus, select:focus { border-color: var(--accent); }
 .status { min-height: 20px; margin: 8px 0 0; color: var(--muted); }
 .status.good { color: var(--good); }
 .status.warning { color: var(--lean); }
+/* A connection's protection (src/connectionMark.mjs): an icon and a sentence, red or yellow only where the person can act. */
+.connectionMark:not([hidden]) { display: flex; gap: 6px; align-items: baseline; margin: -4px 0 10px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.connectionMarkIcon { flex: none; }
+.connectionMark.red { color: var(--bad); }
+.connectionMark.yellow { color: var(--lean); }
+.roomSecurity:not([hidden]) { margin: 0; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); }
 
 .modelSummary { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 3px 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; color: var(--text); font-size: 12px; }

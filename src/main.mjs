@@ -6198,7 +6198,12 @@ ipcMain.handle('pushServiceSaveDemoScripts', async (event) => {
     return filePaths[0];
 });
 
-ipcMain.handle('liveTwinListen', async (_event, url, seconds) => listenToBroker(url, { seconds }));
+// The topics heard, and the TLS agreed with the broker where it was encrypted (shown with the broker's address, connectionSecurity.mjs).
+ipcMain.handle('liveTwinListen', async (_event, url, seconds) => {
+    let tls = null;
+    const topics = await listenToBroker(url, { seconds, onTls: (agreed) => { tls = agreed; } });
+    return { topics, tls };
+});
 // The live twin's demonstrations (src/twinDemonstrations.mjs): a model and a recording made for it, both shipped with the app, so a
 // person sees a twin running with one click and no equipment.
 ipcMain.handle('liveTwinDemo', async (_event, variant = 'steady') => {

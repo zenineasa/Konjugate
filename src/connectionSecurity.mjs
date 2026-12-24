@@ -8,6 +8,7 @@
 //   yellow   protected more weakly than it could be: signed but not encrypted (OPC UA Sign), TLS 1.2, or TLS 1.3 without the
 //            post-quantum key exchange where that can be known
 //   note     the protocol has no encryption at all (Modbus TCP, BACnet/IP): a plain note, always shown, since no choice would make it go
+//            (but not for a device on this computer, which nothing else reaches)
 //   null     on this computer, or protected as well as it can be
 //
 // Where the other end is comes from the address alone (endpointReach, never by looking a name up). Each answer names the locale key of
@@ -50,9 +51,13 @@ const unencrypted = (reach, internetKey) => ({ level: 'red', key: reach === 'int
 //   tls       { protocol: 'TLSv1.2' | 'TLSv1.3', group } when known (a socket Konjugate holds), else undefined
 //   transport Modbus's 'tcp' | 'rtu': a serial line is on no network, so it has no note
 export function connectionSecurity({ kind, address = '', security = 'none', tls, transport = 'tcp' } = {}) {
-    if (kind === 'modbus') return transport === 'rtu' ? none : { level: 'note', key: 'common.connectionSecurity.noEncryption', values: { protocol: 'Modbus' } };
-    if (kind === 'bacnet') return { level: 'note', key: 'common.connectionSecurity.noEncryption', values: { protocol: 'BACnet' } };
     const reach = kind === 'pushClient' ? addressReach(address) ?? 'internet' : addressReach(address);
+    // Modbus and BACnet have no encryption to choose: the note is shown whatever the address (one not typed yet included), except for a
+    // device on this computer (a demonstration's), which nothing reaches, and a Modbus serial line, which is on no network.
+    if (kind === 'modbus' || kind === 'bacnet') {
+        if (reach === 'thisComputer' || (kind === 'modbus' && transport === 'rtu')) return none;
+        return { level: 'note', key: 'common.connectionSecurity.noEncryption', values: { protocol: kind === 'modbus' ? 'Modbus' : 'BACnet' } };
+    }
     // Nothing on this computer is marked; an address that cannot be read is not marked either (the field says what is wrong with it).
     if (reach === null || reach === 'thisComputer') return none;
     const older = (tlsInfo) => {

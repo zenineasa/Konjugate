@@ -32,6 +32,8 @@ import { eventFromText } from '../twinEventText.mjs';
 import { enhanceSelect } from './picker.mjs';
 import { installNumberFields } from '../renderer/numberFields.mjs';
 import { formatNumber, listSeparator, t } from '../i18n.mjs';
+import { connectionSecurity } from '../connectionSecurity.mjs';
+import { showConnectionMark } from '../connectionMark.mjs';
 
 // A comma typed in a number field is a decimal point, in every language (numberFields.mjs).
 installNumberFields(window);
@@ -168,6 +170,7 @@ function chooseSourceTile(kind) {
         status.replaceChildren(...(kept?.nodes ?? []));
     }
     showSourceInUse();
+    refreshSourceMarks();
     if (kind === 'push') refreshPushState();
 }
 for (const tile of $$('[data-source]')) tile.addEventListener('click', () => chooseSourceTile(tile.dataset.source));
@@ -305,6 +308,7 @@ async function followDemoDevice(variant, speed) {
         $('#bacnetMac').value = '';
         $('#bacnetInstance').value = String(device.instance);
         $('#bacnetCov').checked = false;
+        refreshSourceMarks();
         await browseBacnet();
     } else {
         chooseSourceTile('modbus');
@@ -314,6 +318,7 @@ async function followDemoDevice(variant, speed) {
         $('#modbusPort').value = String(device.port);
         $('#modbusUnit').value = String(device.unitId);
         showModbusMap(device.map, device.mapName);
+        refreshSourceMarks();
         await readModbus({ demoInterval: device.interval });
     }
     if (state.source?.kind !== device.kind) return false;
@@ -376,11 +381,28 @@ for (const button of $$('[data-demo]')) {
     });
 }
 
+// Each card's protection (docs/proposals/connectionSecurity.md), under the address or security choice, kept as they are edited, before
+// Connect: an MQTT broker by its scheme and reach, and by the TLS it agreed once listened to; an OPC UA server by its security mode;
+// a Modbus or BACnet device has the plain note, since neither protocol has encryption, except on this computer or a serial line.
+const brokerTlsHeard = { url: null, tls: null };
+function refreshSourceMarks() {
+    const mqttUrl = $('#mqttUrl').value.trim();
+    showConnectionMark($('#mqttSecurityMark'), connectionSecurity({ kind: 'mqtt', address: mqttUrl, tls: brokerTlsHeard.url === mqttUrl ? brokerTlsHeard.tls : undefined }), t);
+    showConnectionMark($('#opcuaSecurityMark'), connectionSecurity({ kind: 'opcua', address: $('#opcuaUrl').value.trim(), security: $('#opcuaSecurity').value }), t);
+    showConnectionMark($('#bacnetSecurityMark'), connectionSecurity({ kind: 'bacnet', address: $('#bacnetAddress').value.trim() }), t);
+    showConnectionMark($('#modbusSecurityMark'), connectionSecurity({ kind: 'modbus', address: $('#modbusHost').value.trim(), transport: $('#modbusTransport').value }), t);
+}
+for (const selector of ['#mqttUrl', '#opcuaUrl', '#bacnetAddress', '#modbusHost', '#opcuaSecurity', '#modbusTransport']) {
+    for (const type of ['input', 'change']) $(selector).addEventListener(type, refreshSourceMarks);
+}
+
 $('#mqttListen').addEventListener('click', async () => {
     const url = $('#mqttUrl').value.trim();
     sourceStatus(t('twin.setup.source.listening', { url }), '', 'mqtt');
     try {
-        const heard = await api.liveTwin.listen(url, 3);
+        const { topics: heard, tls } = await api.liveTwin.listen(url, 3);
+        Object.assign(brokerTlsHeard, { url, tls });
+        refreshSourceMarks();
         state.source = { kind: 'mqtt', url };
         state.log = null;
         offerSignals(heard.filter((topic) => topic.numeric).map((topic) => ({ id: topic.topic, name: topic.topic, unit: '', values: [topic.value] })));
@@ -471,6 +493,7 @@ function chooseFoundBacnet(index) {
     const device = bacnetFound[index];
     if (!device) return;
     $('#bacnetAddress').value = device.address;
+    refreshSourceMarks();
     $('#bacnetNetwork').value = device.network ? String(device.network) : '';
     $('#bacnetMac').value = device.mac ?? '';
     $('#bacnetInstance').value = String(device.instance);
@@ -1526,6 +1549,7 @@ api.onContext(async (context) => {
             if ([...$('#modbusInterval').options].some((option) => Number(option.value) === saved.source.interval)) $('#modbusInterval').value = String(saved.source.interval);
             if (saved.source.map) showModbusMap(saved.source.map, saved.source.mapName);
         }
+        refreshSourceMarks();
         sourceStatus(saved.source.kind === 'file' ? t('twin.setup.source.lastFile', { fileName: saved.source.fileName }) : t('twin.setup.source.setUpBefore'), '', saved.source.kind);
     }
 });

@@ -94,6 +94,7 @@ test('the prompt is the case\'s request, after where the model is, with the earl
     assert.match(prompt, /^The model I am working on is model\.kjt in Konjugate's folder\./);
     assert.match(prompt, /- I asked: "Add a heater\." \(Applied: added Heater\)/);
     assert.match(prompt, /\n\nMake the heater 2 kW\.\n\n/);
+    assert.doesNotMatch(prompt, /ask me/, 'Whether to ask is the agent\'s to judge.');
 });
 
 test('the summary says how often a valid model was built and was right, in how many calls and tokens, and at what cost', () => {

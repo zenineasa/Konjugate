@@ -13,7 +13,8 @@ export const agentModelFile = 'model.kjt';
 const serverPrefix = 'mcp__konjugate__';
 
 // What the agent is asked: the case's request as the person typed it, after where the model is and what to do with it, which a person
-// would say in their own words (and would not need to, in a conversation about a model they have open).
+// would say in their own words (and would not need to, in a conversation about a model they have open). It does not invite a question:
+// whether to act or ask is the agent's to judge from the request, as it is with a person who adds nothing.
 export function agentPrompt(evalCase) {
     const lines = [`The model I am working on is ${agentModelFile} in Konjugate's folder.`];
     if (evalCase.history?.length) {
@@ -21,7 +22,7 @@ export function agentPrompt(evalCase) {
         for (const turn of evalCase.history) lines.push(`- I asked: "${turn.request}" (${turn.outcome})`);
     }
     lines.push('', evalCase.request, '',
-        `If you change the model, save it back to ${agentModelFile}, overwriting it. If it is not clear what I want, ask me instead and name the choices.`);
+        `If you change the model, save it back to ${agentModelFile}, overwriting it.`);
     return lines.join('\n');
 }
 

@@ -62,6 +62,9 @@ const emptyModel = () => ({
     format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], nodes: [], edges: []
 });
 
+// Said after a model is described, where an agent decides whether to change it or ask (src/assistantCoverage.mjs, 'acting').
+export const actingNote = 'Next: when the request has one natural reading in this model, make the change and say in one sentence how you read it, so the person can correct it. Ask, naming the choices, only when the readings would build materially different models or a value the change needs is missing.';
+
 // Why stage 1 will not take a model, or null: native code (a program, an FMU, a plugin) is the person's whole computer in an agent's
 // hands, and a live twin's connection is the desktop's.
 // The features a model may require by name that this Konjugate's engine knows (engine/src/wholeModelIntegration.cpp, checkRequiredFeatures):
@@ -581,7 +584,7 @@ export function createTools({ workspace, engineOptions, examplesDirectory, schem
             const summary = { ...focused, ...(components.length ? { components } : {}), ...(fmus.length ? { fmus } : {}) };
             // A project in the app says which it is, and the run the person has on screen (show and fork_run use its time).
             const described = entry.app ? { project: { window: id, title: entry.title, file: entry.appFile, shownRun: entry.shownRun ?? null }, ...summary } : summary;
-            return { text: JSON.stringify(described), structured: described };
+            return { text: JSON.stringify(described), structured: described, note: actingNote };
         }
     });
 

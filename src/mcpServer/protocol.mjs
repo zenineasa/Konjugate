@@ -59,7 +59,8 @@ function matchesType(type, value) {
 }
 
 // `tools`: [{ name, title, description, inputSchema, annotations, handler(args, { signal, progress }) }], a handler resolving to
-// { text, structured } (structured: a JSON object for clients that read it) or throwing: a ToolInputError, or any error, is the
+// { text, structured, note } (structured: a JSON object for clients that read it; note: words for the agent, sent after the text as a
+// second part, so a text that is JSON stays JSON) or throwing: a ToolInputError, or any error, is the
 // tool's own error. `resources`: [{ uri, name, title, description, mimeType, read() }], read() resolving to the text.
 // `log(text)`: where the server's own notes go (standard error). `onInitialize(clientInfo)`: hears the client's name and version.
 export function createMcpServer({ serverInfo, instructions = '', tools = [], resources = [], log = () => {}, onInitialize = () => {} }) {
@@ -110,8 +111,8 @@ export function createMcpServer({ serverInfo, instructions = '', tools = [], res
             });
             try {
                 const args = checkArguments(tool.inputSchema, params?.arguments);
-                const { text, structured } = await tool.handler(args, { signal: controller.signal, progress });
-                return { content: [{ type: 'text', text }], ...(structured ? { structuredContent: structured } : {}) };
+                const { text, structured, note } = await tool.handler(args, { signal: controller.signal, progress });
+                return { content: [{ type: 'text', text }, ...(note ? [{ type: 'text', text: note }] : [])], ...(structured ? { structuredContent: structured } : {}) };
             } catch (error) {
                 if (!(error instanceof ToolInputError)) log(`${tool.name}: ${error.stack ?? error.message}`);
                 const text = controller.signal.aborted ? 'Cancelled.' : String(error.message ?? error);

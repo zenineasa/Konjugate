@@ -1875,22 +1875,22 @@ private:
                 bytes.assign(record.begin() + 1, record.end());
             } else if (!record.empty() && record[0] == 2) {
                 bool current = false;
-                bool whole = true;
-                for (std::size_t at = 1; at < record.size() && whole;) {
+                bool intact = true;
+                for (std::size_t at = 1; at < record.size() && intact;) {
                     std::uint64_t length = 0;
                     unsigned shift = 0;
                     while (true) {
-                        if (at >= record.size() || shift > 63) { whole = false; break; }
+                        if (at >= record.size() || shift > 63) { intact = false; break; }
                         const auto byte = static_cast<unsigned char>(record[at++]);
                         length |= static_cast<std::uint64_t>(byte & 0x7f) << shift;
                         shift += 7;
                         if (!(byte & 0x80)) break;
                     }
-                    if (!whole || length > resetPlaces.size() - bytes.size()) { whole = false; break; }
+                    if (!intact || length > resetPlaces.size() - bytes.size()) { intact = false; break; }
                     bytes.insert(bytes.end(), length, current ? 1 : 0);
                     current = !current;
                 }
-                if (!whole || bytes.size() != resetPlaces.size()) bytes.clear();
+                if (!intact || bytes.size() != resetPlaces.size()) bytes.clear();
             }
             if (!bytes.empty() && bytes.size() == resetPlaces.size()) {
                 for (std::size_t index = 0; index < resetPlaces.size(); ++index) {

@@ -338,7 +338,7 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             made.instanceFlat.resize(made.memberFunction.size());
             {
                 std::vector<std::uint32_t> next(made.instanceFlatStart.begin(), made.instanceFlatStart.end() - 1);
-                for (std::size_t flat = 0; flat < made.memberFunction.size(); ++flat) made.instanceFlat[next[made.memberFunction[flat]]++] = static_cast<std::uint32_t>(flat);
+                for (std::size_t entry = 0; entry < made.memberFunction.size(); ++entry) made.instanceFlat[next[made.memberFunction[entry]]++] = static_cast<std::uint32_t>(entry);
             }
             if (made.instances.size() != made.memberFunction.size()) events.shared = true;
             std::vector<std::vector<std::uint32_t>> crossTargets(made.instances.size());
@@ -347,11 +347,11 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
             for (std::size_t member = 0; member < made.members; ++member) {
                 const auto memberFnBase = member * templateFnCount;
                 for (std::size_t reset = 0; reset < templateResetCount; ++reset) {
-                    const auto flat = static_cast<std::uint32_t>(member * templateResetCount + reset);
+                    const auto resetSlot = static_cast<std::uint32_t>(member * templateResetCount + reset);
                     const auto& cond = made.resets[reset];
                     if (cond.crossing) {
                         const auto inst = made.memberFunction[memberFnBase + cond.crossingFunction];
-                        crossTargets[inst].push_back(flat);
+                        crossTargets[inst].push_back(resetSlot);
                     } else {
                         made.hasNonCrossings = true;
                         seenSlots.clear();
@@ -359,7 +359,7 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
                             const auto inst = made.memberFunction[memberFnBase + slot];
                             if (std::find(seenSlots.begin(), seenSlots.end(), inst) == seenSlots.end()) {
                                 seenSlots.push_back(inst);
-                                guardTargets[inst].push_back(flat);
+                                guardTargets[inst].push_back(resetSlot);
                             }
                         }
                     }
@@ -398,7 +398,7 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
         for (std::size_t index = 0; index < events.functions.size(); ++index) events.plainFlatStart[index + 1] += events.plainFlatStart[index];
         events.plainFlatOf.resize(events.plainFlat.size());
         std::vector<std::uint32_t> next(events.plainFlatStart.begin(), events.plainFlatStart.end() - 1);
-        for (std::size_t flat = 0; flat < events.plainFlat.size(); ++flat) events.plainFlatOf[next[events.plainFlat[flat].function]++] = static_cast<std::uint32_t>(flat);
+        for (std::size_t entry = 0; entry < events.plainFlat.size(); ++entry) events.plainFlatOf[next[events.plainFlat[entry].function]++] = static_cast<std::uint32_t>(entry);
     }
     // Each node's functions' sides as one node's tasks, with their kernel when they allow one (evaluateSwitchingFunctions).
     for (std::size_t first = 0; first < events.functions.size();) {

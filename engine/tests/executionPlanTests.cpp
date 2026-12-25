@@ -289,7 +289,7 @@ void kernelInstructionsGiveTheGeneralPathsValues() {
     require(kernel.has_value(), "A node of equations must get a kernel.");
     std::size_t fused = 0, compiled = 0;
     for (const auto& step : kernel->steps) fused += step.code >= konjugate::KernelCode::addLiteral && step.code <= konjugate::KernelCode::divideParameter;
-    for (const auto& term : kernel->terms) compiled += term.stepCount;
+    for (const auto& kernelTerm : kernel->terms) compiled += kernelTerm.stepCount;
     require(fused >= 12 && compiled < kernel->instructions.size(), "The kernel must fuse its reads with the operations after them.");
     const konjugate::EntityValues overrides = {{40, -0.375}};
     const auto parameters = konjugate::resolveParameterValues(node, overrides);

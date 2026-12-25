@@ -9,11 +9,11 @@ Konjugate is an open-source simulation app on the person's computer. Its tools (
 
 ## If the tools are not there
 
-The tools come from Konjugate itself, started as `konjugate --cli mcp` on the person's computer. They are not there when:
+The tools come from Konjugate itself, which the plugin starts on the person's computer. They are not there when:
 
 - this is a chat in the browser or on a phone, where Claude cannot start a program on the computer: say that Konjugate's tools work in Claude Code, and in Cowork when the task runs on their computer;
-- Konjugate is not installed: point to <https://github.com/zenineasa/Konjugate/releases/latest>, or the web edition at <https://web.konjugate.com/> to try it in a browser (the web edition has no agent tools);
-- the `konjugate` command is not set up: Homebrew, apt, the snap, the Microsoft Store and the Windows installer set it up; for the macOS app dragged from its disk image, Konjugate's **Settings › AI agents › Add the konjugate command** does. After that, restart Claude.
+- Node.js is not installed, which starts the plugin's launcher: point to <https://nodejs.org/>, then restart Claude;
+- Konjugate is not installed or not found: the server then offers only `konjugate_setup`; call it and pass on what it says. Otherwise point to <https://github.com/zenineasa/Konjugate/releases/latest>, or the web edition at <https://web.konjugate.com/> to try it in a browser (the web edition has no agent tools).
 
 Do not offer to write the simulation in Python instead unless the person asks for that.
 

@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "konjugate": {
-      "command": "konjugate",
-      "args": ["--cli", "mcp"]
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server.mjs"]
     }
   }
 }

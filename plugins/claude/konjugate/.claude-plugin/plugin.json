@@ -1,7 +1,7 @@
 {
   "name": "konjugate",
   "displayName": "Konjugate",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Build, run and fit engineering simulations with Konjugate, the open-source simulation app installed on your computer: Claude writes the model, Konjugate's engine does the numbers, and you open the result in the app.",
   "icon": ".claude-plugin/icon.png",
   "author": {

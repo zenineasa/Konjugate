@@ -2,8 +2,9 @@
 
 // `konjugate` on PATH for the macOS app dragged from its disk image (Settings › AI agents › The konjugate command,
 // docs/proposals/mcpServer.md, "Listed in Claude's directory"). Homebrew's cask links the command; the Windows installer, apt, the snap and
-// the Microsoft Store each put it on PATH themselves. Claude's plugin for Konjugate starts the server by that name alone
-// (`konjugate --cli mcp`), so without it the plugin finds nothing.
+// the Microsoft Store each put it on PATH themselves. Claude's plugin for Konjugate looks for it on PATH first
+// (plugins/claude/konjugate/server.mjs), then for the app in /Applications, so for the plugin it is a convenience now; other agents'
+// clients, configured by hand, still start the server by the command's name.
 //
 // The command is Contents/Resources/bin/konjugate (packaging/macos/bin/konjugate), a script that runs the app by its real path: a link
 // straight to Contents/MacOS/Konjugate starts Electron by the link's path, where it does not find its helper apps. Settings links

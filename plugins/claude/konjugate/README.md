@@ -9,10 +9,10 @@ Konjugate is a free, open-source simulation app (MPL-2.0) for macOS, Windows and
 ## What you need
 
 1. **Konjugate installed**, version 3.1.2 or later: [download it](https://github.com/zenineasa/Konjugate/releases/latest), or install it with Homebrew (`brew install --cask zenineasa/konjugate/konjugate`), apt, the snap, the Microsoft Store or Chocolatey.
-2. **The `konjugate` command**, which the plugin starts Konjugate by. Homebrew, apt, the snap, the Microsoft Store, Chocolatey and the Windows installer set it up. If you dragged the macOS app from its disk image, open Konjugate's **Settings › AI agents** and choose **Add the konjugate command**. An AppImage has no command: use one of the other installers.
+2. **Node.js on PATH**, which starts the plugin's small launcher (`server.mjs`). Claude Code installed with npm has it; otherwise install it from <https://nodejs.org/>. The launcher finds Konjugate by the `konjugate` command, or where its installers put it: `/Applications` on macOS (the app dragged from its disk image included), `Program Files`, the Microsoft Store or Chocolatey on Windows, and apt, the snap or Flatpak on Linux. An AppImage cannot be found: use one of the other installers, or put `konjugate` on PATH yourself.
 3. **Claude Code, or Cowork running on your computer.** These start Konjugate on your computer. A chat in the browser or on a phone cannot, so there the plugin only explains what it needs.
 
-Restart Claude after installing Konjugate or adding the command.
+Restart Claude after installing Konjugate. If Konjugate is not found, the plugin's server still starts and tells Claude how to install it, so Claude can tell you.
 
 ## Install the plugin
 

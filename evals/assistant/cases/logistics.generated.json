@@ -579,7 +579,7 @@
       "style": "loose",
       "split": "test",
       "model": "logisticsPortNetwork",
-      "request": "say 11.3 TEU",
+      "request": "say 18.5 TEU",
       "history": [
         {
           "request": "Increase the Zone 1 backlog.",
@@ -595,7 +595,7 @@
             "op": "state",
             "node": "Zone 1",
             "symbol": "backlog",
-            "initialValue": 11.3,
+            "initialValue": 18.5,
             "unit": "TEU"
           }
         ]

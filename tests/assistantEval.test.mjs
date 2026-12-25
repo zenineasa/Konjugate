@@ -159,6 +159,23 @@ test('no two cases share a request, and no case is already satisfied by the mode
     }
 });
 
+test('a conversation that asked to increase or decrease a value is answered with a value that does so', async () => {
+    // Seven generated cases once asked to increase a value and then gave a lower one, so the request contradicted itself.
+    for (const evalCase of await loadEvalCases()) {
+        const earlier = (evalCase.history ?? []).map((turn) => turn.request).join(' ');
+        const up = /\b(increase|raise)\b/i.test(earlier);
+        const down = /\b(decrease|lower|reduce)\b/i.test(earlier);
+        if (up === down) continue;
+        const base = await loadEvalBase(evalCase.model);
+        for (const assertion of evalCase.expect.assertions ?? []) {
+            if (assertion.op !== 'state' || assertion.initialValue === undefined) continue;
+            const current = base.nodes.find((node) => node.name === assertion.node)?.states?.find((state) => state.symbol === assertion.symbol)?.initialValue;
+            if (current === undefined) continue;
+            assert.ok(up ? assertion.initialValue > current : assertion.initialValue < current, `${evalCase.id}: asked to ${up ? 'increase' : 'decrease'} ${current}, then gave ${assertion.initialValue}`);
+        }
+    }
+});
+
 test('every case can be passed: the recorded reference answers replay to a pass', async () => {
     const cases = await loadEvalCases();
     const { provider, caseIds } = await loadReferenceProvider(cases);

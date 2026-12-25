@@ -2117,7 +2117,7 @@
       "style": "conversational",
       "split": "test",
       "model": "batteryPoweredJoint",
-      "request": "280 K, please.",
+      "request": "300 K, please.",
       "history": [
         {
           "request": "Increase the Ambient air temperature.",
@@ -2133,7 +2133,7 @@
             "op": "state",
             "node": "Ambient air",
             "symbol": "temperature",
-            "initialValue": 280,
+            "initialValue": 300,
             "unit": "K"
           }
         ]

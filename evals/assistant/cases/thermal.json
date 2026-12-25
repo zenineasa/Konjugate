@@ -805,7 +805,7 @@
       "style": "terse",
       "split": "test",
       "model": "thermalManagement",
-      "request": "330",
+      "request": "365",
       "history": [
         {
           "request": "Raise the battery temperature",
@@ -821,7 +821,7 @@
             "op": "state",
             "node": "Battery module",
             "symbol": "temperature",
-            "initialValue": 330,
+            "initialValue": 365,
             "unit": "K"
           }
         ]

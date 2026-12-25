@@ -710,7 +710,7 @@
       "style": "plain",
       "split": "test",
       "model": "financeCompany",
-      "request": "Use 45000 USD/month.",
+      "request": "Use 225000 USD/month.",
       "history": [
         {
           "request": "Increase the Sales revenue rate.",
@@ -726,7 +726,7 @@
             "op": "state",
             "node": "Sales",
             "symbol": "revenueRate",
-            "initialValue": 45000,
+            "initialValue": 225000,
             "unit": "USD/month"
           }
         ]

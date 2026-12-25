@@ -2500,7 +2500,7 @@
       "style": "loose",
       "split": "test",
       "model": "thermalEquilibrium",
-      "request": "275 K i guess",
+      "request": "375 K i guess",
       "history": [
         {
           "request": "Increase the Hot body temperature.",
@@ -2516,7 +2516,7 @@
             "op": "state",
             "node": "Hot body",
             "symbol": "temperature",
-            "initialValue": 275,
+            "initialValue": 375,
             "unit": "K"
           }
         ]

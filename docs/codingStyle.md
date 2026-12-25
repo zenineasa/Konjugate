@@ -50,6 +50,6 @@ A contribution follows this style, as [CONTRIBUTING.md](../CONTRIBUTING.md) asks
 | `tests/i18nHardcodedText.test.mjs` and the other `tests/i18n*.test.mjs` | No new English in the interface outside the locale files | `npm test`, on every push and pull request |
 | `tests/interactionSleeps.test.mjs` | No new fixed-time waits in the interaction tests | `npm test`, on every push and pull request |
 | Compiler warnings | The engine's warning flags above | Every engine build |
-| CodeQL | Security and quality rules for JavaScript and C++ | Every push and pull request |
+| CodeQL | Security and quality rules for JavaScript and C++ (the C++ analysed from a real build by GCC) | Every push and pull request |
 | `npm run lint:engine` | clang-tidy over the engine | By hand, before a change to the engine |
 | `npm run lint:deadcode` | No unused files, exports or IPC channels | By hand |

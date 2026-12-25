@@ -6,6 +6,8 @@ import { buildParallelArguments, configureEngine, pathExists, rootDirectory, run
 
 // The engine is built by Zig (docs/proposals/zigEngine.md), the pinned one the app ships for programs and FMUs, downloaded into .tools
 // on first use. --system-compiler builds it with this computer's own compiler instead (Apple clang, GCC or MSVC), into engine-system/.
+// --configure-only stops after configuring, which builds the dependencies (vcpkg) but none of the engine: CodeQL's job runs it before it
+// starts watching the compiler, so that only the engine's own code is analysed (.github/workflows/codeql.yml).
 // --sanitize builds engine-sanitize/ with ASan+UBSan (Linux only -- see engine/CMakePresets.json)
 // for local reproduction of what the sanitize CI job runs; it is never combined with --install
 // since a sanitizer-instrumented binary is a diagnostic build, not something to package.
@@ -25,6 +27,7 @@ if (!await pathExists(join(vcpkgDirectory, 'scripts', 'buildsystems', 'vcpkg.cma
     throw new Error('The development dependencies are not configured. Run npm run setup first.');
 }
 await configureEngine(preset);
+if (process.argv.includes('--configure-only')) process.exit(0);
 await run('cmake', ['--build', '--preset', preset, ...buildParallelArguments()], { cwd: join(rootDirectory, 'engine') });
 
 // Regenerated on every engine build, same as protobuf_generate_cpp() above regenerates the C++

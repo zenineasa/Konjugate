@@ -2,10 +2,13 @@
 
 name: CodeQL
 
-# Static analysis for common vulnerabilities in the JavaScript and the engine's C++. It needs no
-# build (build-mode none), so it runs on every push and pull request without the engine's
-# toolchain. Each run analyzes all the code, so new CodeQL queries reach code that has not changed
-# with the next push.
+# Static analysis for common vulnerabilities in the JavaScript and the engine's C++. JavaScript needs no build. The C++ is analysed from
+# a real build, by GCC (scripts/buildEngine.mjs --system-compiler): CodeQL reads C++ by following the compiler, and without a build it
+# guesses, which made hundreds of false findings (namespaces taken for variables, comparisons of doubles taken for constants). GCC rather
+# than the Zig the engine ships with, because CodeQL recognises GCC and may not see the compiles inside `zig c++`; on Linux the two take
+# the same side of every compiler-specific branch in the engine, so the code analysed is the code shipped. The dependencies (vcpkg) are
+# built before CodeQL starts following the compiler, so only the engine's own code is analysed. Each run analyses all the code, so new
+# CodeQL queries reach code that has not changed with the next push.
 on:
     push:
         branches: [master]
@@ -21,21 +24,61 @@ jobs:
     analyze:
         name: Analyze (${{ matrix.language }})
         runs-on: ubuntu-latest
+        timeout-minutes: 60
         permissions:
             security-events: write
             contents: read
             actions: read
+        env:
+            VCPKG_DISABLE_METRICS: 1
+            VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
         strategy:
             fail-fast: false
             matrix:
-                language: [javascript-typescript, c-cpp]
+                include:
+                    - language: javascript-typescript
+                      build-mode: none
+                    - language: c-cpp
+                      build-mode: manual
         steps:
             - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              if: matrix.build-mode == 'manual'
+              with:
+                  node-version: 24.19.0
+                  cache: npm
+            # vcpkg keeps the dependencies it builds in the Actions cache, so later runs restore them rather than build them again.
+            - name: Export GitHub Actions cache environment variables
+              if: matrix.build-mode == 'manual'
+              uses: actions/github-script@v9
+              with:
+                  script: |
+                      core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+                      core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+            - if: matrix.build-mode == 'manual'
+              run: npm ci
+            - name: Build the engine's dependencies, before CodeQL follows the compiler
+              if: matrix.build-mode == 'manual'
+              run: |
+                  node --input-type=module -e "import { ensureVcpkgBootstrapped } from './scripts/developmentEnvironment.mjs'; await ensureVcpkgBootstrapped();"
+                  node scripts/buildEngine.mjs --system-compiler --configure-only
             - uses: github/codeql-action/init@v4
               with:
                   languages: ${{ matrix.language }}
-                  build-mode: none
+                  build-mode: ${{ matrix.build-mode }}
                   queries: security-and-quality
+            - name: Build the engine with GCC
+              if: matrix.build-mode == 'manual'
+              run: node scripts/buildEngine.mjs --system-compiler
             - uses: github/codeql-action/analyze@v4
               with:
                   category: /language:${{ matrix.language }}
+            # vcpkg keeps a failed port's build logs in its buildtrees, which the job's own log only names: kept here when a job fails.
+            - name: Keep vcpkg's build logs
+              if: failure() && matrix.build-mode == 'manual'
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vcpkg-logs-codeql
+                  path: .tools/vcpkg/buildtrees/**/*.log
+                  retention-days: 14
+                  if-no-files-found: ignore

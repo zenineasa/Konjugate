@@ -7,6 +7,7 @@
 #include "partitionRuntime.hpp"
 #include "taskExecutor.hpp"
 #include "wholeModelIntegration.hpp"
+#include "sameBits.hpp"
 #include <algorithm>
 #include <bit>
 #include <boost/property_tree/json_parser.hpp>
@@ -716,7 +717,7 @@ void parameterNoiseIsSeededBoundedAndAFunctionOfTimeAlone() {
     noise.seed = 42;
 
     // Held between draws, bounded by base +/- amplitude, and not constant.
-    require(evaluateParameterSchedule(noise, 0.0) == evaluateParameterSchedule(noise, 0.099), "Noise must hold its value until the next draw.");
+    requireSameBits(evaluateParameterSchedule(noise, 0.0), evaluateParameterSchedule(noise, 0.099), "Noise must hold its value until the next draw.");
     double lowest = 1e9, highest = -1e9;
     for (int draw = 0; draw < 5000; ++draw) {
         const double value = evaluateParameterSchedule(noise, draw * 0.1 + 0.05);
@@ -729,7 +730,7 @@ void parameterNoiseIsSeededBoundedAndAFunctionOfTimeAlone() {
 
     // The same seed gives the same signal however it is asked for, and another seed gives another.
     ParameterSchedule again = noise;
-    require(evaluateParameterSchedule(noise, 123.456) == evaluateParameterSchedule(again, 123.456), "Noise must be the same each time it is evaluated.");
+    requireSameBits(evaluateParameterSchedule(noise, 123.456), evaluateParameterSchedule(again, 123.456), "Noise must be the same each time it is evaluated.");
     again.seed = 43;
     require(evaluateParameterSchedule(noise, 123.456) != evaluateParameterSchedule(again, 123.456), "A different seed must give a different signal.");
 

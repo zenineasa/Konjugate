@@ -6,6 +6,7 @@
 
 #include "fmi3/fmi3Functions.h"
 #include "konjugate/simulationModel.hpp"
+#include "sameBits.hpp"
 
 #include <cmath>
 #include <memory>
@@ -139,7 +140,7 @@ void doStepTakesARoundingRemainderAsNoStep() {
     const double before = get(instance, 0);
     require(fmi3DoStep(instance, last, 1.7e-13, fmi3False, &flag, &flag, &flag, &last) == fmi3OK,
         "fmi3DoStep must take a last step of 1.7e-13 s (a host's summed time falling short) as no step.");
-    require(get(instance, 0) == before, "A step of 1.7e-13 s must leave the model where it was.");
+    requireSameBits(get(instance, 0), before, "A step of 1.7e-13 s must leave the model where it was.");
     require(last == 0.1 + 1.7e-13 && get(instance, 2) == 0.1 + 1.7e-13, "The time and lastSuccessfulTime must be the point asked.");
     require(fmi3DoStep(instance, last, 0.04, fmi3False, &flag, &flag, &flag, &last) == fmi3Error, "A step of 0.04 is 0.4 of a 0.1 step, no rounding remainder.");
     require(fmi3DoStep(instance, 0.1, -1.7e-13, fmi3False, &flag, &flag, &flag, &last) == fmi3Error, "A negative step is refused.");
@@ -207,9 +208,10 @@ void stateAndItsSerializationRoundTrip() {
     require(movedX != capturedX, "The model should have moved before the restore.");
 
     require(fmi3SetFMUState(instance, restored) == fmi3OK, "fmi3SetFMUState (deserialized) failed.");
-    require(get(instance, 0) == capturedX && get(instance, 2) == capturedTime, "A restored state gives back the value and the time exactly.");
+    requireSameBits(get(instance, 0), capturedX, "A restored state gives back the value and the time exactly.");
+    requireSameBits(get(instance, 2), capturedTime, "A restored state gives back the value and the time exactly.");
     require(fmi3DoStep(instance, capturedTime, 0.3, fmi3False, &flag, &flag, &flag, &last) == fmi3OK, "fmi3DoStep failed.");
-    require(get(instance, 0) == movedX, "Stepping again from the restored state repeats the same numbers.");
+    requireSameBits(get(instance, 0), movedX, "Stepping again from the restored state repeats the same numbers.");
 
     // A state given back to fmi3GetFMUState is overwritten in place.
     fmi3FMUState reused = state;

@@ -6,6 +6,7 @@
 
 #include "executionPlan.hpp"
 #include "modelValidator.hpp"
+#include "sameBits.hpp"
 #include <boost/property_tree/json_parser.hpp>
 #include <algorithm>
 #include <chrono>
@@ -292,23 +293,23 @@ void inverseTrigonometricAndHyperbolicFunctionsEvaluate() {
     require(std::abs(value(R"json(["Arccos", 0.5])json") - std::acos(0.5)) < 1e-15, "Arccos.");
     require(std::abs(value(R"json(["Arctan", 2])json") - std::atan(2.0)) < 1e-15, "Arctan.");
     require(std::abs(value(R"json(["Tanh", 0.3])json") - std::tanh(0.3)) < 1e-15, "Tanh.");
-    require(value(R"json(["Sinh", 0.3])json") == std::sinh(0.3), "Sinh.");
-    require(value(R"json(["Cosh", 0.3])json") == std::cosh(0.3), "Cosh.");
-    require(value(R"json(["Arsinh", -2.5])json") == std::asinh(-2.5), "Arsinh.");
-    require(value(R"json(["Arcosh", 2.5])json") == std::acosh(2.5), "Arcosh.");
-    require(value(R"json(["Artanh", 0.6])json") == std::atanh(0.6), "Artanh.");
+    requireSameBits(value(R"json(["Sinh", 0.3])json"), std::sinh(0.3), "Sinh.");
+    requireSameBits(value(R"json(["Cosh", 0.3])json"), std::cosh(0.3), "Cosh.");
+    requireSameBits(value(R"json(["Arsinh", -2.5])json"), std::asinh(-2.5), "Arsinh.");
+    requireSameBits(value(R"json(["Arcosh", 2.5])json"), std::acosh(2.5), "Arcosh.");
+    requireSameBits(value(R"json(["Artanh", 0.6])json"), std::atanh(0.6), "Artanh.");
     // The functions the reader gives besides: some compiled into the operations above, each to the last bit of how it is written there.
-    require(value(R"json(["Sec", 0.3])json") == 1 / std::cos(0.3), "Sec is 1 / cos.");
-    require(value(R"json(["Csc", 0.3])json") == 1 / std::sin(0.3), "Csc is 1 / sin.");
-    require(value(R"json(["Cot", 0.3])json") == std::cos(0.3) / std::sin(0.3), "Cot is cos / sin.");
-    require(value(R"json(["Log", 100])json") == std::log(100.0), "Log of one argument is the natural logarithm.");
-    require(value(R"json(["Log", 100, 10])json") == std::log(100.0) / std::log(10.0), "Log of two is to the base of the second.");
+    requireSameBits(value(R"json(["Sec", 0.3])json"), 1 / std::cos(0.3), "Sec is 1 / cos.");
+    requireSameBits(value(R"json(["Csc", 0.3])json"), 1 / std::sin(0.3), "Csc is 1 / sin.");
+    requireSameBits(value(R"json(["Cot", 0.3])json"), std::cos(0.3) / std::sin(0.3), "Cot is cos / sin.");
+    requireSameBits(value(R"json(["Log", 100])json"), std::log(100.0), "Log of one argument is the natural logarithm.");
+    requireSameBits(value(R"json(["Log", 100, 10])json"), std::log(100.0) / std::log(10.0), "Log of two is to the base of the second.");
     require(value(R"json(["Log", 8, 2])json") == 3, "Log of 8 to the base 2 is 3.");
     require(value(R"json(["Max", 1, 7, 3])json") == 7 && value(R"json(["Max", 1, 3, 7, 2])json") == 7, "Max of more than two.");
     require(value(R"json(["Min", 4, -2, 3])json") == -2, "Min of more than two.");
     require(value(R"json(["Sign", -2.5])json") == -1 && value(R"json(["Sign", 0.1])json") == 1 && value(R"json(["Sign", 0])json") == 0, "Sign.");
     require(value(R"json(["Floor", -2.5])json") == -3 && value(R"json(["Ceil", -2.5])json") == -2, "Floor and Ceil.");
-    require(value(R"json(["Erf", 0.5])json") == std::erf(0.5), "Erf.");
+    requireSameBits(value(R"json(["Erf", 0.5])json"), std::erf(0.5), "Erf.");
 }
 
 // What the validator refuses of them: a Log of none or three, a Max of one, a Sec of two.
@@ -456,8 +457,8 @@ void everyOperationIsWorkedOutToTheLastBit() {
     }
     double product = 1;
     for (const double factor : {0.1, x, x + 0.3, h}) product *= factor;
-    require(at(21) == sum, "The sum of every operation should be what adding them in turn gives, to the last bit.");
-    require(at(22) == product, "The product should be what multiplying in turn gives, to the last bit.");
+    requireSameBits(at(21), sum, "The sum of every operation should be what adding them in turn gives, to the last bit.");
+    requireSameBits(at(22), product, "The product should be what multiplying in turn gives, to the last bit.");
     require(at(23) == 30, "With x = 0.7 the choice should take its third branch.");
 }
 

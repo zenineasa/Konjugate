@@ -10,6 +10,7 @@
 #include "runMeasure.hpp"
 #include "sensitivities.hpp"
 #include "simulationRunner.hpp"
+#include "sameBits.hpp"
 #include <algorithm>
 #include <boost/property_tree/json_parser.hpp>
 #include <cmath>
@@ -448,7 +449,7 @@ void finiteDifferenceProbesStayInsideTheBounds() {
         forward[index] += step;
         auto backward = inside;
         backward[index] -= step;
-        require(central[index] == (quadratic(forward) - quadratic(backward)) / (2.0 * step), "Central differences inside the bounds changed.");
+        requireSameBits(central[index], (quadratic(forward) - quadratic(backward)) / (2.0 * step), "Central differences inside the bounds changed.");
     }
 
     // Bounds narrower than two steps: the step shrinks so both probes still fit.
@@ -604,7 +605,7 @@ void exactGradientsAgreeWithDifferences() {
         const auto score = konjugate::scoreFittingTrial(problem, measures, point, scratch, &request);
         require(request.computed, "The run should work out its sensitivities: " + request.unavailable);
         require(score.hasGradient, "The squared error should give a gradient.");
-        require(score.objective == loss(point), "Asking for sensitivities changed the trial's score.");
+        requireSameBits(score.objective, loss(point), "Asking for sensitivities changed the trial's score.");
         for (std::size_t index = 0; index < point.size(); ++index) {
             const auto central = [&](double step) {
                 auto forward = point;
@@ -771,7 +772,7 @@ void exampleGradientsAgreeWithDifferences() {
             request.parameters = konjugate::sensitivityParameters(example.problem);
             const auto score = konjugate::scoreFittingTrial(example.problem, measures, point, scratch, &request);
             require(score.hasGradient, example.name + ": no gradient: " + request.unavailable);
-            require(score.objective == loss(point), example.name + ": asking for sensitivities changed the trial's score.");
+            requireSameBits(score.objective, loss(point), example.name + ": asking for sensitivities changed the trial's score.");
             for (std::size_t index = 0; index < point.size(); ++index) {
                 const auto central = [&](double step) {
                     auto forward = point;

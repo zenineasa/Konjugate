@@ -2,6 +2,7 @@
 
 #include "fmi2/fmi2Functions.h"
 #include "konjugate/simulationModel.hpp"
+#include "sameBits.hpp"
 
 #include <cmath>
 #include <cstdarg>
@@ -74,7 +75,7 @@ void savingIntoAnExistingHandleUpdatesItInPlace() {
     require(fmi2SetFMUstate(c, state) == fmi2OK, "fmi2SetFMUstate failed.");
     fmi2Real restored = 0;
     require(fmi2GetReal(c, &xVr, 1, &restored) == fmi2OK, "fmi2GetReal failed.");
-    require(restored == saved, "The updated handle must hold the newer state.");
+    requireSameBits(restored, saved, "The updated handle must hold the newer state.");
     require(fmi2FreeFMUstate(c, &state) == fmi2OK, "fmi2FreeFMUstate failed.");
     fmi2FreeInstance(c);
     gSupportsStateCapture = false;
@@ -159,7 +160,7 @@ void doStepTakesARoundingRemainderAsNoStep() {
     require(fmi2DoStep(c, 0.1, 1.7e-13, fmi2False) == fmi2OK, "fmi2DoStep must take a last step of 1.7e-13 s (a host's summed time falling short) as no step.");
     fmi2Real after = 0;
     require(fmi2GetReal(c, &xVr, 1, &after) == fmi2OK, "fmi2GetReal failed.");
-    require(after == before, "A step of 1.7e-13 s must leave the model where it was.");
+    requireSameBits(after, before, "A step of 1.7e-13 s must leave the model where it was.");
     require(fmi2DoStep(c, 0.1 + 1.7e-13, 0.1, fmi2False) == fmi2OK, "A whole step after the remainder must still be taken.");
     require(fmi2DoStep(c, 0.2, 0.04, fmi2False) == fmi2Error, "fmi2DoStep must refuse 0.04 with a 0.1 global step: 0.4 of a step is no rounding remainder.");
     require(fmi2DoStep(c, 0.2, -1.7e-13, fmi2False) == fmi2Error, "fmi2DoStep must refuse a negative step.");

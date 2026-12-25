@@ -23,6 +23,8 @@ async function waitFor(window, expression, message, timeout = 5000) {
 // rather than hand-authoring images that would silently drift from the real model over time.
 // Run via `npm run generate:exampleThumbnails` whenever an example's layout or content changes,
 // or a new example is added.
+export const thumbnailWidth = 800;
+
 export async function generateExampleThumbnails(window) {
     const examplesDir = join(process.cwd(), 'examples');
     const originalShowMessageBox = dialog.showMessageBox;
@@ -48,7 +50,11 @@ export async function generateExampleThumbnails(window) {
             // delay is a settle window, not a fixed animation duration.
             await new Promise((resolve) => setTimeout(resolve, 2000));
             const rect = await evaluate(window, `(() => { const r = document.querySelector('#canvas').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }; })()`);
-            const image = await window.webContents.capturePage(rect);
+            const captured = await window.webContents.capturePage(rect);
+            // A thumbnail is shown at most 360 CSS pixels wide on the desktop (the Extensions dialog's detail pane; 240 in the Examples
+            // explorer's), 720 device pixels on a 2× screen: a capture at the canvas's full Retina size (up to 2,800 px) only makes the
+            // repository, the app and the web edition larger, so it is kept to 800.
+            const image = captured.getSize().width > thumbnailWidth ? captured.resize({ width: thumbnailWidth, quality: 'best' }) : captured;
             const pngName = id.replace(/\.kjt$/, '.png');
             writeFileSync(join(examplesDir, pngName), image.toPNG());
             console.log(`wrote ${pngName}`);

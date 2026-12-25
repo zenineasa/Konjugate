@@ -29,7 +29,7 @@ import { resultsDirectory, sourceIdentity } from './lib/results.mjs';
 import { createQuietGate } from './lib/quiet.mjs';
 import { timingStatistics } from './lib/metrics.mjs';
 import { formatNumber, plotCsv, renderSvg } from './lib/plots.mjs';
-import { renderReport } from './lib/report.mjs';
+import { plotMetadata, renderReport } from './lib/report.mjs';
 import { referenceData } from './lib/study.mjs';
 import { modelDocuments } from './generateModels.mjs';
 import { problems } from './problems.mjs';
@@ -207,6 +207,7 @@ async function main() {
         for (const plot of results.flatMap((entry) => entry.plots)) {
             await writeFile(join(outputDirectory, 'plots', `${plot.id}.svg`), renderSvg(plot, { standalone: true }));
             await writeFile(join(outputDirectory, 'plots', `${plot.id}.csv`), plotCsv(plot));
+            await writeFile(join(outputDirectory, 'plots', `${plot.id}.json`), `${JSON.stringify(plotMetadata(plot))}\n`);
         }
         await writeFile(join(outputDirectory, 'report.html'), renderReport({ summary, problems: results, timings }));
 

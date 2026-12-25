@@ -1,0 +1,1 @@
+{"id":"thermalStepError","title":"Heated mass A: error at two global steps","subtitle":"|Konjugate - exact|, explicit Euler; a quarter of the step gives about a quarter of the error","xLabel":"Time (h)","yLabel":"Absolute error (K)","logX":false,"logY":false,"series":[{"name":"h = 64 s","role":"extra"},{"name":"h = 16 s","role":"explicit"}]}

@@ -1,0 +1,1 @@
+{"id":"lotkaVolterraPhase","title":"Lotka–Volterra phase portrait","subtitle":"Predator against prey over the first 32 s, h = 2^-6 s","xLabel":"Prey","yLabel":"Predator","logX":false,"logY":false,"series":[{"name":"SciPy DOP853 reference","role":"reference"},{"name":"Konjugate, explicit Euler","role":"explicit"},{"name":"Konjugate, semi-implicit Euler","role":"semiImplicit"}]}

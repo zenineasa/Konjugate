@@ -1,0 +1,1 @@
+{"id":"thermalHeatedMass","title":"Heated mass A temperature","subtitle":"Exact solution against explicit Euler at two global steps","xLabel":"Time (h)","yLabel":"Temperature (K)","logX":false,"logY":false,"series":[{"name":"Exact (matrix exponential)","role":"reference"},{"name":"Konjugate, h = 16 s","role":"explicit"},{"name":"Konjugate, h = 64 s","role":"extra"}]}

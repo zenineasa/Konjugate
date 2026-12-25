@@ -1,0 +1,1 @@
+{"id":"stiffNetworkFrequentJumpsTime","title":"Thermal grid, heated in jumps every 0.25 s: engine time against size","subtitle":"Engine compute time on the machine that ran the benchmark (not checked)","xLabel":"Nodes","yLabel":"Seconds","logX":true,"logY":true,"xTicks":[256,1024],"series":[{"name":"Rodas4","role":"rodas4"},{"name":"BDF","role":"extra"}]}

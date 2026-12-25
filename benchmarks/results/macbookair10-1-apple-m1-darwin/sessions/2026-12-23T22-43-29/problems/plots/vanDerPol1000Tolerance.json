@@ -1,0 +1,1 @@
+{"id":"vanDerPol1000Tolerance","title":"Van der Pol, μ = 1000: error against tolerance","subtitle":"Largest error relative to range over 3200 s, and the work it took","xLabel":"Relative tolerance","yLabel":"Relative error","logX":true,"logY":true,"series":[{"name":"Konjugate, Stiff, Rodas4","role":"rodas4"},{"name":"Error equal to the tolerance","role":"guide"}]}

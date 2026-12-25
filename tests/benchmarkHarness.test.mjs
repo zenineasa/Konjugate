@@ -10,7 +10,8 @@ import { jacobiElliptic, pendulumMotion, pendulumPeriod } from '../benchmarks/li
 import { conservationDrift, errorMetrics, observedOrder, spread } from '../benchmarks/lib/metrics.mjs';
 import { loadModel } from '../benchmarks/lib/engine.mjs';
 import { busyPatterns, machineSlug } from '../benchmarks/lib/machine.mjs';
-import { renderReport } from '../benchmarks/lib/report.mjs';
+import { canRenderSessionReport, plotMetadata, renderReport, renderSessionReport } from '../benchmarks/lib/report.mjs';
+import { plotCsv } from '../benchmarks/lib/plots.mjs';
 import { modelDocuments } from '../benchmarks/generateModels.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -109,6 +110,35 @@ test('the report is self-contained and inserts names as text', () => {
     assert.ok(!html.includes(`${hostile}</script>`));
     assert.ok(!/<(script|link)[^>]+(src|href)=/.test(html), 'no external scripts or stylesheets');
     assert.match(html, /1 \/ 1/);
+});
+
+test('a session report is written again, exactly, from summary.json and the plots\' CSV and JSON files', (t) => {
+    const directory = mkdtempSync(join(tmpdir(), 'konjugateSessionReport-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    // Values a CSV must carry exactly: a double with every digit, a tiny one, a gap (a series shorter than the other) and a non-finite y.
+    const plots = [
+        { id: 'trajectory', title: 'A trajectory', subtitle: 'with "quotes", <angles>', xLabel: 'Time (s)', yLabel: 'x', logX: false, logY: false, series: [
+            { name: 'Reference, "exact"', role: 'reference', points: [[0, 1], [0.1, 0.9048374180359595], [0.2, 0.8187307530779818]] },
+            { name: 'Konjugate', role: 'explicit', points: [[0, 1], [0.1, 0.9]] }
+        ] },
+        { id: 'order', title: 'Order', subtitle: '', xLabel: 'h (s)', yLabel: 'Relative error', logX: true, logY: true, xTicks: [0.1, 0.05], series: [
+            { name: 'Error', role: 'rungeKutta4', points: [[0.1, 1.2345678901234567e-9], [0.05, Infinity], [0.025, 4.8e-12]] }
+        ] }
+    ];
+    const summary = { run: { mode: 'accuracy', startedAt: '2026-01-01T00:00:00Z', konjugateVersion: '1.0.0', engineVersion: '0.2.0', gitCommit: 'abc1234', workingTreeChanges: false }, totals: { engineRuns: 2, substeps: 10 },
+        problems: [{ id: 'test/problem', title: 'A problem', summary: 'A test.', models: ['model.kjt'], notes: ['A note.'], referenceProvenance: null,
+            rows: [{ case: 'a', method: 'explicit Euler', maxAbsError: 0.5, note: '' }], checks: [{ name: 'check', description: 'd', value: 1, limit: { max: 2 }, pass: true }], plots: plots.map((plot) => `plots/${plot.id}.svg`) }] };
+    const expected = renderReport({ summary, problems: [{ ...summary.problems[0], plots }], timings: null });
+    mkdirSync(join(directory, 'plots'));
+    writeFileSync(join(directory, 'summary.json'), JSON.stringify(summary));
+    for (const plot of plots) {
+        writeFileSync(join(directory, 'plots', `${plot.id}.csv`), plotCsv(plot));
+        writeFileSync(join(directory, 'plots', `${plot.id}.json`), JSON.stringify(plotMetadata(plot)));
+    }
+    assert.ok(canRenderSessionReport(directory));
+    assert.equal(renderSessionReport(directory), expected);
+    rmSync(join(directory, 'plots', 'order.json'));
+    assert.equal(canRenderSessionReport(directory), false);
 });
 
 test('a --full report shows the timings, their spread and the machine', () => {

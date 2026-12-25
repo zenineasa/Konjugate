@@ -1,0 +1,1 @@
+{"id":"lotkaVolterraInvariant","title":"Lotka–Volterra conserved quantity","subtitle":"(V(t) - V(0)) / (V(0) - V*), one node, h = 2^-6 s","xLabel":"Time (s)","yLabel":"Relative drift of V","logX":false,"logY":false,"series":[{"name":"Konjugate, explicit Euler","role":"explicit"},{"name":"Konjugate, semi-implicit Euler","role":"semiImplicit"}]}

@@ -1,0 +1,1 @@
+{"id":"bouncingBallHeight","title":"Bouncing ball: height against time","subtitle":"Exact against Runge–Kutta 4 with its contacts located, h = 2^-12 s","xLabel":"Time (s)","yLabel":"Height (m)","logX":false,"logY":false,"series":[{"name":"Exact","role":"reference"},{"name":"Konjugate, Runge–Kutta 4","role":"rungeKutta4"}]}

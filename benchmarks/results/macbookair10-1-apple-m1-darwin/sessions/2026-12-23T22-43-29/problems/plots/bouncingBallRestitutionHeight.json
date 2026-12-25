@@ -1,0 +1,1 @@
+{"id":"bouncingBallRestitutionHeight","title":"Restitution ball: height against time","subtitle":"Runge–Kutta 4, each bounce a reset located at its instant","xLabel":"Time (s)","yLabel":"Height (m)","logX":false,"logY":false,"series":[{"name":"Konjugate, Runge–Kutta 4","role":"rungeKutta4"}]}

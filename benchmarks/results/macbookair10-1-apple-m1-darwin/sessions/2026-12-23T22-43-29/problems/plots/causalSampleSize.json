@@ -1,0 +1,1 @@
+{"id":"causalSampleSize","title":"Recovery against the number of rows","subtitle":"Random sparse graph, 10 variables, the first n rows","xLabel":"Rows","yLabel":"Share","logX":true,"logY":false,"xTicks":[250,500,1000,1500],"series":[{"name":"precision","role":"slot1"},{"name":"recall","role":"slot2"},{"name":"F1","role":"slot3"},{"name":"direction","role":"slot4"}]}

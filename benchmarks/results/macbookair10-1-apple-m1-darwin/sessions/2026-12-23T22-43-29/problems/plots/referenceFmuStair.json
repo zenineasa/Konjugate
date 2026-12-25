@@ -1,0 +1,1 @@
+{"id":"referenceFmuStair","title":"Reference FMU Stair: counter","subtitle":"FMPy against Konjugate's import of the same FMU","xLabel":"Time (s)","yLabel":"counter","logX":false,"logY":false,"series":[{"name":"FMPy, model exchange (CVODE)","role":"reference"},{"name":"FMPy, co-simulation","role":"semiImplicit"},{"name":"Konjugate, imported","role":"explicit"}]}

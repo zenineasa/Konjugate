@@ -3,7 +3,9 @@
 // The benchmark report: one self-contained HTML file (no network, no external scripts or fonts) holding every problem's checks, results
 // and plots, and for a --full run the timings and the machine they were measured on.
 
-import { describeEngineBuild } from './machine.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describeEngineBuild } from './engineBuildText.mjs';
 import { darkTheme, escapeXml, formatNumber, layout, lightTheme, renderLegend, renderSvg } from './plots.mjs';
 
 const resultColumns = [
@@ -238,4 +240,43 @@ export function renderReport({ summary, problems, timings }) {
 </body>
 </html>
 `;
+}
+
+// What a plot is besides its points, kept beside its CSV as plots/<id>.json, so the report can be written again from a session's files:
+// results/ keeps summary.json and the plots' CSV and JSON, not report.html, which repeats them (benchmarks/README.md, Sessions).
+export function plotMetadata(plot) {
+    const { points: _points, ...rest } = plot;
+    return { ...rest, series: plot.series.map(({ points: _seriesPoints, ...entry }) => entry) };
+}
+
+// A plot from its metadata and its CSV (plotCsv in plots.mjs): two columns a series, x and y, each value as String() wrote it, so
+// every double reads back exactly; a series shorter than the longest leaves its columns empty.
+export function plotFromFiles(metadata, csv) {
+    const value = (text) => (text === 'null' ? null : Number(text));
+    const lines = csv.replace(/\n$/, '').split('\n').slice(1).map((line) => line.split(','));
+    return {
+        ...metadata,
+        series: metadata.series.map((entry, index) => ({
+            ...entry,
+            points: lines.filter((cells) => cells[2 * index] !== '' && cells[2 * index] !== undefined).map((cells) => [value(cells[2 * index]), value(cells[2 * index + 1])])
+        }))
+    };
+}
+
+// Whether a session's problems/ (or an accuracy run's folder) holds what renderSessionReport needs.
+export function canRenderSessionReport(directory) {
+    if (!existsSync(join(directory, 'summary.json'))) return false;
+    const summary = JSON.parse(readFileSync(join(directory, 'summary.json'), 'utf8'));
+    return Array.isArray(summary.problems) && summary.problems.every((problem) => Array.isArray(problem.plots) && problem.plots.every((path) => existsSync(join(directory, path.replace(/\.svg$/, '.json'))) && existsSync(join(directory, path.replace(/\.svg$/, '.csv')))));
+}
+
+// The report of a session's problems, written again from summary.json and plots/: the same page run.mjs wrote when it ran.
+export function renderSessionReport(directory) {
+    const revive = (_key, entry) => (entry === 'Infinity' ? Infinity : entry === '-Infinity' ? -Infinity : entry === 'NaN' ? NaN : entry);
+    const summary = JSON.parse(readFileSync(join(directory, 'summary.json'), 'utf8'), revive);
+    const problems = summary.problems.map((problem) => ({
+        ...problem,
+        plots: problem.plots.map((path) => plotFromFiles(JSON.parse(readFileSync(join(directory, path.replace(/\.svg$/, '.json')), 'utf8')), readFileSync(join(directory, path.replace(/\.svg$/, '.csv')), 'utf8')))
+    }));
+    return renderReport({ summary, problems, timings: summary.timings ?? null });
 }

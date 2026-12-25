@@ -12,6 +12,9 @@ on:
         paths:
             - 'benchmarks/results/**'
             - 'benchmarks/pages.mjs'
+            - 'benchmarks/lib/report.mjs'
+            - 'benchmarks/lib/plots.mjs'
+            - 'benchmarks/lib/engineBuildText.mjs'
             - '.github/workflows/benchmarkReports.yml'
     workflow_dispatch:
 

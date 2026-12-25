@@ -1,0 +1,1 @@
+{"id":"referenceFmuVanDerPol","title":"Reference FMU VanDerPol: x0","subtitle":"FMPy against Konjugate's import of the same FMU","xLabel":"Time (s)","yLabel":"x0","logX":false,"logY":false,"series":[{"name":"FMPy, model exchange (CVODE)","role":"reference"},{"name":"FMPy, co-simulation","role":"semiImplicit"},{"name":"Konjugate, imported","role":"explicit"}]}

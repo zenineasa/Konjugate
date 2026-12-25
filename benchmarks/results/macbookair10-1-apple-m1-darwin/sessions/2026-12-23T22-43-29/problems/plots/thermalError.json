@@ -1,0 +1,1 @@
+{"id":"thermalError","title":"Temperature error over time","subtitle":"|Konjugate - exact| per mass, explicit Euler, h = 16 s","xLabel":"Time (h)","yLabel":"Absolute error (K)","logX":false,"logY":false,"series":[{"name":"Mass A (heated)","role":"slot1"},{"name":"Mass B","role":"slot2"},{"name":"Mass C","role":"slot3"},{"name":"Mass D","role":"slot4"}]}

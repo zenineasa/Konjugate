@@ -12,12 +12,14 @@
 // once committed, is linked in the repository's history at the last commit that held it (a superseded report still present only when it
 // is at most largestSupersededPage, and otherwise linked in the repository). Every link is relative, so the site works at any address,
 // and a link to a file that is not there stops the build, naming it. Nothing in the repository changes and nothing is timed; the copy
-// differs from results/ only in one correction to old sessions' links, below. No dependencies, so a CI job runs it without npm ci.
+// differs from results/ only in one correction to old sessions' links, below, and in the sessions' own problems and scaling reports,
+// which results/ does not keep and are written again from each session's summary.json and plots/. No dependencies, so a CI job runs it without npm ci.
 // Beside them, at the root of the site, the link-preview image the index and the combined reports name (lib/brand.mjs).
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, resolve, sep } from 'node:path';
 import { aboutBox, brandBar, brandHead, brandStyles, siteUrl, socialCard, taglineHtml } from './lib/brand.mjs';
+import { canRenderSessionReport, renderSessionReport } from './lib/report.mjs';
 
 const repositoryRoot = join(import.meta.dirname, '..');
 const results = join(repositoryRoot, 'benchmarks', 'results');
@@ -46,9 +48,9 @@ export const partReports = { problems: 'problems/report.html', scaling: 'scaling
 function partLink(machine, entry, combined) {
     if (!combined && entry.history) return entry.history.url ? `<a href="${escapeXml(entry.history.url)}">${escapeXml(entry.part)}</a> (in the repository's history)` : `${escapeXml(entry.part)} (in the repository's history)`;
     const path = `${machine}/sessions/${entry.session}/${partReports[entry.part] ?? ''}`;
-    if (!partReports[entry.part] || !existsSync(join(results, path))) return escapeXml(entry.part);
-    if (combined || statSync(join(results, path)).size <= largestSupersededPage) return `<a href="${escapeXml(path)}">${escapeXml(entry.part)}</a>`;
-    const size = `${(statSync(join(results, path)).size / 2 ** 20).toFixed(1)} MB`;
+    if (!partReports[entry.part] || !available(path)) return escapeXml(entry.part);
+    if (combined || resultBytes(path).length <= largestSupersededPage) return `<a href="${escapeXml(path)}">${escapeXml(entry.part)}</a>`;
+    const size = `${(resultBytes(path).length / 2 ** 20).toFixed(1)} MB`;
     return repositoryUrl ? `<a href="${escapeXml(`${repositoryUrl}/blob/master/benchmarks/results/${path}`)}">${escapeXml(entry.part)}</a> (${size}, in the repository)` : `${escapeXml(entry.part)} (${size}, in the repository)`;
 }
 
@@ -73,10 +75,21 @@ export function relativeLinks(html) {
         .filter((value) => value && !/^[a-z][a-z0-9+.-]*:/i.test(value) && !value.startsWith('//'));
 }
 
+// A session's own problems or scaling report is not committed (it repeats the session's summary.json and plots/): it is written again
+// from them, the same page run.mjs wrote (lib/report.mjs, renderSessionReport). One the session folder still holds is used as it is.
+const renderedReport = (path) => /^[^/]+\/sessions\/[^/]+\/(?:problems|scaling)\/report\.html$/.test(path) && !existsSync(join(results, path)) && canRenderSessionReport(join(results, path, '..'));
+const rendered = new Map();
+function resultBytes(path) {
+    if (!renderedReport(path)) return readFileSync(join(results, path));
+    if (!rendered.has(path)) rendered.set(path, Buffer.from(renderSessionReport(join(results, path, '..'))));
+    return rendered.get(path);
+}
+const available = (path) => renderedReport(path) || (existsSync(join(results, path)) && !statSync(join(results, path)).isDirectory());
+
 // The copy of a results file the site publishes: sessions' own performance.html, written before comparisons/report.mjs linked a
 // standalone page's data from plots/, link it from comparisons/plots/, which from inside comparisons/ is not there.
 function publishedCopy(path) {
-    const bytes = readFileSync(join(results, path));
+    const bytes = resultBytes(path);
     return /^[^/]+\/sessions\/[^/]+\/comparisons\/performance\.html$/.test(path) ? Buffer.from(bytes.toString('utf8').replaceAll('href="comparisons/plots/', 'href="plots/')) : bytes;
 }
 
@@ -116,7 +129,7 @@ ${aboutBox}
     while (pending.length) {
         const { from, path } = pending.shift();
         if (published.has(path)) continue;
-        if (path.startsWith('..') || !existsSync(join(results, path)) || statSync(join(results, path)).isDirectory()) {
+        if (path.startsWith('..') || !available(path)) {
             missing.push(`${from} links to ${path}`);
             continue;
         }

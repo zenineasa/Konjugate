@@ -1,0 +1,1 @@
+{"id":"stiffNetworkSmoothTime","title":"Thermal grid: engine time against size","subtitle":"Engine compute time on the machine that ran the benchmark (not checked)","xLabel":"Nodes","yLabel":"Seconds","logX":true,"logY":true,"xTicks":[16,64,256,1024,4096,10000],"series":[{"name":"Rodas4","role":"rodas4"},{"name":"BDF","role":"extra"}]}

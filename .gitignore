@@ -16,3 +16,8 @@ build
 **/build
 compile_commands.json
 .clangd
+
+# A timing session's own problems and scaling reports repeat its summary.json and plots/ (run.mjs writes them for looking at
+# locally); benchmarks/pages.mjs writes them again from those files when it publishes (benchmarks/README.md, Sessions).
+/benchmarks/results/*/sessions/*/problems/report.html
+/benchmarks/results/*/sessions/*/scaling/report.html

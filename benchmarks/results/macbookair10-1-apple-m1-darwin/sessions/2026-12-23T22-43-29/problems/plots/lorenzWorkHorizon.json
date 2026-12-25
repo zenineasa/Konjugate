@@ -1,0 +1,1 @@
+{"id":"lorenzWorkHorizon","title":"Lorenz: Adaptive's work against its horizon","subtitle":"Evaluations of the whole model against the predictability horizon reached","xLabel":"Predictability horizon (s)","yLabel":"Evaluations of the model","logX":false,"logY":true,"series":[{"name":"Konjugate, Adaptive, Dormand–Prince 5(4)","role":"dormandPrince54"}]}

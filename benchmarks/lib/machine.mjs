@@ -161,12 +161,7 @@ export function engineBuild(executable) {
 
 // One line for a report: "RelWithDebInfo, -O2, the shipped build · <compiler> · <flags>". Older results, recorded before compileFlags,
 // optimisation and shipped, give what they have.
-export function describeEngineBuild(build) {
-    if (!build) return null;
-    const optimisation = build.optimisation ?? [...`${build.flags ?? ''}`.matchAll(/(?:^|\s)(-O\S*)/g)].at(-1)?.[1];
-    const kind = [build.buildType, optimisation, build.shipped ? 'the shipped build' : build.shipped === false ? 'not the shipped build' : null].filter(Boolean).join(', ');
-    return [kind, build.compilerVersion, build.compileFlags ?? build.flags].filter(Boolean).join(' · ');
-}
+export { describeEngineBuild } from './engineBuildText.mjs';
 
 // The computer's state at an instant, recorded at the start and end of a timing session: the load average, the power source and, on
 // macOS, the thermal and performance warnings and processor speed limit that pmset reports.

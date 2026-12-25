@@ -1,0 +1,1 @@
+{"id":"scalingWorkerSweep","title":"Speed-up against workers, grid of 10000 nodes","subtitle":"Solving time, serial over parallel; the ideal is the number of workers","xLabel":"Workers","yLabel":"Speed-up","logX":true,"logY":true,"xTicks":[1,2,4,8],"series":[{"name":"thread pool","role":"slot2"},{"name":"partitioned","role":"slot3"},{"name":"ideal","role":"guide"}]}

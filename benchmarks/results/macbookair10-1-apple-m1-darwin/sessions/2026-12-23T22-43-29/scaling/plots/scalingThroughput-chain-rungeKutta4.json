@@ -1,0 +1,1 @@
+{"id":"scalingThroughput-chain-rungeKutta4","title":"Throughput, chain, Runge–Kutta 4","subtitle":"Node steps per second of solving (minimum), on this machine","xLabel":"Nodes","yLabel":"Node steps per second","logX":true,"logY":true,"series":[{"name":"serial","role":"slot1"},{"name":"thread pool","role":"slot2"},{"name":"partitioned","role":"slot3"}]}

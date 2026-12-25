@@ -23,6 +23,7 @@ import { noisyWithinRun, writeComparisonReport } from './comparisons/report.mjs'
 import { aboutBox, brandBar, brandHead, brandStyles, siteUrl, taglineHtml } from './lib/brand.mjs';
 import { repositoryRoot } from './lib/engine.mjs';
 import { describeEngineBuild } from './lib/machine.mjs';
+import { canRenderSessionReport } from './lib/report.mjs';
 import { resultsDirectory } from './lib/results.mjs';
 import { engineSourcesChangedBetween } from './lib/sourceGuard.mjs';
 import { timingStatistics } from './lib/metrics.mjs';
@@ -370,8 +371,10 @@ export async function combineSessions(machineDirectory, { sessions: chosen = nul
     const combined = { machine, source, sessions: sessions.map((session) => session.name), sessionParts: combinedParts, supersededSessions: superseded, problems: problems.rows, scaling: scaling.rows, statistic: 'minimum over all runs of all combined sessions (those timed from the source commit); median and interquartile range over all runs; between-session spread of the session minimums; flagged noisy when a session\'s interquartile range exceeds 5 % of its median' };
     writeFileSync(join(machineDirectory, 'combined.json'), `${JSON.stringify(combined, null, 1)}\n`);
     writeFileSync(join(machineDirectory, 'timings.csv'), csv([...problems.rows.map((row) => ({ part: 'problems', row })), ...scaling.rows.map((row) => ({ part: 'scaling', row }))]));
-    const latestProblems = [...sessions].reverse().find((session) => session.parts.has('problems') && existsSync(join(session.directory, 'problems', 'report.html')));
-    const latestScaling = [...sessions].reverse().find((session) => session.parts.has('scaling') && existsSync(join(session.directory, 'scaling', 'report.html')));
+    // A session's own report is published from its data (pages.mjs), so a session that can have one is linked.
+    const hasReport = (session, part) => session.parts.has(part) && (existsSync(join(session.directory, part, 'report.html')) || canRenderSessionReport(join(session.directory, part)));
+    const latestProblems = [...sessions].reverse().find((session) => hasReport(session, 'problems'));
+    const latestScaling = [...sessions].reverse().find((session) => hasReport(session, 'scaling'));
     const supersededSessions = [...new Set(superseded.map((entry) => entry.session))];
     const reportPath = join(machineDirectory, 'report.html');
     const machineText = machine ? [machine.model, machine.chip ?? machine.cpu, `${machine.logicalProcessors} cores`, `${Math.round(machine.memoryBytes / 2 ** 30)} GiB`, machine.operatingSystem, machine.engineBuild ? `engine ${describeEngineBuild(machine.engineBuild)}` : null].filter(Boolean).join(' · ') : '';

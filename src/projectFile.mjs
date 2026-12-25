@@ -7,8 +7,8 @@ import { LocalizedError } from './i18n.mjs';
 import { normalizePublicNotice } from './ownership.mjs';
 import { isTooLongForText, maximumTextLength, megabytes } from './projectSize.mjs';
 import {
-    attachLazyContent, decodeChunkedModelSection, documentCounts, encodeModelSection, isChunkedModelHeader,
-    isPreChunkedModel, packEncryptedChunkedModel, stringifyJsonChecked, unpackEncryptedChunkedModel
+    attachLazyContent, decodeChunkedModelSection, encodeModelSection, isChunkedModelHeader,
+    isPreChunkedModel, packEncryptedChunkedModel, unpackEncryptedChunkedModel
 } from './projectFileForms.mjs';
 
 const gzipAsync = promisify(gzip);

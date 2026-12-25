@@ -36,7 +36,7 @@ import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShar
 import { normalizeTuningSetup, sameTuningSetup, tuningSetupFromRun } from '../tuningSetup.mjs';
 import { growthRateOf, growthSymbolOf, markIntendedGrowth, normalizeIntendedGrowth, reasonLimit as intendedGrowthReasonLimit, withIntendedGrowth } from '../intendedGrowth.mjs';
 import { normalizeTwinSetup } from '../twinSetup.mjs';
-import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethodProblem, integrationMethods, methodGuide, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, sameRunConfiguration, withIntegrationMethod, withRecordArrayParts } from '../integrationMethods.mjs';
+import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethods, methodGuide, methodOf, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, sameRunConfiguration, withIntegrationMethod, withRecordArrayParts } from '../integrationMethods.mjs';
 import { hasUserDetails, isSomeoneElses, makeOwnershipMine, normalizeOwnership, seedOwnership, stampOwnership } from '../ownership.mjs';
 import { editProjectProperties, editSaveOwnership, showOwnershipDefaults } from './ownershipEditor.mjs';
 import { createSettingsSheet } from './settingsSheet.mjs';
@@ -104,7 +104,6 @@ import {
     pacingFromValue,
     parseCausalMappingValue,
     parseEquationOutput,
-    parseProviderReference,
     providerReferenceValue, parseProgramBindingValue, programBindingValue } from '../selectValues.mjs';
 import { validateProjectPassword } from './passwordValidation.mjs';
 import { defaultNodeProviderSource, defaultProviderSource, programSourceVersion, replayProviderSource, sampledControllerSource, withProgramVersion } from '../providerTemplate.mjs';
@@ -143,7 +142,7 @@ import { displaySymbols, displaySymbolsToStored, foldedName, foldStates, mergeOw
 import { nodeSnapshotExcludedKeys, relationshipSnapshotExcludedKeys, snapshotDefinition, snapshotFields } from '../modelDefinition.mjs';
 import {
     componentCopyOf, componentDocumentOf, componentVersions, declarePort, pasteComponentCopy, describeComponentDocument, exposableParameters, exposeParameter, instanceCount, interfaceChanges, linkConflicts, linkCycle, refreshDefinition, instanceParameters, instancePorts,
-    migrateLegacySubsystems, placeAnotherInstance, placeComponent, removePort, separateInstance, setInstanceParameter, subsystemPath, syncDefinitions,
+    migrateLegacySubsystems, placeAnotherInstance, placeComponent, removePort, separateInstance, setInstanceParameter, syncDefinitions,
     declareRootPort, projectComponentDocument, removeRootPort, rootPorts,
     applyRootPortSignals, constantSignalNumber, portNameAsKept, portNameLimit, rootPortRequires, rootPortSignalUsable, setRootPortSignal
 } from '../components.mjs';
@@ -4251,7 +4250,7 @@ function partChip(entry, node, equations, names, { reader = node.userData.id, st
     let label = '';
     let body = '';
     let sign = entry.reciprocal ? '−' : '+';
-    let open = () => {};
+    let open;
     if (entry.type === 'relationship') {
         const edge = equations.edges.find((candidate) => candidate.id === entry.edgeId);
         chip.dataset.edgeId = String(entry.edgeId);
@@ -5068,7 +5067,7 @@ function stateTermRow(entry, node, equations, index = 0) {
     let title = '';
     let detail = '';
     let math = '';
-    let open = () => {};
+    let open;
     if (entry.type === 'sourceTerm') {
         const term = node.userData.definition.sourceTerms.find((candidate) => candidate.id === entry.termId);
         const kind = term?.implementation?.kind ?? 'equation';
@@ -11964,7 +11963,7 @@ async function refreshEveryPlatformChoice() {
             const matched = everyPlatformInfo.targets.filter(({ platform, arch }) => checked[`${platform}-${arch}`] === 'matched');
             const differs = everyPlatformInfo.targets.filter(({ platform, arch }) => checked[`${platform}-${arch}`] === 'differs');
             const notRun = everyPlatformInfo.targets.filter(({ platform, arch }) => !checked[`${platform}-${arch}`]);
-            if (matched.length) lines.push(t('dialogs.exportCode.everyChecked', { release: everyPlatformChecks.release, platforms: platformNames(matched) }));
+            if (matched.length) lines.push(t('dialogs.exportCode.everyChecked', { release: everyPlatformChecks?.release, platforms: platformNames(matched) }));
             if (differs.length) lines.push(t('dialogs.exportCode.everyDiffers', { platforms: platformNames(differs) }));
             if (notRun.length) lines.push(t('dialogs.exportCode.everyNotRun', { platforms: platformNames(notRun) }));
         }
@@ -21791,7 +21790,7 @@ $('#discoverAssistantModels').addEventListener('click', discoverAssistantModels)
 $('#testAssistantConfiguration').addEventListener('click', async () => {
     setAssistantConfigurationStatus(t('settings.assistant.status.testing'));
     try {
-        const result = await window.aiProviders.testDraftConnection(
+        await window.aiProviders.testDraftConnection(
             assistantConfigurationFormValue(), $('#assistantConfigurationCredential').value || undefined
         );
         setAssistantConfigurationStatus(t('settings.assistant.status.connected'));
@@ -24095,11 +24094,6 @@ const setField = (selector, value, eventName = 'input') => {
     const field = $(selector);
     field.value = value;
     field.dispatchEvent(new Event(eventName, { bubbles: true }));
-};
-const chooseOption = (selector, text) => {
-    const field = $(selector);
-    const option = [...field.options].find((candidate) => candidate.textContent === text);
-    if (option) setField(selector, option.value, 'change');
 };
 const chooseFromAddMenu = (kind) => {
     $('#addButton').click();
@@ -28056,7 +28050,6 @@ $('#examplesExplorerCancel').addEventListener('click', () => $('#examplesExplore
 
 $$('[data-add-kind]').forEach((button) => {
     button.addEventListener('click', () => {
-        const rect = $('#addPalette').getBoundingClientRect();
         if (button.dataset.addKind === 'node') newNodeFromMenu();
         else startNewRelationship();
     });
@@ -29324,7 +29317,7 @@ function setArrayMemberValue(arrayId, memberId, symbol, text) {
 function memberWord() {
     const said = t('cards.relationshipArray.memberNumber', { number: 7, array: '\u0001' });
     const before = said.slice(0, said.indexOf('7')).replace('\u0001', ' ').trim().split(/\s+/).at(-1) ?? '';
-    return before.replace(/^[のの的의]/u, '');
+    return before.replace(/^[の的의]/u, '');
 }
 
 // "Find a member": the members a query names, the first picked, Enter the next.

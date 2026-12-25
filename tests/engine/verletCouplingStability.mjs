@@ -17,7 +17,7 @@ import { encodeProjectFile } from '../../src/projectFile.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
 import { decodeValidationReport } from '../../src/reportProtocol.mjs';
 import { buildSplit, constants } from '../../benchmarks/coupling/graphSplit/problem.mjs';
-import { createModel, difference, negate, parameter, product, quotient, state, time } from '../../benchmarks/lib/project.mjs';
+import { createModel, difference, negate, parameter, product, state, time } from '../../benchmarks/lib/project.mjs';
 
 const executable = process.argv[2];
 if (!executable) throw new Error('Usage: node tests/engine/verletCouplingStability.mjs <engine executable>');

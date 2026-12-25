@@ -6,9 +6,9 @@
 // same way), be a plain file, and be no larger than a file in an .ssp may be. Node only (src/main.mjs and the tests).
 
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
+import { readFileAtMost, readFileAtMostSync } from './readFileAtMost.mjs';
 import { bareSsdPackage, readSspArchive, sspLimits } from './sspPackage.mjs';
 import { SspError } from './sspModel.mjs';
 
@@ -21,9 +21,9 @@ export function bareSsdFileReader(folder, { maximumBytes = sspLimits.fileBytes }
             realFolder ??= realpathSync(folder);
             const real = realpathSync(join(folder, ...String(relativePath).split('/')));
             if (!real.startsWith(`${realFolder}${sep}`)) return null;
-            const info = statSync(real);
-            if (!info.isFile() || info.size > maximumBytes) return null;
-            return new Uint8Array(readFileSync(real));
+            // Checked and read through one open file, so a file put in its place after the check is not read.
+            const read = readFileAtMostSync(real, maximumBytes, () => null);
+            return read ? new Uint8Array(read.bytes) : null;
         } catch {
             return null;
         }
@@ -33,10 +33,11 @@ export function bareSsdFileReader(folder, { maximumBytes = sspLimits.fileBytes }
 // The package at `path`: an .ssp read whole (refused unread when over the archive limit), or a bare .ssd with its folder.
 export async function sspPackageAtPath(path) {
     const fileName = basename(path);
-    const info = await stat(path);
     const ssp = /\.ssp$/i.test(path);
-    if (!info.isFile() || info.size > (ssp ? sspLimits.archiveBytes : sspLimits.fileBytes)) throw new SspError('ssp.tooLarge', { file: fileName }, 'SSP_LIMIT');
-    const bytes = new Uint8Array(await readFile(path));
+    const read = await readFileAtMost(path, ssp ? sspLimits.archiveBytes : sspLimits.fileBytes, () => {
+        throw new SspError('ssp.tooLarge', { file: fileName }, 'SSP_LIMIT');
+    });
+    const bytes = new Uint8Array(read.bytes);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const pkg = ssp ? readSspArchive(bytes, { fileName }) : bareSsdPackage(bytes, { fileName, readFile: bareSsdFileReader(dirname(path)) });
     pkg.sha256 = sha256;

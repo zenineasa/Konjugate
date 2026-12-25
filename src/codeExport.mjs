@@ -36,7 +36,7 @@ import { blankComments } from './programConversion.mjs';
 import { programSdkCpp, programSdkPython } from './programSdkSources.mjs';
 import { parseUnit } from './units.mjs';
 import { loopedLines, resetArrayLoopNames, oneEndedComparisonKey, patternExpressionEnds, canonicalPatternComparison, patternSymbolTexts, patternArraySetupLines, emitPatternContribution } from './arrayLoops.mjs';
-import { arrayMemberName, arrayMembers, canonicalJson, expandMember, memberCount, memberId } from './relationshipArrays.mjs';
+import { arrayMemberName, arrayMembers, canonicalJson, expandMember, memberCount } from './relationshipArrays.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 
 // The Rosenbrock methods, Rodas4 and Rodas5P: the same machinery (Jacobian, linear algebra, controller, events), their steps apart.
@@ -532,7 +532,6 @@ function crossingFunctionOf(functions, nodeIndex, plan, reset) {
 }
 
 // Whether a model's resets hold a crossing: anywhere, and in a relationship's.
-const hasResetCrossings = (model) => model.nodePlans.some((plan) => (plan.resets ?? []).some((reset) => reset.crossing)) || hasRelationshipCrossings(model);
 const hasRelationshipCrossings = (model) => (model.relationshipResets ?? []).some((reset) => reset.crossing) || (model.patternArrays ?? []).some((array) => array.resets.some((reset) => reset.crossing));
 const planHasCrossings = (plan) => (plan.resets ?? []).some((reset) => reset.crossing);
 // The crossing flags, as the Resets constructor's last argument (written only where one is a crossing, so a model without reads as before).

@@ -26,7 +26,6 @@ function execute(executable, args) {
 }
 
 const time = { kind: 'time', symbol: 't' };
-const local = (nodeId, stateId, symbol) => ({ kind: 'state', nodeId, stateId, symbol });
 const term = (id, state, stateId, mathJson, bindings, setsValue = false) => ({
     id, state, expression: state, ...(setsValue ? { setsValue: true } : {}),
     expressionModel: { latex: state, bindings, output: { stateId }, mathJson }

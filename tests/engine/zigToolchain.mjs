@@ -208,7 +208,7 @@ try {
     assert.ok(!withZig.failed, `Zig must build and load the program in-process:\n${withZig.failed}`);
     const programEqual = JSON.stringify(withZig.map((row) => row.map((value) => value.toString(16)))) === JSON.stringify(native.map((row) => row.map((value) => value.toString(16))))
         && withZig.every((row, index) => row.every((value, column) => Object.is(value, native[index][column])));
-    if (expectExact('nodeByNode')) assert.ok(programEqual, 'The program built by Zig must give the computer\'s compiler\'s numbers to the bit.');
+    if (expectExact()) assert.ok(programEqual, 'The program built by Zig must give the computer\'s compiler\'s numbers to the bit.');
     notes.push(`program in-process: ${programEqual ? 'identical' : 'differs'}`);
 
     // 2. FMUs: the program's model and the fidelity fixture under Euler, Rodas4 and BDF, each built by both and run by the engine.
@@ -239,7 +239,7 @@ try {
             outputs[who] = await readFile(csv, 'utf8');
         }
         const { count, worst } = firstDifference(outputs.native, outputs.zig);
-        if (expectExact(method)) assert.equal(count, 0, `The ${label} FMU built by Zig must give the computer's compiler's numbers to the bit (${count} values differ, at most ${worst.toExponential(2)} relative).`);
+        if (expectExact()) assert.equal(count, 0, `The ${label} FMU built by Zig must give the computer's compiler's numbers to the bit (${count} values differ, at most ${worst.toExponential(2)} relative).`);
         notes.push(`${label} FMU: ${count ? `${count} values differ, at most ${worst.toExponential(2)} relative` : 'identical'}`);
     }
     // 3. An FMU exported with Zig carries the notices of what Zig put in it (recommendation 20); one exported otherwise carries none.

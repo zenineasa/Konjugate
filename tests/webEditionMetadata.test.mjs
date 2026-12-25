@@ -62,7 +62,7 @@ test('the head carries schema.org data describing a free, open-source web applic
     assert.equal(data.offers.price, '0');
     assert.match(data.license, /MPL/);
     assert.equal(data.image, 'https://web.konjugate.com/assets/social-preview.png');
-    assert.ok(data.sameAs.includes('https://konjugate.com/'));
+    assert.ok(data.sameAs.some((address) => address === 'https://konjugate.com/'));
     assert.match(data.browserRequirements, /WebAssembly/);
 });
 

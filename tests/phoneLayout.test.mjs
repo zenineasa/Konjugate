@@ -28,7 +28,7 @@ test('a plot is narrow on a phone only, and its layout then drops the legend, th
         assert.equal(isNarrowPlot(), true);
         // A desktop's node card is 440 px wide: its plot is not a phone's, and keeps its legend and every unit's axis.
         globalThis.window = { matchMedia: () => ({ matches: false }) };
-        assert.equal(isNarrowPlot({ clientWidth: 400 }), false);
+        assert.equal(isNarrowPlot(), false);
     } finally {
         globalThis.window = previousWindow;
     }

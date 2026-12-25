@@ -89,7 +89,7 @@ test('Hugging Face is searched for GGUF models, leaving out gated and private on
                     { id: 'someone/Private-GGUF', downloads: 10, private: true, tags: [] },
                     { id: '../../escape', downloads: 1 }
                 ]
-            })(url, options);
+            })(url);
         }
     });
     const results = await local.searchHuggingFace('qwen3.5 4b');

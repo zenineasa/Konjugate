@@ -58,7 +58,7 @@ async function headless(name, args, message) {
     const started = Date.now();
     let outcome;
     try {
-        outcome = await runner.run(agy, args(cwd), { cwd, onLine, stdin: `${JSON.stringify({ event: 'user', message: { content: message } })}\n`, timeoutMilliseconds: 5 * 60_000 });
+        outcome = await runner.run(agy, args(), { cwd, onLine, stdin: `${JSON.stringify({ event: 'user', message: { content: message } })}\n`, timeoutMilliseconds: 5 * 60_000 });
     } catch (error) {
         outcome = { code: null, stderr: String(error.message) };
     }

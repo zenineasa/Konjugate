@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createDocumentTextCache, privateDirectory } from '../src/documentText.mjs';
-import { readFileAtMost } from '../src/readFileAtMost.mjs';
+import { readFileAtMost, readFileAtMostSync } from '../src/readFileAtMost.mjs';
 import { packRelationshipArrays, withRelationshipArrays } from '../src/relationshipArrays.mjs';
 
 const posix = process.platform !== 'win32';
@@ -26,6 +26,17 @@ test('a file is read only when it is a regular file no larger than the limit', a
     await assert.rejects(readFileAtMost(path, 11, () => { throw new Error('too large'); }), /too large/);
     assert.equal(await readFileAtMost(folder, 1e6, (info) => (info.isFile() ? 'file' : 'not a file')).catch(() => 'not a file'), 'not a file');
     await assert.rejects(readFileAtMost(join(folder, 'missing.bin'), 10, () => null), { code: 'ENOENT' });
+});
+
+test('the synchronous reader refuses and reads as the other does', async (t) => {
+    const folder = await mkdtemp(join(tmpdir(), 'konjugate-read-at-most-sync-'));
+    t.after(() => rm(folder, { recursive: true, force: true }));
+    const path = join(folder, 'small.bin');
+    await writeFile(path, Buffer.from('twelve bytes'));
+    assert.equal(readFileAtMostSync(path, 12, () => assert.fail('refused')).bytes.toString(), 'twelve bytes');
+    assert.equal(readFileAtMostSync(path, 11, (info) => `refused at ${info.size}`), 'refused at 12');
+    assert.equal(readFileAtMostSync(folder, 1e6, (info) => (info.isFile() ? 'file' : 'not a file')), 'not a file');
+    assert.throws(() => readFileAtMostSync(join(folder, 'missing.bin'), 10, () => null), { code: 'ENOENT' });
 });
 
 test('the document text cache keeps its text in a folder only its user can open, with files only its user can read', { skip: !posix }, async (t) => {

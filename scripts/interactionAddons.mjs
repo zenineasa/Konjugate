@@ -36,7 +36,7 @@ export async function installInteractionAddons(rootDirectory, userDataDirectory)
         }
     }
     const installed = [];
-    for (const [packageId, { archive, version }] of newest) {
+    for (const [packageId, { archive }] of newest) {
         await installPackageArchive(archive, {
             extension: '.kja', directory: join(userDataDirectory, 'packages'), overwrite: true
         });

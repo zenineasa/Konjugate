@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { parseSsd, parseSsv } from '../src/sspModel.mjs';
+import { parseSsd } from '../src/sspModel.mjs';
 import { readSspArchive, writeSspArchive, readPackageText, bareSsdPackage } from '../src/sspPackage.mjs';
 
 const ssdOf = (body, head = '') => `<?xml version="1.0"?>${head}<ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" name="S" version="2.0"><ssd:System name="Sys">${body}</ssd:System></ssd:SystemStructureDescription>`;

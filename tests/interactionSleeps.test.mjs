@@ -18,7 +18,7 @@ import test from 'node:test';
 
 // Exact count of fixed-time waits per scanned file (today's baseline). A file that is not listed is allowed none.
 const fixedWaitsAllowed = {
-    'tests/interactionRunner.mjs': 85,
+    'tests/interactionRunner.mjs': 84,
     'tests/drivers/electronWindowDriver.mjs': 9,
     'tests/drivers/offScreenWindows.mjs': 1,
     'tests/drivers/playwrightWebDriver.mjs': 1,
@@ -58,7 +58,7 @@ function lineOf(source, index) {
 }
 
 function escapeName(name) {
-    return name.replace(/\$/g, '\\$');
+    return RegExp.escape(name);
 }
 
 function sleepHelperDefinitions(source) {

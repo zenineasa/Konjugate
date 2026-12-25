@@ -204,7 +204,7 @@ try {
     const phPortY = phImported.document.nodes.find((candidate) => candidate.name === 'y').states[0].id;
     assert.ok(phSamples.every((sample) => sample.states.find((s) => s.stateId === phPortY).value === 0), 'abstract placeholder output holds 0');
     // Replace the placeholder with Feedthrough.fmu and verify the signal flows through!
-    const feedthroughPrepared = await libraryPreparer(directory)(feedthroughBytes, { element: 'Stage', path: 'resources/Feedthrough.fmu' });
+    const feedthroughPrepared = await libraryPreparer(directory)(feedthroughBytes);
     const stageSub = phImported.document.subsystems.find((sub) => sub.name === 'Stage');
     const replaced = replaceInstanceWithFmu(phImported.document, stageSub.id, {
         fmuPorts: feedthroughPrepared.ports, guid: feedthroughPrepared.guid, version: feedthroughPrepared.version
@@ -245,7 +245,7 @@ try {
             if (info.path === 'resources/MeOnly.fmu') {
                 return { refused: { reason: 'modelExchangeOnly', detail: 'Model Exchange only', starts: parseOutputStartValues(meModelDesc) } };
             }
-            return libraryPreparer(directory)(bytes, info);
+            return libraryPreparer(directory)(bytes);
         }
     });
     assert.equal(meImported.report.notBroughtIn.find((item) => item.name === 'Plant')?.kind, 'placeholder');

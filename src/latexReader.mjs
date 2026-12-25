@@ -80,7 +80,6 @@ const constantNames = new Set(['hbar', 'imath', 'jmath']);
 const subscriptWords = new Set(['max', 'min', 'infty', 'sin', 'cos', 'tan', 'exp', 'ln', 'log', 'lim', 'sup', 'inf', 'det', 'deg', 'arg', 'dim', 'hbar', 'ell']);
 
 // Brackets: opening token value -> closing token value.
-const closers = { '(': ')', '[': ']', '{': '}', lbrace: 'rbrace', lbrack: 'rbrack', lparen: 'rparen', lgroup: 'rgroup' };
 const delimiterNames = { '(': '(', ')': ')', '[': '[', ']': ']', '\\{': '{', '\\}': '}', '\\lbrace': '{', '\\rbrace': '}', '\\lbrack': '[', '\\rbrack': ']',
     '\\lparen': '(', '\\rparen': ')', '|': '|', '\\vert': '|', '\\lvert': '|', '\\rvert': '|', '\\lfloor': 'lfloor', '\\rfloor': 'rfloor', '\\lceil': 'lceil',
     '\\rceil': 'rceil', '.': '.', '\\langle': 'langle', '\\rangle': 'rangle', '\\|': '||', '\\Vert': '||', '\\lVert': '||', '\\rVert': '||', '\\lgroup': '(', '\\rgroup': ')' };

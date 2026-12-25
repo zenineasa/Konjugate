@@ -139,6 +139,6 @@ function selfTimes(trace) {
     return [
         ...[...threads].sort((a, b) => b[1] - a[1]).map(([thread, micros]) => `${thread}: ${(micros / 1e6).toFixed(2)} s busy`),
         `invoke_* (Emscripten's exceptions through JavaScript), own time: ${(invokes / 1e6).toFixed(2)} s`,
-        ...[...totals].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([key, micros]) => `${(micros / 1e6).toFixed(2)} s  ${key.replace('\t', '  ')}`)
+        ...[...totals].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([key, micros]) => `${(micros / 1e6).toFixed(2)} s  ${key.replaceAll('\t', '  ')}`)
     ].join('\n');
 }

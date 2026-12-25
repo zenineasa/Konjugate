@@ -325,7 +325,7 @@ export const shownLiterals = (argument) => literalsIn(argument, { top: true });
 function countHelperCalls(source, helpers, ignored, lineOf, where) {
     let count = 0;
     for (const [name, { index, rest }] of Object.entries(helpers)) {
-        for (const call of source.matchAll(new RegExp(String.raw`(?<![\w$.])(?<!function\s)${name.replace(/\$/g, '\\$')}\(`, 'g'))) {
+        for (const call of source.matchAll(new RegExp(String.raw`(?<![\w$.])(?<!function\s)${RegExp.escape(name)}\(`, 'g'))) {
             if (ignored.has(lineOf(call.index))) continue;
             const texts = callArguments(source, call.index + call[0].length).filter((argument, position) => (rest ? position >= index : position === index));
             if (texts.some((argument) => shownLiterals(argument).some(hasWords))) {

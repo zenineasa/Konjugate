@@ -87,7 +87,7 @@ test('resolves a valid fmi implementation into a cpp node-provider implementatio
         // The binary and the resources directory are named relative to the packages folder, which the driver makes absolute (FMI 2.0's
         // resources as a file: URI): the source has no path of this profile, so it is the same in every profile and built once.
         assert.ok(resolved.source.includes(`"fmus/${installed.guid}/${installed.version}/resources"`));
-        assert.match(resolved.source, new RegExp(`"fmus/${installed.guid.replace(/[{}]/g, '\\$&')}/${installed.version}/binaries/[^"]+"`));
+        assert.match(resolved.source, new RegExp(`"fmus/${RegExp.escape(installed.guid)}/${installed.version}/binaries/[^"]+"`));
         assert.equal(resolved.source.includes(directory), false, 'No absolute path of this profile is in the source.');
         await withInstalledFmu(async (elsewhere, again) => {
             const there = await resolveFmiSource({ kind: 'fmi', fmuId: again.guid, fmuVersion: again.version, bindings: [{ key: 'k', kind: 'state', stateId: 11 }], outputs: [{ key: 'decayLevel', stateId: 12 }] }, elsewhere);
@@ -252,7 +252,7 @@ test('an FMU an older Konjugate listed as disabled still resolves', async () => 
     await withInstalledFmu(async (directory, installed) => {
         const implementation = { kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version, bindings: [{ key: 'k', kind: 'state', stateId: 11 }], outputs: [{ key: 'decayLevel', stateId: 12 }] };
         const olderList = [packageKey('fmu', installed.guid, installed.version)];
-        const resolved = await resolveFmiSource(implementation, directory, olderList);
+        const resolved = await resolveFmiSource(implementation, directory);
         assert.equal(resolved.kind, 'cpp', 'The FMU runs as a node program.');
         const content = JSON.stringify({ format: 'konjugate', version: 1, nodes: [{ id: 1, name: 'Decay', states: [{ id: 11, symbol: 'k' }, { id: 12, symbol: 'level' }], sourceTerms: [], implementation }], edges: [] });
         const document = JSON.parse(await resolveInstalledFmus(content, { fmuDirectory: directory, disabledFmuKeys: olderList }));

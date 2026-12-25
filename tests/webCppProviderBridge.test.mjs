@@ -20,7 +20,7 @@ import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { ensureCppProvidersReady, installCppProviderBridge, runCppSyntaxCheck, setCppProviderSources } from '../src/webCppProviderBridge.mjs';
+import { ensureCppProvidersReady, runCppSyntaxCheck, setCppProviderSources } from '../src/webCppProviderBridge.mjs';
 
 const root = join(import.meta.dirname, '..');
 const providerSource = join(import.meta.dirname, 'fixtures', 'cppProvider', 'stubProvider.c');

@@ -62,7 +62,7 @@ function exposed(text) {
 // Every module a page loads: those its HTML names, and what they import, statically or dynamically, transitively (relative paths).
 async function pageModules(page) {
     const html = await readFile(page, 'utf8');
-    const queue = [...html.matchAll(/<script[^>]*\ssrc=["']([^"']+)["']/g)].filter((match) => !/^https?:|node_modules/.test(match[1])).map((match) => resolve(dirname(page), match[1]));
+    const queue = [...html.matchAll(/<script[^>]*\ssrc=["']([^"']+)["']/g)].filter((match) => !/^https?:/.test(match[1]) && !match[1].includes('node_modules')).map((match) => resolve(dirname(page), match[1]));
     const seen = new Map();
     while (queue.length) {
         const file = queue.pop();

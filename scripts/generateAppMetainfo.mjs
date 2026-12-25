@@ -32,7 +32,7 @@ const { version } = JSON.parse(await readFile(join(projectRoot, 'package.json'),
 const existingRelease = /<release version="([^"]*)" date="([^"]*)" \/>/.exec(await readFile(outputPath, 'utf8').catch(() => ''));
 const date = existingRelease?.[1] === version ? existingRelease[2] : new Date().toISOString().slice(0, 10);
 
-const escapeXml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escapeXml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const paragraphs = metadata.description.map((paragraph) => `    <p>\n      ${escapeXml(paragraph)}\n    </p>`).join('\n');
 const categories = metadata.categories.map((category) => `    <category>${escapeXml(category)}</category>`).join('\n');

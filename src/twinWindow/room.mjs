@@ -6,7 +6,7 @@
 // the twin has made. "Try something" opens a sandbox from now, which never changes the twin, and keeps what was tried as a draft
 // scenario. A change to the model in the project window is offered to the engineer to apply.
 
-import { $, $$, ago, cleanError, clock, dataClock, dataTime, element, formatSpan, labelInSentence, plotLayout, plural, rateUnit, readable, shown, spanText, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
+import { $, $$, ago, cleanError, clock, dataClock, dataTime, element, formatSpan, labelInSentence, plotLayout, rateUnit, readable, shown, spanText, sparkline, stepOf, timingText, trendFloor, trendOf, valueAt } from './common.mjs';
 import { engineerCycle, engineerOpened, engineerTabChanged, engineerWaits, showEngineer, showTiming, engineerOn } from './engineer.mjs';
 import { liveRange } from '../inputBindings.mjs';
 import { forecastLabels } from '../inputForecast.mjs';

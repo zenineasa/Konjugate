@@ -60,12 +60,12 @@ export function sspShape(pkg, { ssdName = pkg.ssds[0], leave = () => false } = {
             elements: elements.sort(byName), connections,
             // Each dictionary with its entries (name, type and unit), inline or in its own .ssb file.
             signalDictionaries: (system.signalDictionaries ?? []).map((dictionary) => {
-                const content = dictionary.inline ?? (dictionary.source ? parseSsb(readPackageText(pkg, dictionary.source, where(dictionary.name)), dictionary.source) : null);
+                const content = dictionary.inline ?? (dictionary.source ? parseSsb(readPackageText(pkg, dictionary.source), dictionary.source) : null);
                 return { name: dictionary.name, entries: (content?.entries ?? []).map((entry) => ({ name: entry.name, type: typeShape(entry.type) })).sort(byName) };
             }).sort(byName)
         };
     };
-    const readFile = (source, where) => readPackageText(pkg, source, where);
+    const readFile = (source) => readPackageText(pkg, source);
     const resolved = resolveParameterValues(ssd.system, { readFile, units: ssd.units ?? [], enumerations: ssd.enumerations ?? [] });
     const values = {};
     for (const [name, entry] of resolved.values) {

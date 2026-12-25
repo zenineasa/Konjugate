@@ -4,12 +4,13 @@ import { app, autoUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcM
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { access, copyFile, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, copyFile, link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
 import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeProjectBundle, encodeProjectFile, inspectProjectFile, ProjectFileError } from './projectFile.mjs';
 import { requireAppBundleContent } from './projectFileForms.mjs';
+import { readFileAtMost } from './readFileAtMost.mjs';
 import { assembleTransfer, sameTransferredDocument, splitForTransfer, transferSummary } from './projectTransfer.mjs';
 import { createLintScheduler, lintHash } from './lintScheduler.mjs';
 import { pythonProgramLintScript } from './pythonProgramLint.mjs';
@@ -1901,7 +1902,7 @@ async function decodeProjectForRenderer(bytes, { extraAttachments = [], ...optio
         installedFromProject = placed.installed;
     }
     const branchSessions = [];
-    for (const { buffer, length, ...branchMetadata } of bundle.resultBranches ?? []) {
+    for (const { buffer, length: unusedLength, ...branchMetadata } of bundle.resultBranches ?? []) {
         branchSessions.push(await createEmbeddedResultSession(buffer, branchMetadata));
     }
     return {
@@ -1925,9 +1926,18 @@ function rememberProjectFile(path, bytes, details) {
 async function projectFileChangedOnDisk(path) {
     const seen = path ? projectFilesSeen.get(path) : null;
     if (!seen) return null;
-    const details = await stat(path).catch(() => null);
-    if (!details?.isFile() || (details.size === seen.size && details.mtimeMs === seen.mtimeMs)) return null;
-    const sha256 = createHash('sha256').update(await readFile(path)).digest('hex');
+    // Looked at and read through one open file, so the size and time remembered are those of the bytes read.
+    const handle = await open(path, 'r').catch(() => null);
+    if (!handle) return null;
+    let details;
+    let sha256;
+    try {
+        details = await handle.stat();
+        if (!details.isFile() || (details.size === seen.size && details.mtimeMs === seen.mtimeMs)) return null;
+        sha256 = createHash('sha256').update(await handle.readFile()).digest('hex');
+    } finally {
+        await handle.close();
+    }
     if (sha256 === seen.sha256) {
         Object.assign(seen, { size: details.size, mtimeMs: details.mtimeMs });
         return null;
@@ -3669,21 +3679,25 @@ const pendingEncryptedComponents = new Set();
 
 async function readComponentFile(path, { password = null } = {}) {
     if (!path || !path.toLowerCase().endsWith('.kjt')) throw new LocalizedError('main.error.componentIsKjt');
+    // Read with its details through one open file, so the time kept is that of the bytes read.
+    const readWithDetails = () => readFileAtMost(path, Number.POSITIVE_INFINITY, () => {
+        throw new LocalizedError('main.error.componentIsKjt');
+    });
     let bytes;
+    let details;
     try {
-        bytes = await readFile(path);
+        ({ bytes, info: details } = await readWithDetails());
     } catch (error) {
         if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return { path, fileName: basename(path), missing: true };
         throw error;
     }
-    const details = await stat(path);
     // A file being written by another program is read again a moment later, rather than taken for not being a project.
     let inspection;
     try {
         inspection = inspectProjectFile(bytes);
     } catch (error) {
         await new Promise((resolve) => setTimeout(resolve, 150));
-        bytes = await readFile(path);
+        ({ bytes, info: details } = await readWithDetails());
         inspection = inspectProjectFile(bytes);
     }
     if (!password && inspection.encrypted) {

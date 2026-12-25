@@ -6,7 +6,6 @@
 // `node scripts/checkWebAddonSandbox.mjs [http://localhost:4173]`.
 
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

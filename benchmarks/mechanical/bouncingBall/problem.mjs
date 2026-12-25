@@ -16,7 +16,7 @@
 import { join } from 'node:path';
 import { trajectory, sampleTimes } from '../../lib/engine.mjs';
 import { errorMetrics, observedOrder } from '../../lib/metrics.mjs';
-import { cases, createModel, difference, negate, parameter, product, quotient, state, sum } from '../../lib/project.mjs';
+import { cases, createModel, negate, parameter, product, quotient, state, sum } from '../../lib/project.mjs';
 import { createChecks, engineRun, linePlot, methodName, resultRow, series } from '../../lib/study.mjs';
 
 export const directory = import.meta.dirname;

@@ -15,7 +15,7 @@
 // Beside them, at the root of the site, the link-preview image the index and the combined reports name (lib/brand.mjs).
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
+import { dirname, join, normalize, resolve, sep } from 'node:path';
 import { aboutBox, brandBar, brandHead, brandStyles, siteUrl, socialCard, taglineHtml } from './lib/brand.mjs';
 
 const repositoryRoot = join(import.meta.dirname, '..');

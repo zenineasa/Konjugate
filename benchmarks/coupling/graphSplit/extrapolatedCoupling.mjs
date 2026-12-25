@@ -25,7 +25,7 @@ import { affineSolution } from '../../lib/linearAlgebra.mjs';
 import { createEngine, repositoryRoot, resolveEngineExecutable, sampleTimes, trajectory } from '../../lib/engine.mjs';
 import { errorMetrics, observedOrder } from '../../lib/metrics.mjs';
 import { encodeProjectFile } from '../../../src/projectFile.mjs';
-import { buildMonolithic, buildSplit, constants, initialState, monolithicPath, neighbours, reference, splitPath, stiffCoupling, systemMatrix } from './problem.mjs';
+import { buildMonolithic, buildSplit, constants, initialState, neighbours, reference, splitPath, stiffCoupling, systemMatrix } from './problem.mjs';
 import { firstInstability, rungeKutta4, rungeKutta4Matrix, runCoSimulation, spectralRadius, stepMatrix } from './coSimulation.mjs';
 
 const option = (name) => { const index = process.argv.indexOf(name); return index === -1 ? null : process.argv[index + 1]; };

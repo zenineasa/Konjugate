@@ -74,7 +74,7 @@ test('an FMI 3.0 modelDescription.xml has the elements and attributes FMI 3.0 as
     const fmi2Source = describeFmu(fixtureDocument, 'fixture').modelSource;
     assert.ok(source.startsWith(fmi2Source));
     const identity = source.slice(fmi2Source.length);
-    assert.match(identity, new RegExp(`fmi3InstantiationToken = "${root.instantiationToken.replace(/[{}]/g, '\\$&')}";`));
+    assert.match(identity, new RegExp(`fmi3InstantiationToken = "${RegExp.escape(root.instantiationToken)}";`));
     assert.match(identity, new RegExp(`fmi3TimeValueReference = ${independent[0].valueReference};`));
     assert.match(identity, new RegExp(`fmi3OutputCount = ${outputs.length};`));
 });

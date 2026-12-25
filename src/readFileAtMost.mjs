@@ -5,7 +5,7 @@
 // `refuse(info)`'s answer (thrown, if it throws) when the file is not a regular file or is larger. Reads no more than the size the file
 // had when opened, so never more than `maximumBytes`, even when the file grows while it is read.
 
-import { constants } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 
 // Opened without waiting, so a named pipe given in place of a file is refused rather than waited on (on Windows there is no such flag).
@@ -26,5 +26,24 @@ export async function readFileAtMost(path, maximumBytes, refuse) {
         return { bytes: buffer.subarray(0, length), info };
     } finally {
         await handle.close();
+    }
+}
+
+// The same, synchronously, for a reader that must answer at once (src/sspFiles.mjs, a bare .ssd's files).
+export function readFileAtMostSync(path, maximumBytes, refuse) {
+    const descriptor = openSync(path, readWithoutWaiting);
+    try {
+        const info = fstatSync(descriptor);
+        if (!info.isFile() || info.size > maximumBytes) return refuse(info);
+        const buffer = Buffer.alloc(info.size);
+        let length = 0;
+        while (length < buffer.length) {
+            const bytesRead = readSync(descriptor, buffer, length, buffer.length - length, length);
+            if (bytesRead === 0) break;
+            length += bytesRead;
+        }
+        return { bytes: buffer.subarray(0, length), info };
+    } finally {
+        closeSync(descriptor);
     }
 }

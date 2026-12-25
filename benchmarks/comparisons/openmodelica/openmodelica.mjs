@@ -95,7 +95,7 @@ function atSamples({ columns, rows }, times, names, compared) {
 // work, and as a remainder it can even be negative on a cold first run.
 const notSolving = ['pre-initialization', 'initialization', 'creating output-file'];
 export function solveSeconds(log) {
-    const timer = (name) => Number(new RegExp(`(-?[0-9.]+(?:e[-+]?[0-9]+)?)s\\s+(?:\\[\\s*-?[0-9.]+%\\]\\s+)?${name.replace(/[().]/g, '\\$&')}\\s*$`, 'm').exec(log)?.[1]);
+    const timer = (name) => Number(new RegExp(`(-?[0-9.]+(?:e[-+]?[0-9]+)?)s\\s+(?:\\[\\s*-?[0-9.]+%\\]\\s+)?${RegExp.escape(name)}\\s*$`, 'm').exec(log)?.[1]);
     const total = timer('total');
     const excluded = notSolving.map(timer);
     if (!Number.isFinite(total) || excluded.some((value) => !Number.isFinite(value))) throw new Error('OpenModelica printed no timers (LOG_STATS) to take its solve time from');

@@ -114,7 +114,7 @@ test('the /open page tries the app only when this browser chose it, and only for
     const { runInNewContext } = await import('node:vm');
     const messages = { en: { 'web.openPage.opening': 'Opening', 'web.openPage.here': 'Here', 'web.openPage.fromNowOn': 'From now on', 'web.openPage.get': 'Get' }, de: { 'web.openPage.opening': 'Öffnen' } };
     const page = webEditionOpenPage({ messages, pattern: exampleLinkPatternSource, choiceKey: OPEN_LINKS_IN_KEY });
-    const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
+    const script = page.match(/<script>([\s\S]*?)<\/script>/i)[1];
     const visit = (search, stored = {}) => {
         const visited = { replaced: null, href: null, shown: false, lang: null };
         const elements = new Map();

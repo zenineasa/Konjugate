@@ -13,7 +13,6 @@ import { modelTimeStep } from './twinSetup.mjs';
 import { modelRelationships } from './modelRelationships.mjs';
 
 const shown = (value) => (Number.isFinite(value) ? Number(value.toPrecision(5)).toString() : '—');
-const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
 
 // Every parameter in a model, wherever it is, with who owns it: { parameter, owner }.
 function modelParameters(model) {

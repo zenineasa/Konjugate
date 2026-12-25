@@ -22,7 +22,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { startEngineRun } from '../../src/engineAdapter.mjs';
-import { decodeResultFile } from '../../src/engineProtocol.mjs';
 import { decodeProjectFile } from '../../src/projectFile.mjs';
 import { openResult } from '../../src/resultFile.mjs';
 import { decodeResultFile as decodeResultFileV14 } from '../fixtures/olderVersions/v1.4.15/readers/engineProtocol.mjs';

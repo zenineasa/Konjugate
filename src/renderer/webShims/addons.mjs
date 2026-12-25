@@ -12,7 +12,7 @@ import { createVisualizerSession, publicToolstripContributions } from '../../add
 import { createVisualizerBridge } from '../../webAddonBridge.mjs';
 import { fetchAllowedFromPage } from '../../webFetch.mjs';
 import { fetchInFrame, streamInFrame } from './fetchRunner.mjs';
-import { openOpfsVolume, removeOpfsAddonData } from './opfsVolume.mjs';
+import { openOpfsVolume } from './opfsVolume.mjs';
 import { createWebFileCache } from '../../webFileCache.mjs';
 import { createWebFileStore } from '../../webFileStore.mjs';
 import { onWebEngineComplete, onWebEngineUpdate, setWebEngineLivePacing } from '../../webEngineLiveShim.mjs';

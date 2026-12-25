@@ -213,6 +213,8 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
+    // Only the edition's own pages talk to it (a browser sends a service worker nothing else, but it is checked all the same).
+    if (event.origin && event.origin !== self.location.origin) return;
     const type = event.data?.type;
     if (type === 'skipWaiting') self.skipWaiting();
     else if (type === 'status') event.waitUntil(status().then((message) => event.source?.postMessage(message)));

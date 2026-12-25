@@ -4939,9 +4939,6 @@ export async function runInteractionTests(driver) {
         // bundle-label wait in the multi-selection test above); under SwiftShader software rendering
         // this can still be settling when we read the label rects below, silently skewing the
         // computed drag rectangle. Wait for it to actually settle, like that test does.
-        const labelRectsSelector = `[...document.querySelectorAll('.node-label-container')]
-            .filter((label) => (label.textContent.includes('Battery module') || label.textContent.includes('Enclosed air')) && !label.textContent.includes(${pageLiteral(copyWord)}))
-            .map((label) => label.getBoundingClientRect())`;
         await waitForCanvasAtRest(window, 'The node labels');
         const bounds = await evaluate(window, `(() => {
             // Excludes "... copy" labels: a soft-deleted "Battery module copy" from the preceding
@@ -14116,7 +14113,7 @@ export async function runInteractionTests(driver) {
     });
 
     await run('a subsystem is selected by a click and renamed, dissolved and deleted from its card and menu, and nodes move in and out of it, each undoable', async () => {
-        const { proxy, open, proxyText } = hierarchy;
+        const { proxy, open } = hierarchy;
         await loadHierarchyProject();
         const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${pageLiteral(init)} })); })()`);
         const undo = () => key({ key: 'z', metaKey: true, ctrlKey: true });
@@ -14251,17 +14248,6 @@ export async function runInteractionTests(driver) {
         const onScreen = (element) => `(() => { const element = ${element}; return Boolean(element) && getComputedStyle(element.parentElement).display !== 'none' && getComputedStyle(element).visibility !== 'hidden'; })()`;
         const detailShown = (element) => evaluate(window, `getComputedStyle(${element}.querySelector('small')).display !== 'none'`);
         const near = (a, b) => a.every((value, index) => Math.abs(value - b[index]) < 1e-6);
-        // The panel settles (placed, then its configurations listed) a moment after it opens: wait until it stops moving.
-        const settled = async () => {
-            let last = '';
-            for (let attempt = 0; attempt < 40; attempt += 1) {
-                const now = JSON.stringify(await rectOf());
-                if (now === last) return JSON.parse(now);
-                last = now;
-                await new Promise((resolve) => setTimeout(resolve, 100));
-            }
-            return JSON.parse(last);
-        };
         const drag = async (from, to) => {
             await window.mouseMove(from);
             await window.mouseDown(from, { button: 'left', clickCount: 1 });
@@ -14619,7 +14605,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#componentLinkEdit').click()`);
             const editor = await driver.waitForNewHandle(before, {}, 15000);
             await waitFor(editor, `document.querySelector('.documentTitle')?.textContent.includes('Moved Plant')`, 'The component did not open in its own window.', 20000);
-            await closeWhenValidated(editor, 20000);
+            await closeWhenValidated(editor);
             await rm(folder, { recursive: true, force: true });
         }
 
@@ -14760,7 +14746,6 @@ export async function runInteractionTests(driver) {
         const key = (init) => evaluate(window, `(() => { document.activeElement?.blur(); window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...${pageLiteral(init)} })); })()`);
         const undo = () => key({ key: 'z', metaKey: true, ctrlKey: true });
         const saved = () => evaluate(window, `window.__debugProject.serialize()`);
-        const instancesOf = async (name) => (await saved()).subsystems.filter((subsystem) => subsystem.name === name);
         const box = (name) => `${proxy(name)}.querySelector('strong')`;
         const select = async (name) => {
             // A card left open may sit over the box.
@@ -18944,7 +18929,6 @@ class Heater(Node):
     };
 
     await run('the guided tour takes a new user from an empty canvas to a first run, and can be skipped or gone back in', async () => {
-        const step = () => evaluate(window, `window.__debugTour.step()`);
         const waitForStep = async (id) => {
             try { await waitFor(window, `window.__debugTour.step() === ${pageLiteral(id)}`, `The tour did not reach "${id}".`, 15000); } catch (error) {
                 const facts = await evaluate(window, `JSON.stringify({ step: window.__debugTour.step(), error: document.querySelector('#editNodeError').textContent, dialog: document.querySelector('#runLaunchDialog').open, runError: document.querySelector('#runLaunchError').textContent, status: document.querySelector('#statusText').textContent, nodeCard: !document.querySelector('#nodeEditor').classList.contains('hidden'), nodes: window.__debugProject.serialize().nodes.map((node) => [node.name, node.states.length]), blockers: window.__debugTour.blockers() })`);
@@ -19093,7 +19077,7 @@ class Heater(Node):
     // The list as the dialog shows it with nothing typed: grouped by area, in the areas' order.
     const tutorialListOrder = groupTutorials().flatMap((group) => group.tutorials.map((tutorial) => tutorial.id));
     await run('the Tutorials button lists every tutorial, grouped, searchable, and starts one from its example without opening the guide', async () => {
-        const { press, waitForStep, clean, readAndGoOn } = tutorialHelpers();
+        const { press, waitForStep, clean } = tutorialHelpers();
         await clean();
         const handlesBefore = driver.allHandles?.() ?? [];
         await press('#tutorialsButton');
@@ -19245,7 +19229,7 @@ class Heater(Node):
     });
 
     await run('the optimisation tutorial writes an objective with the card\'s buttons, maximises it over eight hours and holds it to a limit', async () => {
-        const { press, waitForStep, clean, readAndGoOn } = tutorialHelpers();
+        const { press, waitForStep, clean } = tutorialHelpers();
         await clean();
         assert.equal(await evaluate(window, `window.__debugTour.startTutorial('optimiseObjective')`), true);
         await waitForStep('welcome');
@@ -19641,7 +19625,7 @@ class Heater(Node):
     }, { skip: !driver.capabilities.forks && 'the web engine keeps no checkpoints to fork from' });
 
     await run('the inference tutorial downloads a heating record, finds the two causes of the room\'s temperature and imports them as a model', async () => {
-        const { press, waitForStep, clean, readAndGoOn } = tutorialHelpers();
+        const { press, waitForStep, clean } = tutorialHelpers();
         await clean();
         assert.equal(await evaluate(window, `window.__debugTour.startTutorial('discoverEquations')`), true);
         await waitForStep('welcome');
@@ -19706,7 +19690,7 @@ class Heater(Node):
         return [Math.round(after.left - before.left), Math.round(after.top - before.top)];
     })()`);
     await run('the live twin tutorial follows a person into the twin window, through a demonstration, to the drift warning', async () => {
-        const { press, waitForStep, clean, readAndGoOn } = tutorialHelpers();
+        const { press, waitForStep, clean } = tutorialHelpers();
         await clean();
         assert.equal(await evaluate(window, `window.__debugTour.startTutorial('liveTwin')`), true);
         await waitForStep('welcome');
@@ -19740,7 +19724,7 @@ class Heater(Node):
     // Xvfb has no window manager), the window from before is hidden instead: as much out of sight, by another way.
     await run('skipping only "Open the live twin" brings the twin window up, one left minimized from before closed as the tutorial starts, and the next step is done there by hand', async () => {
         const minimizes = await driver.canMinimize();
-        const { waitForStep, clean, readAndGoOn } = tutorialHelpers();
+        const { waitForStep, clean } = tutorialHelpers();
         // A real click at an element's centre, in whichever window it is.
         const clickAt = async (handle, selector) => {
             await waitFor(handle, `(() => { const element = document.querySelector(${pageLiteral(selector)}); return Boolean(element && element.getClientRects().length && !element.disabled); })()`, `${selector} was not there to press.`, 15000);
@@ -19956,7 +19940,7 @@ class Heater(Node):
     });
 
     await run('the reuse tutorial makes a component with a port and a parameter, places it twice, connects and runs them, and keeps it in my library', async () => {
-        const { press, waitForStep, clean, readAndGoOn } = tutorialHelpers();
+        const { press, waitForStep, clean } = tutorialHelpers();
         await clean();
         assert.equal(await evaluate(window, `window.__debugTour.startTutorial('reuseComponent')`), true);
         await waitForStep('welcome', 20000);
@@ -19987,7 +19971,7 @@ class Heater(Node):
     });
 
     await run('the joystick tutorial binds two joysticks\' four axes to an excavator and digs with them in a real-time run', async () => {
-        const { press, waitForStep, clean, readAndGoOn } = tutorialHelpers();
+        const { press, waitForStep, clean } = tutorialHelpers();
         const left = 'Left joystick (simulated)';
         const right = 'Right joystick (simulated)';
         const axis = (pad, index, value) => evaluate(window, `(() => { const devices = window.__debugSteering.devices; devices.moveAxis(${pageLiteral(pad)}, ${index}, ${value}); devices.poll(); })()`);
@@ -20130,7 +20114,7 @@ class Heater(Node):
     }, { skip: !driver.capabilities.multiWindow && 'the joystick tutorial is for the desktop app' });
 
     await run('every tutorial can be skipped step by step to its end, each skip doing the step so the next one works', async () => {
-        const { press, clean, readAndGoOn } = tutorialHelpers();
+        const { press, clean } = tutorialHelpers();
         // After each single skip, the next step can be done as its card says: its ring shown, wholly on screen, and not covered (what is
         // on top at its middle is inside what it rings), and its card in the window in front. A step in the twin window has its ring
         // there, checked the same way, and that window in front; there, a control that is off is never ringed, and while the step's own
@@ -20716,7 +20700,7 @@ class Heater(Node):
     }, { buildsFmusWhenAsked: true });
 
     await run('an example with a tutorial offers it at the end of its guide, and the guide starts it in its window', async () => {
-        const { waitForStep, clean, readAndGoOn } = tutorialHelpers();
+        const { waitForStep, clean } = tutorialHelpers();
         await clean();
         const before = driver.allHandles();
         await evaluate(window, `document.querySelector('#exampleButton').click()`);

@@ -67,7 +67,6 @@ export const neurons = Object.freeze([
         description: 'Low-threshold spiking inhibitory interneuron: a fast train with noticeable adaptation. A low threshold, b = 0.25.' }
 ]);
 
-const symbolLatex = (symbol) => (symbol.length === 1 ? symbol : `\\mathrm{${symbol}}`);
 
 function ownPart(nodeId, id, stateId, state, latex, bindings, parameters = []) {
     const read = validateEquationLatex(latex, bindings);

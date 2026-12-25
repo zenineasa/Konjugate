@@ -5,7 +5,7 @@
 // size to know it again. The project never holds the file, its text or its pages; the one copy is Share with documents, a folder the
 // person asks for with the project and a copy of each document side by side, the links written relative to it.
 
-import { copyFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, readFile, stat } from 'node:fs/promises';
 import { readFileAtMost } from './readFileAtMost.mjs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { documentExtensions, documentKind, fingerprintOf, firstLines, maximumDocumentBytes, notReadError } from './documentText.mjs';
@@ -56,12 +56,20 @@ export async function documentStatus(documents, { projectPath = null, seen = new
     for (const document of documents ?? []) {
         const path = await resolveDocument(document.link, projectPath);
         if (!path) { statuses.push({ id: document.id, state: 'missing' }); continue; }
-        const details = await stat(path);
-        const known = seen.get(path);
-        let sha256 = known && known.size === details.size && known.mtimeMs === details.mtimeMs ? known.sha256 : null;
-        if (!sha256) {
-            sha256 = fingerprintOf(await readFile(path));
-            seen.set(path, { size: details.size, mtimeMs: details.mtimeMs, sha256 });
+        // Looked at and read through one open file, so the size and time kept are those of the bytes read.
+        const handle = await open(path, 'r');
+        let details;
+        let sha256;
+        try {
+            details = await handle.stat();
+            const known = seen.get(path);
+            sha256 = known && known.size === details.size && known.mtimeMs === details.mtimeMs ? known.sha256 : null;
+            if (!sha256) {
+                sha256 = fingerprintOf(await handle.readFile());
+                seen.set(path, { size: details.size, mtimeMs: details.mtimeMs, sha256 });
+            }
+        } finally {
+            await handle.close();
         }
         statuses.push({ id: document.id, state: sha256 === document.sha256 ? 'found' : 'changed', path, sha256, size: details.size });
     }

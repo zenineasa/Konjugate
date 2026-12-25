@@ -623,7 +623,7 @@ test('ChatGPT proposals use the Responses API as plan usage requires, and only a
 
 test('ChatGPT plan limits and refusals of the reply format are explained, not reported raw', async () => {
     const limited = provider('chatGpt', async () => responsesStream([{ type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded', message: 'limit' } } }]));
-    await assert.rejects(limited.generateProposal(input('chatGpt', { credential: chatGptCredential() })), (error) => error.code === 'planLimitReached' && /chatgpt\.com\/settings\/usage/.test(error.message));
+    await assert.rejects(limited.generateProposal(input('chatGpt', { credential: chatGptCredential() })), (error) => error.code === 'planLimitReached' && error.message.includes('chatgpt.com/settings/usage'));
     const notEligible = provider('chatGpt', async () => jsonResponse({ error: { code: 'subscription_sharing_user_not_eligible', message: 'no' } }, 403));
     await assert.rejects(notEligible.generateProposal(input('chatGpt', { credential: chatGptCredential() })), { code: 'planNotEligible' });
     const detailOnly = provider('chatGpt', async () => jsonResponse({ detail: 'Unauthorized' }, 401));

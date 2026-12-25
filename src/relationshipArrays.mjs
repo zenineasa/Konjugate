@@ -453,7 +453,7 @@ export function expandRelationshipArrays(document, { keepArrayIds = false } = {}
     }
     const unpacked = isPackedDocument(document) ? unpackRelationshipArrays(document) : document;
     const { relationshipArrays: unusedArrays, ...rest } = unpacked;
-    const expanded = { ...rest, edges: (rest.edges ?? []).filter((edge) => !isSentinel(edge)).map(keepArrayIds ? (edge) => edge : withoutArrayId) };
+    const expanded = { ...rest, edges: (rest.edges ?? []).filter((edge) => !isSentinel(edge)).map(withoutArrayId) };
     if (Array.isArray(rest.requires)) {
         const requires = rest.requires.filter((entry) => entry !== relationshipArraysRequirement);
         if (requires.length) expanded.requires = requires;

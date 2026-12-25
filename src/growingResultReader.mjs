@@ -63,7 +63,7 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
             if (!tables.has(stream)) tables.set(stream, { blocks: [], summaries: [] });
             return tables.get(stream);
         };
-        const { blocks, summaries } = tableOf(0);
+        const { blocks } = tableOf(0);
         const extraFrames = [];
         let note = { metadata: null, stabilityFindings: [], interventions: [] };
         let position = 4 + frameHeaderLength + first.payload.length;
@@ -130,7 +130,7 @@ export async function openGrowingResult(path, { cache = new ColumnCache(64 * 102
             }
             for (const offset of pending) {
                 const frame = await readFrame(offset);
-                if (!frame) { at = offset; break; }
+                if (!frame) break;
                 frames.push(described(frame, offset));
                 taken = offset + frameHeaderLength + frame.payload.length;
             }

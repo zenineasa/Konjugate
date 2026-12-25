@@ -16,7 +16,7 @@ import {
     normalizePythonPackages, packageForModule, packagesToInstall, pythonDescriptorFile, pythonExecutableIn,
     pythonSourcesOf, pythonVersion, shippedPython, validPackageName, withPythonPackages
 } from '../src/pythonToolchain.mjs';
-import { packedFileName, pythonPin, toolchainPins } from '../src/toolchainPins.mjs';
+import { pythonPin, toolchainPins } from '../src/toolchainPins.mjs';
 
 const konjugate = (available) => ({ available: () => available, executable: () => '/data/python/environment/bin/python3' });
 

@@ -34,7 +34,6 @@
  },
  "source": {
   "konjugateVersion": "3.0.9",
-  "currentVersion": "3.1.1",
   "gitCommit": "600f90bc",
   "fullCommit": "600f90bc58b3c5b7ddaeab5f3d870307ef3b0782",
   "commitUrl": "https://github.com/zenineasa/Konjugate/commit/600f90bc58b3c5b7ddaeab5f3d870307ef3b0782"
@@ -86,7 +85,11 @@
    "gitCommit": "212d40f",
    "fullCommit": "212d40fcdb1022809aa59bc46f3bfa753b1a9f53",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/212d40fcdb1022809aa59bc46f3bfa753b1a9f53",
-   "workingTreeChanges": false
+   "workingTreeChanges": false,
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-23T22-06-11/problems"
+   }
   },
   {
    "session": "2026-11-23T22-06-11",
@@ -96,7 +99,11 @@
    "gitCommit": "212d40f",
    "fullCommit": "212d40fcdb1022809aa59bc46f3bfa753b1a9f53",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/212d40fcdb1022809aa59bc46f3bfa753b1a9f53",
-   "workingTreeChanges": true
+   "workingTreeChanges": true,
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-23T22-06-11/scaling"
+   }
   },
   {
    "session": "2026-11-24T06-25-38",
@@ -106,7 +113,11 @@
    "gitCommit": "5a7148d",
    "fullCommit": "5a7148d8b03f7a9d77159cfd90d0c3780158ce39",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/5a7148d8b03f7a9d77159cfd90d0c3780158ce39",
-   "workingTreeChanges": null
+   "workingTreeChanges": null,
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T06-25-38/comparisons"
+   }
   },
   {
    "session": "2026-11-24T14-56-45",
@@ -116,7 +127,11 @@
    "gitCommit": "41b2450",
    "fullCommit": "41b2450c4455d108a5013f99ed3d08d995df32ad",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/41b2450c4455d108a5013f99ed3d08d995df32ad",
-   "workingTreeChanges": false
+   "workingTreeChanges": false,
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T14-56-45/problems"
+   }
   },
   {
    "session": "2026-11-24T14-56-45",
@@ -126,7 +141,11 @@
    "gitCommit": "41b2450",
    "fullCommit": "41b2450c4455d108a5013f99ed3d08d995df32ad",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/41b2450c4455d108a5013f99ed3d08d995df32ad",
-   "workingTreeChanges": true
+   "workingTreeChanges": true,
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T14-56-45/scaling"
+   }
   },
   {
    "session": "2026-11-24T14-56-45",
@@ -136,7 +155,11 @@
    "gitCommit": "41b2450",
    "fullCommit": "41b2450c4455d108a5013f99ed3d08d995df32ad",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/41b2450c4455d108a5013f99ed3d08d995df32ad",
-   "workingTreeChanges": null
+   "workingTreeChanges": null,
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T14-56-45/comparisons"
+   }
   },
   {
    "session": "2026-11-24T21-11-16",
@@ -159,7 +182,12 @@
      "fullCommit": "5817a58a1e4e40a33137f37322c9667e8f4aab83",
      "commitUrl": "https://github.com/zenineasa/Konjugate/commit/5817a58a1e4e40a33137f37322c9667e8f4aab83"
     },
-    "file": "sessions/2026-11-24T21-11-16/provenance.json"
+    "file": "sessions/2026-11-24T21-11-16/provenance.json",
+    "url": "https://github.com/zenineasa/Konjugate/blob/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T21-11-16/provenance.json"
+   },
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T21-11-16/problems"
    }
   },
   {
@@ -183,7 +211,12 @@
      "fullCommit": "5817a58a1e4e40a33137f37322c9667e8f4aab83",
      "commitUrl": "https://github.com/zenineasa/Konjugate/commit/5817a58a1e4e40a33137f37322c9667e8f4aab83"
     },
-    "file": "sessions/2026-11-24T21-11-16/provenance.json"
+    "file": "sessions/2026-11-24T21-11-16/provenance.json",
+    "url": "https://github.com/zenineasa/Konjugate/blob/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T21-11-16/provenance.json"
+   },
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T21-11-16/scaling"
    }
   },
   {
@@ -207,7 +240,12 @@
      "fullCommit": "5817a58a1e4e40a33137f37322c9667e8f4aab83",
      "commitUrl": "https://github.com/zenineasa/Konjugate/commit/5817a58a1e4e40a33137f37322c9667e8f4aab83"
     },
-    "file": "sessions/2026-11-24T21-11-16/provenance.json"
+    "file": "sessions/2026-11-24T21-11-16/provenance.json",
+    "url": "https://github.com/zenineasa/Konjugate/blob/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T21-11-16/provenance.json"
+   },
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-24T21-11-16/comparisons"
    }
   },
   {
@@ -219,7 +257,11 @@
    "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-25T06-49-56/problems"
+   }
   },
   {
    "session": "2026-11-25T06-49-56",
@@ -230,7 +272,11 @@
    "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-25T06-49-56/scaling"
+   }
   },
   {
    "session": "2026-11-25T06-49-56",
@@ -241,7 +287,11 @@
    "fullCommit": "e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e30c15f0badb5e1ab66ea3b3ec36f25e2b8bad5e",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-11-25T06-49-56/comparisons"
+   }
   },
   {
    "session": "2026-12-01T21-29-18",
@@ -252,7 +302,11 @@
    "fullCommit": "0705b42a529dd38f02de01f6bac6245b6c014bb2",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/0705b42a529dd38f02de01f6bac6245b6c014bb2",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-01T21-29-18/problems"
+   }
   },
   {
    "session": "2026-12-01T21-29-18",
@@ -263,7 +317,11 @@
    "fullCommit": "0705b42a529dd38f02de01f6bac6245b6c014bb2",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/0705b42a529dd38f02de01f6bac6245b6c014bb2",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-01T21-29-18/scaling"
+   }
   },
   {
    "session": "2026-12-01T21-29-18",
@@ -274,7 +332,11 @@
    "fullCommit": "0705b42a529dd38f02de01f6bac6245b6c014bb2",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/0705b42a529dd38f02de01f6bac6245b6c014bb2",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-01T21-29-18/comparisons"
+   }
   },
   {
    "session": "2026-12-11T23-39-19",
@@ -285,7 +347,11 @@
    "fullCommit": "5883b77d272960943e72ecf738148fcc58e01469",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/5883b77d272960943e72ecf738148fcc58e01469",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-11T23-39-19/problems"
+   }
   },
   {
    "session": "2026-12-11T23-39-19",
@@ -296,7 +362,11 @@
    "fullCommit": "5883b77d272960943e72ecf738148fcc58e01469",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/5883b77d272960943e72ecf738148fcc58e01469",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-11T23-39-19/scaling"
+   }
   },
   {
    "session": "2026-12-11T23-39-19",
@@ -307,7 +377,11 @@
    "fullCommit": "5883b77d272960943e72ecf738148fcc58e01469",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/5883b77d272960943e72ecf738148fcc58e01469",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-11T23-39-19/comparisons"
+   }
   },
   {
    "session": "2026-12-12T03-54-40",
@@ -318,7 +392,11 @@
    "fullCommit": "9dcbb90b7a9ecbfb9f13a861e48d66eb98b87541",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/9dcbb90b7a9ecbfb9f13a861e48d66eb98b87541",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-12T03-54-40/problems"
+   }
   },
   {
    "session": "2026-12-12T03-54-40",
@@ -329,7 +407,11 @@
    "fullCommit": "9dcbb90b7a9ecbfb9f13a861e48d66eb98b87541",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/9dcbb90b7a9ecbfb9f13a861e48d66eb98b87541",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-12T03-54-40/scaling"
+   }
   },
   {
    "session": "2026-12-12T03-54-40",
@@ -340,7 +422,11 @@
    "fullCommit": "9dcbb90b7a9ecbfb9f13a861e48d66eb98b87541",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/9dcbb90b7a9ecbfb9f13a861e48d66eb98b87541",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-12T03-54-40/comparisons"
+   }
   },
   {
    "session": "2026-12-12T07-46-12",
@@ -351,7 +437,11 @@
    "fullCommit": "bf7b649205e45395e7fe6f38b80757ec9a786baa",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/bf7b649205e45395e7fe6f38b80757ec9a786baa",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-12T07-46-12/problems"
+   }
   },
   {
    "session": "2026-12-12T07-46-12",
@@ -362,7 +452,11 @@
    "fullCommit": "bf7b649205e45395e7fe6f38b80757ec9a786baa",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/bf7b649205e45395e7fe6f38b80757ec9a786baa",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-12T07-46-12/scaling"
+   }
   },
   {
    "session": "2026-12-12T07-46-12",
@@ -373,7 +467,11 @@
    "fullCommit": "bf7b649205e45395e7fe6f38b80757ec9a786baa",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/bf7b649205e45395e7fe6f38b80757ec9a786baa",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-12T07-46-12/comparisons"
+   }
   },
   {
    "session": "2026-12-12T10-06-09",
@@ -384,7 +482,11 @@
    "fullCommit": "4f6ed9e83dabc62b3b2524afba41414e13ce0244",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/4f6ed9e83dabc62b3b2524afba41414e13ce0244",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-12T10-06-09/problems"
+   }
   },
   {
    "session": "2026-12-12T10-06-09",
@@ -395,7 +497,11 @@
    "fullCommit": "4f6ed9e83dabc62b3b2524afba41414e13ce0244",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/4f6ed9e83dabc62b3b2524afba41414e13ce0244",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-12T10-06-09/scaling"
+   }
   },
   {
    "session": "2026-12-12T10-06-09",
@@ -406,7 +512,11 @@
    "fullCommit": "4f6ed9e83dabc62b3b2524afba41414e13ce0244",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/4f6ed9e83dabc62b3b2524afba41414e13ce0244",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-12T10-06-09/comparisons"
+   }
   },
   {
    "session": "2026-12-16T21-47-22",
@@ -417,7 +527,11 @@
    "fullCommit": "db9b36f56bd6aaed1bc57786e7ce91e50a347189",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/db9b36f56bd6aaed1bc57786e7ce91e50a347189",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-16T21-47-22/problems"
+   }
   },
   {
    "session": "2026-12-16T21-47-22",
@@ -428,7 +542,11 @@
    "fullCommit": "db9b36f56bd6aaed1bc57786e7ce91e50a347189",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/db9b36f56bd6aaed1bc57786e7ce91e50a347189",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-16T21-47-22/scaling"
+   }
   },
   {
    "session": "2026-12-16T21-47-22",
@@ -439,7 +557,11 @@
    "fullCommit": "db9b36f56bd6aaed1bc57786e7ce91e50a347189",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/db9b36f56bd6aaed1bc57786e7ce91e50a347189",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-16T21-47-22/comparisons"
+   }
   },
   {
    "session": "2026-12-17T07-12-58",
@@ -450,7 +572,11 @@
    "fullCommit": "a817fc831e4c32b6197f16e1e0277bcbef94b7fd",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/a817fc831e4c32b6197f16e1e0277bcbef94b7fd",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-17T07-12-58/problems"
+   }
   },
   {
    "session": "2026-12-17T07-12-58",
@@ -461,7 +587,11 @@
    "fullCommit": "a817fc831e4c32b6197f16e1e0277bcbef94b7fd",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/a817fc831e4c32b6197f16e1e0277bcbef94b7fd",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-17T07-12-58/scaling"
+   }
   },
   {
    "session": "2026-12-17T07-12-58",
@@ -472,7 +602,11 @@
    "fullCommit": "a817fc831e4c32b6197f16e1e0277bcbef94b7fd",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/a817fc831e4c32b6197f16e1e0277bcbef94b7fd",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-17T07-12-58/comparisons"
+   }
   },
   {
    "session": "2026-12-23T19-51-19",
@@ -483,7 +617,11 @@
    "fullCommit": "e253984c2457ebd7b8c3882ca69e3c70c4ed70e4",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e253984c2457ebd7b8c3882ca69e3c70c4ed70e4",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-23T19-51-19/problems"
+   }
   },
   {
    "session": "2026-12-23T19-51-19",
@@ -494,7 +632,11 @@
    "fullCommit": "e253984c2457ebd7b8c3882ca69e3c70c4ed70e4",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e253984c2457ebd7b8c3882ca69e3c70c4ed70e4",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-23T19-51-19/scaling"
+   }
   },
   {
    "session": "2026-12-23T19-51-19",
@@ -505,7 +647,11 @@
    "fullCommit": "e253984c2457ebd7b8c3882ca69e3c70c4ed70e4",
    "commitUrl": "https://github.com/zenineasa/Konjugate/commit/e253984c2457ebd7b8c3882ca69e3c70c4ed70e4",
    "workingTreeChanges": false,
-   "uncommittedSources": []
+   "uncommittedSources": [],
+   "history": {
+    "commit": "e66b8067743da5278a1a21eb99d3d3eb8e62c8d4",
+    "url": "https://github.com/zenineasa/Konjugate/tree/e66b8067743da5278a1a21eb99d3d3eb8e62c8d4/benchmarks/results/macbookair10-1-apple-m1-darwin/sessions/2026-12-23T19-51-19/comparisons"
+   }
   }
  ],
  "problems": [

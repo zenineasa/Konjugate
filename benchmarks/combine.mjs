@@ -8,16 +8,16 @@
 // The results directory is benchmarks/results/<machine>/ (by default this computer's), holding sessions/<name>/ with the parts each session
 // ran (problems/, scaling/, comparisons/). Each part records the source it timed: the
 // Konjugate version, the commit and whether the checkout had uncommitted changes (lib/results.mjs). Only the parts timed from the newest
-// source are combined, the commit of the latest part that timed Konjugate; the others are kept in sessions/ and listed in the report as
-// superseded, never mixed into the numbers. A part that recorded no commit counts as the newest source's only if its session started after
+// source are combined, the commit of the latest part that timed Konjugate; the others are listed in the report as superseded, never
+// mixed into the numbers, and their folders removed once the repository holds them: each is linked at the last commit that held it. A part that recorded no commit counts as the newest source's only if its session started after
 // that commit was made. For every measurement: the minimum over every session's runs, the headline (noise only adds time); the median and interquartile range over all the
 // runs; the spread between sessions, (largest − smallest) / smallest of the sessions' minimums; and a flag where any session's own runs
 // spread more than 5 % (interquartile range over median). Written beside sessions/: report.html, combined.json, timings.csv and comparisons/
 // (comparisons.json, comparisons.csv, plots/, performance.html).
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, relative, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { noisyWithinRun, writeComparisonReport } from './comparisons/report.mjs';
 import { aboutBox, brandBar, brandHead, brandStyles, siteUrl, taglineHtml } from './lib/brand.mjs';
@@ -75,9 +75,9 @@ function sessionStart(name) {
     return match ? Date.parse(`${match[1]}T${match[2]}:${match[3]}:${match[4]}Z`) : null;
 }
 
-function git(args) {
+function git(args, root = repositoryRoot) {
     try {
-        return execFileSync('git', args, { cwd: repositoryRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     } catch {
         return '';
     }
@@ -271,7 +271,7 @@ const utc = (iso) => (iso ? `${iso.replace('T', ' ').replace(/(\.\d+)?Z$/, '')} 
 const commitLinkHtml = (entry) => (entry.commitUrl ? `<a href="${escapeXml(entry.commitUrl)}"><code>${escapeXml(entry.gitCommit)}</code></a>` : `<code>${escapeXml(entry.gitCommit ?? 'not recorded')}</code>`);
 // The commit a part timed; with a provenance note, what the note established instead of only "dirty".
 const commitHtml = (entry) => (entry.provenance
-    ? `built from ${commitLinkHtml(entry.provenance.builtFrom)} with uncommitted changes${entry.provenance.committedAs ? `, committed as ${commitLinkHtml(entry.provenance.committedAs)}` : ''} (<a href="${escapeXml(entry.provenance.file)}">provenance</a>)`
+    ? `built from ${commitLinkHtml(entry.provenance.builtFrom)} with uncommitted changes${entry.provenance.committedAs ? `, committed as ${commitLinkHtml(entry.provenance.committedAs)}` : ''} (<a href="${escapeXml(entry.provenance.url ?? entry.provenance.file)}">provenance</a>)`
     : `${commitLinkHtml(entry)}${entry.workingTreeChanges ? (timedUncommitted(entry) ? ' (dirty: uncommitted changes)' : ' (uncommitted changes, none to what the engine and harness are built from)') : entry.workingTreeChanges === null || entry.workingTreeChanges === undefined ? (entry.part ? ' (uncommitted changes not recorded)' : '') : ''}`);
 const sourceHtml = (source) => (source.provenance ? commitHtml(source) : `built from commit ${commitHtml(source)}`);
 
@@ -306,8 +306,9 @@ function sessionsTable(entries) {
 }
 
 function supersededTable(entries) {
-    const rows = entries.map((entry) => `<tr><td>${escapeXml(entry.session)}</td><td>${escapeXml(entry.part)}</td><td>${escapeXml(utc(entry.startedAt))}</td><td>${escapeXml(entry.konjugateVersion ?? 'not recorded')}</td><td>${commitHtml(entry)}</td></tr>`).join('');
-    return `<div class="scroll"><table><thead><tr><th>Session</th><th>Part</th><th>Started</th><th>Version</th><th>Commit</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    const results = (entry) => (entry.history ? (entry.history.url ? `<a href="${escapeXml(entry.history.url)}">in the history at <code>${escapeXml(entry.history.commit.slice(0, 7))}</code></a>` : `in the history at <code>${escapeXml(entry.history.commit.slice(0, 7))}</code>`) : `<code>sessions/${escapeXml(entry.session)}/${escapeXml(entry.part)}/</code>`);
+    const rows = entries.map((entry) => `<tr><td>${escapeXml(entry.session)}</td><td>${escapeXml(entry.part)}</td><td>${escapeXml(utc(entry.startedAt))}</td><td>${escapeXml(entry.konjugateVersion ?? 'not recorded')}</td><td>${commitHtml(entry)}</td><td>${results(entry)}</td></tr>`).join('');
+    return `<div class="scroll"><table><thead><tr><th>Session</th><th>Part</th><th>Started</th><th>Version</th><th>Commit</th><th>Results</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 function csv(rows) {
@@ -321,9 +322,46 @@ function csv(rows) {
     return `${columns.join(',')}\n${lines.join('\n')}\n`;
 }
 
-export async function combineSessions(machineDirectory, { sessions: chosen = null, ...selection } = {}) {
-    const { sessions, source, superseded } = selectSessions(machineDirectory, chosen, selection);
+// The superseded parts' folders, sessions/<name>/<part>/, removed where the repository holds them unchanged at HEAD: their results stay
+// in that commit, so each entry gets history, the commit and its page for the folder. A part the repository does not hold, or holds with
+// uncommitted changes, is kept, so nothing is removed that is not in a commit. A session folder left with nothing but its provenance note
+// goes too. Returns the entries, each with history where its folder was removed.
+export function removeSupersededParts(machineDirectory, superseded, { root = repositoryRoot } = {}) {
+    const head = git(['rev-parse', '--verify', '--quiet', 'HEAD'], root);
+    return superseded.map((entry) => {
+        const sessionDirectory = join(machineDirectory, 'sessions', entry.session);
+        const directory = join(sessionDirectory, entry.part);
+        const path = relative(root, directory).split(sep).join('/');
+        if (!head || !existsSync(directory) || path.startsWith('..')) return entry;
+        const held = git(['ls-tree', '-r', '--name-only', 'HEAD', '--', path], root);
+        const changed = git(['status', '--porcelain', '--untracked-files=all', '--', path], root);
+        if (!held || changed) return entry;
+        rmSync(directory, { recursive: true });
+        if (readdirSync(sessionDirectory).every((name) => name === 'provenance.json')) rmSync(sessionDirectory, { recursive: true });
+        const inHistory = (file) => (repositoryUrl ? `${repositoryUrl}/${file.endsWith('/') ? 'tree' : 'blob'}/${head}/${file.replace(/\/$/, '')}` : null);
+        const machinePath = relative(root, machineDirectory).split(sep).join('/');
+        return {
+            ...entry, ...(entry.provenance ? { provenance: { ...entry.provenance, url: inHistory(`${machinePath}/${entry.provenance.file}`) } } : {}),
+            history: { commit: head, url: inHistory(`${path}/`) }
+        };
+    });
+}
+
+// The superseded parts already removed, from the combined.json written before: still listed, linked in the history, so the record
+// of what was timed is not lost when the folders are.
+function removedBefore(machineDirectory) {
+    const previous = readJson(join(machineDirectory, 'combined.json'));
+    return (previous?.supersededSessions ?? []).filter((entry) => entry.history && !existsSync(join(machineDirectory, 'sessions', entry.session, entry.part)));
+}
+
+export async function combineSessions(machineDirectory, { sessions: chosen = null, removeSuperseded = !chosen, root = repositoryRoot, ...selection } = {}) {
+    const selected = selectSessions(machineDirectory, chosen, selection);
+    const { sessions, source } = selected;
     if (!sessions.length) throw new Error(`No sessions under ${join(machineDirectory, 'sessions')}: run npm run benchmark:performance first.`);
+    const present = removeSuperseded ? removeSupersededParts(machineDirectory, selected.superseded, { root }) : selected.superseded;
+    const listed = new Set(present.map((entry) => `${entry.session}/${entry.part}`));
+    const superseded = [...removedBefore(machineDirectory).filter((entry) => !listed.has(`${entry.session}/${entry.part}`)), ...present]
+        .sort((a, b) => a.session.localeCompare(b.session) || Object.keys(sessionParts).indexOf(a.part) - Object.keys(sessionParts).indexOf(b.part));
     const problems = combineSuite(sessions, 'problems');
     const scaling = combineSuite(sessions, 'scaling');
     const comparisons = combineComparisons(sessions);
@@ -363,12 +401,12 @@ ${brandBar()}
 <h1>Konjugate performance report</h1>
 ${taglineHtml}
 <p>${escapeXml(machineText)}</p>
-${source ? `<p>${source.currentVersion ? `Timed for Konjugate ${escapeXml(source.currentVersion)}: the engine ${sourceHtml(source)}, timed when package.json said ${escapeXml(source.konjugateVersion ?? 'no version')}, and nothing the engine is built from has changed since` : `Timed from Konjugate ${escapeXml(source.konjugateVersion ?? 'version not recorded')}, the engine ${sourceHtml(source)}`}: ${combinedParts.map((entry) => `${escapeXml(entry.part)} started ${escapeXml(utc(entry.startedAt))}${timedUncommitted(entry) && !entry.provenance ? ' (dirty: uncommitted changes)' : ''}`).join('; ')}.</p>\n` : ''}${uncommittedNotice(combinedParts)}${comparisons?.openModelica?.beta && comparisons.records.some((record) => record.tool === 'OpenModelica') ? `<p class="notice"><strong>OpenModelica here is a beta.</strong> Build ${escapeXml(comparisons.openModelica.build)} is a beta, not a release of OpenModelica; its results are marked (beta) throughout.</p>\n` : ''}<p class="lede">Konjugate evaluated against established tools, reproducibly, on this computer: ${sessions.length} timing session${sessions.length === 1 ? '' : 's'} combined${superseded.length ? `, all timed from that commit; ${supersededSessions.length} earlier session${supersededSessions.length === 1 ? '' : 's'}, timed from an older source, ${supersededSessions.length === 1 ? 'is' : 'are'} kept but not combined (<a href="#superseded">Superseded sessions</a>)` : ''}. Every timing's headline is its minimum over all runs of the combined sessions, since noise on a computer only adds time; beside it are the median and interquartile range over all runs, the spread between the sessions' minimums, and a flag where a session's runs spread more than 5 %. The accuracy checks are in each session's own report${latestProblems ? ` (<a href="sessions/${latestProblems.name}/problems/report.html">the latest</a>)` : ''}; the methods are in benchmarks/README.md.</p>
+${source ? `<p>${source.currentVersion ? `Timed for Konjugate ${escapeXml(source.currentVersion)}: the engine ${sourceHtml(source)}, timed when package.json said ${escapeXml(source.konjugateVersion ?? 'no version')}, and nothing the engine is built from has changed since` : `Timed from Konjugate ${escapeXml(source.konjugateVersion ?? 'version not recorded')}, the engine ${sourceHtml(source)}`}: ${combinedParts.map((entry) => `${escapeXml(entry.part)} started ${escapeXml(utc(entry.startedAt))}${timedUncommitted(entry) && !entry.provenance ? ' (dirty: uncommitted changes)' : ''}`).join('; ')}.</p>\n` : ''}${uncommittedNotice(combinedParts)}${comparisons?.openModelica?.beta && comparisons.records.some((record) => record.tool === 'OpenModelica') ? `<p class="notice"><strong>OpenModelica here is a beta.</strong> Build ${escapeXml(comparisons.openModelica.build)} is a beta, not a release of OpenModelica; its results are marked (beta) throughout.</p>\n` : ''}<p class="lede">Konjugate evaluated against established tools, reproducibly, on this computer: ${sessions.length} timing session${sessions.length === 1 ? '' : 's'} combined${superseded.length ? `, all timed from that commit; ${supersededSessions.length} earlier session${supersededSessions.length === 1 ? '' : 's'}, timed from an older source, ${supersededSessions.length === 1 ? 'is' : 'are'} not combined (<a href="#superseded">Superseded sessions</a>)` : ''}. Every timing's headline is its minimum over all runs of the combined sessions, since noise on a computer only adds time; beside it are the median and interquartile range over all runs, the spread between the sessions' minimums, and a flag where a session's runs spread more than 5 %. The accuracy checks are in each session's own report${latestProblems ? ` (<a href="sessions/${latestProblems.name}/problems/report.html">the latest</a>)` : ''}; the methods are in benchmarks/README.md.</p>
 <nav><p><a href="#sessions">Sessions</a> · <a href="#problems">Problem timings</a> · <a href="#scaling">Graph scalability</a>${superseded.length ? ' · <a href="#superseded">Superseded sessions</a>' : ''}</p></nav>
 <section id="sessions"><h2>Sessions and their conditions</h2>${sessionsTable(sessionEntries)}</section>
 <section id="problems"><h2>Problem timings</h2><p>Each problem's timing cases: the engine process's wall time and its own integration time.</p>${problems.rows.length ? suiteTable(problems.rows, { scaling: false }) : '<p>Not run in these sessions.</p>'}</section>
 <section id="scaling"><h2>Graph scalability</h2><p>Generated thermal graphs on the serial, thread-pool and partitioned backends: the engine's integration time, node steps per second and each parallel backend's speed-up over serial, all from the minimums.${latestScaling ? ` The plots are in <a href="sessions/${latestScaling.name}/scaling/report.html">the latest session's report</a>.` : ''}</p>${scaling.rows.length ? suiteTable(scaling.rows, { scaling: true }) : '<p>Not run in these sessions.</p>'}</section>
-${superseded.length ? `<section id="superseded"><h2>Superseded sessions</h2><p>Timed from an older source than the engine ${sourceHtml(source)}, so not combined: their results stay in sessions/ for the record, and none of their numbers are above.</p>${supersededTable(superseded)}</section>\n` : ''}</main>
+${superseded.length ? `<section id="superseded"><h2>Superseded sessions</h2><p>Timed from an older source than the engine ${sourceHtml(source)}, so not combined: none of their numbers are above. Their results are kept in the repository's history, each linked at the last commit that held it.</p>${supersededTable(superseded)}</section>\n` : ''}</main>
 ${aboutBox}
 </body></html>
 `);

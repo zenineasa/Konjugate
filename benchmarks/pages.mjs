@@ -8,8 +8,9 @@
 // writes an index.html listing each computer's combined report, its data, the sessions combined into it and the superseded ones (from
 // each computer's combined.json, written by combine.mjs), and beside it only the files of benchmarks/results/ those pages need: the files
 // the index links to and, page by page, every file they link to in turn, under the same paths as in results/. So the combined report, its
-// data and plots, and every combined session's own reports are published; a superseded session's report only when it is at most
-// largestSupersededPage, and otherwise the index links to it in the repository. Every link is relative, so the site works at any address,
+// data and plots, and every combined session's own reports are published; a superseded session's, whose folder combine.mjs removed
+// once committed, is linked in the repository's history at the last commit that held it (a superseded report still present only when it
+// is at most largestSupersededPage, and otherwise linked in the repository). Every link is relative, so the site works at any address,
 // and a link to a file that is not there stops the build, naming it. Nothing in the repository changes and nothing is timed; the copy
 // differs from results/ only in one correction to old sessions' links, below. No dependencies, so a CI job runs it without npm ci.
 // Beside them, at the root of the site, the link-preview image the index and the combined reports name (lib/brand.mjs).
@@ -34,7 +35,7 @@ const repositoryUrl = (() => {
 const commitLink = (entry) => (entry?.commitUrl ? `<a href="${escapeXml(entry.commitUrl)}"><code>${escapeXml(entry.gitCommit)}</code></a>` : `<code>${escapeXml(entry?.gitCommit ?? 'not recorded')}</code>`);
 function commitText(entry, base) {
     if (entry.provenance) {
-        return `built from ${commitLink(entry.provenance.builtFrom)} with uncommitted changes${entry.provenance.committedAs ? `, committed as ${commitLink(entry.provenance.committedAs)}` : ''} (<a href="${escapeXml(`${base}/${entry.provenance.file}`)}">provenance</a>)`;
+        return `built from ${commitLink(entry.provenance.builtFrom)} with uncommitted changes${entry.provenance.committedAs ? `, committed as ${commitLink(entry.provenance.committedAs)}` : ''} (<a href="${escapeXml(entry.provenance.url ?? `${base}/${entry.provenance.file}`)}">provenance</a>)`;
     }
     const dirty = entry.workingTreeChanges && !(Array.isArray(entry.uncommittedSources) && !entry.uncommittedSources.length);
     return `${commitLink(entry)}${dirty ? ' (uncommitted changes)' : ''}`;
@@ -43,6 +44,7 @@ function commitText(entry, base) {
 // A session part's own report, where it wrote one: problems and scaling their report.html, the comparisons their performance.html.
 export const partReports = { problems: 'problems/report.html', scaling: 'scaling/report.html', comparisons: 'comparisons/performance.html' };
 function partLink(machine, entry, combined) {
+    if (!combined && entry.history) return entry.history.url ? `<a href="${escapeXml(entry.history.url)}">${escapeXml(entry.part)}</a> (in the repository's history)` : `${escapeXml(entry.part)} (in the repository's history)`;
     const path = `${machine}/sessions/${entry.session}/${partReports[entry.part] ?? ''}`;
     if (!partReports[entry.part] || !existsSync(join(results, path))) return escapeXml(entry.part);
     if (combined || statSync(join(results, path)).size <= largestSupersededPage) return `<a href="${escapeXml(path)}">${escapeXml(entry.part)}</a>`;
@@ -59,9 +61,9 @@ function machineSection(machine) {
     const row = (combinedPart) => (entry) => `<tr><td>${escapeXml(entry.session)}</td><td>${partLink(machine, entry, combinedPart)}</td><td>${escapeXml(utc(entry.startedAt))}</td><td>${escapeXml(entry.konjugateVersion ?? 'not recorded')}, ${commitText(entry, machine)}</td></tr>`;
     const table = (entries, combinedParts) => `<div class="scroll"><table><thead><tr><th>Session</th><th>Part (its own report)</th><th>Started</th><th>Konjugate, commit</th></tr></thead><tbody>${entries.map(row(combinedParts)).join('')}</tbody></table></div>`;
     return `<section><h2>${escapeXml(description)}</h2>
-<p><strong><a href="${escapeXml(`${machine}/report.html`)}">The combined report</a></strong>${combined.source ? `, ${combined.source.currentVersion ? `timed for Konjugate ${escapeXml(combined.source.currentVersion)}` : `timed from Konjugate ${escapeXml(combined.source.konjugateVersion ?? 'version not recorded')}`}, the engine ${combined.source.provenance ? commitText(combined.source, machine) : `built from commit ${commitText(combined.source, machine)}`}${combined.source.currentVersion ? ` (when package.json said ${escapeXml(combined.source.konjugateVersion ?? 'no version')}; nothing the engine is built from has changed since)` : ''}` : ''}. Its data: ${data}; every session's own results are in ${repositoryUrl ? `<a href="${escapeXml(`${repositoryUrl}/tree/master/benchmarks/results/${machine}/sessions`)}">the repository</a>` : 'the repository'}.</p>
+<p><strong><a href="${escapeXml(`${machine}/report.html`)}">The combined report</a></strong>${combined.source ? `, ${combined.source.currentVersion ? `timed for Konjugate ${escapeXml(combined.source.currentVersion)}` : `timed from Konjugate ${escapeXml(combined.source.konjugateVersion ?? 'version not recorded')}`}, the engine ${combined.source.provenance ? commitText(combined.source, machine) : `built from commit ${commitText(combined.source, machine)}`}${combined.source.currentVersion ? ` (when package.json said ${escapeXml(combined.source.konjugateVersion ?? 'no version')}; nothing the engine is built from has changed since)` : ''}` : ''}. Its data: ${data}; the combined sessions' own results are in ${repositoryUrl ? `<a href="${escapeXml(`${repositoryUrl}/tree/master/benchmarks/results/${machine}/sessions`)}">the repository</a>` : 'the repository'}, the superseded ones' in its history, each linked below.</p>
 <h3>Combined sessions</h3>${table(combined.sessionParts ?? [], true)}
-${combined.supersededSessions?.length ? `<h3>Superseded sessions</h3><p>Timed from an older source, so not combined: kept for the record, none of their numbers are in the combined report.</p>${table(combined.supersededSessions, false)}` : ''}
+${combined.supersededSessions?.length ? `<h3>Superseded sessions</h3><p>Timed from an older source, so not combined: none of their numbers are in the combined report. Their results are kept in the repository's history.</p>${table(combined.supersededSessions, false)}` : ''}
 </section>`;
 }
 

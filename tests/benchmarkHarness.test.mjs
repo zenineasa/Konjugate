@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { combineSessions, selectSessions } from '../benchmarks/combine.mjs';
+import { combineSessions, removeSupersededParts, selectSessions } from '../benchmarks/combine.mjs';
 import { resultsDirectory } from '../benchmarks/lib/results.mjs';
 import { checkTimedSources, engineSourcesChangedBetween, harnessImports, parsePorcelain, uncommittedTimedSources } from '../benchmarks/lib/sourceGuard.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -169,6 +169,56 @@ test('only the sessions timed from the newest source are combined; the others ar
     const linked = selectSessions(machineDirectory).source;
     assert.equal(linked.fullCommit, head);
     assert.equal(linked.commitUrl, `https://github.com/zenineasa/Konjugate/commit/${head}`);
+});
+
+test('superseded parts are removed only once committed unchanged, and stay listed, linked at the last commit that held them', async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'konjugateSuperseded-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const machineDirectory = join(root, 'benchmarks', 'results', 'machine');
+    const write = (session, part, file, content) => {
+        mkdirSync(join(machineDirectory, 'sessions', session, part), { recursive: true });
+        writeFileSync(join(machineDirectory, 'sessions', session, part, file), typeof content === 'string' ? content : JSON.stringify(content));
+    };
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: root, encoding: 'utf8' }).trim();
+    const run = (commit) => ({ run: { konjugateVersion: '2.0.0', gitCommit: commit, workingTreeChanges: false } });
+    write('2026-01-01T00-00-00', 'problems', 'summary.json', run('aaaaaaa'));
+    write('2026-01-01T00-00-00', 'problems', 'report.html', '<p>old</p>');
+    writeFileSync(join(machineDirectory, 'sessions', '2026-01-01T00-00-00', 'provenance.json'), JSON.stringify({ recorded: { gitCommit: 'aaaaaaa' }, builtFrom: 'a'.repeat(40) }));
+    write('2026-01-02T00-00-00', 'problems', 'summary.json', run('bbbbbbb'));
+    write('2026-01-02T00-00-00', 'scaling', 'summary.json', run('bbbbbbb'));
+    write('2026-01-03T00-00-00', 'problems', 'summary.json', run('ccccccc'));
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'results');
+    const head = git('rev-parse', 'HEAD');
+    // Not committed, or changed since: kept.
+    write('2026-01-02T00-00-00', 'scaling', 'report.html', '<p>new</p>');
+    write('2026-01-02T00-00-00', 'comparisons', 'comparisons.json', { versions: { konjugate: { version: '2.0.0', commit: 'bbbbbbb' } }, records: [{ tool: 'Konjugate' }] });
+
+    const { superseded } = selectSessions(machineDirectory);
+    const removed = removeSupersededParts(machineDirectory, superseded, { root });
+    assert.deepEqual(removed.map((entry) => `${entry.session} ${entry.part} ${entry.history?.commit ?? 'kept'}`), [
+        `2026-01-01T00-00-00 problems ${head}`, `2026-01-02T00-00-00 problems ${head}`, '2026-01-02T00-00-00 scaling kept', '2026-01-02T00-00-00 comparisons kept'
+    ]);
+    assert.equal(removed[0].history.url, `https://github.com/zenineasa/Konjugate/tree/${head}/benchmarks/results/machine/sessions/2026-01-01T00-00-00/problems`);
+    assert.equal(removed[0].provenance.url, `https://github.com/zenineasa/Konjugate/blob/${head}/benchmarks/results/machine/sessions/2026-01-01T00-00-00/provenance.json`);
+    // A session left with only its provenance note goes; one with a part left stays, without the removed part.
+    assert.ok(!existsSync(join(machineDirectory, 'sessions', '2026-01-01T00-00-00')));
+    assert.ok(!existsSync(join(machineDirectory, 'sessions', '2026-01-02T00-00-00', 'problems')));
+    assert.ok(existsSync(join(machineDirectory, 'sessions', '2026-01-02T00-00-00', 'scaling', 'report.html')));
+    // What git holds at that commit is the removed results.
+    assert.equal(git('show', `${head}:benchmarks/results/machine/sessions/2026-01-01T00-00-00/problems/report.html`), '<p>old</p>');
+
+    // Combining again keeps listing the removed parts, from the combined.json written before, linked in the history.
+    writeFileSync(join(machineDirectory, 'combined.json'), JSON.stringify({ supersededSessions: removed }));
+    const report = readFileSync(await combineSessions(machineDirectory, { root }), 'utf8');
+    const combined = JSON.parse(readFileSync(join(machineDirectory, 'combined.json'), 'utf8'));
+    assert.deepEqual(combined.supersededSessions.map((entry) => `${entry.session} ${entry.part} ${entry.history?.commit ?? 'kept'}`), removed.map((entry) => `${entry.session} ${entry.part} ${entry.history?.commit ?? 'kept'}`));
+    assert.ok(report.includes(`<a href="${removed[0].history.url}">in the history at <code>${head.slice(0, 7)}</code></a>`));
+    assert.ok(report.includes('<code>sessions/2026-01-02T00-00-00/scaling/</code>'));
+    // A choice of sessions removes nothing.
+    await combineSessions(machineDirectory, { root, sessions: ['2026-01-02T00-00-00', '2026-01-03T00-00-00'] });
+    assert.ok(existsSync(join(machineDirectory, 'sessions', '2026-01-02T00-00-00', 'scaling')));
 });
 
 test('a session refuses to time uncommitted changes to the engine or the harness, naming them, unless allowed', (t) => {
@@ -370,6 +420,9 @@ test('the published reports are the index and only the committed files the repor
             assert.ok(partReports[entry.part], `${entry.session}: no report known for part ${entry.part}`);
             assert.ok(files.includes(`${machine}/sessions/${entry.session}/${partReports[entry.part]}`), `${entry.session}/${partReports[entry.part]}`);
         }
+        // A superseded part whose folder was removed is linked in the history.
+        const index = readFileSync(join(site, 'index.html'), 'utf8');
+        for (const entry of combined.supersededSessions.filter((part) => part.history)) assert.ok(index.includes(`href="${entry.history.url}"`), entry.history.url);
         for (const entry of combined.supersededSessions) {
             const path = `${machine}/sessions/${entry.session}/${partReports[entry.part]}`;
             if (existsSync(join(results, path))) assert.equal(files.includes(path), statSync(join(results, path)).size <= largestSupersededPage, path);

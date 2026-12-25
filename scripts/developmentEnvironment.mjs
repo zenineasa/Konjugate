@@ -120,16 +120,18 @@ export function vcpkgDownloadFailed(log) {
 // which the build that follows inherits too, and lose a CMake cache another compiler left in their folder.
 export const zigPresets = new Set(['development', 'development-no-metis']);
 
-export async function configureEngine(preset, { configure, logPath, ...retryOptions } = {}) {
+// `binaryDir`: a folder of the caller's in place of the preset's (CodeQL's job builds outside the repository).
+export async function configureEngine(preset, { configure, logPath, binaryDir: chosenFolder = null, ...retryOptions } = {}) {
     const presets = JSON.parse(await readFile(join(rootDirectory, 'engine', 'CMakePresets.json'), 'utf8'));
     const { binaryDir } = presets.configurePresets.find(({ name }) => name === preset);
-    const buildFolder = binaryDir.replace('${sourceDir}', join(rootDirectory, 'engine'));
+    const buildFolder = chosenFolder ?? binaryDir.replace('${sourceDir}', join(rootDirectory, 'engine'));
     let extraArguments = [];
     if (!configure && zigPresets.has(preset)) {
         const { forgetOtherCompiler, useEngineZig } = await import('./engineZig.mjs');
         extraArguments = await useEngineZig();
         if (await forgetOtherCompiler(buildFolder)) console.log(`${buildFolder} was configured by another compiler; configuring it again for Zig.`);
     }
+    if (chosenFolder) extraArguments = [...extraArguments, '-B', chosenFolder];
     configure ??= () => run('cmake', ['--preset', preset, ...extraArguments], { cwd: join(rootDirectory, 'engine') });
     logPath ??= join(buildFolder, 'vcpkg-manifest-install.log');
     return withRetries(async () => {

@@ -7,8 +7,10 @@ name: CodeQL
 # guesses, which made hundreds of false findings (namespaces taken for variables, comparisons of doubles taken for constants). GCC rather
 # than the Zig the engine ships with, because CodeQL recognises GCC and may not see the compiles inside `zig c++`; on Linux the two take
 # the same side of every compiler-specific branch in the engine, so the code analysed is the code shipped. The dependencies (vcpkg) are
-# built before CodeQL starts following the compiler, so only the engine's own code is analysed. Each run analyses all the code, so new
-# CodeQL queries reach code that has not changed with the next push.
+# built before CodeQL starts following the compiler, so their sources are not analysed, and the engine is built outside the
+# repository ($RUNNER_TEMP), so the code protoc generates and the dependencies' headers are analysed with the engine's (a problem that
+# reaches the engine's code through them is still found) but have no file in the repository to be reported against. Each run
+# analyses all the code, so new CodeQL queries reach code that has not changed with the next push.
 on:
     push:
         branches: [master]
@@ -61,7 +63,7 @@ jobs:
               if: matrix.build-mode == 'manual'
               run: |
                   node --input-type=module -e "import { ensureVcpkgBootstrapped } from './scripts/developmentEnvironment.mjs'; await ensureVcpkgBootstrapped();"
-                  node scripts/buildEngine.mjs --system-compiler --configure-only
+                  node scripts/buildEngine.mjs --system-compiler --binary-dir "$RUNNER_TEMP/engine-system" --configure-only
             - uses: github/codeql-action/init@v4
               with:
                   languages: ${{ matrix.language }}
@@ -69,7 +71,7 @@ jobs:
                   queries: security-and-quality
             - name: Build the engine with GCC
               if: matrix.build-mode == 'manual'
-              run: node scripts/buildEngine.mjs --system-compiler
+              run: node scripts/buildEngine.mjs --system-compiler --binary-dir "$RUNNER_TEMP/engine-system"
             - uses: github/codeql-action/analyze@v4
               with:
                   category: /language:${{ matrix.language }}

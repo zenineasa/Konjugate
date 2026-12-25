@@ -2,15 +2,16 @@
 
 // Puts the README's tour together from the footage scripts/readmeTour/record.mjs recorded (out/readmeTour/frames): each scene is a
 // slide, a caption above a window onto the real app, the window easing between the crops that matter, the scenes crossfading, a
-// progress bar along the bottom as a slide deck has. The frames are drawn on a canvas in Chromium (Playwright), encoded by gifski
-// and then as an animated WebP by gif2webp, each frame lossy or lossless, whichever is smaller (-mixed), about half the GIF's size.
+// progress bar along the bottom as a slide deck has. The frames are drawn on a canvas in Chromium (Playwright), scaled down by ffmpeg
+// and encoded as an animated WebP by img2webp (libwebp) from those full-colour frames: a GIF's 256 colours and dithering would cost
+// either sharpness or size.
 //
 //     node scripts/readmeTour/compose.mjs [--frames out/readmeTour/frames] [--out assets/ForReadme] [--lang <code>]
 //
 // Writes konjugateTour.webp, and konjugateTour.png, one frame of it for those who ask for reduced motion. With --lang, the captions
 // are that language's, from readme/translations/<code>.json ("tour"; an English caption it lacks stays English), and the files are
 // konjugateTour.<code>.webp and .png, for readme/ReadMe.<code>.md; they are encoded smaller than the English (fewer frames a second,
-// a lower gifski and WebP quality), as a translated README is read by fewer. KONJUGATE_TOUR_QUALITY, KONJUGATE_TOUR_WEBP_QUALITY,
+// a lower WebP quality), as a translated README is read by fewer. KONJUGATE_TOUR_QUALITY (the WebP quality, 0 to 100),
 // KONJUGATE_TOUR_FPS and KONJUGATE_TOUR_WIDTH override them.
 
 import { execFile } from 'node:child_process';
@@ -29,15 +30,13 @@ const framesFolder = resolve(argument('--frames', lang === 'en' ? 'out/readmeTou
 const outputFolder = resolve(argument('--out', 'assets/ForReadme'));
 const workFolder = resolve(lang === 'en' ? 'out/readmeTour/composed' : `out/readmeTour/${lang}/composed`);
 const outputName = lang === 'en' ? 'konjugateTour' : `konjugateTour.${lang}`;
-const gifski = process.env.GIFSKI ?? 'gifski';
-const gif2webp = process.env.GIF2WEBP ?? 'gif2webp';
+const img2webp = process.env.IMG2WEBP ?? 'img2webp';
 const translated = lang === 'en' ? {} : JSON.parse(await readFile(resolve('readme/translations', `${lang}.json`), 'utf8')).tour ?? {};
 
 const FPS = Number(process.env.KONJUGATE_TOUR_FPS ?? (lang === 'en' ? 12 : 10));
-const QUALITY = process.env.KONJUGATE_TOUR_QUALITY ?? (lang === 'en' ? '85' : '60');
-const WEBP_QUALITY = process.env.KONJUGATE_TOUR_WEBP_QUALITY ?? (lang === 'en' ? '80' : '60');
+const QUALITY = process.env.KONJUGATE_TOUR_QUALITY ?? (lang === 'en' ? '90' : '80');
 const FADE = 0.35;
-// The canvas is drawn at twice the tour's size and scaled down by gifski, so text is smooth.
+// The canvas is drawn at twice the tour's size and scaled down by ffmpeg, so text is smooth.
 const WIDTH = 960;
 const HEIGHT = 600;
 const SCALE = 2;
@@ -385,11 +384,15 @@ async function main() {
     } finally {
         await browser.close();
     }
-    const gif = join(workFolder, `${outputName}.gif`);
+    // Scaled with Lanczos, then encoded lossy with sharp RGB to YUV conversion (thin text and plot lines keep their colour); each frame
+    // lasts until the next one's instant, so the durations, whole milliseconds, add up to the timeline's.
+    const scaled = join(workFolder, 'scaled');
+    await mkdir(scaled, { recursive: true });
+    await run('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(workFolder, '%05d.png'), '-vf', `scale=${process.env.KONJUGATE_TOUR_WIDTH ?? WIDTH}:-1:flags=lanczos`, '-start_number', '0', join(scaled, '%05d.png')]);
     const webp = join(outputFolder, `${outputName}.webp`);
-    const pngs = frames.map((_, index) => join(workFolder, `${String(index).padStart(5, '0')}.png`));
-    await run(gifski, ['--fps', String(FPS), '--quality', QUALITY, '--width', String(process.env.KONJUGATE_TOUR_WIDTH ?? WIDTH), '--output', gif, ...pngs], { maxBuffer: 64 * 1024 * 1024 });
-    await run(gif2webp, ['-mixed', '-q', WEBP_QUALITY, '-m', '6', '-min_size', '-mt', '-quiet', gif, '-o', webp]);
+    const instant = (index) => Math.round((index * 1000) / FPS);
+    const frameArguments = frames.flatMap((_, index) => ['-d', String(instant(index + 1) - instant(index)), join(scaled, `${String(index).padStart(5, '0')}.png`)]);
+    await run(img2webp, ['-loop', '0', '-min_size', '-sharp_yuv', '-lossy', '-q', QUALITY, '-m', '6', ...frameArguments, '-o', webp], { maxBuffer: 64 * 1024 * 1024 });
     console.log(`Wrote ${webp} and ${outputName}.png.`);
 }
 

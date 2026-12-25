@@ -2,7 +2,7 @@
 
 // Rebuilds the README's tour, an animated WebP (assets/ForReadme/konjugateTour.webp, and its still, konjugateTour.png): records the footage by driving
 // the app off the screen (record.mjs, through scripts/exploreApp.mjs, so the engine in out/engine is used and nothing appears on the
-// screen), then composes and encodes it (compose.mjs). Needs ffmpeg, gifski and gif2webp (libwebp) on the PATH and Playwright's Chromium.
+// screen), then composes and encodes it (compose.mjs). Needs ffmpeg and img2webp (libwebp) on the PATH and Playwright's Chromium.
 //
 //     npm run generate:readmeTour                      every scene
 //     npm run generate:readmeTour -- --compose-only    the footage already in out/readmeTour/frames, composed again

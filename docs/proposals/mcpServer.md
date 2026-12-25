@@ -362,7 +362,9 @@ The maintainer's decisions (25 December 2026):
 
 Where the command comes from, after this: Homebrew, apt, the snap, the Microsoft Store, Chocolatey and the Windows installer give it; the macOS disk image's app gets it from Settings; an AppImage has none, and the plugin's README says to use another installer.
 
-Still to do before submitting: the measurements' results and what they show to fix; a hand check of the plugin in Claude Code and in Cowork on this Mac, the Settings button with a real password, and the Windows installer's PATH on the Windows machine or the release run; a release carrying these changes; then the submission itself from the maintainer's account (a paid plan, the GitHub account connected), which is theirs to make.
+The measurements (25 December 2026, [docs/assistantEvaluation.md](../assistantEvaluation.md), "Agents through the MCP server"): 72 of a stratified sample of 100 right for $28.99, most failures being app-only cases the harness scored wrongly and questions asked where one reading was natural; both fixed in the harness and in what agents are told, after which 11 of the 19 that had asked wrongly passed. The plugin was checked by hand in Claude Code: its server connected, its skill loaded, and a tank question was answered from a model built, run and saved through the tools ($0.47).
+
+Still to do before submitting: a hand check of the plugin in Cowork on this Mac, the Settings button with a real password, and the Windows installer's PATH on the Windows machine or the release run; a release carrying these changes; then the submission itself from the maintainer's account (a paid plan, the GitHub account connected), which is theirs to make.
 
 ## Questions for the maintainer
 

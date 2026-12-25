@@ -1,7 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // The README's translations (scripts/readmeTranslations.mjs): each in step with ReadMe.md and the sources it is made from, its links
-// resolving from readme/, its code, maths and link targets those of the English, and a tour GIF for each.
+// resolving from readme/, its code, maths and link targets those of the English, and a tour animation for each.
 
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -20,7 +20,7 @@ test('every README version is as ReadMe.md and readme/translations/ make it', as
     assert.deepEqual(problems, [], 'Run node scripts/readmeTranslations.mjs after changing ReadMe.md or a translation.');
 });
 
-test('every language of the app has a README translation and a tour GIF', async () => {
+test('every language of the app has a README translation and a tour animation', async () => {
     const { languages } = JSON.parse(await read('src/locales/languages.json'));
     for (const { code } of languages) {
         for (const path of [readmePath(code), ...tourPaths(code), ...(code === 'en' ? [] : [`readme/translations/${code}.md`, `readme/translations/${code}.json`])]) {
@@ -97,8 +97,8 @@ test('the line of languages names each in itself, its own in bold, and links the
 });
 
 test('links are moved into readme/, except outside the repository, anchors and code; the tour becomes the language\'s own', () => {
-    assert.equal(rewriteLinks('[a](docs/x.md#y) [b](https://x.org) [c](#top) `[d](e.md)` <img src="assets/ForReadme/konjugateTour.gif" srcset="assets/ForReadme/konjugateTour.png">', 'fr'),
-        '[a](../docs/x.md#y) [b](https://x.org) [c](#top) `[d](e.md)` <img src="../assets/ForReadme/konjugateTour.fr.gif" srcset="../assets/ForReadme/konjugateTour.fr.png">');
+    assert.equal(rewriteLinks('[a](docs/x.md#y) [b](https://x.org) [c](#top) `[d](e.md)` <img src="assets/ForReadme/konjugateTour.webp" srcset="assets/ForReadme/konjugateTour.png">', 'fr'),
+        '[a](../docs/x.md#y) [b](https://x.org) [c](#top) `[d](e.md)` <img src="../assets/ForReadme/konjugateTour.fr.webp" srcset="../assets/ForReadme/konjugateTour.fr.png">');
     assert.equal(rewriteLinks('```bash\nsee [a](b)\n```', 'de'), '```bash\nsee [a](b)\n```');
 });
 

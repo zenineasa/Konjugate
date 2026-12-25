@@ -1,16 +1,17 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// Puts the README's tour GIF together from the footage scripts/readmeTour/record.mjs recorded (out/readmeTour/frames): each scene is a
+// Puts the README's tour together from the footage scripts/readmeTour/record.mjs recorded (out/readmeTour/frames): each scene is a
 // slide, a caption above a window onto the real app, the window easing between the crops that matter, the scenes crossfading, a
-// progress bar along the bottom as a slide deck has. The frames are drawn on a canvas in Chromium (Playwright) and encoded by gifski.
+// progress bar along the bottom as a slide deck has. The frames are drawn on a canvas in Chromium (Playwright), encoded by gifski
+// and then as an animated WebP by gif2webp, each frame lossy or lossless, whichever is smaller (-mixed), about half the GIF's size.
 //
 //     node scripts/readmeTour/compose.mjs [--frames out/readmeTour/frames] [--out assets/ForReadme] [--lang <code>]
 //
-// Writes konjugateTour.gif, and konjugateTour.png, one frame of it for those who ask for reduced motion. With --lang, the captions
+// Writes konjugateTour.webp, and konjugateTour.png, one frame of it for those who ask for reduced motion. With --lang, the captions
 // are that language's, from readme/translations/<code>.json ("tour"; an English caption it lacks stays English), and the files are
-// konjugateTour.<code>.gif and .png, for readme/ReadMe.<code>.md; they are encoded smaller than the English (fewer frames a second,
-// a lower gifski quality), as a translated README is read by fewer. KONJUGATE_TOUR_QUALITY, KONJUGATE_TOUR_FPS and
-// KONJUGATE_TOUR_WIDTH override either.
+// konjugateTour.<code>.webp and .png, for readme/ReadMe.<code>.md; they are encoded smaller than the English (fewer frames a second,
+// a lower gifski and WebP quality), as a translated README is read by fewer. KONJUGATE_TOUR_QUALITY, KONJUGATE_TOUR_WEBP_QUALITY,
+// KONJUGATE_TOUR_FPS and KONJUGATE_TOUR_WIDTH override them.
 
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -29,12 +30,14 @@ const outputFolder = resolve(argument('--out', 'assets/ForReadme'));
 const workFolder = resolve(lang === 'en' ? 'out/readmeTour/composed' : `out/readmeTour/${lang}/composed`);
 const outputName = lang === 'en' ? 'konjugateTour' : `konjugateTour.${lang}`;
 const gifski = process.env.GIFSKI ?? 'gifski';
+const gif2webp = process.env.GIF2WEBP ?? 'gif2webp';
 const translated = lang === 'en' ? {} : JSON.parse(await readFile(resolve('readme/translations', `${lang}.json`), 'utf8')).tour ?? {};
 
 const FPS = Number(process.env.KONJUGATE_TOUR_FPS ?? (lang === 'en' ? 12 : 10));
 const QUALITY = process.env.KONJUGATE_TOUR_QUALITY ?? (lang === 'en' ? '85' : '60');
+const WEBP_QUALITY = process.env.KONJUGATE_TOUR_WEBP_QUALITY ?? (lang === 'en' ? '80' : '60');
 const FADE = 0.35;
-// The canvas is drawn at twice the GIF's size and scaled down by gifski, so text is smooth.
+// The canvas is drawn at twice the tour's size and scaled down by gifski, so text is smooth.
 const WIDTH = 960;
 const HEIGHT = 600;
 const SCALE = 2;
@@ -382,10 +385,12 @@ async function main() {
     } finally {
         await browser.close();
     }
-    const gif = join(outputFolder, `${outputName}.gif`);
+    const gif = join(workFolder, `${outputName}.gif`);
+    const webp = join(outputFolder, `${outputName}.webp`);
     const pngs = frames.map((_, index) => join(workFolder, `${String(index).padStart(5, '0')}.png`));
     await run(gifski, ['--fps', String(FPS), '--quality', QUALITY, '--width', String(process.env.KONJUGATE_TOUR_WIDTH ?? WIDTH), '--output', gif, ...pngs], { maxBuffer: 64 * 1024 * 1024 });
-    console.log(`Wrote ${gif} and ${outputName}.png.`);
+    await run(gif2webp, ['-mixed', '-q', WEBP_QUALITY, '-m', '6', '-min_size', '-mt', '-quiet', gif, '-o', webp]);
+    console.log(`Wrote ${webp} and ${outputName}.png.`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((error) => {

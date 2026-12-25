@@ -21,7 +21,7 @@ Dibuje un sistema como componentes conectados por relaciones, escriba las ecuaci
 <p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
-	<img src="assets/ForReadme/konjugateTour.gif" alt="Un recorrido por Konjugate en imágenes reales: una red de puntos de inflexión climáticos dibujada como grafo, la ecuación de una relación en LaTeX, su ejecución en un gráfico, una consigna cambiada a mitad de la ejecución, una ejecución bifurcada y comparada, dos parámetros ajustados a datos medidos, una estructura propuesta a partir de un CSV y la exportación a C++, Python o una FMU" width="880">
+	<img src="assets/ForReadme/konjugateTour.webp" alt="Un recorrido por Konjugate en imágenes reales: una red de puntos de inflexión climáticos dibujada como grafo, la ecuación de una relación en LaTeX, su ejecución en un gráfico, una consigna cambiada a mitad de la ejecución, una ejecución bifurcada y comparada, dos parámetros ajustados a datos medidos, una estructura propuesta a partir de un CSV y la exportación a C++, Python o una FMU" width="880">
 </picture>
 </p>
 

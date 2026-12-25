@@ -1,17 +1,17 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// Rebuilds the README's tour GIF (assets/ForReadme/konjugateTour.gif and its still, konjugateTour.png): records the footage by driving
+// Rebuilds the README's tour, an animated WebP (assets/ForReadme/konjugateTour.webp, and its still, konjugateTour.png): records the footage by driving
 // the app off the screen (record.mjs, through scripts/exploreApp.mjs, so the engine in out/engine is used and nothing appears on the
-// screen), then composes and encodes it (compose.mjs). Needs ffmpeg and gifski on the PATH and Playwright's Chromium.
+// screen), then composes and encodes it (compose.mjs). Needs ffmpeg, gifski and gif2webp (libwebp) on the PATH and Playwright's Chromium.
 //
 //     npm run generate:readmeTour                      every scene
 //     npm run generate:readmeTour -- --compose-only    the footage already in out/readmeTour/frames, composed again
-//     npm run generate:readmeTour -- --lang de         the German tour, konjugateTour.de.gif, for readme/ReadMe.de.md: the app in German,
+//     npm run generate:readmeTour -- --lang de         the German tour, konjugateTour.de.webp, for readme/ReadMe.de.md: the app in German,
 //                                              the captions from readme/translations/de.json (--lang de,fr for several, --lang all
 //                                              for every language the README is translated into; their footage is kept in
 //                                              out/readmeTour/<code>/frames)
 //
-// Re-run it when the interface changes enough that the GIF no longer matches the app. A scene whose controls have moved fails with
+// Re-run it when the interface changes enough that the tour no longer matches the app. A scene whose controls have moved fails with
 // its step named; fix that step in record.mjs, and its crops in compose.mjs if the layout moved.
 
 import { spawn } from 'node:child_process';

@@ -25,7 +25,7 @@
 <p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.ja.png">
-	<img src="../assets/ForReadme/konjugateTour.ja.gif" alt="実際の画面で見る Konjugate のツアー：グラフとして描いた気候ティッピング要素のネットワーク、LaTeX で書いた一つの関係の方程式、その実行結果のプロット、実行中に変えた目標値、分岐させて比較する実行、測定データに合わせて同定する二つのパラメーター、CSV から提案される構造、そして C++、Python、FMU へのエクスポート" width="880">
+	<img src="../assets/ForReadme/konjugateTour.ja.webp" alt="実際の画面で見る Konjugate のツアー：グラフとして描いた気候ティッピング要素のネットワーク、LaTeX で書いた一つの関係の方程式、その実行結果のプロット、実行中に変えた目標値、分岐させて比較する実行、測定データに合わせて同定する二つのパラメーター、CSV から提案される構造、そして C++、Python、FMU へのエクスポート" width="880">
 </picture>
 </p>
 

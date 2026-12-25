@@ -25,7 +25,7 @@ Zeichnen Sie ein System als Komponenten, verbunden durch Beziehungen, schreiben 
 <p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.de.png">
-	<img src="../assets/ForReadme/konjugateTour.de.gif" alt="Ein Rundgang durch Konjugate in echten Aufnahmen: ein Netz von Klima-Kippelementen als Graph, die Gleichung einer Beziehung in LaTeX, ihr Lauf als Diagramm, ein Sollwert mitten im Lauf geändert, ein Lauf verzweigt und verglichen, zwei Parameter an Messdaten angepasst, Struktur aus einer CSV vorgeschlagen und der Export nach C++, Python oder als FMU" width="880">
+	<img src="../assets/ForReadme/konjugateTour.de.webp" alt="Ein Rundgang durch Konjugate in echten Aufnahmen: ein Netz von Klima-Kippelementen als Graph, die Gleichung einer Beziehung in LaTeX, ihr Lauf als Diagramm, ein Sollwert mitten im Lauf geändert, ein Lauf verzweigt und verglichen, zwei Parameter an Messdaten angepasst, Struktur aus einer CSV vorgeschlagen und der Export nach C++, Python oder als FMU" width="880">
 </picture>
 </p>
 

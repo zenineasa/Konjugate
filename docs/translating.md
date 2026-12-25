@@ -94,7 +94,7 @@ The README is translated too: `ReadMe.md` at the root is the English, the one Gi
 | File | What it is |
 | --- | --- |
 | `readme/translations/<code>.md` | The translation, section by section. Each section opens with `<!-- section: <id> -->`, the id of the English section it translates: `intro` for everything above the first `## ` heading, else the heading in lower case with hyphens (`how-it-works`, `papers-rebuilt`). Write it as `ReadMe.md` is written, with links relative to the root; the script rewrites them for `readme/` and points the tour at the language's own GIF. |
-| `readme/translations/<code>.json` | `behind`, the one-line notice shown while the translation is behind the English, its link written as `ReadMe.md`; `tour`, the tour GIF's captions; `drafted`, the fingerprint of the English each section and the captions were translated from. |
+| `readme/translations/<code>.json` | `behind`, the one-line notice shown while the translation is behind the English, its link written as `ReadMe.md`; `tour`, the tour animation's captions; `drafted`, the fingerprint of the English each section and the captions were translated from. |
 
 Translate the prose, the headings, the alt texts and the badge labels (a label is in the badge's address, percent-encoded). Keep as the English has them: code blocks, maths, link targets, product and document names, and numbers other than how decimals are written. A language not yet signed off is marked with the app's own word for unreviewed, read from its catalog.
 
@@ -104,7 +104,7 @@ node scripts/readmeTranslations.mjs --drafted fr    # records fr as translated f
 node scripts/readmeTranslations.mjs --check         # says what is out of date, writing nothing
 ```
 
-When `ReadMe.md` changes, run the script: every translation whose section has changed shows the notice that it may be behind, linking to the English, and a section it lacks is shown in English, until it is translated again and recorded with `--drafted`. `npm test` fails while a README version is not as the script makes it, and `checkTranslations.mjs` lists, per language, the sections behind. The tour GIF is `assets/ForReadme/konjugateTour.<code>.gif`, recorded with the app in that language and the captions from `tour`: `npm run generate:readmeTour -- --lang fr` (or `--lang all`), which drives the app off the screen.
+When `ReadMe.md` changes, run the script: every translation whose section has changed shows the notice that it may be behind, linking to the English, and a section it lacks is shown in English, until it is translated again and recorded with `--drafted`. `npm test` fails while a README version is not as the script makes it, and `checkTranslations.mjs` lists, per language, the sections behind. The tour is `assets/ForReadme/konjugateTour.<code>.webp`, recorded with the app in that language and the captions from `tour`: `npm run generate:readmeTour -- --lang fr` (or `--lang all`), which drives the app off the screen.
 
 ## Keeping in step
 

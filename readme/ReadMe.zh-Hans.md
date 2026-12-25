@@ -25,7 +25,7 @@
 <p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.zh-Hans.png">
-	<img src="../assets/ForReadme/konjugateTour.zh-Hans.gif" alt="用真实画面导览 Konjugate：画成图的气候临界要素网络、用 LaTeX 写的一个关系的方程、它的运行曲线、运行中途更改的设定值、分叉并对比的运行、用测量数据拟合的两个参数、从 CSV 提出的结构，以及导出为 C++、Python 或 FMU" width="880">
+	<img src="../assets/ForReadme/konjugateTour.zh-Hans.webp" alt="用真实画面导览 Konjugate：画成图的气候临界要素网络、用 LaTeX 写的一个关系的方程、它的运行曲线、运行中途更改的设定值、分叉并对比的运行、用测量数据拟合的两个参数、从 CSV 提出的结构，以及导出为 C++、Python 或 FMU" width="880">
 </picture>
 </p>
 

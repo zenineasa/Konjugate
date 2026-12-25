@@ -22,7 +22,7 @@ Draw a system as components connected by relationships, write each one's equatio
 <p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="assets/ForReadme/konjugateTour.png">
-	<img src="assets/ForReadme/konjugateTour.gif" alt="A tour of Konjugate in real footage: a climate tipping network drawn as a graph, one relationship's equation in LaTeX, its run plotted, a setpoint changed mid-run, a run forked and compared, two parameters fitted to measured data, structure proposed from a CSV, and the export to C++, Python or an FMU" width="880">
+	<img src="assets/ForReadme/konjugateTour.webp" alt="A tour of Konjugate in real footage: a climate tipping network drawn as a graph, one relationship's equation in LaTeX, its run plotted, a setpoint changed mid-run, a run forked and compared, two parameters fitted to measured data, structure proposed from a CSV, and the export to C++, Python or an FMU" width="880">
 </picture>
 </p>
 

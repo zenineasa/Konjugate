@@ -25,7 +25,7 @@ Desenhe um sistema como componentes ligados por relações, escreva as equaçõe
 <p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.pt-BR.png">
-	<img src="../assets/ForReadme/konjugateTour.pt-BR.gif" alt="Um tour pelo Konjugate em imagens reais: uma rede de pontos de virada climáticos desenhada como grafo, a equação de uma relação em LaTeX, sua execução em gráfico, um setpoint alterado no meio da execução, uma execução ramificada e comparada, dois parâmetros ajustados a dados medidos, uma estrutura proposta a partir de um CSV e a exportação para C++, Python ou FMU" width="880">
+	<img src="../assets/ForReadme/konjugateTour.pt-BR.webp" alt="Um tour pelo Konjugate em imagens reais: uma rede de pontos de virada climáticos desenhada como grafo, a equação de uma relação em LaTeX, sua execução em gráfico, um setpoint alterado no meio da execução, uma execução ramificada e comparada, dois parâmetros ajustados a dados medidos, uma estrutura proposta a partir de um CSV e a exportação para C++, Python ou FMU" width="880">
 </picture>
 </p>
 

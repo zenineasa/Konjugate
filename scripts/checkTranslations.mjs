@@ -26,7 +26,7 @@
 // draft from an English since changed is found to translate again.
 //
 // The README's translations (readme/, scripts/readmeTranslations.mjs) are reported too: for each language, the sections whose
-// English has changed since they were translated, and whether the tour GIF's captions have; a README version not as its sources
+// English has changed since they were translated, and whether the tour's captions have; a README version not as its sources
 // make it is an error here (tests/readmeTranslations.test.mjs fails on it in npm test).
 //
 // node scripts/checkTranslations.mjs                 the report, and errors if any

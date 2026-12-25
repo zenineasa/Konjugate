@@ -25,7 +25,7 @@ Disegnate un sistema come componenti collegati da relazioni, scrivete le equazio
 <p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.it.png">
-	<img src="../assets/ForReadme/konjugateTour.it.gif" alt="Un giro di Konjugate in riprese reali: una rete di punti di non ritorno climatici disegnata come grafo, l’equazione di una relazione in LaTeX, la sua esecuzione in un grafico, un setpoint cambiato a esecuzione in corso, un’esecuzione diramata e confrontata, due parametri adattati a dati misurati, una struttura proposta da un CSV e l’esportazione in C++, Python o FMU" width="880">
+	<img src="../assets/ForReadme/konjugateTour.it.webp" alt="Un giro di Konjugate in riprese reali: una rete di punti di non ritorno climatici disegnata come grafo, l’equazione di una relazione in LaTeX, la sua esecuzione in un grafico, un setpoint cambiato a esecuzione in corso, un’esecuzione diramata e confrontata, due parametri adattati a dati misurati, una struttura proposta da un CSV e l’esportazione in C++, Python o FMU" width="880">
 </picture>
 </p>
 

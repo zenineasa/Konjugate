@@ -8,7 +8,7 @@
 //   case joined by hyphens: how-it-works, papers-rebuilt). It is written as ReadMe.md is, its links relative to the root, so a
 //   section can be compared with the English line for line; this script rewrites them for the readme/ folder.
 // - readme/translations/<code>.json: "behind", the one-line notice a translation behind the English shows, its link written as
-//   the root's (ReadMe.md); "tour", the tour GIF's captions (scripts/readmeTour/compose.mjs); and "drafted", for each section and
+//   the root's (ReadMe.md); "tour", the tour animation's captions (scripts/readmeTour/compose.mjs); and "drafted", for each section and
 //   for the tour, the fingerprint of the English it was translated from.
 //
 // A section whose English has changed since (its fingerprint no longer matches), or one the translation lacks, makes the file
@@ -40,7 +40,7 @@ export const languageNames = {
 const ORDER = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ko', 'pt-BR', 'zh-Hans'];
 
 export const readmePath = (code) => (code === 'en' ? 'ReadMe.md' : `readme/ReadMe.${code}.md`);
-export const tourPaths = (code) => (code === 'en' ? ['assets/ForReadme/konjugateTour.gif', 'assets/ForReadme/konjugateTour.png'] : [`assets/ForReadme/konjugateTour.${code}.gif`, `assets/ForReadme/konjugateTour.${code}.png`]);
+export const tourPaths = (code) => (code === 'en' ? ['assets/ForReadme/konjugateTour.webp', 'assets/ForReadme/konjugateTour.png'] : [`assets/ForReadme/konjugateTour.${code}.webp`, `assets/ForReadme/konjugateTour.${code}.png`]);
 
 // The line of languages at the top of `code`'s version, its own name in bold.
 export function languageLine(code, codes = ORDER) {
@@ -88,12 +88,12 @@ function splitSections(lines, opens, firstId, dropMarker = false) {
 export const fingerprint = (text) => englishHash(text.trim());
 
 // Relative links (markdown links, src, srcset and href) moved from the root into readme/, outside code blocks and inline code;
-// the tour GIF and its still become the language's own.
+// the tour animation and its still become the language's own.
 export function rewriteLinks(text, code) {
     const relative = (target) => !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(target);
     const move = (target) => {
         if (!relative(target)) return target;
-        const own = target.replace(/^assets\/ForReadme\/konjugateTour\.(gif|png)$/, `assets/ForReadme/konjugateTour.${code}.$1`);
+        const own = target.replace(/^assets\/ForReadme\/konjugateTour\.(webp|png)$/, `assets/ForReadme/konjugateTour.${code}.$1`);
         return `../${own}`;
     };
     let inFence = false;

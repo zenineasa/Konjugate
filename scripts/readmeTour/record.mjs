@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// Records the footage of the README's tour GIF (scripts/readmeTour/compose.mjs puts it together): each scene drives the real app
+// Records the footage of the README's tour (scripts/readmeTour/compose.mjs puts it together): each scene drives the real app
 // off the screen and keeps its frames, timestamped, in out/readmeTour/frames/<scene>/. Run through scripts/readmeTour/make.mjs, or:
 //
 //     node scripts/exploreApp.mjs scripts/readmeTour/record.mjs --out out/readmeTour/frames --minutes 20

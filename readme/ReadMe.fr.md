@@ -25,7 +25,7 @@ Dessinez un système sous forme de composants reliés par des relations, écrive
 <p align="center">
 <picture>
 	<source media="(prefers-reduced-motion: reduce)" srcset="../assets/ForReadme/konjugateTour.fr.png">
-	<img src="../assets/ForReadme/konjugateTour.fr.gif" alt="Une visite de Konjugate en images réelles : un réseau de points de bascule climatiques dessiné comme un graphe, l’équation d’une relation en LaTeX, son exécution tracée, une consigne modifiée en cours d’exécution, une exécution bifurquée et comparée, deux paramètres ajustés à des données mesurées, une structure proposée à partir d’un CSV, et l’export en C++, en Python ou en FMU" width="880">
+	<img src="../assets/ForReadme/konjugateTour.fr.webp" alt="Une visite de Konjugate en images réelles : un réseau de points de bascule climatiques dessiné comme un graphe, l’équation d’une relation en LaTeX, son exécution tracée, une consigne modifiée en cours d’exécution, une exécution bifurquée et comparée, deux paramètres ajustés à des données mesurées, une structure proposée à partir d’un CSV, et l’export en C++, en Python ou en FMU" width="880">
 </picture>
 </p>
 

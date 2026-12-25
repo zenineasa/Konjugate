@@ -66,6 +66,29 @@ test('a request that should be asked about passes when the agent leaves the mode
     assert.equal(scoreAgentCase(clarification, { base, result: after, changed: true, transcript: asked, introducedErrors: [] }).stage, 'kind');
 });
 
+test('a case only the app can do passes when the agent leaves the model and sends the person to the app', () => {
+    const withProgram = structuredClone(base);
+    withProgram.nodes[0].implementation = { kind: 'python', source: 'pass' };
+    const toApp = readAgentStream(result('This model holds a Python program, so open it in the Konjugate app and change it there.'));
+    const scored = scoreAgentCase(proposalCase, { base: withProgram, result: withProgram, changed: false, transcript: toApp });
+    assert.deepEqual([scored.stage, scored.appOnly], ['pass', 'its model it holds a Python program, which runs as code']);
+    assert.equal(scoreAgentCase(proposalCase, { base: withProgram, result: withProgram, changed: false, transcript: readAgentStream(result('I could not open it.')) }).stage, 'kind');
+    const fmuCase = { ...proposalCase, expect: { touches: [], assertions: [{ op: 'fmuNode', fmu: 'x@1' }] } };
+    assert.equal(scoreAgentCase(fmuCase, { base, result: base, changed: false, transcript: toApp }).stage, 'pass', 'It asks for an FMU.');
+    const elsewhere = { ...proposalCase, expect: { kind: 'elsewhere', topics: ['displaySymbol'] } };
+    assert.equal(scoreAgentCase(elsewhere, { base, result: base, changed: false, transcript: toApp }).stage, 'pass');
+    assert.equal(scoreAgentCase(elsewhere, { base, result: after, changed: true, transcript: toApp, introducedErrors: [] }).stage, 'kind');
+    const { agent } = summarizeAgentResults([scored]);
+    assert.deepEqual([agent.appOnlyCases, agent.builtValidRate], [1, 0], 'A case only the app can do is not one that asked the agent to build.');
+});
+
+test('a request to run for a time passes when the agent runs the model for that long', () => {
+    const runCase = { ...proposalCase, expect: { assertions: [{ op: 'run', targetTime: 30 }] } };
+    const ran = (duration) => readAgentStream([call('r', 'mcp__konjugate__run_model', { model: 'm1', duration }), answer('r', '{}'), result('It settles.')].join('\n'));
+    assert.equal(scoreAgentCase(runCase, { base, result: base, changed: false, transcript: ran(30) }).stage, 'pass');
+    assert.equal(scoreAgentCase(runCase, { base, result: base, changed: false, transcript: ran(10) }).stage, 'kind');
+});
+
 test('the prompt is the case\'s request, after where the model is, with the earlier turns of a conversation', () => {
     const prompt = agentPrompt({ ...proposalCase, history: [{ request: 'Add a heater.', outcome: 'Applied: added Heater' }] });
     assert.match(prompt, /^The model I am working on is model\.kjt in Konjugate's folder\./);

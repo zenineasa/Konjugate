@@ -220,7 +220,7 @@ try {
         }))
     ];
     const extension = process.platform === 'win32' ? '.dll' : process.platform === 'darwin' ? '.dylib' : '.so';
-    for (const { label, model, states, step, method } of cases) {
+    for (const { label, model, states, step } of cases) {
         const fmu = describeFmu(stripEdgeGroups(executionProjectDocument(model)), 'Measured', { fmiVersion: '2.0' });
         const tag = label.replace(/ /g, '-');
         const source = join(directory, `${tag}.cpp`);

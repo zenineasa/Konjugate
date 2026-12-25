@@ -20,28 +20,40 @@ test('the plugin starts its server as a file it ships, run by node with a plain 
     // No packages: the server is one file of Node's own modules.
     const imports = [...readFileSync(join(pluginDirectory, 'server.mjs'), 'utf8').matchAll(/^import .* from '([^']+)';$/gm)].map(([, name]) => name);
     assert.ok(imports.length && imports.every((name) => name.startsWith('node:')), imports.join(', '));
+    // The environment is read by name only (the directory's scan flags code that searches the whole environment as a possible credential
+    // read): process.env appears only as process.env.<name>, and only for the four places to look.
+    const source = readFileSync(join(pluginDirectory, 'server.mjs'), 'utf8');
+    assert.deepEqual([...source.matchAll(/process\.env\b(\.\w+)?/g)].map(([, name]) => name ?? '(whole)').sort(), ['.LOCALAPPDATA', '.PATH', '.ProgramData', '.ProgramFiles']);
+    assert.doesNotMatch(source, /Object\.(keys|entries|values)\(/);
     const manifest = JSON.parse(readFileSync(join(pluginDirectory, '.claude-plugin', 'plugin.json'), 'utf8'));
     assert.match(readFileSync(join(pluginDirectory, 'server.mjs'), 'utf8'), new RegExp(`const pluginVersion = '${manifest.version.replaceAll('.', '\\.')}';`));
 });
 
 test('Konjugate is looked for on PATH first, then where each platform installs it', () => {
-    assert.deepEqual(candidates({ platform: 'darwin', environment: { PATH: '/usr/bin:/opt/tools/' }, home: '/Users/a' }), [
+    assert.deepEqual(candidates({ platform: 'darwin', variables: { PATH: '/usr/bin:/opt/tools/' }, home: '/Users/a' }), [
         '/usr/bin/konjugate', '/opt/tools/konjugate', '/opt/homebrew/bin/konjugate', '/usr/local/bin/konjugate',
         '/Applications/Konjugate.app/Contents/MacOS/Konjugate', '/Users/a/Applications/Konjugate.app/Contents/MacOS/Konjugate'
     ]);
-    // Windows: Path in any case, ; between folders, and only .exe (a .cmd starts only through a shell).
-    assert.deepEqual(candidates({ platform: 'win32', environment: { Path: 'C:\\Windows;C:\\Tools\\', ProgramFiles: 'D:\\Programs', LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' }, home: 'C:\\Users\\a' }), [
+    // Windows: ; between folders, and only .exe (a .cmd starts only through a shell).
+    assert.deepEqual(candidates({ platform: 'win32', variables: { PATH: 'C:\\Windows;C:\\Tools\\', ProgramFiles: 'D:\\Programs', LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' }, home: 'C:\\Users\\a' }), [
         'C:\\Windows\\konjugate.exe', 'C:\\Tools\\konjugate.exe', 'D:\\Programs\\Konjugate\\Konjugate.exe', 'C:\\Users\\a\\AppData\\Local\\Microsoft\\WindowsApps\\konjugate.exe',
         'C:\\ProgramData\\chocolatey\\bin\\konjugate.exe'
     ]);
-    assert.deepEqual(candidates({ platform: 'linux', environment: { PATH: '' }, home: '/home/a' }), [
+    assert.deepEqual(candidates({ platform: 'linux', variables: { PATH: '' }, home: '/home/a' }), [
         '/usr/bin/konjugate', '/snap/bin/konjugate', '/var/lib/flatpak/exports/bin/com.konjugate.Konjugate', '/home/a/.local/share/flatpak/exports/bin/com.konjugate.Konjugate'
     ]);
+    // A relative folder on PATH is never searched: it would be the working directory, in Claude Code a repository that may not be the
+    // person's own. Quoted Windows folders are unquoted; a drive-relative (C:tools) or root-relative (\\tools) one is relative too.
+    assert.deepEqual(candidates({ platform: 'linux', variables: { PATH: '.:bin:./tools::/opt/k/bin' }, home: '/home/a' }).slice(0, 1), ['/opt/k/bin/konjugate']);
+    assert.deepEqual(candidates({ platform: 'win32', variables: { PATH: '.;tools;C:tools;\\tools;"C:\\Program Files\\K";\\\\server\\share' }, home: 'C:\\Users\\a' }).slice(0, 2),
+        ['C:\\Program Files\\K\\konjugate.exe', '\\\\server\\share\\konjugate.exe']);
+    const cwdKonjugate = (path) => !path.startsWith('/');
+    assert.equal(findKonjugate({ platform: 'darwin', variables: { PATH: '.:bin' }, home: '/Users/a', exists: cwdKonjugate }), null);
     // The macOS app dragged into Applications is found with no command on PATH, as Claude's desktop app started from the Dock sees it.
     const app = '/Applications/Konjugate.app/Contents/MacOS/Konjugate';
-    assert.equal(findKonjugate({ platform: 'darwin', environment: { PATH: '/usr/bin' }, home: '/Users/a', exists: (path) => path === app }), app);
-    assert.equal(findKonjugate({ platform: 'darwin', environment: { PATH: '/usr/bin' }, home: '/Users/a', exists: (path) => path === app || path === '/usr/bin/konjugate' }), '/usr/bin/konjugate');
-    assert.equal(findKonjugate({ platform: 'linux', environment: {}, home: '/home/a', exists: () => false }), null);
+    assert.equal(findKonjugate({ platform: 'darwin', variables: { PATH: '/usr/bin' }, home: '/Users/a', exists: (path) => path === app }), app);
+    assert.equal(findKonjugate({ platform: 'darwin', variables: { PATH: '/usr/bin' }, home: '/Users/a', exists: (path) => path === app || path === '/usr/bin/konjugate' }), '/usr/bin/konjugate');
+    assert.equal(findKonjugate({ platform: 'linux', variables: { PATH: '' }, home: '/home/a', exists: () => false }), null);
 });
 
 test('the MCP conversation passes between Claude and Konjugate unchanged, with the arguments Konjugate is started with', { skip: process.platform === 'win32' && 'a POSIX shell script stands in for Konjugate' }, async (t) => {

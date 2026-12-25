@@ -11,26 +11,35 @@
 import { spawn } from 'node:child_process';
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, posix, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const pluginVersion = '1.1.0';
 
-// The environment's value for a name, whatever its case (Windows has Path, ProgramFiles, LOCALAPPDATA).
-const environmentValue = (environment, name) => environment[Object.keys(environment).find((key) => key.toLowerCase() === name.toLowerCase())] ?? '';
+// The only environment variables this file reads, each by name and only here: where to look for Konjugate, nothing else. (Node reads
+// Windows' environment without regard to case, so PATH is also Windows' Path.)
+const lookupVariables = () => ({
+    PATH: process.env.PATH ?? '',
+    ProgramFiles: process.env.ProgramFiles ?? '',
+    LOCALAPPDATA: process.env.LOCALAPPDATA ?? '',
+    ProgramData: process.env.ProgramData ?? ''
+});
 
 // Every place Konjugate may be, in the order they are tried: `konjugate` in each folder on PATH, then each platform's install locations.
-export function candidates({ platform = process.platform, environment = process.env, home = homedir() } = {}) {
-    const onPath = environmentValue(environment, 'PATH').split(platform === 'win32' ? ';' : delimiter).filter(Boolean)
+export function candidates({ platform = process.platform, variables = lookupVariables(), home = homedir() } = {}) {
+    // Only absolute folders: a relative one (`.`, `bin`) would be read from the working directory, in Claude Code the repository open,
+    // which may not be the person's own, so a `konjugate` shipped in it could be started as the server.
+    const absolute = platform === 'win32' ? win32.isAbsolute : posix.isAbsolute;
+    const onPath = (variables.PATH ?? '').split(platform === 'win32' ? ';' : delimiter).map((folder) => folder.trim().replace(/^"(.*)"$/, '$1')).filter((folder) => folder && absolute(folder) && !(platform === 'win32' && /^[\\/](?![\\/])/.test(folder)))
         .map((folder) => (platform === 'win32' ? `${folder.replace(/[\\/]+$/, '')}\\konjugate.exe` : `${folder.replace(/\/+$/, '')}/konjugate`));
     if (platform === 'darwin') {
         return [...onPath, '/opt/homebrew/bin/konjugate', '/usr/local/bin/konjugate', '/Applications/Konjugate.app/Contents/MacOS/Konjugate', `${home}/Applications/Konjugate.app/Contents/MacOS/Konjugate`];
     }
     if (platform === 'win32') {
-        const programFiles = environmentValue(environment, 'ProgramFiles') || 'C:\\Program Files';
-        const localAppData = environmentValue(environment, 'LOCALAPPDATA') || `${home}\\AppData\\Local`;
-        const programData = environmentValue(environment, 'ProgramData') || 'C:\\ProgramData';
+        const programFiles = variables.ProgramFiles || 'C:\\Program Files';
+        const localAppData = variables.LOCALAPPDATA || `${home}\\AppData\\Local`;
+        const programData = variables.ProgramData || 'C:\\ProgramData';
         return [...onPath, `${programFiles}\\Konjugate\\Konjugate.exe`, `${localAppData}\\Microsoft\\WindowsApps\\konjugate.exe`, `${programData}\\chocolatey\\bin\\konjugate.exe`];
     }
     return [...onPath, '/usr/bin/konjugate', '/snap/bin/konjugate', '/var/lib/flatpak/exports/bin/com.konjugate.Konjugate', `${home}/.local/share/flatpak/exports/bin/com.konjugate.Konjugate`];
@@ -46,8 +55,8 @@ const runnable = (platform) => (path) => {
 };
 
 // The first place Konjugate is, or null.
-export function findKonjugate({ platform = process.platform, environment = process.env, home = homedir(), exists = runnable(platform) } = {}) {
-    return candidates({ platform, environment, home }).find((path) => exists(path)) ?? null;
+export function findKonjugate({ platform = process.platform, variables = lookupVariables(), home = homedir(), exists = runnable(platform) } = {}) {
+    return candidates({ platform, variables, home }).find((path) => exists(path)) ?? null;
 }
 
 // What to tell the person when Konjugate is not found, for their platform.

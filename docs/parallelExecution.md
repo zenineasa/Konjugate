@@ -77,7 +77,7 @@ Simulation pacing is independent of execution backend. **Offline** runs without 
 
 ## Configuration reference
 
-The `execution` object is stored in a run configuration:
+The `execution` object is stored in a run configuration. It is optional: the application writes it only when the file already has one or the person changes these settings in the Run dialog, so opening a project and saving it on another computer never writes that computer's processor count into it. Without it, every field takes its default below.
 
 ```json
 {

@@ -417,9 +417,10 @@ const normalizeExecutionConfiguration = (execution = {}) => ({
         Number.isFinite(Number(execution.automaticMaximumPartitionCutFraction))
             ? Number(execution.automaticMaximumPartitionCutFraction) : 0.25))
 });
+// No execution settings: a run then uses the defaults (normalizeExecutionConfiguration), which follow this computer's cores, and a file
+// written here and saved on another computer is saved as it was (docs/proposals/largerProjects.md, the hard rule).
 const defaultRunConfiguration = () => ({
-    id: allocateModelEntityId(), name: 'Default', globalTimeStep: 0.01, outputInterval: 0.1,
-    execution: normalizeExecutionConfiguration()
+    id: allocateModelEntityId(), name: 'Default', globalTimeStep: 0.01, outputInterval: 0.1
 });
 
 const canvas = $('#canvas');
@@ -656,7 +657,9 @@ function hydrateProjectDocument(document) {
             name: configuration.name || 'Untitled',
             globalTimeStep: Number(configuration.globalTimeStep) || 0.01,
             outputInterval: Number(configuration.outputInterval) || 0.1,
-            execution: normalizeExecutionConfiguration(configuration.execution),
+            // How it runs in parallel, kept only when the file says it: filled in, its thread counts would be this computer's cores, and
+            // the same file saved on a computer with another number of them would be saved differently.
+            ...(configuration.execution !== undefined ? { execution: normalizeExecutionConfiguration(configuration.execution) } : {}),
             // The integration method (docs/proposals/integrators.md), kept as the file says it: absent, Euler node by node.
             ...(configuration.method !== undefined ? { method: configuration.method } : {}),
             ...(configuration.stepsPerGlobalStep !== undefined ? { stepsPerGlobalStep: configuration.stepsPerGlobalStep } : {}),
@@ -13130,8 +13133,11 @@ function readRunConfigurationFields() {
 // changed. Only ever used for an ordinary run: a result on screen keeps the model locked.
 function saveRunConfigurationFields(values) {
     const before = structuredClone(activeRunConfiguration());
+    // The execution settings the dialog showed for a configuration without any (the defaults) are not written into it.
+    const { execution, ...rest } = structuredClone(values);
+    const executionChosen = JSON.stringify(normalizeExecutionConfiguration(execution)) !== JSON.stringify(normalizeExecutionConfiguration(before.execution));
     const after = withRecordArrayParts(
-        withIntegrationMethod({ ...before, ...structuredClone(values) }, values.method, values.stepsPerGlobalStep, values.tolerance),
+        withIntegrationMethod({ ...before, ...rest, ...(executionChosen ? { execution } : {}) }, values.method, values.stepsPerGlobalStep, values.tolerance),
         values.recordArrayParts
     );
     // Unchanged whatever order the fields come back in: Start with nothing changed must not record a step, mark the project changed or
@@ -25670,6 +25676,10 @@ window.__debugTour = { blockers: () => ({ simulationRunning, hasResult: Boolean(
             step: step?.id ?? null, advance: step?.advance ?? null, elsewhere: step?.elsewhere ?? null,
             shown: Boolean(element), ringed: describe(element), on: describe(top),
             onScreen: Boolean(rect) && rect.left >= -2 && rect.top >= -2 && rect.right <= window.innerWidth + 2 && rect.bottom <= window.innerHeight + 2,
+            // A label on the canvas, which the tour never pans the view to (tour.mjs, bringIntoView), and whether its middle, where it is
+            // clicked, is on screen: a label grown by its results can reach past a small window's edge and still be clicked.
+            onCanvas: Boolean(element?.closest('.css2dSurface')),
+            middleOnScreen: Boolean(rect) && rect.left + rect.width / 2 >= 0 && rect.top + rect.height / 2 >= 0 && rect.left + rect.width / 2 < window.innerWidth && rect.top + rect.height / 2 < window.innerHeight,
             // A label that lets clicks through to the 3D view (a subsystem's box takes them there) is reached where the view is on top.
             uncovered: Boolean(element && top && (element.contains(top) || top.contains(element) || (getComputedStyle(element).pointerEvents === 'none' && top === renderer.domElement))),
             cardShown: !document.querySelector('.tourFloating').hidden, focused: document.hasFocus(), visible: !document.hidden

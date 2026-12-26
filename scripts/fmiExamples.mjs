@@ -20,7 +20,9 @@ import { decodeProjectFile, encodeProjectFile } from '../src/projectFile.mjs';
 import { stripEdgeGroups } from '../src/edgeGroups.mjs';
 import { executionProjectDocument } from '../src/subsystems.mjs';
 
-export const repositoryRoot = join(import.meta.dirname, '..');
+// The checkout. In the packaged app's interaction tests this file is inside the app's archive, which holds no fixtures, built engine or
+// sources to build with: those tests run from the checkout (scripts/runPackagedInteractionTests.mjs), so it is the working directory then.
+export const repositoryRoot = /\.asar[\\/]/.test(import.meta.dirname) ? process.cwd() : join(import.meta.dirname, '..');
 export const examplesDirectory = join(repositoryRoot, 'examples', 'fmi');
 export const engineOptions = { applicationPath: repositoryRoot, resourcesPath: '', packaged: false };
 

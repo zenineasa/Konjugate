@@ -849,6 +849,9 @@ export async function runInteractionTests(driver) {
         }
     });
 
+    // An FMU export compiles the model. The packaged app's first build on a runner compiles with its bundled compiler from a cold cache: about
+    // a minute on Linux, more on macOS and Windows (the release runs of 3.1.0 to 3.1.2), where the checkout's build takes two seconds.
+    const fmuBuildTimeout = 300000;
     await run('export simulation code as an FMU produces a real, valid FMI 2.0 Co-Simulation package', async () => {
         await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
         await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');
@@ -860,7 +863,7 @@ export async function runInteractionTests(driver) {
             'The Execution row has no meaning for an FMU export and should be hidden.');
         const { bytes: exportedBuffer } = await driver.captureExport(async () => {
             await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
-            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', 60000);
+            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', fmuBuildTimeout);
         }, { extension: 'fmu', maxAttempts: 400 });
         assert.ok(exportedBuffer, 'FMU export did not write a file.');
         const entries = unzipSync(exportedBuffer);
@@ -883,7 +886,7 @@ export async function runInteractionTests(driver) {
         assert.equal(await evaluate(window, `document.querySelector('#mergeFmuButton').hidden`), false, 'Merging platform FMUs is offered for FMI 3.0 too.');
         const { bytes } = await driver.captureExport(async () => {
             await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
-            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', 60000);
+            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', fmuBuildTimeout);
         }, { extension: 'fmu', maxAttempts: 400 });
         assert.ok(bytes, 'FMI 3.0 FMU export did not write a file.');
         const entries = unzipSync(bytes);
@@ -906,7 +909,7 @@ export async function runInteractionTests(driver) {
         await evaluate(window, `document.querySelector('#exportFmuSources').click()`);
         const { bytes } = await driver.captureExport(async () => {
             await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
-            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', 60000);
+            await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', fmuBuildTimeout);
         }, { extension: 'fmu', maxAttempts: 400 });
         assert.ok(bytes, 'FMU export did not write a file.');
         const entries = unzipSync(bytes);
@@ -1234,7 +1237,16 @@ export async function runInteractionTests(driver) {
                 const second = await saveOnce();
                 assert.equal(second.fingerprint, first.fingerprint, `${name} changes each time it is saved.`);
                 saves[name] = first.fingerprint;
-                if (!recording && recorded[name] !== first.fingerprint) differing.push(name);
+                if (!recording && recorded[name] !== first.fingerprint) {
+                    differing.push(name);
+                    // What was saved, kept with the run's artifacts (the release and coverage runs upload them): the recorded saves are
+                    // fingerprints only, so this is what shows how a save on another computer differs from this version's.
+                    if (process.env.KONJUGATE_INTERACTION_ARTIFACTS) {
+                        const kept = join(process.env.KONJUGATE_INTERACTION_ARTIFACTS, 'roundTrip', `${name.replace(/\//g, '__')}.json`);
+                        await mkdir(dirname(kept), { recursive: true });
+                        await writeFile(kept, first.text);
+                    }
+                }
                 await closeWhenValidated(opened);
             }
         } finally {
@@ -3529,9 +3541,13 @@ export async function runInteractionTests(driver) {
             child.stdout.setEncoding('utf8');
             child.stdout.on('data', (chunk) => {
                 buffer += chunk;
+                // Line by line, as an agent's client reads them: a line taken off before it is read, and an empty one (Windows has given one) passed
+                // over, so one line that is not a message never holds back the answers after it.
                 for (let newline = buffer.indexOf('\n'); newline >= 0; newline = buffer.indexOf('\n')) {
-                    const message = JSON.parse(buffer.slice(0, newline));
+                    const line = buffer.slice(0, newline).trim();
                     buffer = buffer.slice(newline + 1);
+                    if (!line) continue;
+                    const message = JSON.parse(line);
                     waiting.get(message.id)?.(message);
                 }
             });
@@ -3583,9 +3599,13 @@ export async function runInteractionTests(driver) {
         child.stdout.setEncoding('utf8');
         child.stdout.on('data', (chunk) => {
             buffer += chunk;
+            // Line by line, as an agent's client reads them: a line taken off before it is read, and an empty one (Windows has given one) passed
+            // over, so one line that is not a message never holds back the answers after it.
             for (let newline = buffer.indexOf('\n'); newline >= 0; newline = buffer.indexOf('\n')) {
-                const message = JSON.parse(buffer.slice(0, newline));
+                const line = buffer.slice(0, newline).trim();
                 buffer = buffer.slice(newline + 1);
+                if (!line) continue;
+                const message = JSON.parse(line);
                 waiting.get(message.id)?.(message);
             }
         });
@@ -4149,16 +4169,23 @@ export async function runInteractionTests(driver) {
     });
 
     await run('a project saved as a copy with other ownership details keeps writing that copy, and keeps its own details', async () => {
+        // A run an earlier scenario left going finishes here otherwise, and a Save As with its result asks about the results first.
+        await putAwayLeftovers();
         const readSaved = async (path) => JSON.parse(await decodeProjectFile(await readFile(path)));
         const pressSave = (shift) => evaluate(window, `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, ctrlKey: true, shiftKey: ${shift}, bubbles: true, cancelable: true }))`);
+        // Up to 15 s: late in a long run a save can take longer than the few seconds it takes alone. When it never comes, what the window
+        // showed instead (a dialog left open, a failure in the status) says why.
         const waitForSavedChange = async (path, before) => {
-            for (let attempt = 0; attempt < 100; attempt += 1) {
+            for (let attempt = 0; attempt < 300; attempt += 1) {
                 const saved = await readSaved(path).catch(() => null);
                 if (saved && JSON.stringify(saved.ownership ?? null) !== JSON.stringify(before ?? null)) return saved;
                 await new Promise((resolve) => setTimeout(resolve, 50));
             }
-            throw new Error('The saved file did not change.');
+            const shown = await evaluate(window, `JSON.stringify({ status: document.querySelector('#statusText').textContent, openDialogs: [...document.querySelectorAll('dialog[open]')].map((dialog) => dialog.id), title: document.querySelector('.documentTitle').textContent })`);
+            throw new Error(`The saved file did not change. ${shown}`);
         };
+        // The window knows the file it saved once its title names it: a plain Save before that would be a first save, asking where.
+        const waitForSavedAs = (path) => waitFor(window, `document.querySelector('.documentTitle').textContent === ${pageLiteral(basename(path).replace(/\.[^.]+$/, ''))}`, 'The window did not take the saved file as its own.');
         const setField = (host, name, value) => evaluate(window, `(() => {
             const control = document.querySelector('${host} [name="${name}"]');
             control.value = ${pageLiteral(value)};
@@ -4180,6 +4207,7 @@ export async function runInteractionTests(driver) {
             await setField('#saveOwnershipFieldsHost', 'owner', 'Copy Owner');
             await evaluate(window, `document.querySelector('#saveOwnershipContinue').click()`);
         }, { extension: 'kjt' });
+        await waitForSavedAs(path);
         const first = JSON.parse(await decodeProjectFile(bytes));
         assert.equal(first.ownership.owner, 'Copy Owner');
         assert.equal(first.ownership.license.id, 'MIT');
@@ -4212,6 +4240,7 @@ export async function runInteractionTests(driver) {
             await evaluate(window, `document.querySelector('#saveOwnershipContinue').click()`);
         }, { extension: 'kjt' });
         assert.equal(JSON.parse(await decodeProjectFile(strippedBytes)).ownership, undefined);
+        await waitForSavedAs(strippedPath);
         const strippedBefore = await readFile(strippedPath);
         await new Promise((resolve) => setTimeout(resolve, 300));
         await pressSave(false);
@@ -9061,7 +9090,8 @@ export async function runInteractionTests(driver) {
     await run('a relationship array\'s program opens in the code editor from its card, passes Test, and is saved for every member as one undoable step', async () => {
         await putAwayLeftovers();
         // Four bodies, a Python conduction program on every ordered pair, stored as one array whose definition is the program.
-        const source = await readFile(join(process.cwd(), 'examples', 'providers', 'conduction.py'), 'utf8');
+        // With the line ends the code editor gives every program (Windows' checkout writes the file with CRLF).
+        const source = (await readFile(join(process.cwd(), 'examples', 'providers', 'conduction.py'), 'utf8')).replace(/\r\n/g, '\n');
         const file = packRelationshipArrays(programArray('python', source).arrayed);
         await evaluate(window, `(async () => {
             document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'));
@@ -15893,7 +15923,11 @@ class Heater(Node):
     await run('every editor card has one order of tabs, one width, its actions on every tab, the tab last chosen for its kind, and nothing to change while results are open', async () => {
         await freshExample();
         const openNode = async (title) => {
-            await clickElement(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${pageLiteral(title)}) && !label.textContent.includes(${pageLiteral(copyWord)}))`);
+            const label = `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes(${pageLiteral(title)}) && !label.textContent.includes(${pageLiteral(copyWord)}))`;
+            // A label under an open card (in a 1280x720 window the card covers part of the canvas) is reached as a person reaches it: the
+            // card closed first.
+            await evaluate(window, `(() => { const r = (${label}).getBoundingClientRect(); document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.contextCard')?.querySelector('[data-close-card]')?.click(); })()`);
+            await clickElement(window, label);
             await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && document.querySelector('#editNodeName').value === ${pageLiteral(title)}`, `${title} did not open.`);
         };
         const openRelationship = async (title) => {
@@ -17851,14 +17885,16 @@ class Heater(Node):
             await waitFor(window, `![...document.querySelectorAll('#nodeProgramFmuAboutLines li')].some((item) => item.textContent.startsWith(${pageLiteral(builtHere)})) && document.querySelector('#nodeProgramFmuUseOwn').hidden`, 'Use its own binary did not go back to it.', 20000);
             assert.equal(await evaluate(window, `document.querySelector('#nodeProgramFmuBuild').textContent`), tr('cards.node.nodeProgramFmuBuild'));
             assert.ok(!(await aboutLines()).some((line) => line.startsWith(builtHere)));
+            // Read once the status line says it was saved, which is after the file was written: read as soon as it appeared, a Linux run
+            // read it half written ("invalid zip data").
             const { path, bytes } = await driver.captureExport(async () => {
                 await evaluate(window, `document.querySelector('#nodeProgramFmuSaveWithBinary').click()`);
+                await waitFor(window, `${trPatternIn('cards.node.fmu.savedWithBinary', { file: 'Dahlquist with this computer.fmu', directory: `binaries/${ANY}` }, { within: true })}.test(document.querySelector('#statusText').textContent)`, 'The status line does not say it was saved.');
             }, { fileName: 'Dahlquist with this computer.fmu', maxAttempts: 400 });
             savedFolder = join(path, '..');
             const entries = Object.keys(unzipSync(new Uint8Array(bytes)));
             assert.ok(entries.some((name) => name.startsWith('binaries/') && name.endsWith(process.platform === 'darwin' ? '.dylib' : process.platform === 'win32' ? '.dll' : '.so')), entries.join(' '));
             assert.ok(entries.includes('sources/buildDescription.xml'), 'The saved FMU keeps its sources.');
-            await waitFor(window, `${trPatternIn('cards.node.fmu.savedWithBinary', { file: 'Dahlquist with this computer.fmu', directory: `binaries/${ANY}` }, { within: true })}.test(document.querySelector('#statusText').textContent)`, 'The status line does not say it was saved.');
 
             // Settings › Providers: the build kept, then cleared.
             await evaluate(window, `document.querySelector('#settingsButton').click()`);
@@ -17917,7 +17953,7 @@ class Heater(Node):
             await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'empty.kjt')`);
             for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
             await driver.answerDialog({ filePaths: [sspPath] }, () => evaluate(window, `document.querySelector('#loadButton').click()`));
-            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening the SSP showed no report.', 60000);
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening the SSP showed no report.', fmuBuildTimeout);
             assert.equal(await evaluate(window, `document.querySelector('#sspReportTitle').textContent`), tr('ssp.report.title', { name: 'TwoFmus' }));
             const groups = await evaluate(window, `Object.fromEntries([...document.querySelectorAll('#sspReportGroups ul')].map((list) => [list.dataset.kind, [...list.children].map((item) => item.textContent)]))`);
             // The connectors refused for the same reason are one line naming each.
@@ -17953,7 +17989,7 @@ class Heater(Node):
             for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
-    }, { skip: !driver.capabilities.fmuExport && 'SSPs open in the desktop app' });
+    }, { skip: !driver.capabilities.fmuExport && 'SSPs open in the desktop app', buildsFmusWhenAsked: true });
 
     // An .ssp or .fmu double-clicked (src/fileTypes.mjs; the operating system's open, as for a .kjt above): each in a new window, the SSP
     // offered and opened as File › Open opens it, the FMU placed on an otherwise empty canvas as Add › FMU… places one.
@@ -17972,7 +18008,7 @@ class Heater(Node):
             await driver.simulateOsFileOpen(sspPath);
             const sspWindow = await driver.waitForNewHandle(before);
             opened.push(sspWindow);
-            await waitFor(sspWindow, `document.querySelector('#sspReportDialog').open`, 'The double-clicked SSP showed no report.', 60000);
+            await waitFor(sspWindow, `document.querySelector('#sspReportDialog').open`, 'The double-clicked SSP showed no report.', fmuBuildTimeout);
             assert.equal(await evaluate(sspWindow, `document.querySelector('#sspReportTitle').textContent`), tr('ssp.report.title', { name: 'TwoFmus' }));
             await evaluate(sspWindow, `document.querySelector('#sspReportClose').click()`);
             await waitFor(sspWindow, `!document.querySelector('#sspReportDialog').open`, 'The report did not close.');
@@ -17996,7 +18032,7 @@ class Heater(Node):
             for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
-    }, { skip: !(driver.capabilities.osFileOpen && driver.capabilities.fmuExport) && 'files opened from the system, and FMUs, are the desktop app\'s' });
+    }, { skip: !(driver.capabilities.osFileOpen && driver.capabilities.fmuExport) && 'files opened from the system, and FMUs, are the desktop app\'s', buildsFmusWhenAsked: true });
 
     // Add › SSP… and canvas drop (docs/proposals/ssp.md, stage 2): places an SSP as a component instance with its ports,
     // keeps its definition and sspOrigin, connects its out port to another node, and runs.
@@ -18024,7 +18060,7 @@ class Heater(Node):
             for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
             // 1. Add › SSP…
             await driver.answerDialog({ filePaths: [sspPath] }, () => evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('#addSspFromFile').click()`));
-            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Add › SSP… showed no report.', 60000);
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Add › SSP… showed no report.', fmuBuildTimeout);
             assert.equal(await evaluate(window, `document.querySelector('#sspReportTitle').textContent`), tr('ssp.report.title', { name: 'TwoFmus' }));
             await evaluate(window, `document.querySelector('#sspReportClose').click()`);
             await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'The report did not close.');
@@ -18068,7 +18104,7 @@ class Heater(Node):
 
             // 2. Canvas drop via main-minted token (driver.simulateSspDrop) places a second instance.
             await driver.simulateSspDrop(window, sspPath, 450, 320);
-            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Canvas SSP drop showed no report.', 60000);
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Canvas SSP drop showed no report.', fmuBuildTimeout);
             await evaluate(window, `document.querySelector('#sspReportClose').click()`);
             await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'The drop report did not close.');
             const afterDrop = await evaluate(window, `window.__debugProject.serialize()`);
@@ -18079,7 +18115,7 @@ class Heater(Node):
             for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
-    }, { skip: !driver.capabilities.fmuExport && 'SSPs are added in the desktop app' });
+    }, { skip: !driver.capabilities.fmuExport && 'SSPs are added in the desktop app', buildsFmusWhenAsked: true });
 
     // File › Export › SSP… (docs/proposals/ssp.md, stage 4): the ThermalEquilibrium example, a project Konjugate runs whole, exported as
     // SSP 2.0; the dialog says what the package holds and that the project fits SSP 1.0; the notice says nothing is lost; and Open it and
@@ -18367,7 +18403,7 @@ class Heater(Node):
             await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] }, 'empty.kjt')`);
             for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
             await driver.answerDialog({ filePaths: [sspPath] }, () => evaluate(window, `document.querySelector('#loadButton').click()`));
-            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening the placeholder SSP showed no report.', 60000);
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening the placeholder SSP showed no report.', fmuBuildTimeout);
             const groups = await evaluate(window, `Object.fromEntries([...document.querySelectorAll('#sspReportGroups ul')].map((list) => [list.dataset.kind, [...list.children].map((item) => item.textContent)]))`);
             assert.equal(groups.refused, undefined, 'placeholders are not reported under refused');
             assert.ok(groups.placeholder?.some((line) => line.includes('Stage') && line.includes(tr('ssp.report.reason.abstract'))), `report lists Stage under placeholder group: ${JSON.stringify(groups)}`);
@@ -18430,7 +18466,7 @@ class Heater(Node):
             // Nested placeholder inside imported nested system Sub: open Sub, replace InnerStage directly, and run.
             await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [], subsystems: [] }, 'empty.kjt')`);
             await driver.answerDialog({ filePaths: [nestedSspPath] }, () => evaluate(window, `document.querySelector('#loadButton').click()`));
-            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening nested placeholder SSP showed no report.', 60000);
+            await waitFor(window, `document.querySelector('#sspReportDialog').open`, 'Opening nested placeholder SSP showed no report.', fmuBuildTimeout);
             await evaluate(window, `document.querySelector('#sspReportClose').click()`);
             await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'Report did not close.');
             const subLabel = `[...document.querySelectorAll('.subsystemLabel')].find((item) => item.querySelector('strong').textContent === 'Sub')`;
@@ -18471,7 +18507,7 @@ class Heater(Node):
             for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });
         }
-    }, { skip: !driver.capabilities.fmuExport && 'SSPs open in the desktop app' });
+    }, { skip: !driver.capabilities.fmuExport && 'SSPs open in the desktop app', buildsFmusWhenAsked: true });
 
     // Replace with its FMU in the web edition says, as Add › FMU… does, that FMUs run in the desktop app, and changes nothing.
     await run('Replace with its FMU in the web edition says FMUs run in the desktop app', async () => {
@@ -19060,6 +19096,9 @@ class Heater(Node):
         const clean = async () => {
             await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'An earlier simulation did not finish.', 30000);
             if (await evaluate(window, `window.__debugTour.active()`)) await evaluate(window, `window.__debugTour.stop()`);
+            // A panel an earlier tutorial left open stays open over the canvas with the next project too: the Ports list, left by skipping
+            // every tutorial, lay over the controller tutorial's FMU, and its drag from the FMU's terminal took the panel instead.
+            await evaluate(window, `document.querySelector('#portsPanel:not([hidden]) #closePortsPanel')?.click()`);
             const emptyDocument = { format: 'konjugate', version: 1, metadata: { units: 'SI' }, runConfigurations: [], sharedParameters: [], nodes: [], edges: [], subsystems: [], edgeGroups: [] };
             await evaluate(window, `window.__debugProject.load(${pageLiteral(emptyDocument)}, 'tutorial.kjt')`);
             // Empty by the model itself, not by the status line, which is in the app's language.
@@ -20122,7 +20161,9 @@ class Heater(Node):
         // nothing to do (Next) has no ring.
         const checkNextStep = async (id, skipped) => {
             const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
-            const usable = (report) => report.shown && report.onScreen && report.uncovered;
+            // Wholly on screen, or for a label on the canvas its middle, where it is clicked (a label grown by its results can reach past a
+            // 1280x720 window's edge).
+            const usable = (report) => report.shown && (report.onScreen || (report.onCanvas && report.middleOnScreen)) && report.uncovered;
             let report = await evaluate(window, `window.__debugTour.ring()`);
             for (const until = Date.now() + 15000; !report.advance && !report.elsewhere && !usable(report) && Date.now() < until; await pause(200)) {
                 report = await evaluate(window, `window.__debugTour.ring()`);
@@ -20386,8 +20427,14 @@ class Heater(Node):
             ]) {
                 await waitForStep(step);
                 await waitForCanvasAtRest(window);
-                await dragBetween(window, await centreOf(window, boxTerminal(role, key)), await centreOf(window, stateRow(node, row)));
-                await waitForStep(next, 15000);
+                const from = await centreOf(window, boxTerminal(role, key));
+                const to = await centreOf(window, stateRow(node, row));
+                await dragBetween(window, from, to);
+                // Not connected: what was under each end, which says whether the drag missed or was refused.
+                await waitForStep(next, 15000).catch(async (error) => {
+                    const under = await evaluate(window, `JSON.stringify([${JSON.stringify(from)}, ${JSON.stringify(to)}].map(({ x, y }) => { const element = document.elementFromPoint(x, y); return { x, y, element: element ? element.tagName.toLowerCase() + (element.id ? '#' + element.id : '') + [...element.classList].map((name) => '.' + name).join('') + ' ' + JSON.stringify(element.textContent.trim().slice(0, 40)) : null }; }).concat([{ rows: ${stateRow(node, row)}?.parentElement?.children.length ?? null, label: ${stateRow(node, row)}?.closest('.node-label-container')?.className ?? null }]))`);
+                    throw new Error(`${error.message} Under the drag: ${under}`);
+                });
             }
             assert.match(await evaluate(window, `${boxTerminal('input', 'measurement')}.title`), trPattern('boxPorts.readsTooltip', { input: ANY, source: 'Room.temperature' }, { within: true }));
             await runToEnd();

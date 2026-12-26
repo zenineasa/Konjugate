@@ -16,7 +16,9 @@ import { findCCompiler } from '../src/fmuSourceBuild.mjs';
 import { writeSspArchive } from '../src/sspPackage.mjs';
 import { engineOptions, exampleFolder, exportDocument } from '../scripts/fmiExamples.mjs';
 
-export const root = join(import.meta.dirname, '..');
+// The checkout. In the packaged app's interaction tests this file is inside the app's archive, which holds no fixtures, built engine or
+// sources to build with: those tests run from the checkout (scripts/runPackagedInteractionTests.mjs), so it is the working directory then.
+export const root = /\.asar[\\/]/.test(import.meta.dirname) ? process.cwd() : join(import.meta.dirname, '..');
 export const fixtures = join(root, 'tests', 'fixtures', 'ssp');
 
 // Every file under `directory`, as { path in it: bytes }.

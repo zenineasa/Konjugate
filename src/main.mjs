@@ -18,6 +18,7 @@ import { choosePython, createKonjugatePython, downloadSize, missingModules, pack
 import { decodeObjectiveRunResult, encodeObjectiveRunRequest, frame, objectiveErrorLine } from './objectiveTest.mjs';
 import { checkObjectiveWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
+import { unlessAborted } from './unlessAborted.mjs';
 import { executionProjectDocument } from './subsystems.mjs';
 import { applyRootPortSignals } from './components.mjs';
 import { agentConnection } from './mcpServer/connection.mjs';
@@ -4139,43 +4140,39 @@ ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, 
     const engineOptions = { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged };
     let buffer;
     let leftOut = [];
-    if (everyPlatform === true) {
-        // Every platform: Konjugate's compiler builds each, unpacked and warmed for this computer first (its notice); this computer's own
-        // compiler builds this computer's binary when it is the one chosen. Each platform's progress goes to the window exporting.
-        const plan = await everyPlatformExportPlan();
-        if (!plan.available) throw new LocalizedError('fmiExport.everyPlatformNeedsZig');
-        const zigToolchain = konjugateZig();
-        const ready = await zigToolchain.prepare();
-        const zig = zigToolchain.executable(ready.directory);
-        await warmKonjugateZig(zig, ready);
-        const controller = new AbortController();
-        fmuExportControllers.get(event.sender.id)?.abort();
-        fmuExportControllers.set(event.sender.id, controller);
-        try {
+    // Cancellable from the window's notice from the start, the compiler's preparation included.
+    const controller = new AbortController();
+    fmuExportControllers.get(event.sender.id)?.abort();
+    fmuExportControllers.set(event.sender.id, controller);
+    try {
+        if (everyPlatform === true) {
+            // Every platform: Konjugate's compiler builds each, unpacked and warmed for this computer first (its notice); this computer's own
+            // compiler builds this computer's binary when it is the one chosen. Each platform's progress goes to the window exporting.
+            const plan = await unlessAborted(everyPlatformExportPlan(), controller.signal);
+            if (!plan.available) throw new LocalizedError('fmiExport.everyPlatformNeedsZig');
+            const zigToolchain = konjugateZig();
+            const zig = await unlessAborted((async () => {
+                const ready = await zigToolchain.prepare();
+                const executable = zigToolchain.executable(ready.directory);
+                await warmKonjugateZig(executable, ready);
+                return executable;
+            })(), controller.signal);
             buffer = await generateFmuPackage(document, {
                 modelName, fmiVersion, stopTime, fmuInterface, includeSources: includeSources === true, engineOptions,
                 targets: plan.targets, zig, compiler: plan.nativeCompiler ? plan.chosen.compiler : zig, signal: controller.signal,
                 onProgress: ({ step, count, target }) => { if (!event.sender.isDestroyed()) event.sender.send('fmuExportProgress', { step, count, platform: target.platform, arch: target.arch }); }
             });
-        } finally {
-            if (fmuExportControllers.get(event.sender.id) === controller) fmuExportControllers.delete(event.sender.id);
-        }
-        leftOut = plan.leftOut.map(({ platform, arch, reason }) => ({ platform, arch, reason }));
-    } else {
-        // The compiler chosen in Settings or Konjugate's own when this computer has none; this computer's is the engine's own choice.
-        // Cancelled from the window's notice as every platform's is.
-        const chosen = await resolveCppCompiler();
-        const controller = new AbortController();
-        fmuExportControllers.get(event.sender.id)?.abort();
-        fmuExportControllers.set(event.sender.id, controller);
-        try {
+            leftOut = plan.leftOut.map(({ platform, arch, reason }) => ({ platform, arch, reason }));
+        } else {
+            // The compiler chosen in Settings or Konjugate's own when this computer has none; this computer's is the engine's own choice.
+            const chosen = await unlessAborted(resolveCppCompiler(), controller.signal);
             buffer = await generateFmuPackage(document, {
                 modelName, fmiVersion, stopTime, fmuInterface, includeSources: includeSources === true, engineOptions,
                 compiler: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null, signal: controller.signal
             });
-        } finally {
-            if (fmuExportControllers.get(event.sender.id) === controller) fmuExportControllers.delete(event.sender.id);
         }
+    } finally {
+        if (fmuExportControllers.get(event.sender.id) === controller) fmuExportControllers.delete(event.sender.id);
     }
     const result = await dialog.showSaveDialog(targetWindow, {
         title: t('dialog.exportFmu', { fmiVersion }),
@@ -4241,19 +4238,22 @@ ipcMain.handle('projectExportSsp', async (event, { suggestedFilename, document, 
     try {
         let build;
         if (everyPlatform === true && (checked.konjugateParts.length || checked.componentParts.length)) {
-            const plan = await everyPlatformExportPlan();
+            const plan = await unlessAborted(everyPlatformExportPlan(), controller.signal);
             if (!plan.available) throw new LocalizedError('fmiExport.everyPlatformNeedsZig');
             const zigToolchain = konjugateZig();
-            const ready = await zigToolchain.prepare();
-            const zig = zigToolchain.executable(ready.directory);
-            await warmKonjugateZig(zig, ready);
+            const zig = await unlessAborted((async () => {
+                const ready = await zigToolchain.prepare();
+                const executable = zigToolchain.executable(ready.directory);
+                await warmKonjugateZig(executable, ready);
+                return executable;
+            })(), controller.signal);
             build = {
                 targets: plan.targets, zig, compiler: plan.nativeCompiler ? plan.chosen.compiler : zig, signal: controller.signal,
                 onProgress: ({ step, count, target }) => { if (!event.sender.isDestroyed()) event.sender.send('fmuExportProgress', { step, count, platform: target.platform, arch: target.arch }); }
             };
             leftOut = plan.leftOut.map(({ platform, arch, reason }) => ({ platform, arch, reason }));
         } else {
-            const chosen = await resolveCppCompiler();
+            const chosen = await unlessAborted(resolveCppCompiler(), controller.signal);
             build = { compiler: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null, signal: controller.signal };
         }
         built = await buildSspExport(document, { ...options, build, project: included });

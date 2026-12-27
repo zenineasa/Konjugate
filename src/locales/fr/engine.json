@@ -242,6 +242,7 @@
     "engine.process.exited": "Le moteur s’est arrêté avec le code {code}.",
     "engine.process.exitedBuildingFmu": "Le moteur s’est arrêté avec le code {code} pendant la construction de la FMU.",
     "engine.process.exitedCheckingSubsteps": "Le moteur s’est arrêté avec le code {code} pendant la vérification de la convergence des sous-pas.",
+    "engine.process.fitTableExited": "L’ajustement du tableau s’est arrêté avec le code {code}.",
     "engine.process.fittingExited": "Le moteur d’ajustement s’est arrêté avec le code {code}.",
     "engine.process.inferenceExited": "Le moteur d’inférence s’est arrêté avec le code {code}.",
     "engine.process.notCancelled": "Le moteur de simulation n’a pas pu être annulé.",

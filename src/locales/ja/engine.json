@@ -242,6 +242,7 @@
     "engine.process.exited": "エンジンがコード {code} で終了しました。",
     "engine.process.exitedBuildingFmu": "FMU のビルド中にエンジンがコード {code} で終了しました。",
     "engine.process.exitedCheckingSubsteps": "サブステップの収束の確認中にエンジンがコード {code} で終了しました。",
+    "engine.process.fitTableExited": "表のフィットがコード {code} で終了しました。",
     "engine.process.fittingExited": "フィッティングエンジンがコード {code} で終了しました。",
     "engine.process.inferenceExited": "推論エンジンがコード {code} で終了しました。",
     "engine.process.notCancelled": "シミュレーションエンジンをキャンセルできませんでした。",

@@ -242,6 +242,7 @@
     "engine.process.exited": "Die Engine wurde mit Code {code} beendet.",
     "engine.process.exitedBuildingFmu": "Die Engine wurde beim Erstellen der FMU mit Code {code} beendet.",
     "engine.process.exitedCheckingSubsteps": "Die Engine wurde beim Prüfen der Konvergenz der Teilschritte mit Code {code} beendet.",
+    "engine.process.fitTableExited": "Die Tabellenanpassung wurde mit Code {code} beendet.",
     "engine.process.fittingExited": "Die Anpassungs-Engine wurde mit Code {code} beendet.",
     "engine.process.inferenceExited": "Die Inferenz-Engine wurde mit Code {code} beendet.",
     "engine.process.notCancelled": "Die Simulations-Engine konnte nicht abgebrochen werden.",

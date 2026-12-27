@@ -461,6 +461,13 @@ contextBridge.exposeInMainWorld('engine', {
     // The code editor's Test for an objective written as a program: run once on the trial given ({ times, series, values }).
     testObjective: (payload) => ipcRenderer.invoke('engineTestObjective', payload),
     discardFit: () => ipcRenderer.invoke('engineFitDiscard'),
+    // A part's fitted version (desktop only): its runs on test benches, each as it finishes, a stop keeping them, and the fit of them.
+    fittedParts: {
+        sample: (content, part, fitted) => ipcRenderer.invoke('fittedPartSample', content, part, fitted),
+        onSampled: (callback) => ipcRenderer.on('fittedPartSampled', (_event, sample) => callback(sample)),
+        stopSampling: () => ipcRenderer.invoke('fittedPartSampleStop'),
+        fit: (fitted, settings) => ipcRenderer.invoke('fittedPartFit', fitted, settings)
+    },
     // An objective written as a program can be built and run (desktop only).
     programObjectives: true,
     // A live twin (desktop only): started from settings and a source, its events as they come, a sandbox detached from it.

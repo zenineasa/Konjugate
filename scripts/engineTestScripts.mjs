@@ -110,6 +110,7 @@ export const engineTestScripts = [
     ['tests/engine/programRewrites.mjs', withEngine],
     ['tests/engine/fittedParts.mjs', withEngine],
     ['tests/engine/fitTable.mjs', withEngine],
+    ['tests/engine/fittedBench.mjs', withEngine],
     ['tests/engine/writeInCpp.mjs', withEngine],
     ['tests/engine/webCheckProgram.mjs', withWebEngine],
     ['tests/engine/programTest.mjs', withWebEngine],

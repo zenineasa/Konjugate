@@ -3186,6 +3186,7 @@
     "engine.process.exited": "ca4cd7332069561556ea5304e80ab808",
     "engine.process.exitedBuildingFmu": "7ba180ec95ae57ee735ddbfb27bb1b1a",
     "engine.process.exitedCheckingSubsteps": "641afd178ea8ec3c6431ddf7d29ccb0d",
+    "engine.process.fitTableExited": "b351a3be5b824331278a03efc21a00d8",
     "engine.process.fittingExited": "cfe5af4eaf8cbe083cf142882ba374c9",
     "engine.process.inferenceExited": "29195ab021fce26499cc819bf47ad44c",
     "engine.process.notCancelled": "956dfea796e83f1a9e601fc66970f62b",

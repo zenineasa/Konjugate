@@ -269,6 +269,29 @@ export async function inferWithEngine(csvContent, config, options) {
     }
 }
 
+// A static fit of a part's runs (docs/proposals/fittedParts.md, Fitting): `csvContent` as fittedSampling.mjs's samplesTable writes it,
+// `config` fitTable's configuration (docs/engineCli.md). Returns the engine's report: every output's candidates, best first, and the
+// preselected one.
+export async function fitTableWithEngine(csvContent, config, options) {
+    const executable = await resolveEnginePath(options);
+    if (!executable) return { available: false };
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateFitTable-'));
+    const inputPath = join(directory, 'samples.csv');
+    const configurationPath = join(directory, 'fit.json');
+    const reportPath = join(directory, 'report.json');
+    try {
+        await writeFile(inputPath, csvContent, 'utf8');
+        await writeFile(configurationPath, JSON.stringify(config));
+        const execution = await runEngine(executable, ['fitTable', inputPath, '--configuration', configurationPath, '--report', reportPath], {}, options?.signal);
+        if (execution.code !== 0) {
+            throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.fitTableExited', { code: String(execution.code) });
+        }
+        return { available: true, report: JSON.parse(await readFile(reportPath, 'utf8')) };
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+}
+
 // Digital-twin parameter fitting. The whole optimization loop runs inside the engine binary itself (see
 // engine/src/parameterFitting.cpp), so there is one process per fit, not one per trial. While it runs the engine writes a framed
 // FittingProgressEvent to stdout after every simulation, which `onProgress` receives, and a person's "stop" reaches it through a

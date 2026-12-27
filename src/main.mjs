@@ -16,6 +16,7 @@ import { createLintScheduler, lintHash } from './lintScheduler.mjs';
 import { pythonProgramLintScript } from './pythonProgramLint.mjs';
 import { choosePython, createKonjugatePython, downloadSize, missingModules, packageForModule, pythonVersion, shippedPython, validPackageName } from './pythonToolchain.mjs';
 import { decodeObjectiveRunResult, encodeObjectiveRunRequest, frame, objectiveErrorLine } from './objectiveTest.mjs';
+import { fitPartSamples, samplePart } from './fittedPartsRunner.mjs';
 import { checkObjectiveWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
 import { unlessAborted } from './unlessAborted.mjs';
@@ -338,6 +339,7 @@ const activeAIOperations = new Set();
 const activeValidationOperations = new Set();
 const activeInferenceOperations = new Set();
 const activeFittingOperations = new Set();
+const activeSamplingOperations = new Set();
 let aiProviderRegistry = null;
 let aiConfigurationStore = null;
 let assistantHistory = null;
@@ -492,6 +494,7 @@ function createProjectWindow(pendingFileOpen) {
         shutdownValidationOperations(owner);
         shutdownInferenceOperations(owner);
         shutdownFittingOperations(owner);
+        shutdownSamplingOperations(owner);
         shutdownEngineJobs(owner);
     };
     owner.once('destroyed', ownerUnavailable);
@@ -1727,6 +1730,12 @@ async function shutdownFittingOperations(owner = null) {
     await Promise.allSettled(operations.map((active) => active.completion));
 }
 
+async function shutdownSamplingOperations(owner = null) {
+    const operations = [...activeSamplingOperations].filter((active) => !owner || active.owner === owner);
+    for (const active of operations) active.controller.abort();
+    await Promise.allSettled(operations.map((active) => active.completion));
+}
+
 async function shutdownEngineJobs(owner = null) {
     const jobs = [...activeEngineJobs.values()].filter((job) => !owner || job.owner === owner);
     await Promise.allSettled(jobs.map((job) => job.shutdown()));
@@ -2005,7 +2014,7 @@ function beginApplicationShutdown() {
     if (applicationShutdownPromise) return applicationShutdownPromise;
     abortAIOperations();
     applicationShutdownPromise = (async () => {
-        await Promise.all([shutdownEngineJobs(), shutdownValidationOperations(), shutdownInferenceOperations(), shutdownFittingOperations(), pushServiceHostInstance?.stop(), agentLinkInstance?.stop(), stopDemoDevice()]);
+        await Promise.all([shutdownEngineJobs(), shutdownValidationOperations(), shutdownInferenceOperations(), shutdownFittingOperations(), shutdownSamplingOperations(), pushServiceHostInstance?.stop(), agentLinkInstance?.stop(), stopDemoDevice()]);
         await closeCompletedEngineResults();
     })();
     return applicationShutdownPromise;
@@ -6082,6 +6091,32 @@ async function runFit(owner, content, csvContent, config) {
     }
 }
 ipcMain.handle('engineCheckObjective', async (event, objective) => checkObjectiveWithEngine(objective, await engineOptions()));
+
+// Sampling a part for its fitted version (docs/proposals/fittedParts.md, recommendations 4 and 5): each run a test bench of the part alone
+// run by the engine, as many at once as there are cores, each finished one sent to the window at once ('fittedPartSampled'), so a stop
+// keeps what finished and a later sampling runs only the rest. `part` names it ({ kind: 'node', nodeId } and so on, src/fittedBench.mjs);
+// `fitted` is its fitted object, with the plan and the samples it has.
+ipcMain.handle('fittedPartSample', async (event, content, part, fitted) => {
+    const owner = event.sender;
+    const active = { owner, controller: new AbortController(), completion: null };
+    activeSamplingOperations.add(active);
+    try {
+        const document = typeof content === 'string' ? JSON.parse(content) : content;
+        active.completion = samplePart({ document, part, fitted, options: await engineOptions(), signal: active.controller.signal,
+            onSample: (sample) => { if (!owner.isDestroyed()) owner.send('fittedPartSampled', sample); } });
+        return await active.completion;
+    } finally {
+        activeSamplingOperations.delete(active);
+    }
+});
+// No more runs start; the ones under way finish and are kept.
+ipcMain.handle('fittedPartSampleStop', (event) => {
+    const operations = [...activeSamplingOperations].filter((active) => active.owner === event.sender);
+    for (const active of operations) active.controller.abort();
+    return operations.length > 0;
+});
+// The engine's fit of a part's samples (fitTable): every output's candidates and the preselected one.
+ipcMain.handle('fittedPartFit', async (event, fitted, settings) => fitPartSamples({ fitted, settings, options: await engineOptions() }));
 
 // The code editor's Test for a tuning objective written as a program (src/objectiveTest.mjs): the program run once on the trial the
 // project window gives, as a tuning runs it, in the objective SDK's own process (a Python one as `python -m konjugate.objective`, a C++

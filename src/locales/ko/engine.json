@@ -242,6 +242,7 @@
     "engine.process.exited": "시뮬레이션 엔진이 코드 {code}(으)로 종료했습니다.",
     "engine.process.exitedBuildingFmu": "FMU를 빌드하는 중 시뮬레이션 엔진이 코드 {code}(으)로 종료했습니다.",
     "engine.process.exitedCheckingSubsteps": "서브스텝 수렴을 검사하는 중 시뮬레이션 엔진이 코드 {code}(으)로 종료했습니다.",
+    "engine.process.fitTableExited": "표 피팅이 코드 {code}(으)로 종료했습니다.",
     "engine.process.fittingExited": "피팅 엔진이 코드 {code}(으)로 종료했습니다.",
     "engine.process.inferenceExited": "추론 엔진이 코드 {code}(으)로 종료했습니다.",
     "engine.process.notCancelled": "시뮬레이션 엔진을 취소할 수 없습니다.",

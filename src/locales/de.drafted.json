@@ -694,6 +694,7 @@
     "engine.issue.resetValueInvalid.unreadable": "ba9e5c5ad2435e3a57263da28ac82b18",
     "engine.problem.equalityToleranceInvalid": "d676a50f19ae881a74c9da5365f743ac",
     "engine.process.capabilitiesUnreadable": "c24ab757412012aa618a19be21a49edd",
+    "engine.process.fitTableExited": "b351a3be5b824331278a03efc21a00d8",
     "engine.process.runOver": "8375fd073fe083c6c7c7b496b773c0a4",
     "engine.process.sessionStopped": "23e088ddeaab8edf00df352cf77530f9",
     "engine.process.sessionUnreadable": "1d3155f0dd11db325790cba24ce7c34f",

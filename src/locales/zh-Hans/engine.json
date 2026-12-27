@@ -242,6 +242,7 @@
     "engine.process.exited": "引擎以代码 {code} 退出。",
     "engine.process.exitedBuildingFmu": "构建 FMU 时引擎以代码 {code} 退出。",
     "engine.process.exitedCheckingSubsteps": "检查子步收敛时引擎以代码 {code} 退出。",
+    "engine.process.fitTableExited": "表格拟合以代码 {code} 退出。",
     "engine.process.fittingExited": "拟合引擎以代码 {code} 退出。",
     "engine.process.inferenceExited": "推断引擎以代码 {code} 退出。",
     "engine.process.notCancelled": "无法取消仿真引擎。",

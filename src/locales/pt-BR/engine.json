@@ -242,6 +242,7 @@
     "engine.process.exited": "O motor de simulação terminou com o código {code}.",
     "engine.process.exitedBuildingFmu": "O motor de simulação terminou com o código {code} ao compilar a FMU.",
     "engine.process.exitedCheckingSubsteps": "O motor de simulação terminou com o código {code} ao verificar a convergência dos subpassos.",
+    "engine.process.fitTableExited": "O ajuste da tabela terminou com o código {code}.",
     "engine.process.fittingExited": "O motor de ajuste terminou com o código {code}.",
     "engine.process.inferenceExited": "O motor de inferência terminou com o código {code}.",
     "engine.process.notCancelled": "Não foi possível cancelar o motor de simulação.",

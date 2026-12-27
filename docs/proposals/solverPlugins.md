@@ -1,7 +1,7 @@
 ---
 type: Proposal
 title: "OpenFOAM and OpenMC as nodes: plugins for external solvers"
-description: "Proposed, design only. A researcher's OpenFOAM case and OpenMC model become nodes of a Konjugate model, each through a package of its own (a plugin that runs the solver, a launcher that sets it up), exchanging a few numbers with the rest of the model once per global step, while fields stay with the solvers. Konjugate already calls a node program once per global step and can couple it at the step boundary; what it lacks is checked here against the code: a plugin cannot provide a node program today, a node program is given no settings (no case folder), a node that cannot save its state stops the run at the first checkpoint, Stop does not reach processes a program starts, results do not record plugins, suites are not built and importers build only equation models. OpenFOAM is coupled through its own externalCoupled file interface, so no coupling library is needed; OpenMC runs in-process through openmc.lib on a slower clock of its own. Explicit coupling only: strong coupling, field coupling and real-time CFD are out of scope."
+description: "Accepted; stage 0 spike done. A researcher's OpenFOAM case and OpenMC model become nodes of a Konjugate model, each through a package of its own (a plugin that runs the solver, a launcher that sets it up), exchanging a few numbers with the rest of the model once per global step, while fields stay with the solvers. Konjugate already calls a node program once per global step and can couple it at the step boundary; what it lacks is checked here against the code: a plugin cannot provide a node program today, a node program is given no settings (no case folder), a node that cannot save its state stops the run at the first checkpoint, Stop does not reach processes a program starts, results do not record plugins, suites are not built and importers build only equation models. OpenFOAM is coupled through its own externalCoupled file interface, so no coupling library is needed; OpenMC runs in-process through openmc.lib on a slower clock of its own. Explicit coupling only: strong coupling, field coupling and real-time CFD are out of scope."
 tags: [proposals, plugins, launcher, cosimulation, openfoam, openmc, cfd, monte-carlo, providers, checkpoints]
 status: draft
 implementation: none
@@ -11,7 +11,7 @@ implementation: none
 
 # OpenFOAM and OpenMC as nodes: plugins for external solvers
 
-**Status: proposed, design only.** Nothing here is built. The state below was read from master at `9c7be0c0` on 27 December 2026, and each statement about Konjugate names the file it was read from; the two that matter most were also tried with the engine (see [Today](#today)). Facts about OpenFOAM and OpenMC are from their documentation and repositories as of the same date and are marked where they still need checking in stage 0. The [Recommendations](#recommendations) are numbered so each can be accepted or rejected on its own.
+**Status: accepted in full (28 December 2026); stage 0 (the spike) done, nothing else built.** What the spike found, and what it changes in the design, is in [As built](#as-built). The state below was read from master at `9c7be0c0` on 27 December 2026, and each statement about Konjugate names the file it was read from; the two that matter most were also tried with the engine (see [Today](#today)). Facts about OpenFOAM and OpenMC are from their documentation and repositories as of the same date, and those stage 0 checked are marked so in As built. The [Recommendations](#recommendations) are numbered as they were accepted.
 
 ## In short
 
@@ -152,6 +152,29 @@ Stage 0 needs nothing from Konjugate; stages 1 and 2 stand alone; 3 and 4 need 1
 3. **The OpenMC package**, with recommendations 7 and 8 as it needs them. Recommendations 10 and 11. Tests in its repository: the program against a stand-in for `openmc.lib` in CI; against OpenMC itself on a computer that has it, a pin cell's power within its standard deviation of a direct OpenMC run.
 4. **The OpenFOAM package.** Recommendations 9 and 11. Tests in its repository: the program against a stand-in that speaks the `externalCoupled` files and lock in CI; against OpenFOAM itself on Linux, a heated channel's outlet temperature against the same case run alone with the same inlet history.
 5. **Provenance.** Recommendation 6. Tests: a run with a plugin node records the plugin, its version and the program's hash, and a run without one records none.
+
+## As built
+
+### Stage 0: the spike (28 December 2026)
+
+Inline Python version 1 node programs, run by the engine as a node's `implementation`, with the case or model folder written into the source and a placeholder checkpoint; OpenMC 0.16.0 with ENDF/B-VIII.0 on the Mac (arm64), OpenCFD's OpenFOAM v2512 from its apt repository on Ubuntu 26.04 (arm64, 4 cores) with the engine of 23 December.
+
+OpenMC:
+
+- `openmc.lib` runs in the node program's own worker: `init()` in `initialize()`, `finalize()` in `shutdown()`, a calculation per tick with the latest temperature set through `cells[...].set_temperature()`, and the outputs held between ticks as set values. A node reading another node's state through its binding (`kind: "state"` with that node's `nodeId`) gets it from the step's snapshot, as designed.
+- A calculation of a UO2 pin cell (30 batches of 5,000 particles) takes about 6 s on one thread and 1.5 s on four; loading the nuclear data at temperatures for interpolation takes 40 to 60 s at the start of a run, once.
+- With `hard_reset()` before each calculation, the same seed, particle count and inputs give the same k-effective and tallies bit for bit on one thread; on four threads they differ in the 14th digit from one repeat to the next (the order of summation). A continuation from a checkpoint holding the held outputs, the next tick's time and the count of calculations matched an uninterrupted run bit for bit on one thread. So recommendation 10's honest checkpoints hold, exactly on one thread and to rounding on more; the package says which.
+- A fixed seed is correlated sampling: k-effective at 900 K and 1200 K differed by 0.0100 (about 3.3 pcm/K) smoothly, though each had a standard deviation of 0.003. The package keeps the seed fixed by default, which damps the noise in a feedback loop that the proposal feared, and says that the noise between calculations then understates the true uncertainty.
+
+OpenFOAM:
+
+- OpenCFD's v2512 has the `externalCoupled` function object (its tutorials `externalCoupledSquareBendLiq` and `externalCoupledHeater` use it); whether the Foundation's releases can serve (open question 1) is left open, and the package supports OpenCFD's releases.
+- The protocol as it runs: the external program writes `<patchGroup>/<field>.in` (for a `mixed` patch, a reference value, gradient and value fraction per face) and creates `OpenFOAM.lock` containing `status=openfoam`; OpenFOAM reads them, advances `calcFrequency` time steps, writes `<field>.out` (for temperature: area, a temperature, heat flux and heat transfer coefficient per face), removes the lock and waits. With `initByExternal`, the first handback comes at time 0 with no `.out`.
+- **Every window costs at least one second.** OpenFOAM removes the lock, finds it absent at once (it has just removed it) and sleeps `waitInterval`, which is a whole number of seconds with a floor of 1 (`externalFileCoupler.C`). A 1,800-cell case took 1.0 to 1.1 s a window, all of it that sleep. The launcher says so and shows the cost with the window; the lever is more time steps per window (`calcFrequency`), not a faster external side.
+- **A pause longer than `timeOut` kills the solver**, with "Wait time exceeded timeout": the plugin writes `timeOut 0`, which OpenFOAM reads as no limit, and watches for its own parent instead.
+- **Stopping:** `action=writeNow` (or `noWriteNow`) in the lock ends the run only after one more time step and one more handback; answering that handback with the same action ends it with exit 0 within about a second, its fields written. `status=done` ends the coupling but not the solver, which runs on to its end time. A plugin that does neither leaves OpenFOAM waiting until it times out.
+- Coupled through Konjugate to a lumped wall, one window per global step of 0.01 s (5 time steps), the run went to its end with nothing left running. The case's first window carries its start-up transient (a heat flow of -57 kW whatever wall temperature was written), and a wall light enough that window times hA over its heat capacity exceeded 2 (0.3 J/K) jumped by about 1,900 K and stopped OpenFOAM on a floating-point trap; at 30 J/K the same kick settled. Both are what the launcher must say about explicit coupling. A crash's last log lines were a stack trace: the plugin shows OpenFOAM's `FOAM FATAL` message instead.
+- The `.out` file's second column for temperature, which OpenFOAM heads `Tfluid`, moved in steps (300 K, then 320 K) rather than with the wall's heating; what it is will be read from the source in stage 4 before it is offered as an output.
 
 ## Open questions
 

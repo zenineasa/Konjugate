@@ -619,7 +619,9 @@ export function createElectronDriver(mainWindow) {
             forks: true,
             fitProgress: true,
             aiAssistant: true,
-            cancellableValidation: true
+            cancellableValidation: true,
+            fittedSampling: true,
+            fittedParts: true
         },
         async dispose() {
             // Nothing to tear down -- the suite's own caller (src/main.mjs) owns the app/window

@@ -6,7 +6,7 @@
 // can say it on a card), and on the model as it loads, which is the answer that counts. What a model cannot show (an example whose guide
 // is about the assistant) is written in examples/manifest.json as "needs". No DOM and no Node.
 //
-// Not on the list: Python programs (the web edition runs them, through Pyodide), gamepads and MIDI controllers (the browser's own
+// Not on the list: an FMU or a C++ program with a fitted version (the web edition runs that in its place and says so), Python programs (the web edition runs them, through Pyodide), gamepads and MIDI controllers (the browser's own
 // Gamepad and Web MIDI, which the web edition uses and, where a browser lacks one, says so), and input bindings (kept per person, not
 // in the model).
 
@@ -26,8 +26,10 @@ export function exampleNeeds(projectDocument, declared = []) {
             value.forEach(walk);
             return;
         }
-        if (value.kind === 'fmi' && ('fmuId' in value || 'fmuSha256' in value)) needs.add('fmu');
-        if (value.kind === 'cpp' && ('source' in value || 'providerApiVersion' in value)) needs.add('cppProgram');
+        // A part with a fitted version runs as it where it cannot run live (docs/proposals/fittedParts.md), so it needs nothing.
+        const fittedStandIn = Boolean(value.fitted?.outputs?.length) && value.fitted.outputs.every((output) => output?.equation?.mathJson !== undefined);
+        if (value.kind === 'fmi' && ('fmuId' in value || 'fmuSha256' in value) && !fittedStandIn) needs.add('fmu');
+        if (value.kind === 'cpp' && ('source' in value || 'providerApiVersion' in value) && !fittedStandIn) needs.add('cppProgram');
         Object.values(value).forEach(walk);
     };
     walk(projectDocument?.nodes);

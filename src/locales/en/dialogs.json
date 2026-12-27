@@ -460,5 +460,7 @@
     "dialogs.exportCode.sspComponentCuts": "{count, plural, one {# connection at a component's port is a cut: a one-step delay Konjugate's own run does not have, so results can differ by that much.} other {# connections at components' ports are cuts: each a one-step delay Konjugate's own run does not have, so results can differ by that much.}}",
     "dialogs.exportCode.sspComponentNoCuts": "No connection reaches a component's port, so no delay is added.",
     "dialogs.exportCode.sspNoComponents": "No component here is without FMU nodes, so Components as their own FMUs changes nothing.",
-    "dialogs.exportCode.sspProjectIncluded": "The project goes in extra/com.konjugate/: Konjugate opening the SSP offers it, editable."
+    "dialogs.exportCode.sspProjectIncluded": "The project goes in extra/com.konjugate/: Konjugate opening the SSP offers it, editable.",
+    "dialogs.exportCode.fittedInUse": "{count, plural, one {{parts} is written as its fitted version.} other {{parts} are written as their fitted versions.}}",
+    "dialogs.exportCode.fittedInstead": "{count, plural, one {{parts} is written as its fitted version: the export cannot write the part itself.} other {{parts} are written as their fitted versions: the export cannot write the parts themselves.}}"
 }

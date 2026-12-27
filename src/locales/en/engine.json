@@ -270,5 +270,6 @@
     "engine.issue.fittedVersionInvalid.equation": "The fitted equation of output ‘{key}’ of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} is not one Konjugate can evaluate.",
     "engine.issue.fittedVersionInvalid.equationMissing": "The fitted version of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} is in use but has no equation for output ‘{key}’.",
     "engine.issue.fittedRequiresMissing": "Fitted versions are in use in {parts}, but the file does not list \"fittedParts\" in its requires, so a Konjugate from before it was added would run the live parts instead of refusing the file. Saving the model here adds it.",
-    "engine.process.fitTableExited": "The table fit exited with code {code}."
+    "engine.process.fitTableExited": "The table fit exited with code {code}.",
+    "engine.issue.fittedPartOutOfDate": "The fitted version of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} was fitted to an earlier version of the part, so its equations may no longer stand for it. Fit it again, or dismiss this with a reason."
 }

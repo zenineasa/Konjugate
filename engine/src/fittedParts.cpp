@@ -58,6 +58,24 @@ UnitConversion conversionInto(const std::string& from, const std::string& to, bo
     return conversion;
 }
 
+// An FMU binding's `transform` (docs/proposals/ssp.md, stage 2) after the unit conversion, as the FMU's resolved program applies it to
+// the value its port receives: factor x value + offset. A fitted version was sampled at the port, so its equation reads the port's
+// value. A transform that maps values one by one is refused. A value binding is given to the FMU as it is, transform or not.
+UnitConversion transformed(UnitConversion conversion, const ptree& binding, const std::string& who) {
+    const auto transform = binding.get_child_optional("transform");
+    if (!transform || transform->empty()) return conversion;
+    if (transform->get_child_optional("map")) {
+        throw std::runtime_error(who + ": its binding ‘" + text(binding, "key") + "’ maps values one by one, which a fitted version cannot read yet; use the part live.");
+    }
+    const double factor = transform->get<double>("factor", 1);
+    const double offset = transform->get<double>("offset", 0);
+    if (factor == 1 && offset == 0) return conversion;
+    conversion.scale *= factor;
+    conversion.offset = conversion.offset * factor + offset;
+    conversion.identity = false;
+    return conversion;
+}
+
 ptree converted(ptree expression, const UnitConversion& conversion) {
     if (conversion.identity) return expression;
     auto scaled = call("Multiply", {leaf(number(conversion.scale)), std::move(expression)});
@@ -222,10 +240,11 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
             const auto given = binding.get_optional<double>("value");
             if (!given || !std::isfinite(*given)) throw std::runtime_error(who + ": its value binding ‘" + input.key + "’ must give a finite number.");
             input.conversion = conversionInto(text(binding, "unit"), portUnit(fitted, input.key, true), false, who);
-            input.replacement = leaf(number(*given * input.conversion.scale + input.conversion.offset));
+            const double atPort = *given * input.conversion.scale + input.conversion.offset;
+            input.replacement = leaf(number(atPort));
             input.conversion = {};
             input.range.source = FittedRangeInput::Source::value;
-            input.range.value = *given;
+            input.range.value = atPort;
             return input;
         }
         input.replacement = leaf(input.key);
@@ -251,7 +270,7 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
             const auto node = units.stateNodes.find(input.range.stateId);
             input.remote = nodeProgram && (node == units.stateNodes.end() || node->second != ownNodeId);
         }
-        input.conversion = conversionInto(boundUnit, portUnit(fitted, input.key, true), false, who);
+        input.conversion = transformed(conversionInto(boundUnit, portUnit(fitted, input.key, true), false, who), binding, who);
         input.replacement = converted(leaf(input.key), input.conversion);
         return input;
     };
@@ -282,6 +301,7 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
     const auto equationBinding = [&](const ptree& binding) {
         ptree result = binding;
         result.erase("key");
+        result.erase("transform");
         result.put("symbol", text(binding, "key"));
         return result;
     };
@@ -377,8 +397,9 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
                 const auto stateId = id(output, "stateId");
                 const bool setsValue = text(output, "setsValue") == "true" || units.updateStates.contains(stateId);
                 auto mathJson = equation(fitted, text(output, "key"), stateId, !setsValue, inputs, who);
-                // A program in the current format sets its values into Update states at the start too.
-                if (setsValue && units.updateStates.contains(stateId) && implementation->get<int>("providerApiVersion", 2) == 2) {
+                // A program in the current format sets its values into Update states at the start too; an FMU, resolved by the host into an
+                // older-format program or not resolved at all (the web edition), is a co-simulation step and does not.
+                if (setsValue && units.updateStates.contains(stateId) && text(*implementation, "kind") != "fmi" && implementation->get<int>("providerApiVersion", 2) == 2) {
                     built->starts.push_back({stateId, mathJson, edgeBindings, parameters});
                 }
                 if (!remote) {

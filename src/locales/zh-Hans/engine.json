@@ -72,6 +72,7 @@
     "engine.issue.edgeTargetStateless": "关系的目标节点“{node}”没有可供关系作用的状态变量。请给它添加一个状态，或连接另一个节点。",
     "engine.issue.equalityOnContinuous.state": "{symbol} 连续变化，因此对它的 = 或 ≠ 几乎从不成立。请用 ≤ 或 ≥ 比较、使用穿越，或为这个比较设定自己的容差。",
     "engine.issue.equalityOnContinuous.time": "时间连续变化，因此对它的 = 或 ≠ 几乎从不成立。请用 ≤ 或 ≥ 比较、使用穿越，或为这个比较设定自己的容差。",
+    "engine.issue.fittedPartOutOfDate": "{owner, select, node {节点 {part} 的程序} part {节点 {part} 的自身部分} relationship {关系 {part}} other {{part}}} 的拟合版本是按部件的早期版本拟合的，因此其方程可能已不再代表它。请重新拟合，或注明理由忽略此提示。",
     "engine.issue.fittedRequiresMissing": "{parts} 中正在使用拟合版本，但文件的 requires 中没有列出“fittedParts”，因此在添加此功能之前的 Konjugate 会运行实时部分，而不是拒绝该文件。在这里保存模型会添加它。",
     "engine.issue.fittedVersionInvalid.equation": "{owner, select, node {节点 {part} 的程序} part {节点 {part} 的自身部分} relationship {关系 {part}} other {{part}}} 的输出“{key}”的拟合方程不是 Konjugate 能够求值的方程。",
     "engine.issue.fittedVersionInvalid.equationMissing": "{owner, select, node {节点 {part} 的程序} part {节点 {part} 的自身部分} relationship {关系 {part}} other {{part}}} 的拟合版本正在使用，但没有输出“{key}”的方程。",

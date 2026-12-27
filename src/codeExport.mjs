@@ -38,6 +38,7 @@ import { parseUnit } from './units.mjs';
 import { loopedLines, resetArrayLoopNames, oneEndedComparisonKey, patternExpressionEnds, canonicalPatternComparison, patternSymbolTexts, patternArraySetupLines, emitPatternContribution } from './arrayLoops.mjs';
 import { arrayMemberName, arrayMembers, canonicalJson, expandMember, memberCount } from './relationshipArrays.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
+import { fittedForExport } from './fittedLowering.mjs';
 
 // The Rosenbrock methods, Rodas4 and Rodas5P: the same machinery (Jacobian, linear algebra, controller, events), their steps apart.
 const isRosenbrock = (method) => method === 'rodas4' || method === 'rodas5p';
@@ -1325,11 +1326,18 @@ export function buildModel(sourceDocument, options = {}) {
     }
     // Stored parameter schedules, one table per shared parameter however many parameters link to it.
     const schedules = { list: [], byKey: new Map() };
+    // A fitted node program's values set into its Update states at the run's start, as the engine sets them (src/fittedLowering.mjs marks
+    // each lowered part with its place in the engine's order).
+    const fittedStarts = [];
+    const fittedStart = (order, task) => {
+        if (Number.isInteger(order)) fittedStarts.push({ order, task });
+        return task;
+    };
 
     for (const plan of nodePlans) {
         for (const term of plan.node.sourceTerms ?? []) {
             const programmable = term.implementation != null;
-            (term.setsValue === true ? (plan.updatesOncePerStep ? plan.oncePerStep : plan.algebraic) : plan.contributions).push(buildContribution({
+            (term.setsValue === true ? (plan.updatesOncePerStep ? plan.oncePerStep : plan.algebraic) : plan.contributions).push(fittedStart(term.fittedStart, buildContribution({
                 entityLabel: `source term on node "${plan.node.name}"`, entity: messagePart('codeExport.entity.sourceTerm', { node: plan.node.name }), ownerPlan: plan, alwaysLocal: true, // i18n-ignore: entityLabel names the part in the exported code's comments and in bug errors
                 algebraic: term.setsValue === true,
                 bindings: programmable ? term.implementation.bindings : term.expressionModel.bindings,
@@ -1341,7 +1349,7 @@ export function buildModel(sourceDocument, options = {}) {
                 identifierField: programmable ? 'key' : 'symbol',
                 owner: { id: term.id, text: `node ${plan.node.name}'s own part`, seed: term.implementation?.seed ?? 0 },
                 editorTarget: { targetType: 'sourceTerm', nodeId: plan.node.id, termId: term.id }
-            }, stateRecord, schedules));
+            }, stateRecord, schedules)));
         }
         plan.algebraic = orderAlgebraicTasks(plan);
         if (plan.node.implementation) plan.nodeProvider = buildNodeProvider(plan, stateRecord, schedules, updateStateIds);
@@ -1531,11 +1539,11 @@ export function buildModel(sourceDocument, options = {}) {
         // node's other values (exportKinds refused it in a settling node).
         const setsValue = (stateId) => saidKinds && updateStateIds.has(Number(stateId));
         if (outputPlan) {
-            (setsValue(outputStateId) ? outputPlan.oncePerStep : outputPlan.contributions).push(buildContribution({
+            (setsValue(outputStateId) ? outputPlan.oncePerStep : outputPlan.contributions).push(fittedStart(edge.fittedStart, buildContribution({
                 entityLabel: `relationship "${edge.name}"`, entity: messagePart('codeExport.entity.relationship', { name: edge.name }), ownerPlan: outputPlan, alwaysLocal: false, algebraic: setsValue(outputStateId),
                 bindings, outputStateId, mathJson, implementation: edge.implementation ?? null, negate: false,
                 parameters: edge.parameters ?? [], identifierField, owner, editorTarget: { targetType: 'edge', edgeId: edge.id, ...(edge.arrayId != null ? { arrayId: edge.arrayId } : {}) }, arrayId: edge.arrayId ?? null
-            }, stateRecord, schedules));
+            }, stateRecord, schedules)));
         }
         if (edge.directionality === 'bidirectional') {
             const otherNodeId = outputRole === 'target' ? edge.source.nodeId : edge.target.nodeId;
@@ -1603,7 +1611,51 @@ export function buildModel(sourceDocument, options = {}) {
         }
     }
     const oncePerStep = oncePerStepPlan(nodePlans, stateRecord, settleUpdateIds, options);
-    return { nodePlans, globalStateCount: globalIndex, stateRecord, stateOwnerNodeIndex, schedules: schedules.list, updateStateIds, oncePerStep, relationshipResets, patternArrays };
+    return { nodePlans, globalStateCount: globalIndex, stateRecord, stateOwnerNodeIndex, schedules: schedules.list, updateStateIds, oncePerStep, relationshipResets, patternArrays,
+        fittedStarts: fittedStarts.sort((left, right) => left.order - right.order).map(({ task }) => task) };
+}
+
+// A fitted node program's values set into its Update states at a fresh run's start, after the Updates are settled, each from the states
+// as the ones before it left them, as the engine's applyFittedStartValues sets them. Each task reads the names its own place in the step
+// gives it (`state`, `snapshot`, `read` and its time), all the states at the start here. `state` names the program's state vector.
+export function cppFittedStartLines(model, { state = 'globalState', indent = '    ' } = {}) {
+    if (!model.fittedStarts?.length) return '';
+    const inner = `${indent}    `;
+    return [
+        `${indent}// Fitted node programs' values into their Update states at the start, as the live programs set theirs.`,
+        ...model.fittedStarts.map((task) => [
+            `${indent}{`,
+            `${inner}[[maybe_unused]] const std::vector<double> read = ${state};`,
+            `${inner}[[maybe_unused]] const std::vector<double>& snapshot = read;`,
+            `${inner}[[maybe_unused]] double state[${task.plan.node.states.length}] = { ${task.plan.node.states.map((entry) => `read[${model.stateRecord.get(entry.id).globalIndex}]`).join(', ')} };`,
+            `${inner}[[maybe_unused]] const double stepTime = 0.0;`,
+            `${inner}[[maybe_unused]] const double algebraicTime = 0.0;`,
+            ...commentLines(task.symbols, inner, '//'),
+            `${inner}const double startValue = ${emitExpression(compileExpressionNode(task.mathJson), symbolTexts(task.symbols, 'cpp'), cppOperators)};`,
+            `${inner}if (!std::isfinite(startValue)) throw std::runtime_error("A fitted part's start value is not a finite number.");`,
+            `${inner}${state}[${task.outputGlobalIndex ?? model.stateRecord.get(task.outputStateId).globalIndex}] = startValue;`,
+            `${indent}}`
+        ].join('\n'))
+    ].join('\n');
+}
+
+function pythonFittedStartLines(model) {
+    if (!model.fittedStarts?.length) return '';
+    const indent = '    ';
+    return [
+        `${indent}# Fitted node programs' values into their Update states at the start, as the live programs set theirs.`,
+        ...model.fittedStarts.map((task) => [
+            `${indent}read = list(global_state)`,
+            `${indent}snapshot = read`,
+            `${indent}state = [${task.plan.node.states.map((entry) => `read[${model.stateRecord.get(entry.id).globalIndex}]`).join(', ')}]`,
+            `${indent}step_time = 0.0`,
+            `${indent}algebraic_time = 0.0`,
+            ...commentLines(task.symbols, indent, '#'),
+            `${indent}start_value = ${emitExpression(compileExpressionNode(task.mathJson), symbolTexts(task.symbols, 'python'), pythonOperators)}`,
+            `${indent}if not math.isfinite(start_value): raise RuntimeError("A fitted part's start value is not a finite number.")`,
+            `${indent}global_state[${task.outputGlobalIndex ?? model.stateRecord.get(task.outputStateId).globalIndex}] = start_value`
+        ].join('\n'))
+    ].join('\n');
 }
 
 // The Updates worked out once per step, in the engine's order (each node in turn, its own terms then the relationships setting its
@@ -2536,8 +2588,10 @@ export function refuseFmuNodes(document) {
     if (node) throw new LocalizedError('codeExport.fmuNode', { node: node.name });
 }
 
-export function generateStandaloneProgram(document, kind, options = {}) {
+export function generateStandaloneProgram(sourceDocument, kind, options = {}) {
     if (kind !== 'cpp' && kind !== 'python') throw new Error(`Unknown export kind "${kind}" -- expected "cpp" or "python".`); // i18n-ignore: for the code calling it (misuse of an API), not for a person
+    // Parts in use as their fitted versions, and those it cannot write live that have one, written as their equations (src/fittedLowering.mjs).
+    const { document } = fittedForExport(sourceDocument, kind);
     refuseFmuNodes(document);
     resetArrayLoopNames();
     const parallelism = options.parallelism ?? 'serial';
@@ -4162,6 +4216,7 @@ function generateCpp(model, providers, meta, document) {
         `    std::vector<double> globalState = { ${initialStateLiterals(model)} };`,
         ...cppProgramStartAndInstant(model, providerInfo),
         cppSettleLines(model, providerInfo),
+        ...[cppFittedStartLines(model)].filter(Boolean),
         outputSetupLines.join('\n'),
         '    writeRow(0);',
         ...(meta.method !== 'nodeByNode' ? cppWholeModelLoopLines(model, providers, providerInfo, meta) : [
@@ -5273,6 +5328,7 @@ function generatePython(model, providers, meta, document) {
         `    global_state = [${initialStateLiterals(model)}]`,
         ...pythonProgramStartAndInstant(model, providerInfo),
         pythonSettleLines(model, providerInfo),
+        ...[pythonFittedStartLines(model)].filter(Boolean),
         outputSetupLines.join('\n'),
         '    write_row(0)',
         ...(meta.method !== 'nodeByNode' ? pythonWholeModelLoopLines(model, providers, providerInfo, meta, isMpi) : [

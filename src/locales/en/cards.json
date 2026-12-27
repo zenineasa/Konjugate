@@ -1279,5 +1279,12 @@
     "cards.fitted.dialog.problem.deviation": "The standard deviation of {key} must be another output that is not fitted itself.",
     "cards.fitted.dialog.problem.runs": "Make at least 4 runs.",
     "cards.fitted.dialog.problem.settle": "Give the settling a run time above 0, a stretch no longer than it, and a tolerance above 0.",
-    "cards.fitted.dialog.equationOf": "The equation of {output}"
+    "cards.fitted.dialog.equationOf": "The equation of {output}",
+    "cards.fitted.outOfDate": "Fitted to an earlier version of this part: its equations may no longer stand for it. Fit it again to run the same plan on the part as it is now.",
+    "cards.fitted.dismiss": "Dismiss…",
+    "cards.fitted.dismissReason": "Why the fit still stands",
+    "cards.fitted.dismissConfirm": "Dismiss",
+    "cards.fitted.dismissed": "Fitted to an earlier version of this part; dismissed: {reason}",
+    "cards.fitted.dismissedStatus": "Kept the fitted version of {part} for this version of it",
+    "cards.fitted.dialog.changedSetAside": "{count, plural, one {The part changed since its fit, so its # run is set aside: Start runs the same plan on the part as it is now.} other {The part changed since its fit, so its # runs are set aside: Start runs the same plan on the part as it is now.}}"
 }

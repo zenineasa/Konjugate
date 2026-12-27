@@ -19,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { encodeProjectFile } from '../../src/projectFile.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
 import { decodeValidationReport } from '../../src/reportProtocol.mjs';
+import { fittedFingerprint, fittedOutOfDate, fittedSource } from '../../src/fittedParts.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
 const providers = { executionMode: 'inProcess', python: { sdkPath: join(root, 'engine', 'sdk', 'python') } };
@@ -332,8 +333,33 @@ try {
         const ran = await run(unsaid);
         assert.equal(ran.code, 0, ran.diagnostics);
         assert.equal(ran.result.stabilityFindings.filter((finding) => finding.code === 'fittedInputOutOfRange').length, 1, 'Run with its fitted version.');
+        // Fingerprints (stage 5): the engine works out the page's fingerprint, a source in other scripts included; a changed program is
+        // warned out of date until it is fitted again or dismissed with a reason for that version of it.
+        const outOfDate = async (model) => (await issues(model)).filter((issue) => issue.code === 'fittedPartOutOfDate');
+        const current = sourceAndPart({ kind: 'update', use: 'fitted' });
+        const part = current.nodes[1].implementation;
+        part.source = part.source.replace('class Part', '# A part in °C, ünïcode and 😀\nclass Part');
+        part.fitted.source = fittedSource(part, '2.4.0');
+        assert.equal(fittedOutOfDate(part), false);
+        assert.deepEqual(await outOfDate(current), [], 'The engine works out the same fingerprint as the page.');
+        const fmu = sourceAndPart({ kind: 'update', use: 'live' });
+        Object.assign(fmu.nodes[1].implementation, { fmuSha256: 'ab'.repeat(32), fmuId: 'guid', fmuVersion: '1.2' });
+        fmu.nodes[1].implementation.fitted.source = fittedSource(fmu.nodes[1].implementation);
+        assert.deepEqual(await outOfDate(fmu), [], 'With an FMU\'s fields too.');
+        part.source = part.source.replace('2 * x.u', '3 * x.u');
+        assert.equal(fittedOutOfDate(part), true);
+        const [changed] = await outOfDate(current);
+        assert.ok(changed && changed.severity === 'warning', 'A changed program makes its fit out of date.');
+        assert.match(changed.message, /The fitted version of node Part's program was fitted to an earlier version of the part/);
+        part.fitted.dismissed = { fingerprint: fittedFingerprint(part), reason: 'Only a comment changed.' };
+        assert.equal(fittedOutOfDate(part), false);
+        assert.deepEqual(await outOfDate(current), [], 'Dismissed for this version of the part.');
+        part.source = part.source.replace('3 * x.u', '4 * x.u');
+        assert.equal((await outOfDate(current)).length, 1, 'A dismissal is for the version it was given for.');
+        const unrecorded = sourceAndPart({ kind: 'update', use: 'fitted' });
+        assert.deepEqual(await outOfDate(unrecorded), [], 'A fit with no recorded fingerprint is not called out of date.');
     }
-    console.log(`Fitted parts: ${compared} samples of live and fitted parts agree under node by node, Adaptive and Stiff; ranges warn, stop and refuse.`);
+    console.log(`Fitted parts: ${compared} samples of live and fitted parts agree under node by node, Adaptive and Stiff; ranges warn, stop and refuse; fingerprints agree with the page and a changed part is warned out of date.`);
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

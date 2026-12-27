@@ -374,6 +374,15 @@ test('binding transforms generate a TransformedFmuProvider wrapper, strip bindin
         assert.match(linear.source, /TransformedFmuProvider/);
         assert.match(linear.source, /\(2\.0\) \* raw \+ \(-1\.0\)/);
         assert.equal(linear.bindings[0].transform, undefined, 'transform stripped from engine bindings');
+        // In use as its fitted version, the engine's lowering applies the transform to the fitted equations' inputs, so it is kept.
+        const fitted = { use: 'fitted', inputs: [{ key: 'k', minimum: 0, maximum: 1 }], outputs: [{ key: 'decayLevel', equation: { latex: 'k', mathJson: 'k' } }] };
+        const fittedLinear = await resolveFmiSource({
+            kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version, fitted,
+            bindings: [{ key: 'k', kind: 'state', stateId: 11, transform: { factor: 2, offset: -1, from: 'linear' } }],
+            outputs: [{ key: 'decayLevel', stateId: 12 }]
+        }, directory);
+        assert.deepEqual(fittedLinear.bindings[0].transform, { factor: 2, offset: -1, from: 'linear' });
+        assert.equal(fittedLinear.fitted, fitted);
 
         const mapped = await resolveFmiSource({
             kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,

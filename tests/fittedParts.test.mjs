@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeProjectContent, encodeProjectContent } from '../src/browserProjectCodec.mjs';
-import { fittedInUse, fittedPartsRequirement, modelUsesFittedParts, requiresWithFittedParts } from '../src/fittedParts.mjs';
+import { fittedChanged, fittedFingerprint, fittedInUse, fittedOutOfDate, fittedPartsRequirement, fittedSource, modelUsesFittedParts, requiresWithFittedParts, withFittedWhereCannotRun } from '../src/fittedParts.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument } from '../src/modelCodec.mjs';
 import { documentRequires } from '../src/nodeProgram.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
@@ -98,4 +98,49 @@ test('the file layer and the web edition\'s codec keep it: saved, reopened and s
     assert.equal((await decodeProjectContent(bytes)).content, text, 'The web edition reads what the desktop wrote.');
     assert.equal((await decodeProjectBundle(browserBytes)).content, text, 'The desktop reads what the web edition wrote.');
     assert.deepEqual(JSON.parse(browserContent).nodes[0].implementation.fitted, fittedObject('fitted'));
+});
+
+test('where a part cannot run live, its usable fitted version runs, and the parts switched are named; nothing else changes', () => {
+    const document = project('live');
+    // Python cannot run here, in this test: the node program and the relationship switch; the own part, a C++ program, runs live.
+    const fmu = (implementation) => implementation?.kind === 'python';
+    const { document: switched, parts } = withFittedWhereCannotRun(document, fmu);
+    assert.notEqual(switched, document);
+    assert.equal(document.nodes[0].implementation.fitted.use, 'live', 'The model itself is not changed.');
+    assert.equal(switched.nodes[0].implementation.fitted.use, 'fitted');
+    assert.equal(switched.edges[0].implementation.fitted.use, 'fitted');
+    assert.equal(switched.nodes[0].sourceTerms[0].implementation.fitted.use, 'live');
+    assert.deepEqual(parts.map((part) => part.kind).sort(), ['node', 'relationship']);
+    assert.ok(switched.requires.includes(fittedPartsRequirement));
+    assert.equal(withFittedWhereCannotRun(document, () => false).document, document, 'Nothing to switch: the same object.');
+    // An FMU node run as its fitted version needs nothing of the host for its FMU: the run's copy does not ask the engine for it.
+    const withFmu = { ...structuredClone(document), requires: ['fmuAttachments', 'fmuStartValues', 'bindingTransforms'] };
+    withFmu.nodes[0].implementation = { ...withFmu.nodes[0].implementation, kind: 'fmi', fmuId: '{x}', fmuVersion: '1', fmuSha256: 'ab'.repeat(32) };
+    const fmuRun = withFittedWhereCannotRun(withFmu, (implementation) => implementation?.kind === 'fmi').document;
+    assert.deepEqual(fmuRun.requires, [fittedPartsRequirement]);
+    assert.deepEqual(withFmu.requires, ['fmuAttachments', 'fmuStartValues', 'bindingTransforms'], 'The model itself keeps them.');
+    assert.deepEqual(withFittedWhereCannotRun(withFmu, () => false).document.requires, withFmu.requires, 'A live FMU still needs them.');
+    const noEquation = project('live');
+    noEquation.nodes[0].implementation.fitted.outputs[0].equation = undefined;
+    assert.ok(!withFittedWhereCannotRun(noEquation, fmu).parts.some((part) => part.kind === 'node'), 'A fit with no equation cannot stand in.');
+});
+
+test('a fit records what the part was; a changed part is out of date until fitted again or dismissed for that version', () => {
+    const implementation = { kind: 'cpp', providerApiVersion: 2, source: 'int a; // °C', bindings: [{ key: 'x', kind: 'state', stateId: 1 }], fitted: fittedObject('fitted') };
+    const fingerprint = fittedFingerprint(implementation);
+    assert.match(fingerprint, /^fnv1a64:[0-9a-f]{16}$/);
+    assert.equal(fittedFingerprint({ ...implementation, bindings: [] }), fingerprint, 'Wiring is not in it.');
+    assert.notEqual(fittedFingerprint({ ...implementation, providerApiVersion: 1 }), fingerprint, 'The program format is.');
+    assert.notEqual(fittedFingerprint({ ...implementation, fmuSha256: 'ab' }), fingerprint, 'An FMU\'s SHA-256 is.');
+    assert.deepEqual(fittedSource(implementation, '2.4.0'), { fingerprint, kind: 'cpp', providerApiVersion: 2, konjugateVersion: '2.4.0' });
+    assert.equal(fittedChanged(implementation), false, 'With no fingerprint recorded, a fit is not called out of date.');
+    implementation.fitted.source = fittedSource(implementation);
+    assert.equal(fittedOutOfDate(implementation), false);
+    implementation.source = 'int b;';
+    assert.equal(fittedOutOfDate(implementation), true);
+    implementation.fitted.dismissed = { fingerprint: fittedFingerprint(implementation), reason: 'renamed only' };
+    assert.equal(fittedChanged(implementation), true);
+    assert.equal(fittedOutOfDate(implementation), false);
+    implementation.source = 'int c;';
+    assert.equal(fittedOutOfDate(implementation), true, 'A dismissal is for the version it was given for.');
 });

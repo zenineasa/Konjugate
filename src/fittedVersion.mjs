@@ -160,10 +160,11 @@ function safeLatex(toLatex, mathJson) {
 
 // The part's `fitted` object from the dialog: its inputs (varied with a range, or held at a value), its outputs (each with the chosen
 // candidate's equation and errors, the candidates kept and the fit's summary, when there is a report), the samples and the plan. `use`
-// stays what the part said (live for a new one), and anything else the part kept (its source fingerprint) is kept. `report` is fitTable's
+// stays what the part said (live for a new one); `source` is what the runs were made from (fittedSource in src/fittedParts.mjs), the
+// previous fit's when not given, and a dismissal of the previous fit being out of date is not kept. `report` is fitTable's
 // (or null before a fit); `choices` names the candidate chosen for an output ({ key: id }), the preselected one otherwise; `toLatex`
 // writes a candidate's MathJSON as LaTeX.
-export function fittedObject({ previous = null, inputs, outputs, outsideRange = 'warn', plan, samples = [], report = null, choices = {}, toLatex = null }) {
+export function fittedObject({ previous = null, inputs, outputs, outsideRange = 'warn', plan, samples = [], report = null, choices = {}, toLatex = null, source = null }) {
     const fittedOutputs = outputs.filter((output) => output.fit).map((output) => {
         const entry = { key: output.key, unit: output.unit ?? '', ...(output.standardDeviation ? { standardDeviation: output.standardDeviation } : {}) };
         const outputReport = (report?.outputs ?? []).find((candidate) => candidate.key === output.key);
@@ -182,7 +183,9 @@ export function fittedObject({ previous = null, inputs, outputs, outsideRange = 
             candidates: keptCandidates(outputReport, chosen.id, toLatex)
         };
     });
-    const { use = 'live', source } = previous ?? {};
+    // What the runs were made from (fittedSource): given, or the previous fit's. A dismissal of an earlier fit being out of date goes.
+    const use = previous?.use ?? 'live';
+    source ??= previous?.source ?? null;
     return {
         use,
         ...(outsideRange && outsideRange !== 'warn' ? { outsideRange } : {}),

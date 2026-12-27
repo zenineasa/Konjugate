@@ -28,7 +28,7 @@ export function requiresWithFittedParts(previous, nodes, edges = []) {
 }
 
 // Whether an implementation has a fitted version that can stand in for it: every output it fits has an equation.
-const usableFitted = (implementation) => Boolean(implementation?.fitted?.outputs?.length) && implementation.fitted.outputs.every((output) => output.equation?.mathJson !== undefined);
+export const usableFitted = (implementation) => Boolean(implementation?.fitted?.outputs?.length) && implementation.fitted.outputs.every((output) => output.equation?.mathJson !== undefined);
 
 // Whether a document has a part with a fitted version that can be used.
 export function documentHasFittedVersions(document) {
@@ -57,3 +57,73 @@ export function withFittedUse(document, mode, only = null) {
     else delete copy.requires;
     return copy;
 }
+
+// The model with every part that has a usable fitted version, and that `cannotRun(implementation)` says cannot run live here, in use as
+// its fitted version (docs/proposals/fittedParts.md, "Where live cannot run"): { document, parts }, `parts` the names of those switched,
+// each as "node X", "node X's own part" or "relationship X" would be said, given as { kind, name }. The same object when none is.
+export function withFittedWhereCannotRun(document, cannotRun) {
+    const parts = [];
+    let copy = document;
+    const visit = (path, implementation, part) => {
+        if (!implementation?.fitted || fittedInUse(implementation) || !usableFitted(implementation) || !cannotRun(implementation)) return;
+        if (copy === document) copy = structuredClone(document);
+        path(copy).fitted.use = 'fitted';
+        parts.push(part);
+    };
+    for (const [nodeIndex, node] of (document.nodes ?? []).entries()) {
+        if (node.enabled === false) continue;
+        visit((model) => model.nodes[nodeIndex].implementation, node.implementation, { kind: 'node', name: node.name });
+        for (const [termIndex, term] of (node.sourceTerms ?? []).entries()) {
+            visit((model) => model.nodes[nodeIndex].sourceTerms[termIndex].implementation, term.implementation, { kind: 'ownPart', name: node.name });
+        }
+    }
+    for (const [edgeIndex, edge] of (document.edges ?? []).entries()) visit((model) => model.edges[edgeIndex].implementation, edge.implementation, { kind: 'relationship', name: edge.name });
+    if (copy !== document) {
+        const requires = requiresWithFittedParts(copy.requires, copy.nodes, copy.edges);
+        if (requires.length) copy.requires = requires;
+    }
+    // What a file needs of the host for its FMUs (their start values, kept archives and binding transforms, src/nodeProgram.mjs) is the
+    // host's to apply before the engine sees the model, as the desktop's FMU resolver does. When every FMU node runs as its fitted version
+    // there is no FMU to apply them to, and the fitted versions read the transforms themselves, so the engine is not given them.
+    const fmuNodes = (copy.nodes ?? []).filter((node) => node.enabled !== false && node.implementation?.kind === 'fmi');
+    if (fmuNodes.length && fmuNodes.every((node) => fittedInUse(node.implementation)) && (copy.requires ?? []).some((entry) => fmuHostRequirements.has(entry))) {
+        if (copy === document) copy = structuredClone(document);
+        copy.requires = copy.requires.filter((entry) => !fmuHostRequirements.has(entry));
+        if (!copy.requires.length) delete copy.requires;
+    }
+    return { document: copy, parts };
+}
+const fmuHostRequirements = new Set(['fmuStartValues', 'fmuAttachments', 'bindingTransforms']);
+
+// ---- Fingerprints (docs/proposals/fittedParts.md, "When the live part changes") ----------------------------------------------------------
+// What a fit was made from: the live part's kind and program format, its source, an FMU's SHA-256 and the id and version it is linked by,
+// and a plugin's id and version, joined by NUL and hashed with 64-bit FNV-1a over their UTF-8 bytes. The engine's validator works out the
+// same hash (fittedFingerprint in engine/src/modelValidator.cpp), so the desktop, the web edition and the command line agree on whether a
+// fit is out of date. Wiring (bindings, outputs) is not in it: a fit is of the part, whatever it is bound to.
+const fingerprintFields = ['kind', 'providerApiVersion', 'source', 'fmuSha256', 'fmuId', 'fmuVersion', 'pluginId', 'pluginVersion'];
+
+export function fittedFingerprint(implementation) {
+    const text = fingerprintFields.map((field) => (implementation?.[field] === undefined || implementation?.[field] === null ? '' : String(implementation[field]))).join('\u0000');
+    let hash = 0xcbf29ce484222325n;
+    for (const byte of new TextEncoder().encode(text)) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+    return `fnv1a64:${hash.toString(16).padStart(16, '0')}`;
+}
+
+// The `source` a fit records: the fingerprint, with what it was made from in words a person can read, and the Konjugate that made it.
+export function fittedSource(implementation, konjugateVersion = '') {
+    return {
+        fingerprint: fittedFingerprint(implementation),
+        kind: implementation?.kind ?? '',
+        ...(implementation?.providerApiVersion !== undefined ? { providerApiVersion: implementation.providerApiVersion } : {}),
+        ...(implementation?.fmuSha256 ? { fmuSha256: implementation.fmuSha256 } : {}),
+        ...(implementation?.pluginId ? { pluginId: implementation.pluginId, pluginVersion: implementation.pluginVersion ?? '' } : {}),
+        ...(konjugateVersion ? { konjugateVersion } : {})
+    };
+}
+
+// Whether a part's fit was made from another version of it: its recorded fingerprint differs from the part's now. A fit recorded before
+// fingerprints were kept has none, and is not called out of date.
+export const fittedChanged = (implementation) => Boolean(implementation?.fitted?.source?.fingerprint) && implementation.fitted.source.fingerprint !== fittedFingerprint(implementation);
+
+// Out of date and not dismissed for this version of the part (a dismissal is kept with the fingerprint it was given for, and a reason).
+export const fittedOutOfDate = (implementation) => fittedChanged(implementation) && implementation.fitted.dismissed?.fingerprint !== fittedFingerprint(implementation);

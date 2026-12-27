@@ -109,6 +109,7 @@ export const engineTestScripts = [
     ['scripts/checkNodeProviderExample.mjs'],
     ['tests/engine/programRewrites.mjs', withEngine],
     ['tests/engine/fittedParts.mjs', withEngine],
+    ['tests/engine/fittedLowering.mjs', withEngine],
     ['tests/engine/fitTable.mjs', withEngine],
     ['tests/engine/fittedBench.mjs', withEngine],
     ['tests/engine/writeInCpp.mjs', withEngine],

@@ -72,6 +72,7 @@
     "engine.issue.edgeTargetStateless": "관계의 대상 노드 “{node}”에 관계가 작용할 상태 변수가 없습니다. 상태를 추가하거나 다른 노드를 연결하십시오.",
     "engine.issue.equalityOnContinuous.state": "{symbol}은(는) 연속적으로 변하므로 이에 대한 = 또는 ≠는 거의 성립하지 않습니다. ≤ 또는 ≥로 비교하거나, 통과를 쓰거나, 비교에 고유한 허용오차를 주십시오.",
     "engine.issue.equalityOnContinuous.time": "시간은 연속적으로 변하므로 시간에 대한 = 또는 ≠는 거의 성립하지 않습니다. ≤ 또는 ≥로 비교하거나, 통과를 쓰거나, 비교에 고유한 허용오차를 주십시오.",
+    "engine.issue.fittedPartOutOfDate": "{owner, select, node {노드 {part}의 프로그램} part {노드 {part}의 자체 부분} relationship {관계 {part}} other {{part}}}의 피팅 버전은 부품의 이전 버전에 피팅되어, 방정식이 더 이상 부품을 나타내지 않을 수 있습니다. 다시 피팅하거나 이유와 함께 이 경고를 무시하세요.",
     "engine.issue.fittedRequiresMissing": "{parts}에서 피팅 버전이 사용 중이지만 파일의 requires에 \"fittedParts\"가 없어, 이 기능 이전의 Konjugate는 파일을 거부하지 않고 라이브 부분을 실행합니다. 여기서 모델을 저장하면 추가됩니다.",
     "engine.issue.fittedVersionInvalid.equation": "{owner, select, node {노드 {part}의 프로그램} part {노드 {part}의 자체 부분} relationship {관계 {part}} other {{part}}}의 출력 ‘{key}’에 대한 피팅 방정식은 Konjugate가 계산할 수 있는 방정식이 아닙니다.",
     "engine.issue.fittedVersionInvalid.equationMissing": "{owner, select, node {노드 {part}의 프로그램} part {노드 {part}의 자체 부분} relationship {관계 {part}} other {{part}}}의 피팅 버전이 사용 중이지만 출력 ‘{key}’에 대한 방정식이 없습니다.",

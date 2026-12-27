@@ -72,6 +72,7 @@
     "engine.issue.edgeTargetStateless": "関係の終点ノード「{node}」には、関係が作用する状態変数がありません。状態を追加するか、別のノードを接続してください。",
     "engine.issue.equalityOnContinuous.state": "{symbol} は連続的に変わるため、これに対する = や ≠ はほとんど成り立ちません。≤ や ≥ で比べるか、通過を使うか、比較に独自の許容誤差を設定してください。",
     "engine.issue.equalityOnContinuous.time": "時間は連続的に変わるため、時間に対する = や ≠ はほとんど成り立ちません。≤ や ≥ で比べるか、通過を使うか、比較に独自の許容誤差を設定してください。",
+    "engine.issue.fittedPartOutOfDate": "{owner, select, node {ノード {part} のプログラム} part {ノード {part} の自身の部分} relationship {関係 {part}} other {{part}}} のフィット版は部品の以前のバージョンにフィットしたため、その式はもう部品を表していないかもしれません。再フィットするか、理由を添えてこれを却下してください。",
     "engine.issue.fittedRequiresMissing": "{parts} でフィット版が使用されていますが、ファイルの requires に \"fittedParts\" がありません。そのため、この機能が追加される前の Konjugate は、ファイルを拒否せずにライブの部分を実行してしまいます。ここでモデルを保存すると追加されます。",
     "engine.issue.fittedVersionInvalid.equation": "{owner, select, node {ノード {part} のプログラム} part {ノード {part} の自身の部分} relationship {関係 {part}} other {{part}}} の出力「{key}」のフィット式は、Konjugate が評価できる式ではありません。",
     "engine.issue.fittedVersionInvalid.equationMissing": "{owner, select, node {ノード {part} のプログラム} part {ノード {part} の自身の部分} relationship {関係 {part}} other {{part}}} のフィット版は使用中ですが、出力「{key}」の式がありません。",

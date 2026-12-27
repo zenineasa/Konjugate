@@ -77,6 +77,8 @@
     "dialogs.exportCode.exported": "{file} exporté",
     "dialogs.exportCode.exposeThem": "Les exposer",
     "dialogs.exportCode.exposeThemTitle": "Faire de chaque paramètre constant un paramètre exposé de ce modèle, ajustable par l’hôte d’une FMU et défini pour chaque instance placée",
+    "dialogs.exportCode.fittedInUse": "{count, plural, one {{parts} est écrit sous sa version ajustée.} many {{parts} sont écrits sous leurs versions ajustées.} other {{parts} sont écrits sous leurs versions ajustées.}}",
+    "dialogs.exportCode.fittedInstead": "{count, plural, one {{parts} est écrit sous sa version ajustée : l’export ne peut pas écrire la partie elle-même.} many {{parts} sont écrits sous leurs versions ajustées : l’export ne peut pas écrire les parties elles-mêmes.} other {{parts} sont écrits sous leurs versions ajustées : l’export ne peut pas écrire les parties elles-mêmes.}}",
     "dialogs.exportCode.fmuDescription": "Une simulation de ce modèle sous forme de Functional Mock-up Unit que d’autres outils peuvent exécuter (Simulink, Dymola, OpenModelica, FMPy, ou Konjugate lui-même), avec les résultats numériques propres à Konjugate.",
     "dialogs.exportCode.fmuFailed": "L’exportation de la FMU a échoué.",
     "dialogs.exportCode.fmuFmi20": "FMU (FMI 2.0 Co-Simulation)",

@@ -28,6 +28,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseModelDescription } from './fmiModelDescription.mjs';
 import { chooseInstalledFmuBinary, describeChosenBinary } from './fmiBinary.mjs';
+import { fittedInUse } from './fittedParts.mjs';
 import { bindingTransformsRequirement, fmuAttachmentsRequirement, fmuStartValuesRequirement } from './nodeProgram.mjs';
 import { contentForEngine } from './components.mjs';
 import { installedFmuArchive } from './fmuPackage.mjs';
@@ -354,8 +355,11 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
             throw new FmiResolutionError('fmiResolver.startMissing', { name: description.modelName, causality: variable.causality, variable: variable.name }, 'FMU_BINDING_MISSING');
         }
     }
-    // A value of its own goes to the engine as a value binding, which fills the given variable's port when the run starts.
-    const engineBindings = bindings.map(({ transform: _transform, ...rest }) => rest.kind === 'value' ? { key: rest.key, kind: 'value', value: rest.value } : rest);
+    // A value of its own goes to the engine as a value binding, which fills the given variable's port when the run starts. A part in
+    // use as its fitted version keeps its transforms, which the engine's lowering applies to the equations' inputs (src/fittedParts.cpp).
+    const keepTransforms = fittedInUse(implementation);
+    const engineBindings = bindings.map(({ transform, ...rest }) => rest.kind === 'value' ? { key: rest.key, kind: 'value', value: rest.value }
+        : (keepTransforms && transform ? { ...rest, transform } : rest));
 
     const outputs = Array.isArray(implementation.outputs) ? implementation.outputs : [];
     const declaredOutputKeys = new Set(outputs.map((output) => output.key));

@@ -363,5 +363,10 @@
     "programConversion.cppMembers": "Its class has members of its own: a value it changes is memory (k::Memory); a fixed table can stay a member, set in initialize().",
     "programConversion.olderFormat": "Older program format: held under Runge–Kutta 4 and the adaptive methods.",
     "programConversion.pythonAttributes": "Its __init__() sets attributes of its own: a value it changes is memory (Memory); a fixed table can be set in initialize().",
-    "programConversion.unknownShape": "This program is not of a shape the converter knows: its ports are declared above, and the older program is kept, commented, below them."
+    "programConversion.unknownShape": "This program is not of a shape the converter knows: its ports are declared above, and the older program is kept, commented, below them.",
+    "codeExport.fittedOutsideRange": "The fitted version of {part} stops the run or refuses the step when an input leaves its range, which an export does not check: export blocked. Choose “Warn and continue” for it in Fit again… to export it.",
+    "codeExport.fittedUnits": "The fitted version of {part} cannot be written: {detail}.",
+    "codeExport.fittedMapTransform": "The fitted version of {part} cannot read its input “{key}”, whose binding maps values one by one: export blocked. Run {part} live, or bind “{key}” without the mapping.",
+    "codeExport.fittedValueNotNumber": "The fitted version of {part} gives its input “{key}” a value that is not a finite number: export blocked.",
+    "codeExport.fittedNoEquation": "The fitted version of {part} has no equation for its output “{output}”: export blocked. Fit it again, or keep a fit for every output."
 }

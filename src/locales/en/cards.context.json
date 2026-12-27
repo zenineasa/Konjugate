@@ -633,5 +633,12 @@
     "cards.fitted.dialog.problem.deviation": "Error in the dialog. {key} is the output.",
     "cards.fitted.dialog.problem.runs": "Error in the dialog: Runs is below 4 or not a whole number.",
     "cards.fitted.dialog.problem.settle": "Error in the dialog: the settling fields of a part that remembers.",
-    "cards.fitted.dialog.equationOf": "Accessible name of the chosen candidate's equation, drawn read-only under the candidates list. {output} is the output port."
+    "cards.fitted.dialog.equationOf": "Accessible name of the chosen candidate's equation, drawn read-only under the candidates list. {output} is the output port.",
+    "cards.fitted.outOfDate": "On a part's card, under its fitted version (cards.fitted.heading): the part's program, FMU or plugin changed after it was fitted. “Fit it again” is cards.fitted.refit; use its translation.",
+    "cards.fitted.dismiss": "Link button after cards.fitted.outOfDate: says the fit still stands for this version of the part, asking why (cards.fitted.dismissReason).",
+    "cards.fitted.dismissReason": "Placeholder and label of a short text field: the person's reason the fit still stands although the part changed (a comment edited, say). Kept in the file.",
+    "cards.fitted.dismissConfirm": "Button beside cards.fitted.dismissReason that records the dismissal.",
+    "cards.fitted.dismissed": "On a part's card in place of cards.fitted.outOfDate once dismissed. {reason} is the person's own words, kept as written.",
+    "cards.fitted.dismissedStatus": "Status bar after a dismissal (cards.fitted.dismiss); the change can be undone. {part} names the part.",
+    "cards.fitted.dialog.changedSetAside": "In the Make a fitted version dialog, opened on a part whose program changed since its fit: its earlier runs are not used. “Start” is the Start runs button (cards.fitted.dialog.start2)."
 }

@@ -43,3 +43,11 @@ test('among the bundled examples only the Lorenz-96 ring needs the desktop (its 
     const manifest = JSON.parse(await readFile(join(examplesDirectory, 'manifest.json'), 'utf8'));
     for (const entry of manifest.examples) for (const code of entry.needs ?? []) assert.ok(exampleNeedCodes.includes(code), `${entry.id}: "${code}"`);
 });
+
+test('an FMU or a C++ program with a fitted version needs nothing: the web edition runs the fitted version in its place', () => {
+    const fitted = { use: 'live', inputs: [], outputs: [{ key: 'y', equation: { latex: '1', mathJson: 1 } }] };
+    const model = { nodes: [{ implementation: { kind: 'fmi', fmuId: 'g', fitted } }, { implementation: { kind: 'cpp', source: 'x', fitted } }] };
+    assert.deepEqual(exampleNeeds(model), []);
+    model.nodes[0].implementation.fitted = { ...fitted, outputs: [{ key: 'y' }] };
+    assert.deepEqual(exampleNeeds(model), ['fmu'], 'A fit with no equation yet does not stand in.');
+});

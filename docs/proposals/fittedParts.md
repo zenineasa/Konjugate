@@ -11,7 +11,7 @@ implementation: none
 
 # Fitted versions of expensive parts
 
-**Status: accepted; stages 0 (a spike), 1 (the `fitted` object and the engine evaluating it), 2 (`fitTable`), 3 (the test bench and sampling) and 4 (the dialog and the card) done, stage 5 not yet built.** Where they differ from the design is in [As built](#as-built). The state below was read from master at `ea896d41` on 27 December 2026; each statement about Konjugate names the file it was read from.
+**Status: accepted; stages 0 (a spike), 1 (the `fitted` object and the engine evaluating it), 2 (`fitTable`), 3 (the test bench and sampling), 4 (the dialog and the card) and 5 (the web edition, exports and fingerprints) done.** Where they differ from the design is in [As built](#as-built). The state below was read from master at `ea896d41` on 27 December 2026; each statement about Konjugate names the file it was read from.
 
 ## In short
 
@@ -147,7 +147,7 @@ Opening a project, or editing the live part, compares the part's fingerprint wit
 2. **`fitTable`** (recommendation 6). **Done 27 December 2026** ([As built](#as-built)); with tests on synthetic tables of known forms (a quadratic, an Arrhenius curve, noise of known size), checking that the true form is preselected and its coefficients recovered within their uncertainty.
 3. **The test bench and sampling** (recommendations 4–5). **Done 27 December 2026** ([As built](#as-built)); with tests: a deterministic plan for a seed, resume after cancel, parallel and serial benches giving identical samples, a stateful part settling or reported unsettled.
 4. **The dialog and the card** (recommendation 7). **Done 27 December 2026** ([As built](#as-built)); with interaction scenarios from Make a fitted version… to a run with the fitted part and Compare live and fitted, including a project saved and reopened with both versions.
-5. **Web edition, exports and fingerprints** (recommendations 8–9): a model with an FMU fitted runs in the web edition with the fitted version and says so; code and FMU export write the fitted equations; editing a program makes its fit out of date.
+5. **Web edition, exports and fingerprints** (recommendations 8–9): a model with an FMU fitted runs in the web edition with the fitted version and says so; code and FMU export write the fitted equations; editing a program makes its fit out of date. **Done 27 December 2026** ([As built](#as-built)); with an interaction scenario in the web edition (an FMU node run as its fitted version, the run saying so), the stage 4 scenario extended to a changed program, its warning, a dismissal and a refit, and `tests/engine/fittedLowering.mjs` comparing the exported programs with the engine.
 
 ## As built
 
@@ -187,6 +187,19 @@ Stage 4 (27 December 2026): `src/renderer/fittedVersionDialog.mjs` is the dialog
 - **Compare live and fitted runs this part live and fitted**, every other part as it says, with the active run configuration.
 - **Refit opens the dialog on the runs and choices kept**; rerunning the same plan when the part changes is stage 5.
 - **The dialog needs the engine in the main process**, so the web edition does not offer Make a fitted version…; its card shows a fitted version that exists, with the choice of Live or Fitted. Running it there is stage 5.
+
+Stage 5 (27 December 2026): `src/fittedLowering.mjs` lowers parts in use as fitted in JavaScript as `engine/src/fittedParts.cpp` does, and code export (`src/codeExport.mjs`) and FMU export (`src/fmiCodeGen.mjs`) write the result; `tests/engine/fittedLowering.mjs` runs the page's lowering in the engine, to the bit the engine's own under node by node, Adaptive and Stiff, and compiles C++ and Python exports of every case (rates, Updates, unit conversions, an older-format program, an own state, a shared parameter, a source term and a relationship, two outputs, an FMU node) against the engine's numbers. `withFittedWhereCannotRun` in `src/fittedParts.mjs` makes the run's copy of the model use the fitted version of a part the window cannot run, and the run's status names them. The fingerprint is checked by the engine's validator (`fittedPartOutOfDate`), so the desktop, the web edition, the command line and the MCP server warn alike, and the card says so with **Dismiss…**. As built:
+
+- **The fingerprint is a 64-bit FNV-1a hash, not SHA-256**, of the part's kind, format, source, FMU identity and plugin identity together ([projectSchema.md](../projectSchema.md)). It detects a change, which is all it is for; it is written identically by the page and the engine, which share no hashing library, and an FMU's own SHA-256 is one of its fields.
+- **Refit on a changed part sets the old runs aside and opens on the same plan**; the person presses Start runs, as for a first fit, instead of the runs starting as the dialog opens, so the plan can be changed first. Cancel then keeps nothing, since the old equations would otherwise be kept under the new fingerprint.
+- **Exports do not check ranges.** A fitted version that warns is written and gives the app's numbers without the findings; one that stops or refuses the step is refused, by name.
+- **A fitted Update set once per step from other nodes is refused under a whole-model method**, as the same equation written as a relationship is; a fitted version is held to the rules of what it is written as.
+- **An FMU sets no value at the start.** The desktop resolves an FMU node into an older-format program, which reports at the end of the step, so its fitted version sets nothing at the start, in the app, in the web edition and in exports alike.
+- **The web edition runs a C++ program fitted only where the page cannot build one** (it is not cross-origin isolated); a Python program runs live there.
+- **The page's lowering gives fresh ids** to the relationships and parameter links it adds, where the engine reuses the node's, so the lowered model passes validation as a file; numbers are unchanged.
+- **SSP export carries an FMU node as its FMU**, live, whatever its card says, since the system file holds the FMU itself; every other part is built by FMU export, which writes its fitted version as above.
+- **Validation checks the model as a run will have it**, with a part this window cannot run live as its fitted version, so a fitted FMU node does not stop Start in the web edition; when every FMU node runs as its fitted version, the run's copy drops the host's FMU requirements (`fmuStartValues`, `fmuAttachments`, `bindingTransforms`), as the desktop's FMU resolver does.
+- **An FMU binding's linear `transform` is applied to the fitted equation's input**, as the FMU's resolved program applies it to the port (the bench samples at the port, with no transform); a transform that maps values one by one is refused while the fitted version is in use. Found while building this stage, as was a range check of a held `value` binding in other units, which compared the raw value with the port's range and now compares the port's value.
 
 ## Open questions
 

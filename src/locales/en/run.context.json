@@ -101,5 +101,9 @@
     "run.fittedParts.label": "Run dialog field, shown when a part has a fitted version: whether this run uses parts' fitted versions.",
     "run.fittedParts.asSaid": "Choice: each part runs live or fitted as its card says.",
     "run.fittedParts.fitted": "Choice: every part with a fitted version runs as it, for a quick run.",
-    "run.fittedParts.live": "Choice: every part runs live, for a check run."
+    "run.fittedParts.live": "Choice: every part runs live, for a check run.",
+    "run.fittedParts.instead": "Added to the status after a run in the web edition: parts (an FMU, a C++ program) that cannot run there ran as their fitted versions (equations fitted to the part's runs; cards.fitted.heading). {parts} is a list of run.fittedParts.part.* joined with “and”.",
+    "run.fittedParts.part.node": "A part in a list (run.fittedParts.instead, dialogs.exportCode.fittedInUse): a node whose program has a fitted version. {name} is the node's name.",
+    "run.fittedParts.part.ownPart": "A part in a list (run.fittedParts.instead, dialogs.exportCode.fittedInUse): a node's own part (a term of its state's equation) written as a program. {name} is the node's name.",
+    "run.fittedParts.part.relationship": "A part in a list (run.fittedParts.instead, dialogs.exportCode.fittedInUse): a relationship written as a program. {name} is the relationship's name."
 }

@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <iomanip>
 #include <limits>
@@ -791,6 +793,27 @@ void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
 
 // A reset's condition and value (docs/proposals/resetAtEvent.md), on a node's or a relationship's (`kind` "node" or "edge"): its firing, a
 // condition with an ordering comparison and no = or ≠, and a value, each readable from the symbols its bindings give.
+// What a fit was made from (docs/proposals/fittedParts.md, "When the live part changes"): the part's kind and program format, its
+// source, an FMU's SHA-256, id and version, and a plugin's id and version, joined by NUL and hashed with 64-bit FNV-1a over their bytes,
+// exactly as fittedFingerprint in src/fittedParts.mjs works it out.
+std::string fittedFingerprint(const boost::property_tree::ptree& implementation) {
+    std::string text;
+    bool first = true;
+    for (const char* field : {"kind", "providerApiVersion", "source", "fmuSha256", "fmuId", "fmuVersion", "pluginId", "pluginVersion"}) {
+        if (!first) text.push_back('\0');
+        first = false;
+        text += value(implementation, field);
+    }
+    std::uint64_t hash = 0xCBF29CE484222325ULL;
+    for (const char character : text) {
+        hash ^= static_cast<std::uint8_t>(character);
+        hash *= 0x100000001B3ULL;
+    }
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "fnv1a64:%016llx", static_cast<unsigned long long>(hash));
+    return buffer;
+}
+
 // A part's fitted version (docs/proposals/fittedParts.md): what it says checked against the part it stands in for, whether or not it is
 // in use, so switching to it later finds nothing new wrong. `owner` is node (a node program), part (a node's own part) or relationship.
 void validateFittedVersion(ValidationResult& result, const boost::property_tree::ptree& implementation, const std::string& owner,
@@ -867,6 +890,16 @@ void validateFittedVersion(ValidationResult& result, const boost::property_tree:
             } else if (!problems.empty()) {
                 issue("equation", "The fitted equation of output ‘" + key + "’ of " + phrase + " is not one Konjugate can evaluate.").arguments.text("key", key);
             }
+        }
+    }
+    // Fitted to another version of the part: a warning until it is fitted again, or dismissed with a reason for this version of it.
+    const auto recorded = value(fitted, "source.fingerprint");
+    if (!recorded.empty()) {
+        const auto now = fittedFingerprint(implementation);
+        if (recorded != now && value(fitted, "dismissed.fingerprint") != now) {
+            auto& added = add(result, "fittedPartOutOfDate", "warning", "The fitted version of " + phrase + " was fitted to an earlier version of the part, "
+                "so its equations may no longer stand for it. Fit it again, or dismiss this with a reason.", entityKind, entityId, field);
+            added.arguments.entity("part", entityKind, entityId, name).text("owner", owner);
         }
     }
     if (use != "fitted") return;
@@ -1534,13 +1567,16 @@ ValidationResult validateModel(const ModelSource& source) {
         if (nodeEnabled) {
             if (const auto implementation = node.get_child_optional("implementation")) {
                 const auto kind = value(*implementation, "kind");
-                if (kind != "python" && kind != "cpp") {
+                // An FMU the host has not resolved (the web edition has no FMUs) whose fitted version is in use: its equations run and the
+                // FMU is never loaded (docs/proposals/fittedParts.md, "Where live cannot run"), so it needs no program of its own.
+                const bool fittedFmu = kind == "fmi" && fittedInUse(*implementation);
+                if (kind != "python" && kind != "cpp" && !fittedFmu) {
                     add(result, "nodeProviderKindInvalid", "error",
                         "Computational-node provider implementation kind must be python or cpp.",
                         "node", id, "implementation");
                 }
-                checkProgramVersion(result, *implementation, kind, "node", id, "implementation");
-                if (value(*implementation, "source").empty()) {
+                if (!fittedFmu) checkProgramVersion(result, *implementation, kind, "node", id, "implementation");
+                if (value(*implementation, "source").empty() && !fittedFmu) {
                     add(result, "providerSourceEmpty", "error", "Programmable computational-node providers require inline source.", "node", id, "implementation")
                         .arguments.variant("nodeProgram");
                 }

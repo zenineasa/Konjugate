@@ -12,6 +12,7 @@ import {
     candidateRows, choiceProblems, defaultDegree, defaultSettle, estimatedSeconds, fittedObject, initialInputChoices, initialOutputChoices,
     newPlan, plannedRuns, planMatches, residualsByInput, rowsFitted, suggestedRunCount, coefficientCount, withMoreRuns, withTopUp
 } from '../fittedVersion.mjs';
+import { fittedChanged, fittedSource } from '../fittedParts.mjs';
 import { renderResidualChart } from './resultPlot.mjs';
 
 const $ = (selector) => document.querySelector(selector);
@@ -86,8 +87,11 @@ export class FittedVersionDialog {
     // `units` its ports' units; `values` each input's current value and `ranges` the range its bound state took in the last run;
     // `boundTo` what each input reads, in the model's names; `needsSettling` whether it remembers; `timeStep` the active run's global
     // step; `document()` the project as it is now; `onKeep(fitted)` writes the fitted object into the part.
-    open({ title, part, implementation, units, values, ranges, boundTo = {}, needsSettling, timeStep, document: documentNow, onKeep }) {
+    open({ title, part, implementation, units, values, ranges, boundTo = {}, needsSettling, timeStep, document: documentNow, onKeep, konjugateVersion = '' }) {
         const previous = implementation.fitted ?? null;
+        // Runs of another version of the part are set aside: Start runs the same plan again on the part as it is now.
+        const changed = fittedChanged(implementation);
+        const source = fittedSource(implementation, konjugateVersion);
         const ports = { inputs: [], outputs: [] };
         for (const binding of implementation.bindings ?? []) ports.inputs.push({ key: binding.key, unit: units?.inputs?.[binding.key] ?? '' });
         const outputs = Array.isArray(implementation.outputs) && implementation.outputs.length ? implementation.outputs : implementation.output ? [implementation.output] : [];
@@ -96,13 +100,13 @@ export class FittedVersionDialog {
         const varied = inputs.filter((input) => input.vary).length;
         const settle = previous?.plan?.settle ?? defaultSettle(needsSettling, timeStep);
         this.session = {
-            title, part, previous, boundTo, needsSettling, timeStep, documentNow, onKeep,
+            title, part, previous, boundTo, needsSettling, timeStep, documentNow, onKeep, source, changed,
             inputs, outputs: initialOutputChoices(ports, previous),
             outsideRange: previous?.outsideRange ?? 'warn',
             degree: previous?.plan?.maximumDegree ?? defaultDegree(Math.max(1, varied)),
             runsEdited: Boolean(previous?.plan),
             plan: previous?.plan ?? null,
-            samples: structuredClone(previous?.samples ?? []),
+            samples: changed ? [] : structuredClone(previous?.samples ?? []),
             samplesWritten: true,
             report: null, choices: {}, sampling: false, mode: null, trialTimes: [], secondsPerRun: null,
             form: previous?.plan?.form ? structuredClone(previous.plan.form) : { latex: '', coefficients: [] }
@@ -118,7 +122,7 @@ export class FittedVersionDialog {
         $('#fittedVersionSettleTolerance').value = fieldText(settle.tolerance ?? 1e-6);
         $('#fittedVersionFormLatex').value = this.session.form.latex;
         $('#fittedVersionForms').open = Boolean(this.session.form.latex);
-        $('#fittedVersionError').textContent = '';
+        $('#fittedVersionError').textContent = changed && previous?.samples?.length ? t('cards.fitted.dialog.changedSetAside', { count: previous.samples.length }) : '';
         $('#fittedVersionEstimate').textContent = '';
         $('#fittedVersionResults').hidden = true;
         $('#fittedVersionKeep').disabled = true;
@@ -238,7 +242,7 @@ export class FittedVersionDialog {
     // The fitted object for the runs: what the choices say, with the runs so far.
     working(plan = this.session.plan) {
         const session = this.session;
-        return fittedObject({ previous: session.previous, inputs: session.inputs, outputs: session.outputs, outsideRange: session.outsideRange, plan, samples: session.samples });
+        return fittedObject({ previous: session.previous, inputs: session.inputs, outputs: session.outputs, outsideRange: session.outsideRange, plan, samples: session.samples, source: session.source });
     }
 
     async run(plan, mode, { concurrency } = {}) {
@@ -529,23 +533,24 @@ export class FittedVersionDialog {
         const session = this.session;
         if (!session.report) return;
         const fitted = fittedObject({ previous: session.previous, inputs: session.inputs, outputs: session.outputs, outsideRange: session.outsideRange,
-            plan: session.plan, samples: session.samples, report: session.report, choices: session.choices, toLatex: this.toLatex });
+            plan: session.plan, samples: session.samples, report: session.report, choices: session.choices, toLatex: this.toLatex, source: session.source });
         this.close();
         session.onKeep(fitted, { made: !session.previous?.outputs?.some((output) => output.equation) });
     }
 
     // Closing keeps the runs made, written into the part without a fit, so a later Make a fitted version… goes on from them; unless the
-    // part has a fit of another plan, which they would not match.
+    // part has a fit of another plan, which they would not match, or has changed since its fit.
     cancel() {
         const session = this.session;
         if (!session) return;
         if (session.sampling) this.engine.stopSampling();
         const previousFit = session.previous?.outputs?.some((output) => output.equation);
         const samePlan = session.previous?.plan && session.plan && JSON.stringify(session.previous.plan.ranges) === JSON.stringify(session.plan.ranges);
-        const keepRuns = !session.samplesWritten && session.samples.length && (!previousFit || samePlan);
+        // A part changed since its fit keeps that fit as it was, out of date, rather than its equations beside runs of another version.
+        const keepRuns = !session.changed && !session.samplesWritten && session.samples.length && (!previousFit || samePlan);
         this.close();
         if (keepRuns) {
-            const fitted = fittedObject({ previous: session.previous, inputs: session.inputs, outputs: session.outputs, outsideRange: session.outsideRange, plan: session.plan, samples: session.samples });
+            const fitted = fittedObject({ previous: session.previous, inputs: session.inputs, outputs: session.outputs, outsideRange: session.outsideRange, plan: session.plan, samples: session.samples, source: session.source });
             if (fitted.use === 'fitted' && !fitted.outputs.every((output) => output.equation)) fitted.use = 'live';
             session.onKeep(fitted, { runsOnly: true });
         }

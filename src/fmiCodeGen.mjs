@@ -21,12 +21,13 @@ import { integrationMethod, methodOf } from './integrationMethods.mjs';
 import {
     buildModel, collectProviders, cppExplicitFmuPieces, cppScheduleLines, cppSdkNamespace, cppSdkNodeNamespace, cppStiffFmuPieces, doubleLiteral,
     cppAlgebraicLines, cppNodeSubstepLines, emitCppAlgebraicTask, emitCppProviderContribution, emitCppRegularContribution, stripLeadingCppInclude,
-    arrayProgramTableLines, cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
+    arrayProgramTableLines, cppFittedStartLines, cppProgramAdvanceLines, cppProgramInstantLines, cppProgramStartLines, emitCppNodeProgram, programEntries, programRuntimeCpp,
     cppOncePerStepLines, emitCppNodeProvider, refuseFmuNodes, shareProgramInstances, symbolText, updateStateIndexes, cppResetDeclarations, cppResetBoundaryLines,
     cppResetEndLines, hasRelationshipResets, hasResets, cppNodeResetPieces, cppResetBeforeCommitLines, cppNoinlineDefinition, withAsInterpretedDefinition
 } from './codeExport.mjs';
 import { resetsCpp } from './integratorSources.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
+import { fittedForExport } from './fittedLowering.mjs';
 import { programSdkCpp } from './programSdkSources.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 
@@ -384,7 +385,9 @@ function cppInitialNodeOutputLines(model, providerInfo) {
 // A run method's name in an export error, said in the reader's language (codeExport.method.*); one it does not know, as it is written.
 const methodName = (method) => (integrationMethod(method) ? messagePart(`codeExport.method.${method}`) : `“${method}”`);
 
-export function generateFmiModel(document, { fmuInterface = null, rounding = 'engine' } = {}) {
+export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding = 'engine' } = {}) {
+    // Parts in use as their fitted versions, and those an FMU cannot carry live that have one, written as their equations (src/fittedLowering.mjs).
+    const { document } = fittedForExport(sourceDocument, 'cpp');
     refuseFmuNodes(document);
     resetArrayLoopNames();
     if (fmuInterface?.problems?.length) throw new LocalizedError('fmiExport.interfaceProblems', { problems: fmuInterface.problems.join(' ') });
@@ -668,6 +671,8 @@ export function generateFmiModel(document, { fmuInterface = null, rounding = 'en
         '        const std::vector<double> snapshot = state_;',
         '        (void)globalTimeStep; (void)snapshot;',
         settleBlocks,
+        // A fitted node program's values into its Update states, after the settled ones, as the engine sets them at the start.
+        ...[cppFittedStartLines(model, { state: 'state_', indent: '        ' })].filter(Boolean),
         '    }',
         '',
         ...(initialNodeOutputs.length ? ['    void applyInitialNodeOutputs() {', ...initialNodeOutputs, '    }', ''] : []),

@@ -15108,7 +15108,7 @@ export async function runInteractionTests(driver) {
         }
     });
 
-    await run('a node program is given a fitted version by Make a fitted version…, run fitted, compared with live, and saved and reopened with both (docs/proposals/fittedParts.md, stage 4)', async () => {
+    await run('a node program is given a fitted version by Make a fitted version…, run fitted, compared with live, saved and reopened with both, and said out of date when its program changes (docs/proposals/fittedParts.md, stages 4 and 5)', async () => {
         // Source's state is the time; Heater's program (current format) sets Power to 2 u + 0.5, u read from Source.
         const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
         const program = `from konjugate.v2 import Input, Node, Output
@@ -15250,7 +15250,36 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#fittedVersionCancel').click()`);
         assert.deepEqual(await heater(), before, 'Cancel changed nothing.');
         await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
-    });
+        // Stage 5: the fit recorded what the part was. The program changed, the card and the validation report say the fit is out of
+        // date; dismissed with a reason, the card says so and the file keeps it; changed again, it is out of date again, and Refit sets the
+        // earlier runs aside to run the same plan on the part as it is now.
+        assert.match(before.fitted.source.fingerprint, /^fnv1a64:[0-9a-f]{16}$/);
+        const changedProject = await saved();
+        changedProject.nodes[1].implementation.source = changedProject.nodes[1].implementation.source.replace('2 * x.u + 0.5', '2 * x.u + 0.75');
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(changedProject)}, 'Fitted.kjt')`);
+        await openNode('Heater');
+        await waitFor(window, `document.querySelector('#nodeFittedVersion .fittedVersionOutOfDate')?.textContent.startsWith(${trIn('cards.fitted.outOfDate')})`, 'The card did not say the fit is out of date.');
+        await waitFor(window, `document.querySelector('#validationIssues').textContent.includes(${trIn('engine.issue.fittedPartOutOfDate', { owner: 'node', part: 'Heater' })})`, 'The validation report did not warn.', 30000);
+        await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionDismiss').click()`);
+        await evaluate(window, `(() => { const field = document.querySelector('.fittedVersionDismissForm input'); field.value = 'Only the offset moved, within the noise.'; document.querySelector('.fittedVersionDismissForm button').click(); })()`);
+        await waitFor(window, `document.querySelector('#nodeFittedVersion .fittedVersionOutOfDate')?.textContent === ${trIn('cards.fitted.dismissed', { reason: 'Only the offset moved, within the noise.' })}`, 'The dismissal was not shown.');
+        assert.equal((await heater()).fitted.dismissed.reason, 'Only the offset moved, within the noise.');
+        await waitFor(window, `!document.querySelector('#validationIssues').textContent.includes(${trIn('engine.issue.fittedPartOutOfDate', { owner: 'node', part: 'Heater' })})`, 'The warning stayed after the dismissal.', 30000);
+        const changedAgain = await saved();
+        changedAgain.nodes[1].implementation.source = changedAgain.nodes[1].implementation.source.replace('+ 0.75', '+ 1');
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(changedAgain)}, 'Fitted.kjt')`);
+        await openNode('Heater');
+        await waitFor(window, `document.querySelector('#nodeFittedVersion .fittedVersionOutOfDate')?.textContent.startsWith(${trIn('cards.fitted.outOfDate')})`, 'A dismissal outlived the version it was given for.');
+        await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionRefit').click()`);
+        await waitFor(window, `document.querySelector('#fittedVersionDialog').open`, 'Refit did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionError').textContent`), tr('cards.fitted.dialog.changedSetAside', { count: 12 }));
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionProgress').value`), 0, 'The earlier runs are set aside.');
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionRuns').value`), '12', 'The same plan.');
+        const stale = await heater();
+        await evaluate(window, `document.querySelector('#fittedVersionCancel').click()`);
+        assert.deepEqual(await heater(), stale, 'Cancel leaves the out-of-date fit as it was.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+    }, { skip: !driver.capabilities.fittedSampling && 'Make a fitted version… runs the part alone with the desktop\'s engine' });
 
     await run('a relationship program is fitted over the ranges the last run took, and runs as its fitted version (docs/proposals/fittedParts.md, stage 4)', async () => {
         // Two tanks joined by Pipe, a program: a flow 0.3 (a - b) from the first to the second.
@@ -15335,7 +15364,50 @@ class Flow(Relationship):
             document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
         })()`);
         await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
-    });
+    }, { skip: !driver.capabilities.fittedSampling && 'Make a fitted version… runs the part alone with the desktop\'s engine' });
+
+    await run('an FMU node with a fitted version runs as it in the web edition, which says so (docs/proposals/fittedParts.md, stage 5)', async () => {
+        // Pump is an FMU the web edition cannot run, with a fitted version (y = 2 u + 0.5 of Source's state) kept live: the run uses the
+        // fitted version and the status names the part.
+        const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
+        const pump = { kind: 'fmi', fmuId: '{fitted-in-the-web}', fmuVersion: '1', fmuSha256: 'ab'.repeat(32), bindings: [{ key: 'u', kind: 'state', nodeId: 1, stateId: 11 }],
+            outputs: [{ key: 'y', stateId: 21, setsValue: true }],
+            fitted: { use: 'live', inputs: [{ key: 'u', unit: '', minimum: 0, maximum: 100 }],
+                outputs: [{ key: 'y', unit: '', equation: { latex: '2u+0.5', mathJson: ['Add', ['Multiply', 2, 'u'], 0.5] }, errors: { rms: 0, maximum: 0, rmsOfSpread: 0 } }], samples: [], plan: null } };
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [
+                { id: 1, name: 'Source', position: [-2, 0, 0], appearance, states: [{ id: 11, name: 'R', symbol: 'r', initialValue: 0, unit: '', kind: 'rate' }],
+                    sourceTerms: [{ id: 12, state: 'r', expression: '1', expressionModel: { latex: '1', output: { stateId: 11 }, mathJson: 1, bindings: [] } }] },
+                { id: 2, name: 'Pump', position: [2, 0, 0], appearance, sourceTerms: [], states: [{ id: 21, name: 'Y', symbol: 'y', initialValue: 0, unit: '', kind: 'update' }], implementation: pump }
+            ],
+            edges: []
+        };
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'FittedPump.kjt')`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await openNode('Pump');
+        // The card shows the fit and Live · Fitted; making one needs the desktop, so it is not offered.
+        await waitFor(window, `!document.querySelector('#nodeFittedVersion').hidden && Boolean(document.querySelector('#nodeFittedVersion .fittedVersionUse'))`, 'Pump\'s card did not show its fitted version.');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeFittedVersion [data-use="live"]').getAttribute('aria-pressed')`), 'true');
+        assert.equal(await evaluate(window, `Boolean(document.querySelector('#nodeFittedVersion .fittedVersionMake, #nodeFittedVersion .fittedVersionRefit'))`), false);
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
+        // Validation checks the model as it will run, with Pump fitted, so nothing stops Start.
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine'`, 'Validation did not finish.', 15000);
+        assert.equal(await evaluate(window, `document.querySelector('#validationSummary').classList.contains('error')`), false,
+            `The fitted FMU model was not valid: ${await evaluate(window, `document.querySelector('#validationIssues').textContent`)}`);
+        await openRunDialog(window);
+        await evaluate(window, `document.querySelector('#startRun').click()`);
+        await waitFor(window, `window.__debugResults.completedTo() > 0`, 'The run with the fitted FMU did not finish.', 60000);
+        assert.ok((await evaluate(window, `document.querySelector('#statusText').textContent`)).includes(tr('run.fittedParts.instead', { parts: tr('run.fittedParts.part.node', { name: 'Pump' }), count: 1 })),
+            'The status names the part run as its fitted version.');
+        assert.deepEqual((await evaluate(window, `window.__debugResults.summary()`)).findings.filter((code) => code === 'fittedInputOutOfRange'), [], 'Within its range.');
+        await evaluate(window, `(() => {
+            document.querySelector('#closeResults').click();
+            document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
+        })()`);
+        await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+    }, { skip: driver.capabilities.fittedSampling ? 'the desktop runs the FMU itself' : (!driver.capabilities.fittedParts && 'needs a web engine built from the current engine sources (npm run build:web:threads)') });
 
     await run('a node program\'s values settle within the step when chosen on the Numerics tab, a new program settles when its node does, and the file says so (docs/proposals/updateTiming.md, change 1)', async () => {
         // Heater's program (current format) sets Power, an Update; Heater settles. Fresh is a node with no program.

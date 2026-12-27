@@ -77,6 +77,8 @@
     "dialogs.exportCode.exported": "{file} 내보냄",
     "dialogs.exportCode.exposeThem": "노출하기",
     "dialogs.exportCode.exposeThemTitle": "모든 상수 파라미터를 이 모델의 노출된 파라미터로 만듭니다. FMU 호스트가 조정할 수 있고, 배치할 때 인스턴스마다 설정됩니다",
+    "dialogs.exportCode.fittedInUse": "{count, plural, other {{parts}은(는) 피팅 버전으로 작성됩니다.}}",
+    "dialogs.exportCode.fittedInstead": "{count, plural, other {{parts}은(는) 피팅 버전으로 작성됩니다. 내보내기는 부품 자체를 작성할 수 없습니다.}}",
     "dialogs.exportCode.fmuDescription": "다른 도구(Simulink, Dymola, OpenModelica, FMPy 또는 Konjugate 자신)가 실행할 수 있는 Functional Mock-up Unit으로 만든 이 모델의 시뮬레이션이며, 수치는 Konjugate와 같습니다.",
     "dialogs.exportCode.fmuFailed": "FMU 내보내기에 실패했습니다.",
     "dialogs.exportCode.fmuFmi20": "FMU(FMI 2.0 Co-Simulation)",

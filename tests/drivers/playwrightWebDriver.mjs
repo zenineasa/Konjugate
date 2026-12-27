@@ -266,7 +266,11 @@ export function createPlaywrightWebDriver(context, initialPage, { currentEngine 
             // of provider). A real, separate gap, not a driver limitation.
             aiAssistant: false,
             // The web engine validates in-process and cannot abort a validation it has started.
-            cancellableValidation: false
+            cancellableValidation: false,
+            // Make a fitted version… runs a part alone with the desktop's engine (docs/proposals/fittedParts.md); the web edition runs
+            // a fitted version it is given, with a web engine built after fitted parts were added.
+            fittedSampling: false,
+            fittedParts: currentEngine
         },
         async dispose() {
             await context.close().catch(() => {});

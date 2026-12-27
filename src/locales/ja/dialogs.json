@@ -77,6 +77,8 @@
     "dialogs.exportCode.exported": "{file} をエクスポートしました",
     "dialogs.exportCode.exposeThem": "公開する",
     "dialogs.exportCode.exposeThemTitle": "すべての定数パラメーターをこのモデルの公開パラメーターにします。FMU のホストから調整でき、配置したインスタンスごとに設定できます",
+    "dialogs.exportCode.fittedInUse": "{count, plural, other {{parts} はフィット版として書き出されます。}}",
+    "dialogs.exportCode.fittedInstead": "{count, plural, other {{parts} はフィット版として書き出されます。エクスポートは部品そのものを書き出せません。}}",
     "dialogs.exportCode.fmuDescription": "このモデルのシミュレーション 1 回分を、ほかのツール（Simulink、Dymola、OpenModelica、FMPy、Konjugate 自身）で実行できる Functional Mock-up Unit にします。数値は Konjugate 自身のものと同じです。",
     "dialogs.exportCode.fmuFailed": "FMU のエクスポートに失敗しました。",
     "dialogs.exportCode.fmuFmi20": "FMU（FMI 2.0 Co-Simulation）",

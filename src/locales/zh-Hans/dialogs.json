@@ -77,6 +77,8 @@
     "dialogs.exportCode.exported": "已导出 {file}",
     "dialogs.exportCode.exposeThem": "公开它们",
     "dialogs.exportCode.exposeThemTitle": "将每个常量参数都设为此模型的公开参数，使 FMU 的宿主可以调整，放置时每个实例可单独设置",
+    "dialogs.exportCode.fittedInUse": "{count, plural, other {{parts} 以其拟合版本写出。}}",
+    "dialogs.exportCode.fittedInstead": "{count, plural, other {{parts} 以其拟合版本写出：导出无法写出部件本身。}}",
     "dialogs.exportCode.fmuDescription": "将此模型的一次仿真作为其他工具可以运行的 Functional Mock-up Unit（Simulink、Dymola、OpenModelica、FMPy 或 Konjugate 本身），数值与 Konjugate 自身的一致。",
     "dialogs.exportCode.fmuFailed": "FMU 导出失败。",
     "dialogs.exportCode.fmuFmi20": "FMU（FMI 2.0 Co-Simulation）",

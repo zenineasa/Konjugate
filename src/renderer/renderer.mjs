@@ -113,7 +113,8 @@ import { targetTimeIsReachable, validateRunConfigurationValues } from './runConf
 import { describeOutdated, heldBackSentence, heldBackText, incompatibleText, installedTypeLabels, outdatedCountsByType, outdatedEntries, summarizeUpdateAll, updatePlan } from './extensionUpdates.mjs';
 import { shownUnit, stateValueText } from './valueFormat.mjs';
 import { fitNumberText, FittedVersionDialog } from './fittedVersionDialog.mjs';
-import { documentHasFittedVersions, modelUsesFittedParts, withFittedUse } from '../fittedParts.mjs';
+import { documentHasFittedVersions, fittedChanged, fittedFingerprint, fittedOutOfDate, modelUsesFittedParts, withFittedUse, withFittedWhereCannotRun } from '../fittedParts.mjs';
+import { fittedForExport } from '../fittedLowering.mjs';
 import { findPart, partNeedsSettling } from '../fittedBench.mjs';
 import { fittedUsable, heldOutSummary, largestDifference } from '../fittedVersion.mjs';
 import { inputPortConversion } from '../programPortUnits.mjs';
@@ -974,6 +975,8 @@ let activeResult = null;
 // starts from. Whether that run used a fitted version, and whether Compare live and fitted has been suggested after one this session.
 let lastRunStateRanges = new Map();
 let lastRunUsedFitted = false;
+// The parts the last run used fitted because they cannot run live here ({ kind, name }), said when it ends.
+let lastRunFittedInstead = [];
 let fittedCompareSuggested = false;
 let activeEngineJobId = null;
 let activeResultPersistedInProject = false;
@@ -8831,7 +8834,10 @@ function scheduleEngineValidation(projectDocument = null) {
     renderValidationPending();
     engineValidationTimer = setTimeout(async () => {
         try {
-            const result = await window.engine.validate(await engineContent(documentForEngine(projectDocument ?? serializeProjectDocument())), { supersede: 'model' });
+            // The model as a run would have it: a part this window cannot run live (an FMU in the web edition) is checked, and run, as its
+            // fitted version, so a fitted FMU node does not stop Start there.
+            const { document: validated } = withFittedWhereCannotRun(projectDocument ?? serializeProjectDocument(), partCannotRunHere);
+            const result = await window.engine.validate(await engineContent(documentForEngine(validated)), { supersede: 'model' });
             // A cancelled validation was superseded by a newer one, which will render its own result.
             if (result.cancelled || revision !== validationRevision) return;
             if (!result.available) {
@@ -11454,6 +11460,17 @@ function showExportError(error, fallback) {
     $('#exportCodeError').append(' ', link);
 }
 
+// An export's status with the parts it wrote as their fitted versions named (docs/proposals/fittedParts.md, "Where live cannot run"):
+// those in use as their fitted versions, and those it could not write live.
+function withFittedExportParts(status, document_, language) {
+    const { parts } = fittedForExport(document_, language);
+    const instead = parts.filter((part) => part.cannotWrite);
+    const inUse = parts.filter((part) => !part.cannotWrite);
+    return [status,
+        inUse.length ? t('dialogs.exportCode.fittedInUse', { parts: fittedPartNames(inUse), count: inUse.length }) : '',
+        instead.length ? t('dialogs.exportCode.fittedInstead', { parts: fittedPartNames(instead), count: instead.length }) : ''].filter(Boolean).join(' · ');
+}
+
 async function exportGeneratedProgram(kind, parallelism) {
     try {
         // Relationship arrays kept packed: the export writes each from its pattern, never making its members (src/codeExport.mjs).
@@ -11464,7 +11481,7 @@ async function exportGeneratedProgram(kind, parallelism) {
         const extension = kind === 'cpp' ? 'cpp' : 'py';
         const outcome = await window.projectFiles.exportGeneratedProgram(`${filenameStem(shownFilename(currentProjectFilename))}.${extension}`, source, kind);
         $('#exportCodeDialog').close();
-        if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
+        if (outcome) $('#statusText').textContent = withFittedExportParts(t('dialogs.exportCode.exported', { file: outcome.fileName }), document_, kind);
         if (outcome && tour.active) tutorialExportedKinds.add(kind);
     } catch (error) {
         console.error('The simulation could not be exported as code.', error);
@@ -11503,7 +11520,7 @@ async function exportFmu(fmiVersion = '2.0') {
         }
         if (outcome && fmuInterface && projectOpenedAsComponent) markFmuInterfaceNoticeSeen();
         $('#exportCodeDialog').close();
-        if (outcome) $('#statusText').textContent = t('dialogs.exportCode.exported', { file: outcome.fileName });
+        if (outcome) $('#statusText').textContent = withFittedExportParts(t('dialogs.exportCode.exported', { file: outcome.fileName }), document_, 'cpp'); // i18n-ignore: 'cpp' is the language an FMU is written in
         if (outcome) {
             let original = null;
             try {
@@ -12642,7 +12659,9 @@ async function startSimulation() {
         // Every instance as its component has it now, before the engine is given the flat graph.
         syncComponents();
         // Parts with a fitted version as the Run dialog says for this run.
-        const runDocument = withFittedUse(serializeProjectDocument(), runLaunchSettings.fittedParts ?? 'asSaid');
+        // Where a part cannot run live (an FMU, or a C++ program, in the web edition), its fitted version runs, and the run says so.
+        const { document: runDocument, parts: fittedInstead } = withFittedWhereCannotRun(withFittedUse(serializeProjectDocument(), runLaunchSettings.fittedParts ?? 'asSaid'), partCannotRunHere);
+        lastRunFittedInstead = fittedInstead;
         lastRunUsedFitted = modelUsesFittedParts(runDocument.nodes, runDocument.edges);
         // A tutorial's step can ask what the latest run was run with (after a change it asked for, say). The run is the latest from the
         // moment it is asked for, so nothing seen with the one before counts as seen with it while the engine is starting.
@@ -13228,7 +13247,8 @@ function runResultIn(status) {
     activeResultPersistedInProject = false;
     rememberStateRanges(activeResult?.samples);
     // After the first run with a fitted version, the check worth making next (docs/proposals/fittedParts.md, Choosing live or fitted).
-    if (lastRunUsedFitted && !fittedCompareSuggested) {
+    if (lastRunFittedInstead.length) status = `${status} ${t('run.fittedParts.instead', { parts: fittedPartNames(lastRunFittedInstead), count: lastRunFittedInstead.length })}`;
+    else if (lastRunUsedFitted && !fittedCompareSuggested) {
         fittedCompareSuggested = true;
         status = `${status} ${t('cards.fitted.afterRun')}`;
     }
@@ -23437,6 +23457,51 @@ function fittedRangeText(fitted) {
 
 // The card's block: Make a fitted version… for a part with none; Calculation: Live · Fitted, Refit… and Compare live and fitted for one
 // with a fit. `context` is null for a part that is not a program.
+// Fitted to an earlier version of the part (docs/proposals/fittedParts.md, "When the live part changes"): said, with Dismiss…, which asks
+// why and keeps the reason with the version it was given for; a dismissed one says so, with its reason.
+function renderFittedOutOfDate(container, context) {
+    const implementation = context.implementation;
+    if (!fittedChanged(implementation)) return;
+    const note = document.createElement('p');
+    note.className = 'fittedVersionOutOfDate';
+    if (!fittedOutOfDate(implementation)) {
+        note.classList.add('builderHint');
+        note.textContent = t('cards.fitted.dismissed', { reason: implementation.fitted.dismissed?.reason ?? '' });
+        container.append(note);
+        return;
+    }
+    note.textContent = t('cards.fitted.outOfDate');
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'linkButton fittedVersionDismiss';
+    dismiss.textContent = t('cards.fitted.dismiss');
+    dismiss.disabled = Boolean(activeResult);
+    note.append(' ', dismiss);
+    container.append(note);
+    dismiss.addEventListener('click', () => {
+        const form = document.createElement('form');
+        form.className = 'fittedVersionDismissForm';
+        const reason = document.createElement('input');
+        reason.type = 'text';
+        reason.required = true;
+        reason.placeholder = t('cards.fitted.dismissReason');
+        reason.setAttribute('aria-label', t('cards.fitted.dismissReason'));
+        const confirm = document.createElement('button');
+        confirm.type = 'submit';
+        confirm.textContent = t('cards.fitted.dismissConfirm');
+        form.append(reason, confirm);
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            const text = reason.value.trim();
+            if (!text) return;
+            const fingerprint = fittedFingerprint(implementation);
+            context.change((snapshot) => { snapshot.fitted.dismissed = { fingerprint, reason: text }; }, t('cards.fitted.dismissedStatus', { part: context.title }));
+        });
+        dismiss.replaceWith(form);
+        reason.focus();
+    });
+}
+
 function renderFittedVersionBlock(container, context) {
     container.replaceChildren();
     const implementation = context?.implementation;
@@ -23478,6 +23543,7 @@ function renderFittedVersionBlock(container, context) {
         range.className = 'builderHint fittedVersionRange';
         range.textContent = fittedRangeText(fitted);
         container.append(range);
+        renderFittedOutOfDate(container, context);
     } else if (fitted?.samples?.length) {
         const kept = document.createElement('p');
         kept.className = 'builderHint';
@@ -23517,7 +23583,7 @@ function openFittedVersionDialog(context) {
     const { values, ranges } = fittedInputValues(document_, found.owner, found.implementation, units);
     dialog.open({
         title: context.title, part: context.part, implementation: found.implementation, units, values, ranges, boundTo: context.boundTo,
-        needsSettling: fittedPartRemembers(found.implementation), timeStep: Number(activeRunConfiguration()?.globalTimeStep) || 1,
+        needsSettling: fittedPartRemembers(found.implementation), timeStep: Number(activeRunConfiguration()?.globalTimeStep) || 1, konjugateVersion: runningVersion ?? '',
         document: () => serializeProjectDocument(),
         onKeep: (fitted, { runsOnly = false } = {}) => context.change((implementation) => { implementation.fitted = fitted; },
             runsOnly ? t('cards.fitted.runsSaved', { part: context.title, count: fitted.samples.length }) : t('cards.fitted.kept', { part: context.title }))
@@ -31672,6 +31738,16 @@ $('#subsystemMakeSeparate').addEventListener('click', () => {
 let replaceFmuSubsystemId = null;
 let replaceFmuChoice = null;
 const fmusRunHere = () => typeof window.projectFiles?.tryFmuAsNode === 'function';
+// What cannot run live here, so a run uses its fitted version: an FMU where FMUs do not run (the web edition), and a C++ program where
+// the web edition cannot compile one (a browser without the faster web build's cross-origin isolation).
+function partCannotRunHere(implementation) {
+    if (fmusRunHere()) return false;
+    return implementation?.kind === 'fmi' || (implementation?.kind === 'cpp' && globalThis.crossOriginIsolated !== true);
+}
+// Parts as a sentence names them: "node Pump, relationship Pipe".
+function fittedPartNames(parts) {
+    return formatList(parts.map((part) => t(`run.fittedParts.part.${part.kind}`, { name: part.name })));
+}
 
 async function openReplaceWithFmu(id) {
     const subsystem = subsystemById(id);

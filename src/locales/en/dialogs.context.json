@@ -95,5 +95,7 @@
     "dialogs.exportCode.sspComponentCuts": "A line of the SSP export dialog's summary when Components as their own FMUs is on: how many connections reach a component's port. Each is a \"cut\", where the model is split between FMUs, and a one-step delay: the value arrives one simulation step late.",
     "dialogs.exportCode.sspComponentNoCuts": "A line of the SSP export dialog's summary when Components as their own FMUs is on but nothing connects to the components.",
     "dialogs.exportCode.sspNoComponents": "A line of the SSP export dialog's summary when Components as their own FMUs is on but the project has no component it applies to. \"Components as their own FMUs\" is the checkbox's label; translate it as that label is translated.",
-    "dialogs.exportCode.sspProjectIncluded": "A line of the SSP export dialog's summary when Include the Konjugate project is on. extra/com.konjugate/ is a folder name inside the file; keep it."
+    "dialogs.exportCode.sspProjectIncluded": "A line of the SSP export dialog's summary when Include the Konjugate project is on. extra/com.konjugate/ is a folder name inside the file; keep it.",
+    "dialogs.exportCode.fittedInUse": "Added to the status after Export simulation code or Export as FMU: parts in use as their fitted versions (equations fitted to the part's runs; cards.fitted.heading) were written as those equations. {parts} is a list of run.fittedParts.part.* joined with “and”.",
+    "dialogs.exportCode.fittedInstead": "Added to the status after Export simulation code or Export as FMU: parts the export cannot write (a Python program in C++ code or an FMU, an FMU node) were written as their fitted versions instead. {parts} is a list of run.fittedParts.part.* joined with “and”."
 }

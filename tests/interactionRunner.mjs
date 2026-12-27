@@ -8358,7 +8358,11 @@ export async function runInteractionTests(driver) {
         // From a node: Plot its array members… on its Results tab lists the eight members it is in (four each way), at most 20 chosen, and
         // plots the node's temperature and what each chosen member adds to it.
         await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        // The web edition's trial notice lies over Body 2 in the web run's smaller window, and the click would follow its download
+        // link: it is set aside for the click, as a person would close it, and shown again for the scenarios after.
+        await evaluate(window, `document.querySelector('.webEditionBanner')?.style.setProperty('visibility', 'hidden')`);
         await window.click(await canvasPoint(window, `window.__nodeScreenPoint('Body 2')`));
+        await evaluate(window, `document.querySelector('.webEditionBanner')?.style.removeProperty('visibility')`);
         await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden') && !document.querySelector('#nodeEditor [data-editor-panel="results"]').hidden && !document.querySelector('#nodeArrayMembersSection').hidden`, 'The node\'s Results tab does not offer its array members to plot.');
         await clickElement(window, `document.querySelector('#nodePlotArrayMembers')`);
         await waitFor(window, `document.querySelector('#arrayMembersPlotDialog').open`, 'Plot its array members… did not ask which.');
@@ -18790,7 +18794,9 @@ class Heater(Node):
             await waitFor(window, `Boolean(${label})`, 'The placeholder box is not drawn.');
             assert.equal(await evaluate(window, `${label}.querySelector('.subsystemPlaceholderTag').hidden`), false, 'placeholder pill tag is shown');
             await clickElement(window, `${label}.querySelector('strong')`);
-            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && !document.querySelector('#subsystemPlaceholderNotice').hidden`, 'Placeholder notice did not appear on the card.');
+            // Pump's card shows the same notice, so the card is waited for by its name: the click reaches the page after this
+            // script may first look, and Replace pressed on Pump's card would compare the FMU with Pump's port.
+            await waitFor(window, `!document.querySelector('#subsystemEditor').classList.contains('hidden') && document.querySelector('#subsystemEditorName').value === 'Stage' && !document.querySelector('#subsystemPlaceholderNotice').hidden`, 'Stage\'s card with its placeholder notice did not appear.');
             assert.equal(await evaluate(window, `document.querySelector('#subsystemPlaceholderReplace').textContent`), tr('cards.subsystem.placeholder.replace'));
 
             // Click Replace with its FMU… on the notice banner and pick Feedthrough.fmu.

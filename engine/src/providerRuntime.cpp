@@ -137,8 +137,10 @@ std::string buildCppProvider(const std::string& givenSource, const ProviderConfi
     // A plugin's program arrives as its entry file's path (src/pluginResolver.mjs), an inline one as its text: a source that names a
     // file is that file's text, as preparePythonProviderSource passes a path through.
     std::string source = givenSource;
-    if (std::error_code fileError; givenSource.find('\n') == std::string::npos && std::filesystem::is_regular_file(givenSource, fileError) && !fileError) {
-        std::ifstream sourceStream(givenSource, std::ios::binary);
+    // The path is UTF-8, opened as such (on Windows a narrow path would be read in the system's code page).
+    const std::filesystem::path sourcePath(std::u8string(givenSource.begin(), givenSource.end()));
+    if (std::error_code fileError; givenSource.find('\n') == std::string::npos && std::filesystem::is_regular_file(sourcePath, fileError) && !fileError) {
+        std::ifstream sourceStream(sourcePath, std::ios::binary);
         if (!sourceStream) throw std::runtime_error("Failed to read the C++ program at " + givenSource);
         source.assign((std::istreambuf_iterator<char>(sourceStream)), std::istreambuf_iterator<char>());
     }

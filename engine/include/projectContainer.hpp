@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace konjugate {
@@ -125,5 +126,8 @@ private:
 ProjectInspection inspectProject(const std::filesystem::path& path);
 ProjectPayload readProject(const std::filesystem::path& path, const std::string& password = {});
 OpenedProject openProject(const std::filesystem::path& path, const std::string& password = {});
+
+// The SHA-256 of `bytes`, as 64 lowercase hexadecimal digits.
+std::string sha256Hex(std::string_view bytes);
 
 }

@@ -1,4 +1,7 @@
 {
+    "results.execution.pluginsHeading": "A small heading in the run's execution summary, above a list of the programs from installed plugins (extensions) the run ran.",
+    "results.execution.pluginProgram": "One program from a plugin in the run's execution summary. {plugin} is the plugin's identifier (as example.solver), {version} its version, {provider} the program's name, {names} the nodes or relationships that ran it, as a list.",
+    "results.execution.pluginHash": "Beneath a plugin's program in the run's execution summary: the SHA-256 hash of the program's file as the run ran it, 64 hexadecimal digits in {hash}. SHA-256 is the name of the hash and stays as it is.",
     "results.execution.resets": "In the run's summary, beside the method. A reset gives a state a new value at the instant a condition becomes true.",
     "results.execution.resetsAtSubsteps": "In the run's summary under Euler, node by node. {late} is a time with its unit, 10 ms.",
     "results.execution.kicksSummed": "In the run's summary: several kicks (resets that add, x⁺ = x + Δ) of one state at one instant were added together. {count} is how many, {state} a node and state name such as Firefly 4 · Phase, {time} a time with its unit; {instants} how many times it happened in the run.",

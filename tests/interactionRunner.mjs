@@ -33,6 +33,7 @@ import { describeDialog } from './drivers/nativeDialogAnswers.mjs';
 import { createServer } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { Aedes } from 'aedes';
 import mqtt from 'mqtt';
 import { readDataLog } from '../src/dataLog.mjs';
@@ -4495,6 +4496,7 @@ export async function runInteractionTests(driver) {
         const rungeKutta4Summary = tr('results.execution.method', { method: tr('results.execution.methods.rungeKutta4'), stepsShown: 'no', toleranceShown: 'no' });
         await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent === ${pageLiteral(rungeKutta4Summary)}`,
             'The execution summary did not name Runge–Kutta 4.', 10000);
+        assert.equal(await evaluate(window, `document.querySelector('#executionSummaryPlugins').hidden`), true, 'A run with no plugin program lists none.');
         await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
     });
 
@@ -17997,6 +17999,17 @@ class Heater(Node):
             node = await evaluate(window, `window.__debugProject.serialize().nodes[0]`);
             const out0 = node.states.find((state) => state.symbol === 'out0').id;
             assert.equal(await evaluate(window, `window.__debugSteering.result().samples.at(-1).states.find((state) => state.stateId === ${out0}).value`), 2.5);
+            // Its run details name the plugin program it ran, by the name the plugin gives it, the node that ran it and the SHA-256 of the
+            // program's file (docs/proposals/solverPlugins.md, recommendation 6).
+            await evaluate(window, `document.querySelector('#executionSummaryButton').click()`);
+            const pluginLine = tr('results.execution.pluginProgram', { plugin: packageId, version: '1.0.0', provider: 'Channel case', names: await evaluate(window, `window.__debugProject.serialize().nodes[0].name`) });
+            const hashLine = tr('results.execution.pluginHash', { hash: createHash('sha256').update(program).digest('hex') });
+            await waitFor(window, `!document.querySelector('#executionSummaryPlugins').hidden && document.querySelector('#executionSummaryPlugins li span')?.textContent === ${pageLiteral(pluginLine)}`,
+                'The run details do not name the plugin program the run ran.', 10000).catch(async (error) => {
+                throw new Error(`${error.message} Shown: ${await evaluate(window, `document.querySelector('#executionSummaryPlugins').textContent`)}`);
+            });
+            assert.equal(await evaluate(window, `document.querySelector('#executionSummaryPlugins li code').textContent`), hashLine);
+            await evaluate(window, `document.querySelector('#closeExecutionSummary').click()`);
             await evaluate(window, `(() => {
                 document.querySelector('#closeResults').click();
                 document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();

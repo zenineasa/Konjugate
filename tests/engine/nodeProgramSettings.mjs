@@ -13,6 +13,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { encodeProjectFile } from '../../src/projectFile.mjs';
 import { decodeResultFile } from '../../src/engineProtocol.mjs';
@@ -130,6 +131,7 @@ try {
         const last = decoded.samples.at(-1);
         const valueOf = (stateId) => last.states.find((state) => state.stateId === stateId)?.value;
         valueOf.samples = decoded.samples;
+        valueOf.plugins = decoded.plugins;
         return valueOf;
     };
 
@@ -246,6 +248,22 @@ try {
         assert.equal(fromPlugin(111), 3.0);
         assert.equal(fromPlugin(212), 32);
         assert.deepEqual(fromPlugin.samples, inline.samples, 'A plugin\'s node programs give what the same programs give inline.');
+        // Provenance (recommendation 6): the result names each plugin program it ran, its version, its provider, the SHA-256 of the file
+        // the engine ran and what runs it; the same programs inline record none.
+        const sha256 = async (path) => createHash('sha256').update(await readFile(path)).digest('hex');
+        assert.deepEqual(fromPlugin.plugins, [
+            { pluginId: 'example.solver', pluginVersion: '1.0.0', providerId: 'example.configured', sha256: await sha256(join(pluginRoot, 'configured.py')), usedBy: [{ kind: 'node', id: 1 }] },
+            { pluginId: 'example.solver', pluginVersion: '1.0.0', providerId: 'example.cppConfigured', sha256: await sha256(join(pluginRoot, 'configured.cpp')), usedBy: [{ kind: 'node', id: 2 }] }
+        ]);
+        assert.equal(inline.plugins, undefined, 'A run with no plugin program records none.');
+        // Two nodes running one program are one entry, used by both; a node switched off runs nothing and is not named.
+        const shared = await runModel('pluginShared', [
+            ...resolved.nodes.slice(1),
+            { ...resolved.nodes[1], id: 3, name: 'Node 3', states: resolved.nodes[1].states.map((state) => ({ ...state, id: state.id + 100 })),
+                implementation: { ...resolved.nodes[1].implementation, bindings: [{ key: 'drive', kind: 'state', stateId: 301 }], outputs: resolved.nodes[1].implementation.outputs.map((output) => ({ ...output, stateId: output.stateId + 100 })) } },
+            { ...resolved.nodes[0], enabled: false }
+        ], providers);
+        assert.deepEqual(shared.plugins.map((entry) => [entry.providerId, entry.usedBy]), [['example.cppConfigured', [{ kind: 'node', id: 2 }, { kind: 'node', id: 3 }]]]);
         // describeNodeProgram from the plugin's own file, its sibling module found.
         await writeFile(join(directory, 'describePlugin.json'), JSON.stringify({ kind: 'python', providers, settings: python.settings }));
         const described = await execute(['describeNodeProgram', python.source, '--configuration', join(directory, 'describePlugin.json'), '--report', join(directory, 'describePlugin.report.json')]);

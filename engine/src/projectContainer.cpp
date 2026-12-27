@@ -504,6 +504,10 @@ private:
 
 }  // namespace
 
+std::string sha256Hex(std::string_view bytes) {
+    return sha256HexBytes(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+}
+
 ContainerError::ContainerError(std::string errorCode, const std::string& message)
     : std::runtime_error(message), code(std::move(errorCode)) {}
 

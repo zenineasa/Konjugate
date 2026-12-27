@@ -1713,6 +1713,11 @@ img.extensionsThumb.loaded, .extensionsDetailImage.loaded { opacity: 1; }
 .executionSummaryCard header strong { margin-top: 3px; color: #d0dfe3; font-size: 10px; }
 .executionSummaryCard header button { width: 22px; height: 22px; padding: 0; color: #70858f; background: transparent; border: 0; font-size: 13px; }
 .executionSummaryCard > p { margin: 0; padding: 9px 12px; color: #77909a; background: rgb(66 201 188 / 5%); border-bottom: 1px solid #263b45; font-size: 7px; line-height: 1.45; }
+.executionSummaryPlugins { padding: 9px 12px; border-bottom: 1px solid #263b45; font-size: 7px; line-height: 1.45; color: #77909a; user-select: text; }
+.executionSummaryPlugins small { display: block; color: #607782; font-size: 6px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
+.executionSummaryPlugins ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.executionSummaryPlugins li + li { margin-top: 5px; }
+.executionSummaryPlugins code { display: block; color: #b9cbd0; font-size: 6.5px; overflow-wrap: anywhere; }
 .executionSummaryCard dl { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; margin: 0; padding: 11px 12px 12px; font-size: 7px; user-select: text; }
 .executionSummaryCard dt { color: #718791; }
 .executionSummaryCard dd { margin: 0; color: #b9cbd0; text-align: right; }

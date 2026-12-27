@@ -10,6 +10,7 @@
 #include "executionPlan.hpp"
 #include "partitionPlan.hpp"
 #include "partitionRuntime.hpp"
+#include "projectContainer.hpp"
 #include "providerRuntime.hpp"
 #include "resultWriter.hpp"
 #include "sensitivities.hpp"
@@ -442,6 +443,74 @@ std::string escape(const std::string& input) {
         output += character;
     }
     return output;
+}
+
+// The plugins' programs a run runs (docs/proposals/solverPlugins.md, recommendation 6), as the `plugins` of its result's metadata: each
+// distinct program once, with its plugin, the plugin's version, its provider, the SHA-256 of the program as the engine was given it (the
+// file's bytes when its source names a file, as a plugin's does on the desktop; its text otherwise) and what in the model runs it.
+// Read from the resolved model, which keeps a plugin reference's pluginId, pluginVersion and providerId beside the program's path, so
+// the hash is of what is about to run. Empty when the run runs none, so a result without plugins says what it always said.
+std::string pluginProgramsJson(const boost::property_tree::ptree& document) {
+    struct Program {
+        std::string pluginId, pluginVersion, providerId, sha256;
+        std::vector<std::string> usedBy;
+    };
+    std::vector<Program> programs;
+    const auto hashOf = [](const std::string& source) {
+        std::error_code error;
+        const std::filesystem::path path(std::u8string(source.begin(), source.end()));
+        if (source.find('\n') == std::string::npos && !source.empty() && std::filesystem::is_regular_file(path, error)) {
+            std::ifstream stream(path, std::ios::binary);
+            const std::string bytes{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+            if (stream.good() || stream.eof()) return sha256Hex(bytes);
+        }
+        return sha256Hex(source);
+    };
+    const auto note = [&](const boost::property_tree::ptree& holder, const std::string& usedBy) {
+        const auto implementation = holder.get_child_optional("implementation");
+        if (!implementation) return;
+        const auto pluginId = implementation->get<std::string>("pluginId", "");
+        if (pluginId.empty()) return;
+        Program program{pluginId, implementation->get<std::string>("pluginVersion", ""), implementation->get<std::string>("providerId", ""),
+                        hashOf(implementation->get<std::string>("source", "")), {}};
+        const auto same = std::find_if(programs.begin(), programs.end(), [&](const Program& kept) {
+            return kept.pluginId == program.pluginId && kept.pluginVersion == program.pluginVersion && kept.providerId == program.providerId && kept.sha256 == program.sha256;
+        });
+        (same == programs.end() ? programs.emplace_back(std::move(program)) : *same).usedBy.push_back(usedBy);
+    };
+    std::set<std::string> disabledNodes;
+    if (const auto nodes = document.get_child_optional("nodes")) {
+        for (const auto& [unused, node] : *nodes) {
+            const auto id = node.get<std::string>("id", "");
+            if (!node.get<bool>("enabled", true)) { disabledNodes.insert(id); continue; }
+            note(node, "{\"kind\":\"node\",\"id\":" + id + "}");
+            if (const auto terms = node.get_child_optional("sourceTerms")) {
+                for (const auto& [unusedTerm, term] : *terms) note(term, "{\"kind\":\"sourceTerm\",\"nodeId\":" + id + ",\"id\":" + term.get<std::string>("id", "0") + "}");
+            }
+        }
+    }
+    if (const auto edges = document.get_child_optional("edges")) {
+        for (const auto& [unused, edge] : *edges) {
+            if (disabledNodes.contains(edge.get<std::string>("source", "")) || disabledNodes.contains(edge.get<std::string>("target", ""))) continue;
+            note(edge, "{\"kind\":\"edge\",\"id\":" + edge.get<std::string>("id", "0") + "}");
+        }
+    }
+    if (const auto arrays = document.get_child_optional("relationshipArrays")) {
+        for (const auto& [unused, array] : *arrays) {
+            if (const auto definition = array.get_child_optional("definition")) note(*definition, "{\"kind\":\"array\",\"id\":" + array.get<std::string>("id", "0") + "}");
+        }
+    }
+    if (programs.empty()) return {};
+    std::string json = ",\"plugins\":[";
+    for (std::size_t index = 0; index < programs.size(); ++index) {
+        const auto& program = programs[index];
+        if (index) json += ',';
+        json += "{\"pluginId\":\"" + escape(program.pluginId) + "\",\"pluginVersion\":\"" + escape(program.pluginVersion) + "\",\"providerId\":\"" +
+                escape(program.providerId) + "\",\"sha256\":\"" + program.sha256 + "\",\"usedBy\":[";
+        for (std::size_t use = 0; use < program.usedBy.size(); ++use) json += (use ? "," : "") + program.usedBy[use];
+        json += "]}";
+    }
+    return json + "]";
 }
 
 void atomicWrite(const std::filesystem::path& path, const std::string& content) {
@@ -1477,6 +1546,8 @@ private:
     // the one before it, the run being the same to the bit.
     double checkpointBudget = 1073741824.0;
     std::size_t checkpointEvery = 1;
+    // The plugins' programs the run runs, as resultHeader writes them (pluginProgramsJson): worked out once, before they start.
+    std::string pluginPrograms;
     std::size_t samplesSinceCheckpoint = 0;
     std::size_t keptCheckpointBytes = 0;
     std::size_t checkpointSize(const Checkpoint& checkpoint) const {
@@ -2046,6 +2117,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
       recordArrayParts(configuration.get<bool>("recordArrayParts", false)),
       lastControlReadAt(std::chrono::steady_clock::now() - std::chrono::seconds(1)),
       sessionMode(session) {
+    pluginPrograms = pluginProgramsJson(document);
     ProviderConfiguration providerConfig;
     if (const auto providers = configuration.get_child_optional("providers")) {
         providerConfig.cppCompiler = providers->get<std::string>("cpp.compiler", "");
@@ -3035,6 +3107,7 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
          << ",\"targetTime\":" << targetTime << ",\"globalTimeStep\":" << globalTimeStep << ",\"outputInterval\":" << outputInterval;
     // Written only when its checkpoints were spaced to fit their budget, so every other result says what it always said.
     if (checkpointEvery > 1) json << ",\"checkpointEvery\":" << checkpointEvery << ",\"checkpointBudget\":" << checkpointBudget;
+    json << pluginPrograms;
     // A whole-model method, with its settings, the nodes it stepped on their own and the programs it held (docs/proposals/
     // integrators.md): written only when the run used one, so a node-by-node result says what it always said.
     if (integration.method != IntegrationMethod::nodeByNode) {

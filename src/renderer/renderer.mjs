@@ -10016,6 +10016,34 @@ function formatExecutionBytes(bytes) {
     return `${oneDecimal(value / (1024 * 1024))} MiB`;
 }
 
+// The plugins' programs a run ran (docs/proposals/solverPlugins.md, recommendation 6), as its result says: each program's plugin and
+// version, its provider (by the name the installed plugin gives it, when it is installed), what in the model ran it, and the SHA-256 of
+// the program as the engine ran it, in full so it can be compared with the plugin's file. Hidden for a run that ran none.
+function renderRunPlugins(plugins, nodeName) {
+    const section = $('#executionSummaryPlugins');
+    const list = section.querySelector('ul');
+    list.replaceChildren();
+    section.hidden = !plugins.length;
+    const ownerName = (use) => {
+        if (use.kind === 'node' || use.kind === 'sourceTerm') return nodeName(use.kind === 'node' ? use.id : use.nodeId);
+        if (use.kind === 'edge') return ownRelationshipById(use.id)?.name ?? t('results.execution.term', { id: use.id });
+        return (model.relationshipArrays ?? []).find((record) => record.id === use.id)?.name ?? t('results.execution.array', { id: use.id });
+    };
+    for (const program of plugins) {
+        const provider = (installedNodeProviders ?? []).find((choice) => choice.reference.pluginId === program.pluginId && choice.reference.providerId === program.providerId)?.name ?? program.providerId;
+        const item = document.createElement('li');
+        const text = document.createElement('span');
+        text.textContent = t('results.execution.pluginProgram', {
+            plugin: program.pluginId, version: program.pluginVersion, provider,
+            names: shownNames([...new Set((program.usedBy ?? []).map(ownerName))])
+        });
+        const hash = document.createElement('code');
+        hash.textContent = t('results.execution.pluginHash', { hash: program.sha256 });
+        item.append(text, hash);
+        list.append(item);
+    }
+}
+
 function renderExecutionSummary() {
     const execution = activeResult?.execution;
     const partitionPlan = activeResult?.partitionPlan;
@@ -10080,18 +10108,18 @@ function renderExecutionSummary() {
     if (activeResult.checkpointEvery > 1) {
         methodLines.push(t('results.execution.checkpoints', { every: activeResult.checkpointEvery, megabytes: Math.max(1, Math.round((activeResult.checkpointBudget ?? 0) / 1e6)) }));
     }
-    const nodeName = (nodeId) => nodeById(nodeId)?.name ?? t('results.execution.node', { id: nodeId });
+    const nodeName = (nodeId) => nodeById(nodeId)?.title ?? nodeById(nodeId)?.name ?? t('results.execution.node', { id: nodeId });
     if (integration?.steppedNodeIds?.length) {
         methodLines.push(t('results.execution.stepped', { count: integration.steppedNodeIds.length, names: shownNames(integration.steppedNodeIds.map(nodeName)) }));
     }
     if (integration?.heldTerms?.length) {
         const termName = ({ sourceId }) => ownRelationshipById(sourceId)?.name ?? arrayMemberNameById(sourceId)
-            ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? t('results.execution.term', { id: sourceId });
+            ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.title ?? t('results.execution.term', { id: sourceId });
         methodLines.push(t('results.execution.held', { count: integration.heldTerms.length, names: shownNames(integration.heldTerms.map(termName)) }));
     }
     // Event location (docs/proposals/integrators.md): the switches located and stepped to, or, under Euler, the conditions it did not locate.
     const conditionName = ({ sourceId }) => ownRelationshipById(sourceId)?.name ?? arrayMemberNameById(sourceId)
-        ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.name ?? t('results.execution.term', { id: sourceId });
+        ?? model.nodes.find((node) => node.sourceTerms?.some((term) => term.id === sourceId))?.title ?? t('results.execution.term', { id: sourceId });
     if (integration?.switchingConditions) {
         methodLines.push(t('results.execution.switches', { events: integration.events ?? 0, conditions: integration.switchingConditions }));
     }
@@ -10125,6 +10153,7 @@ function renderExecutionSummary() {
         }));
     }
     $('#executionSummaryMethod').textContent = methodLines.join(' ');
+    renderRunPlugins(activeResult.plugins ?? [], nodeName);
     const communication = execution.partitionCommunication ?? {};
     const selected = partitionPlan.selected ?? partitionPlan.greedy ?? {};
     const algorithmNames = { metisKway: t('run.metisKWay'), communicationAwareGreedy: t('run.builtInGreedy') };

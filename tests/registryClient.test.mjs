@@ -163,6 +163,29 @@ test('installFromRegistryEntry installs every package a bundle lists, matched by
     }
 });
 
+// A suite (docs/proposals/launcherAddons.md, part 3), declared in a registry entry as one package of type suite, downloaded as its .kjp.
+test('installFromRegistryEntry installs a suite as one package, both its halves with it', async () => {
+    const suite = createPackageArchive({
+        packageManifest: { format: 'konjugate-package', formatVersion: 1, packageType: 'suite', packageId: 'example.solver', name: 'Example Solver', version: '1.0.0', contents: { plugin: 'plugin/plugin.json', addon: 'addon/addon.json' } },
+        contributionManifest: {
+            plugin: { pluginId: 'example.solver', name: 'Example Solver', version: '1.0.0', apiVersion: 1, contributes: [{ kind: 'component', componentId: 'exampleNode', apiVersion: 1, entry: 'exampleNode.json' }] },
+            addon: { addonId: 'example.solver', name: 'Example Solver', version: '1.0.0', apiVersion: 1, kind: 'launcher', entry: 'index.html', permissions: [], contributes: { toolstrip: [{ commandId: 'open', label: 'Open', tooltip: 'Open', symbol: 'S', when: 'always', contexts: [] }] } }
+        },
+        files: { 'plugin/exampleNode.json': '{}', 'addon/index.html': '<!doctype html>' }
+    });
+    const entry = { downloadUrl: 'https://example.org/example.solver-1.0.0.kjp', packages: [{ packageType: 'suite', packageId: 'example.solver' }] };
+    const fetchImpl = fakeFetch({ 'https://example.org/example.solver-1.0.0.kjp': bytesResponse(suite) });
+    const directory = await mkdtemp(join(tmpdir(), 'konjugate-registryclient-'));
+    try {
+        const results = await installFromRegistryEntry(entry, { fetchImpl, directory, namespaces: { prefixes: {} } });
+        assert.deepEqual(results.map((result) => [result.packageType, result.packageId]), [['suite', 'example.solver']]);
+        const listed = await listInstalledPackages(directory);
+        assert.deepEqual(listed.map((item) => item.packageType).sort(), ['addon', 'plugin', 'suite']);
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
 test('installFromRegistryEntry reports "invalid" without refusing to install, per the advisory-only principle', async () => {
     // A signed package whose signature.json claims a prefix not present in the supplied namespaces
     // would come back "invalid" from verifyPackageArchive; here the simpler unsigned + unclaimed

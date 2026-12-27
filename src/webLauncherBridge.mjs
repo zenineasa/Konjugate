@@ -11,7 +11,7 @@
 // No DOM and no storage in this module: the page gives it `host` callbacks.
 
 import { maximumAgeDaysLimit } from './addonCacheLimits.mjs';
-import { addressAllowed, checkedProgress, decodeText, importerInputs, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
+import { addressAllowed, checkedProgress, decodeText, importedComponentFileName, importerInputs, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
 import { binaryChoice, maximumBinaryInputBytes, storedFileKinds } from './launcherFiles.mjs';
 import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, composeBranchSamples, ensureBaseline, extractSeries, resolveInterventions, resultsToCsv, runManifest } from './launcherRuns.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs } from './launcherSession.mjs';
@@ -19,7 +19,7 @@ import { formatList, LocalizedError, localizedMessage, t } from './i18n.mjs';
 import { runScenarioFork } from './webLauncherRuns.mjs';
 
 // Of the permissions a launcher may ask for (addonHost.mjs), the ones this slice can honour, and the optional behaviours it can offer.
-export const webLauncherPermissions = new Set(['data.import', 'scenario.run', 'results.export', 'model.open', 'pages.open', 'links.open', 'network.fetch', 'project.data', 'files.store', 'analysis.infer']);
+export const webLauncherPermissions = new Set(['data.import', 'scenario.run', 'results.export', 'model.open', 'pages.open', 'links.open', 'network.fetch', 'project.data', 'files.store', 'analysis.infer', 'component.save']);
 export const webLauncherFeatures = new Set(['importProgress', 'scenarioOverrides', 'scenarioForkTime', 'baselineRun', 'suppliedPerParameter', 'parameterSchedules', 'scenarioEveryBackend', 'runRecord', 'projectSession', 'keepSession', 'openLink', 'fetchCache', 'binaryInputs', 'multipleBinaryInputs', 'storedFiles', 'resumableDownloads']);
 
 // The engine runs inference on the page itself, so a table is kept to a size the page can work through without seeming to hang.
@@ -40,7 +40,7 @@ const unavailableMethods = {
 
 // `host`: { readPackageFile(path) -> Uint8Array | null, chooseFiles(file) -> [{ name, bytes }] | null (for a binary role [{ name, size, read() -> Uint8Array }]), runImporter({ importer, files, options, onProgress }) ->
 // the importer's checked result, runModel({ content, config, commands }) -> the engine's decoded result, canSendCommands (whether runModel can
-// take commands), sha256(bytes) -> hex, infer(csv, config) -> { available, report } from the engine, appVersion, encodeModel(content) -> the model as project-file bytes, saveFiles(name, { fileName: text | bytes })
+// take commands), sha256(bytes) -> hex, infer(csv, config) -> { available, report } from the engine, appVersion, encodeModel(content) -> the model as project-file bytes, saveFiles(name, { fileName: text | bytes }), saveFile(name, bytes) (one file handed to the person)
 // -> hands the person those files together, files() and cache() -> the add-on's store of stored files (webFileStore.mjs) and its fetch cache (webFileCache.mjs), pickFiles({ title, extensions }) -> File[] | null, keepAddonData(addonId, entry) (null removes) and requestAddonData(addonId) -> the entry the open project keeps for the add-on, or null, fetchBytes(href, hosts) -> the bytes of an answer from a listed host (webFetch.mjs), openProject({ content, suggestedFilename, silent, addonName, focus, branches: [{ result, branchUuid, parentBranchUuid, forkTime, label }] }), openPage(page), openLink(href), emit(channel, payload) }.
 export function createLauncherBridge({ manifest, host }) {
     const contributes = manifest.contributes ?? {};
@@ -334,6 +334,14 @@ export function createLauncherBridge({ manifest, host }) {
             const folder = `${manifest.name.replaceAll(/[^A-Za-z0-9]+/g, '') || 'results'}-${stamp}`;
             await host.saveFiles(folder, { ...contents, 'run-manifest.json': manifestBytes });
             return { exported: true, folder: `${folder}.zip`, files: [...Object.keys(contents), 'run-manifest.json'] };
+        },
+        // Save as component: the imported model, which must have ports, handed to the person as a component file.
+        saveComponent: async () => {
+            needs('component.save');
+            if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
+            const fileName = importedComponentFileName(workspace.imported.document);
+            await host.saveFile(fileName, await host.encodeModel(workspace.imported.contentText));
+            return { saved: true, fileName };
         },
         openInCanvas: async ({ scenarioId = null, focus = true, silent = false, session } = {}) => {
             needs('model.open');

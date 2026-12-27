@@ -104,6 +104,7 @@
     "dialog.package.permissions": "权限：{permissions}",
     "dialog.package.publisher": "发布者软件包：{packageId}",
     "dialog.package.reviewTitle": "检查软件包安装",
+    "dialog.package.suiteHalves": "它会添加原生代码和一个窗口：一个插件和一个启动器，一起安装、开启和更新。",
     "dialog.package.type": "类型：{type}",
     "dialog.placeComponent": "从文件放置组件",
     "dialog.pluginSetting.chooseFile": "选择 {setting} 的文件",

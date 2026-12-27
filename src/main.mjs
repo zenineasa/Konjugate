@@ -92,7 +92,7 @@ import { pushCliUsage, runPushCli } from './pushCli.mjs';
 import { runProjectCatCli } from './projectCat.mjs';
 import { browseOpcUa } from './opcuaSource.mjs';
 import { listDiagnostics, onDiagnostic, recordDiagnostic } from './diagnosticsLog.mjs';
-import { inspectPackageArchive, installPackageArchive, listInstalledPackages, loadNamespaceRegistry, packageCompatibility, packageKey, registryVideoUrlPattern, uninstallPackage } from './packageArchive.mjs';
+import { inspectPackageArchive, installPackageArchive, listInstalledPackages, loadNamespaceRegistry, packageCompatibility, packageKey, registryVideoUrlPattern, suitePluginHalfProblem, uninstallPackage } from './packageArchive.mjs';
 import { isNewerPackageVersion } from './versionCompare.mjs';
 import { checkEntryUpdate, createReleaseFactsCache, fetchRegistryImage, fetchRegistryScreenshot, fetchRemoteRegistry, identifyRegistryImage, installFromRegistryEntry, registryImageUrl, registryScreenshotUrl } from './registryClient.mjs';
 import { inspectFmuArchive, installOrReuseFmu, installProjectAttachments, listInstalledFmus, projectFmuAttachments, uninstallFmu } from './fmuPackage.mjs';
@@ -2143,6 +2143,9 @@ ipcMain.handle('addonInvokeCommand', async (event, { addonId, commandId, context
         return { addonId, commandId, sessionId: projectWindowState.get(projectWindow).visualizerSession.sessionId };
     }
     if (addon.manifest.kind === 'launcher') {
+        // A suite's launcher opens only beside its own plugin at its own version (docs/proposals/launcherAddons.md, part 3).
+        const suiteProblem = await suitePluginHalfProblem(addon.addonDirectory, { unavailableKeys: await unavailablePackageKeys() });
+        if (suiteProblem) throw suiteProblem;
         await launcherHost.openLauncher(getWindowFromEvent(event), addon);
         return { addonId, commandId };
     }
@@ -2814,11 +2817,16 @@ async function installPackageAtPath(targetWindow, path) {
     const archive = await readFile(path);
     // Refused before the review dialog if this Konjugate cannot run it (needs a newer Konjugate, or a newer add-on/plugin API).
     const inspected = inspectPackageArchive(archive, { extension, appVersion: app.getVersion() });
-    const permissions = inspected.contributionManifest.permissions ?? [];
+    const isSuite = inspected.packageManifest.packageType === 'suite';
+    // A suite's review names both halves, so its window does not hide that it also brings native code (launcherAddons.md, part 3).
+    const permissions = isSuite
+        ? [...new Set([...(inspected.contributionManifests.plugin.permissions ?? []), ...(inspected.contributionManifests.addon.permissions ?? [])])]
+        : inspected.contributionManifest.permissions ?? [];
     const detail = [
         `${inspected.packageManifest.name} ${inspected.packageManifest.version}`,
         t('dialog.package.publisher', { packageId: inspected.packageManifest.packageId }),
         t('dialog.package.type', { type: inspected.packageManifest.packageType }),
+        ...(isSuite ? [t('dialog.package.suiteHalves')] : []),
         permissions.length ? t('dialog.package.permissions', { permissions: permissions.join(listSeparator()) }) : t('dialog.package.noPermissions')
     ].join('\n');
     const confirmation = await dialog.showMessageBox(targetWindow, {
@@ -3211,8 +3219,8 @@ ipcMain.handle('packageUninstall', async (_event, { packageType, packageId, vers
         return { packageType, packageId, version };
     }
     await uninstallPackage({ directory: join(app.getPath('userData'), 'packages'), packageType, packageId, version });
-    // An add-on's cache goes with its last installed version (a reinstall or an update keeps it).
-    if (packageType === 'addon' && !(await listInstalledPackages(join(app.getPath('userData'), 'packages'))).some((entry) => entry.packageType === 'addon' && entry.packageId === packageId)) {
+    // An add-on's cache goes with its last installed version (a reinstall or an update keeps it); a suite's add-on half's with the suite.
+    if ((packageType === 'addon' || packageType === 'suite') && !(await listInstalledPackages(join(app.getPath('userData'), 'packages'))).some((entry) => entry.packageType === 'addon' && entry.packageId === packageId)) {
         await rm(addonCacheDirectory(app.getPath('userData'), packageId), { recursive: true, force: true }).catch(() => {});
         await addonSettings().remove(packageId).catch(() => {});
     }
@@ -3259,7 +3267,10 @@ ipcMain.handle('packageRemoveFmu', async (_event, { guid, version }) => {
 
 ipcMain.handle('packageSetEnabled', async (_event, { packageType, packageId, version, enabled }) => {
     if (packageType === 'fmu') throw new LocalizedError('main.error.fmuNotSwitchedOff');
-    await extensionStateStore.setEnabled(packageKey(packageType, packageId, version), enabled);
+    // A suite's one switch is its halves' too: the plugin resolver and the add-on host each read their own half's key.
+    for (const type of packageType === 'suite' ? ['suite', 'plugin', 'addon'] : [packageType]) {
+        await extensionStateStore.setEnabled(packageKey(type, packageId, version), enabled);
+    }
     await discoverAddons();
     await discoverComponentLibrary();
     return { packageType, packageId, version, enabled };
@@ -5863,7 +5874,8 @@ const engineOptions = async (event = null) => {
 
 const launcherHost = registerLauncherHandlers({
     ipcMain, dialog, BrowserWindow, app, screen, currentDir, iconPath: appIconPath, projectWindows, projectWindowState, installCustomWindowState,
-    auxiliaryWindowBounds, auxiliaryWindowPresentation, engineOptions, decodeProjectForRenderer, addonRegistry, inferWithEngine, shell
+    auxiliaryWindowBounds, auxiliaryWindowPresentation, engineOptions, decodeProjectForRenderer, addonRegistry, inferWithEngine, shell,
+    atomicWriteFile, announceComponentFileChanged
 });
 
 const cliUsage = 'Usage: konjugate --cli run <project.kjt> --target-time <seconds> '

@@ -598,6 +598,10 @@ test('loadNamespaceRegistry rejects an invalid packageType', async () => {
     await withRegistry({ 'example.fintech.json': entry }, async (directory) => {
         await assert.rejects(() => loadNamespaceRegistry(directory), (error) => error instanceof PackageArchiveError && error.code === 'INVALID_REGISTRY_ENTRY');
     });
+    // A suite is a package type of its own.
+    await withRegistry({ 'example.fintech.json': minimalEntry({ packages: [{ packageType: 'suite', packageId: 'example.fintech.solver' }] }) }, async (directory) => {
+        assert.equal((await loadNamespaceRegistry(directory)).prefixes['example.fintech'].packages[0].packageType, 'suite');
+    });
 });
 
 test('loadNamespaceRegistry accepts recommended:true alongside downloadUrl/packages', async () => {
@@ -820,4 +824,109 @@ test('an installed package with no minimum lists it as null', async () => {
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
+});
+
+// ---- Suites (docs/proposals/launcherAddons.md, part 3) -----------------------------------------
+
+const suiteManifest = (overrides = {}) => ({
+    format: 'konjugate-package', formatVersion: 1, packageType: 'suite', packageId: 'example.thermal', name: 'Example Thermal', version: '0.2.0',
+    contents: { plugin: 'plugin/plugin.json', addon: 'addon/addon.json' }, ...overrides
+});
+const suiteHalves = (overrides = {}) => ({
+    plugin: { pluginId: 'example.thermal', name: 'Example Thermal', version: '0.2.0', apiVersion: 1, contributes: [{ providerId: 'solver', apiVersion: 1, runtime: 'python', providerKind: 'computationalNode', entry: 'solver.py' }], ...overrides.plugin },
+    addon: {
+        addonId: 'example.thermal', name: 'Example Thermal', version: '0.2.0', apiVersion: 1, kind: 'launcher', entry: 'index.html', permissions: ['data.import', 'component.save'],
+        contributes: { toolstrip: [{ commandId: 'open', label: 'Thermal', tooltip: 'Open', symbol: 'T', when: 'always', contexts: [] }], importers: [{ importerId: 'case', name: 'Case', entry: 'importers/case.mjs', files: [{ role: 'case', label: 'Case' }] }] },
+        ...overrides.addon
+    }
+});
+const suiteFiles = { 'plugin/solver.py': 'source', 'addon/index.html': '<!doctype html>', 'addon/importers/case.mjs': 'export default 1', 'LICENSE': 'MPL-2.0' };
+const suiteArchive = (manifest = suiteManifest(), halves = suiteHalves(), files = suiteFiles) => createPackageArchive({ packageManifest: manifest, contributionManifest: halves, files });
+
+test('a suite is a .kjp whose two halves are each judged as the plugin and the launcher they would be alone', () => {
+    const inspected = inspectPackageArchive(suiteArchive(), { extension: '.kjp' });
+    assert.equal(inspected.packageManifest.packageType, 'suite');
+    assert.equal(inspected.contributionManifests.plugin.contributes[0].providerId, 'solver');
+    assert.deepEqual(Object.keys(inspected.halves.addon).sort(), ['addon.json', 'importers/case.mjs', 'index.html']);
+    assert.deepEqual(Object.keys(inspected.ownFiles).sort(), ['LICENSE', 'package.json']);
+    assert.throws(() => inspectPackageArchive(suiteArchive(), { extension: '.kja' }), (error) => error.code === 'PACKAGE_TYPE_MISMATCH');
+    const refused = (archive, pattern) => assert.throws(() => inspectPackageArchive(archive(), { extension: '.kjp' }), pattern);
+    refused(() => suiteArchive(suiteManifest({ contents: { plugin: 'p/plugin.json', addon: 'addon/addon.json' } })), (error) => error.key === 'packages.suiteContents');
+    refused(() => suiteArchive(undefined, undefined, { ...suiteFiles, 'other/x.txt': 'x' }), (error) => error.key === 'packages.suiteStrayFile');
+    // Lockstep: each half's id is the suite's, and a half missing what it declares is refused as it would be alone.
+    refused(() => suiteArchive(undefined, suiteHalves({ plugin: { pluginId: 'example.other' } })), (error) => error.key === 'packages.pluginManifest');
+    refused(() => suiteArchive(undefined, suiteHalves({ addon: { addonId: 'example.other' } })), (error) => error.code === 'MANIFEST_MISMATCH');
+    const { 'addon/importers/case.mjs': _importer, ...withoutImporter } = suiteFiles;
+    refused(() => suiteArchive(undefined, undefined, withoutImporter), (error) => error.key === 'packages.launcherFile');
+    const { 'plugin/solver.py': _solver, ...withoutSolver } = suiteFiles;
+    refused(() => suiteArchive(undefined, undefined, withoutSolver), (error) => error.key === 'packages.entryMissing');
+    // A result visualizer is not a suite's window: a suite's add-on half is the launcher that drives its plugin.
+    refused(() => suiteArchive(undefined, suiteHalves({ addon: { ...addonManifest, addonId: 'example.thermal', name: 'Example Thermal', version: '0.2.0' } }), { ...suiteFiles }), (error) => error.key === 'packages.suiteNotLauncher');
+});
+
+test('a suite installs as its two halves and a record, is listed once with both halves\' permissions, and goes as one', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'konjugate-suite-'));
+    try {
+        const installed = await installPackageArchive(suiteArchive(), { extension: '.kjp', directory });
+        assert.equal(installed.installPath, join(directory, 'suites', 'example.thermal', '0.2.0'));
+        const pluginPackage = JSON.parse(await readFile(join(directory, 'plugins', 'example.thermal', '0.2.0', 'package.json'), 'utf8'));
+        assert.deepEqual(pluginPackage.suite, { packageId: 'example.thermal', version: '0.2.0' });
+        assert.equal(pluginPackage.contents.manifest, 'plugin.json');
+        assert.equal(await readFile(join(directory, 'plugins', 'example.thermal', '0.2.0', 'solver.py'), 'utf8'), 'source');
+        assert.equal(await readFile(join(directory, 'addons', 'example.thermal', '0.2.0', 'importers', 'case.mjs'), 'utf8'), 'export default 1');
+        assert.equal(await readFile(join(directory, 'suites', 'example.thermal', '0.2.0', 'LICENSE'), 'utf8'), 'MPL-2.0');
+        const listed = await listInstalledPackages(directory);
+        const suite = listed.find((entry) => entry.packageType === 'suite');
+        assert.deepEqual(suite.permissions, ['data.import', 'component.save']);
+        assert.equal(listed.filter((entry) => entry.suite).length, 2);
+        await assert.rejects(installPackageArchive(suiteArchive(), { extension: '.kjp', directory }), (error) => error.code === 'ALREADY_INSTALLED');
+        // A half is never installed over, nor removed, alone.
+        const lonePlugin = createPackageArchive({
+            packageManifest: { ...packageManifest('plugin'), packageId: 'example.thermal', version: '0.3.0' },
+            contributionManifest: { ...suiteHalves().plugin, version: '0.3.0' }, files: { 'solver.py': 'other' }
+        });
+        await assert.rejects(installPackageArchive(lonePlugin, { extension: '.kjp', directory }), (error) => error.code === 'SUITE_MEMBER');
+        await assert.rejects(uninstallPackage({ directory, packageType: 'plugin', packageId: 'example.thermal', version: '0.2.0' }), (error) => error.code === 'SUITE_MEMBER');
+        // An update replaces all three folders.
+        const next = suiteArchive(suiteManifest({ version: '0.3.0' }), suiteHalves({ plugin: { version: '0.3.0' }, addon: { version: '0.3.0' } }));
+        await installPackageArchive(next, { extension: '.kjp', directory });
+        for (const type of ['plugins', 'addons', 'suites']) assert.deepEqual(await readdir(join(directory, type, 'example.thermal')), ['0.3.0']);
+        await uninstallPackage({ directory, packageType: 'suite', packageId: 'example.thermal', version: '0.3.0' });
+        for (const type of ['plugins', 'addons', 'suites']) assert.deepEqual(await readdir(join(directory, type, 'example.thermal')), []);
+        assert.deepEqual(await listInstalledPackages(directory), []);
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('a suite\'s launcher opens only beside its own plugin at its own version, installed and switched on', async () => {
+    const { suitePluginHalfProblem } = await import('../src/packageArchive.mjs');
+    const directory = await mkdtemp(join(tmpdir(), 'konjugate-suite-'));
+    try {
+        const installed = await installPackageArchive(suiteArchive(), { extension: '.kjp', directory });
+        const addonDirectory = installed.halfInstallPaths.addon;
+        assert.equal(await suitePluginHalfProblem(addonDirectory), null);
+        assert.equal((await suitePluginHalfProblem(addonDirectory, { unavailableKeys: ['plugin:example.thermal:0.2.0'] }))?.key, 'packages.suitePluginOff');
+        await rm(installed.halfInstallPaths.plugin, { recursive: true, force: true });
+        assert.equal((await suitePluginHalfProblem(addonDirectory))?.key, 'packages.suitePluginMissing');
+        // A launcher not from a suite has nothing to check.
+        const lone = await installPackageArchive(launcherArchive({ 'index.html': '<!doctype html>', 'importers/rooms.mjs': 'x', 'samples/rooms.csv': 'a', 'help/help.html': '<p>' }), { extension: '.kja', directory });
+        assert.equal(await suitePluginHalfProblem(lone.installPath), null);
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('a suite is signed and verified as one archive, and its compatibility facts take the higher of its halves\' API versions', async () => {
+    const { readPackageCompatibilityFacts } = await import('../src/packageArchive.mjs');
+    const keys = hybridKeys();
+    const namespaces = { prefixes: { example: { owner: 'Example Org', publicKeys: keys.publicKeys } } };
+    const signed = signPackageArchive(suiteArchive(), { privateKeys: keys.privateKeys, prefix: 'example' });
+    assert.equal(verifyPackageArchive(signed, { namespaces }).status, 'verified');
+    // The signature is the suite's own file: it is kept with the suite's record, not in either half.
+    assert.ok(inspectPackageArchive(signed, { extension: '.kjp' }).ownFiles['signature.json']);
+    assert.equal(readPackageCompatibilityFacts(suiteArchive(), { extension: '.kjp' }).unsupportedApiVersion, null);
+    const newer = suiteArchive(undefined, suiteHalves({ addon: { apiVersion: 2 } }));
+    assert.equal(readPackageCompatibilityFacts(newer, { extension: '.kjp' }).unsupportedApiVersion, 2);
+    assert.throws(() => inspectPackageArchive(newer, { extension: '.kjp' }), (error) => error.code === 'UNSUPPORTED_API_VERSION');
 });

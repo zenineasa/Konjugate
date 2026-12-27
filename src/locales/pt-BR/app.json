@@ -104,6 +104,7 @@
     "dialog.package.permissions": "Permissões: {permissions}",
     "dialog.package.publisher": "Pacote do publicador: {packageId}",
     "dialog.package.reviewTitle": "Revisar a instalação do pacote",
+    "dialog.package.suiteHalves": "Adiciona código nativo e uma janela: um plugin e um lançador, instalados, ativados e atualizados juntos.",
     "dialog.package.type": "Tipo: {type}",
     "dialog.placeComponent": "Inserir componente de arquivo",
     "dialog.pluginSetting.chooseFile": "Escolher o arquivo de {setting}",

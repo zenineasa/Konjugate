@@ -11,6 +11,7 @@ import { formatList, joinList, t } from '../i18n.mjs';
 export const installedTypeLabels = {
     get addon() { return t('dialogs.extensions.type.addon'); },
     get plugin() { return t('dialogs.extensions.type.plugin'); },
+    get suite() { return t('dialogs.extensions.type.suite'); },
     fmu: 'FMU'
 };
 
@@ -22,7 +23,10 @@ export function outdatedEntries(entries, updateInfoFor) {
 
 export function outdatedCountsByType(outdated) {
     const counts = {};
-    outdated.forEach((entry) => { counts[entry.packageType] = (counts[entry.packageType] ?? 0) + 1; });
+    // A suite is listed under both the Add-ons and the Plugins tab, so each tab counts it.
+    outdated.forEach((entry) => {
+        for (const type of entry.packageType === 'suite' ? ['addon', 'plugin'] : [entry.packageType]) counts[type] = (counts[type] ?? 0) + 1;
+    });
     return counts;
 }
 

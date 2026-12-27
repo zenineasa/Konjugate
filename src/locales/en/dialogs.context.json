@@ -17,6 +17,8 @@
     "dialogs.save.keepsFmus": "After \"Project saved ·\"; {names} are FMU names kept in the file.",
     "dialogs.password.forFileWithNotice": "{notice} is what the owner wrote, in their own language.",
     "dialogs.extensions.bundleNote": "{packages} are package IDs.",
+    "dialogs.extensions.type.suite": "The kind of an installed extension, beside Add-on and Plugin: one package holding a plugin and a launcher (an add-on with a window).",
+    "dialogs.extensions.suiteNote": "In Extensions, about an installed suite: one package holding a plugin and a launcher (an add-on with a window).",
     "dialogs.extensions.heldBackNote": "{heldBack} as \"1.5.0 needs Konjugate 2.3.0\".",
     "dialogs.extensions.typeWord.addon": "A small badge on a registry entry: the kind of package it holds.",
     "dialogs.extensions.installedOne": "{name} is a package ID and version; {restart} says whether a restart is needed.",

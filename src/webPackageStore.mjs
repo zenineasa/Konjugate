@@ -32,6 +32,8 @@ const isProvider = (contribution) => contribution.kind !== 'component' && contri
 // it can: a plugin with Python providers and C++ ones installs for the first (see webPackageNotes for what the review says of the rest).
 export function webPackageRefusal(packageManifest, contributionManifest) {
     if (packageManifest.packageType === 'addon') return webAddonRefusal(contributionManifest);
+    // A suite's launcher drives its own plugin's programs, which a browser tab cannot run (docs/proposals/launcherAddons.md, part 3).
+    if (packageManifest.packageType === 'suite') return t('packages.web.suite');
     const contributions = contributionManifest.contributes ?? [];
     const usable = contributions.some((item) => !isProvider(item) || webProviderRuntimes.includes(item.runtime));
     if (contributions.length && !usable) {
@@ -44,7 +46,7 @@ export function webPackageRefusal(packageManifest, contributionManifest) {
 // What of an installable package will not be available here, for the review to say: [] when all of it will.
 export function webPackageNotes(contributionManifest) {
     // An add-on's `contributes` is an object (its toolstrip), a plugin's a list.
-    const skipped = (Array.isArray(contributionManifest.contributes) ? contributionManifest.contributes : []).filter((item) => isProvider(item) && !webProviderRuntimes.includes(item.runtime));
+    const skipped = (Array.isArray(contributionManifest?.contributes) ? contributionManifest.contributes : []).filter((item) => isProvider(item) && !webProviderRuntimes.includes(item.runtime));
     if (!skipped.length) return [];
     return [t('packages.web.providersSkipped', { count: skipped.length, runtimes: [...new Set(skipped.map((item) => (item.runtime === 'cpp' ? 'C++' : item.runtime)))].join(', ') })];
 }

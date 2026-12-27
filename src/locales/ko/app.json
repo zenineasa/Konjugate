@@ -104,6 +104,7 @@
     "dialog.package.permissions": "권한: {permissions}",
     "dialog.package.publisher": "게시자 패키지: {packageId}",
     "dialog.package.reviewTitle": "패키지 설치 검토",
+    "dialog.package.suiteHalves": "네이티브 코드와 창을 추가합니다. 플러그인과 런처로, 함께 설치되고 켜지고 업데이트됩니다.",
     "dialog.package.type": "유형: {type}",
     "dialog.placeComponent": "파일에서 컴포넌트 배치",
     "dialog.pluginSetting.chooseFile": "{setting}의 파일 선택",

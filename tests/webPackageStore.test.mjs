@@ -77,6 +77,8 @@ test('a plugin none of whose parts can run here is refused at install, with the 
     assert.deepEqual(await packages.list(), []);
     assert.match(webPackageRefusal({ packageType: 'addon' }, { kind: 'launcher', addonId: 'example.l', name: 'L', version: '1.0.0', apiVersion: 1, entry: 'i.html', requires: ['pythonCheck'], contributes: { toolstrip: [{ commandId: 'open', label: 'L', tooltip: 'L', when: 'always' }] } }), /pythonCheck/);
     assert.equal(webPackageRefusal({ packageType: 'plugin' }, { contributes: [{ kind: 'example' }] }), null);
+    // A suite's launcher drives its own plugin's programs, which a browser tab cannot run.
+    assert.match(webPackageRefusal({ packageType: 'suite' }, null), /suite/);
     assert.equal(webPackageRefusal({ packageType: 'plugin' }, { contributes: [{ providerId: 'p', runtime: 'python' }] }), null);
 });
 

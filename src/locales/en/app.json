@@ -91,6 +91,7 @@
     "dialog.package.publisher": "Publisher package: {packageId}",
     "dialog.package.reviewTitle": "Review package installation",
     "dialog.package.type": "Type: {type}",
+    "dialog.package.suiteHalves": "It adds native code and a window: a plugin and a launcher, installed, switched on and updated together.",
     "dialog.placeComponent": "Place component from file",
     "dialog.saveCertificate": "Save the push service's certificate",
     "dialog.saveComponent": "Save component file",

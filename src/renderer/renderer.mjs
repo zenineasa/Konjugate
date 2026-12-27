@@ -27656,7 +27656,9 @@ function showExtensionsNotice(message, type = null) {
 
 function renderExtensionsResults() {
     renderExtensionsUpdates();
-    const matches = extensionsTab === 'updates' ? installedOutdated() : extensionsEntries.filter((entry) => entry.packageType === extensionsTab);
+    // A suite is both an add-on and a plugin, and is found under either tab.
+    const matches = extensionsTab === 'updates' ? installedOutdated()
+        : extensionsEntries.filter((entry) => entry.packageType === extensionsTab || (entry.packageType === 'suite' && ['addon', 'plugin'].includes(extensionsTab)));
     $('#extensionsResults').replaceChildren(...matches.map((entry) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -27712,6 +27714,7 @@ function renderExtensionsDetail() {
         item.textContent = permission;
         return item;
     }));
+    $('#extensionsDetailSuiteNote').hidden = entry.packageType !== 'suite';
     const bundleEntry = registryBundleFor(entry.packageId);
     $('#extensionsDetailBundleNote').hidden = !bundleEntry;
     if (bundleEntry) {
@@ -28096,7 +28099,8 @@ function renderDiscoverDetail() {
 
 async function refreshExtensionsList() {
     // FMUs are not listed here (the single FMU workflow): Add › FMU… adds one, and its node's card and Settings › Providers look after it.
-    extensionsEntries = (await window.extensions.list()).filter((entry) => entry.packageType !== 'fmu');
+    // A suite's halves are listed by main as the plugin and add-on the app loads; here the suite is one entry (launcherAddons.md, part 3).
+    extensionsEntries = (await window.extensions.list()).filter((entry) => entry.packageType !== 'fmu' && !entry.suite);
     renderExtensionsResults();
     renderExtensionsDetail();
 }
@@ -28270,7 +28274,7 @@ async function installPackageWith(install) {
             return;
         }
         extensionsMode = 'installed';
-        extensionsTab = installed.packageType;
+        extensionsTab = installed.packageType === 'suite' ? 'plugin' : installed.packageType;
         extensionsSelectedKey = `${installed.packageType}:${installed.packageId}:${installed.version}`;
         await refreshExtensionsList();
         $$('.extensionsModes .extensionsTab').forEach((mode) => mode.classList.toggle('active', mode.dataset.extensionsMode === extensionsMode));

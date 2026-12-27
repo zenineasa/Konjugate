@@ -25,6 +25,11 @@ export default async function importData({ files, helpers, options }) {
         ]);
         return { ok: true, document, data: { references }, parameterIndex: [], report: { errors: [], warnings: [], summary: {} } };
     }
+    // A model whose node runs the program the options give (docs/proposals/solverPlugins.md, recommendation 8).
+    if (text.startsWith('program')) {
+        const document = { format: 'konjugate', version: 1, nodes: [{ id: 1, name: 'Solver', states: [], sourceTerms: [], implementation: options.implementation }], edges: [], ...(options.component ? { component: options.component } : {}) };
+        return { ok: true, document, parameterIndex: [], report: { errors: [], warnings: [], summary: {} } };
+    }
     const extra = await helpers.readPackageJson('data/extra.json');
     return {
         ok: true,

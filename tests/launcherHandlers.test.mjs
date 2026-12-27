@@ -9,11 +9,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateAddonManifest } from '../src/addonHost.mjs';
 import { registerLauncherHandlers } from '../src/launcherHost.mjs';
+import { decodeProjectBundle } from '../src/projectFile.mjs';
 
 const fixtureDirectory = join(import.meta.dirname, 'fixtures', 'launcher');
 const addonId = 'example.dataStart';
@@ -109,6 +110,44 @@ async function openedLauncher(t, { change, deps = {} } = {}) {
     const ask = (channel, request, sender = launcherWindow.webContents) => handlers[channel]({ sender }, request);
     return { ask, handlers, addon, addonDirectory, directory, projectWindow, launcherWindow, state, dialogAnswers, fake, openLauncher };
 }
+
+// docs/proposals/solverPlugins.md, recommendations 7 and 8: a suite's launcher builds a model on its own plugin, and saves it as a component.
+test('a suite\'s launcher may build a model on its own plugin and save it as a component file, which must have ports', async (t) => {
+    const saved = [];
+    const { ask, addonDirectory, directory, dialogAnswers, fake } = await openedLauncher(t, {
+        change: (value) => ({ ...value, permissions: [...value.permissions, 'component.save'] }),
+        deps: { announceComponentFileChanged: (path) => saved.push(path) }
+    });
+    // The package.json a suite's install writes beside its add-on half.
+    await writeFile(join(addonDirectory, 'package.json'), JSON.stringify({ format: 'konjugate-package', formatVersion: 1, packageType: 'addon', packageId: addonId, name: 'Data Start', version: '0.2.0', contents: { manifest: 'addon.json' }, suite: { packageId: addonId, version: '0.2.0' } }));
+    const input = join(directory, 'case.csv');
+    await writeFile(input, 'program');
+    dialogAnswers.push({ canceled: false, filePaths: [input] });
+    await ask('launcherChooseFile', { importerId: 'series', role: 'data' });
+    const implementation = { kind: 'plugin', pluginId: addonId, pluginVersion: '0.2.0', providerId: 'solver', providerKind: 'computationalNode', providerApiVersion: 1, bindings: [], outputs: [] };
+    const other = await ask('launcherRunImport', { importerId: 'series', options: { implementation: { ...implementation, pluginVersion: '0.1.0' } } });
+    assert.equal(other.ok, false);
+    assert.match(other.message, /may use only equations and its own plugin, example\.dataStart 0\.2\.0/);
+    assert.equal((await ask('launcherRunImport', { importerId: 'series', options: { implementation } })).imported, true);
+    assert.deepEqual(await ask('launcherSaveComponent', {}), { ok: false, message: 'This model has no ports, so it cannot be saved as a component.' });
+    const component = { name: 'Core', ports: [{ key: 1, stateId: 7, direction: 'out' }] };
+    assert.equal((await ask('launcherRunImport', { importerId: 'series', options: { implementation, component } })).imported, true);
+    const target = join(directory, 'Core');
+    fake.dialog.showSaveDialog = async (_window, options) => { fake.saveOptions = options; return { canceled: false, filePath: target }; };
+    assert.deepEqual(await ask('launcherSaveComponent', {}), { ok: true, saved: true, fileName: 'Core.kjt' });
+    assert.equal(fake.saveOptions.defaultPath, 'Core.kjt');
+    const written = JSON.parse((await decodeProjectBundle(await readFile(`${target}.kjt`))).content);
+    assert.deepEqual(written.component, component);
+    assert.equal(written.nodes[0].implementation.pluginId, addonId);
+    assert.deepEqual(saved, [`${target}.kjt`]);
+    fake.dialog.showSaveDialog = async () => ({ canceled: true });
+    assert.deepEqual(await ask('launcherSaveComponent', {}), { ok: true, saved: false });
+});
+
+test('a launcher without component.save cannot save a component', async (t) => {
+    const { ask } = await openedLauncher(t);
+    assert.deepEqual(await ask('launcherSaveComponent', {}), { ok: false, message: 'This launcher was not granted component.save.' });
+});
 
 test('a launcher opens in a sandboxed window of its own, once, and only that window may ask', async (t) => {
     const { ask, handlers, launcherWindow, addonDirectory, projectWindow, addon, openLauncher } = await openedLauncher(t);

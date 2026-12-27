@@ -574,3 +574,21 @@ test('without files.store nothing is stored, listed or downloaded, and the store
     assert.match((await noFetch.call('downloadFile', { url: 'https://files.example.com/a' })).message, /not granted network\.fetch/);
     assert.match((await noFetch.call('cacheInfo', {})).message, /not granted network\.fetch/);
 });
+
+test('Save as component hands the imported model, which must have ports, to the person as a component file', async () => {
+    const single = [];
+    let document = { nodes: [], edges: [] };
+    const { bridge } = bridgeFor(launcherManifest({ permissions: ['data.import', 'component.save'] }), {
+        runImporter: async () => ({ ok: true, report: {}, document, parameterIndex: [] }),
+        saveFile: async (name, bytes) => single.push({ name, text: new TextDecoder().decode(bytes) })
+    });
+    await bridge.call('useSample', { importerId: 'csv' });
+    await bridge.call('runImport', { importerId: 'csv' });
+    assert.match((await bridge.call('saveComponent', {})).message, /no ports/);
+    document = { nodes: [], edges: [], component: { name: 'Heat exchanger', ports: [{ key: 1, stateId: 2 }] } };
+    await bridge.call('runImport', { importerId: 'csv' });
+    assert.deepEqual(await bridge.call('saveComponent', {}), { ok: true, saved: true, fileName: 'Heat exchanger.kjt' });
+    assert.deepEqual(single, [{ name: 'Heat exchanger.kjt', text: `kjt:${JSON.stringify(document).length}` }]);
+    const { bridge: without } = bridgeFor();
+    assert.match((await without.call('saveComponent', {})).message, /not granted component\.save/);
+});

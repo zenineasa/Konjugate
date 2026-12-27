@@ -13133,6 +13133,89 @@ export async function runInteractionTests(driver) {
         }
     }, { skip: driver.kind !== 'electron' && 'installs through the desktop app\'s own file and review dialogs' });
 
+    // docs/proposals/launcherAddons.md, part 3: a suite, a plugin and its launcher in one .kjp, reviewed naming both halves, listed once with one
+    // switch and one uninstall, and its launcher opened only beside its own plugin.
+    await run('a suite installs as one package naming both its halves, switches and goes as one, and its launcher opens only with its plugin on', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-suite-'));
+        const packageId = 'interaction.thermalSuite';
+        const path = join(directory, 'thermalSuite.kjp');
+        await writeFile(path, createPackageArchive({
+            packageManifest: { format: 'konjugate-package', formatVersion: 1, packageType: 'suite', packageId, name: 'Thermal Suite', version: '1.0.0', contents: { plugin: 'plugin/plugin.json', addon: 'addon/addon.json' } },
+            contributionManifest: {
+                plugin: { pluginId: packageId, name: 'Thermal Suite', version: '1.0.0', apiVersion: 1, contributes: [{ kind: 'component', componentId: 'suiteNode', apiVersion: 1, entry: 'suiteNode.json' }] },
+                addon: {
+                    addonId: packageId, name: 'Thermal Suite', version: '1.0.0', apiVersion: 1, kind: 'launcher', entry: 'index.html', permissions: ['data.import', 'component.save'],
+                    contributes: { toolstrip: [{ commandId: 'open', label: 'Thermal', tooltip: 'Open Thermal Suite', symbol: 'T', when: 'always', contexts: [] }] }
+                }
+            },
+            files: {
+                'plugin/suiteNode.json': JSON.stringify({ id: 'suiteNode', kind: 'node', name: 'Suite node', domains: ['showcase'], description: 'A test node.', states: [{ symbol: 'level', label: 'Level', initialValue: 1 }] }),
+                'addon/index.html': '<!doctype html><title>Thermal Suite</title><p>Suite window</p>'
+            }
+        }));
+        const listed = () => evaluate(window, `window.extensions.list().then((all) => all.filter((entry) => entry.packageId === ${pageLiteral(packageId)}).map((entry) => [entry.packageType, entry.enabled]).sort())`);
+        const notice = () => evaluate(window, `document.querySelector('#extensionsRestartNotice').textContent`);
+        const openLauncher = () => evaluate(window, `window.addons.invokeCommand(${pageLiteral(packageId)}, 'open', {}).then(() => 'opened', (error) => error.message)`);
+        try {
+            await evaluate(window, `document.querySelector('#extensionsButton').click()`);
+            await waitFor(window, `document.querySelector('#extensionsDialog').open`, 'The Extensions dialog did not open.');
+            const asked = await driver.answerDialogs({ open: path, button: tr('dialog.install') }, async () => {
+                await evaluate(window, `document.querySelector('#extensionsInstall').click()`);
+                await waitFor(window, `${trPatternIn('dialogs.extensions.installedOne', { name: `${packageId} 1.0.0`, restart: ANY })}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'The suite was not installed.');
+            });
+            assert.deepEqual(asked.map((entry) => entry.kind), ['open', 'message']);
+            // The review names both halves, so the window does not hide the native code.
+            assert.match(asked[1].detail, trPattern('dialog.package.suiteHalves', {}, { within: true }));
+            assert.match(asked[1].detail, /data\.import/);
+            assert.deepEqual(await listed(), [['addon', true], ['plugin', true], ['suite', true]]);
+            for (const half of ['plugins', 'addons']) {
+                const onDisk = JSON.parse(await readFile(join(process.env.KONJUGATE_INTERACTION_USER_DATA, 'packages', half, packageId, '1.0.0', 'package.json'), 'utf8'));
+                assert.deepEqual(onDisk.suite, { packageId, version: '1.0.0' });
+            }
+            // One entry, selected, in Plugins and in Add-ons alike, saying it is a suite; its halves are not listed of their own.
+            await waitFor(window, `document.querySelector('[data-package-key="suite:${packageId}:1.0.0"]')?.classList.contains('selected')`, 'The suite was not shown, selected.');
+            assert.equal(await evaluate(window, `document.querySelector('[data-extensions-tab="plugin"]').classList.contains('active')`), true);
+            assert.equal(await evaluate(window, `document.querySelectorAll('[data-package-key$=":${packageId}:1.0.0"]').length`), 1);
+            assert.equal(await evaluate(window, `document.querySelector('#extensionsDetailSuiteNote').hidden`), false);
+            assert.equal(await evaluate(window, `document.querySelector('#extensionsDetailSuiteNote').textContent`), tr('dialogs.extensions.suiteNote'));
+            await evaluate(window, `document.querySelector('[data-extensions-tab="addon"]').click()`);
+            await waitFor(window, `document.querySelector('[data-package-key="suite:${packageId}:1.0.0"]')`, 'The suite was not listed under Add-ons too.');
+
+            // One switch: both halves go off and on with it.
+            await evaluate(window, `document.querySelector('[data-package-key="suite:${packageId}:1.0.0"]').click()`);
+            await evaluate(window, `document.querySelector('#extensionsToggleEnabled').click()`);
+            await waitFor(window, `${inPage(atStart(trPattern('dialogs.extensions.toggled', { change: 'disabled', name: `${packageId} 1.0.0` }, { within: true })))}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Disabling the suite was not reported.');
+            assert.deepEqual(await listed(), [['addon', false], ['plugin', false], ['suite', false]]);
+            await evaluate(window, `document.querySelector('#extensionsToggleEnabled').click()`);
+            await waitFor(window, `${inPage(atStart(trPattern('dialogs.extensions.toggled', { change: 'enabled', name: `${packageId} 1.0.0` }, { within: true })))}.test(document.querySelector('#extensionsRestartNotice').textContent)`, 'Enabling the suite was not reported.');
+            assert.deepEqual(await listed(), [['addon', true], ['plugin', true], ['suite', true]]);
+            await evaluate(window, `document.querySelector('#extensionsDialog').close()`);
+
+            // Its launcher opens only beside its own plugin: with the plugin half alone switched off it says why and opens nothing.
+            await evaluate(window, `window.extensions.setEnabled('plugin', ${pageLiteral(packageId)}, '1.0.0', false)`);
+            let before = driver.allHandles();
+            assert.match(await openLauncher(), trPattern('packages.suitePluginOff', { name: 'Thermal Suite' }, { within: true }));
+            assert.deepEqual(driver.allHandles(), before, 'The launcher opened without its plugin.');
+            await evaluate(window, `window.extensions.setEnabled('plugin', ${pageLiteral(packageId)}, '1.0.0', true)`);
+            before = driver.allHandles();
+            assert.equal(await openLauncher(), 'opened');
+            const launcher = await driver.waitForNewHandle(before);
+            await waitFor(launcher, `document.body?.textContent.includes('Suite window')`, 'The suite\'s launcher did not load.');
+            await launcher.close();
+
+            // One uninstall takes both halves and the record.
+            await evaluate(window, `window.extensions.uninstall('suite', ${pageLiteral(packageId)}, '1.0.0')`);
+            assert.deepEqual(await listed(), []);
+            for (const folder of ['plugins', 'addons', 'suites']) {
+                await assert.rejects(readFile(join(process.env.KONJUGATE_INTERACTION_USER_DATA, 'packages', folder, packageId, '1.0.0', 'package.json')), `The suite's ${folder} folder should be gone.`);
+            }
+        } finally {
+            await evaluate(window, `window.extensions.uninstall('suite', ${pageLiteral(packageId)}, '1.0.0').catch(() => {})`);
+            await evaluate(window, `document.querySelector('#extensionsDialog').open && document.querySelector('#extensionsDialog').close()`);
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, { skip: driver.kind !== 'electron' && 'suites install through the desktop app\'s own file and review dialogs' });
+
     await run('a run is extended, exported as CSV, forked from an earlier time and compared, then saved with its results and opened again with every branch', async () => {
         // A copy of an example of its own: saving writes back to the file a project was opened from.
         const directory = await mkdtemp(join(tmpdir(), 'konjugate-branches-'));

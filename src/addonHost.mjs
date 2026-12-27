@@ -52,7 +52,7 @@ export const maximumVisualizerDataBytes = 1024 * 1024;
 // takes `fresh` to start over; its progress says `resumedFrom`); partialDownloads() lists those kept and
 // discardPartialDownload(id) gives one up.
 export const launcherFeatures = new Set(['scenarioOverrides', 'runRecord', 'projectSession', 'parameterSchedules', 'scenarioForkTime', 'baselineRun', 'suppliedPerParameter', 'fetchCache', 'keepSession', 'openLink', 'scenarioEveryBackend', 'binaryInputs', 'multipleBinaryInputs', 'importProgress', 'storedFiles', 'nodeProviderInputs', 'pythonCheck', 'algebraicRelationships', 'resumableDownloads']);
-const launcherPermissions = new Set(['data.import', 'scenario.run', 'model.open', 'results.export', 'pages.open', 'analysis.infer', 'network.fetch', 'project.data', 'links.open', 'files.store']);
+const launcherPermissions = new Set(['data.import', 'scenario.run', 'model.open', 'results.export', 'pages.open', 'analysis.infer', 'network.fetch', 'project.data', 'links.open', 'files.store', 'component.save']);
 const contributionIdPattern = /^[a-z][A-Za-z0-9]*$/;
 
 function safeRelativePath(path, description, extensions) {

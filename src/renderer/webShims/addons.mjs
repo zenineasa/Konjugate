@@ -266,6 +266,7 @@ async function openLauncher(store, entry) {
             appVersion,
             encodeModel: (content) => encodeProjectContent(content),
             // The results are handed over as one zip, since a page cannot write a folder.
+            saveFile: async (name, bytes) => downloadBlob(name, new Blob([bytes], { type: 'application/octet-stream' })),
             saveFiles: async (name, files) => downloadBlob(`${name}.zip`, new Blob([zipSync(Object.fromEntries(Object.entries(files).map(([fileName, data]) => [`${name}/${fileName}`, data])))], { type: 'application/zip' })),
             openProject: async ({ branches = [], ...payload }) => {
                 pendingListeners.forEach((listener) => listener());

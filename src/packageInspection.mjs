@@ -1,6 +1,6 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
-// Reading and judging a package archive (.kja add-on, .kjp plugin) without touching a disk: the manifest's shape, its
+// Reading and judging a package archive (.kja add-on, .kjp plugin or suite) without touching a disk: the manifest's shape, its
 // compatibility with the running Konjugate, and the contribution manifest's own rules. Nothing here uses Node, so the desktop's
 // installer (packageArchive.mjs) and the web edition's (webPackageStore.mjs) run the same checks and a package is accepted or
 // refused identically by both.
@@ -13,7 +13,15 @@ import { LocalizedError, messagePart } from './i18n.mjs';
 
 export const packageArchiveFormat = 'konjugate-package';
 export const packageArchiveVersion = 1;
-export const packageExtensions = Object.freeze({ addon: '.kja', plugin: '.kjp' });
+// A suite (docs/proposals/launcherAddons.md, part 3) is a plugin and a launcher in one archive. It is a .kjp, as a plugin is: it
+// carries native code, and a third extension would need registering with every installer format.
+export const packageExtensions = Object.freeze({ addon: '.kja', plugin: '.kjp', suite: '.kjp' });
+// The package types an archive with this extension may be; null, for no extension, allows any.
+export function packageTypesForExtension(extension) {
+    return extension === '.kja' ? ['addon'] : extension === '.kjp' ? ['plugin', 'suite'] : null;
+}
+// Where a suite's halves are inside its archive: each in a folder of its own, its contribution manifest at the folder's top.
+export const suiteHalfManifests = Object.freeze({ plugin: 'plugin/plugin.json', addon: 'addon/addon.json' });
 
 // Shared identity key for a specific installed/bundled package version, used by the extension
 // state store, main.mjs's discovery/IPC handlers and pluginResolver.mjs's disabled-plugin check
@@ -69,18 +77,29 @@ function packageManifestPath(packageType) {
     return packageType === 'addon' ? 'addon.json' : 'plugin.json';
 }
 
+// expectedType: one type, a list of the types allowed (packageTypesForExtension), or null for any.
 export function validatePackageManifest(manifest, expectedType = null) {
     if (!manifest || manifest.format !== packageArchiveFormat || manifest.formatVersion !== packageArchiveVersion) {
         throw new PackageArchiveError('packages.manifestFormat', {}, 'INVALID_MANIFEST');
     }
-    if (!['addon', 'plugin'].includes(manifest.packageType) || (expectedType && manifest.packageType !== expectedType)) {
+    const allowed = expectedType === null ? null : [expectedType].flat();
+    if (!['addon', 'plugin', 'suite'].includes(manifest.packageType) || (allowed && !allowed.includes(manifest.packageType))) {
         throw new PackageArchiveError('packages.typeMismatch', {}, 'PACKAGE_TYPE_MISMATCH');
     }
     if (!packageIdPattern.test(manifest.packageId ?? '') || !manifest.name || !versionPattern.test(manifest.version ?? '')) {
         throw new PackageArchiveError('packages.manifestIncomplete', {}, 'INVALID_MANIFEST');
     }
-    if (manifest.contents?.manifest !== packageManifestPath(manifest.packageType)) {
+    if (manifest.packageType === 'suite') {
+        const contents = manifest.contents ?? {};
+        if (Object.keys(contents).length !== 2 || contents.plugin !== suiteHalfManifests.plugin || contents.addon !== suiteHalfManifests.addon) {
+            throw new PackageArchiveError('packages.suiteContents', { plugin: suiteHalfManifests.plugin, addon: suiteHalfManifests.addon }, 'INVALID_MANIFEST');
+        }
+    } else if (manifest.contents?.manifest !== packageManifestPath(manifest.packageType)) {
         throw new PackageArchiveError('packages.contributionPath', {}, 'INVALID_MANIFEST');
+    }
+    // An installed half of a suite says which suite it came with (installPackageArchive writes it); an archive never does.
+    if (manifest.suite !== undefined && (manifest.packageType === 'suite' || manifest.suite?.packageId !== manifest.packageId || manifest.suite?.version !== manifest.version)) {
+        throw new PackageArchiveError('packages.manifestIncomplete', {}, 'INVALID_MANIFEST');
     }
     if (manifest.minimumKonjugateVersion !== undefined && !minimumKonjugateVersionPattern.test(manifest.minimumKonjugateVersion)) {
         throw new PackageArchiveError('packages.minimumVersion', {}, 'INVALID_MANIFEST');
@@ -148,9 +167,39 @@ export function inspectEntries(archive) {
 // fail just because the package comes from a newer Konjugate. Throws PackageArchiveError for an archive that is broken.
 export function readPackageCompatibilityFacts(archive, { extension = null } = {}) {
     const files = inspectEntries(archive);
-    const packageManifest = validatePackageManifest(decodeJson(files, 'package.json', 'INVALID_MANIFEST'), extension === '.kja' ? 'addon' : extension === '.kjp' ? 'plugin' : null);
-    const contributionManifest = decodeJson(files, packageManifest.contents.manifest, 'MISSING_MANIFEST');
-    return { packageManifest, unsupportedApiVersion: firstUnsupportedApiVersion(contributionManifest) };
+    const packageManifest = validatePackageManifest(decodeJson(files, 'package.json', 'INVALID_MANIFEST'), packageTypesForExtension(extension));
+    const paths = packageManifest.packageType === 'suite' ? Object.values(suiteHalfManifests) : [packageManifest.contents.manifest];
+    const versions = paths.map((path) => firstUnsupportedApiVersion(decodeJson(files, path, 'MISSING_MANIFEST'))).filter((value) => value !== null);
+    return { packageManifest, unsupportedApiVersion: versions.length ? Math.max(...versions) : null };
+}
+
+// A suite's archive split into its halves: each half's files without its folder, and the files at the top (package.json,
+// signature.json, a licence) that belong to the suite itself. A file anywhere else is refused, so nothing in the archive is
+// left out of what is installed.
+export function splitSuiteFiles(files) {
+    const halves = { plugin: {}, addon: {} };
+    const own = {};
+    for (const [name, bytes] of Object.entries(files)) {
+        const slash = name.indexOf('/');
+        const folder = slash < 0 ? null : name.slice(0, slash);
+        if (folder === null) own[name] = bytes;
+        else if (folder === 'plugin' || folder === 'addon') halves[folder][name.slice(slash + 1)] = bytes;
+        else throw new PackageArchiveError('packages.suiteStrayFile', { path: name }, 'INVALID_ARCHIVE');
+    }
+    return { halves, own };
+}
+
+// The package.json a suite's half is installed with: an ordinary plugin's or add-on's, saying the suite it came with, so the
+// plugin resolver and the add-on host read it as they read any other, and the host can tell the two halves belong together.
+export function suiteHalfPackageManifest(suiteManifest, packageType) {
+    return {
+        format: packageArchiveFormat, formatVersion: packageArchiveVersion, packageType,
+        packageId: suiteManifest.packageId, name: suiteManifest.name, version: suiteManifest.version,
+        ...(suiteManifest.minimumKonjugateVersion === undefined ? {} : { minimumKonjugateVersion: suiteManifest.minimumKonjugateVersion }),
+        ...(suiteManifest.description === undefined ? {} : { description: suiteManifest.description }),
+        contents: { manifest: packageManifestPath(packageType) },
+        suite: { packageId: suiteManifest.packageId, version: suiteManifest.version }
+    };
 }
 
 // Compatibility (docs/proposals/packageCompatibility.md) is reported with two distinct codes, never as a generic invalid
@@ -159,20 +208,42 @@ export function readPackageCompatibilityFacts(archive, { extension = null } = {}
 // caller passes Konjugate's own version, which tests and bundled packages leave out).
 export function inspectPackageArchive(archive, { extension = null, appVersion = null } = {}) {
     const files = inspectEntries(archive);
-    const packageManifest = validatePackageManifest(decodeJson(files, 'package.json', 'INVALID_MANIFEST'), extension === '.kja' ? 'addon' : extension === '.kjp' ? 'plugin' : null);
+    const packageManifest = validatePackageManifest(decodeJson(files, 'package.json', 'INVALID_MANIFEST'), packageTypesForExtension(extension));
     const label = `${packageManifest.name} ${packageManifest.version}`;
     const compatibility = packageCompatibility(packageManifest, appVersion);
     if (!compatibility.compatible) {
         throw new PackageArchiveError('packages.needsNewer', { label, required: compatibility.required, running: compatibility.running }, 'INCOMPATIBLE_APP_VERSION',
             { required: compatibility.required, running: compatibility.running, packageManifest });
     }
-    const contributionPath = packageManifest.contents.manifest;
-    const contributionManifest = decodeJson(files, contributionPath, 'MISSING_MANIFEST');
-    const unsupportedApi = firstUnsupportedApiVersion(contributionManifest);
+    const contributionManifest = packageManifest.packageType === 'suite' ? null : decodeJson(files, packageManifest.contents.manifest, 'MISSING_MANIFEST');
+    const unsupportedApi = packageManifest.packageType === 'suite'
+        ? readPackageCompatibilityFacts(archive).unsupportedApiVersion
+        : firstUnsupportedApiVersion(contributionManifest);
     if (unsupportedApi !== null) {
         throw new PackageArchiveError('packages.unsupportedApi', { label, type: packageManifest.packageType, version: String(unsupportedApi) },
             'UNSUPPORTED_API_VERSION', { required: unsupportedApi, packageManifest });
     }
+    if (packageManifest.packageType === 'suite') {
+        // Each half is judged as the plugin or add-on it would be alone, its ids those of the suite, so the two can only be
+        // installed, enabled and versioned together (the suite's version is both halves').
+        const { halves, own } = splitSuiteFiles(files);
+        const contributionManifests = {};
+        for (const packageType of ['plugin', 'addon']) {
+            const halfManifest = suiteHalfPackageManifest(packageManifest, packageType);
+            const halfContribution = decodeJson(halves[packageType], halfManifest.contents.manifest, 'MISSING_MANIFEST');
+            checkContributionManifest(halfManifest, halfContribution, halves[packageType]);
+            contributionManifests[packageType] = halfContribution;
+        }
+        if (contributionManifests.addon.kind !== 'launcher') throw new PackageArchiveError('packages.suiteNotLauncher', {}, 'INVALID_MANIFEST');
+        return { packageManifest, contributionManifest: null, contributionManifests, halves, ownFiles: own, files };
+    }
+    checkContributionManifest(packageManifest, contributionManifest, files);
+    return { packageManifest, contributionManifest, files };
+}
+
+// A plugin's or add-on's contribution manifest judged against its package.json and the files beside it: alone, or as a half
+// of a suite (its files then without their folder).
+function checkContributionManifest(packageManifest, contributionManifest, files) {
     if (packageManifest.packageType === 'addon') {
         try {
             validateAddonManifest(contributionManifest);
@@ -224,7 +295,6 @@ export function inspectPackageArchive(archive, { extension = null, appVersion = 
             if (!files[contribution.entry]) throw new PackageArchiveError('packages.entryMissing', { path: contribution.entry }, 'MISSING_ENTRY');
         }
     }
-    return { packageManifest, contributionManifest, files };
 }
 
 // ---- Publisher signatures (docs/registry.md): the parts both the desktop's check (packageArchive.mjs, node:crypto) and the web

@@ -23,7 +23,7 @@ import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, compose
 import { binaryChoice, maximumBinaryInputBytes, maximumBinaryTotalBytes, storedFileKinds } from './launcherFiles.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs as sessionInputsWith } from './launcherSession.mjs';
 import { formatList, LocalizedError, localizedMessage, t } from './i18n.mjs';
-import { addressAllowed, checkAddress, checkedDerived, checkedImporterResult, checkedProgress, decodeText, fetchTimeoutMilliseconds, importerInputs, maximumFetchBytes, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
+import { addressAllowed, checkAddress, checkedDerived, checkedImporterResult, checkedProgress, decodeText, fetchTimeoutMilliseconds, importedComponentFileName, importerInputs, maximumFetchBytes, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
 // Re-exported so what imported them from here still can.
 export { addressAllowed, checkedDerived, checkedProgress, decodeText, importerInputs, safeFileName };
 export { resultsToCsv };
@@ -82,7 +82,8 @@ export async function fetchAllowed({ url, hosts, fetchImpl = globalThis.fetch, u
 // A file of a binary role comes as { role, name, data } (a Uint8Array, handed over to the worker, not copied): an
 // importer given one gets more time and memory, by its size.
 // `onProgress` hears what the importer says of its progress (helpers.progress): { done, total, message }, checked.
-export function runImporter({ addonDirectory, importer, files, options = {}, timeoutMilliseconds = null, onProgress = null }) {
+// `suite`: the suite the launcher came with, whose plugin its model may use (launcherImport.mjs importedProgramProblem).
+export function runImporter({ addonDirectory, importer, files, options = {}, timeoutMilliseconds = null, onProgress = null, suite = null }) {
     const binaryBytes = files.reduce((total, file) => total + (file.data?.byteLength ?? 0), 0);
     timeoutMilliseconds ??= importerTimeoutMilliseconds + Math.ceil(binaryBytes / (1024 * 1024)) * 500;
     return new Promise((resolvePromise, reject) => {
@@ -114,7 +115,7 @@ export function runImporter({ addonDirectory, importer, files, options = {}, tim
             worker.terminate();
             if (!message.ok) return reject(new LocalizedError('webAddons.importerFailed', { reason: message.message }));
             try {
-                resolvePromise(checkedImporterResult(importer, message.result));
+                resolvePromise(checkedImporterResult(importer, message.result, { suite }));
             } catch (error) {
                 reject(error);
             }
@@ -257,7 +258,7 @@ export function registerLauncherHandlers(deps) {
     const {
         ipcMain, dialog, BrowserWindow, app, screen, currentDir, iconPath, projectWindows, projectWindowState, installCustomWindowState,
         auxiliaryWindowBounds, auxiliaryWindowPresentation, engineOptions, decodeProjectForRenderer, addonRegistry, inferWithEngine, fetchImpl = (...args) => globalThis.fetch(...args),
-        shell = null, checkPython = checkPythonModules
+        shell = null, checkPython = checkPythonModules, atomicWriteFile = null, announceComponentFileChanged = () => {}
     } = deps;
     const workspaces = new Map();
     // Each add-on's cache of what it fetched (addonCache.mjs), made when first used.
@@ -285,6 +286,14 @@ export function registerLauncherHandlers(deps) {
         const item = (list ?? []).find((candidate) => candidate[key] === id);
         if (!item) throw new Error(`The launcher named an undeclared ${description}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         return item;
+    };
+    // The suite an installed add-on came with ({ packageId, version }), from the package.json its install wrote; null for any other.
+    const suiteOf = async (addon) => {
+        try {
+            return JSON.parse(await readFile(join(addon.addonDirectory, 'package.json'), 'utf8')).suite ?? null;
+        } catch {
+            return null;
+        }
     };
     const insidePackage = (addon, relativePath) => {
         const target = resolve(addon.addonDirectory, relativePath);
@@ -678,7 +687,7 @@ export function registerLauncherHandlers(deps) {
         }
         // The importer's progress, to the window that asked: a long read (a map extract of a gigabyte) is not a silence.
         const onProgress = (progress) => { if (state.launcherWindow && !state.launcherWindow.isDestroyed()) state.launcherWindow.webContents.send('launcherProgress', { stage: 'import', importerId, ...progress }); };
-        const result = await runImporter({ addonDirectory: addon.addonDirectory, importer, files, options: options ?? {}, onProgress });
+        const result = await runImporter({ addonDirectory: addon.addonDirectory, importer, files, options: options ?? {}, onProgress, suite: await suiteOf(addon) });
         // What the importer derived takes the place of the files of those roles. The binary files stay chosen (noted, not
         // held), to be read again for another step that asks for them: a larger area of the same map, say.
         if (result.ok && result.derived?.length) {
@@ -804,6 +813,23 @@ export function registerLauncherHandlers(deps) {
             projectWindow.focus();
         }
         return {};
+    }));
+
+    // Save as component (docs/proposals/solverPlugins.md, recommendation 8): the imported model, which must have ports, written as a
+    // component file the person chooses, which Add › Component from file… places in any model. The model alone, without runs or session.
+    ipcMain.handle('launcherSaveComponent', guarded(async ({ addon, workspace, projectWindow }) => {
+        needs(addon, 'component.save');
+        if (!workspace.imported) throw new LocalizedError('launcher.importFirst');
+        const suggested = importedComponentFileName(workspace.imported.document);
+        const chosen = await dialog.showSaveDialog(projectWindow, {
+            title: t('dialog.saveComponent'), defaultPath: suggested, filters: [{ name: t('dialog.filter.component'), extensions: ['kjt'] }]
+        });
+        if (chosen.canceled || !chosen.filePath) return { saved: false };
+        const path = chosen.filePath.toLowerCase().endsWith('.kjt') ? chosen.filePath : `${chosen.filePath}.kjt`;
+        const bytes = await encodeProjectFile(workspace.imported.contentText);
+        await (atomicWriteFile ?? writeFile)(path, bytes);
+        announceComponentFileChanged(path);
+        return { saved: true, fileName: basename(path) };
     }));
 
     // Keeps the window's session with the open project without opening a model (with `requires: ["keepSession"]`): work

@@ -28,7 +28,7 @@ export const pluginVersionPattern = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/;
 // Every implementation in a model that may name a plugin, with what it belongs to: a node's own program (a node provider,
 // docs/proposals/solverPlugins.md, recommendation 1), nodes' source terms, edges and relationship arrays' definitions
 // (src/relationshipArrays.mjs), which a file holds once for all their members.
-function* implementationsOf(document) {
+export function* implementationsOf(document) {
     for (const node of document.nodes ?? []) {
         if (node.implementation) yield [node, node.implementation, { kind: 'node', node }];
         for (const term of node.sourceTerms ?? []) yield [term, term.implementation, { kind: 'sourceTerm', node }];

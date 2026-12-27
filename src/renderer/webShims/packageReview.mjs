@@ -26,7 +26,8 @@ const permissionWords = {
     get 'analysis.infer'() { return t('packages.review.permission.analysis_infer'); },
     get 'network.fetch'() { return t('packages.review.permission.network_fetch'); },
     get 'links.open'() { return t('packages.review.permission.links_open'); },
-    get 'files.store'() { return t('packages.review.permission.files_store'); }
+    get 'files.store'() { return t('packages.review.permission.files_store'); },
+    get 'component.save'() { return t('packages.review.permission.component_save'); }
 };
 
 // What the publisher check found, in words the person can act on. Advisory, as on the desktop: nothing here stops an install.

@@ -5,6 +5,7 @@
 // progress and returns, and which addresses a launcher may open. One implementation, so an importer is held to the same rules on both.
 
 import { LocalizedError } from './i18n.mjs';
+import { implementationsOf } from './pluginReferences.mjs';
 
 export const maximumInputBytes = 10 * 1024 * 1024;
 export const maximumDerivedFiles = 64;
@@ -84,11 +85,47 @@ export function checkedDerived(importer, derived) {
 }
 
 // What an importer returned, checked before anyone uses it; throws a message a user can act on. `result` is the importer's own return value.
-export function checkedImporterResult(importer, result) {
+// What an importer's model may run besides equations (docs/proposals/solverPlugins.md, recommendation 8): its own suite's plugin, at the
+// suite's own version, and nothing else, so a model a launcher builds needs only what came with that launcher. A launcher not in a suite
+// (`suite` null), or in the web edition, builds equations only. Components the model holds are checked too. Returns why, or null.
+export function importedProgramProblem(document, suite = null) {
+    const documents = [document];
+    for (let index = 0; index < documents.length; index += 1) {
+        for (const definition of documents[index]?.subsystemDefinitions ?? []) if (definition?.document) documents.push(definition.document);
+    }
+    for (const each of documents) {
+        for (const [holder, implementation, owner] of implementationsOf(each)) {
+            if (!implementation) continue;
+            if (implementation.kind === 'plugin' && suite && implementation.pluginId === suite.packageId && implementation.pluginVersion === suite.version) continue;
+            const part = owner.kind === 'node' ? `node "${owner.node.name}"`
+                : owner.kind === 'sourceTerm' ? `a part of node "${owner.node.name}"`
+                    : owner.kind === 'edge' ? `relationship "${holder.name ?? holder.id}"` : 'a relationship array';
+            const what = implementation.kind === 'plugin' ? `the plugin ${implementation.pluginId} ${implementation.pluginVersion}` : `a ${implementation.kind} program`;
+            const allowed = suite ? `equations and its own plugin, ${suite.packageId} ${suite.version}` : 'equations';
+            return `The importer's model gives ${part} ${what}; a model an importer builds may use only ${allowed}.`; // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+        }
+    }
+    return null;
+}
+
+// The file name Save as component suggests for an imported model, from its component block's name. A model without ports cannot be
+// connected to, so it is not a component (docs/subsystems.md#ports-at-the-top-level), and saving it as one is refused.
+export function importedComponentFileName(document) {
+    const ports = document?.component?.ports;
+    if (!Array.isArray(ports) || !ports.length) throw new LocalizedError('launcher.componentNoPorts');
+    return `${safeFileName(document.component.name) || 'Component'}.kjt`;
+}
+
+// `suite`: the suite the launcher came with ({ packageId, version }), or null.
+export function checkedImporterResult(importer, result, { suite = null } = {}) {
     if (typeof result?.ok !== 'boolean' || !result.report) throw new Error('The importer returned an unexpected result.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     // A successful importer returns a model, or only `data` when it is a first step that needs the window to do more
     // (for example run an analysis) before the model can be built.
     if (result.ok && result.data === undefined && (!Array.isArray(result.document?.nodes) || !Array.isArray(result.document?.edges))) throw new Error('The importer reported success without a model.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+    if (result.ok && result.document) {
+        const problem = importedProgramProblem(result.document, suite);
+        if (problem) throw new Error(problem);
+    }
     if (result.data !== undefined && JSON.stringify(result.data).length > maximumImporterDataBytes) throw new Error('The importer returned more data than a window may receive.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     if (result.derived !== undefined) result.derived = checkedDerived(importer, result.derived);
     return result;

@@ -6,7 +6,8 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 import { t } from './i18n.mjs';
-import { algorithmName, hybridSignatureFormatVersion, inspectEntries, isPrefixOf, matchingPrefix, namespacePrefixPattern, readSignatureEntry, signatureEntryName, signatureFormat, packageIdPattern, PackageArchiveError, failureReason, inspectPackageArchive, safeArchivePath, validatePackageManifest } from './packageInspection.mjs';
+import { suiteHalfPackageManifest, suiteHalfManifests } from './packageInspection.mjs';
+import { algorithmName, hybridSignatureFormatVersion, inspectEntries, isPrefixOf, packageKey, matchingPrefix, namespacePrefixPattern, readSignatureEntry, signatureEntryName, signatureFormat, packageIdPattern, PackageArchiveError, failureReason, inspectPackageArchive, safeArchivePath, validatePackageManifest } from './packageInspection.mjs';
 
 // What this module used to define itself and others import from here, now in packageInspection.mjs (which has no Node in it).
 export {
@@ -21,52 +22,116 @@ function safeInstallPath(root, packageType, packageId, version) {
     return target;
 }
 
+// What is installed at a package folder: its package.json read, or null when there is none.
+async function installedManifestAt(target) {
+    try {
+        return JSON.parse(await readFile(join(target, 'package.json'), 'utf8'));
+    } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+// Whether any version of this plugin or add-on came as half of a suite: then it is installed, updated and removed only as that suite.
+async function suiteHolding(directory, packageType, packageId) {
+    const root = resolve(directory, `${packageType}s`, packageId);
+    const versions = await readdir(root, { withFileTypes: true }).catch(() => []);
+    for (const version of versions) {
+        if (!version.isDirectory() || version.name.endsWith('.tmp')) continue;
+        const manifest = await installedManifestAt(join(root, version.name)).catch(() => null);
+        if (manifest?.suite) return manifest;
+    }
+    return null;
+}
+
 // replaceOtherVersions (on unless turned off): remove every other installed version of the same package once this one is
 // in place. Install paths are per-version (<type>s/<packageId>/<version>), so without this an
 // update leaves the old version on disk next to the new one -- both then get discovered and loaded,
 // and the update check keeps reporting the old one as outdated. Only removed after the new version
 // has been written successfully, so a failed install never leaves the package missing entirely.
+//
+// A suite (docs/proposals/launcherAddons.md, part 3) is written as three folders: its plugin half under plugins/, its add-on half
+// under addons/, each an ordinary installed package whose package.json says the suite it came with, and suites/<id>/<version>
+// holding the suite's own package.json, signature and any other file at the archive's top. All three are put in place together
+// or none is, and a plugin or add-on that came with a suite cannot be installed over alone.
 export async function installPackageArchive(archive, { extension, directory, overwrite = false, replaceOtherVersions = true, appVersion = null } = {}) {
     if (!directory) throw new PackageArchiveError('packages.directoryRequired', {}, 'INVALID_DESTINATION');
     const inspected = inspectPackageArchive(archive, { extension, appVersion });
     const { packageManifest, files } = inspected;
-    const target = safeInstallPath(directory, packageManifest.packageType, packageManifest.packageId, packageManifest.version);
+    const { packageId, version } = packageManifest;
+    const parts = packageManifest.packageType === 'suite'
+        ? [
+            { packageType: 'plugin', files: { ...inspected.halves.plugin, 'package.json': strToU8(JSON.stringify(suiteHalfPackageManifest(packageManifest, 'plugin'), null, 2)) } },
+            { packageType: 'addon', files: { ...inspected.halves.addon, 'package.json': strToU8(JSON.stringify(suiteHalfPackageManifest(packageManifest, 'addon'), null, 2)) } },
+            { packageType: 'suite', files: inspected.ownFiles }
+        ]
+        : [{ packageType: packageManifest.packageType, files }];
+    for (const part of parts) part.target = safeInstallPath(directory, part.packageType, packageId, version);
+    if (packageManifest.packageType !== 'suite') {
+        const holder = await suiteHolding(directory, packageManifest.packageType, packageId);
+        if (holder) throw new PackageArchiveError('packages.suiteMember', { name: holder.name, version: holder.version }, 'SUITE_MEMBER');
+    }
     if (!overwrite) {
-        try {
-            await readFile(join(target, 'package.json'));
-            throw new PackageArchiveError('packages.alreadyInstalled', {}, 'ALREADY_INSTALLED');
-        } catch (error) {
-            if (error instanceof PackageArchiveError) throw error;
-            if (error.code !== 'ENOENT') throw error;
+        for (const part of parts) {
+            if (await installedManifestAt(part.target)) throw new PackageArchiveError('packages.alreadyInstalled', {}, 'ALREADY_INSTALLED');
         }
     }
-    const temporary = `${target}.${randomUUID()}.tmp`;
-    await rm(temporary, { recursive: true, force: true });
+    const placed = [];
     try {
-        await mkdir(temporary, { recursive: true });
-        for (const [name, bytes] of Object.entries(files)) {
-            const output = resolve(temporary, name);
-            if (!output.startsWith(`${temporary}${sep}`)) throw new PackageArchiveError('packages.entryUnsafe', {}, 'UNSAFE_PATH');
-            await mkdir(dirname(output), { recursive: true });
-            await writeFile(output, bytes);
+        for (const part of parts) {
+            part.temporary = `${part.target}.${randomUUID()}.tmp`;
+            await mkdir(part.temporary, { recursive: true });
+            for (const [name, bytes] of Object.entries(part.files)) {
+                const output = resolve(part.temporary, name);
+                if (!output.startsWith(`${part.temporary}${sep}`)) throw new PackageArchiveError('packages.entryUnsafe', {}, 'UNSAFE_PATH');
+                await mkdir(dirname(output), { recursive: true });
+                await writeFile(output, bytes);
+            }
         }
-        await mkdir(dirname(target), { recursive: true });
-        if (overwrite) await rm(target, { recursive: true, force: true });
-        await rename(temporary, target);
+        for (const part of parts) {
+            await mkdir(dirname(part.target), { recursive: true });
+            if (overwrite) await rm(part.target, { recursive: true, force: true });
+            await rename(part.temporary, part.target);
+            placed.push(part.target);
+        }
     } catch (error) {
-        await rm(temporary, { recursive: true, force: true });
+        for (const part of parts) if (part.temporary) await rm(part.temporary, { recursive: true, force: true });
+        // A suite whose later half could not be put in place takes the earlier ones out again, so no half is left alone.
+        for (const target of placed) await rm(target, { recursive: true, force: true });
         if (error instanceof PackageArchiveError) throw error;
         throw new PackageArchiveError('packages.installFailed', { reason: failureReason(error) }, 'INSTALL_FAILED');
     }
     if (replaceOtherVersions) {
-        const packageRoot = dirname(target);
-        const siblings = await readdir(packageRoot, { withFileTypes: true }).catch(() => []);
-        for (const sibling of siblings) {
-            if (!sibling.isDirectory() || sibling.name === basename(target) || sibling.name.endsWith('.tmp')) continue;
-            await rm(join(packageRoot, sibling.name), { recursive: true, force: true });
+        for (const part of parts) {
+            const packageRoot = dirname(part.target);
+            const siblings = await readdir(packageRoot, { withFileTypes: true }).catch(() => []);
+            for (const sibling of siblings) {
+                if (!sibling.isDirectory() || sibling.name === basename(part.target) || sibling.name.endsWith('.tmp')) continue;
+                await rm(join(packageRoot, sibling.name), { recursive: true, force: true });
+            }
         }
     }
-    return { ...inspected, installPath: target };
+    const installPath = parts.find((part) => part.packageType === packageManifest.packageType).target;
+    return { ...inspected, installPath, ...(packageManifest.packageType === 'suite' ? { halfInstallPaths: { plugin: parts[0].target, addon: parts[1].target } } : {}) };
+}
+
+// Why a suite's launcher may not open now, or null: its plugin half, at the suite's own version, must be installed and loadable (not
+// switched off, not needing a newer Konjugate), so a window never drives a plugin it was not released with (launcherAddons.md, part 3,
+// lockstep pinning). `addonDirectory` is the add-on's installed folder; an add-on not from a suite has nothing to check.
+// `unavailableKeys`: the packageKeys that are switched off or incompatible.
+export async function suitePluginHalfProblem(addonDirectory, { unavailableKeys = [] } = {}) {
+    const manifest = await installedManifestAt(addonDirectory).catch(() => null);
+    if (!manifest?.suite) return null;
+    const { packageId, version } = manifest.suite;
+    const pluginDirectory = resolve(addonDirectory, '..', '..', '..', 'plugins', packageId, version);
+    const plugin = await installedManifestAt(pluginDirectory).catch(() => null);
+    if (plugin?.suite?.packageId !== packageId || plugin?.suite?.version !== version) {
+        return new PackageArchiveError('packages.suitePluginMissing', { name: manifest.name, version }, 'SUITE_INCOMPLETE');
+    }
+    if (unavailableKeys.includes(packageKey('plugin', packageId, version))) {
+        return new PackageArchiveError('packages.suitePluginOff', { name: manifest.name }, 'SUITE_INCOMPLETE');
+    }
+    return null;
 }
 
 // The installed packages are listed again and again (Extensions, updates, the node library), so a folder that cannot
@@ -78,6 +143,8 @@ function warnSkippedPackage(installPath, message) {
     console.warn(message);
 }
 
+// A suite is listed once, as itself, with its halves' manifests and permissions; each half is listed too, as the plugin or add-on
+// the rest of the app loads, saying its suite (`suite: { packageId, version }`), so a list of what to show can leave it out.
 export async function listInstalledPackages(directory) {
     const results = [];
     for (const packageType of ['addon', 'plugin']) {
@@ -101,7 +168,8 @@ export async function listInstalledPackages(directory) {
                         version: packageManifest.version, source: 'installed',
                         minimumKonjugateVersion: packageManifest.minimumKonjugateVersion ?? null,
                         permissions: contributionManifest.permissions ?? [],
-                        manifest: contributionManifest, installPath
+                        manifest: contributionManifest, installPath,
+                        ...(packageManifest.suite ? { suite: packageManifest.suite } : {})
                     });
                 } catch (error) {
                     warnSkippedPackage(installPath, `Skipping installed package ${idEntry.name}/${versionEntry.name}: ${error.message}`);
@@ -109,32 +177,62 @@ export async function listInstalledPackages(directory) {
             }
         }
     }
+    const suiteRoot = resolve(directory, 'suites');
+    for (const idEntry of await readdir(suiteRoot, { withFileTypes: true }).catch(() => [])) {
+        if (!idEntry.isDirectory()) continue;
+        for (const versionEntry of await readdir(join(suiteRoot, idEntry.name), { withFileTypes: true }).catch(() => [])) {
+            if (!versionEntry.isDirectory() || versionEntry.name.endsWith('.tmp')) continue;
+            const installPath = join(suiteRoot, idEntry.name, versionEntry.name);
+            try {
+                const packageManifest = validatePackageManifest(JSON.parse(await readFile(join(installPath, 'package.json'), 'utf8')), 'suite');
+                const halves = Object.fromEntries(['plugin', 'addon'].map((packageType) => [packageType, results.find((entry) => entry.packageType === packageType
+                    && entry.suite?.packageId === packageManifest.packageId && entry.suite?.version === packageManifest.version)]));
+                // A suite one of whose halves is gone (removed by hand) is not offered as installed: its record alone loads nothing.
+                if (!halves.plugin || !halves.addon) throw new Error(`its ${halves.plugin ? 'add-on' : 'plugin'} half is missing`); // i18n-ignore: a console warning for whoever removed it by hand
+                results.push({
+                    packageType: 'suite', packageId: packageManifest.packageId, name: packageManifest.name,
+                    version: packageManifest.version, source: 'installed',
+                    minimumKonjugateVersion: packageManifest.minimumKonjugateVersion ?? null,
+                    permissions: [...new Set([...halves.plugin.permissions, ...halves.addon.permissions])],
+                    manifest: { plugin: halves.plugin.manifest, addon: halves.addon.manifest }, installPath,
+                    halfInstallPaths: { plugin: halves.plugin.installPath, addon: halves.addon.installPath }
+                });
+            } catch (error) {
+                warnSkippedPackage(installPath, `Skipping installed suite ${idEntry.name}/${versionEntry.name}: ${error.message}`);
+            }
+        }
+    }
     return results;
 }
 
+// A suite goes with both its halves; a half alone cannot be removed, since its suite would be left without it.
 export async function uninstallPackage({ directory, packageType, packageId, version }) {
     const target = safeInstallPath(directory, packageType, packageId, version);
-    try {
-        await readFile(join(target, 'package.json'));
-    } catch (error) {
-        if (error.code === 'ENOENT') throw new PackageArchiveError('packages.notInstalled', {}, 'NOT_INSTALLED');
-        throw error;
+    const manifest = await installedManifestAt(target);
+    if (!manifest) throw new PackageArchiveError('packages.notInstalled', {}, 'NOT_INSTALLED');
+    if (manifest.suite) throw new PackageArchiveError('packages.suiteMember', { name: manifest.name, version: manifest.version }, 'SUITE_MEMBER');
+    if (packageType === 'suite') {
+        for (const half of ['plugin', 'addon']) await rm(safeInstallPath(directory, half, packageId, version), { recursive: true, force: true });
     }
     await rm(target, { recursive: true, force: true });
 }
 
+// A suite's contributionManifest is { plugin, addon }, each written to its half's folder; its files name their half's folder
+// (plugin/... or addon/...), and a file at the top is the suite's own.
 export function createPackageArchive({ packageManifest, contributionManifest, files = {} }) {
     const validated = validatePackageManifest(packageManifest);
-    const contributionPath = validated.contents.manifest;
+    const manifests = validated.packageType === 'suite'
+        ? Object.fromEntries(Object.entries(suiteHalfManifests).map(([half, path]) => [path, contributionManifest?.[half]]))
+        : { [validated.contents.manifest]: contributionManifest };
     for (const name of Object.keys(files)) {
         const safeName = safeArchivePath(name);
-        if (safeName === 'package.json' || safeName === contributionPath) {
+        if (safeName === 'package.json' || safeName in manifests) {
             throw new PackageArchiveError('packages.reservedEntry', { name: safeName }, 'DUPLICATE_ENTRY');
         }
     }
     const entries = {
         'package.json': strToU8(JSON.stringify(validated, null, 2)),
-        [contributionPath]: strToU8(JSON.stringify(contributionManifest, null, 2)),
+        ...Object.fromEntries(Object.entries(manifests).map(([path, manifest]) => [path, strToU8(JSON.stringify(manifest, null, 2))])),
         ...Object.fromEntries(Object.entries(files).map(([name, value]) => [safeArchivePath(name), value instanceof Uint8Array ? value : strToU8(value)]))
     };
     return Buffer.from(zipSync(entries, { level: 6, mtime: new Date('1980-01-01T00:00:00Z') }));
@@ -254,7 +352,7 @@ export function verifyPackageArchive(archive, { namespaces } = {}) {
 // that could disagree with where it lives.
 const namespaceEntryFormat = 'konjugate-namespace-entry';
 const namespaceEntryFormatVersion = 1;
-const packageTypes = ['addon', 'plugin'];
+const packageTypes = ['addon', 'plugin', 'suite'];
 // An entry's image (see validateNamespaceEntry) lives beside the entries themselves, in the
 // registry's own images/ directory: one file, no subdirectories, PNG/JPEG/WebP.
 export const registryImagePathPattern = /^images\/[\w-][\w.-]*\.(png|jpe?g|webp)$/i;
@@ -346,7 +444,7 @@ export function validateNamespaceEntry(entry, prefix) {
     if (entry.packages !== undefined) {
         if (!Array.isArray(entry.packages) || !entry.packages.length) invalid('packages, if present, must be a non-empty list.');
         for (const [index, item] of entry.packages.entries()) {
-            if (!item || !packageTypes.includes(item.packageType)) invalid(`packages[${index}].packageType must be "addon" or "plugin".`);
+            if (!item || !packageTypes.includes(item.packageType)) invalid(`packages[${index}].packageType must be "addon", "plugin" or "suite".`);
             if (typeof item.packageId !== 'string' || !packageIdPattern.test(item.packageId)) invalid(`packages[${index}].packageId is not a valid package id.`);
             if (!isPrefixOf(prefix, item.packageId)) invalid(`packages[${index}].packageId ("${item.packageId}") is not under this entry's own prefix ("${prefix}") -- see the Multi-package bundles note in docs/extensionsExplorer.md for why a bundle can't name another prefix's package.`);
         }

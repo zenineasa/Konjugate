@@ -104,6 +104,7 @@
     "dialog.package.permissions": "権限：{permissions}",
     "dialog.package.publisher": "発行元パッケージ：{packageId}",
     "dialog.package.reviewTitle": "パッケージのインストールを確認",
+    "dialog.package.suiteHalves": "ネイティブコードとウィンドウを追加します。プラグインとランチャーで、一緒にインストール、オン、更新されます。",
     "dialog.package.type": "種類：{type}",
     "dialog.placeComponent": "ファイルからコンポーネントを配置",
     "dialog.pluginSetting.chooseFile": "{setting} のファイルを選択",

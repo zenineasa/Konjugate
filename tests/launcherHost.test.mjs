@@ -70,6 +70,34 @@ test('an importer runs in a worker, can read its own package JSON, and its outpu
     await assert.rejects(() => run('hang', 1500), /did not finish within 1.5 seconds/);
 });
 
+// docs/proposals/solverPlugins.md, recommendation 8: a model an importer builds uses equations, and its own suite's plugin at its version.
+test('an importer\'s model may run only its own suite\'s plugin, at the suite\'s version, besides equations', async () => {
+    const importer = { entry: 'echoImporter.mjs' };
+    const suite = { packageId: 'example.thermal', version: '0.2.0' };
+    const own = { kind: 'plugin', pluginId: 'example.thermal', pluginVersion: '0.2.0', providerId: 'solver', providerKind: 'computationalNode', providerApiVersion: 1, bindings: [], outputs: [] };
+    const run = (implementation, runSuite) => runImporter({ addonDirectory: fixtureDirectory, importer, files: [{ role: 'data', name: 'data.csv', text: 'program' }], options: { implementation }, suite: runSuite });
+    assert.equal((await run(own, suite)).document.nodes[0].implementation.pluginId, 'example.thermal');
+    await assert.rejects(() => run({ ...own, pluginVersion: '0.1.0' }, suite), /node "Solver" the plugin example\.thermal 0\.1\.0; a model an importer builds may use only equations and its own plugin, example\.thermal 0\.2\.0/);
+    await assert.rejects(() => run({ ...own, pluginId: 'example.other' }, suite), /the plugin example\.other/);
+    await assert.rejects(() => run({ kind: 'python', source: 'x', bindings: [], outputs: [] }, suite), /a python program/);
+    // A launcher not in a suite builds equations only.
+    await assert.rejects(() => run(own, null), /may use only equations\./);
+    // Equations alone are always allowed, and so is no implementation at all.
+    assert.ok((await run(undefined, null)).document);
+});
+
+test('a program inside a component the imported model holds is checked as one at its top, and Save as component needs ports', async () => {
+    const { importedProgramProblem, importedComponentFileName } = await import('../src/launcherImport.mjs');
+    const inner = { format: 'konjugate', version: 1, nodes: [], edges: [{ id: 3, name: 'Exchange', implementation: { kind: 'cpp', source: '' } }], component: { name: 'Inner', ports: [] } };
+    assert.match(importedProgramProblem({ nodes: [], edges: [], subsystemDefinitions: [{ id: 1, document: inner }] }), /relationship "Exchange" a cpp program/);
+    assert.match(importedProgramProblem({ nodes: [{ id: 1, name: 'Room', sourceTerms: [{ id: 2, implementation: { kind: 'fmi' } }] }], edges: [] }), /a part of node "Room" a fmi program/);
+    assert.equal(importedProgramProblem({ nodes: [{ id: 1, name: 'Room', sourceTerms: [{ id: 2, latex: '-x' }] }], edges: [] }), null);
+    assert.throws(() => importedComponentFileName({ nodes: [], edges: [] }), (error) => error.key === 'launcher.componentNoPorts');
+    assert.throws(() => importedComponentFileName({ component: { name: 'Core', ports: [] } }), (error) => error.key === 'launcher.componentNoPorts');
+    assert.equal(importedComponentFileName({ component: { name: 'Core / reactor', ports: [{ key: 1, stateId: 4 }] } }), 'Core _ reactor.kjt');
+    assert.equal(importedComponentFileName({ component: { ports: [{ key: 1, stateId: 4 }] } }), 'Component.kjt');
+});
+
 test('an importer can return only data, receive options, and build a model from construction operations', async () => {
     const importer = { entry: 'echoImporter.mjs' };
     const run = (text, options) => runImporter({ addonDirectory: fixtureDirectory, importer, files: [{ role: 'data', name: 'data.csv', text }], options });

@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('konjugateLauncher', Object.freeze({
     runScenario: (scenarioId, options) => ipcRenderer.invoke('launcherRunScenario', { scenarioId, ...options }),
     runBaseline: (options = {}) => ipcRenderer.invoke('launcherRunBaseline', { runTime: options.runTime ?? null, signals: options.signals ?? [] }),
     openInCanvas: (scenarioId, options = {}) => ipcRenderer.invoke('launcherOpenInCanvas', { scenarioId, ...options }),
+    saveComponent: () => ipcRenderer.invoke('launcherSaveComponent'),
     restoreSession: () => ipcRenderer.invoke('launcherRestoreSession'),
     exportResults: (scenarioId, options) => ipcRenderer.invoke('launcherExportResults', { scenarioId, ...options }),
     openPage: (pageId) => ipcRenderer.invoke('launcherOpenPage', { pageId }),

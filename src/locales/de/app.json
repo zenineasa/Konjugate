@@ -104,6 +104,7 @@
     "dialog.package.permissions": "Berechtigungen: {permissions}",
     "dialog.package.publisher": "Herausgeberpaket: {packageId}",
     "dialog.package.reviewTitle": "Paketinstallation prüfen",
+    "dialog.package.suiteHalves": "Es fügt nativen Code und ein Fenster hinzu: ein Plug-in und einen Launcher, die zusammen installiert, eingeschaltet und aktualisiert werden.",
     "dialog.package.type": "Typ: {type}",
     "dialog.placeComponent": "Komponente aus Datei platzieren",
     "dialog.pluginSetting.chooseFile": "Die Datei für {setting} wählen",

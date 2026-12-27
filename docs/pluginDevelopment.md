@@ -143,7 +143,7 @@ A computational-node provider should:
 - own one declared provider instance per model node -- **done**;
 - receive explicitly bound input states and parameters -- **done** (states of its own node or, through the step's synchronization snapshot, of other nodes; and project-level shared parameters, since a node has no parameters of its own);
 - emit derivatives for one or more engine-owned output states -- **done**;
-- declare whether it is substep-aware or synchronization-step-only -- not done, always substep-synchronous today;
+- be called at the cadence its node sets -- **done**: `evaluate()` is called once per substep of its own node, with `stepSize` that substep's length, and a node takes one substep per global step unless its `numerics.substepsPerGlobalStep` says otherwise, so by default the provider is called once per global step and advances over it, as an imported FMU does with `doStep`; under a whole-model method such a node is stepped on its own in the same way, never at the method's stages ([Integrators](proposals/integrators.md#nodes-that-cannot-take-stages-fmus-and-stateful-node-providers)). The provider cannot itself declare a cadence: a node given more substeps calls it more often, with shorter steps;
 - separate speculative evaluation from committed side effects -- not done;
 - support initialize, evaluate, commit, checkpoint, restore and shutdown -- **done** except `commit` (no speculative/committed distinction exists yet);
 - identify its provider API, package version and artifact hash in results -- not done;

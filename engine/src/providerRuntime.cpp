@@ -2072,7 +2072,7 @@ public:
                 if (!conversion.error.empty()) {
                     throw std::runtime_error("Output ‘" + declared.key + "’ of the program " + name + " on " + spec.owner + " is in " + declared.unit + ", but " +
                         (output.label.empty() ? std::string("its state") : output.label) + " is " + (output.rate ? "a Rate state in " + output.unit +
-                        ", which takes " + perSecond(output.unit) + "." : "an Update state in " + output.unit + "."));
+                        ", which takes " + perSecond(output.unit) : "an Update state in " + output.unit) + ": " + conversion.error + ".");
                 }
                 map.scale = conversion.scale;
                 map.offset = conversion.offset;

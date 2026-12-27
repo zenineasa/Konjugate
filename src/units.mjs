@@ -128,6 +128,15 @@ function tokenize(text) {
             index += 1;
             continue;
         }
+        // A number is a factor of its own where a factor starts, as the 1 of 1/s or the 100 of 100 kPa; after a name or a bracket it
+        // would be an exponent written apart, which is refused (engine/src/programUnits.cpp reads it the same way).
+        const factorStarts = !tokens.length || ['(', '*', '/'].includes(tokens[tokens.length - 1].type);
+        const number = factorStarts ? /^\d+(?:\.\d+)?(?:[eE][-+]?\d+)?/.exec(source.slice(index)) : null;
+        if (number) {
+            tokens.push({ type: 'number', value: Number(number[0]) });
+            index += number[0].length;
+            continue;
+        }
         const match = /^(°[CFR]|[A-Za-zµμΩ℃℉%°"'_]+)(\^?-?\d+(?:\.\d+)?)?/.exec(source.slice(index));
         if (!match) return null;
         tokens.push({ type: 'name', name: match[1], power: match[2] ? Number(match[2].replace('^', '')) : 1 });
@@ -149,6 +158,10 @@ function evaluate(tokens) {
             position += 1;
             const power = tokens[position]?.type === 'power' ? tokens[position++].power : 1;
             return { scale: inner.scale ** power, dimensions: inner.dimensions.map((value) => value * power) };
+        }
+        if (token.type === 'number') {
+            position += 1;
+            return token.value > 0 ? { scale: token.value, dimensions: none } : null;
         }
         if (token.type !== 'name') return null;
         position += 1;

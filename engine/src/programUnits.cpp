@@ -109,9 +109,10 @@ std::optional<std::vector<UnitEntry>> splitSymbols(const std::string& name) {
 }
 
 struct Token {
-    char type = 'n'; // n name, * times, / divide, ( and )
+    char type = 'n'; // n name, # number, * times, / divide, ( and )
     std::string name;
     double power = 1;
+    double number = 1;
 };
 
 std::string replaceAll(std::string text, const std::string& from, const std::string& to) {
@@ -135,6 +136,18 @@ std::optional<std::vector<Token>> tokenize(std::string source) {
         if (character == '(' || character == ')') { tokens.push_back({character}); ++index; continue; }
         std::smatch match;
         const std::string rest = source.substr(index);
+        // A number is a factor of its own where a factor starts, as the 1 of 1/s or the 100 of 100 kPa; after a name or a bracket it
+        // would be an exponent written apart, which is refused (src/units.mjs reads it the same way).
+        static const std::regex number(R"(^\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)");
+        const bool factorStarts = tokens.empty() || tokens.back().type == '(' || tokens.back().type == '*' || tokens.back().type == '/';
+        if (factorStarts && std::regex_search(rest, match, number)) {
+            Token token;
+            token.type = '#';
+            token.number = std::stod(match[0].str());
+            tokens.push_back(token);
+            index += static_cast<std::size_t>(match.length(0));
+            continue;
+        }
         if (!std::regex_search(rest, match, name)) return std::nullopt;
         Token token;
         token.name = match[1].str();
@@ -166,6 +179,11 @@ std::optional<Product> evaluateTokens(const std::vector<Token>& tokens) {
             if (!inner || position >= tokens.size() || tokens[position].type != ')') return std::nullopt;
             ++position;
             return inner;
+        }
+        if (token.type == '#') {
+            ++position;
+            if (!(token.number > 0)) return std::nullopt;
+            return Product{token.number, Dimensions{}};
         }
         if (token.type != 'n') return std::nullopt;
         ++position;

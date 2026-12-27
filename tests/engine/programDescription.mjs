@@ -161,7 +161,7 @@ try {
     {
         const units = ['K', '°C', 'degF', '°R', 'C', 'W', 'kW', 'hp', 'W/K', 'J/K', 'kJ/K', 'Pa', 'kPa', 'bar', 'psi', 'mmHg', 'm', 'ft', 'in', 'mm',
             's', 'min', 'h', 'Hz', 'rpm', 'rad/s', 'rad', '°', 'rev', '', '%', 'ppm', 'J', 'Wh', 'BTU', 'W/(m*K)', 'm3/h', 'L/min', 'kg/s', 'N', 'lbf',
-            'm/s', 'km/h', 'K/s', '°C/s', 'furlongs'];
+            'm/s', 'km/h', 'K/s', '°C/s', '1/s', '1/min', 'furlongs'];
         const pairs = units.flatMap((from) => units.map((to) => [from, to]));
         const quote = (text) => JSON.stringify(text);
         const source = ['from konjugate.v2 import Input, Node, Output', '', 'class Sweep(Node):',

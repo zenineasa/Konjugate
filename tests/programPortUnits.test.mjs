@@ -20,6 +20,8 @@ test('an output reaches a Rate state per second without an offset, and an Update
     assert.deepEqual(outputPortConversion('K/s', { unit: '°C', rate: true }), { scale: 1, offset: 0, identity: true, text: null });
     assert.deepEqual(outputPortConversion('W', { unit: 'kW', rate: false }), { scale: 0.001, offset: 0, identity: false, text: 'W → kW at the port' });
     assert.deepEqual(outputPortConversion('K', { unit: 'K', rate: true }), { error: 'K and K/s measure different kinds of quantity' });
+    assert.deepEqual(outputPortConversion('1/s', { unit: 'Hz', rate: false }), { scale: 1, offset: 0, identity: true, text: null }, 'An output in 1/s into an Update state in Hz.');
+    assert.deepEqual(outputPortConversion('1/s', { unit: '1/s', rate: false }), { scale: 1, offset: 0, identity: true, text: null });
     assert.equal(portUnitConversion('K', '°C', { rate: true }).offset, 0);
     assert.equal(portUnitConversion('K', '°C').offset, -273.15);
 });

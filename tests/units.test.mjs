@@ -68,6 +68,17 @@ test('compound units, written the ways engineers write them', () => {
     assert.equal(parseUnit('[kPa]').kind, 'pressure', 'A unit in brackets, as a column heading writes it.');
 });
 
+test('a number in a unit is a factor: the 1 of 1/s, the 100 of 100 kPa, but never an exponent', () => {
+    for (const [a, b] of [['1/s', 'Hz'], ['1/s', 's^-1'], ['1/min', '(1/60) Hz'], ['1000/s', 'kHz'], ['1e3/s', 'kHz'], ['100 kPa', '1e5 Pa'], ['1/(m*K)', 'm^-1 K^-1']]) {
+        const conversion = unitConversion(a, b);
+        assert.equal(conversion.identity, true, `${a} and ${b} are one unit: ${JSON.stringify(conversion)}`);
+    }
+    assert.equal(parseUnit('1/min').scale, 1 / 60);
+    assert.equal(parseUnit('1/s').kind, 'frequency');
+    for (const text of ['(m/s)2', 'm 2', '0/s', '-1/s']) assert.equal(parseUnit(text), null, `${text} is not a unit.`);
+    assert.equal(unitConversion('m2', 'm^2').identity, true, 'A digit after a unit is still its exponent.');
+});
+
 test('no conversion between two kinds of quantity, or from text that is not a unit', () => {
     assert.match(unitConversion('Pa', 'K').error, /^Pa is a pressure, and K a temperature: one cannot be turned into the other\.$/);
     assert.match(unitConversion('W', 'J').error, /a power, and J an energy or torque/);

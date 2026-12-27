@@ -1054,6 +1054,9 @@ std::optional<std::string> oneEndedTaskKey(
     std::uint64_t extraTag = 0);
 
 // An expression as a program (ExpressionProgram), its symbols already bound: as the plan compiles every equation's.
+// A MathJSON expression compiled with each symbol read from its place in `symbols` (an unknown one throws), for evaluating an equation
+// outside a model: a fitted table's candidates (tableFit.cpp).
+CompiledExpression compileNamedExpression(const boost::property_tree::ptree& mathJson, const std::vector<std::string>& symbols);
 ExpressionProgram compileExpressionProgram(const CompiledExpression& expression);
 // Its value at `symbols` (one per symbol index), as a task's expression is evaluated: the program when it has one, else the tree.
 double evaluateExpressionProgram(const CompiledExpression& expression, const ExpressionProgram& program, const std::vector<double>& symbols);

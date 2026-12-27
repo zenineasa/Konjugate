@@ -16,6 +16,7 @@
 #include "providerRuntime.hpp"
 #include "resultWriter.hpp"
 #include "simulationRunner.hpp"
+#include "tableFit.hpp"
 #include "validationReport.hpp"
 #include "messageArgumentsProtocol.hpp"
 #include "engineProtocol.pb.h"
@@ -457,11 +458,35 @@ int main(int argc, char** argv) {
         reportStream.close();
         konjugate::exitImmediately(reportStream ? 0 : 1);
     }
+    // Fit a table (docs/engineCli.md, docs/proposals/fittedParts.md): candidate equations of a part's runs, scored by cross-validation,
+    // the simplest within reach of the best preselected. --configuration holds { inputs, outputs, folds, seed, maximumDegree, transforms,
+    // logOutput, ridgePenalties, predictionsFor, forms }; the report is JSON.
+    if (argc >= 3 && std::string(argv[1]) == "fitTable") {
+        const auto configurationOption = optionPath(argc, argv, "--configuration").string();
+        const auto reportOption = optionPath(argc, argv, "--report").string();
+        if (configurationOption.empty() || reportOption.empty()) {
+            std::cerr << "fitTable requires --configuration and --report.\n";
+            konjugate::exitImmediately(64);
+        }
+        try {
+            boost::property_tree::ptree fitConfiguration;
+            boost::property_tree::read_json(configurationOption, fitConfiguration);
+            const auto answer = konjugate::fitTable(konjugate::parseSampleTable(readTextFile(argv[2])), fitConfiguration);
+            std::ofstream reportStream(reportOption, std::ios::trunc);
+            reportStream << answer << '\n';
+            reportStream.close();
+            konjugate::exitImmediately(reportStream ? 0 : 1);
+        } catch (const std::exception& error) {
+            std::cerr << "FIT_TABLE_FAILED: " << error.what() << "\n";
+            konjugate::exitImmediately(1);
+        }
+    }
     if (argc < 3) {
         std::cerr << "Usage: konjugateEngine capabilities | <inspect|validate|run> <project.kjt> [--report report.json] [--configuration run.json --output result.bin --control-stream protobuf]\n"
                       "       konjugateEngine session <project.kjt> --configuration session.json   (protobuf commands on stdin, events on stdout)\n"
                       "       konjugateEngine convert <result> --output <result>   (a result written as it grew, as a project keeps it)\n"
                       "       konjugateEngine infer <series.csv> --report report.json [--skeleton-threshold X] [--coefficient-threshold X] [--validation-fraction X] [--lags 1] [--ridge-penalties 0.01,0.1,1.0,10.0] [--degrees 1,3]\n"
+                      "       konjugateEngine fitTable <samples.csv> --configuration fit.json --report report.json\n"
                       "       konjugateEngine fit <project.kjt> <measured.csv> --report report.json [--backend nlopt-bobyqa] [--max-iterations 200] [--max-seconds 600] [--stop-file path] [--progress-stream] [--objective-file objective.json]\n";
         konjugate::exitImmediately(64);
     }

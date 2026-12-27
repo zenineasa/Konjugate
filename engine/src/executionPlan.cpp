@@ -4856,4 +4856,12 @@ double evaluateExpressionProgram(const CompiledExpression& expression, const Exp
     return evaluateCompiled(expression, program, read);
 }
 
+CompiledExpression compileNamedExpression(const boost::property_tree::ptree& mathJson, const std::vector<std::string>& symbols) {
+    auto expression = compileExpression(mathJson);
+    std::unordered_map<std::string, std::size_t> names;
+    for (std::size_t index = 0; index < symbols.size(); ++index) names.emplace(symbols[index], index);
+    bindExpressionNames(expression, names);
+    return expression;
+}
+
 }

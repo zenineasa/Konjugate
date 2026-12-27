@@ -150,6 +150,7 @@ add_library(konjugateCore STATIC
     src/executionBackend.cpp
     src/executionPlan.cpp
     src/fittedParts.cpp
+    src/tableFit.cpp
     src/wholeModelIntegration.cpp
     src/eventLocation.cpp
     src/jacobianAssembly.cpp

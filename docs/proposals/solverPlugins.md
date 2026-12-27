@@ -1,0 +1,172 @@
+---
+type: Proposal
+title: "OpenFOAM and OpenMC as nodes: plugins for external solvers"
+description: "Proposed, design only. A researcher's OpenFOAM case and OpenMC model become nodes of a Konjugate model, each through a package of its own (a plugin that runs the solver, a launcher that sets it up), exchanging a few numbers with the rest of the model once per global step, while fields stay with the solvers. Konjugate already calls a node program once per global step and can couple it at the step boundary; what it lacks is checked here against the code: a plugin cannot provide a node program today, a node program is given no settings (no case folder), a node that cannot save its state stops the run at the first checkpoint, Stop does not reach processes a program starts, results do not record plugins, suites are not built and importers build only equation models. OpenFOAM is coupled through its own externalCoupled file interface, so no coupling library is needed; OpenMC runs in-process through openmc.lib on a slower clock of its own. Explicit coupling only: strong coupling, field coupling and real-time CFD are out of scope."
+tags: [proposals, plugins, launcher, cosimulation, openfoam, openmc, cfd, monte-carlo, providers, checkpoints]
+status: draft
+implementation: none
+---
+
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+
+# OpenFOAM and OpenMC as nodes: plugins for external solvers
+
+**Status: proposed, design only.** Nothing here is built. The state below was read from master at `9c7be0c0` on 27 December 2026, and each statement about Konjugate names the file it was read from; the two that matter most were also tried with the engine (see [Today](#today)). Facts about OpenFOAM and OpenMC are from their documentation and repositories as of the same date and are marked where they still need checking in stage 0. The [Recommendations](#recommendations) are numbered so each can be accepted or rejected on its own.
+
+## In short
+
+- **The person.** A researcher with a working OpenFOAM case, and perhaps an OpenMC model, who wants them inside a system model: pumps, pipes, heat exchangers, controllers and transients around the high-fidelity parts. They should not write coupling code.
+- **The shape.** One package per solver, each a plugin (the node program that runs the solver) and a launcher (the window that sets it up), released in its own repository as the toolboxes are. Konjugate gains the general pieces any external-solver plugin needs; nothing in Konjugate knows OpenFOAM or OpenMC.
+- **The coupling.** A few numbers cross each global step: patch averages and totals for OpenFOAM, tally results with their uncertainty for OpenMC. Fields stay with the solvers and are looked at in their own tools. Coupling is explicit: each node reads the others as they were at the start of the step.
+- **OpenFOAM** through its own `externalCoupled` file interface: no coupling library, nothing to install beyond OpenFOAM. **OpenMC** through `openmc.lib`, in the node program's own Python process, on a clock slower than the global step.
+- **What Konjugate needs** (all checked against the code): plugins that provide node programs, settings for a node program (a case folder), ports that follow those settings, a node program that may decline checkpoints without stopping the run, Stop reaching the processes a program starts, plugin provenance in results, suite packages, and importers that may use their suite's plugin.
+- **Out of scope:** coupling fields through Konjugate, repeating a step until both sides agree (strong coupling), CFD in real time, and running the solvers on another computer.
+
+## The researcher's workflow
+
+1. They install the OpenFOAM package (and the OpenMC one) from Extensions, as one item each. OpenFOAM, OpenMC and OpenMC's nuclear data stay on their own computer, installed their own way; the launcher checks them and says what is missing.
+2. In the OpenFOAM launcher they choose the case folder. The launcher reads the case's boundary and field files, lists the patches, and lets them choose what crosses: "inlet: temperature and velocity, set by the model", "outlet: area-averaged temperature, mass flow", "heated wall: total heat flow". It checks the case can be coupled (below) and says why not when it cannot.
+3. The launcher builds a component: a node running the case, with those quantities as its ports. They place it in their plant model from the library, as any component, and connect it.
+4. They do the same in the OpenMC launcher: the model folder, the cell groups whose temperature or density the model sets, the tallies it reports (each with its standard deviation as a second port), the clock ("every 10 s of simulated time") and the relaxation.
+5. They press Run. Each global step the OpenFOAM node advances the case by one coupling window and the OpenMC node, at each of its ticks, runs a Monte Carlo calculation with the latest temperatures; the canvas plots the exchanged values live, as for any run. Stop stops the solvers too.
+6. Afterwards the result records which plugins, at which versions, ran the run; the solvers' own output (OpenFOAM's time folders, OpenMC's statepoints) stays in the run folder the plugin made, for ParaView and OpenMC's own tools.
+
+## Today
+
+What exists, and what each step above needs that does not.
+
+### What exists
+
+- **A node program is called once per global step.** A node's `numerics.substepsPerGlobalStep` defaults to 1 (`engine/src/executionPlan.cpp:2637`), and a node program's `evaluate()` is called once per substep of its node with `stepSize` that substep's length (`engine/src/executionPlan.cpp:4248`, the substep loop at `:4315`); under a whole-model method such a node is stepped on its own, never at the method's stages ([Integrators](integrators.md#nodes-that-cannot-take-stages-fmus-and-stateful-node-providers)). Tried on 27 December 2026: a Python node program with a global step of 0.25 s and a target time of 1 s was called four times, at 0, 0.25, 0.5 and 0.75 s, each with a step of 0.25 s. This is how an imported FMU is driven: its `evaluate()` calls `doStep` (`engine/include/konjugate/fmiImportedNode.hpp:222`).
+- **Reading the others at the step's start** is how node by node couples every node ([Parallel execution](../parallelExecution.md#numerical-semantics)): a node program's inputs from other nodes come from the step's synchronization snapshot ([Plugin development](../pluginDevelopment.md#computational-node-provider)).
+- **Outputs that set a value**: a node program's output may set its state's value each substep instead of adding a rate (`outputs[].setsValue`, [Project schema](../projectSchema.md)), as an FMU's outputs do; a coupled solver's averages are such values.
+- **A version 1 node program may do anything**: start processes, read and write files, load libraries. A version 2 program may not do I/O in `advance()`, since a fork repeats it ([Programs](../programs.md)), so an external solver is a version 1 program.
+- **Plugins** contribute relationship providers and component templates; a plugin's provider is resolved to an ordinary C++ or Python program before the run (`src/pluginResolver.mjs`). Installing one shows the permissions its manifest declares (`src/main.mjs:2806`); they are not enforced when its code runs: a provider process "does not create a security sandbox" ([Interaction providers](../interactionProviders.md#native-external-process)), and nothing reads a plugin's permissions when its program starts (`src/pluginResolver.mjs`).
+- **Launchers** have a window of their own, importers that build a model from chosen files in a worker, scenarios, headless baseline runs, Open in canvas, and `checkPython(modules)`, which says whether the providers' Python can import the modules named (`src/launcherHost.mjs:461`). They never receive a path: an importer is given the chosen files' texts ([Launcher add-ons](launcherAddons.md#host-actions)).
+- **Components**: a project with ports is a component; Component from file… and My library place it linked, and a linked instance follows its file, found by its path relative to the project first ([Subsystems](../subsystems.md#linked-components)).
+- **Python**: the interpreter for every Python program is one machine-wide choice, Konjugate's Python, this computer's, or Another… (a conda or virtual environment) ([Programs](../programs.md)); Konjugate's own environment installs packages from PyPI.
+
+### What is missing
+
+1. **A plugin cannot provide a node program.** Plugin references are resolved on nodes' source terms, relationships and relationship arrays only (`implementationsOf`, `src/pluginReferences.mjs`), and the engine accepts a node's `implementation` only of kind `python` or `cpp` with inline source (`engine/src/modelValidator.cpp:1414–1421`). [Plugin development](../pluginDevelopment.md#computational-node-provider) shows the node declaration a plugin would use as proposed, and its capability table says "inline source only".
+2. **A node program is given no settings.** Its `initialize()` receives only an instance id (`InitializationContext`, `engine/include/konjugate/relationshipProvider.hpp:38`; the same in Python), and its bindings are states, shared parameters or numbers (`kind: "value"`). A number can carry a period or a particle count; nothing can carry a case folder.
+3. **Its ports are fixed by its source.** `describe()` is answered once, from the source alone, so ports cannot follow a case's patches.
+4. **A node that cannot save its state stops the run.** Every checkpoint asks every version 1 node program for its state (`captureProviderStates`, `engine/src/simulationRunner.cpp:2829`), and a program that refuses fails the run. Tried on 27 December 2026: a Python node program whose `checkpoint()` raises stopped the run with exit 5, "Provider process checkpoint failed", before its first step. An OpenFOAM run's state is gigabytes of fields on disk; an honest program cannot always give it.
+5. **Stop does not reach the processes a program starts.** Provider workers are started with `fork` and `execvp` in no process group of their own and ended by closing their input, waiting 200 ms and killing the worker alone (`engine/src/childProcess.cpp:87`, `:133–146`); the app stops the engine with a stop command, then after 1.5 s `SIGTERM` and after another second `SIGKILL` (`shutdown` in `src/engineAdapter.mjs`). A solver started by a program, and its MPI ranks, are left running unless the program ends them, and a program busy in a long call cannot.
+6. **Results do not name the plugins that ran.** Listed as not done in [Plugin development](../pluginDevelopment.md#computational-node-provider) ("identify its provider API, package version and artifact hash in results"); the result format has no such field ([Result file format](../resultFileFormat.md)).
+7. **A package is one type.** `packageType` is `addon` or `plugin` (`src/packageArchive.mjs:257`); the suite of [Launcher add-ons](launcherAddons.md#part-3-package-suites), part 3, is not built, so a launcher and its plugin install, enable and version separately.
+8. **Importers build equation models only.** As built, the models an importer builds have "no dependency on any plugin" ([Launcher add-ons](launcherAddons.md#as-built)); whether an importer's model keeps a `component` block, so that it can be saved as a component, has not been checked.
+
+## Goals
+
+- A researcher couples an OpenFOAM case or an OpenMC model to a Konjugate model without writing code, through windows that say what will cross and why a case cannot be coupled.
+- Konjugate gains general pieces (plugin node programs, settings, checkpoints that may be declined, process control, provenance), usable by any external-solver plugin, and nothing solver-specific.
+- Stop, Pause and a crashed solver behave as a person expects: nothing left running, the solver's last words shown.
+- What a run cannot do is said, not faked: a node that cannot be continued is named, and so is the coupling's order.
+
+## Non-goals
+
+- **Fields through Konjugate.** Konjugate's edges carry numbers; coupling OpenMC's power density into OpenFOAM cell by cell belongs to the two codes (as Cardinal and ENRICO do), not to Konjugate.
+- **Strong coupling.** Repeating a global step until both sides agree, as preCICE's implicit schemes do, needs every node to save and restore within a step; the engine cannot repeat a step, and the [extrapolated coupling study](extrapolatedCoupling.md) declined the cheaper alternative.
+- **CFD in real time.** A live twin needs a reduced model trained on CFD runs, which an imported FMU already covers.
+- **Remote solvers** on a cluster or another computer, and OpenFOAM anywhere but Linux, where it is at home; the package supports Linux only, and a container elsewhere is the person's choice.
+- **Packaging the solvers.** Konjugate and the plugins ship neither OpenFOAM, OpenMC, their libraries nor nuclear data.
+
+## OpenFOAM
+
+### How it couples
+
+| | A. `externalCoupled` (recommended) | B. preCICE and its OpenFOAM adapter | C. Restart the case every window |
+|---|---|---|---|
+| What runs | The solver with OpenFOAM's own function object; the plugin exchanges files with it | The solver with the adapter; the plugin as a preCICE participant through pyprecice | The solver from the latest time for one window, again and again |
+| To install | OpenFOAM | OpenFOAM, preCICE, the adapter, pyprecice | OpenFOAM |
+| Coupling | Explicit | Explicit or implicit (implicit needs a step Konjugate cannot repeat) | Explicit |
+| Cost per window | Two small files each way | Sockets | The whole start of the solver, mesh read included |
+| Weak point | File exchange; OpenCFD's releases have the function object, the Foundation's have the boundary condition form (to check) | Three more things to install and match; the adapter is GPL-3.0, preCICE LGPL-3.0 | Far too slow for any real case |
+
+**A** asks nothing of the researcher beyond OpenFOAM. The function object, configured in `system/controlDict`, writes the chosen fields of chosen patch groups to `<commsDir>/<region>/<patchGroup>/<field>.out`, removes its lock file `OpenFOAM.lock` to hand control to the external program, and waits; the external program writes `<field>.in` and puts the lock back, and OpenFOAM reads them and goes on, every `calcFrequency` time steps. The patches' geometry is written as `patchPoints` and `patchFaces` (the `createExternalCoupledPatchGeometry` utility makes them), from which the plugin computes face areas for area-weighted averages and totals. The lock is waited on every `waitInterval` seconds, for up to `timeOut` (by default 100 waits) ([externalCoupled](https://doc.openfoam.com/2212/tools/post-processing/function-objects/field/externalCoupled)). **B** is the route if strong coupling is ever wanted; nothing here precludes it.
+
+### What the plugin does
+
+- **A run folder, never the case.** At the run's start the plugin makes a run folder beside the project's results (where, is open question 2), copying the case's `system` and `0` folders and linking its mesh, and writes the coupling into the copy: the function object's entry, `endTime` at or after the run's target time, and `writeInterval` as chosen.
+- **One window per global step.** The global step must be a whole number of the case's fixed time step; the plugin sets `calcFrequency` to that number and refuses a case with `adjustTimeStep` on, saying why (the window would no longer end on the global step). Each `evaluate()` writes the inputs, gives OpenFOAM the lock, waits for it back, reads the outputs and returns them as set values.
+- **Ports** are what the researcher chose: an input sets a uniform value on a patch group (a profile across the patch is later work); an output is an area-weighted average, a total over the faces (a heat flow, a mass flow), a minimum or a maximum, computed from the `.out` values and the faces' areas.
+- **Processes.** The plugin starts the solver, decomposed and under `mpirun` when the researcher asks for more than one process, in a process group of its own, ends it in `shutdown()`, and watches its own parent so that the solver is ended even when the worker is killed. `timeOut` is set long enough for a paused run (a pause holds OpenFOAM at the lock), and the run says so when OpenFOAM gives up waiting.
+- **Checkpoints.** The plugin declines them (recommendation 4): a fork or a continuation of the run is refused, naming the node. Restarting from the case's written time folders is later work, possible because OpenFOAM restarts from them.
+- **A crash** of the solver stops the run with the last lines of its log, which the plugin keeps in the run folder.
+
+## OpenMC
+
+### How it couples
+
+`openmc.lib`, OpenMC's Python bindings to its C API, loads the model into the process, sets cell temperatures and material densities in memory, runs, and reads tallies, without starting OpenMC again between calculations ([openmc.lib](https://docs.openmc.org/en/stable/pythonapi/capi.html)). The node program is a Python program, so it runs `openmc.lib` in its own worker process. OpenMC is MIT-licensed; it is installed from conda-forge or from source, and is not on PyPI (checked 27 December 2026), so Konjugate's own Python cannot install it, and the researcher chooses a conda environment holding it as Another… Python.
+
+### What the plugin does
+
+- **A clock.** The node runs a Monte Carlo calculation at its ticks (every N seconds of simulated time, a number binding) and holds its outputs between them, counting the time in the program. A calculation takes seconds to hours; a tick a step is rarely what is meant.
+- **Inputs** set the temperature or density of a declared group of cells (the same value on each); **outputs** are tally results (total power, a peaking factor, k-effective), each with its standard deviation as a second output, so the model and its plots can show the noise.
+- **Noise in a loop.** A tally's mean moves from one calculation to the next even with nothing changed; fed straight back into temperatures it can make a loop oscillate. The node offers under-relaxation (each new value a fraction of the way from the last) and its particle count, and the launcher says what each costs.
+- **Data.** Temperature feedback needs cross sections at the temperatures reached (OpenMC's temperature interpolation or windowed multipole data); the launcher checks `OPENMC_CROSS_SECTIONS` and the data's temperature range.
+- **One OpenMC node per model.** `openmc.lib` holds one model per process, and a version 1 Python program serves every node running the same source from one object ([Provider execution](../providerExecution.md#two-warnings-that-change-no-number)); a second node is refused by name.
+- **Checkpoints are honest here:** the state is the held outputs, the time of the last tick and the random-number position, so a fork or a continuation works. Whether a calculation repeats exactly for the same seed and particle count, and across thread counts, is checked in stage 0.
+
+## Physics the person must be told
+
+- **Explicit coupling has a limit.** Weakly coupled boundaries (a CFD component in a plant loop, a slowly varying power) are fine; strongly coupled ones (fluid and structure with added mass, conjugate heat transfer where both sides store similar heat) can lose accuracy or diverge at any step. The launchers say so, and a run whose exchanged values oscillate from step to step is the sign.
+- **The global step is the coupling window.** Shorter is more accurate and slower; the launchers show the window and what one costs, measured on the first windows.
+- **Hours, not seconds.** A coupled run is as slow as its slowest solver; the plugins report progress per window.
+
+## Licences
+
+- **OpenFOAM** is GPL-3.0. Option A links nothing of it: the plugin is a separate program exchanging files with it, so the plugin keeps its own licence. An example case derived from an OpenFOAM tutorial is GPL-3.0 and lives in the plugin's repository with that licence, never in Konjugate's.
+- **OpenMC** is MIT. `openmc.lib` is loaded by the person's own Python at run time; the plugin ships none of it.
+- **preCICE** (option B, not recommended now) is LGPL-3.0, its Python bindings and FMI runner too, and its OpenFOAM adapter GPL-3.0 ([preCICE licence](https://precice.org/fundamentals-license)).
+- Konjugate ships nothing of any of them.
+
+## Recommendations
+
+In Konjugate, general and solver-free:
+
+1. **Plugins provide node programs.** `kind: "plugin"` resolved on a node's `implementation` as on source terms and relationships (`src/pluginReferences.mjs`), with the declaration [Plugin development](../pluginDevelopment.md#computational-node-provider) already shows (`providerKind: "computationalNode"`), and the engine given the resolved program as it is given an inline one.
+2. **Settings for a node program.** A plugin's manifest declares a node provider's settings (text, number, choice, file, folder); a node's `implementation.settings` holds their values; the node's card shows them; `describe()` and `initialize()` receive them. A file or folder is kept as a component link is, relative to the project's folder first and absolute second, and a missing one is said before the run, naming the node.
+3. **Ports from settings.** `describe(settings)` answers the ports for those settings; the app shows and binds them as it does an FMU node's, the engine checks the model's bindings against them, and a change of settings that removes a bound port asks, as a linked component's interface change does.
+4. **A node program may decline checkpoints.** Its description says so (`checkpoints: false`); the run goes on, its checkpoints carry no state for that node, and continuing, forking or extending from them is refused, naming the node, in the Run dialog before the run as well as at the attempt. The same answer for an FMU that cannot save its state, whose behaviour today is to be checked in stage 1.
+5. **Stop reaches the whole process tree.** Provider workers start in a process group of their own (a job object on Windows), and ending a worker ends its group; the engine ends its workers when it is asked to stop, before the app's `SIGTERM`, and a test holds that a program's own child process is gone after Stop and after Cancel.
+6. **Plugins in results.** A run's result names each plugin, its version and the SHA-256 of the program it ran, and Run details shows them.
+7. **Suites,** as [Launcher add-ons](launcherAddons.md#part-3-package-suites), part 3, designs them: a launcher and its plugin installed, enabled and versioned as one.
+8. **Importers that use their suite's plugin.** An importer may build a model, or a component, whose nodes reference its own suite's plugin at its own version, and nothing else outside equations; the launcher offers Save as component for what it built.
+
+In the two packages, each in its own repository:
+
+9. **The OpenFOAM package couples through `externalCoupled`** (option A): a run folder per run, one window per global step with a fixed time step, uniform inputs on patch groups, outputs as area-weighted averages, totals and extremes, the solver in its own process group, checkpoints declined, the log kept and its last lines shown on a crash.
+10. **The OpenMC package runs `openmc.lib` in-process**, on a clock of its own, with each tally's standard deviation as an output, under-relaxation, checks of the interpreter and the nuclear data in the launcher, one node per model, and honest checkpoints.
+11. **Each launcher checks before it builds**, saying in plain words what stops a case: no OpenFOAM or OpenMC found, a case with an adjustable time step, a global step that is not a whole number of time steps, a patch with no chosen field, data without the temperatures needed.
+
+## Stages
+
+Stage 0 needs nothing from Konjugate; stages 1 and 2 stand alone; 3 and 4 need 1, 2 and the parts of 7 and 8 they use; 5 can come at any point after 1.
+
+0. **The spike.** Inline Python node programs, with the case folder written into the source and a placeholder checkpoint, on a Linux computer with OpenFOAM and OpenMC: a heated-channel case coupled to a small loop through `externalCoupled`, and an OpenMC pin cell feeding a coolant loop. It settles which OpenFOAM releases have the function object and how a pause holds up against `timeOut`, the cost of a window, whether OpenMC repeats a calculation exactly, and whether explicit coupling holds on both. What it finds may change this proposal before anything is built.
+1. **Plugin node programs with settings.** Recommendations 1, 2 and 3. Tests: a plugin node program resolved, run and its result equal to the same program inline, bit for bit; settings reaching `describe()` and `initialize()`; ports following settings; a folder setting found after the project and its folder move; a missing folder refused before the run; a project with plugin node settings saved, opened and saved again unchanged (round trip).
+2. **Checkpoints that may be declined, and Stop.** Recommendations 4 and 5. Tests: a declining program runs to the end, and a continuation from its result is refused naming the node; a program that starts a child process (a sleeping one, in the tests) leaves nothing running after Stop, after Cancel and after the engine is killed; on all three desktop platforms.
+3. **The OpenMC package**, with recommendations 7 and 8 as it needs them. Recommendations 10 and 11. Tests in its repository: the program against a stand-in for `openmc.lib` in CI; against OpenMC itself on a computer that has it, a pin cell's power within its standard deviation of a direct OpenMC run.
+4. **The OpenFOAM package.** Recommendations 9 and 11. Tests in its repository: the program against a stand-in that speaks the `externalCoupled` files and lock in CI; against OpenFOAM itself on Linux, a heated channel's outlet temperature against the same case run alone with the same inlet history.
+5. **Provenance.** Recommendation 6. Tests: a run with a plugin node records the plugin, its version and the program's hash, and a run without one records none.
+
+## Open questions
+
+1. Whether the OpenFOAM Foundation's releases, which have the `externalCoupledMixed` boundary condition, offer what the function object does, or the package supports OpenCFD's releases only (stage 0).
+2. Where a run folder lives: beside the project, in Konjugate's data folder, or where the researcher says; and when it is removed.
+3. Whether the launchers need a live view of their own (the solver's residuals as it runs), which a launcher cannot have today, or the canvas's live plots and the kept log are enough.
+4. Whether a plugin should be able to name the Python it needs, rather than every Python program using the one machine-wide choice.
+
+## Not in this proposal
+
+Coupling fields through Konjugate; repeating a step for strong coupling; preCICE (kept open as option B); real-time CFD and reduced models; solvers on another computer; OpenFOAM on Windows and macOS; restarting OpenFOAM from its time folders for a fork; non-uniform inputs on a patch; more than one OpenMC node in a model.
+
+## Sources
+
+- [OpenFOAM: externalCoupled function object](https://doc.openfoam.com/2212/tools/post-processing/function-objects/field/externalCoupled), and its [API header](https://api.openfoam.com/2412/externalCoupled_8H_source.html)
+- [OpenFOAM Foundation: externalCoupledMixed boundary condition](https://cpp.openfoam.org/v12/externalCoupledMixedFvPatchField_8H_source.html)
+- [OpenMC: openmc.lib](https://docs.openmc.org/en/stable/pythonapi/capi.html), [quick install guide](https://docs.openmc.org/en/stable/quickinstall.html) and [licence](https://github.com/openmc-dev/openmc/blob/develop/LICENSE)
+- [preCICE: licence](https://precice.org/fundamentals-license) and [OpenFOAM adapter support](https://precice.org/adapter-openfoam-support)

@@ -5,7 +5,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { access, copyFile, link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
+import { availableParallelism, homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
 import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeProjectBundle, encodeProjectFile, inspectProjectFile, ProjectFileError } from './projectFile.mjs';
@@ -17,6 +17,7 @@ import { pythonProgramLintScript } from './pythonProgramLint.mjs';
 import { choosePython, createKonjugatePython, downloadSize, missingModules, packageForModule, pythonVersion, shippedPython, validPackageName } from './pythonToolchain.mjs';
 import { decodeObjectiveRunResult, encodeObjectiveRunRequest, frame, objectiveErrorLine } from './objectiveTest.mjs';
 import { fitPartSamples, samplePart } from './fittedPartsRunner.mjs';
+import { availableMemory } from './processTreeMemory.mjs';
 import { checkObjectiveWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
 import { unlessAborted } from './unlessAborted.mjs';
@@ -6103,8 +6104,9 @@ ipcMain.handle('fittedPartSample', async (event, content, part, fitted, settings
     try {
         const document = typeof content === 'string' ? JSON.parse(content) : content;
         // `settings.concurrency`: runs at once, one per core unless said (Time a run asks for one at a time).
+        // `settings.measureMemory`: each sample sent to the window says the memory its run took (Time a run asks for it).
         const concurrency = Number.isInteger(settings?.concurrency) && settings.concurrency > 0 ? { concurrency: settings.concurrency } : {};
-        active.completion = samplePart({ document, part, fitted, ...concurrency, options: await engineOptions(), signal: active.controller.signal,
+        active.completion = samplePart({ document, part, fitted, ...concurrency, measureMemory: settings?.measureMemory === true, options: await engineOptions(), signal: active.controller.signal,
             onSample: (sample) => { if (!owner.isDestroyed()) owner.send('fittedPartSampled', sample); } });
         return await active.completion;
     } finally {
@@ -6117,6 +6119,8 @@ ipcMain.handle('fittedPartSampleStop', (event) => {
     for (const active of operations) active.controller.abort();
     return operations.length > 0;
 });
+// What the computer could give the runs now: its free memory (src/processTreeMemory.mjs) and its cores.
+ipcMain.handle('fittedPartCapacity', async () => ({ available: await availableMemory(), cores: availableParallelism() }));
 // The engine's fit of a part's samples (fitTable): every output's candidates and the preselected one.
 ipcMain.handle('fittedPartFit', async (event, fitted, settings) => fitPartSamples({ fitted, settings, options: await engineOptions() }));
 

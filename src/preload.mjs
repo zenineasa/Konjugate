@@ -466,7 +466,9 @@ contextBridge.exposeInMainWorld('engine', {
         sample: (content, part, fitted, settings) => ipcRenderer.invoke('fittedPartSample', content, part, fitted, settings),
         onSampled: (callback) => ipcRenderer.on('fittedPartSampled', (_event, sample) => callback(sample)),
         stopSampling: () => ipcRenderer.invoke('fittedPartSampleStop'),
-        fit: (fitted, settings) => ipcRenderer.invoke('fittedPartFit', fitted, settings)
+        fit: (fitted, settings) => ipcRenderer.invoke('fittedPartFit', fitted, settings),
+        // { available, cores }: the memory the computer could give runs now, in bytes, and its cores, for how many runs fit at once.
+        capacity: () => ipcRenderer.invoke('fittedPartCapacity')
     },
     // An objective written as a program can be built and run (desktop only).
     programObjectives: true,

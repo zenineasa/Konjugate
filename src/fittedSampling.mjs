@@ -77,8 +77,10 @@ export async function runSamples({ points, existing = [], runBench, concurrency 
         while (next < pending.length && !signal?.aborted) {
             const { point, index } = pending[next++];
             let sample;
+            let peakMemory = 0;
             try {
                 const outcome = await runBench(point, index);
+                peakMemory = outcome.peakMemory ?? 0;
                 const standardDeviations = Object.fromEntries(Object.entries(deviations).map(([key, column]) => [key, outcome.outputs[column]]));
                 const outputs = Object.fromEntries(Object.entries(outcome.outputs).filter(([key]) => !Object.values(deviations).includes(key)));
                 sample = { index, inputs: point, outputs, ...(Object.keys(standardDeviations).length ? { standardDeviations } : {}), settled: outcome.settled !== false };
@@ -86,7 +88,8 @@ export async function runSamples({ points, existing = [], runBench, concurrency 
                 sample = { index, inputs: point, outputs: {}, settled: false, failed: String(error?.message ?? error) };
             }
             done.set(index, sample);
-            onSample(sample);
+            // The memory the run took, when measured, goes to the one watching the runs, not into the sample kept.
+            onSample(peakMemory > 0 ? { ...sample, peakMemory } : sample);
         }
     };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, pending.length)) }, worker));

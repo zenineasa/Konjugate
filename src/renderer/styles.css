@@ -3394,6 +3394,7 @@ td > .valueSourceLine { font-size: 10px; }
 .fittedVersionUse button[aria-pressed="true"] { color: #d8fffb; background: rgb(66 201 188 / 16%); border-color: #3b8f88; }
 .fittedVersionUse .fittedVersionError { color: #8aa0aa; font-size: 7px; }
 .fittedVersionActions { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+#fittedVersionAtOnceHint.fittedVersionWarning { color: #f0b458; }
 .fittedVersionOutOfDate { margin: 4px 0; padding: 5px 7px; border: 1px solid #c9923a; border-radius: 5px; background: rgb(201 146 58 / 10%); color: #f6e7c8; }
 .fittedVersionOutOfDate.builderHint { border: 0; background: none; padding: 0; color: #a9bcc5; }
 .fittedVersionBlock .fittedVersionOutOfDate .fittedVersionDismiss { height: auto; padding: 0; border: 0; color: var(--accent); text-decoration: underline; }

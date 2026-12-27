@@ -15162,6 +15162,15 @@ class Heater(Node):
         // Time a run, then the runs: each shown as it finishes, then fitted, the straight line preselected.
         await evaluate(window, `document.querySelector('#fittedVersionTrial').click()`);
         await waitFor(window, `${trPatternIn('cards.fitted.dialog.estimate', { run: ANY, runs: ANY, atOnce: ANY, total: ANY })}.test(document.querySelector('#fittedVersionEstimate').textContent)`, 'Time a run did not estimate the runs.', 120000);
+        // Time a run also measured the run's memory: Runs at once says what that many need of what is free, and the estimate follows it.
+        await waitFor(window, `${trPatternIn('cards.fitted.dialog.atOnceFits', { run: ANY, count: ANY, need: ANY, free: ANY })}.test(document.querySelector('#fittedVersionAtOnceHint').textContent)`, 'Runs at once did not say what the runs need.');
+        assert.ok(Number(await evaluate(window, `document.querySelector('#fittedVersionAtOnce').value`)) >= 1);
+        // More at once than fit in the memory free: it says so, and how many fit.
+        await setField(`document.querySelector('#fittedVersionAtOnce')`, '1000000');
+        assert.match(await evaluate(window, `document.querySelector('#fittedVersionAtOnceHint').textContent`), trPattern('cards.fitted.dialog.atOnceTooMany', { run: ANY, count: ANY, need: ANY, free: ANY, fits: ANY }));
+        await setField(`document.querySelector('#fittedVersionAtOnce')`, '2');
+        assert.match(await evaluate(window, `document.querySelector('#fittedVersionEstimate').textContent`), trPattern('cards.fitted.dialog.estimate', { run: ANY, runs: ANY, atOnce: 2, total: ANY }));
+        assert.match(await evaluate(window, `document.querySelector('#fittedVersionAtOnceHint').textContent`), trPattern('cards.fitted.dialog.atOnceFits', { run: ANY, count: 2, need: ANY, free: ANY }));
         await evaluate(window, `document.querySelector('#fittedVersionStart').click()`);
         await waitFor(window, `!document.querySelector('#fittedVersionResults').hidden && document.querySelectorAll('#fittedVersionCandidates tr').length > 0`, 'The runs were not fitted.', 180000);
         assert.equal(await evaluate(window, `document.querySelector('#fittedVersionProgress').value`), 12);

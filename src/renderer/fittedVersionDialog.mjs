@@ -10,8 +10,9 @@ import { formatNumber, t } from '../i18n.mjs';
 import { topUpPoints } from '../fittedSampling.mjs';
 import {
     candidateRows, choiceProblems, defaultDegree, defaultSettle, estimatedSeconds, fittedObject, initialInputChoices, initialOutputChoices,
-    newPlan, plannedRuns, planMatches, residualsByInput, rowsFitted, suggestedRunCount, coefficientCount, withMoreRuns, withTopUp
+    newPlan, plannedRuns, planMatches, residualsByInput, rowsFitted, suggestedConcurrency, suggestedRunCount, coefficientCount, withMoreRuns, withTopUp
 } from '../fittedVersion.mjs';
+import { formatBytes } from '../suggestedLocalModels.mjs';
 import { fittedChanged, fittedSource } from '../fittedParts.mjs';
 import { renderResidualChart } from './resultPlot.mjs';
 
@@ -62,11 +63,21 @@ export class FittedVersionDialog {
         this.toLatex = toLatex;
         this.readLatex = readLatex;
         this.concurrency = Math.max(1, concurrency);
+        // Runs at once as the person set it, kept while the window is open (it is the computer's, not the project's); null for the default.
+        this.atOnceChosen = null;
+        // What Time a run measured last: { runBytes, available, cores }, for the runs-at-once hint.
+        this.capacity = null;
         this.dialog = $('#fittedVersionDialog');
         this.session = null;
         engine?.onSampled((sample) => this.sampled(sample));
         $('#fittedVersionDegree').addEventListener('change', () => { this.session.degree = Number($('#fittedVersionDegree').value); this.updateRuns(); });
         $('#fittedVersionRuns').addEventListener('input', () => { this.session.runsEdited = true; this.updateEstimate(); });
+        $('#fittedVersionAtOnce').addEventListener('input', () => {
+            const value = Number($('#fittedVersionAtOnce').value);
+            this.atOnceChosen = Number.isInteger(value) && value >= 1 ? value : null;
+            this.renderAtOnce();
+            this.updateEstimate();
+        });
         $('#fittedVersionOutsideRange').addEventListener('change', () => { this.session.outsideRange = $('#fittedVersionOutsideRange').value; });
         $('#fittedVersionTrial').addEventListener('click', () => this.trial());
         $('#fittedVersionStart').addEventListener('click', () => this.start());
@@ -108,13 +119,16 @@ export class FittedVersionDialog {
             plan: previous?.plan ?? null,
             samples: changed ? [] : structuredClone(previous?.samples ?? []),
             samplesWritten: true,
-            report: null, choices: {}, sampling: false, mode: null, trialTimes: [], secondsPerRun: null,
+            report: null, choices: {}, sampling: false, mode: null, trialTimes: [], trialMemory: [], secondsPerRun: null,
             form: previous?.plan?.form ? structuredClone(previous.plan.form) : { latex: '', coefficients: [] }
         };
         $('#fittedVersionTitle').textContent = title;
         $('#fittedVersionOutsideRange').value = this.session.outsideRange;
         $('#fittedVersionDegree').value = String(this.session.degree);
         $('#fittedVersionRuns').value = String(previous?.plan ? plannedRuns(previous.plan) : suggestedRunCount(Math.max(1, varied), this.session.degree));
+        this.capacity = null;
+        $('#fittedVersionAtOnce').value = String(this.atOnceChosen ?? this.concurrency);
+        this.renderAtOnce();
         $('#fittedVersionSettle').hidden = !needsSettling;
         $('#fittedVersionSettleNote').textContent = t('cards.fitted.dialog.settleNote');
         $('#fittedVersionSettleDuration').value = fieldText(settle.duration ?? 100 * timeStep);
@@ -223,7 +237,29 @@ export class FittedVersionDialog {
         if (!session || !finite(session.secondsPerRun)) return;
         const runs = Number($('#fittedVersionRuns').value) || 0;
         const left = Math.max(0, runs - session.samples.length);
-        $('#fittedVersionEstimate').textContent = t('cards.fitted.dialog.estimate', { run: seconds(session.secondsPerRun), runs: left, total: seconds(estimatedSeconds(session.secondsPerRun, left, this.concurrency)), atOnce: this.concurrency });
+        const atOnce = this.atOnce();
+        $('#fittedVersionEstimate').textContent = t('cards.fitted.dialog.estimate', { run: seconds(session.secondsPerRun), runs: left, total: seconds(estimatedSeconds(session.secondsPerRun, left, atOnce)), atOnce });
+    }
+
+    // How many runs go at once: the field's, else one per core.
+    atOnce() {
+        const value = Number($('#fittedVersionAtOnce').value);
+        return Number.isInteger(value) && value >= 1 ? value : this.concurrency;
+    }
+
+    // What the memory Time a run measured says of the runs at once: how much they need of what is free, and how many fit when they do not.
+    renderAtOnce() {
+        const hint = $('#fittedVersionAtOnceHint');
+        const capacity = this.capacity;
+        if (!capacity) {
+            hint.textContent = '';
+            return;
+        }
+        const count = this.atOnce();
+        const { fits } = suggestedConcurrency(capacity);
+        const values = { run: formatBytes(capacity.runBytes), count, need: formatBytes(capacity.runBytes * count), free: formatBytes(capacity.available) };
+        hint.textContent = count > fits ? t('cards.fitted.dialog.atOnceTooMany', { ...values, fits }) : t('cards.fitted.dialog.atOnceFits', values);
+        hint.classList.toggle('fittedVersionWarning', count > fits);
     }
 
     settleRule() {
@@ -252,7 +288,8 @@ export class FittedVersionDialog {
         this.renderProgress();
         try {
             const fitted = mode === 'trial' ? { ...this.working(plan), samples: [] } : this.working(plan);
-            const samples = await this.engine.sample(JSON.stringify(session.documentNow()), session.part, fitted, concurrency ? { concurrency } : {});
+            const samples = await this.engine.sample(JSON.stringify(session.documentNow()), session.part, fitted,
+                mode === 'trial' ? { concurrency: 1, measureMemory: true } : { concurrency: concurrency ?? this.atOnce() });
             if (this.session !== session) return null;
             return samples;
         } catch (error) {
@@ -272,6 +309,7 @@ export class FittedVersionDialog {
         if (!session?.sampling) return;
         if (session.mode === 'trial') {
             session.trialTimes.push(performance.now());
+            if (sample.peakMemory > 0) session.trialMemory.push(sample.peakMemory);
             return;
         }
         session.samples = [...session.samples.filter((entry) => entry.index !== sample.index), sample];
@@ -289,6 +327,7 @@ export class FittedVersionDialog {
         const plan = newPlan({ inputs: session.inputs, count: 0, timeStep: session.timeStep, settle: this.settleRule() });
         const middle = Object.fromEntries(plan.ranges.map((range) => [range.key, (range.minimum + range.maximum) / 2]));
         session.trialTimes = [];
+        session.trialMemory = [];
         $('#fittedVersionEstimate').textContent = t('cards.fitted.dialog.timing');
         const done = await this.run({ ...plan, blocks: [{ kind: 'topUp', points: [middle, middle] }] }, 'trial', { concurrency: 1 });
         if (!done || session.trialTimes.length < 2) {
@@ -296,6 +335,13 @@ export class FittedVersionDialog {
             return;
         }
         session.secondsPerRun = (session.trialTimes[1] - session.trialTimes[0]) / 1000;
+        // The second run's memory, as its time: the first also built the program. With it and what is free, as many at once as fit.
+        const runBytes = session.trialMemory.at(-1);
+        const capacity = runBytes > 0 && this.engine.capacity ? await this.engine.capacity().catch(() => null) : null;
+        if (this.session !== session) return;
+        this.capacity = capacity ? { runBytes, available: capacity.available, cores: capacity.cores } : null;
+        if (this.capacity && this.atOnceChosen === null) $('#fittedVersionAtOnce').value = String(suggestedConcurrency(this.capacity).count);
+        this.renderAtOnce();
         this.updateEstimate();
     }
 
@@ -408,6 +454,7 @@ export class FittedVersionDialog {
         $('#fittedVersionStart').textContent = done && session.plan ? t('cards.fitted.dialog.continue') : t('cards.fitted.dialog.start2');
         $('#fittedVersionStop').hidden = !busy || session.mode === 'trial';
         $('#fittedVersionTrial').disabled = busy;
+        $('#fittedVersionAtOnce').disabled = busy;
         $('#fittedVersionMore').hidden = busy || !done;
         $('#fittedVersionFit').hidden = busy || !done;
         $('#fittedVersionTopUp').hidden = busy || !session.report;

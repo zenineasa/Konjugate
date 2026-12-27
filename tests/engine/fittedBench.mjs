@@ -105,6 +105,34 @@ const fittedOf = (document) => document.nodes[1].implementation.fitted;
 const serial = await samplePart({ document: current, part, fitted: fittedOf(current), options, concurrency: 1 });
 const parallel = await samplePart({ document: current, part, fitted: fittedOf(current), options, concurrency: 4 });
 assert.deepEqual(parallel, serial, 'Parallel and serial benches give identical samples.');
+// Measured, as Time a run asks: each run's memory, the engine's and its Python program's together, is sent with the sample and not kept.
+// The program holds 80 MB for a second and a half, so the watch sees it in the program's own process.
+{
+    const heavy = model({ kind: 'python', providerApiVersion: 2, source: `import time
+
+from konjugate.v2 import Input, Node, Output
+
+
+class Heavy(Node):
+    u = Input("")
+    y = Output("")
+
+    def evaluate(self, t, x):
+        held = bytearray(80 * 1024 * 1024)
+        for index in range(0, len(held), 4096):
+            held[index] = 1
+        time.sleep(1.5)
+        return self.outputs(y=x.u + held[0] - 1)
+`, bindings: [{ key: 'u', kind: 'state', nodeId: 1, stateId: 10 }], outputs: [{ key: 'y', stateId: 20 }],
+    fitted: { use: 'live', inputs: [{ key: 'u', unit: '', minimum: 0, maximum: 4 }], outputs: [{ key: 'y', unit: '' }], plan: plan([{ key: 'u', minimum: 0, maximum: 4 }], 1, { timeStep: 1 }) } },
+    [{ id: 20, name: 'Y', symbol: 'y', initialValue: 0, unit: '', kind: 'update' }]);
+    const sent = [];
+    const measured = await samplePart({ document: heavy, part, fitted: fittedOf(heavy), options, concurrency: 1, measureMemory: true, onSample: (sample) => sent.push(sample) });
+    assert.equal(sent.length, 1);
+    assert.ok(!sent[0].failed, sent[0].failed);
+    assert.ok(sent[0].peakMemory > 80 * 1024 * 1024, `The run took ${sent[0].peakMemory} bytes; its program alone held 80 MB.`);
+    assert.ok(measured.every((sample) => !('peakMemory' in sample)));
+}
 assert.equal(serial.length, 12);
 for (const sample of serial) {
     assert.ok(!sample.failed, sample.failed);
@@ -185,4 +213,4 @@ for (const sample of serial) {
             `state ${stateId} at sample ${index}: live ${value}, fitted ${series(fit.result, stateId)[index]}`));
     }
 }
-console.log('Test benches: four kinds of part sampled to their programs\' values, parallel as serial; a lag settles or says it has not; sampled, fitted and run fitted, a part gives its live numbers.');
+console.log('Test benches: four kinds of part sampled to their programs\' values, parallel as serial; a lag settles or says it has not; sampled, fitted and run fitted, a part gives its live numbers; a run's memory counts its program's process.');

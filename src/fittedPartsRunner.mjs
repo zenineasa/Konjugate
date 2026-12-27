@@ -5,9 +5,10 @@
 // once as there are cores, unless asked otherwise; and the fit of the samples by the engine's fitTable.
 
 import { availableParallelism } from 'node:os';
-import { fitTableWithEngine, runWithEngine } from './engineAdapter.mjs';
+import { fitTableWithEngine, startEngineRun } from './engineAdapter.mjs';
 import { benchConfiguration, benchDocument, benchSample } from './fittedBench.mjs';
 import { planPoints, runSamples, samplesTable } from './fittedSampling.mjs';
+import { watchPeakMemory } from './processTreeMemory.mjs';
 
 // What a part's fitted object says of its ports: input and output units, the outputs to fit, and which output is another's standard
 // deviation.
@@ -28,7 +29,8 @@ export function benchValues(fitted, point) {
 // Runs the plan's runs a part's `fitted` object does not have yet (fitted.samples), at most `concurrency` at once (one per core unless
 // said), each finished one to `onSample`; `signal` stops it, keeping what finished. `plan` is fitted.plan: { method, seed, ranges, blocks,
 // timeStep, settle }. `options` are the engine's (engineAdapter.mjs). Returns every sample, in the plan's order.
-export async function samplePart({ document, part, fitted, options, concurrency = availableParallelism(), signal = null, onSample = () => {} }) {
+// `measureMemory`: each sample also says the largest memory its run took, in bytes (`peakMemory`), which the dialog reads and does not keep.
+export async function samplePart({ document, part, fitted, options, concurrency = availableParallelism(), measureMemory = false, signal = null, onSample = () => {} }) {
     const { inputUnits, outputUnits, deviations } = portsOf(fitted);
     const outputs = [...(fitted.outputs ?? []).map((output) => output.key), ...Object.values(deviations)];
     const plan = fitted.plan;
@@ -36,9 +38,14 @@ export async function samplePart({ document, part, fitted, options, concurrency 
     const configuration = benchConfiguration({ timeStep: plan.timeStep ?? 1, settle });
     const runBench = async (point) => {
         const bench = benchDocument(document, part, benchValues(fitted, point), { outputs: [...new Set(outputs)], outputUnits, inputUnits });
-        const execution = await runWithEngine(JSON.stringify(bench.document), configuration, { ...options, signal });
+        const execution = await startEngineRun(JSON.stringify(bench.document), configuration, { ...options, signal });
         if (!execution.available) throw new Error('The engine is not available.'); // i18n-ignore: reported as the run's failure, in the samples
-        return benchSample(execution.result, bench.outputs, settle);
+        // The memory the run took, the engine's and its program's processes together, so the dialog can say how many fit at once.
+        const memory = measureMemory && execution.pid ? watchPeakMemory(execution.pid) : null;
+        const result = await execution.completion.finally(() => memory?.stop());
+        const peakMemory = memory ? await memory.stop() : 0;
+        const sample = benchSample(result, bench.outputs, settle);
+        return peakMemory > 0 ? { ...sample, peakMemory } : sample;
     };
     return runSamples({ points: planPoints(plan), existing: fitted.samples ?? [], runBench, concurrency, signal, onSample, deviations });
 }

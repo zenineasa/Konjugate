@@ -224,3 +224,13 @@ export function largestDifference(times, live, fitted) {
     });
     return best;
 }
+
+// How many runs to start at once (docs/proposals/fittedParts.md, "Sampling"): one per core, fewer when that many runs of `runBytes` each
+// (the memory Time a run measured) would not fit in four fifths of `available` (what the computer could give them now). Answers
+// { count, limitedByMemory, fits }, `fits` how many fit by memory (Infinity when either is not known).
+export function suggestedConcurrency({ runBytes, available, cores }) {
+    const byCores = Math.max(1, Math.floor(cores) || 1);
+    if (!(runBytes > 0) || !(available > 0)) return { count: byCores, limitedByMemory: false, fits: Infinity };
+    const fits = Math.max(1, Math.floor((available * 0.8) / runBytes));
+    return { count: Math.min(byCores, fits), limitedByMemory: fits < byCores, fits };
+}

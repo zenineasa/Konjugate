@@ -807,6 +807,8 @@ export async function startEngineRun(content, configuration, options, { onUpdate
     return {
         available: true,
         jobId,
+        // The engine's process, for one who watches what it and the programs it starts use (src/processTreeMemory.mjs).
+        pid: child.pid,
         completion,
         resultPath: outputPath,
         cleanup,

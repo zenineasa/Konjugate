@@ -115,3 +115,11 @@ test('a bench is the part alone, every input a value, each fitted output an Upda
     assert.deepEqual(benchSample(result, outputs, { window: 1, tolerance: 1e-6 }), { outputs: { reactivity: 2 + 3e-9 }, settled: true });
     assert.equal(benchSample(result, outputs, { window: 2, tolerance: 1e-6 }).settled, false);
 });
+
+test('the memory a run took goes to the one watching the runs, not into the sample kept', async () => {
+    const points = [{ u: 1 }, { u: 2 }];
+    const seen = [];
+    const samples = await runSamples({ points, runBench: async (point) => ({ outputs: { y: point.u }, peakMemory: 1000 * point.u }), onSample: (sample) => seen.push(sample) });
+    assert.deepEqual(seen.map((sample) => sample.peakMemory).sort(), [1000, 2000]);
+    assert.ok(samples.every((sample) => !('peakMemory' in sample)), 'The project keeps no memory figure.');
+});

@@ -871,6 +871,14 @@ void validateFittedVersion(ValidationResult& result, const boost::property_tree:
         }
     }
     std::set<std::string> equations;
+    // An output that is another's standard deviation (a tally's error) weights that one's fit and is not fitted itself: in use, the
+    // fitted version leaves its state as it is.
+    std::set<std::string> deviations;
+    if (const auto declared = fitted.get_child_optional("outputs")) {
+        for (const auto& [unused, output] : *declared) {
+            if (!value(output, "standardDeviation").empty()) deviations.insert(value(output, "standardDeviation"));
+        }
+    }
     if (const auto declared = fitted.get_child_optional("outputs")) {
         for (const auto& [unused, output] : *declared) {
             const auto key = value(output, "key");
@@ -905,7 +913,7 @@ void validateFittedVersion(ValidationResult& result, const boost::property_tree:
     if (use != "fitted") return;
     inUse.push_back({entityKind, entityId, name});
     for (const auto& key : outputs) {
-        if (equations.contains(key)) continue;
+        if (equations.contains(key) || deviations.contains(key)) continue;
         issue("equationMissing", "The fitted version of " + phrase + " is in use but has no equation for output ‘" + key + "’.").arguments.text("key", key);
     }
 }

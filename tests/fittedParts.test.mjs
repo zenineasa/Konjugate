@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeProjectContent, encodeProjectContent } from '../src/browserProjectCodec.mjs';
-import { fittedChanged, fittedFingerprint, fittedInUse, fittedOutOfDate, fittedPartsRequirement, fittedSource, modelUsesFittedParts, requiresWithFittedParts, withFittedWhereCannotRun } from '../src/fittedParts.mjs';
+import { fittedChanged, fittedFingerprint, fittedInUse, fittedOutOfDate, fittedPartsRequirement, fittedSource, modelUsesFittedParts, requiresWithFittedParts, usableFitted, withFittedWhereCannotRun } from '../src/fittedParts.mjs';
 import { nodeFromDocument, nodeToDocument, relationshipFromDocument, relationshipToDocument } from '../src/modelCodec.mjs';
 import { documentRequires } from '../src/nodeProgram.mjs';
 import { decodeProjectBundle, encodeProjectFile } from '../src/projectFile.mjs';
@@ -143,4 +143,12 @@ test('a fit records what the part was; a changed part is out of date until fitte
     assert.equal(fittedOutOfDate(implementation), false);
     implementation.source = 'int c;';
     assert.equal(fittedOutOfDate(implementation), true, 'A dismissal is for the version it was given for.');
+});
+
+test('a fit weighted by another output, its standard deviation, is usable without an equation for that output', () => {
+    const equation = { latex: 'u', mathJson: 'u' };
+    assert.equal(usableFitted({ fitted: { outputs: [{ key: 'y', equation, standardDeviation: 'ySd' }] } }), true);
+    assert.equal(usableFitted({ fitted: { outputs: [{ key: 'y', equation, standardDeviation: 'ySd' }, { key: 'ySd' }] } }), true, 'Listed without an equation, it is still only a deviation.');
+    assert.equal(usableFitted({ fitted: { outputs: [{ key: 'y', equation }, { key: 'z' }] } }), false, 'Another output without an equation is not.');
+    assert.equal(usableFitted({ fitted: { outputs: [] } }), false);
 });

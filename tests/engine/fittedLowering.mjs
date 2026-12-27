@@ -147,6 +147,17 @@ function twoOutputs() {
     return document;
 }
 
+// A node program with a second output that is the first's standard deviation (a tally's error): fitted, it weighted the fit and has no
+// equation of its own, so the fitted version leaves its state as it is.
+function deviationOutput() {
+    const document = remotePart('update');
+    const part = document.nodes[1];
+    part.states.push({ id: 21, name: 'Deviation', symbol: 'deviation', initialValue: 7, unit: '', kind: 'update' });
+    part.implementation.outputs = [{ key: 'y', stateId: 20 }, { key: 'ySd', stateId: 21 }];
+    part.implementation.fitted.outputs = [{ ...equation('y', ['Add', ['Multiply', 2, 'u'], 0.5]), standardDeviation: 'ySd' }];
+    return document;
+}
+
 // An FMU node the host has not resolved (as the web edition has none), setting an Update from another node's state: run, lowered and
 // exported only as its fitted version, a co-simulation step, which sets nothing at the start.
 // With a `transform` (docs/proposals/ssp.md, stage 2), the FMU's port receives factor x the bound value + offset, and the fitted version,
@@ -170,6 +181,7 @@ const cases = [
     ['a node program reading a shared parameter', sharedParameter],
     ['an own part and a relationship', termAndEdge],
     ['a node program with two outputs', twoOutputs],
+    ['a node program with a deviation output', deviationOutput],
     ['an FMU node', fmuPart],
     ['an FMU node with a transform', () => fmuPart({ factor: 3, offset: -1 })]
 ];
@@ -227,6 +239,10 @@ try {
     assert.equal(series(await run(fmuPart()), 20)[0], 0);
     assert.equal(series(await run(remotePart('update')), 20)[0], 1.5, 'A program in the current format sets it at the start.');
     assert.deepEqual(lowerFittedParts(fmuPart()).starts, []);
+    // The deviation output's state is left as it is, at its initial value, while the output it weighted is fitted.
+    const withDeviation = await run(deviationOutput());
+    assert.ok(series(withDeviation, 21).every((value) => value === 7), 'The deviation is not set by the fitted version.');
+    assert.equal(series(withDeviation, 20).at(-1), 2 * series(withDeviation, 10).at(-1) + 0.5);
     // y = 2 (3u - 1) + 0.5 = 3 (2u + 0.5) - 3 with the transform.
     const [plain, withTransform] = [series(await run(fmuPart()), 20), series(await run(fmuPart({ factor: 3, offset: -1 })), 20)];
     for (let index = 1; index < plain.length; index += 1) assert.ok(Math.abs(withTransform[index] - (3 * plain[index] - 3)) <= 1e-12 * Math.max(1, Math.abs(withTransform[index])), `The transform at sample ${index}.`);

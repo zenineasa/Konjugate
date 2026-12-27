@@ -28,7 +28,13 @@ export function requiresWithFittedParts(previous, nodes, edges = []) {
 }
 
 // Whether an implementation has a fitted version that can stand in for it: every output it fits has an equation.
-export const usableFitted = (implementation) => Boolean(implementation?.fitted?.outputs?.length) && implementation.fitted.outputs.every((output) => output.equation?.mathJson !== undefined);
+// Usable: every output fitted has an equation; an output that is only another's standard deviation (a tally's error) needs none.
+export const usableFitted = (implementation) => {
+    const outputs = implementation?.fitted?.outputs ?? [];
+    const deviations = new Set(outputs.map((output) => output.standardDeviation).filter(Boolean));
+    const fitted = outputs.filter((output) => !(deviations.has(output.key) && output.equation?.mathJson === undefined));
+    return fitted.length > 0 && fitted.every((output) => output.equation?.mathJson !== undefined);
+};
 
 // Whether a document has a part with a fitted version that can be used.
 export function documentHasFittedVersions(document) {

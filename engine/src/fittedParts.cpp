@@ -119,6 +119,17 @@ const ptree* fittedInput(const ptree& fitted, const std::string& key) {
     return nullptr;
 }
 
+// An output that is only another's standard deviation (a tally's error, which weighted that one's fit) and has no equation of its own:
+// the fitted version leaves its state as it is.
+bool deviationOnly(const ptree& fitted, const std::string& key) {
+    const auto* own = fittedOutput(fitted, key);
+    if (own && own->get_child_optional("equation.mathJson")) return false;
+    if (const auto outputs = fitted.get_child_optional("outputs")) {
+        for (const auto& [unused, output] : *outputs) if (text(output, "standardDeviation") == key) return true;
+    }
+    return false;
+}
+
 const ptree& equationOf(const ptree& output, const std::string& who) {
     const auto mathJson = output.get_child_optional("equation.mathJson");
     if (!mathJson) throw std::runtime_error(who + " has no fitted equation for its output ‘" + text(output, "key") + "’.");
@@ -394,6 +405,7 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
             }
             ptree terms = lowered.get_child_optional("sourceTerms") ? lowered.get_child("sourceTerms") : ptree();
             for (const auto& [unusedKey, output] : implementation->get_child("outputs")) {
+                if (deviationOnly(fitted, text(output, "key"))) continue;
                 const auto stateId = id(output, "stateId");
                 const bool setsValue = text(output, "setsValue") == "true" || units.updateStates.contains(stateId);
                 auto mathJson = equation(fitted, text(output, "key"), stateId, !setsValue, inputs, who);
@@ -470,6 +482,7 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
         }
         auto& lowered = built->edges[edgeId];
         for (const auto& [key, output] : outputs) {
+            if (deviationOnly(fitted, key)) continue;
             const auto stateId = id(output, "stateId");
             const bool setsValue = units.updateStates.contains(stateId);
             ptree copy = edge;

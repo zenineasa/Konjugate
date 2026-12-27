@@ -50,6 +50,14 @@ function transformed(conversion, binding, who) {
     return { ...conversion, scale: conversion.scale * factor, offset: conversion.offset * factor + offset, identity: false };
 }
 
+// An output that is only another's standard deviation (a tally's error, which weighted that one's fit) and has no equation of its own:
+// the fitted version leaves its state as it is, as engine/src/fittedParts.cpp does.
+function deviationOnly(fitted, key) {
+    const own = (fitted.outputs ?? []).find((output) => output.key === key);
+    if (own?.equation?.mathJson !== undefined && own?.equation?.mathJson !== null) return false;
+    return (fitted.outputs ?? []).some((output) => output.standardDeviation === key);
+}
+
 const converted = (expression, conversion) => {
     if (conversion.identity) return expression;
     const scaled = ['Multiply', conversion.scale, expression];
@@ -211,6 +219,7 @@ export function lowerFittedParts(sourceDocument) {
             };
         };
         for (const output of implementation.outputs ?? []) {
+            if (deviationOnly(fitted, output.key)) continue;
             const stateId = output.stateId;
             const setsValue = output.setsValue === true || updateStates.has(String(stateId));
             const mathJson = equation(fitted, output.key, stateId, !setsValue, inputs, who);
@@ -256,6 +265,7 @@ export function lowerFittedParts(sourceDocument) {
         }
         const outputs = (implementation.outputs ?? []).length ? implementation.outputs : [implementation.output];
         for (const output of outputs) {
+            if (deviationOnly(fitted, output.key)) continue;
             const stateId = output?.stateId;
             const setsValue = updateStates.has(String(stateId));
             const copy = structuredClone(edge);

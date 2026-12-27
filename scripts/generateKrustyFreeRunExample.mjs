@@ -4,15 +4,19 @@
 // the KRUSTY Warm Critical Experiments", Nuclear Technology 206:sup1, S78–S88): the reflector raised to make the reactor 15.7 cents
 // supercritical, then left alone while the power rises on a 51 s period, heats the fuel, and the fuel's expansion turns it over.
 //
-// Point kinetics with six delayed-neutron groups, one lumped fuel temperature, and the one thermocouple that was well bonded to the fuel:
+// Point kinetics with six delayed-neutron groups, one lumped fuel temperature, the structure the fuel heats (its clamps and the heat pipes'
+// walls), and the one thermocouple that was well bonded to the fuel:
 //   dP/dt   = (ρ − β)/Λ · P + Σ λ_i C_i,        ρ = β (insertion − ρ_fb(T)) with insertion and ρ_fb in dollars
 //   dC_i/dt = β_i/Λ · P − λ_i C_i
-//   m c_p(T) dT/dt = f P − k (T − T_amb)
+//   m c_p(T) dT/dt = f P − k (T − T_amb) − G (T − T_s)
+//   m_s c_p(T_s) dT_s/dt = G (T − T_s)
 //   dT_tc/dt = (T − T_tc) / τ
 // β and Λ: Stolte et al. 2021 (KRUSTY benchmark, MCNP6.2 with ENDF/B-VIII.0), β_eff 0.0069, Λ 5.2 µs. Group yields and decay constants:
 // Keepin's six groups for fast fission of U-235. Fuel: 32.2 kg (Stolte et al.), c_p from INL/EXT-10-19373 Eq. 1 (U-10Mo, average of three
-// data sets). The heated mass is the fuel's times 1.19: the measured burst puts about 1090 kJ into the core, which would heat bare fuel to
-// about 250 °C, not the 218 °C read, so about 19% more mass (clamps, heat pipe walls) heats with it. 94% of the fission energy is deposited in the fuel (Poston et al. 2020, system test) and about 3% more comes as decay heat
+// data sets). The structure is 19% of the fuel's mass, with the fuel's c_p: the measured burst puts about 1090 kJ into the core, which would
+// heat bare fuel to about 250 °C, not the 218 °C read, so about 19% more mass (clamps, heat pipe walls) heats with it. It heats from the fuel
+// through a conductance G, set so that it follows the fuel in 450 s (m_s c_p(100 °C) / G), chosen from the measured thermocouple: 300–600 s
+// match it, one lump with the fuel (0 s) peaks 17% above the measured power (see the guide). 94% of the fission energy is deposited in the fuel (Poston et al. 2020, system test) and about 3% more comes as decay heat
 // after the first minute. Heat loss ~30 W near 200 °C (warm criticals, 30-cent run). The fuel feedback ρ_fb(T) is a quadratic in T − T_ref,
 // fitted to keff against fuel temperature from our OpenMC calculation (see the guide). Run it with:
 //   node scripts/generateKrustyFreeRunExample.mjs
@@ -33,6 +37,11 @@ export const insertion = 0.157;
 export const fuelMass = 32.2;
 export const coupledMassFactor = 1.19;
 export const specificHeat = [137.0, 0.0512, 1.99e-5];   // J/(kg K): c0 + c1 (T − 273.15) + c2 (T − 273.15)^2
+function specificHeatAt(T) { return specificHeat[0] + specificHeat[1] * (T - 273.15) + specificHeat[2] * (T - 273.15) ** 2; }
+// The structure, 19% of the fuel's mass, follows the fuel in 450 s at 100 °C: G = m_s c_p(100 °C) / 450 s.
+export const structureTimeConstant = 450;
+export const structureMass = fuelMass * (coupledMassFactor - 1);
+export const structureConductance = structureMass * specificHeatAt(373.15) / structureTimeConstant;
 export const fuelFraction = 0.968;
 export const lossCoefficient = 30 / 180;
 export const surroundings = 292.15;
@@ -64,7 +73,7 @@ export function inhourRate(dollars = insertion) {
 
 const shared = {
     beta: 10, generation: 11, insertion: 12, mass: 13, c0: 14, c1: 15, c2: 16, ref: 17, a1: 18, a2: 19,
-    yields: [20, 21, 22, 23, 24, 25], lambdas: [30, 31, 32, 33, 34, 35]
+    yields: [20, 21, 22, 23, 24, 25], lambdas: [30, 31, 32, 33, 34, 35], structureMass: 40, conductance: 41
 };
 
 function sharedParameters() {
@@ -73,7 +82,9 @@ function sharedParameters() {
         { id: shared.generation, name: 'Neutron generation time', symbol: 'generationTime', displaySymbol: '\\Lambda', value: generationTime, unit: 's', mode: 'constant' },
         { id: shared.insertion, name: 'Reactivity inserted (dollars)', symbol: 'insertion', displaySymbol: '\\rho_{in}', value: insertion, unit: '', mode: 'live',
             control: { minimum: 0, maximum: 0.6, step: 0.001 } },
-        { id: shared.mass, name: 'Heated mass (fuel × 1.19)', symbol: 'fuelMass', displaySymbol: 'm', value: Number((fuelMass * coupledMassFactor).toFixed(3)), unit: 'kg', mode: 'constant' },
+        { id: shared.mass, name: 'Fuel mass', symbol: 'fuelMass', displaySymbol: 'm', value: fuelMass, unit: 'kg', mode: 'constant' },
+        { id: shared.structureMass, name: 'Structure mass (fuel × 0.19)', symbol: 'structureMass', displaySymbol: 'm_s', value: Number(structureMass.toFixed(3)), unit: 'kg', mode: 'constant' },
+        { id: shared.conductance, name: 'Fuel–structure conductance (450 s)', symbol: 'conductance', displaySymbol: 'G', value: Number(structureConductance.toPrecision(4)), unit: 'W/K', mode: 'constant' },
         { id: shared.c0, name: 'Specific heat at 0 °C', symbol: 'cpZero', displaySymbol: 'c_0', value: specificHeat[0], unit: 'J/(kg*K)', mode: 'constant' },
         { id: shared.c1, name: 'Specific heat, linear', symbol: 'cpLinear', displaySymbol: 'c_1', value: specificHeat[1], unit: 'J/(kg*K^2)', mode: 'constant' },
         { id: shared.c2, name: 'Specific heat, quadratic', symbol: 'cpQuadratic', displaySymbol: 'c_2', value: specificHeat[2], unit: 'J/(kg*K^3)', mode: 'constant' },
@@ -172,6 +183,12 @@ export function krustyFreeRunProject({ run = exampleRun, feedbackCurve = feedbac
     const heatingParameters = [local('Share of the power heating the fuel', 'fuelFraction', fuelFraction, '', 'f'), linked(shared.mass), linked(shared.c0), linked(shared.c1), linked(shared.c2)];
     const heatingLatex = `\\frac{${m('fuelFraction')}\\,${m('sourcePower')}}{${m('fuelMass')}\\,${cpOf('targetTemperature')}}`;
     const contactParameters = [local('Thermocouple time constant', 'timeConstant', thermocoupleTimeConstant, 's', '\\tau')];
+    const structure = 600;
+    const structureState = { id: 601, name: 'Structure temperature', symbol: 'temperature', initialValue: surroundings, unit: 'K', kind: 'rate' };
+    const intoStructureParameters = [linked(shared.conductance), linked(shared.structureMass), linked(shared.c0), linked(shared.c1), linked(shared.c2)];
+    const intoStructureLatex = `\\frac{${m('conductance')}\\,(${m('sourceTemperature')}-${m('targetTemperature')})}{${m('structureMass')}\\,${cpOf('targetTemperature')}}`;
+    const outOfFuelParameters = [linked(shared.conductance), linked(shared.mass), linked(shared.c0), linked(shared.c1), linked(shared.c2)];
+    const outOfFuelLatex = `\\frac{${m('conductance')}\\,(${m('sourceTemperature')}-${m('targetTemperature')})}{${m('fuelMass')}\\,${cpOf('targetTemperature')}}`;
     const contactLatex = `\\frac{${m('sourceTemperature')}-${m('targetTemperature')}}{${m('timeConstant')}}`;
 
     const sharedList = sharedParameters();
@@ -195,7 +212,9 @@ export function krustyFreeRunProject({ run = exampleRun, feedbackCurve = feedbac
                 states: [fuelState], sourceTerms: [ownPart(250, fuel, fuelState, lossLatex, [fuelState], lossParameters)],
                 appearance: { type: 'primitive', shape: 'cylinder', color: '#c16f55' } },
             { id: sensor, name: 'Thermocouple', type: 'Sensor', enabled: true, numerics: { substepsPerGlobalStep: 1 }, position: [12, 0, 0],
-                states: [sensorState], sourceTerms: [], appearance: { type: 'primitive', shape: 'sphere', color: '#4f81bd' } }
+                states: [sensorState], sourceTerms: [], appearance: { type: 'primitive', shape: 'sphere', color: '#4f81bd' } },
+            { id: structure, name: 'Structure', type: 'Lumped thermal mass', enabled: true, numerics: { substepsPerGlobalStep: 1 }, position: [0, 0, 9],
+                states: [structureState], sourceTerms: [], appearance: { type: 'primitive', shape: 'box', color: '#8c8c8c' } }
         ],
         edges: [
             relationship(400, 'Temperature feedback', { node: fuel, state: 201, symbol: 'sourceTemperature' }, { node: core, state: 101, symbol: 'targetPower' },
@@ -203,7 +222,11 @@ export function krustyFreeRunProject({ run = exampleRun, feedbackCurve = feedbac
             relationship(410, 'Fission heating', { node: core, state: 101, symbol: 'sourcePower' }, { node: fuel, state: 201, symbol: 'targetTemperature' },
                 heatingLatex, heatingParameters, '#d98b54'),
             relationship(420, 'Thermocouple contact', { node: fuel, state: 201, symbol: 'sourceTemperature' }, { node: sensor, state: 301, symbol: 'targetTemperature' },
-                contactLatex, contactParameters, '#73b9c2')
+                contactLatex, contactParameters, '#73b9c2'),
+            relationship(430, 'Heat into the structure', { node: fuel, state: 201, symbol: 'sourceTemperature' }, { node: structure, state: 601, symbol: 'targetTemperature' },
+                intoStructureLatex, intoStructureParameters, '#a6a6a6'),
+            relationship(431, 'Heat out of the fuel', { node: structure, state: 601, symbol: 'sourceTemperature' }, { node: fuel, state: 201, symbol: 'targetTemperature' },
+                outOfFuelLatex, outOfFuelParameters, '#a6a6a6')
         ]
     };
 }

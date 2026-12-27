@@ -107,6 +107,9 @@ class NodeProviderDescription:
     name: str
     inputs: Sequence[ScalarPort]
     outputs: Sequence[ScalarPort]
+    # False for a program that cannot keep its state in a checkpoint (a solver whose state is fields on disk): the run goes on, its
+    # checkpoints keep no state for it, and continuing, forking or extending from one is refused, naming its node.
+    checkpoints: bool = True
 
 
 class NodeOutputCollector:

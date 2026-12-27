@@ -24,6 +24,7 @@
     "run.automaticPreferMetis": "Automático (preferir METIS)",
     "run.backend": "Backend",
     "run.builtInGreedy": "Voraz integrado",
+    "run.checkpointWithoutProgramState": "{count, plural, one {El programa de {nodes} no guarda su estado en los puntos de control} many {Los programas de {nodes} no guardan su estado en los puntos de control} other {Los programas de {nodes} no guardan su estado en los puntos de control}}, así que la simulación no puede continuar desde uno. Vuelva a ejecutarla desde el principio.",
     "run.communicationBias": "Sesgo de comunicación",
     "run.complete": "Simulación completada",
     "run.continueDescription": "Continuar desde {time}.",

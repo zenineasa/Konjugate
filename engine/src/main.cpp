@@ -37,8 +37,22 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include <csignal>
+#include <signal.h>
+#endif
 
 namespace {
+
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+// Asked to stop (the app's Stop or Cancel, a person's Ctrl-C in a terminal), the engine ends the programs it started first: each leads a
+// process group of its own, so the signal that reaches the engine's group does not reach theirs. Then it stops as it would have.
+extern "C" void endChildrenAndStop(int signalNumber) {
+    if (const auto ender = konjugate::childProcessGroupsEnder.load()) ender();
+    std::signal(signalNumber, SIG_DFL);
+    std::raise(signalNumber);
+}
+#endif
 
 #ifdef __EMSCRIPTEN__
 extern "C" {
@@ -191,6 +205,13 @@ konjugate::InferenceConfig inferenceConfigFromArgs(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    // A signal the engine was started ignoring (nohup's SIGHUP, a background job's SIGINT) stays ignored.
+    for (const int signalNumber : {SIGTERM, SIGINT, SIGHUP}) {
+        struct sigaction current{};
+        if (::sigaction(signalNumber, nullptr, &current) == 0 && current.sa_handler != SIG_IGN) std::signal(signalNumber, endChildrenAndStop);
+    }
+#endif
     // Where a run or a session sends its events, once it has started one: why it stopped goes there too (sendRunFailure).
     std::ostream* failureEvents = nullptr;
 #ifdef __EMSCRIPTEN__

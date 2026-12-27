@@ -1389,6 +1389,8 @@ private:
     void flushSampleEvents();
     void appendStreamRecord(const std::string& type, double time, const Values& recordStates, const std::string& uuid = {});
     ProviderCheckpointStates captureProviderStates();
+    // A restore needs every older-format node program's state: one that declines checkpoints stops it, naming its node.
+    void refuseRestoreWithoutProgramState() const;
     // A checkpoint of the run as it stands at `time`.
     Checkpoint makeCheckpoint(double time) {
         // (A growing result's checkpoint has its uuid from its run's and its sample's number.)
@@ -2799,6 +2801,7 @@ void Simulation::restoreStartCheckpoint(const boost::property_tree::ptree& check
     const auto providerNodeCount = std::count_if(executionPlan.nodes.begin(), executionPlan.nodes.end(),
         [](const auto& node) { return node.nodeProvider.has_value() && node.nodeProvider->programVersion != 2; });
     if (providerNodeCount) {
+        refuseRestoreWithoutProgramState();
         const auto providerStatesNode = checkpoint.get_child_optional("providerStates");
         if (!providerStatesNode) {
             throw std::runtime_error("The restart checkpoint is missing computational-node provider state.");
@@ -2839,9 +2842,24 @@ ProviderCheckpointStates Simulation::captureProviderStates() {
     ProviderCheckpointStates result;
     if (!providerRuntime) return result;
     for (const auto& node : executionPlan.nodes) {
-        if (node.nodeProvider && node.nodeProvider->programVersion != 2) result.emplace_back(node.nodeId, providerRuntime->requestNodeCheckpoint(*node.nodeProvider));
+        // A program that declines checkpoints is not asked: the checkpoint keeps no state for it (docs/proposals/solverPlugins.md,
+        // recommendation 4), and a restore from it is refused (refuseRestoreWithoutProgramState).
+        if (node.nodeProvider && node.nodeProvider->programVersion != 2 && providerRuntime->nodeKeepsCheckpoints(*node.nodeProvider)) {
+            result.emplace_back(node.nodeId, providerRuntime->requestNodeCheckpoint(*node.nodeProvider));
+        }
     }
     return result;
+}
+
+void Simulation::refuseRestoreWithoutProgramState() const {
+    if (!providerRuntime) return;
+    for (const auto& node : executionPlan.nodes) {
+        if (!node.nodeProvider || node.nodeProvider->programVersion == 2 || providerRuntime->nodeKeepsCheckpoints(*node.nodeProvider)) continue;
+        const auto& owner = node.nodeProvider->programOwner;
+        const auto name = owner.rfind("node ", 0) == 0 ? owner.substr(5) : owner;
+        throw CodedError("nodeProgramNoCheckpoints", "The run cannot go on from a checkpoint: the program of " + owner +
+            " does not keep its state in checkpoints. Run it again from the start.", MessageArguments().entity("node", "node", std::to_string(node.nodeId), name));
+    }
 }
 
 void Simulation::flushSampleEvents() {
@@ -5252,6 +5270,7 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
         overrides.emplace_back(stateIndex->second, item.value());
     }
     const auto& checkpoint = found->second;
+    refuseRestoreWithoutProgramState();
     states = checkpoint.states;
     settledFrom = checkpoint.settledFrom;
     restoreProviderStates(checkpoint.providerStates);
@@ -5278,6 +5297,7 @@ ProviderCheckpointStates Simulation::restoreState(const protocol::RestoreState& 
         if (!std::isfinite(value)) throw std::runtime_error("A state can only be set to a finite number.");
     }
     if (!std::isfinite(command.time())) throw std::runtime_error("The time to restore to must be finite.");
+    refuseRestoreWithoutProgramState();
     const auto providerNodes = std::count_if(executionPlan.nodes.begin(), executionPlan.nodes.end(),
         [](const auto& node) { return node.nodeProvider.has_value() && node.nodeProvider->programVersion != 2; });
     if (command.provider_states_size() != providerNodes) throw std::runtime_error("The state to restore needs the saved state of every node provider.");

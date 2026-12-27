@@ -18014,6 +18014,63 @@ class Heater(Node):
         }
     }, { skip: driver.kind === 'playwright' && 'a plugin\'s node program runs in the desktop app only' });
 
+    // A node program may decline checkpoints (docs/proposals/solverPlugins.md, recommendation 4): its run goes to the end, and Continue
+    // says, in the Run dialog before anything starts, that the run cannot go on from one, naming the node, and Start starts nothing.
+    await run('a node program that keeps no state in checkpoints runs to its end, and Continue says it cannot go on from one, naming the node, and starts nothing', async () => {
+        const program = [
+            'from konjugate import NodeProvider, NodeProviderDescription, ScalarPort',
+            '',
+            'class Elsewhere(NodeProvider):',
+            '    def describe(self):',
+            '        return NodeProviderDescription("test.elsewhere", "Elsewhere", [ScalarPort("drive", "Drive", "K")], [ScalarPort("out", "Out", "W")], checkpoints=False)',
+            '    def evaluate(self, context, inputs, outputs):',
+            '        outputs.add_gradient("out", 1.0)',
+            '    def checkpoint(self):',
+            '        raise RuntimeError("checkpoint() was called")',
+            '    def restore(self, payload):',
+            '        raise RuntimeError("restore() was called")',
+            ''
+        ].join('\n');
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [],
+            nodes: [{
+                id: 1, name: 'Solver', position: [0, 0, 0], sourceTerms: [],
+                states: [{ id: 101, name: 'Drive', symbol: 'drive', initialValue: 300 }, { id: 110, name: 'Out', symbol: 'out', initialValue: 0 }],
+                implementation: { kind: 'python', providerApiVersion: 1, source: program, bindings: [{ key: 'drive', kind: 'state', stateId: 101 }], outputs: [{ key: 'out', stateId: 110 }] }
+            }]
+        };
+        try {
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Declining.kjt')`);
+            await openRunDialog(window);
+            await evaluate(window, `(() => {
+                for (const [id, value] of [['#runTargetTime', '0.5'], ['#runGlobalTimeStep', '0.1'], ['#runOutputInterval', '0.1']]) {
+                    const field = document.querySelector(id); field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            })()`);
+            await evaluate(window, `document.querySelector('#startRun').click()`);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')} && !document.querySelector('#continueRun').hidden`, 'The declining program did not run to its end.', 180000).catch(async (error) => {
+                throw new Error(`${error.message} Status: ${await evaluate(window, `document.querySelector('#statusText').textContent`)}; issues: ${await evaluate(window, `document.querySelector('#validationIssues').textContent`)}`);
+            });
+            const samples = await evaluate(window, `window.__debugSteering.result().samples.length`);
+            await evaluate(window, `document.querySelector('#continueRun').click()`);
+            await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'Continue did not open the Run dialog.');
+            const refusal = trPattern('run.checkpointWithoutProgramState', { nodes: 'Solver', count: 1 });
+            assert.match(await evaluate(window, `document.querySelector('#runLaunchError').textContent`), refusal, 'The Run dialog says why before anything starts.');
+            // Start refuses before anything is awaited: the reason, cleared here, is said again by Start itself.
+            await evaluate(window, `(() => { document.querySelector('#runLaunchError').textContent = ''; document.querySelector('#startRun').click(); })()`);
+            assert.equal(await evaluate(window, `document.querySelector('#runLaunchDialog').open`), true, 'Start is refused while the reason stands.');
+            assert.match(await evaluate(window, `document.querySelector('#runLaunchError').textContent`), refusal);
+            assert.equal(await evaluate(window, `window.__debugSteering.result().samples.length`), samples, 'Nothing ran.');
+            await evaluate(window, `document.querySelector('#runLaunchDialog').close()`);
+            await evaluate(window, `(() => {
+                document.querySelector('#closeResults').click();
+                document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
+            })()`);
+        } finally {
+            await leaveCleanProject();
+        }
+    }, { skip: driver.kind === 'playwright' && 'a Python node program runs in the desktop app only' });
+
     // FMUs are added to a model in one way (the single FMU workflow, stage 2): Extensions › Install… does not install one, picked or dropped
     // on its dialog, and says to use Add › FMU…, with a button that does; on the desktop that adds the FMU as a node, on the web it says
     // FMUs run in the desktop app.

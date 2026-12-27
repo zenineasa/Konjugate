@@ -392,6 +392,19 @@ export function stageParticipation(document) {
     return { stepped, programs, older: olderPrograms };
 }
 
+// The nodes a run cannot go on from `checkpoint` without (docs/proposals/solverPlugins.md, recommendation 4): each enabled node that is a
+// program of its own in the older format (a plugin's or an imported FMU's among them) whose state the checkpoint does not keep, because
+// the program declines checkpoints (a solver whose state is fields on disk, an FMU that cannot save its state). Their names, in order;
+// the engine refuses such a run too, naming the first.
+export function nodesWithoutCheckpointState(document, checkpoint) {
+    if (!checkpoint) return [];
+    const kept = new Set((checkpoint.providerStates ?? []).map((saved) => String(saved.nodeId)));
+    return (document?.nodes ?? []).filter((node) => node.enabled !== false && node.implementation && !kept.has(String(node.id)) && (
+        node.implementation.kind === 'fmi' || node.implementation.kind === 'plugin' ||
+        ((node.implementation.kind === 'cpp' || node.implementation.kind === 'python') && programSourceVersion(node.implementation.kind, node.implementation.source) === 1)
+    )).map((node) => node.name || `Node ${node.id}`);
+}
+
 // A short list of names: the first few, then how many more.
 export function nameList(names, shown = 4) {
     if (names.length <= shown) return formatList(names);

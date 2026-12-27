@@ -6,6 +6,7 @@
     "engine.failure.fittedInputOutOfRange.relationship": "関係 {part} のフィット版の入力「{input}」は t = {time} s で {value} となり、フィットに使った範囲 {minimum} ～ {maximum} の外にあります。",
     "engine.failure.nodeProgramCouldNotStart": "{node} のプログラムを開始できませんでした：{reason}",
     "engine.failure.nodeProgramFailed": "{node} のプログラムが失敗しました：{reason}",
+    "engine.failure.nodeProgramNoCheckpoints": "チェックポイントからシミュレーションを続行できません：{node} のプログラムはチェックポイントに状態を保存しません。最初から実行し直してください。",
     "engine.failure.nodeProgramNonFinite": "{node} のプログラムが出力 {output} に与えた値が無限大か数値ではありません。",
     "engine.failure.outputIntervalNotMultiple": "出力間隔はグローバルタイムステップの整数倍にしてください。",
     "engine.failure.programClockPeriod": "{owner} の {program} のクロックは {period} s ごとに刻みますが、シミュレーションのタイムステップ（{step} s）の整数倍ではありません。プログラムで周期を {below} s{twoPeriods, select, true {または {above} s} false {} other {}}にするか、{period} s を割り切れるタイムステップを使ってください。",

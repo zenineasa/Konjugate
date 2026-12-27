@@ -6,6 +6,7 @@
     "engine.failure.fittedInputOutOfRange.relationship": "关系 {part} 的拟合版本的输入“{input}”在 t = {time} s 时为 {value}，超出了拟合所用的范围 {minimum} 到 {maximum}。",
     "engine.failure.nodeProgramCouldNotStart": "{node} 的程序无法启动：{reason}",
     "engine.failure.nodeProgramFailed": "{node} 的程序失败：{reason}",
+    "engine.failure.nodeProgramNoCheckpoints": "仿真无法从检查点继续：{node} 的程序不在检查点中保存其状态。请从头重新运行。",
     "engine.failure.nodeProgramNonFinite": "{node} 的程序给其输出 {output} 的值是无穷大或不是数字。",
     "engine.failure.outputIntervalNotMultiple": "输出间隔必须是全局时间步的整数倍。",
     "engine.failure.programClockPeriod": "{owner} 上 {program} 的时钟每 {period} s 跳动一次，不是仿真时间步（{step} s）的整数倍。请在程序中使用 {below} s{twoPeriods, select, true {或 {above} s} false {} other {}} 的周期，或使用能整除 {period} s 的时间步。",

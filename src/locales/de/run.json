@@ -24,6 +24,7 @@
     "run.automaticPreferMetis": "Automatisch (METIS bevorzugt)",
     "run.backend": "Backend",
     "run.builtInGreedy": "Eingebauter Greedy-Algorithmus",
+    "run.checkpointWithoutProgramState": "{count, plural, one {Das Programm von {nodes} hält seinen Zustand nicht in Schnappschüssen fest} other {Die Programme von {nodes} halten ihren Zustand nicht in Schnappschüssen fest}}, daher kann die Simulation nicht von einem aus fortgesetzt werden. Starten Sie sie erneut von Anfang an.",
     "run.communicationBias": "Gewichtung der Kommunikation",
     "run.complete": "Simulation abgeschlossen",
     "run.continueDescription": "Ab {time} fortsetzen.",

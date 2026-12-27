@@ -3006,8 +3006,9 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             if (providerTask.settles && providerTask.programVersion != 2) {
                 throw std::runtime_error("Only a node program in the current format can settle its values within the step.");
             }
+            // Named for every program: a version 2 program's memory names it, and so does a refusal to go on from a checkpoint.
+            providerTask.programOwner = "node " + value(node, "name");
             if (providerTask.programVersion == 2) {
-                providerTask.programOwner = "node " + value(node, "name");
                 providerTask.programSeed = implementation->get<std::uint64_t>("seed", 0);
                 bindProgramUnits(providerTask.bindings, programContext());
                 // A version 2 program's output into an Update state is a value, read at the update instant; into a Rate state, a rate.

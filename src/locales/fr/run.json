@@ -24,6 +24,7 @@
     "run.automaticPreferMetis": "Automatique (METIS de préférence)",
     "run.backend": "Moteur",
     "run.builtInGreedy": "Glouton intégré",
+    "run.checkpointWithoutProgramState": "{count, plural, one {Le programme de {nodes} ne conserve pas son état dans les points de reprise} many {Les programmes de {nodes} ne conservent pas leur état dans les points de reprise} other {Les programmes de {nodes} ne conservent pas leur état dans les points de reprise}}, la simulation ne peut donc pas reprendre depuis l'un d'eux. Relancez-la depuis le début.",
     "run.communicationBias": "Poids de la communication",
     "run.complete": "Simulation terminée",
     "run.continueDescription": "Continuer à partir de {time}.",

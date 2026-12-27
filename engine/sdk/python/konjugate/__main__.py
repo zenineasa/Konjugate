@@ -11,6 +11,8 @@ remains standard-library-only.
 
 import importlib.util
 import json
+import os
+import signal
 import struct
 import sys
 from pathlib import Path
@@ -228,6 +230,9 @@ def _encode_node_handshake_response(description):
     for port in description.outputs: payload += _encode_length_delimited(8, port.key)
     ports = {"inputs": [{"key": p.key, "name": p.name, "unit": p.unit} for p in description.inputs],
              "outputs": [{"key": p.key, "name": p.name, "unit": p.unit} for p in description.outputs]}
+    # Said only when it declines checkpoints, so a program that keeps its state answers as before.
+    if not getattr(description, "checkpoints", True):
+        ports["checkpoints"] = False
     payload += _encode_length_delimited(10, json.dumps(ports, separators=(",", ":")))
     return _encode_length_delimited(1, payload)
 
@@ -579,5 +584,28 @@ def main():
         return 1
 
 
+def _end_own_process_group():
+    """Ends what the program started that is still running (a solver it ran, say), as the worker leaves.
+
+    The engine starts each worker as the leader of a process group of its own and says so in KONJUGATE_OWN_PROCESS_GROUP; what the
+    program starts joins that group. The engine ends the group itself when it ends the worker, but an engine that was killed cannot, so
+    the worker does it too: it sends the group SIGTERM, which it ignores itself. A worker someone started by hand is not a group of its
+    own, and leaves nothing to end.
+    """
+    if os.environ.get("KONJUGATE_OWN_PROCESS_GROUP") != "1" or not hasattr(os, "killpg"):
+        return
+    try:
+        if os.getpgid(0) != os.getpid():
+            return
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        os.killpg(os.getpid(), signal.SIGTERM)
+    except OSError:
+        pass
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        exit_code = main()
+    finally:
+        _end_own_process_group()
+    sys.exit(exit_code)

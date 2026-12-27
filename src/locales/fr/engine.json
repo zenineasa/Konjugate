@@ -6,6 +6,7 @@
     "engine.failure.fittedInputOutOfRange.relationship": "L’entrée ‘{input}’ de la version ajustée de la relation {part} vaut {value} à t = {time} s, hors de la plage sur laquelle elle a été ajustée, de {minimum} à {maximum}.",
     "engine.failure.nodeProgramCouldNotStart": "Le programme de {node} n’a pas pu démarrer : {reason}",
     "engine.failure.nodeProgramFailed": "Le programme de {node} a échoué : {reason}",
+    "engine.failure.nodeProgramNoCheckpoints": "La simulation ne peut pas reprendre depuis un point de reprise : le programme de {node} ne conserve pas son état dans les points de reprise. Relancez-la depuis le début.",
     "engine.failure.nodeProgramNonFinite": "Le programme de {node} a donné à sa sortie {output} une valeur infinie ou non numérique.",
     "engine.failure.outputIntervalNotMultiple": "L’intervalle de sortie doit être un nombre entier de pas de temps globaux.",
     "engine.failure.programClockPeriod": "L’horloge de {program} sur {owner} bat toutes les {period} s, ce qui n’est pas un nombre entier de pas de temps de la simulation ({step} s). Utilisez une période de {below} s{twoPeriods, select, true { ou {above} s} false {} other {}} dans le programme, ou un pas de temps qui divise {period} s.",

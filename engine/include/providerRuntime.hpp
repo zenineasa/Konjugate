@@ -70,6 +70,7 @@ public:
     std::optional<std::vector<std::pair<std::string, double>>> initialNodeOutputs(const NodeProviderTask& task, std::span<const double> inputs,
                                                                                   double simulationTime) override;
     std::vector<std::byte> requestNodeCheckpoint(const NodeProviderTask& task) override;
+    bool nodeKeepsCheckpoints(const NodeProviderTask& task) const override;
     void requestNodeRestore(const NodeProviderTask& task, std::span<const std::byte> payload) override;
 
     // Version 2 programs (docs/proposals/programSdkV2.md): pure by their shape, so they take part in every stage; their memory and clocks.

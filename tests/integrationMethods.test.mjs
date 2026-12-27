@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultTolerance, integrationMethod, integrationMethodProblem, integrationMethods, methodOf, nameList, stageParticipation, stepsPerGlobalStepOf, tightestRelativeTolerance, toleranceBeyondPrecision, sameRunConfiguration, toleranceOf, withIntegrationMethod, withRecordArrayParts, withStateAbsoluteTolerance } from '../src/integrationMethods.mjs';
+import { defaultTolerance, integrationMethod, integrationMethodProblem, integrationMethods, methodOf, nameList, nodesWithoutCheckpointState, stageParticipation, stepsPerGlobalStepOf, tightestRelativeTolerance, toleranceBeyondPrecision, sameRunConfiguration, toleranceOf, withIntegrationMethod, withRecordArrayParts, withStateAbsoluteTolerance } from '../src/integrationMethods.mjs';
 import { validateRunConfigurationValues } from '../src/renderer/runConfigurationValidation.mjs';
 
 const configuration = { id: 3, name: 'Default', globalTimeStep: 0.01, outputInterval: 0.1, execution: { backend: 'automatic' } };
@@ -216,4 +216,21 @@ test('a run configuration saved from the Run dialog unchanged is the same, its m
     assert.equal(sameRunConfiguration(before, after), true);
     assert.equal(sameRunConfiguration(before, { ...after, globalTimeStep: 0.02 }), false);
     assert.equal(sameRunConfiguration(before, { ...after, execution: { ...after.execution, workerThreads: 4 } }), false);
+});
+
+test('a checkpoint that keeps no state for a program of its own in the older format names its node; one that keeps it, or a current-format program, does not', () => {
+    const python1 = 'from konjugate import NodeProvider\n';
+    const python2 = 'from konjugate.v2 import Program\n';
+    const document = { nodes: [
+        { id: 1, name: 'Solver', implementation: { kind: 'plugin' } },
+        { id: 2, name: 'Pump', implementation: { kind: 'fmi' } },
+        { id: 3, name: 'Controller', implementation: { kind: 'python', source: python1 } },
+        { id: 4, name: 'Clocked', implementation: { kind: 'python', source: python2 } },
+        { id: 5, name: 'Off', enabled: false, implementation: { kind: 'plugin' } },
+        { id: 6, name: 'Plain' },
+        { id: 7, implementation: { kind: 'cpp', source: '#include <konjugate/relationshipProvider.hpp>' } }
+    ] };
+    assert.deepEqual(nodesWithoutCheckpointState(document, { providerStates: [{ nodeId: '2', payload: '' }, { nodeId: 3, payload: 'AA==' }] }), ['Solver', 'Node 7']);
+    assert.deepEqual(nodesWithoutCheckpointState(document, { providerStates: [1, 2, 3, 7].map((nodeId) => ({ nodeId, payload: '' })) }), []);
+    assert.deepEqual(nodesWithoutCheckpointState(document, null), []);
 });

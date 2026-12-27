@@ -35,10 +35,10 @@ test('a switched-off FMU node is not resolved: an FMU missing from the library, 
 
 const thisPlatformBinary = `binaries/${process.platform === 'win32' ? 'win64' : process.platform === 'darwin' ? 'darwin64' : 'linux64'}/decayModel${process.platform === 'win32' ? '.dll' : process.platform === 'darwin' ? '.dylib' : '.so'}`;
 
-function fakeFmuBytes({ guid = 'guid-1', variables = '', binaryPath = thisPlatformBinary, coSimulation = '' } = {}) {
+function fakeFmuBytes({ guid = 'guid-1', variables = '', binaryPath = thisPlatformBinary, coSimulation = '', savesState = false } = {}) {
     const xml = `<?xml version="1.0"?>
 <fmiModelDescription fmiVersion="2.0" modelName="Decay" guid="${guid}" generationTool="Test">
-    <CoSimulation modelIdentifier="decayModel" canGetAndSetFMUstate="false"${coSimulation}/>
+    <CoSimulation modelIdentifier="decayModel" canGetAndSetFMUstate="${savesState}"${savesState ? ' canSerializeFMUstate="true"' : ''}${coSimulation}/>
     <ModelVariables>${variables}</ModelVariables>
 </fmiModelDescription>`;
     return zipSync({
@@ -114,7 +114,8 @@ test('an input or parameter with no binding keeps the FMU\'s start value: it is 
         assert.deepEqual(resolved.bindings, []);
         assert.equal(resolved.source.includes('Role::input'), false, 'k is not set by the driver at all.');
         assert.ok(resolved.source.includes('{"decayLevel", "Decay.Level", 0u, ValueType::float64, Role::output}'));
-        assert.ok(resolved.source.endsWith('Role::output}\n        }\n    });\n}\n'), 'No given values follow the table.');
+        // This FMU cannot save its state, so it declines checkpoints: the one argument after the table.
+        assert.ok(resolved.source.endsWith('Role::output}\n        },\n        false\n    });\n}\n'), 'No given values follow the table.');
     });
 });
 
@@ -141,7 +142,8 @@ test('a value given in the file is set once when the run starts, from a value bi
         assert.ok(resolved.source.endsWith(`        {
         {"k", "k", 1u, ValueType::float64, Role::input, true},
         {"decayLevel", "Decay.Level", 0u, ValueType::float64, Role::output}
-        }
+        },
+        false
     });
 }
 `), 'The given variable is a row of the table, marked given, after the bound ones.');
@@ -161,6 +163,16 @@ test('a value given in the file is set once when the run starts, from a value bi
     });
 });
 
+test('an FMU that can get, set and serialize its state keeps it in checkpoints: its source is as it was before an FMU could decline them', async () => {
+    await withInstalledFmu(async (directory, installed) => {
+        const resolved = await resolveFmiSource({
+            kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version,
+            bindings: [{ key: 'k', kind: 'state', stateId: 11 }], outputs: [{ key: 'decayLevel', stateId: 12 }]
+        }, directory);
+        assert.ok(resolved.source.endsWith('Role::output}\n        }\n    });\n}\n'));
+    }, { savesState: true });
+});
+
 test('a node that binds every input writes the same source as before start values, with no given values', async () => {
     await withInstalledFmu(async (directory, installed) => {
         const resolved = await resolveFmiSource({
@@ -170,7 +182,8 @@ test('a node that binds every input writes the same source as before start value
         assert.ok(resolved.source.endsWith(`        {
         {"k", "k", 1u, ValueType::float64, Role::input},
         {"decayLevel", "Decay.Level", 0u, ValueType::float64, Role::output}
-        }
+        },
+        false
     });
 }
 `));

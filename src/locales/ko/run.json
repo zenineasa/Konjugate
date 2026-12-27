@@ -24,6 +24,7 @@
     "run.automaticPreferMetis": "자동(METIS 우선)",
     "run.backend": "백엔드",
     "run.builtInGreedy": "내장 탐욕 알고리즘",
+    "run.checkpointWithoutProgramState": "{count, plural, other {{nodes}의 프로그램은 체크포인트에 상태를 저장하지 않으므로}} 체크포인트에서 시뮬레이션을 이어갈 수 없습니다. 처음부터 다시 실행하세요.",
     "run.communicationBias": "통신 편향",
     "run.complete": "시뮬레이션 완료",
     "run.continueDescription": "{time}부터 계속합니다.",

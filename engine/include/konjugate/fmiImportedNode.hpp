@@ -67,6 +67,9 @@ struct ImportedFmuSpec {
     // locate() into what the FMU is instantiated with: FMI 2.0 its file: URI, FMI 3.0 its absolute path ending in a separator.
     std::string resourceLocation;
     std::vector<ImportedVariable> variables;
+    // False for an FMU that cannot get and serialize its state (canGetAndSetFMUState or canSerializeFMUState not "true"): it declines
+    // checkpoints, as a node program may (NodeProviderDescription::checkpoints), instead of failing at the first one.
+    bool savesState = true;
 };
 
 // The folder installed FMUs are in, as the engine gave it.
@@ -192,6 +195,7 @@ public:
         konjugate::sdk::v1::NodeProviderDescription description{spec_.providerId, spec_.modelName, {}, {}};
         for (const auto index : inputIndexes_) description.inputs.push_back({spec_.variables[index].key, spec_.variables[index].key, ""});
         for (const auto index : outputIndexes_) description.outputs.push_back({spec_.variables[index].key, spec_.variables[index].key, ""});
+        description.checkpoints = spec_.savesState;
         return description;
     }
 

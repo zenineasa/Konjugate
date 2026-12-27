@@ -229,6 +229,11 @@ ${cases.join('\n')}
 // node's inputs; givenVariables: those given a value in the file, rows marked given, set once when the run starts from an input
 // port the engine fills with the value (a value binding), so the value is not in the source and changing it builds nothing
 // again. Every other input and parameter is left out, so the FMU keeps its own start value for it.
+// Whether an FMU can keep its state in a checkpoint: it can get, set and serialize it. One that cannot declines checkpoints (ImportedFmuSpec's
+// savesState, written only then, so every other FMU's program is as it was) instead of failing at the first (docs/proposals/solverPlugins.md,
+// recommendation 4).
+const savesState = (description) => description.canGetAndSetFMUState === true && description.coSimulation?.canSerializeFMUState === true;
+
 function generateGlue({ description, binaryPath, binaryRelativePath, resources, guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms = [], givenVariables }) {
     const outputVariables = description.variables.filter((variable) => variable.causality === 'output');
     const fmi3 = description.fmiVersion.startsWith('3.');
@@ -246,7 +251,7 @@ function generateGlue({ description, binaryPath, binaryRelativePath, resources, 
         ${cppStringLiteral(resources)},
         {
 ${rows.join(',\n')}
-        }
+        }${savesState(description) ? '' : ',\n        false'}
     })`;
     const hasTransform = boundTransforms.some(Boolean);
     // A transform reads the bound inputs by port: the given ones, after them, pass through untouched.

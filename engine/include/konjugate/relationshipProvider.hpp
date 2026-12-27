@@ -33,6 +33,10 @@ struct NodeProviderDescription {
     std::string name;
     std::vector<ScalarPort> inputs;
     std::vector<ScalarPort> outputs;
+    // False for a program that cannot keep its state in a checkpoint (a solver whose state is gigabytes of fields on disk): the run goes
+    // on, its checkpoints keep no state for it, and continuing, forking or extending from one is refused, naming its node
+    // (docs/proposals/solverPlugins.md, recommendation 4).
+    bool checkpoints = true;
 };
 
 // A node program's settings (docs/proposals/solverPlugins.md, recommendation 2): what its node's `implementation.settings` holds, as a

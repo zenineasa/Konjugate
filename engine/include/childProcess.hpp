@@ -15,6 +15,10 @@
 
 namespace konjugate {
 
+// Ends, at once, every program still running that a ChildProcess started, and what each started in turn (on POSIX, each one's process
+// group; on Windows, each one's job ends by itself when the engine does). Safe in a signal handler; konjugate::exitImmediately() calls it.
+void endChildProcessGroups() noexcept;
+
 class ChildProcess {
 public:
     // `commands`: each a program and its arguments; the first that can be started is used (python3, then python, say).

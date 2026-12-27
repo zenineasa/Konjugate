@@ -24,6 +24,7 @@
     "run.automaticPreferMetis": "自动（优先 METIS）",
     "run.backend": "后端",
     "run.builtInGreedy": "内置贪心算法",
+    "run.checkpointWithoutProgramState": "{count, plural, other {{nodes} 的程序不在检查点中保存其状态}}，因此仿真无法从检查点继续。请从头重新运行。",
     "run.communicationBias": "通信偏好",
     "run.complete": "仿真完成",
     "run.continueDescription": "从 {time} 继续。",

@@ -6,6 +6,7 @@
     "engine.failure.fittedInputOutOfRange.relationship": "관계 {part}의 피팅 버전에서 입력 ‘{input}’의 값이 t = {time} s에 {value}이며, 피팅한 범위인 {minimum}~{maximum} 밖에 있습니다.",
     "engine.failure.nodeProgramCouldNotStart": "{node}의 프로그램을 시작할 수 없습니다: {reason}",
     "engine.failure.nodeProgramFailed": "{node}의 프로그램이 실패했습니다: {reason}",
+    "engine.failure.nodeProgramNoCheckpoints": "체크포인트에서 시뮬레이션을 이어갈 수 없습니다: {node}의 프로그램은 체크포인트에 상태를 저장하지 않습니다. 처음부터 다시 실행하세요.",
     "engine.failure.nodeProgramNonFinite": "{node}의 프로그램이 출력 {output}에 무한대이거나 숫자가 아닌 값을 주었습니다.",
     "engine.failure.outputIntervalNotMultiple": "출력 간격은 전역 시간 스텝의 정수배여야 합니다.",
     "engine.failure.programClockPeriod": "{owner}의 {program} 클록은 {period} s마다 동작하는데, 이는 시뮬레이션 시간 스텝({step} s)의 정수배가 아닙니다. 프로그램에서 {below} s{twoPeriods, select, true { 또는 {above} s} false {} other {}} 주기를 쓰거나 {period} s를 나누어떨어지게 하는 시간 스텝을 쓰십시오.",

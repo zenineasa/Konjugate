@@ -6,6 +6,7 @@
     "engine.failure.fittedInputOutOfRange.relationship": "Der Eingang ‘{input}’ der angepassten Version der Beziehung {part} ist {value} bei t = {time} s, außerhalb des Bereichs, über den sie angepasst wurde, {minimum} bis {maximum}.",
     "engine.failure.nodeProgramCouldNotStart": "Das Programm von {node} konnte nicht starten: {reason}",
     "engine.failure.nodeProgramFailed": "Das Programm von {node} schlug fehl: {reason}",
+    "engine.failure.nodeProgramNoCheckpoints": "Die Simulation kann nicht von einem Schnappschuss aus fortgesetzt werden: Das Programm von {node} hält seinen Zustand nicht in Schnappschüssen fest. Starten Sie sie erneut von Anfang an.",
     "engine.failure.nodeProgramNonFinite": "Das Programm von {node} gab seinem Ausgang {output} einen Wert, der unendlich oder keine Zahl ist.",
     "engine.failure.outputIntervalNotMultiple": "Das Ausgabeintervall muss eine ganze Zahl globaler Zeitschritte sein.",
     "engine.failure.programClockPeriod": "Der Takt von {program} auf {owner} schlägt alle {period} s, was keine ganze Zahl von Zeitschritten der Simulation ({step} s) ist. Verwenden Sie im Programm eine Periode von {below} s{twoPeriods, select, true { oder {above} s} false {} other {}}, oder einen Zeitschritt, der {period} s teilt.",

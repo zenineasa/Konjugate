@@ -36,7 +36,7 @@ import { convergenceTraces, estimateText, formatDuration, formatLoss, formatShar
 import { normalizeTuningSetup, sameTuningSetup, tuningSetupFromRun } from '../tuningSetup.mjs';
 import { growthRateOf, growthSymbolOf, markIntendedGrowth, normalizeIntendedGrowth, reasonLimit as intendedGrowthReasonLimit, withIntendedGrowth } from '../intendedGrowth.mjs';
 import { normalizeTwinSetup } from '../twinSetup.mjs';
-import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethods, methodGuide, methodOf, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, sameRunConfiguration, withIntegrationMethod, withRecordArrayParts } from '../integrationMethods.mjs';
+import { adaptiveIntegrationMethod, adaptiveSolvers, benchmarkEvidenceUrl, defaultAdaptiveSolver, defaultStiffJacobian, defaultStiffSolver, defaultTolerance as defaultIntegrationTolerance, dialogMethodOf, integrationMethod, integrationMethods, methodGuide, methodOf, nodesWithoutCheckpointState, stageParticipation, stepsPerGlobalStepOf, stiffIntegrationMethod, stiffJacobians, stiffSolvers, toleranceBeyondPrecision, toleranceOf, sameRunConfiguration, withIntegrationMethod, withRecordArrayParts } from '../integrationMethods.mjs';
 import { hasUserDetails, isSomeoneElses, makeOwnershipMine, normalizeOwnership, seedOwnership, stampOwnership } from '../ownership.mjs';
 import { editProjectProperties, editSaveOwnership, showOwnershipDefaults } from './ownershipEditor.mjs';
 import { createSettingsSheet } from './settingsSheet.mjs';
@@ -11929,6 +11929,13 @@ $('#simulationStop').addEventListener('click', async () => {
     const jobId = activeEngineJobId;
     await window.engine.setExecutionState(jobId, 'stopped').catch((error) => reportLiveCommandError(jobId, error));
 });
+// Why a run cannot go on from `checkpoint`, or '': the nodes whose programs decline checkpoints, so it keeps no state for them
+// (docs/proposals/solverPlugins.md, recommendation 4). Said when Continue or a fork opens the Run dialog, and Start refused while it stands.
+function checkpointStateProblem(checkpoint) {
+    const nodes = nodesWithoutCheckpointState(serializeProjectDocument(), checkpoint);
+    return nodes.length ? t('run.checkpointWithoutProgramState', { nodes: formatList(nodes), count: nodes.length }) : '';
+}
+
 $('#continueRun').addEventListener('click', () => {
     const checkpoint = activeResult.checkpoints.at(-1);
     if (!checkpoint) return;
@@ -11949,7 +11956,7 @@ $('#continueRun').addEventListener('click', () => {
     $('#runPacingRatio').value = runLaunchSettings.pacing.simulationSecondsPerWallSecond;
     $('#runStabilityMonitoring').checked = runLaunchSettings.stabilityMonitoring;
     updateRunModeFields();
-    $('#runLaunchError').textContent = '';
+    $('#runLaunchError').textContent = checkpointStateProblem(checkpoint);
     showRunFittedParts(false);
     $('#runLaunchDialog').showModal();
 });
@@ -12010,7 +12017,7 @@ function openForkLaunchDialog() {
     $('#runPacingRatio').value = runLaunchSettings.pacing.simulationSecondsPerWallSecond;
     $('#runStabilityMonitoring').checked = runLaunchSettings.stabilityMonitoring;
     updateRunModeFields();
-    $('#runLaunchError').textContent = '';
+    $('#runLaunchError').textContent = checkpointStateProblem(pendingFork.checkpoint);
     showRunFittedParts(false);
     $('#runLaunchDialog').showModal();
 }
@@ -13460,6 +13467,11 @@ $('#runLaunchDialog form').addEventListener('submit', async (event) => {
     }
     if (pacingMode === 'limitedRatio' && (!(pacingRatio > 0) || !Number.isFinite(pacingRatio))) {
         $('#runLaunchError').textContent = t('run.customRateNeeded');
+        return;
+    }
+    const stateProblem = continuing ? checkpointStateProblem(pendingFork?.checkpoint ?? pendingRestart?.checkpoint) : '';
+    if (stateProblem) {
+        $('#runLaunchError').textContent = stateProblem;
         return;
     }
     const configurationChanged = !continuing && saveRunConfigurationFields(values);
@@ -21866,6 +21878,8 @@ const agentHandlers = {
         const at = time === undefined ? Number(currentDisplayedSample()?.time ?? 0) : Number(time);
         const checkpoint = await window.engine.readCheckpoint(activeEngineJobId, at, { atOrBefore: true }).catch(() => null);
         if (!checkpoint) throw new Error(`The run keeps no checkpoint at or before ${at} s to fork from.`);
+        const withoutState = nodesWithoutCheckpointState(serializeProjectDocument(), checkpoint);
+        if (withoutState.length) throw new Error(`The run cannot fork: the programs of ${withoutState.join(', ')} do not keep their state in checkpoints. Run the model again from the start instead.`); // i18n-ignore: an answer to the agent, in English as its others are
         const forkTime = checkpoint.time < at - 1e-9 ? at : checkpoint.time;
         setBranchesPanelOpen(false);
         pendingRestart = null;

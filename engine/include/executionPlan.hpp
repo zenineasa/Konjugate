@@ -419,6 +419,8 @@ public:
     virtual std::vector<std::byte> requestNodeCheckpoint(const NodeProviderTask&) {
         throw std::runtime_error("This provider evaluator does not support computational-node checkpointing.");
     }
+    // Whether a node's program keeps its state in checkpoints; one that declines (NodeProviderDescription::checkpoints) is not asked for it.
+    virtual bool nodeKeepsCheckpoints(const NodeProviderTask&) const { return true; }
     virtual void requestNodeRestore(const NodeProviderTask&, std::span<const std::byte>) {
         throw std::runtime_error("This provider evaluator does not support computational-node restore.");
     }

@@ -2,6 +2,7 @@
     "engine.failure.contributionNonFinite": "{source} is a part (engine.part.*), {state} is \"Node · State\".",
     "engine.failure.nodeProgramCouldNotStart": "{reason} is what the program said, kept as it is.",
     "engine.failure.nodeProgramFailed": "{reason} is what the program said, kept as it is.",
+    "engine.failure.nodeProgramNoCheckpoints": "Said when a run is continued, forked or extended from a checkpoint and a node's program (a solver whose state is files on disk, or an FMU that cannot save its state) declined to keep its state in the run's checkpoints. {node} is the node's name.",
     "engine.failure.programClockPeriod": "{program} is the program's name and {owner} where it runs (engine.owner.*).",
     "engine.failure.programCompileFailed": "{diagnostics} is the compiler's own output, kept as it is.",
     "engine.failure.programCouldNotLoad": "{reason} is what the program said, kept as it is.",

@@ -3110,6 +3110,13 @@ std::optional<std::vector<std::pair<std::string, double>>> ProviderRuntime::init
     }
 }
 
+// A node program that declines checkpoints says so in its ports' description (`"checkpoints":false`, written compactly by the SDK and shim).
+bool ProviderRuntime::nodeKeepsCheckpoints(const NodeProviderTask& task) const {
+    const auto processIt = processes_.find(task.providerProcessKeyCache);
+    if (processIt == processes_.end()) return true;
+    return processIt->second->nodePorts().find("\"checkpoints\":false") == std::string::npos;
+}
+
 std::vector<std::byte> ProviderRuntime::requestNodeCheckpoint(const NodeProviderTask& task) {
     const auto processIt = processes_.find(task.providerProcessKeyCache);
     if (processIt == processes_.end()) {

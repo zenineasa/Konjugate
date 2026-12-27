@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "childProcess.hpp"
+#include "konjugate/processExit.hpp"
 #include "windowsCommandLine.hpp"
 #include <cstdio>
 #include <cstring>
@@ -13,6 +14,7 @@
 #endif
 #include <windows.h>
 #else
+#include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
@@ -36,6 +38,27 @@ std::string frameHeader(std::size_t size) {
     return header;
 }
 
+#ifndef _WIN32
+// Each started program leads a process group of its own, so what it starts in turn (a solver it runs, say) is ended with it. The groups
+// still alive are kept here, in slots a signal handler can read, for endChildProcessGroups().
+constexpr std::size_t groupSlots = 512;
+std::atomic<pid_t> liveGroups[groupSlots];
+
+void keepGroup(pid_t group) {
+    for (auto& slot : liveGroups) {
+        pid_t empty = 0;
+        if (slot.compare_exchange_strong(empty, group)) return;
+    }
+}
+
+void forgetGroup(pid_t group) {
+    for (auto& slot : liveGroups) {
+        pid_t kept = group;
+        if (slot.compare_exchange_strong(kept, 0)) return;
+    }
+}
+#endif
+
 std::uint32_t frameLength(const std::string& header) {
     return (static_cast<std::uint32_t>(static_cast<unsigned char>(header[0])) << 24) |
            (static_cast<std::uint32_t>(static_cast<unsigned char>(header[1])) << 16) |
@@ -52,6 +75,7 @@ struct ChildProcess::Impl {
     bool echo = false;
 #ifdef _WIN32
     HANDLE process = NULL;
+    HANDLE job = NULL;
     HANDLE stdinWrite = NULL;
     HANDLE stdoutRead = NULL;
     HANDLE stderrRead = NULL;
@@ -87,6 +111,8 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
         const pid_t pid = ::fork();
         if (pid < 0) throw std::runtime_error("Could not start a program.");
         if (pid == 0) {
+            // Its own process group, which the worker's SDK reads from this variable to end what it started when it leaves.
+            if (::setpgid(0, 0) == 0) ::setenv("KONJUGATE_OWN_PROCESS_GROUP", "1", 1);
             ::dup2(inPipe[0], STDIN_FILENO);
             ::dup2(outPipe[1], STDOUT_FILENO);
             ::dup2(errPipe[1], STDERR_FILENO);
@@ -100,12 +126,17 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
             [[maybe_unused]] const auto written = ::write(execPipe[1], &failure, sizeof(failure));
             ::_exit(127);
         }
+        // Set here too, so the group exists before anything could signal it, whichever of the two runs first.
+        ::setpgid(pid, pid);
+        keepGroup(pid);
+        childProcessGroupsEnder.store(&endChildProcessGroups);
         for (int fd : {inPipe[0], outPipe[1], errPipe[1], execPipe[1]}) ::close(fd);
         int failure = 0;
         const auto got = ::read(execPipe[0], &failure, sizeof(failure));
         ::close(execPipe[0]);
         if (got > 0) {
             // That command could not be started: try the next.
+            forgetGroup(pid);
             ::waitpid(pid, nullptr, 0);
             for (int fd : {inPipe[1], outPipe[0], errPipe[0]}) ::close(fd);
             tried += (tried.empty() ? "" : ", ") + command[0];
@@ -134,15 +165,18 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
 ChildProcess::~ChildProcess() {
     if (impl_->stdinFd >= 0) ::close(impl_->stdinFd);
     if (impl_->pid > 0) {
-        // Its stdin closed, a well-behaved program ends; one that does not is ended.
-        for (int waited = 0; waited < 20; ++waited) {
-            if (::waitpid(impl_->pid, nullptr, WNOHANG) == impl_->pid) { impl_->pid = -1; break; }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        // Its stdin closed, a well-behaved program ends; one that does not is ended. Either way, whatever it started that is still in its
+        // group is ended with it. The program is not reaped until then (WNOWAIT), so its group's id cannot have been given to another.
+        bool ended = false;
+        for (int waited = 0; waited < 20 && !ended; ++waited) {
+            siginfo_t information{};
+            ended = ::waitid(P_PID, static_cast<id_t>(impl_->pid), &information, WEXITED | WNOHANG | WNOWAIT) == 0 && information.si_pid == impl_->pid;
+            if (!ended) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        if (impl_->pid > 0) {
-            ::kill(impl_->pid, SIGKILL);
-            ::waitpid(impl_->pid, nullptr, 0);
-        }
+        ::kill(-impl_->pid, SIGKILL);
+        if (!ended) ::kill(impl_->pid, SIGKILL);
+        forgetGroup(impl_->pid);
+        ::waitpid(impl_->pid, nullptr, 0);
     }
     if (impl_->stdoutFd >= 0) ::close(impl_->stdoutFd);
     if (impl_->stderrReader.joinable()) impl_->stderrReader.join();
@@ -212,7 +246,9 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
         startup.dwFlags = STARTF_USESTDHANDLES;
         PROCESS_INFORMATION information{};
         std::wstring line = konjugate::windowsCommandLine::wide(konjugate::windowsCommandLine::commandLine(command.front(), {command.begin() + 1, command.end()}));
-        const BOOL started = CreateProcessW(NULL, line.data(), NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup, &information);
+        // Started suspended and put in a job of its own before it runs, so what it starts in turn is in the job too and is ended with it,
+        // and so the whole job ends when the engine does, however it ends (the job's last handle closing kills what is in it).
+        const BOOL started = CreateProcessW(NULL, line.data(), NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &startup, &information);
         CloseHandle(inRead);
         CloseHandle(outWrite);
         CloseHandle(errWrite);
@@ -221,7 +257,19 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
             tried += (tried.empty() ? "" : ", ") + command[0];
             continue;
         }
+        HANDLE job = CreateJobObjectW(NULL, NULL);
+        if (job) {
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
+                !AssignProcessToJobObject(job, information.hProcess)) {
+                CloseHandle(job);
+                job = NULL;
+            }
+        }
+        ResumeThread(information.hThread);
         CloseHandle(information.hThread);
+        impl_->job = job;
         impl_->process = information.hProcess;
         impl_->stdinWrite = inWrite;
         impl_->stdoutRead = outRead;
@@ -242,6 +290,10 @@ ChildProcess::~ChildProcess() {
     if (impl_->process) {
         if (WaitForSingleObject(impl_->process, 200) != WAIT_OBJECT_0) TerminateProcess(impl_->process, 1);
         CloseHandle(impl_->process);
+    }
+    if (impl_->job) {
+        TerminateJobObject(impl_->job, 1);
+        CloseHandle(impl_->job);
     }
     if (impl_->stdoutRead) CloseHandle(impl_->stdoutRead);
     if (impl_->stderrReader.joinable()) impl_->stderrReader.join();
@@ -291,6 +343,15 @@ bool ChildProcess::readFrame(std::string& payload, std::chrono::milliseconds lim
     }
 }
 #endif
+
+void endChildProcessGroups() noexcept {
+#ifndef _WIN32
+    for (auto& slot : liveGroups) {
+        const pid_t group = slot.load();
+        if (group > 0) ::kill(-group, SIGKILL);
+    }
+#endif
+}
 
 std::string ChildProcess::diagnostics() const {
     std::lock_guard lock(impl_->diagnosticsMutex);

@@ -24,6 +24,7 @@
     "run.automaticPreferMetis": "自動（METIS を優先）",
     "run.backend": "バックエンド",
     "run.builtInGreedy": "組み込みの貪欲法",
+    "run.checkpointWithoutProgramState": "{count, plural, other {{nodes} のプログラムはチェックポイントに状態を保存しない}}ため、チェックポイントからシミュレーションを続行できません。最初から実行し直してください。",
     "run.communicationBias": "通信の重み",
     "run.complete": "シミュレーション完了",
     "run.continueDescription": "{time} から続行します。",

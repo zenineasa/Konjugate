@@ -27,6 +27,7 @@
     "run.communicationBias": "Communication bias",
     "run.complete": "Simulation complete",
     "run.continueDescription": "Continue from {time}.",
+    "run.checkpointWithoutProgramState": "{count, plural, one {The program of {nodes} does not keep its state in checkpoints} other {The programs of {nodes} do not keep their state in checkpoints}}, so the run cannot go on from one. Run it again from the start.",
     "run.convert": "Convert to version 2 ›",
     "run.convertProgram": "Convert {program} to version 2 ›",
     "run.customRate": "Custom rate",

@@ -24,6 +24,7 @@
     "run.automaticPreferMetis": "Automatico (preferisci METIS)",
     "run.backend": "Backend",
     "run.builtInGreedy": "Greedy integrato",
+    "run.checkpointWithoutProgramState": "{count, plural, one {Il programma di {nodes} non conserva il suo stato nei punti di ripresa} many {I programmi di {nodes} non conservano il loro stato nei punti di ripresa} other {I programmi di {nodes} non conservano il loro stato nei punti di ripresa}}, quindi la simulazione non può proseguire da uno di essi. Eseguila di nuovo dall'inizio.",
     "run.communicationBias": "Peso della comunicazione",
     "run.complete": "Simulazione completata",
     "run.continueDescription": "Continua da {time}.",

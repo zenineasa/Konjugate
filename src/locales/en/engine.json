@@ -3,6 +3,7 @@
     "engine.failure.contributionNonFinite": "{source} gave {state} a rate that is infinite or not a number.",
     "engine.failure.nodeProgramCouldNotStart": "The program of {node} could not start: {reason}",
     "engine.failure.nodeProgramFailed": "The program of {node} failed: {reason}",
+    "engine.failure.nodeProgramNoCheckpoints": "The run cannot go on from a checkpoint: the program of {node} does not keep its state in checkpoints. Run it again from the start.",
     "engine.failure.nodeProgramNonFinite": "The program of {node} gave its output {output} a value that is infinite or not a number.",
     "engine.failure.outputIntervalNotMultiple": "The output interval must be a whole number of global time steps.",
     "engine.failure.programClockPeriod": "The clock of {program} on {owner} ticks every {period} s, which is not a whole number of the run's time steps ({step} s). Use a period of {below} s{twoPeriods, select, true { or {above} s} false {} other {}} in the program, or a time step that divides {period} s.",

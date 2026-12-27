@@ -598,6 +598,7 @@
     "cards.fitted.dialog.formName": "How the person's own equation is named in the candidates list.",
     "cards.fitted.dialog.formNoCoefficients": "Error under the person's equation when it names no coefficient.",
     "cards.fitted.dialog.formUnreadable": "Error under the person's equation when it cannot be read and the reader said nothing more.",
+    "cards.fitted.dialog.formFailed": "Under the person's own equation in Make a fitted version…, when the engine could not fit it; {reason} is the engine's own explanation, in English.",
     "cards.fitted.dialog.start2": "Button: starts sampling the part.",
     "cards.fitted.dialog.continue": "The Start runs button once some runs are made: makes the rest of the planned runs, or more if Runs was raised.",
     "cards.fitted.dialog.stop": "Button: no more runs start; the ones under way finish and are kept.",

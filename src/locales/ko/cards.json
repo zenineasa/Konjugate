@@ -273,6 +273,7 @@
     "cards.fitted.dialog.fitNow": "피팅",
     "cards.fitted.dialog.fitSummary": "실행 {rows}회에 피팅({left}회 제외). 각 후보는 {folds}개 분할에서 뺀 실행으로 평가. 후보 {candidates}개.",
     "cards.fitted.dialog.fitting": "피팅 중…",
+    "cards.fitted.dialog.formFailed": "직접 쓴 방정식을 피팅할 수 없었습니다: {reason}",
     "cards.fitted.dialog.formLatex": "방정식",
     "cards.fitted.dialog.formName": "직접 쓴 방정식",
     "cards.fitted.dialog.formNoCoefficients": "방정식의 계수를 하나 이상 지정하세요. 그 전까지는 제외됩니다.",

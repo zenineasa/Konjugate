@@ -273,6 +273,7 @@
     "cards.fitted.dialog.fitNow": "拟合",
     "cards.fitted.dialog.fitSummary": "拟合了 {rows} 次运行（排除 {left} 次）；每个候选按 {folds} 次划分中留出的运行评分；共 {candidates} 个候选。",
     "cards.fitted.dialog.fitting": "正在拟合…",
+    "cards.fitted.dialog.formFailed": "无法拟合你自己的方程：{reason}",
     "cards.fitted.dialog.formLatex": "方程",
     "cards.fitted.dialog.formName": "你自己的方程",
     "cards.fitted.dialog.formNoCoefficients": "请指定方程的一个或多个系数；在此之前它不参与拟合。",

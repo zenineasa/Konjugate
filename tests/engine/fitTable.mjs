@@ -137,6 +137,26 @@ try {
         assert.ok(!chosen.signChange, 'The true form does not.');
     }
 
+    // A form whose coefficients are far from 1 and far from each other's size, started at 1 as the dialog starts one: a reactivity
+    // feedback a1 (T - 292.15) + a2 (T - 292.15)^2 over 293-1200 K, a1 near -1.5e-3, a2 near -9e-7, with noise given as each run's standard
+    // deviation. Levenberg–Marquardt's damping counted a parameter's scale twice and stood still at the start (docs/proposals/fittedParts.md, As built).
+    {
+        const random = generator(3);
+        const truth = (T) => -0.00147093 * (T - 292.15) - 8.8356e-7 * (T - 292.15) ** 2;
+        const rows = Array.from({ length: 16 }, (_, index) => {
+            const T = 293.15 + (1200 - 293.15) * (index + random.uniform()) / 16;
+            return [T, truth(T) + 0.035 * random.normal(), 0.035];
+        });
+        const form = { name: 'feedback', mathJson: ['Add', ['Multiply', 'a_1', ['Add', 'T', -292.15]], ['Multiply', 'a_2', ['Power', ['Add', 'T', -292.15], 2]]],
+            coefficients: [{ symbol: 'a_1', start: 1 }, { symbol: 'a_2', start: 1 }] };
+        const output = (await fit(['T', 'rho', 'sigma'], rows, { inputs: ['T'], outputs: [{ key: 'rho', standardDeviation: 'sigma' }], maximumDegree: 3, forms: [form] })).report.outputs[0];
+        const written = candidate(output, 'form:feedback');
+        const fitted = Object.fromEntries(written.coefficients.map((entry) => [entry.symbol, entry]));
+        assert.ok(Math.abs(fitted.a_1.value + 0.00147093) < 3 * fitted.a_1.standardError, JSON.stringify(fitted));
+        assert.ok(Math.abs(fitted.a_2.value + 8.8356e-7) < 3 * fitted.a_2.standardError, JSON.stringify(fitted));
+        assert.ok(written.score < 2, `The true form scores as its noise: ${written.score}`);
+    }
+
     // Noise of known size, given as each run's standard deviation: the true form is preselected in five seeds out of five, and its
     // coefficients are within three standard errors of the truth.
     let recovered = 0;

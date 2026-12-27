@@ -273,6 +273,7 @@
     "cards.fitted.dialog.fitNow": "Anpassen",
     "cards.fitted.dialog.fitSummary": "An {rows} Läufe angepasst, {left} ausgelassen; jeder Kandidat bewertet an den Läufen, die in {folds} Teilungen jeweils ausgelassen wurden; {candidates} Kandidaten.",
     "cards.fitted.dialog.fitting": "Wird angepasst…",
+    "cards.fitted.dialog.formFailed": "Ihre Gleichung konnte nicht angepasst werden: {reason}",
     "cards.fitted.dialog.formLatex": "Gleichung",
     "cards.fitted.dialog.formName": "Ihre Gleichung",
     "cards.fitted.dialog.formNoCoefficients": "Nennen Sie mindestens einen Koeffizienten Ihrer Gleichung; bis dahin bleibt sie außen vor.",

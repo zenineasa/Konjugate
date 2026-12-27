@@ -273,6 +273,7 @@
     "cards.fitted.dialog.fitNow": "フィット",
     "cards.fitted.dialog.fitSummary": "{rows} 回の実行にフィット({left} 回は除外)。各候補は {folds} 分割で除いた実行で評価。候補 {candidates} 個。",
     "cards.fitted.dialog.fitting": "フィット中…",
+    "cards.fitted.dialog.formFailed": "自分の式はフィットできませんでした: {reason}",
     "cards.fitted.dialog.formLatex": "式",
     "cards.fitted.dialog.formName": "自分の式",
     "cards.fitted.dialog.formNoCoefficients": "式の係数を 1 つ以上指定してください。それまではこの式は除外されます。",

@@ -273,6 +273,7 @@
     "cards.fitted.dialog.fitNow": "Ajuster",
     "cards.fitted.dialog.fitSummary": "Ajusté sur {rows} exécutions, {left} écartées ; chaque candidat est noté sur les exécutions mises de côté dans {folds} partitions ; {candidates} candidats.",
     "cards.fitted.dialog.fitting": "Ajustement…",
+    "cards.fitted.dialog.formFailed": "Votre équation n’a pas pu être ajustée : {reason}",
     "cards.fitted.dialog.formLatex": "Équation",
     "cards.fitted.dialog.formName": "Votre équation",
     "cards.fitted.dialog.formNoCoefficients": "Nommez au moins un coefficient de votre équation ; d'ici là, elle est laissée de côté.",

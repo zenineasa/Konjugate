@@ -431,6 +431,10 @@ export class FittedVersionDialog {
             session.report = answer.report;
             session.choices = Object.fromEntries(Object.entries(session.choices).filter(([key, id]) => answer.report.outputs.some((output) => output.key === key && output.candidates.some((candidate) => candidate.id === id))));
             $('#fittedVersionError').textContent = answer.report.outputs.filter((output) => output.error).map((output) => output.error).join(' ');
+            // A form the engine could not fit is left out of the table: why is said under the form, in the engine's words.
+            const formName = `${t('cards.fitted.dialog.formName')}: `;
+            const formErrors = answer.report.outputs.flatMap((output) => output.formErrors ?? []).map((error) => (error.startsWith(formName) ? error.slice(formName.length) : error));
+            if (formErrors.length) $('#fittedVersionFormError').textContent = t('cards.fitted.dialog.formFailed', { reason: [...new Set(formErrors)].join(' ') });
             this.renderResults();
         } catch (error) {
             if (this.session === session) $('#fittedVersionError').textContent = t('cards.fitted.dialog.fitFailed', { reason: error?.message ?? String(error) });
@@ -508,7 +512,8 @@ export class FittedVersionDialog {
         if (!output) return;
         const chosen = this.chosenCandidate(output);
         const rows = candidateRows(output);
-        const shownRows = rows.filter((row, index) => index < 12 || row.withinNoise || row.preselected || row.id === chosen?.id);
+        // The person's own equation is always listed, however it scored.
+        const shownRows = rows.filter((row, index) => index < 12 || row.withinNoise || row.preselected || row.family === 'form' || row.id === chosen?.id);
         $('#fittedVersionErrorHeading').textContent = output.weighted ? t('cards.fitted.dialog.standardisedError') : t('cards.fitted.dialog.heldOutError');
         const unit = session.outputs.find((entry) => entry.key === output.key)?.unit ?? '';
         $('#fittedVersionFitSummary').textContent = t('cards.fitted.dialog.fitSummary', { rows: output.rows, folds: session.report.folds, left: output.rowsLeftOut ?? 0, candidates: rows.length });

@@ -1244,6 +1244,7 @@
     "cards.fitted.dialog.formName": "Your equation",
     "cards.fitted.dialog.formNoCoefficients": "Name at least one coefficient for your equation; it is left out until then.",
     "cards.fitted.dialog.formUnreadable": "Your equation could not be read; it is left out.",
+    "cards.fitted.dialog.formFailed": "Your equation could not be fitted: {reason}",
     "cards.fitted.dialog.start2": "Start runs",
     "cards.fitted.dialog.continue": "Continue runs",
     "cards.fitted.dialog.stop": "Stop",

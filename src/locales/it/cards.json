@@ -273,6 +273,7 @@
     "cards.fitted.dialog.fitNow": "Adatta",
     "cards.fitted.dialog.fitSummary": "Adattata su {rows} esecuzioni, {left} escluse; ogni candidato è valutato sulle esecuzioni lasciate fuori in {folds} suddivisioni; {candidates} candidati.",
     "cards.fitted.dialog.fitting": "Adattamento…",
+    "cards.fitted.dialog.formFailed": "Non è stato possibile adattare la tua equazione: {reason}",
     "cards.fitted.dialog.formLatex": "Equazione",
     "cards.fitted.dialog.formName": "La tua equazione",
     "cards.fitted.dialog.formNoCoefficients": "Indica almeno un coefficiente della tua equazione; fino ad allora resta esclusa.",

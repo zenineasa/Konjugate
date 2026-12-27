@@ -98,7 +98,8 @@ public:
             const Eigen::Map<const Eigen::VectorXd> r(residuals.data(), rows);
             const Eigen::MatrixXd normal = J.transpose() * J;
             const Eigen::VectorXd gradient = J.transpose() * r;
-            if (damping < 0.0) damping = 1e-3 * std::max(normal.diagonal().maxCoeff(), 1e-300);
+            // Marquardt's damping, without units: it multiplies each parameter's own diagonal below, so a parameter's scale is counted once.
+            if (damping < 0.0) damping = 1e-3;
             // The parameters free to move: not at a bound the descent pushes past.
             std::vector<std::size_t> free;
             for (std::size_t index = 0; index < count; ++index) {

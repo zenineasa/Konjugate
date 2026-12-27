@@ -213,4 +213,4 @@ for (const sample of serial) {
             `state ${stateId} at sample ${index}: live ${value}, fitted ${series(fit.result, stateId)[index]}`));
     }
 }
-console.log('Test benches: four kinds of part sampled to their programs\' values, parallel as serial; a lag settles or says it has not; sampled, fitted and run fitted, a part gives its live numbers; a run's memory counts its program's process.');
+console.log('Test benches: four kinds of part sampled to their programs\' values, parallel as serial; a lag settles or says it has not; sampled, fitted and run fitted, a part gives its live numbers; a run\'s memory counts its program\'s process.');

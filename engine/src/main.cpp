@@ -458,6 +458,44 @@ int main(int argc, char** argv) {
         reportStream.close();
         konjugate::exitImmediately(reportStream ? 0 : 1);
     }
+    // Describe node program (docs/engineCli.md): a version 1 node program's ports, with names and units, for the settings given
+    // (docs/proposals/solverPlugins.md, recommendation 3). --configuration holds { kind, providers, settings }.
+    if (argc >= 3 && std::string(argv[1]) == "describeNodeProgram") {
+        const auto configurationOption = optionPath(argc, argv, "--configuration").string();
+        const auto reportOption = optionPath(argc, argv, "--report").string();
+        if (configurationOption.empty() || reportOption.empty()) {
+            std::cerr << "describeNodeProgram requires --configuration and --report.\n";
+            konjugate::exitImmediately(64);
+        }
+        boost::property_tree::ptree check;
+        boost::property_tree::read_json(configurationOption, check);
+        konjugate::ProviderConfiguration providerConfig;
+        providerConfig.executionMode = konjugate::ProviderExecutionMode::inProcess;
+        providerConfig.cppCompiler = check.get<std::string>("providers.cpp.compiler", "");
+        providerConfig.cppSdkPath = check.get<std::string>("providers.cpp.sdkPath", "");
+        providerConfig.pythonInterpreter = check.get<std::string>("providers.python.interpreter", "");
+        providerConfig.pythonSdkPath = check.get<std::string>("providers.python.sdkPath", "");
+        providerConfig.buildDirectory = check.get<std::string>("providers.buildDirectory", "");
+        std::string settings;
+        try {
+            settings = konjugate::nodeProgramSettingsJson(check);
+        } catch (const std::exception& error) {
+            std::string message;
+            for (const char character : std::string(error.what())) {
+                if (character == '"' || character == '\\') message += '\\';
+                if (static_cast<unsigned char>(character) >= 0x20) message += character;
+            }
+            std::ofstream reportStream(reportOption, std::ios::trunc);
+            reportStream << "{\"ok\":false,\"inputs\":[],\"outputs\":[],\"problems\":[{\"message\":\"" << message << "\",\"line\":null}]}\n";
+            reportStream.close();
+            konjugate::exitImmediately(reportStream ? 0 : 1);
+        }
+        const auto answer = konjugate::describeNodeProgram(check.get<std::string>("kind", "python"), std::filesystem::absolute(argv[2]).string(), providerConfig, settings);
+        std::ofstream reportStream(reportOption, std::ios::trunc);
+        reportStream << answer << '\n';
+        reportStream.close();
+        konjugate::exitImmediately(reportStream ? 0 : 1);
+    }
     // Fit a table (docs/engineCli.md, docs/proposals/fittedParts.md): candidate equations of a part's runs, scored by cross-validation,
     // the simplest within reach of the best preselected. --configuration holds { inputs, outputs, folds, seed, maximumDegree, transforms,
     // logOutput, ridgePenalties, predictionsFor, forms }; the report is JSON.

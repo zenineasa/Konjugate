@@ -1,6 +1,6 @@
 {
     "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
-    "recordedWith": "the app at dc4a5307, before stage 0 of docs/proposals/largerProjects.md; examples/papers/simplestWalker.kjt and examples/papers/phantomTrafficJam.kjt by the app at 8b63f69d, once their growth was marked as intended (docs/proposals/intendedGrowth.md); examples/papers/maglevCascade.kjt and examples/papers/spikingNeuronNetwork.kjt, added after, by the app at the commit that records them (18 December 2026); then every file again by the app at the commit that records them, once a relationship is saved with only the states its equation reads (20 December 2026); then every file again by the app at the commit that records them, once a run configuration keeps execution settings only when its file has them, so a save no longer writes the computer's core count (26 December 2026); examples/papers/krustyFreeRun.kjt, added after, by the app at the commit that records it (28 December 2026)",
+    "recordedWith": "the app at dc4a5307, before stage 0 of docs/proposals/largerProjects.md; examples/papers/simplestWalker.kjt and examples/papers/phantomTrafficJam.kjt by the app at 8b63f69d, once their growth was marked as intended (docs/proposals/intendedGrowth.md); examples/papers/maglevCascade.kjt and examples/papers/spikingNeuronNetwork.kjt, added after, by the app at the commit that records them (18 December 2026); then every file again by the app at the commit that records them, once a relationship is saved with only the states its equation reads (20 December 2026); then every file again by the app at the commit that records them, once a run configuration keeps execution settings only when its file has them, so a save no longer writes the computer's core count (26 December 2026); examples/papers/krustyFreeRun.kjt, added after, by the app at the commit that records it (28 December 2026); tests/fixtures/pluginNode/pluginNodeSettings.kjt, added after, by the app at the commit that records it (28 December 2026)",
     "saves": {
         "benchmarks/chaos/lorenz/oneNode.kjt": "7afed189880326efb4d0ccbab844347d8f7bd8c1eb011255397f2d6e43404337",
         "benchmarks/chaos/lorenz/tangent.kjt": "f0ee33ed367a5362fda6cc0c9a397af667b0645c09275c58cdef15c6c1425a73",
@@ -103,6 +103,7 @@
         "tests/fixtures/olderVersions/v1.4.15/examples/twoRoomBuilding.kjt": "5976c7b71b52bf050ba75217f06eed6c3940dab7808fa051207d0c86474355da",
         "tests/fixtures/olderVersions/v1.4.15/examples/wheeledRobotDrivetrain.kjt": "c5a0ec1e838c9b62ec37787722634ed8b01c225e57f41a34b760847a153b6995",
         "tests/fixtures/olderVersions/v1.4.15/withResults/thermalManagement.kjt": "980759661311316b32b9d0719ff1ef2e6368479ec1d7eb9204dc1610019fd0a2",
-        "tests/fixtures/olderVersions/v2.0.4/components/plant.kjt": "122413dea61d65f254a5b53b9740a10c45e594e16e09f242b5846720716ac88d"
+        "tests/fixtures/olderVersions/v2.0.4/components/plant.kjt": "122413dea61d65f254a5b53b9740a10c45e594e16e09f242b5846720716ac88d",
+        "tests/fixtures/pluginNode/pluginNodeSettings.kjt": "353de38b160e6d004a3272646c08e9e4df2a9329e921d3d691bd17f1c84d697a"
     }
 }

@@ -106,6 +106,8 @@
     "dialog.package.reviewTitle": "检查软件包安装",
     "dialog.package.type": "类型：{type}",
     "dialog.placeComponent": "从文件放置组件",
+    "dialog.pluginSetting.chooseFile": "选择 {setting} 的文件",
+    "dialog.pluginSetting.chooseFolder": "选择 {setting} 的文件夹",
     "dialog.saveCertificate": "保存推送服务的证书",
     "dialog.saveComponent": "保存组件文件",
     "dialog.saveComponentMessage": "该子系统将链接到此文件：之后可通过“在新窗口中打开”修改它，或通过“分离”使其保持独立。",

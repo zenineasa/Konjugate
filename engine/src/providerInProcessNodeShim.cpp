@@ -48,13 +48,32 @@ struct ShimState {
     // Each output key and the first declared output with it, and whether no two share a key (placeOutputs): built once in create().
     std::unordered_map<std::string, std::size_t> outputIndexes;
     bool outputKeysDistinct = false;
+    // The node's settings, "{}" for none (create_with_settings); seen by every instance made, as by the probe.
+    std::string settings = "{}";
+    // The ports as JSON (konjugate_in_process_node_ports_v1), made when first asked.
+    std::string portsJson;
+};
+
+// Sets programSettings() for the duration of a createNodeProvider() call, and puts back what was there.
+class SettingsScope {
+public:
+    explicit SettingsScope(const std::string& settings) : previous_(konjugate::sdk::v1::programSettingsStorage()) {
+        konjugate::sdk::v1::programSettingsStorage() = settings;
+    }
+    ~SettingsScope() { konjugate::sdk::v1::programSettingsStorage() = previous_; }
+    SettingsScope(const SettingsScope&) = delete;
+    SettingsScope& operator=(const SettingsScope&) = delete;
+private:
+    std::string previous_;
 };
 
 ShimState& state(void* self) { return *static_cast<ShimState*>(self); }
 
-void* create() {
+void* createFor(const char* settingsJson) {
     try {
         auto shimState = std::make_unique<ShimState>();
+        if (settingsJson && *settingsJson) shimState->settings = settingsJson;
+        const SettingsScope scope(shimState->settings);
         const auto probe = createNodeProvider();
         if (!probe) {
             g_createError = "createNodeProvider returned null.";
@@ -77,6 +96,8 @@ void* create() {
         return nullptr;
     }
 }
+
+void* create() { return createFor(nullptr); }
 
 void destroy(void* self) { delete static_cast<ShimState*>(self); } // NOLINT(cppcoreguidelines-owning-memory)
 
@@ -111,9 +132,12 @@ bool initializeInstance(void* self, std::uint64_t instanceId,
             }
             binding.keyIndexes.push_back(static_cast<std::size_t>(found - inputs.begin()));
         }
-        binding.provider = createNodeProvider();
+        {
+            const SettingsScope scope(shimState.settings);
+            binding.provider = createNodeProvider();
+        }
         if (!binding.provider) throw std::runtime_error("createNodeProvider returned null for a new instance.");
-        binding.provider->initialize({instanceId});
+        binding.provider->initialize({instanceId, shimState.settings});
         shimState.instanceBindings[instanceId] = std::move(binding);
         return true;
     } catch (const std::exception& error) {
@@ -289,4 +313,65 @@ extern "C" KONJUGATE_IN_PROCESS_EXPORT bool konjugate_in_process_node_initial_ou
         shimState.lastError = "initialOutputs threw a non-standard exception.";
         return false;
     }
+}
+
+// The artifact made for one node's settings, through the optional entry point beside the vtable (providerInProcessAbi.hpp).
+extern "C" KONJUGATE_IN_PROCESS_EXPORT void* konjugate_in_process_node_create_with_settings_v1(const char* settingsJson) {
+    return createFor(settingsJson);
+}
+
+namespace {
+
+void appendJsonString(std::string& out, std::string_view text) {
+    out += '"';
+    for (const char character : text) {
+        switch (character) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(character) < 0x20) {
+                    constexpr const char* digits = "0123456789abcdef";
+                    out += "\\u00";
+                    out += digits[(static_cast<unsigned char>(character) >> 4) & 0xF];
+                    out += digits[static_cast<unsigned char>(character) & 0xF];
+                } else {
+                    out += character;
+                }
+        }
+    }
+    out += '"';
+}
+
+void appendPorts(std::string& out, const std::vector<konjugate::sdk::v1::ScalarPort>& ports) {
+    out += '[';
+    for (std::size_t index = 0; index < ports.size(); ++index) {
+        if (index) out += ',';
+        out += "{\"key\":";
+        appendJsonString(out, ports[index].key);
+        out += ",\"name\":";
+        appendJsonString(out, ports[index].name);
+        out += ",\"unit\":";
+        appendJsonString(out, ports[index].unit);
+        out += '}';
+    }
+    out += ']';
+}
+
+} // anonymous namespace
+
+// The ports with their names and units, through the optional entry point beside the vtable (providerInProcessAbi.hpp).
+extern "C" KONJUGATE_IN_PROCESS_EXPORT const char* konjugate_in_process_node_ports_v1(void* self) {
+    auto& shimState = state(self);
+    if (shimState.portsJson.empty()) {
+        std::string json = "{\"inputs\":";
+        appendPorts(json, shimState.description.inputs);
+        json += ",\"outputs\":";
+        appendPorts(json, shimState.description.outputs);
+        json += '}';
+        shimState.portsJson = std::move(json);
+    }
+    return shimState.portsJson.c_str();
 }

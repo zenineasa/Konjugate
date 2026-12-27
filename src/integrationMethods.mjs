@@ -362,7 +362,8 @@ export function stageParticipation(document) {
     const programs = [];
     const olderPrograms = [];
     for (const node of nodes) {
-        if (node.implementation && (node.implementation.kind === 'fmi' || older(node.implementation))) {
+        // A plugin's node program is in the older format too, and stepped; it is not the person's to convert.
+        if (node.implementation && (node.implementation.kind === 'fmi' || node.implementation.kind === 'plugin' || older(node.implementation))) {
             stepped.push(nodeName.get(node.id));
             if (older(node.implementation)) olderPrograms.push({ name: `${nodeName.get(node.id)}'s program`, target: { type: 'node', nodeId: node.id } });
         }

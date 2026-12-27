@@ -169,4 +169,10 @@ struct ProgramPortUnits {
 std::string describeProgram(const std::string& kind, const std::string& source, const ProviderConfiguration& configuration, const ProgramPortUnits& ports,
                             const std::unordered_map<std::string, double>& inputs);
 
+// Describe node program (docs/engineCli.md, docs/proposals/solverPlugins.md, recommendation 3): a version 1 node program started as a run
+// starts it, with `settings` (a JSON object, empty for none), and asked for its ports, nothing initialized or evaluated. The answer as
+// JSON: { ok, language, inputs, outputs, problems }, each port { key, name, unit }, problems as { message, line }.
+std::string describeNodeProgram(const std::string& kind, const std::string& source, const ProviderConfiguration& configuration,
+                                const std::string& settings);
+
 }

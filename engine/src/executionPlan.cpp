@@ -326,6 +326,72 @@ std::vector<EntityId> localStatesRead(const ContributionTask& task) {
     return stateIds;
 }
 
+namespace {
+
+bool isJsonNumberLiteral(const std::string& text) {
+    std::size_t at = 0;
+    const auto digits = [&] { const auto from = at; while (at < text.size() && text[at] >= '0' && text[at] <= '9') ++at; return at > from; };
+    if (at < text.size() && text[at] == '-') ++at;
+    if (at < text.size() && text[at] == '0') ++at;
+    else if (!digits()) return false;
+    if (at < text.size() && text[at] == '.') { ++at; if (!digits()) return false; }
+    if (at < text.size() && (text[at] == 'e' || text[at] == 'E')) {
+        ++at;
+        if (at < text.size() && (text[at] == '+' || text[at] == '-')) ++at;
+        if (!digits()) return false;
+    }
+    return at == text.size();
+}
+
+void appendJsonText(std::string& out, const std::string& text) {
+    out += '"';
+    for (const char character : text) {
+        switch (character) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(character) < 0x20) {
+                    constexpr const char* hex = "0123456789abcdef";
+                    out += "\\u00";
+                    out += hex[(static_cast<unsigned char>(character) >> 4) & 0xF];
+                    out += hex[static_cast<unsigned char>(character) & 0xF];
+                } else {
+                    out += character;
+                }
+        }
+    }
+    out += '"';
+}
+
+} // namespace
+} // namespace
+
+std::string nodeProgramSettingsJson(const boost::property_tree::ptree& implementation) {
+    const auto settings = implementation.get_child_optional("settings");
+    if (!settings || (settings->empty() && settings->data().empty())) return {};
+    if (!settings->data().empty()) throw std::runtime_error("A node program's settings must be an object of names and values.");
+    std::string json = "{";
+    bool first = true;
+    for (const auto& [name, entry] : *settings) {
+        if (name.empty()) throw std::runtime_error("A node program's settings must be an object of names and values.");
+        if (!entry.empty()) throw std::runtime_error("A node program's setting " + name + " must be text, a number or true or false.");
+        if (!first) json += ',';
+        first = false;
+        appendJsonText(json, name);
+        json += ':';
+        const auto& text = entry.data();
+        if (text == "true" || text == "false" || isJsonNumberLiteral(text)) json += text;
+        else appendJsonText(json, text);
+    }
+    json += '}';
+    return json;
+}
+
+namespace {
+
 std::string programProcessKeyPrefix(ContributionImplementation implementation, std::uint32_t version) {
     const bool python = implementation == ContributionImplementation::pythonProvider;
     if (version == 2) return python ? "py2:" : "cpp2:";
@@ -2955,7 +3021,12 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                     std::any_of(providerTask.outputs.begin(), providerTask.outputs.end(), [](const auto& output) { return output.setsValue; });
                 compiledNode.hasVersion2Programs = true;
             }
+            providerTask.providerSettings = nodeProgramSettingsJson(*implementation);
+            if (!providerTask.providerSettings.empty() && providerTask.programVersion != 1) {
+                throw std::runtime_error("Only a node program in the older format takes settings.");
+            }
             providerTask.providerProcessKeyCache = programProcessKeyPrefix(providerTask.implementation, providerTask.programVersion) + providerTask.providerSource;
+            if (!providerTask.providerSettings.empty()) providerTask.providerProcessKeyCache += "\nsettings:" + providerTask.providerSettings;
             indexNodeProviderOutputs(providerTask);
             compiledNode.estimatedOperationsPerSubstep += providerTask.bindings.size() + providerTask.outputs.size() + 1;
             compiledNode.nodeProvider = std::move(providerTask);

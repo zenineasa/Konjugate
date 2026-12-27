@@ -52,6 +52,7 @@ export const engineTestScripts = [
     ['tests/engine/programExportFidelity.mjs', withEngine],
     ['tests/engine/inProcessProviderLoading.mjs', withEngine],
     ['tests/engine/programOutputIndex.mjs', withEngine],
+    ['tests/engine/nodeProgramSettings.mjs', withEngine],
     ['tests/engine/programBuildCache.mjs', withEngine],
     ['tests/engine/zigToolchain.mjs', withEngine],
     ['tests/engine/everyPlatformExport.mjs', withEngine],

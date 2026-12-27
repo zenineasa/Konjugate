@@ -331,6 +331,7 @@
     "nodeProgram.connection.transformUnits": "Transformation: {transform} ({from} → {to})",
     "nodeProgram.error.addOutput": "Fügen Sie einen Ausgang hinzu: Ein Programm ändert mindestens einen Zustand seines Knotens.",
     "nodeProgram.error.chooseFmu": "Wählen Sie eine installierte FMU.",
+    "nodeProgram.error.choosePlugin": "Wählen Sie ein Plugin-Programm.",
     "nodeProgram.error.chooseReads": "Wählen Sie, was dieser Eingang liest.",
     "nodeProgram.error.chooseState": "Wählen Sie, welchen Zustand dieses Knotens dieser Ausgang ändert.",
     "nodeProgram.error.giveNumber": "Geben Sie diesem Eingang eine Zahl.",

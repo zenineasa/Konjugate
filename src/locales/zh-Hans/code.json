@@ -331,6 +331,7 @@
     "nodeProgram.connection.transformUnits": "变换：{transform}（{from} → {to}）",
     "nodeProgram.error.addOutput": "请添加一个输出：程序至少要改变其节点的一个状态。",
     "nodeProgram.error.chooseFmu": "请选择一个已安装的 FMU。",
+    "nodeProgram.error.choosePlugin": "请选择插件程序。",
     "nodeProgram.error.chooseReads": "请选择此输入读取的内容。",
     "nodeProgram.error.chooseState": "请选择此输出改变此节点的哪个状态。",
     "nodeProgram.error.giveNumber": "请为此输入提供一个数字。",

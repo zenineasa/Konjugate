@@ -28,6 +28,9 @@ message HandshakeResponse {
     // declared dependencies, its memory fields, its clock -- as JSON in exactly the in-process ABI's shape
     // (KonjugateInProcessProgramV2::description), so both transports are read by one parser. Absent from a version 1 worker's answer.
     string program_description = 9;
+    // A version 1 node program's ports with their names and units, as JSON {"inputs":[{"key","name","unit"}],"outputs":[...]}
+    // (docs/proposals/solverPlugins.md, recommendation 3). Absent from a worker older than it.
+    string node_ports = 10;
 }
 
 message ProviderInstance {

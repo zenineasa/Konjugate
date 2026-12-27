@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     documentRequires, fmiImplementation, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuPortHint, fmuPortNotes, fmuPortRole, fmuUsesStartValues, freeKey, implementationForFile,
-    nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
+    droppedBoundPorts, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue, pluginNodeFromPorts
 } from '../src/nodeProgram.mjs';
+import { fragmentTemplateProblems } from '../src/componentTemplate.mjs';
 import { defaultNodeProviderSource, olderNodeProviderSource } from '../src/providerTemplate.mjs';
 import { bindPort } from '../src/programBinding.mjs';
 import { fmuBoxPorts } from '../src/boxPorts.mjs';
@@ -366,4 +367,48 @@ test('a file whose node program settles says settlingNodePrograms in its require
     const older = { ...program('settle'), states: [{ id: 2 }] };
     older.implementation.outputs[0].setsValue = true;
     assert.deepEqual(documentRequires([], [older]), ['settlingNodePrograms'], 'In a file that says no kinds, the output says it sets a value.');
+});
+
+// A plugin's node program (docs/proposals/solverPlugins.md, recommendation 3): wired to the ports it describes as an FMU is.
+const reference = { pluginId: 'example.solver', pluginVersion: '1.0.0', providerId: 'example.case' };
+const casePorts = (outputs) => ({ inputs: [{ key: 'inletTemperature', name: 'Inlet temperature', unit: 'K' }], outputs: outputs.map((key) => ({ key, name: key === 'heat' ? 'Heat to wall' : '', unit: 'W' })) });
+
+test('a plugin program is wired to its ports: an input each, reading nothing until chosen, and a state per output, keeping earlier wiring by key', () => {
+    let id = 100;
+    const fresh = { id: 1, title: 'Channel', states: [{ id: 2, symbol: 'x', initialValue: 0 }] };
+    const first = pluginNodeFromPorts(fresh, { reference, settings: { processes: 2 }, ports: casePorts(['heat', 'outletTemperature']), newId: () => ++id, removableStateIds: [2] });
+    assert.deepEqual(first.implementation, {
+        kind: 'plugin', ...reference, providerKind: 'computationalNode', providerApiVersion: 1, settings: { processes: 2 },
+        bindings: [{ key: 'inletTemperature', kind: 'state', stateId: null }],
+        outputs: [{ key: 'heat', stateId: 101, setsValue: true }, { key: 'outletTemperature', stateId: 102, setsValue: true }]
+    });
+    assert.deepEqual(first.states.map((state) => [state.symbol, state.name, state.unit]), [['heat', 'Heat to wall', 'W'], ['outletTemperature', 'outletTemperature', 'W']], 'A port with no name is named by its key; the untouched x is gone.');
+    // Settings that change the ports: what the node read and wrote under a key it still has is kept, and an output set as a rate stays one.
+    const wired = { ...fresh, states: first.states, implementation: { ...first.implementation, updates: 'settle',
+        bindings: [{ key: 'inletTemperature', kind: 'state', nodeId: 7, stateId: 8 }], outputs: [{ key: 'heat', stateId: 101 }, { key: 'outletTemperature', stateId: 102, setsValue: true }] } };
+    const second = pluginNodeFromPorts(wired, { reference, settings: {}, ports: casePorts(['heat', 'pressureDrop']), newId: () => ++id });
+    assert.deepEqual(second.implementation.bindings, [{ key: 'inletTemperature', kind: 'state', nodeId: 7, stateId: 8 }]);
+    assert.deepEqual(second.implementation.outputs, [{ key: 'heat', stateId: 101 }, { key: 'pressureDrop', stateId: 103, setsValue: true }]);
+    assert.equal(second.implementation.settings, undefined, 'No settings: none written.');
+    assert.equal(second.implementation.updates, 'settle');
+    assert.deepEqual(second.states.map((state) => state.id), [101, 102, 103], 'A state an output no longer writes is kept, the person\'s to remove.');
+});
+
+test('settings that take away a port the node reads or writes are found, and one it does not use is not', () => {
+    const implementation = { bindings: [{ key: 'inletTemperature', kind: 'state', stateId: 8 }, { key: 'spare', kind: 'state', stateId: null }, { key: 'gain', kind: 'value', value: 2 }],
+        outputs: [{ key: 'heat', stateId: 101 }, { key: 'unwired', stateId: null }] };
+    assert.deepEqual(droppedBoundPorts(implementation, { inputs: [], outputs: [] }), ['inletTemperature', 'gain', 'heat']);
+    assert.deepEqual(droppedBoundPorts(implementation, { inputs: [{ key: 'inletTemperature' }, { key: 'gain' }], outputs: [{ key: 'heat' }] }), []);
+});
+
+test('a plugin program still to choose says so, and waits for its ports without asking for an output', () => {
+    const node = { id: 1, title: 'Channel', states: [] };
+    assert.deepEqual(nodeProgramErrors({ kind: 'plugin', pluginId: '', providerId: '', bindings: [], outputs: [] }, node, [node], []).errors, ['Choose a plugin program.']);
+    assert.deepEqual(nodeProgramErrors({ kind: 'plugin', ...reference, bindings: [], outputs: [] }, node, [node], []).errors, []);
+});
+
+test('a template may name a plugin\'s program, which the place it is put needs, but not an incomplete reference', () => {
+    const fragment = (implementation) => ({ nodes: [{ id: 1, name: 'Channel', states: [], implementation }], edges: [], sharedParameters: [] });
+    assert.deepEqual(fragmentTemplateProblems(fragment({ kind: 'plugin', ...reference, settings: { processes: 2 }, bindings: [], outputs: [] })), []);
+    assert.equal(fragmentTemplateProblems(fragment({ kind: 'plugin', pluginId: 'example.solver' })).length, 1);
 });

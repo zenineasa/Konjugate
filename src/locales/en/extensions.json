@@ -105,7 +105,11 @@
     "packages.plugin.needsNewerKonjugate": "Plugin {plugin} {version} needs Konjugate {required} or later; this is Konjugate {running}. Update or reinstall it from Extensions before running this model.",
     "packages.plugin.noProvider": "Plugin {plugin} does not provide the requested provider.",
     "packages.plugin.notInstalled": "Plugin {plugin} {version} is not installed. Install it from Extensions before running this model.",
+    "packages.plugin.settingFileMissing": "{node}: the file for {setting} was not found ({path}). Choose it again on the node's card.",
+    "packages.plugin.settingFolderMissing": "{node}: the folder for {setting} was not found ({path}). Choose it again on the node's card.",
+    "packages.plugin.settingMissing": "{node} needs {setting}. Set it on the node's card before running this model.",
     "packages.plugin.webRuntime": "Plugin {plugin} provides {provider} as {runtime}, which the web edition cannot run yet. Run this model in the desktop app.",
+    "packages.plugin.webSettings": "Plugin {plugin} gives {provider} settings, which the web edition cannot give a program yet. Run this model in the desktop app.",
     "packages.pluginManifest": "The plugin manifest is invalid or does not match the package.",
     "packages.providerContribution": "The plugin contains an unsupported provider contribution.",
     "packages.registry.apiVersion": "{name, select, null {This package} other {{name}}} {version} uses add-on or plugin API version {required}, which Konjugate {appVersion} does not support.",
@@ -211,5 +215,6 @@
     "webAddons.registry.notMirrored": "This package is not available from the web edition's registry yet. Install it from a file instead.",
     "webAddons.registry.unreadable": "Could not read the registry (HTTP {status}).",
     "webAddons.resultsHint": "{project} · results",
-    "webAddons.toolboxHint": "Toolbox"
+    "webAddons.toolboxHint": "Toolbox",
+    "packages.providerSettings": "The plugin declares invalid node settings: {reason}"
 }

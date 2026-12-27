@@ -25,26 +25,31 @@ export class PluginResolutionError extends Error {
 export const pluginIdPattern = /^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/;
 export const pluginVersionPattern = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/;
 
-// Every implementation in a model that may name a plugin: those of nodes' source terms, of edges and of relationship arrays' definitions
+// Every implementation in a model that may name a plugin, with what it belongs to: a node's own program (a node provider,
+// docs/proposals/solverPlugins.md, recommendation 1), nodes' source terms, edges and relationship arrays' definitions
 // (src/relationshipArrays.mjs), which a file holds once for all their members.
 function* implementationsOf(document) {
-    for (const node of document.nodes ?? []) for (const term of node.sourceTerms ?? []) yield [term, term.implementation];
-    for (const edge of document.edges ?? []) yield [edge, edge.implementation];
-    for (const array of document.relationshipArrays ?? []) if (array?.definition) yield [array.definition, array.definition.implementation];
+    for (const node of document.nodes ?? []) {
+        if (node.implementation) yield [node, node.implementation, { kind: 'node', node }];
+        for (const term of node.sourceTerms ?? []) yield [term, term.implementation, { kind: 'sourceTerm', node }];
+    }
+    for (const edge of document.edges ?? []) yield [edge, edge.implementation, { kind: 'edge' }];
+    for (const array of document.relationshipArrays ?? []) if (array?.definition) yield [array.definition, array.definition.implementation, { kind: 'array' }];
 }
 
 export const isPluginReference = (implementation) => implementation?.kind === 'plugin';
 
-// Replaces each plugin reference in `content` (JSON text or an object) with what `resolveImplementation(reference)` returns, awaiting
+// Replaces each plugin reference in `content` (JSON text or an object) with what `resolveImplementation(reference, owner)` returns, `owner`
+// saying what it belongs to ({ kind: 'node' | 'sourceTerm' | 'edge' | 'array', node }), awaiting
 // them in turn. Returns the model as JSON text, and the text unchanged when it holds no reference. `owned`: `content` is the caller's own
 // document, changed in place and given back as a document (a model too large for one text never becomes one: docs/proposals/largerProjects.md).
 export async function resolveReferencesInDocument(content, resolveImplementation, { owned = false } = {}) {
     const document = typeof content === 'string' ? JSON.parse(content) : owned ? content : structuredClone(content);
     let changed = false;
-    for (const [owner, implementation] of implementationsOf(document)) {
+    for (const [holder, implementation, owner] of implementationsOf(document)) {
         if (!isPluginReference(implementation)) continue;
         changed = true;
-        owner.implementation = await resolveImplementation(implementation);
+        holder.implementation = await resolveImplementation(implementation, owner);
     }
     if (owned && typeof content !== 'string') return document;
     return changed ? JSON.stringify(document) : (typeof content === 'string' ? content : JSON.stringify(document));

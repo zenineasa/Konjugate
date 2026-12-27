@@ -106,6 +106,8 @@
     "dialog.package.reviewTitle": "パッケージのインストールを確認",
     "dialog.package.type": "種類：{type}",
     "dialog.placeComponent": "ファイルからコンポーネントを配置",
+    "dialog.pluginSetting.chooseFile": "{setting} のファイルを選択",
+    "dialog.pluginSetting.chooseFolder": "{setting} のフォルダーを選択",
     "dialog.saveCertificate": "プッシュサービスの証明書を保存",
     "dialog.saveComponent": "コンポーネントファイルを保存",
     "dialog.saveComponentMessage": "サブシステムはこのファイルにリンクされます。あとで変更するには「新しいウィンドウで開く」を、切り離しておくには「切り離す」を使います。",

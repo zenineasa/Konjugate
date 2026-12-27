@@ -3,7 +3,7 @@
 """Author-facing contract for Konjugate relationship providers."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping, Sequence
 
@@ -26,6 +26,25 @@ class RelationshipDescription:
 @dataclass(frozen=True)
 class InitializationContext:
     instance_id: int
+    # The node program's settings (docs/proposals/solverPlugins.md, recommendation 2), the same as program_settings().
+    settings: Mapping = field(default_factory=dict)
+
+
+_SETTINGS = None
+
+
+def program_settings():
+    """This node program's settings: what its node's implementation.settings holds, names with text, numbers or true or false, a file or
+    folder setting already an absolute path. Readable in the constructor and describe() as well as initialize(), so the ports may follow
+    them; empty for a program with none. A text setting written wholly as a number arrives as that number."""
+    global _SETTINGS
+    if _SETTINGS is None:
+        import json
+        import os
+
+        text = os.environ.get("KONJUGATE_PROGRAM_SETTINGS", "")
+        _SETTINGS = MappingProxyType(json.loads(text)) if text else MappingProxyType({})
+    return _SETTINGS
 
 
 @dataclass(frozen=True)
@@ -148,4 +167,5 @@ __all__ = [
     "RelationshipDescription",
     "RelationshipProvider",
     "ScalarPort",
+    "program_settings",
 ]

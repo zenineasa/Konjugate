@@ -106,6 +106,8 @@
     "dialog.package.reviewTitle": "Revisar a instalação do pacote",
     "dialog.package.type": "Tipo: {type}",
     "dialog.placeComponent": "Inserir componente de arquivo",
+    "dialog.pluginSetting.chooseFile": "Escolher o arquivo de {setting}",
+    "dialog.pluginSetting.chooseFolder": "Escolher a pasta de {setting}",
     "dialog.saveCertificate": "Salvar o certificado do serviço push",
     "dialog.saveComponent": "Salvar arquivo de componente",
     "dialog.saveComponentMessage": "O subsistema ficará vinculado a este arquivo: altere-o depois com Abrir em nova janela, ou Desvincular para mantê-lo separado.",

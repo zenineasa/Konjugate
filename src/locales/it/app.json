@@ -106,6 +106,8 @@
     "dialog.package.reviewTitle": "Verifica l’installazione del pacchetto",
     "dialog.package.type": "Tipo: {type}",
     "dialog.placeComponent": "Posiziona un componente da file",
+    "dialog.pluginSetting.chooseFile": "Scegli il file per {setting}",
+    "dialog.pluginSetting.chooseFolder": "Scegli la cartella per {setting}",
     "dialog.saveCertificate": "Salva il certificato del servizio push",
     "dialog.saveComponent": "Salva il file del componente",
     "dialog.saveComponentMessage": "Il sottosistema sarà collegato a questo file: modificarlo poi con Apri in una nuova finestra, oppure Scollega per tenerlo separato.",

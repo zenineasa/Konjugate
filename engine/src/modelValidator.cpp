@@ -1584,6 +1584,27 @@ ValidationResult validateModel(const ModelSource& source) {
                         "node", id, "implementation");
                 }
                 if (!fittedFmu) checkProgramVersion(result, *implementation, kind, "node", id, "implementation");
+                // Its settings (docs/proposals/solverPlugins.md, recommendation 2): names with text, numbers or true or false, given to a
+                // program in the older format, whose worker or artifact is made for them.
+                if (const auto settings = implementation->get_child_optional("settings")) {
+                    if (!settings->data().empty()) {
+                        add(result, "nodeProgramSettingsInvalid", "error", "A node program's settings must be names, each with a value.", "node", id, "implementation");
+                    } else {
+                        for (const auto& [name, entry] : *settings) {
+                            if (name.empty()) {
+                                add(result, "nodeProgramSettingsInvalid", "error", "A node program's settings must be names, each with a value.", "node", id, "implementation");
+                                break;
+                            }
+                            if (!entry.empty()) {
+                                add(result, "nodeProgramSettingNotValue", "error", "The setting " + name + " must be text, a number or true or false.", "node", id, "implementation")
+                                    .arguments.text("setting", name);
+                            }
+                        }
+                        if (!settings->empty() && value(*implementation, "providerApiVersion") == "2") {
+                            add(result, "nodeProgramSettingsVersion", "error", "Only a node program in the older format takes settings.", "node", id, "implementation");
+                        }
+                    }
+                }
                 if (value(*implementation, "source").empty() && !fittedFmu) {
                     add(result, "providerSourceEmpty", "error", "Programmable computational-node providers require inline source.", "node", id, "implementation")
                         .arguments.variant("nodeProgram");

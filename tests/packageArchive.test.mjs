@@ -96,6 +96,27 @@ test('rejects a plugin that omits a declared provider artifact', () => {
     );
 });
 
+test('a plugin node provider installs with its settings, and settings an author got wrong are refused with the reason', () => {
+    const manifest = packageManifest('plugin');
+    const archive = (provider) => createPackageArchive({
+        packageManifest: manifest,
+        contributionManifest: { pluginId: manifest.packageId, name: 'Solver', version: manifest.version, apiVersion: 1, contributes: [provider] },
+        files: { 'case.py': 'provider source' }
+    });
+    const node = { providerId: 'example.case', providerKind: 'computationalNode', apiVersion: 1, runtime: 'python', entry: 'case.py',
+        settings: [{ key: 'caseFolder', label: 'Case folder', kind: 'folder' }, { key: 'processes', label: 'Processes', kind: 'number', default: 1 }] };
+    assert.equal(inspectPackageArchive(archive(node), { extension: '.kjp' }).contributionManifest.contributes[0].settings.length, 2);
+    for (const [provider, reason] of [
+        [{ ...node, settings: [{ key: 'caseFolder', label: 'Case folder', kind: 'colour' }] }, /must be one of/],
+        [{ ...node, providerKind: undefined }, /Only a node provider/]
+    ]) {
+        const error = thrownCode(() => inspectPackageArchive(archive(provider), { extension: '.kjp' }));
+        assert.equal(error.code, 'INVALID_MANIFEST');
+        assert.match(error.message, reason);
+    }
+    assert.equal(thrownCode(() => inspectPackageArchive(archive({ ...node, providerKind: 'solver' }), { extension: '.kjp' })).code, 'INVALID_MANIFEST');
+});
+
 test('rejects an extension whose package type does not match', () => {
     assert.throws(
         () => inspectPackageArchive(addonArchive(), { extension: '.kjp' }),

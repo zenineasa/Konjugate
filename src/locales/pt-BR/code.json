@@ -331,6 +331,7 @@
     "nodeProgram.connection.transformUnits": "Transformação: {transform} ({from} → {to})",
     "nodeProgram.error.addOutput": "Adicione uma saída: um programa altera pelo menos um dos estados do seu nó.",
     "nodeProgram.error.chooseFmu": "Escolha uma FMU instalada.",
+    "nodeProgram.error.choosePlugin": "Escolha um programa de plugin.",
     "nodeProgram.error.chooseReads": "Escolha o que esta entrada lê.",
     "nodeProgram.error.chooseState": "Escolha qual dos estados deste nó esta saída altera.",
     "nodeProgram.error.giveNumber": "Dê um número a esta entrada.",

@@ -67,8 +67,9 @@ import { createHumanInput } from './humanInput.mjs';
 import { createSteering, deviceName, snapPlugHint } from './inputSteering.mjs';
 import { originalScheduleModes, parseScheduleText, scheduleError, scheduleSummary, scheduleText, scheduleValueAt, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../parameterSchedule.mjs';
 import {
-    documentRequires, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue
+    documentRequires, droppedBoundPorts, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue, pluginNodeFromPorts
 } from '../nodeProgram.mjs';
+import { isPathSetting, missingSettings, settingText } from '../nodeProgramSettings.mjs';
 import { describeRunFailure } from '../runFailure.mjs';
 import { backToPrevious, swapToCpp } from '../writeInCpp.mjs';
 import { missingModuleOf, normalizePythonPackages, packageForModule, packagesToInstall, pythonSourcesOf, validPackageName, withPythonPackages } from '../pythonPackages.mjs';
@@ -3027,7 +3028,7 @@ function programReads() {
     const reads = [];
     for (const node of model.nodes) {
         const implementation = node.implementation;
-        if (node.deleted || !['cpp', 'python', 'fmi'].includes(implementation?.kind)) continue;
+        if (node.deleted || !['cpp', 'python', 'fmi', 'plugin'].includes(implementation?.kind)) continue;
         for (const binding of implementation.bindings ?? []) {
             if (binding?.kind !== 'state' || binding.nodeId === undefined || binding.nodeId === null || binding.nodeId === node.id) continue;
             const source = liveNodeById(binding.nodeId);
@@ -5412,7 +5413,10 @@ function renderNodeProgram(node) {
     const { definition, candidates, nodes } = nodeProgramContext(node);
     const implementation = definition.implementation;
     const kind = implementation?.kind ?? '';
-    $('#editNodeProgramKind').value = ['python', 'cpp', 'fmi'].includes(kind) ? kind : '';
+    $('#editNodeProgramKind').value = ['python', 'cpp', 'fmi', 'plugin'].includes(kind) ? kind : '';
+    // Plugin program is offered when a plugin gives node programs, and kept for a node that has one.
+    if (installedNodeProviders === null) refreshNodeProviders().then(() => { if (selectedNode === node) renderNodeProgram(node); }, () => {});
+    $('#editNodeProgramKind').querySelector('option[value="plugin"]').hidden = kind !== 'plugin' && !(installedNodeProviders ?? []).length;
     $('#nodeProgramFields').hidden = !implementation;
     // The FMU list is drawn only for a node that takes an FMU: for any other it is emptied, and a drawing still under way for the node
     // before is passed over, so it never holds another node's choice, which a node about to take an FMU would seem to have made.
@@ -5423,19 +5427,26 @@ function renderNodeProgram(node) {
     renderFittedVersionBlock($('#nodeFittedVersion'), implementation ? fittedNodePart(node) : null);
     if (!implementation) return;
     const isFmu = kind === 'fmi';
-    $('#nodeProgramSourceFields').hidden = isFmu;
+    // A plugin's node program, like an FMU, has the ports it describes (for its settings), shown and bound here.
+    const isPlugin = kind === 'plugin';
+    const portDriven = isFmu || isPlugin;
+    $('#nodeProgramSourceFields').hidden = portDriven;
     $('#nodeProgramFmuFields').hidden = !isFmu;
-    // A program's inputs are bound in the code editor's Ports; an installed FMU's, which has no source, here.
-    $('#editAddNodeProgramInput').hidden = isFmu;
-    $('#editAddNodeProgramInput').closest('h3').hidden = !isFmu;
-    $('#nodeProgramInputs').hidden = !isFmu;
-    $('#editAddNodeProgramOutput').hidden = isFmu;
+    $('#nodeProgramPluginFields').hidden = !isPlugin;
+    // A program's inputs are bound in the code editor's Ports; an installed FMU's or a plugin program's, which have no source, here.
+    $('#editAddNodeProgramInput').hidden = portDriven;
+    $('#editAddNodeProgramInput').closest('h3').hidden = !portDriven;
+    $('#nodeProgramInputs').hidden = !portDriven;
+    $('#editAddNodeProgramOutput').hidden = portDriven;
     // An FMU's rows are its parameters and inputs, and its outputs, each a state of the node (stage 3 of
     // docs/proposals/fmuImportWorkflow.md).
     $('#editAddNodeProgramInput').closest('h3').firstChild.textContent = `${isFmu ? t('cards.node.fmuParametersAndInputs') : t('cards.node.inputs')} `;
     $('#editAddNodeProgramOutput').closest('h3').firstChild.textContent = `${isFmu ? t('cards.node.fmuOutputs') : t('cards.node.outputs')} `;
     const fmuPorts = isFmu ? fmuPortsFor(implementation) : null;
-    if (!isFmu) nodeProgramSummary.render({ kind, source: implementation.source ?? '', ...nodeProgramBindingsSummary(node), record: programRecord(kind, implementation.source ?? '') });
+    // A plugin program's ports for its settings, once described; its rows are drawn from its wiring until then.
+    const pluginPorts = isPlugin ? renderPluginNodeFields(node, implementation) : null;
+    const describedPorts = fmuPorts ?? pluginPorts;
+    if (!portDriven) nodeProgramSummary.render({ kind, source: implementation.source ?? '', ...nodeProgramBindingsSummary(node), record: programRecord(kind, implementation.source ?? '') });
     if (isFmu) renderNodeProgramFmus(node);
     const errors = nodeProgramErrors(implementation, definition, nodes, model.sharedParameters);
     const rowError = (messages) => {
@@ -5453,14 +5464,16 @@ function renderNodeProgram(node) {
         button.addEventListener('click', onClick);
         return button;
     };
+    // A plugin program's row for a port it describes is kept; one for a port it no longer has can be removed.
+    const describedPort = (direction, key) => Boolean(describedPorts?.[direction]?.some((port) => port.key === key));
     const keyInput = (value, label, onChange) => {
         const input = document.createElement('input');
         input.dataset.field = 'key';
         input.value = value ?? '';
         input.spellcheck = false;
         input.setAttribute('aria-label', label);
-        // An FMU's keys are its own variables' names.
-        input.readOnly = isFmu;
+        // An FMU's keys are its own variables' names, and a plugin program's its ports'.
+        input.readOnly = portDriven;
         input.addEventListener('change', () => onChange(input.value.trim()));
         return input;
     };
@@ -5469,8 +5482,8 @@ function renderNodeProgram(node) {
     inputs.replaceChildren();
     // An FMU's rows are its ports, in its own order, each binding found by key; every row writes by its key (bindPort), so a row
     // drawn before the ports were known, or a select whose change fires after the card was drawn again, still writes its own input.
-    const inputRows = isFmu && fmuPorts
-        ? fmuInputRows(fmuPorts.inputs, implementation.bindings)
+    const inputRows = portDriven && describedPorts
+        ? fmuInputRows(describedPorts.inputs, implementation.bindings)
         : (implementation.bindings ?? []).map((binding, index) => ({ key: binding.key, binding, index }));
     if (!inputRows.length) inputs.innerHTML = `<p class="emptyEditorState">${escapeHtml(t('cards.node.noInputs'))}</p>`;
     inputRows.forEach(({ binding, index }) => {
@@ -5565,6 +5578,20 @@ function renderNodeProgram(node) {
             }
             row.append(name, reads, value, share, about, connection, rowError(errors.inputs[index] ?? []));
         } else {
+            const pluginPort = isPlugin ? pluginPorts?.inputs?.find((candidate) => candidate.key === binding.key) : null;
+            const removeInput = removeButton(t('cards.node.program.removeInput'), () => changeNodeModel(node, (snapshot) => { snapshot.implementation.bindings = bindPort(snapshot.implementation.bindings, binding.key, null, index); },
+                cardEdit.removed('input', binding.key, definition.title)));
+            if (isPlugin) removeInput.hidden = !pluginPorts || describedPort('inputs', binding.key);
+            const inputKey = keyInput(pluginPort?.name || binding.key, t('cards.node.program.inputKey'), (key) => changeNodeModel(node, (snapshot) => {
+                const entry = snapshot.implementation.bindings?.[entryIndexByKey(snapshot.implementation.bindings, binding.key, index)];
+                if (entry) entry.key = key;
+            }, cardEdit.renamed('input', binding.key, key)));
+            if (pluginPort) inputKey.title = [pluginPort.name, binding.key, pluginPort.unit].filter(Boolean).join(' · ');
+            if (isPlugin) {
+                row.append(inputKey, reads, removeInput, rowError(errors.inputs[index] ?? []));
+                inputs.appendChild(row);
+                return;
+            }
             row.append(
                 keyInput(binding.key, t('cards.node.program.inputKey'), (key) => changeNodeModel(node, (snapshot) => {
                     const entry = snapshot.implementation.bindings?.[entryIndexByKey(snapshot.implementation.bindings, binding.key, index)];
@@ -5621,14 +5648,18 @@ function renderNodeProgram(node) {
         setsLabel.append(sets, document.createTextNode(` ${chosen ? t('cards.node.program.sets', { symbol: chosen.symbol }) : t('cards.node.program.setsNoState')}`));
         // An FMU's output always sets its state (it reports values), so the choice is not offered.
         setsLabel.hidden = isFmu;
-        const outputName = keyInput(isFmu ? outputPort?.name ?? output.key : output.key, t('cards.node.program.outputKey'), (key) => changeOutput((entry) => { entry.key = key; }, cardEdit.renamed('output', output.key, key)));
+        const pluginOutput = isPlugin ? pluginPorts?.outputs?.find((candidate) => candidate.key === output.key) : null;
+        const outputName = keyInput(isFmu ? outputPort?.name ?? output.key : pluginOutput?.name || output.key, t('cards.node.program.outputKey'), (key) => changeOutput((entry) => { entry.key = key; }, cardEdit.renamed('output', output.key, key)));
         if (isFmu && outputPort) outputName.title = [outputPort.name, outputPort.unit, outputPort.description].filter(Boolean).join(' · ');
+        if (pluginOutput) outputName.title = [pluginOutput.name, output.key, pluginOutput.unit].filter(Boolean).join(' · ');
+        const removeOutput = removeButton(t('cards.node.program.removeOutput'), () => changeOutput((entry, snapshot) => { snapshot.implementation.outputs.splice(snapshot.implementation.outputs.indexOf(entry), 1); },
+            cardEdit.removed('output', output.key, definition.title)));
+        if (isPlugin) removeOutput.hidden = !pluginPorts || describedPort('outputs', output.key);
         row.append(
             outputName,
             state,
             setsLabel,
-            removeButton(t('cards.node.program.removeOutput'), () => changeOutput((entry, snapshot) => { snapshot.implementation.outputs.splice(snapshot.implementation.outputs.indexOf(entry), 1); },
-                cardEdit.removed('output', output.key, definition.title))),
+            removeOutput,
             rowError(errors.outputs[index] ?? [])
         );
         outputs.appendChild(row);
@@ -5793,24 +5824,230 @@ async function useFmuForNode(node, guid, version) {
     // The node is built from the FMU: a state per output, every parameter and input listed at the FMU's own value, the
     // untouched state a new node starts with gone, and the node named after the FMU while it has a new node's name.
     const definition = node.userData.definition;
-    const untouched = (definition.states ?? []).length === 1 && !(definition.sourceTerms ?? []).length
-        && !model.relationships.some((edge) => !edge.deleted && (edge.source === definition.id || edge.target === definition.id))
-        && !arrayMembersTouching(definition.id).length
-        && definition.states[0].symbol === 'x' && !definition.states[0].unit && Number(definition.states[0].initialValue ?? 0) === 0;
+    const removableStateIds = untouchedFirstState(definition);
     changeNodeModel(node, (snapshot) => {
         const built = fmiNodeFromPorts(snapshot, {
-            guid, version, ports, newId: allocateModelEntityId, removableStateIds: untouched ? [definition.states[0].id] : [],
+            guid, version, ports, newId: allocateModelEntityId, removableStateIds,
             takenNames: model.nodes.filter((other) => !other.deleted && other.id !== definition.id).map((other) => other.title),
-            makeState: ({ name, ...state }) => {
-                const shown = stateValueText(state.initialValue, state.unit);
-                return { ...state, label: name, value: shown.text, exactValue: shown.exact, className: '' };
-            }
+            makeState: shownState
         });
         snapshot.states = built.states;
         snapshot.implementation = built.implementation;
         snapshot.title = built.name;
     });
     await showFmuNotes(ports);
+}
+
+// ---- A plugin's node program (docs/proposals/solverPlugins.md, recommendations 1 to 3) --------------------------------------------
+// The node programs installed plugins give, each with its settings' declarations; read again when a node's card opens.
+let installedNodeProviders = null;
+let installedNodeProvidersAsked = 0;
+async function refreshNodeProviders() {
+    const asked = ++installedNodeProvidersAsked;
+    let listed;
+    try {
+        listed = pluginProviderChoices(await window.extensions.list(), { nodes: true });
+    } catch {
+        listed = [];
+    }
+    if (asked === installedNodeProvidersAsked) installedNodeProviders = listed;
+    return listed;
+}
+
+// A plugin program's ports for its settings, as the engine describes them (pluginNodeDescribe): kept by plugin, program and settings, an
+// answer that names a problem (a folder not found yet) for 10 s only, so a folder made since is found when the card is drawn again.
+const pluginNodePorts = new Map();
+const pluginNodePortsKey = (implementation) => JSON.stringify([implementation.pluginId, implementation.pluginVersion, implementation.providerId, implementation.settings ?? {}]);
+const pluginReference = (implementation) => ({ pluginId: implementation.pluginId, pluginVersion: implementation.pluginVersion, providerId: implementation.providerId });
+function describePluginNode(implementation, nodeName) {
+    const key = pluginNodePortsKey(implementation);
+    const kept = pluginNodePorts.get(key);
+    if (kept && (kept.answer?.ok || Date.now() - kept.at < 10000)) return kept.promise;
+    const asked = { ...pluginReference(implementation), providerKind: 'computationalNode', ...(implementation.settings ? { settings: implementation.settings } : {}) };
+    const promise = (window.extensions?.pluginNodeDescribe
+        ? window.extensions.pluginNodeDescribe(asked, nodeName).catch((error) => ({ ok: false, problems: [{ message: error.message }] }))
+        : Promise.resolve({ ok: false, problems: [{ message: t('cards.node.plugin.desktopOnly') }] }))
+        .then((answer) => {
+            const said = answer?.available === false ? { ok: false, problems: [{ message: t('cards.node.plugin.noEngine') }] } : answer ?? { ok: false, problems: [] };
+            const entry = pluginNodePorts.get(key);
+            if (entry) entry.answer = said;
+            return said;
+        });
+    pluginNodePorts.set(key, { promise, at: Date.now(), answer: null });
+    return promise;
+}
+const pluginNodeProblem = (answer) => (answer?.problems ?? []).map((problem) => problem.message).filter(Boolean).join(' ') || t('cards.node.plugin.notDescribed');
+
+// The plugin program's choice, settings and what its description said, on the card; returns its ports when they are known, else null (the
+// rows are then drawn from the node's wiring, and drawn again when the description comes).
+function renderPluginNodeFields(node, implementation) {
+    const definition = node.userData.definition;
+    const choices = installedNodeProviders ?? [];
+    const select = $('#editNodeProgramPlugin');
+    select.replaceChildren(new Option(choices.length ? t('cards.node.plugin.choose') : t('cards.node.plugin.none'), ''));
+    choices.forEach((choice) => select.add(new Option(choice.label, choice.value)));
+    const current = pluginProviderValue(implementation);
+    if (current && !choices.some((choice) => choice.value === current)) {
+        select.add(new Option(t('cards.node.plugin.notInstalled', { plugin: `${implementation.pluginId} ${implementation.pluginVersion}`, provider: implementation.providerId }), current));
+    }
+    select.value = current;
+    select.disabled = Boolean(activeResult);
+    const choice = choices.find((candidate) => candidate.value === current) ?? null;
+    const settings = implementation.settings ?? {};
+    const container = $('#nodeProgramPluginSettings');
+    container.replaceChildren(...(choice?.settings ?? []).map((declaration) => pluginSettingRow(node, choice, declaration, settings)));
+    const status = $('#nodeProgramPluginStatus');
+    if (!current) {
+        status.textContent = '';
+        return null;
+    }
+    if (!choice) {
+        status.textContent = t('cards.node.plugin.installToRun');
+        return null;
+    }
+    const missing = missingSettings(choice.settings, settings);
+    if (missing.length) {
+        status.textContent = t('cards.node.plugin.needsSettings', { settings: formatList(missing.map((declaration) => declaration.label)) });
+        return null;
+    }
+    const key = pluginNodePortsKey(implementation);
+    const kept = pluginNodePorts.get(key)?.answer;
+    if (kept?.ok) {
+        status.textContent = t('cards.node.plugin.ports', { inputs: kept.inputs.length, outputs: kept.outputs.length });
+        return kept;
+    }
+    status.textContent = kept ? pluginNodeProblem(kept) : t('cards.node.plugin.describing');
+    if (!kept) {
+        describePluginNode(implementation, definition.title).then(() => {
+            if (selectedNode === node && pluginNodePortsKey(node.userData.definition.implementation ?? {}) === key) renderNodeProgram(node);
+        });
+    }
+    return null;
+}
+
+// One setting's row: its label (and unit), a field of its kind, and its description as the title.
+function pluginSettingRow(node, choice, declaration, settings) {
+    const row = document.createElement('label');
+    row.className = 'pluginNodeSetting';
+    row.dataset.key = declaration.key;
+    if (declaration.description) row.title = declaration.description;
+    const name = document.createElement('span');
+    name.textContent = declaration.unit ? `${declaration.label} (${declaration.unit})` : declaration.label;
+    const value = settings[declaration.key];
+    const setValue = (next) => applyPluginNodeSettings(node, choice, declaration, next);
+    let field;
+    if (isPathSetting(declaration)) {
+        field = document.createElement('span');
+        field.className = 'pluginNodeSettingPath';
+        const path = document.createElement('span');
+        path.dataset.field = 'path';
+        path.textContent = value ? settingText(value) : t('cards.node.plugin.noneChosen');
+        path.title = value?.relativePath ? t('cards.node.plugin.pathTitle', { path: settingText(value), relativePath: value.relativePath }) : settingText(value);
+        const choose = document.createElement('button');
+        choose.type = 'button';
+        choose.textContent = t('cards.node.plugin.choosePath');
+        choose.disabled = Boolean(activeResult) || !window.extensions?.pluginNodeChoosePath;
+        choose.setAttribute('aria-label', t('cards.node.plugin.chooseLabel', { setting: declaration.label }));
+        choose.addEventListener('click', async (event) => {
+            event.preventDefault();
+            const link = await window.extensions.pluginNodeChoosePath(declaration.kind, declaration.label);
+            if (link) setValue(link);
+        });
+        field.append(path, choose);
+    } else if (declaration.kind === 'choice') {
+        field = document.createElement('select');
+        (declaration.choices ?? []).forEach((option) => field.add(new Option(option.label ?? String(option.value), JSON.stringify(option.value))));
+        field.value = JSON.stringify(value ?? declaration.default ?? declaration.choices?.[0]?.value ?? null);
+        field.addEventListener('change', () => setValue(JSON.parse(field.value)));
+    } else {
+        field = document.createElement('input');
+        field.type = declaration.kind === 'number' ? 'number' : 'text';
+        if (declaration.kind === 'number') field.step = 'any';
+        field.spellcheck = false;
+        field.value = value ?? '';
+        field.placeholder = declaration.default === undefined ? '' : String(declaration.default);
+        field.addEventListener('change', () => {
+            const text = field.value.trim();
+            if (!text) { setValue(undefined); return; }
+            if (declaration.kind !== 'number') { setValue(field.value); return; }
+            const number = Number(text);
+            if (!Number.isFinite(number)) {
+                field.value = value ?? '';
+                $('#statusText').textContent = t('cards.node.plugin.notANumber', { setting: declaration.label });
+                return;
+            }
+            setValue(number);
+        });
+    }
+    if (field.tagName !== 'SPAN') {
+        field.dataset.field = 'setting';
+        field.disabled = Boolean(activeResult);
+        field.setAttribute('aria-label', declaration.label);
+    }
+    row.append(name, field);
+    return row;
+}
+
+// The untouched state a node starts with, which an FMU or a plugin program chosen for the node replaces.
+function untouchedFirstState(definition) {
+    const untouched = (definition.states ?? []).length === 1 && !(definition.sourceTerms ?? []).length
+        && !model.relationships.some((edge) => !edge.deleted && (edge.source === definition.id || edge.target === definition.id))
+        && !arrayMembersTouching(definition.id).length
+        && definition.states[0].symbol === 'x' && !definition.states[0].unit && Number(definition.states[0].initialValue ?? 0) === 0;
+    return untouched ? [definition.states[0].id] : [];
+}
+// A state made for an FMU's or a plugin program's output, as the card shows one.
+const shownState = ({ name, ...state }) => {
+    const shown = stateValueText(state.initialValue, state.unit);
+    return { ...state, label: name, value: shown.text, exactValue: shown.exact, className: '' };
+};
+
+// The node given `reference`'s program with `settings`, wired to the ports the program describes for them: one undo step. When the
+// program cannot be described yet (a setting still to choose), the node keeps its program and settings and the card says what is needed. A
+// change that drops a port the node reads or writes asks first.
+async function setPluginNodeProgram(node, reference, settings, describe) {
+    const definition = node.userData.definition;
+    const asked = { ...reference, ...(Object.keys(settings).length ? { settings } : {}) };
+    const choice = (installedNodeProviders ?? []).find((candidate) => candidate.value === pluginProviderValue(reference));
+    const ready = choice && !missingSettings(choice.settings, settings).length;
+    const ports = ready ? await describePluginNode(asked, definition.title) : null;
+    const previous = node.userData.definition.implementation;
+    if (ports?.ok) {
+        const dropped = previous?.kind === 'plugin' ? droppedBoundPorts(previous, ports) : [];
+        if (dropped.length && !window.confirm(t('cards.node.plugin.dropsPorts', { node: definition.title, ports: formatList(dropped) }))) {
+            if (selectedNode === node) renderNodeProgram(node);
+            return;
+        }
+        // A node not yet wired to a plugin program (its folder was still to choose) is as new as one that has none.
+        const removable = previous?.kind === 'plugin' && (previous.outputs ?? []).length ? [] : untouchedFirstState(definition);
+        changeNodeModel(node, (snapshot) => {
+            const built = pluginNodeFromPorts(snapshot, { reference, settings, ports, newId: allocateModelEntityId, removableStateIds: removable, makeState: shownState });
+            snapshot.states = built.states;
+            snapshot.implementation = built.implementation;
+        }, describe);
+        return;
+    }
+    changeNodeModel(node, (snapshot) => {
+        const kept = snapshot.implementation?.kind === 'plugin' && pluginProviderValue(snapshot.implementation) === pluginProviderValue(reference) ? snapshot.implementation : null;
+        snapshot.implementation = {
+            kind: 'plugin', ...reference, providerKind: 'computationalNode', providerApiVersion: 1,
+            ...(Object.keys(settings).length ? { settings } : {}),
+            bindings: kept?.bindings ?? [], outputs: kept?.outputs ?? [],
+            ...(kept?.updates ? { updates: kept.updates } : {})
+        };
+    }, describe);
+    if (ports && !ports.ok) $('#statusText').textContent = pluginNodeProblem(ports);
+}
+
+function applyPluginNodeSettings(node, choice, declaration, value) {
+    const implementation = node.userData.definition.implementation;
+    if (implementation?.kind !== 'plugin') return;
+    const settings = { ...(implementation.settings ?? {}) };
+    if (value === undefined || value === '') delete settings[declaration.key];
+    else settings[declaration.key] = value;
+    const shown = value === undefined || value === '' ? '' : declaration.kind === 'choice'
+        ? declaration.choices?.find((option) => option.value === value)?.label ?? String(value) : settingText(value);
+    setPluginNodeProgram(node, pluginReference(implementation), settings, cardEdit.changedTo(node.userData.definition.title, declaration.label, shown));
 }
 
 // ---- A node's body parts, for result visualizers ------------------------------------------------------------------
@@ -6423,8 +6660,9 @@ function selectNodeEditorTab(tabName) {
 // `tab` opens it on a tab of its own; otherwise it opens where the shell says (Results while results are open, else the tab
 // last chosen for a node).
 function openNodeEditor(definition, clientX, clientY, { tab = null } = {}) {
-    // Read the installed FMUs again, in case one was installed since.
+    // Read the installed FMUs and plugins' node programs again, in case one was installed since.
     installedFmus = null;
+    installedNodeProviders = null;
     const node = nodeObjects.get(definition.id);
     editorCard('nodeEditor').open({ tab, render: () => renderNodeEditorFields(node) });
     refreshPluginProvidersOffered(node);
@@ -8816,10 +9054,11 @@ function updateValidationStatus() {
 }
 
 // Resolves when the model's validation has settled. Waiters are released only by the latest validation
-// (a superseded one returns early), so what they then read from currentValidation is current.
+// (a superseded one returns early), so what they then read from currentValidation is current. One that ended in a failure (engineError: a
+// plugin not installed, say) or in an FMU to build (needsBuild) has settled too: only a pending one has no source.
 let validationWaiters = [];
 function validationSettled() {
-    if ($('#validationSummary').dataset.validationSource === 'engine') return Promise.resolve();
+    if ($('#validationSummary').dataset.validationSource) return Promise.resolve();
     return new Promise((resolve) => validationWaiters.push(resolve));
 }
 function releaseValidationWaiters() {
@@ -22940,6 +23179,18 @@ $('#editNodeProgramKind').addEventListener('change', async (event) => {
             (after) => t('cards.node.undo.takesFmu', { node: after.title }));
         return;
     }
+    if (kind === 'plugin') {
+        if (node.userData.definition.implementation?.kind === 'plugin') return;
+        const choices = await refreshNodeProviders();
+        // One plugin program installed: the node takes it; several: the node is set to take one, and the user chooses which below.
+        if (choices.length === 1) {
+            await setPluginNodeProgram(node, choices[0].reference, {}, t('cards.node.undo.takesPlugin', { node: node.userData.definition.title, program: choices[0].name }));
+            return;
+        }
+        changeNodeModel(node, (snapshot) => { snapshot.implementation = { kind: 'plugin', pluginId: '', pluginVersion: '', providerId: '', providerKind: 'computationalNode', providerApiVersion: 1, bindings: [], outputs: [] }; },
+            (after) => t('cards.node.undo.takesPluginProgram', { node: after.title }));
+        return;
+    }
     const nodeSettles = nodeUpdates(node.userData.definition, stateEquationContext().explicit, liveSubsystems()).updates === 'settle';
     changeNodeModel(node, (snapshot) => {
         if (!kind) { snapshot.implementation = null; return; }
@@ -22949,7 +23200,7 @@ $('#editNodeProgramKind').addEventListener('change', async (event) => {
         const keep = previous?.kind === kind && previous.source;
         // A program made here settles its values with the Updates around it when its node settles its own (docs/proposals/
         // updateTiming.md, change 1, open question 1); one the node had keeps what it said, and a file is never changed by being opened.
-        const wasProgram = previous && previous.kind !== 'fmi';
+        const wasProgram = previous && !['fmi', 'plugin'].includes(previous.kind);
         const settles = wasProgram ? previous.updates === 'settle' : nodeSettles;
         const source = keep ? previous.source : defaultNodeProviderSource(kind, bindings, outputs, snapshot.title);
         snapshot.implementation = {
@@ -22972,9 +23223,19 @@ $('#editNodeProgramFmu').addEventListener('change', (event) => {
     const [guid, version] = JSON.parse(event.target.value);
     useFmuForNode(selectedNode, guid, version);
 });
+$('#editNodeProgramPlugin').addEventListener('change', (event) => {
+    if (!selectedNode || !event.target.value) return;
+    const choice = (installedNodeProviders ?? []).find((candidate) => candidate.value === event.target.value);
+    if (!choice) return;
+    const node = selectedNode;
+    const previous = node.userData.definition.implementation;
+    // The same program at another version keeps the settings the node had.
+    const settings = previous?.kind === 'plugin' && previous.pluginId === choice.reference.pluginId && previous.providerId === choice.reference.providerId ? { ...(previous.settings ?? {}) } : {};
+    setPluginNodeProgram(node, choice.reference, settings, t('cards.node.undo.takesPlugin', { node: node.userData.definition.title, program: choice.name }));
+});
 nodeProgramSummary.onOpen((options) => {
     const implementation = selectedNode?.userData.definition.implementation;
-    if (!implementation || implementation.kind === 'fmi') return;
+    if (!implementation || implementation.kind === 'fmi' || implementation.kind === 'plugin') return;
     openProgramEditor({ type: 'node', nodeId: selectedNode.userData.id }, options);
 });
 $('#editAddNodeProgramInput').addEventListener('click', () => {

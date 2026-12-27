@@ -59,6 +59,8 @@ export function fragmentTemplateProblems(fragment, { describeReference = referen
     });
     const checkProgram = (implementation, owner) => {
         if (!implementation) return;
+        // A plugin's program is named, not carried: the place it is put needs the plugin (docs/proposals/solverPlugins.md, recommendation 8).
+        if (implementation.kind === 'plugin' && [implementation.pluginId, implementation.pluginVersion, implementation.providerId].every((part) => typeof part === 'string' && part)) return;
         if (!['cpp', 'python'].includes(implementation.kind) || typeof implementation.source !== 'string' || !implementation.source.trim()) {
             problems.push(t('componentTemplate.fragment.programNotInline', { owner }));
         }

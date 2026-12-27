@@ -63,7 +63,7 @@ Install a `.kjp` through **Install add-on or plugin**. Installation validates th
 
 The current first slice supports local Python and C++ provider artifacts. A future trust manager should add publisher signatures, artifact hashes, platform selection, external dependency declarations and stronger review for native code. A package being installed is not the same as a package being trusted by every project.
 
-The native engine now launches computational-node providers from a model: a node's `implementation` block (`kind: "python"` or `kind: "cpp"`) is compiled into the execution plan, evaluated once per substep through `ProviderRuntime`, and checkpointed/restored across pause, resume and restart alongside the ordinary state vector. See [examples/providers/piControllerNode.py](../examples/providers/piControllerNode.py) and [examples/providers/piControlledTankProject.json](../examples/providers/piControlledTankProject.json) for a runnable example, and [examples/providers/accumulatorNode.py](../examples/providers/accumulatorNode.py) for the underlying wire-contract demonstration. A `cpp` node provider runs only through the in-process transport (`engine/src/providerInProcessNodeShim.cpp`, driving a new `KonjugateInProcessNodeProviderV1` ABI distinct from the relationship-shaped one) -- `providerWorker.cpp` has no node-provider protocol for C++ at all, so unlike a relationship provider there is deliberately no worker-process fallback; requesting one outside `ProviderExecutionMode::inProcess` fails clearly instead. Both kinds are written in the canvas under Program in the node editor (language, source from a template, inputs and outputs), as is an installed FMU wired into a node. The partitioned execution backend and plugin-packaged (as opposed to inline) node providers remain future work.
+The native engine now launches computational-node providers from a model: a node's `implementation` block (`kind: "python"` or `kind: "cpp"`) is compiled into the execution plan, evaluated once per substep through `ProviderRuntime`, and checkpointed/restored across pause, resume and restart alongside the ordinary state vector. See [examples/providers/piControllerNode.py](../examples/providers/piControllerNode.py) and [examples/providers/piControlledTankProject.json](../examples/providers/piControlledTankProject.json) for a runnable example, and [examples/providers/accumulatorNode.py](../examples/providers/accumulatorNode.py) for the underlying wire-contract demonstration. A `cpp` node provider runs only through the in-process transport (`engine/src/providerInProcessNodeShim.cpp`, driving a new `KonjugateInProcessNodeProviderV1` ABI distinct from the relationship-shaped one) -- `providerWorker.cpp` has no node-provider protocol for C++ at all, so unlike a relationship provider there is deliberately no worker-process fallback; requesting one outside `ProviderExecutionMode::inProcess` fails clearly instead. Both kinds are written in the canvas under Program in the node editor (language, source from a template, inputs and outputs), as is an installed FMU wired into a node. A plugin may give a node its program too, with settings ([Computational-node provider](#computational-node-provider)). The partitioned execution backend remains future work.
 
 ## Example
 
@@ -117,7 +117,7 @@ The current package archive tests and plugin resolver tests cover:
 - safe archive paths and manifest identities;
 - execution through the existing Python provider worker contract.
 
-Stateful (computational-node) providers and general FMI import are now implemented, but not as *plugin* kinds -- see [Computational-node provider](#computational-node-provider) below and [Project schema](projectSchema.md)'s `kind: "fmi"`. Remote services and hardware connectors remain future plugin kinds; plugin-*packaged* (as opposed to inline) computational-node providers remain future work too.
+Stateful (computational-node) providers are a plugin kind too: see [Computational-node provider](#computational-node-provider) below. General FMI import is the project schema's `kind: "fmi"` ([Project schema](projectSchema.md)), not a plugin kind. Remote services and hardware connectors remain future plugin kinds.
 
 ## Expanded plugin scope
 
@@ -129,7 +129,7 @@ The planned capability levels are:
 | --- | --- | --- |
 | Relationship provider | Stateless behavior on an edge or source term | Implemented |
 | Component provider | A reusable node/edge vocabulary with declared ports and defaults | Implemented |
-| Computational-node provider | A stateful component with lifecycle and checkpoint support | Implemented (Python, or C++ in-process only; inline source only) |
+| Computational-node provider | A stateful component with lifecycle and checkpoint support | Implemented (Python, or C++ in-process only; inline or a plugin's, with settings) |
 | Connector | Timestamped data from an approved device or external service | Planned |
 | Domain validator | Additional diagnostics that supplement native validation | Planned |
 | Visualization contribution | Read-only views synchronized with graph and result identity | Add-on API |
@@ -151,29 +151,50 @@ A computational-node provider should:
 
 The first implementation should keep physical state in Konjugate's ordinary state vector. Opaque provider-owned state should not be introduced until its checkpoint payload, versioning, integrity and restore behavior are implemented at the same time. A provider that cannot restore its internal state cannot support deterministic continuation, branching or migration between workers.
 
-The proposed node declaration is intentionally distinct from an edge:
+A plugin gives a node its program with a contribution of `providerKind: "computationalNode"` ([OpenFOAM and OpenMC plugins](proposals/solverPlugins.md), recommendations 1 to 3). Its `settings` declare what a person sets on the node's card, each with a `key` (lower camel case), a `label`, a `kind` (`text`, `number`, `choice`, `file` or `folder`) and, as it needs, a `unit`, a `default`, `choices` (`[{ "value": …, "label": "…" }]`, for a choice), `required` and a `description` shown as the field's tooltip. A file or folder has no default and is always required. Konjugate refuses a plugin whose settings are declared wrongly when it is installed, saying why.
+
+```json
+{
+    "providerId": "example.channelCase",
+    "name": "Heated channel case",
+    "providerKind": "computationalNode",
+    "apiVersion": 1,
+    "runtime": "python",
+    "entry": "channelCase.py",
+    "settings": [
+        { "key": "caseFolder", "label": "Case folder", "kind": "folder", "description": "The OpenFOAM case to run." },
+        { "key": "processes", "label": "Processes", "kind": "number", "default": 1 },
+        { "key": "solver", "label": "Solver", "kind": "choice", "choices": [{ "value": "buoyantFoam", "label": "buoyantFoam" }], "default": "buoyantFoam" }
+    ]
+}
+```
+
+A node that uses it names the program, pins the plugin's version and keeps its settings' values; its inputs and outputs are bound as any node program's are:
 
 ```json
 {
     "implementation": {
         "kind": "plugin",
-        "pluginId": "example.controlModels",
+        "pluginId": "example.solver",
         "pluginVersion": "1.0.0",
-        "providerId": "pidController",
+        "providerId": "example.channelCase",
         "providerKind": "computationalNode",
         "providerApiVersion": 1,
-        "inputs": [
-            { "key": "setpoint", "stateId": 12 },
-            { "key": "measurement", "stateId": 13 }
-        ],
-        "outputs": [
-            { "key": "command", "stateId": 14 }
-        ]
+        "settings": {
+            "caseFolder": { "path": "/Users/me/cases/heatedChannel", "relativePath": "cases/heatedChannel" },
+            "processes": 4
+        },
+        "bindings": [{ "key": "inletTemperature", "kind": "state", "stateId": 12 }],
+        "outputs": [{ "key": "heat", "stateId": 14, "setsValue": true }]
     }
 }
 ```
 
-The provider protocol will need capability negotiation and checkpoint/restore messages before this declaration can execute. Serial and thread-pool execution should be supported first; partition migration should follow only after provider ownership and concurrency guarantees are explicit.
+A file or folder is kept as a project's linked documents are: its absolute path, and its path from the project's folder when the project was saved. Before a run, Konjugate fills in the defaults of settings the node leaves out, looks for a file or folder from the project's folder first and at its absolute path second, and gives the program the absolute path it found. A required setting with no value, or a file or folder found in neither place, stops the run before it starts, naming the node and the setting. A plugin that is not installed at the version the node pins is said plainly, with what to do.
+
+The program reads its settings when it is made and again in `initialize()`: in Python `konjugate.program_settings()` (a read-only mapping) and `context.settings`; in C++ `konjugate::sdk::v1::programSettings()` (the settings' JSON text) and `context.settings`. Its `describe()` answers the ports for those settings, each with a key, a name and a unit, so ports may follow the settings: a case's patches, a count of outputs. Each distinct set of settings runs in a worker of its own (a library object of its own, in C++). The program runs from its own file in the installed plugin, so a Python program may import modules beside it in the package.
+
+On the node's card, Program › Plugin program lists the node programs installed plugins give. Choosing one shows its settings (a field for each, Choose… for a file or folder) and asks the program for its ports, with the engine's `describeNodeProgram` ([Engine command line](engineCli.md)). The node is then wired as an FMU's node is: an input for each input port, to bind to what it reads, and a state for each output port, set by the program. A change of settings that takes away a port the node reads or writes asks first. Settings name files and folders on a computer, so the web edition runs a plugin node program only when it has no settings. A node program from a plugin is in the older program format (version 1), and is stepped as an FMU is.
 
 ### Connectors
 

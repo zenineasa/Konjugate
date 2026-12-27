@@ -17891,6 +17891,129 @@ class Heater(Node):
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
 
+    // A plugin's node program (docs/proposals/solverPlugins.md, recommendations 1 to 3): installed from a .kjp, chosen under a node's Program,
+    // its settings on the card, a folder chosen in the system's dialog, its ports following its count, a change of settings that takes away
+    // outputs the node uses asked about (Cancel keeps the settings), and the node run with what the program read from its folder.
+    await run('a plugin\'s node program: its settings on the node\'s card, its ports following them, a change that drops used ports asked about, and a run', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'konjugate-interaction-plugin-node-'));
+        const packageId = 'interaction.solver';
+        const caseFolder = join(directory, 'channel case');
+        await mkdir(caseFolder);
+        await writeFile(join(caseFolder, 'gain.txt'), '2.5');
+        const program = [
+            'import os',
+            'from konjugate import NodeProvider, NodeProviderDescription, ScalarPort, program_settings',
+            '',
+            'class Case(NodeProvider):',
+            '    def __init__(self):',
+            '        self.settings = dict(program_settings())',
+            '        self.count = int(self.settings.get("count", 1))',
+            '    def describe(self):',
+            '        outputs = [ScalarPort(f"out{index}", f"Output {index}", "W") for index in range(self.count)]',
+            '        return NodeProviderDescription("interaction.case", "Case", [ScalarPort("drive", "Drive", "")], outputs)',
+            '    def initialize(self, context):',
+            '        with open(os.path.join(self.settings["caseFolder"], "gain.txt")) as file: self.gain = float(file.read())',
+            '    def evaluate(self, context, inputs, outputs):',
+            '        for index in range(self.count): outputs.add_gradient(f"out{index}", self.gain * (index + 1))',
+            '    def checkpoint(self):',
+            '        return b""',
+            '    def restore(self, payload):',
+            '        pass',
+            ''
+        ].join('\n');
+        const kjp = join(directory, 'solver.kjp');
+        await writeFile(kjp, createPackageArchive({
+            packageManifest: { format: 'konjugate-package', formatVersion: 1, packageType: 'plugin', packageId, name: 'Interaction Solver', version: '1.0.0', contents: { manifest: 'plugin.json' } },
+            contributionManifest: { pluginId: packageId, name: 'Interaction Solver', version: '1.0.0', apiVersion: 1, permissions: [], contributes: [
+                { providerId: 'interaction.case', name: 'Channel case', providerKind: 'computationalNode', apiVersion: 1, runtime: 'python', entry: 'case.py', settings: [
+                    { key: 'caseFolder', label: 'Case folder', kind: 'folder', description: 'The folder the case is in.' },
+                    { key: 'count', label: 'Outputs', kind: 'number', default: 1 }
+                ] }
+            ] },
+            files: { 'case.py': program }
+        }));
+        const implementation = () => evaluate(window, `window.__debugProject.serialize().nodes[0]?.implementation ?? null`);
+        try {
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'Plugin node.kjt')`);
+            await driver.answerDialogs({ open: kjp, button: tr('dialog.install') }, async () => {
+                await evaluate(window, `window.extensions.install()`);
+            });
+            await evaluate(window, `document.querySelector('#addButton').click(); document.querySelector('[data-add-kind="node"]').click()`);
+            await waitFor(window, `!document.querySelector('#nodeEditor').classList.contains('hidden')`, 'The new node\'s editor did not open.');
+            await waitFor(window, `!document.querySelector('#editNodeProgramKind option[value="plugin"]').hidden`, 'Plugin program is not offered when a plugin gives a node program.');
+            await evaluate(window, `(() => { const element = document.querySelector('#editNodeProgramKind'); element.value = 'plugin'; element.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            // The only plugin program installed is taken; its folder still to choose, which the card says.
+            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.providerId === 'interaction.case'`, 'The node did not take the plugin\'s program.');
+            await waitFor(window, `document.querySelector('#nodeProgramPluginStatus').textContent === ${trIn('cards.node.plugin.needsSettings', { settings: 'Case folder' })}`, 'The card does not say the folder is needed.');
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#nodeProgramPluginSettings .pluginNodeSetting')].map((row) => row.querySelector('span').textContent)`), ['Case folder', 'Outputs']);
+            // The folder, chosen: kept by its path, and the node wired to the program's ports, a state per output.
+            const asked = await driver.answerDialogs({ open: caseFolder }, async () => {
+                await evaluate(window, `document.querySelector('.pluginNodeSetting[data-key="caseFolder"] button').click()`);
+                await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.outputs?.length === 1`, 'The node was not wired to the program\'s ports.', 60000);
+            });
+            assert.equal(asked[0].title, tr('dialog.pluginSetting.chooseFolder', { setting: 'Case folder' }));
+            let wired = await implementation();
+            assert.equal(wired.settings.caseFolder.path, caseFolder);
+            assert.deepEqual(wired.bindings, [{ key: 'drive', kind: 'state', stateId: null }]);
+            let node = await evaluate(window, `window.__debugProject.serialize().nodes[0]`);
+            assert.deepEqual(node.states.map((state) => [state.symbol, state.name]), [['out0', 'Output 0']], 'The new node\'s untouched x gives way to the program\'s output.');
+            await waitFor(window, `document.querySelector('#nodeProgramPluginStatus').textContent === ${trIn('cards.node.plugin.ports', { inputs: 1, outputs: 1 })}`, 'The card does not say the ports.');
+            // Three outputs: the ports follow the setting.
+            await evaluate(window, `(() => { const field = document.querySelector('.pluginNodeSetting[data-key="count"] input'); field.value = '3'; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.outputs?.length === 3`, 'The ports did not follow the setting.', 60000);
+            wired = await implementation();
+            assert.equal(wired.settings.count, 3);
+            assert.deepEqual(wired.outputs.map((output) => output.key), ['out0', 'out1', 'out2']);
+            assert.equal(await evaluate(window, `document.querySelectorAll('#nodeProgramOutputs .nodeProgramRow').length`), 3);
+            assert.equal(await evaluate(window, `document.querySelector('#nodeProgramOutputs [data-field="key"]').value`), 'Output 0', 'An output is shown by the program\'s name for it.');
+            // drive reads out2's state, which stays the node's when the program no longer writes it (an output that sets a state's value
+            // cannot also be what the program reads).
+            const out2 = (await evaluate(window, `window.__debugProject.serialize().nodes[0]`)).states.find((state) => state.symbol === 'out2').id;
+            await evaluate(window, `(() => { const select = document.querySelector('#nodeProgramInputs [data-field="reads"]'); select.value = [...select.options].find((option) => option.value.endsWith(':${out2}'))?.value ?? ''; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await waitFor(window, `window.__debugProject.serialize().nodes[0].implementation.bindings[0].stateId === ${out2}`, 'drive was not bound.');
+            // Back to one output takes away out1 and out2, which write states: asked first, and Cancel keeps three.
+            const setOne = `(() => { const field = document.querySelector('.pluginNodeSetting[data-key="count"] input'); field.value = '1'; field.dispatchEvent(new Event('change', { bubbles: true })); })()`;
+            await evaluate(window, `(() => { window.__asked = []; window.confirm = (text) => { window.__asked.push(text); return false; }; })()`);
+            await evaluate(window, setOne);
+            await waitFor(window, `window.__asked.length === 1`, 'Taking away used outputs was not asked about.', 60000);
+            assert.equal(await evaluate(window, `window.__asked[0]`), tr('cards.node.plugin.dropsPorts', { node: node.name, ports: 'out1 and out2' }));
+            assert.equal((await implementation()).settings.count, 3, 'Cancel keeps the settings.');
+            await waitFor(window, `document.querySelector('.pluginNodeSetting[data-key="count"] input').value === '3'`, 'The card does not show the settings kept.');
+            await evaluate(window, `(() => { window.confirm = (text) => { window.__asked.push(text); return true; }; })()`);
+            await evaluate(window, setOne);
+            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.outputs?.length === 1`, 'OK did not change the settings.', 60000);
+            assert.equal((await implementation()).bindings[0].stateId, out2, 'What drive reads is kept.');
+            // Run: out0 is what the program read from its folder.
+            await openRunDialog(window);
+            await evaluate(window, `(() => {
+                for (const [id, value] of [['#runTargetTime', '0.3'], ['#runGlobalTimeStep', '0.1'], ['#runOutputInterval', '0.1']]) {
+                    const field = document.querySelector(id); field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            })()`);
+            await evaluate(window, `document.querySelector('#startRun').click()`);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The plugin node did not run.', 180000).catch(async (error) => {
+                throw new Error(`${error.message} The model's issues: ${await evaluate(window, `document.querySelector('#validationIssues').textContent`)}`);
+            });
+            node = await evaluate(window, `window.__debugProject.serialize().nodes[0]`);
+            const out0 = node.states.find((state) => state.symbol === 'out0').id;
+            assert.equal(await evaluate(window, `window.__debugSteering.result().samples.at(-1).states.find((state) => state.stateId === ${out0}).value`), 2.5);
+            await evaluate(window, `(() => {
+                document.querySelector('#closeResults').click();
+                document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
+            })()`);
+            // A project naming a plugin program this computer does not have keeps it as written, settings and all, and says it is not installed.
+            const fixture = JSON.parse(await decodeProjectFile(await readFile(join(process.cwd(), 'tests', 'fixtures', 'pluginNode', 'pluginNodeSettings.kjt'))));
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(fixture)}, 'Plugin node settings.kjt')`);
+            await settle(window, 'validation');
+            assert.deepEqual(await evaluate(window, `window.__debugProject.serialize().nodes[0].implementation`), fixture.nodes[0].implementation);
+            assert.match(await evaluate(window, `document.querySelector('#validationIssues').textContent`), trPattern('packages.plugin.notInstalled', { plugin: 'example.solver', version: '1.0.0' }, { within: true }));
+        } finally {
+            await leaveCleanProject();
+            await evaluate(window, `window.extensions.uninstall('plugin', ${pageLiteral(packageId)}, '1.0.0')`).catch(() => {});
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, { skip: driver.kind === 'playwright' && 'a plugin\'s node program runs in the desktop app only' });
+
     // FMUs are added to a model in one way (the single FMU workflow, stage 2): Extensions › Install… does not install one, picked or dropped
     // on its dialog, and says to use Add › FMU…, with a button that does; on the desktop that adds the FMU as a node, on the web it says
     // FMUs run in the desktop app.

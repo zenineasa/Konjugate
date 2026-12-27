@@ -133,7 +133,15 @@ enum class CppProviderArtifactKind { executable, sharedLibrary, nodeSharedLibrar
 // directory this caches under (see buildRoot below) is not itself versioned by Konjugate's own
 // version number. The compiler's identity, version and arguments are in the key too (nativeArtifactIdentity), so changing
 // compiler or flags builds again. This is a minimal first build pipeline: it does not yet run declared conformance tests.
-std::string buildCppProvider(const std::string& source, const ProviderConfiguration& config, CppProviderArtifactKind kind) {
+std::string buildCppProvider(const std::string& givenSource, const ProviderConfiguration& config, CppProviderArtifactKind kind) {
+    // A plugin's program arrives as its entry file's path (src/pluginResolver.mjs), an inline one as its text: a source that names a
+    // file is that file's text, as preparePythonProviderSource passes a path through.
+    std::string source = givenSource;
+    if (std::error_code fileError; givenSource.find('\n') == std::string::npos && std::filesystem::is_regular_file(givenSource, fileError) && !fileError) {
+        std::ifstream sourceStream(givenSource, std::ios::binary);
+        if (!sourceStream) throw std::runtime_error("Failed to read the C++ program at " + givenSource);
+        source.assign((std::istreambuf_iterator<char>(sourceStream)), std::istreambuf_iterator<char>());
+    }
     if (config.cppSdkPath.empty()) {
         throw std::runtime_error(
             "A C++ relationship provider requires providers.cpp.sdkPath to locate the Konjugate C++ SDK.");
@@ -227,6 +235,9 @@ public:
     // The input keys the program's describe() declares, once it has started (after sendInitialization()); empty when the
     // transport cannot tell, which only means no warning about an unbound input is given for it.
     virtual std::vector<std::string> declaredInputKeys() const { return {}; }
+    // A version 1 node program's ports with their names and units, as JSON {"inputs":[{"key","name","unit"}],"outputs":[...]}
+    // (docs/proposals/solverPlugins.md, recommendation 3); empty when the transport cannot say.
+    virtual std::string nodePorts() const { return {}; }
 
     // Throwing defaults: only PipeProviderBackend (the transport Python computational-node
     // providers always use) overrides these. SharedMemoryProviderBackend/InProcessProviderBackend
@@ -275,6 +286,8 @@ public:
 
     // A version 2 worker's description of its program, from the handshake (empty from a version 1 worker).
     const std::string& programDescription() const noexcept { return programDescription_; }
+    // A version 1 node program's ports with names and units, from the handshake (empty from a worker that does not send them).
+    const std::string& nodePorts() const noexcept { return nodePorts_; }
 
     // One request and its answer, for messages this class has no method for (version 2's).
     ProviderToEngine request(const EngineToProvider& message, const char* during) { return roundTrip(message, during); }
@@ -478,6 +491,7 @@ private:
         }
         for (const auto& key : resp.handshake().input_keys()) declaredInputKeys_.emplace_back(key);
         programDescription_ = std::string(resp.handshake().program_description());
+        nodePorts_ = std::string(resp.handshake().node_ports());
     }
 
     void send(const google::protobuf::MessageLite& message) {
@@ -524,6 +538,7 @@ private:
     std::string sourcePath_;
     std::uint32_t apiVersion_ = 1;
     std::string programDescription_;
+    std::string nodePorts_;
     std::unique_ptr<ChildProcess> process_;
     std::vector<std::string> declaredInputKeys_;
 };
@@ -531,8 +546,16 @@ private:
 class PipeProviderBackend final : public ProviderBackend {
 public:
     PipeProviderBackend(std::string processKey, ContributionImplementation implementation,
-                        std::string sourcePath, const ProviderConfiguration& config)
-        : channel_(std::move(processKey), implementation, std::move(sourcePath), config) {}
+                        std::string sourcePath, const ProviderConfiguration& config, const std::string& settings = {})
+        : channel_(std::move(processKey), implementation, std::move(sourcePath), config, settingsEnvironment(settings)) {}
+
+    // A version 1 node program's settings reach its worker as it starts, so its describe() can follow them (konjugate.program_settings()).
+    static std::vector<std::pair<std::string, std::string>> settingsEnvironment(const std::string& settings) {
+        if (settings.empty()) return {};
+        return {{"KONJUGATE_PROGRAM_SETTINGS", settings}};
+    }
+
+    std::string nodePorts() const override { return channel_.nodePorts(); }
 
     void addInstance(std::uint64_t instanceId, const std::vector<CompiledBinding>& bindings) override {
         auto* inst = initializeReq_.add_instances();
@@ -942,11 +965,16 @@ private:
 // evaluateNode/requestCheckpoint/requestRestore rather than evaluateBatch.
 class InProcessNodeProviderBackend final : public ProviderBackend {
 public:
-    InProcessNodeProviderBackend(std::string processKey, std::string libraryPath, const ProviderConfiguration& config)
+    InProcessNodeProviderBackend(std::string processKey, std::string libraryPath, const ProviderConfiguration& config,
+                                 const std::string& settings = {})
         : processKey_(std::move(processKey)) {
         static_cast<void>(config);
         loadLibrary(libraryPath);
-        instance_ = vtable_->create();
+        if (!settings.empty() && !createWithSettings_) {
+            unloadLibrary();
+            throw std::runtime_error("This node program was built before node programs took settings: build it again to give it its settings.");
+        }
+        instance_ = settings.empty() ? vtable_->create() : createWithSettings_(settings.c_str());
         if (!instance_) {
             const std::string message = vtable_->lastError(nullptr);
             unloadLibrary();
@@ -955,6 +983,8 @@ public:
     }
 
     ~InProcessNodeProviderBackend() override { unload(); }
+
+    std::string nodePorts() const override { return ports_ ? std::string(ports_(instance_)) : std::string(); }
 
     void addInstance(std::uint64_t instanceId, const std::vector<CompiledBinding>& bindings) override {
         std::vector<std::string> keys;
@@ -1071,6 +1101,9 @@ private:
             ::GetProcAddress(handle_, kKonjugateInProcessNodeProviderEntryPoint));
         initialOutputs_ = reinterpret_cast<KonjugateInProcessNodeInitialOutputsV1Fn>(
             ::GetProcAddress(handle_, kKonjugateInProcessNodeInitialOutputsEntryPoint));
+        createWithSettings_ = reinterpret_cast<KonjugateInProcessNodeCreateWithSettingsV1Fn>(
+            ::GetProcAddress(handle_, kKonjugateInProcessNodeCreateWithSettingsEntryPoint));
+        ports_ = reinterpret_cast<KonjugateInProcessNodePortsV1Fn>(::GetProcAddress(handle_, kKonjugateInProcessNodePortsEntryPoint));
 #else
         handle_ = ::dlopen(path.c_str(), RTLD_LOCAL | RTLD_NOW);
         if (!handle_) {
@@ -1082,6 +1115,10 @@ private:
         // Optional: a library built before it was added has none, and its nodes start as they did.
         initialOutputs_ = reinterpret_cast<KonjugateInProcessNodeInitialOutputsV1Fn>(
             ::dlsym(handle_, kKonjugateInProcessNodeInitialOutputsEntryPoint));
+        // Optional too: settings and the ports' names and units (docs/proposals/solverPlugins.md, recommendations 2 and 3).
+        createWithSettings_ = reinterpret_cast<KonjugateInProcessNodeCreateWithSettingsV1Fn>(
+            ::dlsym(handle_, kKonjugateInProcessNodeCreateWithSettingsEntryPoint));
+        ports_ = reinterpret_cast<KonjugateInProcessNodePortsV1Fn>(::dlsym(handle_, kKonjugateInProcessNodePortsEntryPoint));
 #endif
         if (!entryPoint) {
             unloadLibrary();
@@ -1115,6 +1152,8 @@ private:
     std::string processKey_;
     const KonjugateInProcessNodeProviderV1* vtable_ = nullptr;
     KonjugateInProcessNodeInitialOutputsV1Fn initialOutputs_ = nullptr;
+    KonjugateInProcessNodeCreateWithSettingsV1Fn createWithSettings_ = nullptr;
+    KonjugateInProcessNodePortsV1Fn ports_ = nullptr;
     void* instance_ = nullptr;
 #ifdef _WIN32
     HMODULE handle_ = nullptr;
@@ -2780,14 +2819,14 @@ namespace {
 // falling through into pipe/shared-memory code that doesn't understand it.
 std::unique_ptr<ProviderBackend> createProviderBackend(const std::string& key, ContributionImplementation implementation,
                                                         const std::string& providerSource, const ProviderConfiguration& config,
-                                                        bool isNodeShaped) {
+                                                        bool isNodeShaped, const std::string& settings = {}) {
     if (implementation == ContributionImplementation::cppProvider && isNodeShaped) {
         if (config.executionMode != ProviderExecutionMode::inProcess) {
             throw std::runtime_error(
                 "C++ computational-node provider '" + key + "' requires the in-process provider execution mode.");
         }
         const auto libraryPath = buildCppProvider(providerSource, config, CppProviderArtifactKind::nodeSharedLibrary);
-        return std::make_unique<InProcessNodeProviderBackend>(key, libraryPath, config);
+        return std::make_unique<InProcessNodeProviderBackend>(key, libraryPath, config, settings);
     }
     if (implementation == ContributionImplementation::cppProvider) {
         if (config.executionMode == ProviderExecutionMode::inProcess) {
@@ -2817,6 +2856,8 @@ std::unique_ptr<ProviderBackend> createProviderBackend(const std::string& key, C
     // bridge instead, passing providerSource directly rather than writing it to a file: there is
     // no separate process that needs a real path argument here.
     if (implementation != ContributionImplementation::cppProvider) {
+        // A node program's settings name files and folders on a computer, which a browser tab cannot reach.
+        if (!settings.empty()) throw std::runtime_error("A node program with settings runs only in the desktop app.");
         return std::make_unique<WasmPyodideProviderBackend>(key, providerSource);
     }
     // Relationship-shaped C++ providers route to the WASM/Wasmer bridge (see
@@ -2834,7 +2875,7 @@ std::unique_ptr<ProviderBackend> createProviderBackend(const std::string& key, C
     const auto launchPath = implementation == ContributionImplementation::cppProvider
         ? buildCppProvider(providerSource, config, CppProviderArtifactKind::executable)
         : preparePythonProviderSource(providerSource, config);
-    return std::make_unique<PipeProviderBackend>(key, implementation, launchPath, config);
+    return std::make_unique<PipeProviderBackend>(key, implementation, launchPath, config, settings);
 }
 
 // A version 2 program's backend (process keys "cpp2:" and "py2:"). C++ runs in-process whatever the execution mode, as C++ node programs
@@ -2992,7 +3033,7 @@ void ProviderRuntime::initialize(const ExecutionPlan& plan) {
             const auto& key = task.providerProcessKeyCache;
             auto& proc = processes_[key];
             if (!proc) {
-                proc = createProviderBackend(key, task.implementation, task.providerSource, configuration_, true);
+                proc = createProviderBackend(key, task.implementation, task.providerSource, configuration_, true, task.providerSettings);
             }
 
             const std::uint64_t instanceId = nextInstanceId_++;
@@ -3627,6 +3668,32 @@ std::string checkProgram(const std::string& kind, const std::string& source, con
 std::string testProgram(const std::string& kind, const std::string& source, const ProviderConfiguration& configuration,
                         const std::unordered_map<std::string, double>& givenInputs, double time, const ProgramTestRequest& test) {
     return runProgramCheck(kind, source, configuration, givenInputs, time, &test);
+}
+
+std::string describeNodeProgram(const std::string& kind, const std::string& source, const ProviderConfiguration& configuration,
+                                const std::string& settings) {
+    std::vector<std::string> problems;
+    std::string ports;
+    try {
+        refuseCppProgramOnWeb(kind);
+        const auto implementation = kind == "cpp" ? ContributionImplementation::cppProvider : ContributionImplementation::pythonProvider;
+        const auto key = std::string(kind == "cpp" ? "cpp:" : "py:") + source + (settings.empty() ? "" : "\nsettings:" + settings);
+        auto backend = createProviderBackend(key, implementation, source, configuration, true, settings);
+        ports = backend->nodePorts();
+        backend->shutdown();
+        if (ports.empty()) problems.emplace_back("This node program did not say its ports' names and units.");
+    } catch (const std::exception& error) {
+        problems.emplace_back(error.what());
+    }
+    std::string json = "{\"ok\":" + std::string(problems.empty() ? "true" : "false") + ",\"language\":" + jsonString(kind == "cpp" ? "cpp" : "python");
+    // The ports' JSON is the program's own {"inputs":[...],"outputs":[...]}: its members are spliced in.
+    if (!ports.empty() && ports.front() == '{' && ports.back() == '}' && ports.size() > 2) json += "," + ports.substr(1, ports.size() - 2);
+    else json += ",\"inputs\":[],\"outputs\":[]";
+    json += ",\"problems\":[";
+    for (std::size_t index = 0; index < problems.size(); ++index) {
+        json += std::string(index ? "," : "") + "{\"message\":" + jsonString(problems[index]) + ",\"line\":" + jsonLine(problemLine(problems[index])) + "}";
+    }
+    return json + "]}";
 }
 
 std::string describeProgram(const std::string& kind, const std::string& source, const ProviderConfiguration& configuration, const ProgramPortUnits& ports,

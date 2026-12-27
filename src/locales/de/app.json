@@ -106,6 +106,8 @@
     "dialog.package.reviewTitle": "Paketinstallation prüfen",
     "dialog.package.type": "Typ: {type}",
     "dialog.placeComponent": "Komponente aus Datei platzieren",
+    "dialog.pluginSetting.chooseFile": "Die Datei für {setting} wählen",
+    "dialog.pluginSetting.chooseFolder": "Den Ordner für {setting} wählen",
     "dialog.saveCertificate": "Zertifikat des Push-Dienstes speichern",
     "dialog.saveComponent": "Komponentendatei speichern",
     "dialog.saveComponentMessage": "Das Subsystem wird mit dieser Datei verknüpft: Ändern Sie es später mit „In neuem Fenster öffnen“, oder lösen Sie es mit „Trennen“.",

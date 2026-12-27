@@ -35,9 +35,20 @@ struct NodeProviderDescription {
     std::vector<ScalarPort> outputs;
 };
 
+// A node program's settings (docs/proposals/solverPlugins.md, recommendation 2): what its node's `implementation.settings` holds, as a
+// JSON object ("{}" when it has none), a file or folder setting already an absolute path. The same text programSettings() returns.
 struct InitializationContext {
     std::uint64_t instanceId = 0;
+    std::string settings = "{}";
 };
+
+// The settings of the program being made, readable in its constructor and describe() as well as initialize(), so its ports may follow
+// them: set by Konjugate around each createNodeProvider() call, "{}" outside one or for a program with none.
+inline std::string& programSettingsStorage() {
+    thread_local std::string settings = "{}";
+    return settings;
+}
+inline const std::string& programSettings() { return programSettingsStorage(); }
 
 class InputView {
 public:

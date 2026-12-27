@@ -79,7 +79,7 @@ test('leaves models without plugin references unchanged', async () => {
 test('rejects an uninstalled or version-mismatched plugin', async () => {
     await assert.rejects(
         resolveInstalledPlugins(model, { pluginDirectory: '/missing' }),
-        (error) => error instanceof PluginResolutionError && error.code === 'PLUGIN_MANIFEST_INVALID'
+        (error) => error instanceof PluginResolutionError && error.code === 'PLUGIN_NOT_INSTALLED' && /example\.helloProvider 0\.1\.0 is not installed/.test(error.message)
     );
 });
 
@@ -103,6 +103,92 @@ test('rejects a plugin provider with a missing entry', async () => {
             resolveInstalledPlugins(model, { pluginDirectory: root }),
             (error) => error instanceof PluginResolutionError && error.code === 'PLUGIN_ENTRY_MISSING'
         );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+// A plugin node provider (docs/proposals/solverPlugins.md, recommendations 1 and 2): resolved on a node's own program, with its settings'
+// defaults, a folder found from the project's folder first and its absolute path second, and refused, naming the node, when a folder is
+// missing or a required setting has no value; a node provider is never a relationship's, nor a relationship provider a node's.
+const nodePluginManifest = {
+    pluginId: 'example.solver', name: 'Solver', version: '1.0.0', apiVersion: 1,
+    contributes: [
+        { providerId: 'example.case', providerKind: 'computationalNode', apiVersion: 1, runtime: 'python', entry: 'case.py', settings: [
+            { key: 'caseFolder', label: 'Case folder', kind: 'folder' },
+            { key: 'processes', label: 'Processes', kind: 'number', default: 1 },
+            { key: 'solver', label: 'Solver', kind: 'choice', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], default: 'a' },
+            { key: 'title', label: 'Title', kind: 'text', required: true }
+        ] },
+        { providerId: 'example.term', apiVersion: 1, runtime: 'python', entry: 'case.py' }
+    ]
+};
+
+async function installNodeFixture(root) {
+    const directory = join(root, 'plugins', nodePluginManifest.pluginId, nodePluginManifest.version);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'plugin.json'), JSON.stringify(nodePluginManifest));
+    await writeFile(join(directory, 'case.py'), 'node provider source');
+}
+
+const nodeModel = (settings, providerId = 'example.case') => ({
+    format: 'konjugate', version: 1, edges: [],
+    nodes: [{ id: 1, name: 'Heated channel', sourceTerms: [], implementation: {
+        kind: 'plugin', pluginId: 'example.solver', pluginVersion: '1.0.0', providerId, providerKind: 'computationalNode', settings,
+        bindings: [], outputs: []
+    } }]
+});
+
+test('resolves a plugin node provider with its settings, a folder found from the project folder first', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'konjugate-plugin-'));
+    try {
+        await installNodeFixture(root);
+        const project = join(root, 'project');
+        await mkdir(join(project, 'cases', 'channel'), { recursive: true });
+        const elsewhere = join(root, 'elsewhere');
+        await mkdir(elsewhere);
+        // The relative path is found, though the absolute one points elsewhere: a project moved with its case keeps working.
+        const resolved = JSON.parse(await resolveInstalledPlugins(nodeModel({ caseFolder: { path: elsewhere, relativePath: 'cases/channel' }, title: 'Run 1' }),
+            { pluginDirectory: root, projectDirectory: project }));
+        const implementation = resolved.nodes[0].implementation;
+        assert.equal(implementation.kind, 'python');
+        assert.equal(implementation.source, join(root, 'plugins', 'example.solver', '1.0.0', 'case.py'));
+        assert.deepEqual(implementation.settings, { caseFolder: join(project, 'cases', 'channel'), processes: 1, solver: 'a', title: 'Run 1' });
+        // With the relative path gone, the absolute one is used.
+        const absolute = JSON.parse(await resolveInstalledPlugins(nodeModel({ caseFolder: { path: elsewhere, relativePath: 'moved/away' }, title: 'Run 1', processes: 4 }),
+            { pluginDirectory: root, projectDirectory: project }));
+        assert.equal(absolute.nodes[0].implementation.settings.caseFolder, elsewhere);
+        assert.equal(absolute.nodes[0].implementation.settings.processes, 4);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test('refuses a plugin node whose folder is missing or whose required setting is empty, naming the node', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'konjugate-plugin-'));
+    try {
+        await installNodeFixture(root);
+        await assert.rejects(resolveInstalledPlugins(nodeModel({ caseFolder: { path: join(root, 'none'), relativePath: 'none' }, title: 'x' }), { pluginDirectory: root, projectDirectory: root }),
+            (error) => error instanceof PluginResolutionError && error.code === 'PLUGIN_SETTING_NOT_FOUND' && error.message.includes('Heated channel') && error.message.includes('Case folder'));
+        await assert.rejects(resolveInstalledPlugins(nodeModel({ caseFolder: { path: root, relativePath: '.' } }), { pluginDirectory: root, projectDirectory: root }),
+            (error) => error.code === 'PLUGIN_SETTING_MISSING' && error.message.includes('Heated channel') && error.message.includes('Title'));
+        // A file where a folder is wanted is not it.
+        await writeFile(join(root, 'aFile'), '');
+        await assert.rejects(resolveInstalledPlugins(nodeModel({ caseFolder: { path: join(root, 'aFile') }, title: 'x' }), { pluginDirectory: root }),
+            (error) => error.code === 'PLUGIN_SETTING_NOT_FOUND');
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test('a node provider runs only a node, and a relationship provider never one', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'konjugate-plugin-'));
+    try {
+        await installNodeFixture(root);
+        await assert.rejects(resolveInstalledPlugins(nodeModel({}, 'example.term'), { pluginDirectory: root }), (error) => error.code === 'PLUGIN_PROVIDER_MISSING');
+        const termModel = { format: 'konjugate', version: 1, edges: [], nodes: [{ id: 1, sourceTerms: [{ id: 2, implementation: {
+            kind: 'plugin', pluginId: 'example.solver', pluginVersion: '1.0.0', providerId: 'example.case' } }] }] };
+        await assert.rejects(resolveInstalledPlugins(termModel, { pluginDirectory: root }), (error) => error.code === 'PLUGIN_PROVIDER_MISSING');
     } finally {
         await rm(root, { recursive: true, force: true });
     }

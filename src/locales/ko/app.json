@@ -106,6 +106,8 @@
     "dialog.package.reviewTitle": "패키지 설치 검토",
     "dialog.package.type": "유형: {type}",
     "dialog.placeComponent": "파일에서 컴포넌트 배치",
+    "dialog.pluginSetting.chooseFile": "{setting}의 파일 선택",
+    "dialog.pluginSetting.chooseFolder": "{setting}의 폴더 선택",
     "dialog.saveCertificate": "푸시 서비스 인증서 저장",
     "dialog.saveComponent": "컴포넌트 파일 저장",
     "dialog.saveComponentMessage": "서브시스템이 이 파일에 연결됩니다: 나중에 새 창에서 열기로 바꾸거나, 분리하여 따로 유지하십시오.",

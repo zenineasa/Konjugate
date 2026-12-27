@@ -5,6 +5,7 @@
 // installer (packageArchive.mjs) and the web edition's (webPackageStore.mjs) run the same checks and a package is accepted or
 // refused identically by both.
 
+import { settingDeclarationProblem } from './nodeProgramSettings.mjs';
 import { strFromU8, unzipSync } from 'fflate';
 import { validateAddonManifest } from './addonHost.mjs';
 import { compareVersions } from './versionCompare.mjs';
@@ -211,9 +212,13 @@ export function inspectPackageArchive(archive, { extension = null, appVersion = 
                     if (!files[contribution[optional]]) throw new PackageArchiveError('packages.exampleFile', { field: optional, path: contribution[optional] }, 'MISSING_ENTRY');
                 }
             } else {
-                if (!contribution.providerId || contribution.apiVersion !== 1 || !['cpp', 'python'].includes(contribution.runtime)) {
+                if (!contribution.providerId || contribution.apiVersion !== 1 || !['cpp', 'python'].includes(contribution.runtime)
+                    || (contribution.providerKind !== undefined && !['relationship', 'computationalNode'].includes(contribution.providerKind))) {
                     throw new PackageArchiveError('packages.providerContribution', {}, 'INVALID_MANIFEST');
                 }
+                // A node provider's settings (docs/proposals/solverPlugins.md, recommendation 2), said wrong in the author's words.
+                const problem = settingDeclarationProblem(contribution);
+                if (problem) throw new PackageArchiveError('packages.providerSettings', { reason: problem }, 'INVALID_MANIFEST');
             }
             safeArchivePath(contribution.entry);
             if (!files[contribution.entry]) throw new PackageArchiveError('packages.entryMissing', { path: contribution.entry }, 'MISSING_ENTRY');

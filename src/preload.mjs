@@ -266,6 +266,8 @@ contextBridge.exposeInMainWorld('extensions', {
     list: () => ipcRenderer.invoke('packageList'),
     // An installed FMU's input and output ports, for wiring it into a node.
     fmuPorts: (guid, version) => ipcRenderer.invoke('packageFmuPorts', { guid, version }),
+    pluginNodeDescribe: (implementation, nodeName) => ipcRenderer.invoke('pluginNodeDescribe', { implementation, nodeName }),
+    pluginNodeChoosePath: (kind, label) => ipcRenderer.invoke('pluginNodeChoosePath', { kind, label }),
     install: () => ipcRenderer.invoke('packageInstall'),
     // A .kja or .kjp opened from outside (src/fileTypes.mjs): offered to this window by a token, installed through the same review.
     onInstallAsked: (callback) => ipcRenderer.on('packageInstallAsked', (_event, request) => callback(request)),

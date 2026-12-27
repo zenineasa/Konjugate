@@ -245,5 +245,7 @@
     "notices.exportSsp.compareGone": "A status line when Open it and compare could not open the SSP just exported (for example because it was moved).",
     "notices.exportSsp.running": "The title of the Open it and compare panel while both runs are going. {model} is the original project's name.",
     "notices.exportSsp.runFailed": "The title of the Open it and compare panel when a run failed; the error follows on the next line.",
-    "notices.exportSsp.projectIncluded": "A line of the panel after an SSP export with Include the Konjugate project on. extra/com.konjugate/ is a folder name inside the file; keep it."
+    "notices.exportSsp.projectIncluded": "A line of the panel after an SSP export with Include the Konjugate project on. extra/com.konjugate/ is a folder name inside the file; keep it.",
+    "dialog.pluginSetting.chooseFile": "The title of the dialog that chooses a file or folder for a plugin program's setting on a node's card. {setting} is the setting's label, such as \"Case folder\".",
+    "dialog.pluginSetting.chooseFolder": "The title of the dialog that chooses a file or folder for a plugin program's setting on a node's card. {setting} is the setting's label, such as \"Case folder\"."
 }

@@ -331,6 +331,7 @@
     "nodeProgram.connection.transformUnits": "변환: {transform} ({from} → {to})",
     "nodeProgram.error.addOutput": "출력을 추가하십시오: 프로그램은 노드의 상태를 하나 이상 바꿉니다.",
     "nodeProgram.error.chooseFmu": "설치된 FMU를 선택하십시오.",
+    "nodeProgram.error.choosePlugin": "플러그인 프로그램을 고르십시오.",
     "nodeProgram.error.chooseReads": "이 입력이 읽을 것을 선택하십시오.",
     "nodeProgram.error.chooseState": "이 출력이 바꿀 이 노드의 상태를 선택하십시오.",
     "nodeProgram.error.giveNumber": "이 입력에 숫자를 주십시오.",

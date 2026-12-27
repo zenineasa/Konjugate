@@ -1447,6 +1447,7 @@
                     <option value="python" data-i18n="cards.node.pythonProgram">Python program</option>
                     <option value="cpp" data-i18n="cards.node.cProgram">C++ program</option>
                     <option value="fmi" data-i18n="cards.node.installedFmu">Installed FMU</option>
+                    <option value="plugin" data-i18n="cards.node.pluginProgram" hidden>Plugin program</option>
                 </select></label>
                 <p id="editNodeProgramHint" class="builderHint" data-i18n="cards.node.editNodeProgramHint">A program computes this node's states itself, once per substep, beside its own equations: it reads any node's states and shared parameters, and keeps state of its own across checkpoints.</p>
                 <div id="nodeProgramFields" hidden>
@@ -1459,6 +1460,13 @@
                         <!-- Where the FMU is kept: in the project's file, or linked to the library, and Replace FMU… (stage 8 of
                              docs/proposals/fmuImportWorkflow.md). -->
                         <p id="nodeProgramFmuKeep" class="builderHint fmuKeep" hidden><span id="nodeProgramFmuKeepText"></span> <button id="nodeProgramFmuKeepToggle" type="button"></button> <button id="nodeProgramFmuReplace" type="button" data-i18n="cards.node.nodeProgramFmuReplace">Replace FMU…</button></p>
+                    </div>
+                    <!-- A plugin's node program (docs/proposals/solverPlugins.md, recommendations 1 to 3): its settings, and its ports for them. -->
+                    <div id="nodeProgramPluginFields" hidden>
+                        <label class="editorField"><span data-i18n="cards.node.plugin.provider">Plugin program</span><select id="editNodeProgramPlugin"></select></label>
+                        <p class="builderHint" data-i18n="cards.node.plugin.hint">Its settings say what it runs, and its inputs and outputs follow them. Each output is a state of this node, set by the program.</p>
+                        <div id="nodeProgramPluginSettings" class="pluginNodeSettings"></div>
+                        <p id="nodeProgramPluginStatus" class="builderHint" role="status"></p>
                     </div>
                     <div id="nodeFittedVersion" class="fittedVersionBlock" hidden></div>
                     <h3 data-i18n="cards.node.inputs">Inputs <button id="editAddNodeProgramInput" type="button" title="Add an input" data-i18n-attr="title:cards.node.editAddNodeProgramInputTitle">＋</button></h3>

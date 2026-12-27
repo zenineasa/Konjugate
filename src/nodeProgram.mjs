@@ -133,7 +133,10 @@ export function nodeProgramErrors(implementation, node, nodes, sharedParameters)
         if (!ownStates.has(output.stateId)) errors.push(t('nodeProgram.error.chooseState'));
         result.outputs.push(errors);
     }
-    if (!(implementation.outputs ?? []).length) result.errors.push(t('nodeProgram.error.addOutput'));
+    // A plugin program's outputs are its ports, which its card says it is waiting for; it needs only to be chosen.
+    if (implementation.kind === 'plugin') {
+        if (!(implementation.pluginId && implementation.providerId)) result.errors.push(t('nodeProgram.error.choosePlugin'));
+    } else if (!(implementation.outputs ?? []).length) result.errors.push(t('nodeProgram.error.addOutput'));
     if (implementation.kind === 'fmi' && !(implementation.fmuId && implementation.fmuVersion)) result.errors.push(t('nodeProgram.error.chooseFmu'));
     return result;
 }
@@ -296,6 +299,68 @@ export function documentRequires(previous, nodes, portsFor = () => null, edges =
 export const newNodeName = () => t('cards.node.defaultName');
 export const isNewNodeName = (name) => name === newNodeName() || name === englishText('cards.node.defaultName');
 
+// Each output port's state: the one the node's earlier wiring wrote under the port's key, else a state of the port's key as its symbol, else
+// a new state named after the port. The untouched state a new node starts with (`removableStateIds`) is never taken for an output, even
+// one of the same symbol (Dahlquist's x): the output's state starts where the program starts it. An FMU's output sets its state's value;
+// a plugin's (`namedByKey`, a port with no name named by its key) keeps whether it set the value or the rate, and a new one sets the value.
+function outputStatesFor(definition, previous, portOutputs, { newId, removableStateIds = [], makeState = (state) => state, namedByKey = false }) {
+    const removable = new Set(removableStateIds);
+    const states = (definition.states ?? []).filter((state) => !removable.has(state.id));
+    const previousOutput = new Map((previous?.outputs ?? []).map((output) => [output.key, output]));
+    const used = new Set();
+    const symbols = new Set(states.map((state) => state.symbol));
+    const outputs = (portOutputs ?? []).map((port) => {
+        const earlier = states.find((state) => state.id === previousOutput.get(port.key)?.stateId && !used.has(state.id))
+            ?? states.find((state) => state.symbol === port.key && !used.has(state.id));
+        let state = earlier;
+        if (!state) {
+            let symbol = port.key;
+            for (let suffix = 2; symbols.has(symbol); suffix += 1) symbol = `${port.key}${suffix}`;
+            symbols.add(symbol);
+            state = makeState({ id: newId(), name: namedByKey ? port.name || port.key : port.name, symbol, initialValue: Number.isFinite(port.start) ? port.start : 0, unit: port.unit ?? '' });
+            states.push(state);
+        }
+        used.add(state.id);
+        // An output without setsValue adds to its state's rate (docs/projectSchema.md).
+        const setsValue = !namedByKey || !previousOutput.has(port.key) || previousOutput.get(port.key).setsValue === true;
+        return { key: port.key, stateId: state.id, ...(setsValue ? { setsValue: true } : {}) };
+    });
+    return { states, outputs };
+}
+
+// A plugin's node program wired into a node (docs/proposals/solverPlugins.md, recommendation 3), as an FMU is: one input per port the program
+// describes for its settings, keeping what the node's earlier wiring read under the same key, and one output per output port, each a state
+// of the node. `reference` is { pluginId, pluginVersion, providerId }; `settings` the node's values.
+export function pluginNodeFromPorts(definition, { reference, settings, ports, newId, removableStateIds = [], makeState = (state) => state }) {
+    const previous = definition.implementation?.kind === 'plugin' ? definition.implementation : null;
+    const bindings = new Map((previous?.bindings ?? []).map((binding) => [binding.key, binding]));
+    const { states, outputs } = outputStatesFor(definition, previous, ports.outputs, { newId, removableStateIds, makeState, namedByKey: true });
+    const implementation = {
+        kind: 'plugin', pluginId: reference.pluginId, pluginVersion: reference.pluginVersion, providerId: reference.providerId, providerKind: 'computationalNode',
+        providerApiVersion: 1,
+        ...(settings && Object.keys(settings).length ? { settings } : {}),
+        bindings: (ports.inputs ?? []).map(({ key }) => {
+            const earlier = bindings.get(key);
+            return earlier ? { ...earlier, key } : { key, kind: 'state', stateId: null };
+        }),
+        outputs,
+        ...(previous?.updates ? { updates: previous.updates } : {})
+    };
+    return { states, implementation };
+}
+
+// The ports a node's wiring uses that `ports` no longer has: an input that reads something, and an output that writes a state. A change of
+// settings that drops one asks first, as a linked component's interface change does.
+export function droppedBoundPorts(implementation, ports) {
+    const inputs = new Set((ports?.inputs ?? []).map((port) => port.key));
+    const outputs = new Set((ports?.outputs ?? []).map((port) => port.key));
+    const reads = (binding) => binding.kind === 'value' || (binding.kind === 'parameter' ? binding.sharedParameterId !== undefined && binding.sharedParameterId !== null : binding.stateId !== undefined && binding.stateId !== null);
+    return [
+        ...(implementation?.bindings ?? []).filter((binding) => !inputs.has(binding.key) && reads(binding)).map((binding) => binding.key),
+        ...(implementation?.outputs ?? []).filter((output) => !outputs.has(output.key) && output.stateId !== undefined && output.stateId !== null).map((output) => output.key)
+    ];
+}
+
 export function fmiNodeFromPorts(definition, { guid, version, ports, newId, removableStateIds = [], makeState = (state) => state, takenNames = [] }) {
     const previous = definition.implementation?.kind === 'fmi' ? definition.implementation : null;
     const implementation = fmiImplementation(guid, version, ports, previous);
@@ -305,27 +370,8 @@ export function fmiNodeFromPorts(definition, { guid, version, ports, newId, remo
         implementation.fmuSha256 = ports.about.archiveSha256;
         if (previous?.fmuLink || (!previous?.fmuSha256 && ports.about.archiveBytes > fmuKeepLimitBytes)) implementation.fmuLink = true;
     }
-    const removable = new Set(removableStateIds);
-    // The untouched state a new node starts with is never taken for an output, even one of the same symbol (Dahlquist's x):
-    // the output's state starts where the FMU starts it.
-    const states = (definition.states ?? []).filter((state) => !removable.has(state.id));
-    const previousOutputState = new Map((previous?.outputs ?? []).map((output) => [output.key, output.stateId]));
-    const used = new Set();
-    const symbols = new Set(states.map((state) => state.symbol));
-    implementation.outputs = (ports.outputs ?? []).map((port) => {
-        const earlier = states.find((state) => state.id === previousOutputState.get(port.key) && !used.has(state.id))
-            ?? states.find((state) => state.symbol === port.key && !used.has(state.id));
-        let state = earlier;
-        if (!state) {
-            let symbol = port.key;
-            for (let suffix = 2; symbols.has(symbol); suffix += 1) symbol = `${port.key}${suffix}`;
-            symbols.add(symbol);
-            state = makeState({ id: newId(), name: port.name, symbol, initialValue: Number.isFinite(port.start) ? port.start : 0, unit: port.unit ?? '' });
-            states.push(state);
-        }
-        used.add(state.id);
-        return { key: port.key, stateId: state.id, setsValue: true };
-    });
+    const { states, outputs } = outputStatesFor(definition, previous, ports.outputs, { newId, removableStateIds, makeState });
+    implementation.outputs = outputs;
     return {
         states,
         implementation,

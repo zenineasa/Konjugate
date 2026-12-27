@@ -10,17 +10,20 @@ remains standard-library-only.
 """
 
 import importlib.util
+import json
 import struct
 import sys
 from pathlib import Path
 
 from konjugate import (
     EvaluationContext,
+    InitializationContext,
     InputView,
     NodeOutputCollector,
     NodeProvider,
     OutputCollector,
     RelationshipProvider,
+    program_settings,
 )
 
 # ── Minimal protobuf wire-format helpers ─────────────────────────────────────
@@ -223,6 +226,9 @@ def _encode_node_handshake_response(description):
     payload += _encode_varint_field(3, 2) + _encode_length_delimited(4, description.provider_id)
     for port in description.inputs: payload += _encode_length_delimited(5, port.key)
     for port in description.outputs: payload += _encode_length_delimited(8, port.key)
+    ports = {"inputs": [{"key": p.key, "name": p.name, "unit": p.unit} for p in description.inputs],
+             "outputs": [{"key": p.key, "name": p.name, "unit": p.unit} for p in description.outputs]}
+    payload += _encode_length_delimited(10, json.dumps(ports, separators=(",", ":")))
     return _encode_length_delimited(1, payload)
 
 
@@ -309,6 +315,11 @@ def _write_framed(stream, message):
 
 
 def _load_provider_class(module_path):
+    # A program's own folder is searched first for what it imports, as Python searches a script's: a plugin's program may be several
+    # modules beside its entry (docs/pluginDevelopment.md).
+    folder = str(Path(module_path).resolve().parent)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
     spec = importlib.util.spec_from_file_location("_konjugate_user_provider", module_path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"Could not load provider module: {module_path}")
@@ -359,7 +370,7 @@ def handle_initialize(provider, description, instance_bindings, instances):
                 raise ProviderProtocolError("unknownInputKey", f"Instance binding references unknown input key: {key}")
             key_indexes.append(key_map[key])
         instance_bindings[instance_id] = (input_keys, key_indexes)
-        provider.initialize(type("InitializationContext", (), {"instance_id": instance_id})())
+        provider.initialize(InitializationContext(instance_id, program_settings()))
         initialized_ids.append(instance_id)
     return initialized_ids
 

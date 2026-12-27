@@ -331,6 +331,7 @@
     "nodeProgram.connection.transformUnits": "変換: {transform} ({from} → {to})",
     "nodeProgram.error.addOutput": "出力を追加してください。プログラムはノードの状態を少なくとも 1 つ変更します。",
     "nodeProgram.error.chooseFmu": "インストール済みの FMU を選んでください。",
+    "nodeProgram.error.choosePlugin": "プラグインのプログラムを選んでください。",
     "nodeProgram.error.chooseReads": "この入力が読み取るものを選んでください。",
     "nodeProgram.error.chooseState": "この出力がこのノードのどの状態を変更するか選んでください。",
     "nodeProgram.error.giveNumber": "この入力に数値を指定してください。",

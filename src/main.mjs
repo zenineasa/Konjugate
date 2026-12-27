@@ -18,7 +18,8 @@ import { choosePython, createKonjugatePython, downloadSize, missingModules, pack
 import { decodeObjectiveRunResult, encodeObjectiveRunRequest, frame, objectiveErrorLine } from './objectiveTest.mjs';
 import { fitPartSamples, samplePart } from './fittedPartsRunner.mjs';
 import { availableMemory } from './processTreeMemory.mjs';
-import { checkObjectiveWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
+import { resolveInstalledPlugins } from './pluginResolver.mjs';
+import { checkObjectiveWithEngine, describeNodeProgramWithEngine, describeProgramWithEngine, testProgramWithEngine, checkSubstepConvergenceWithEngine, cppProviderSdkPath, fitWithEngine, pythonProviderSdkPath, getEngineCapabilities, inferWithEngine, resolveEnginePath, resultForProject, startEngineRun, validateWithEngine } from './engineAdapter.mjs';
 import { everyPlatformPlan, generateFmuPackage, mergeFmuPackages } from './fmiExport.mjs';
 import { unlessAborted } from './unlessAborted.mjs';
 import { executionProjectDocument } from './subsystems.mjs';
@@ -2852,6 +2853,34 @@ ipcMain.handle('packageFmuPorts', async (_event, { guid, version }) => {
     } catch (error) {
         return { error: error.message };
     }
+});
+
+// A plugin node's ports for its settings (docs/proposals/solverPlugins.md, recommendation 3): the node's plugin reference resolved as a run
+// resolves it (its files and folders found from the project's folder first), then described by the engine. { ok, inputs, outputs, problems }:
+// a setting missing, a folder not found or a plugin not installed is a problem, in the words a run would use.
+ipcMain.handle('pluginNodeDescribe', async (event, { implementation, nodeName }) => {
+    const options = await engineOptions(event);
+    let resolved;
+    try {
+        const model = { nodes: [{ id: 1, name: String(nodeName ?? ''), sourceTerms: [], implementation: { ...implementation, kind: 'plugin', bindings: [], outputs: [] } }], edges: [] };
+        resolved = JSON.parse(await resolveInstalledPlugins(model, options)).nodes[0].implementation;
+    } catch (error) {
+        return { available: true, ok: false, inputs: [], outputs: [], problems: [{ message: error.message, line: null }] };
+    }
+    return describeNodeProgramWithEngine({ kind: resolved.kind, sourcePath: resolved.source, settings: resolved.settings ?? {} }, options);
+});
+
+// A file or folder for a plugin node's setting, linked as a project's documents are: its absolute path, and the path from the project's
+// folder when the project is saved. null when the person cancels.
+ipcMain.handle('pluginNodeChoosePath', async (event, { kind, label }) => {
+    const folder = kind === 'folder';
+    const result = await dialog.showOpenDialog(getWindowFromEvent(event), {
+        title: t(folder ? 'dialog.pluginSetting.chooseFolder' : 'dialog.pluginSetting.chooseFile', { setting: String(label ?? '') }),
+        properties: [folder ? 'openDirectory' : 'openFile']
+    });
+    if (result.canceled || !result.filePaths?.[0]) return null;
+    const window = BrowserWindow.fromWebContents(event.sender);
+    return documentLink(result.filePaths[0], window ? projectWindowState.get(window)?.currentProjectPath ?? null : null);
 });
 
 // ---- Building an FMU from its sources on this computer (docs/proposals/sourceFmuImport.md, stage 3) -----------------------------
@@ -5790,7 +5819,15 @@ ipcMain.handle('aiCancelRequest', async (event, requestUuid) => {
     return true;
 });
 
-const engineOptions = async () => {
+// The folder of the project a window has open, for its node programs' file and folder settings (docs/proposals/solverPlugins.md,
+// recommendation 2); null for another window, or a project not saved yet.
+const projectDirectoryOf = (event) => {
+    const window = event?.sender ? BrowserWindow.fromWebContents(event.sender) : null;
+    const path = window ? projectWindowState.get(window)?.currentProjectPath : null;
+    return path ? dirname(path) : null;
+};
+
+const engineOptions = async (event = null) => {
     const resolvedCpp = await resolveCppCompiler({ prepare: false });
     const python = await resolvePython();
     const { executionMode } = await providerToolchainStore.get();
@@ -5805,6 +5842,7 @@ const engineOptions = async () => {
         resourcesPath: process.resourcesPath,
         packaged: app.isPackaged,
         pluginDirectory: packagesDirectory,
+        projectDirectory: projectDirectoryOf(event),
         disabledPluginKeys: disabledExtensionKeys,
         incompatiblePluginKeys,
         // Same root as plugins above. An FMU is not switched off on its own (its node is), so an "fmu:" key an older Konjugate left in
@@ -5921,7 +5959,8 @@ async function runCliMode() {
         app.exit(1);
         return;
     }
-    const options = await engineOptions();
+    // A node program's file and folder settings are found from the project's folder, as in the app.
+    const options = { ...await engineOptions(), projectDirectory: dirname(resolve(inputPath)) };
 
     if (subcommand === 'validate') {
         const outcome = await validateWithEngine(bundle.content, options);
@@ -6031,7 +6070,7 @@ ipcMain.handle('engineValidate', async (event, given, { supersede = null } = {})
     const active = { owner: event.sender, supersede, controller: new AbortController(), completion: null };
     activeValidationOperations.add(active);
     try {
-        active.completion = validateWithEngine(content, { ...await engineOptions(), signal: active.controller.signal });
+        active.completion = validateWithEngine(content, { ...await engineOptions(event), signal: active.controller.signal });
         return await active.completion;
     } catch (error) {
         if (active.controller.signal.aborted) return { cancelled: true };
@@ -6046,8 +6085,8 @@ ipcMain.handle('engineValidate', async (event, given, { supersede = null } = {})
 // AbortController: checkSubstepConvergence() has no cancellation support internally (each of its
 // sequential engine re-runs completes before the next starts), so there is nothing a signal could
 // actually interrupt yet. Accepted for now as a real, not faked, limitation of this first version.
-ipcMain.handle('engineCheckSubstepConvergence', async (_event, content, runConfiguration, nodeIds) =>
-    checkSubstepConvergenceWithEngine(content, runConfiguration, nodeIds, await engineOptions()));
+ipcMain.handle('engineCheckSubstepConvergence', async (event, content, runConfiguration, nodeIds) =>
+    checkSubstepConvergenceWithEngine(content, runConfiguration, nodeIds, await engineOptions(event)));
 
 ipcMain.handle('engineInfer', async (event, csvContent, config) => {
     const active = { owner: event.sender, controller: new AbortController(), completion: null };
@@ -6076,7 +6115,7 @@ async function runFit(owner, content, csvContent, config) {
     };
     try {
         active.completion = fitWithEngine(content, csvContent, config, {
-            ...await engineOptions(),
+            ...await engineOptions({ sender: owner }),
             signal: active.controller.signal,
             onStart: ({ requestStop }) => { active.requestStop = requestStop; },
             onProgress: (progress) => {
@@ -6106,7 +6145,7 @@ ipcMain.handle('fittedPartSample', async (event, content, part, fitted, settings
         // `settings.concurrency`: runs at once, one per core unless said (Time a run asks for one at a time).
         // `settings.measureMemory`: each sample sent to the window says the memory its run took (Time a run asks for it).
         const concurrency = Number.isInteger(settings?.concurrency) && settings.concurrency > 0 ? { concurrency: settings.concurrency } : {};
-        active.completion = samplePart({ document, part, fitted, ...concurrency, measureMemory: settings?.measureMemory === true, options: await engineOptions(), signal: active.controller.signal,
+        active.completion = samplePart({ document, part, fitted, ...concurrency, measureMemory: settings?.measureMemory === true, options: await engineOptions(event), signal: active.controller.signal,
             onSample: (sample) => { if (!owner.isDestroyed()) owner.send('fittedPartSampled', sample); } });
         return await active.completion;
     } finally {
@@ -6432,7 +6471,7 @@ ipcMain.handle('liveTwinStart', async (event, settings, source, projectPath = nu
     const recordFolder = source.recordTo ? null : await mkdtemp(join(tmpdir(), 'konjugateTwin-'));
     // The twin is named before it is made, so an event can never find it unassigned (a LiveTwin sends none while it is being made).
     let twin = null;
-    twin = new LiveTwin(settings, source, await engineOptions(), (update) => {
+    twin = new LiveTwin(settings, source, await engineOptions(event), (update) => {
         // As text: a move's update for a room of many signals is megabytes, which the bridge into the page copies slowly as an object.
         if (!owner.isDestroyed()) owner.send('liveTwinEvent', eventText(update));
         if (update.type === 'ended' || update.type === 'error') {
@@ -6476,7 +6515,7 @@ ipcMain.handle('liveTwinSandboxClose', async (event) => {
 });
 
 ipcMain.handle('engineRun', async (event, given, configuration) => {
-    const execution = await startEngineRun(engineContentOf(given, event), configuration, await engineOptions());
+    const execution = await startEngineRun(engineContentOf(given, event), configuration, await engineOptions(event));
     if (!execution.available) return execution;
     activeEngineJobs.set(execution.jobId, { owner: event.sender, latestResult: null, ...execution });
     try {
@@ -6509,7 +6548,7 @@ ipcMain.handle('engineStart', async (event, given, configuration) => {
     const continued = continuesJobId ? completedEngineResults.get(continuesJobId) : null;
     if (continuesJobId && !continued?.path) throw new LocalizedError('main.error.runToExtendGone');
     if (continued) runConfiguration.continuesResultPath = continued.path;
-    execution = await startEngineRun(content, runConfiguration, await engineOptions(), {
+    execution = await startEngineRun(content, runConfiguration, await engineOptions(event), {
         retainResult: true,
         growing: true,
         onUpdate: (result) => {

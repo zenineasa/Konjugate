@@ -353,7 +353,7 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
     // web engine passes source to Pyodide itself; there is no path to give it). Throws PluginResolutionError, in the desktop's words
     // and with its codes, for a plugin that is missing, disabled, for a newer Konjugate, lacks the provider, or provides it in a
     // runtime the web edition cannot run.
-    async function resolveProvider(implementation) {
+    async function resolveProvider(implementation, owner = null) {
         const { pluginId, pluginVersion: pluginVersionOfReference, providerId } = implementation;
         if (typeof pluginId !== 'string' || typeof pluginVersionOfReference !== 'string' || !pluginIdPattern.test(pluginId) || !pluginVersionPattern.test(pluginVersionOfReference)) {
             throw new PluginResolutionError('A plugin implementation requires pluginId and pluginVersion.', 'PLUGIN_REFERENCE_INVALID'); // i18n-ignore: for the plugin's author (docs/proposals/i18n.md: author-facing messages stay English)
@@ -369,11 +369,16 @@ export function createPackageStore({ storage, appVersion, onAddonRemoved = null 
             throw new PluginResolutionError(messagePart('packages.plugin.disabled', { plugin: pluginId }), 'PLUGIN_DISABLED');
         }
         const contribution = (entry.manifest.contributes ?? []).find((item) => isProvider(item) && item.providerId === providerId);
-        if (!contribution || contribution.apiVersion !== 1) {
+        // A node's own program is a node provider's, and only a node runs one (docs/proposals/solverPlugins.md, recommendation 1).
+        if (!contribution || contribution.apiVersion !== 1 || (owner?.kind === 'node') !== (contribution.providerKind === 'computationalNode')) {
             throw new PluginResolutionError(messagePart('packages.plugin.noProvider', { plugin: pluginId }), 'PLUGIN_PROVIDER_MISSING');
         }
         if (!webProviderRuntimes.includes(contribution.runtime)) {
             throw new PluginResolutionError(messagePart('packages.plugin.webRuntime', { plugin: pluginId, provider: providerId, runtime: contribution.runtime === 'cpp' ? 'C++' : contribution.runtime }), 'PLUGIN_RUNTIME_UNSUPPORTED');
+        }
+        // A node provider's settings name files and folders on a computer, which a browser tab cannot reach: such a node runs on the desktop.
+        if (contribution.settings?.length) {
+            throw new PluginResolutionError(messagePart('packages.plugin.webSettings', { plugin: pluginId, provider: providerId }), 'PLUGIN_RUNTIME_UNSUPPORTED');
         }
         const bytes = await readFile(entry, contribution.entry);
         if (!bytes) throw new PluginResolutionError(messagePart('packages.plugin.entryMissing', { entry: contribution.entry }), 'PLUGIN_ENTRY_MISSING');

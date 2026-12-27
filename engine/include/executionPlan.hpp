@@ -265,6 +265,11 @@ struct ContributionTask {
 // evaluateBatch call rather than one round trip per contribution.
 const std::string& providerProcessKey(const ContributionTask& task);
 
+// A node program's settings (`implementation.settings`, docs/proposals/solverPlugins.md, recommendation 2) as the JSON object its program
+// is given: a value written as a JSON number, or true or false, is passed as one, and every other value as text. Empty when there are
+// none. Throws when they are not a flat object of such values.
+std::string nodeProgramSettingsJson(const boost::property_tree::ptree& implementation);
+
 struct NodeProviderOutputBinding {
     std::string key;
     EntityId stateId = 0;
@@ -303,7 +308,10 @@ struct NodeProviderTask {
     EntityId nodeId = 0;
     ContributionImplementation implementation = ContributionImplementation::pythonProvider;
     std::string providerSource;
-    std::string providerProcessKeyCache; // "py:" + providerSource, same scheme as ContributionTask
+    std::string providerProcessKeyCache; // "py:" + providerSource, same scheme as ContributionTask, then the settings when it has some
+    // Its settings as JSON (nodeProgramSettingsJson), empty for none: each different settings is a worker or artifact of its own, as its
+    // ports may differ (docs/proposals/solverPlugins.md, recommendations 2 and 3).
+    std::string providerSettings;
     // This node's own states (read as the node advances, like a source term's), other nodes'
     // states (read from the step's synchronization snapshot, like an edge's), or project-level
     // shared parameters (a node has no parameters of its own), each one entry of `parameters`.

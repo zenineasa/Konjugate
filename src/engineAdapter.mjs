@@ -173,6 +173,29 @@ export async function describeProgramWithEngine({ kind, source, inputs = {}, por
     return programCommand('describeProgram', { kind, source, inputs, ports }, options);
 }
 
+// Describe a node program (docs/engineCli.md, describeNodeProgram; docs/proposals/solverPlugins.md, recommendation 3): an older-format node
+// program's ports for its node's settings, the program run from its own file (a plugin's entry, which may import modules beside it).
+// { available: false } when there is no engine; otherwise { ok, language, inputs: [{ key, name, unit }], outputs, problems: [{ message, line }] }.
+export async function describeNodeProgramWithEngine({ kind, sourcePath, settings = {} }, givenOptions) {
+    const options = await withCompilerReady(givenOptions, kind === 'cpp');
+    const executable = await resolveEnginePath(options);
+    if (!executable) return { available: false };
+    if (kind === 'python') await preparePython(options, kind);
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateDescribeNodeProgram-'));
+    try {
+        const configurationPath = join(directory, 'describe.json');
+        const reportPath = join(directory, 'report.json');
+        const providers = buildProvidersConfiguration({}, options, { nodes: [] });
+        await writeFile(configurationPath, JSON.stringify({ kind, providers, settings }), 'utf8');
+        const { code, diagnostics } = await runEngine(executable, ['describeNodeProgram', sourcePath, '--configuration', configurationPath, '--report', reportPath],
+            {}, options.signal ?? null);
+        if (code !== 0) return { available: true, ok: false, inputs: [], outputs: [], problems: [{ message: diagnostics || t('engine.process.exited', { code: String(code) }), line: null }] };
+        return { available: true, ...JSON.parse(await readFile(reportPath, 'utf8')) };
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+}
+
 // Whether a model's text, or its document, says "python" anywhere: a document read a field, and a node or relationship, at a time, so one too
 // large for one text is never made one (the same answer, since the word cannot run across two of them in JSON).
 function mentionsPython(content) {

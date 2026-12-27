@@ -183,6 +183,24 @@ test('a reference that cannot be resolved says why, with the desktop\'s codes', 
     assert.equal(await code(reference()), 'PLUGIN_DISABLED');
 });
 
+test('a node provider resolves only on a node\'s own program, and one with settings is the desktop\'s', async () => {
+    const packages = store();
+    await packages.install(providerPlugin('1.0.0', [
+        { providerId: 'example.py', apiVersion: 1, runtime: 'python', entry: 'p.py' },
+        { providerId: 'example.node', providerKind: 'computationalNode', apiVersion: 1, runtime: 'python', entry: 'p.py' },
+        { providerId: 'example.case', providerKind: 'computationalNode', apiVersion: 1, runtime: 'python', entry: 'p.py', settings: [{ key: 'caseFolder', label: 'Case folder', kind: 'folder' }] }
+    ]), '.kjp');
+    const node = { kind: 'node', node: { id: 1, name: 'Channel' } };
+    const resolved = await packages.resolveProvider(reference({ providerId: 'example.node' }), node);
+    assert.deepEqual([resolved.kind, resolved.source], ['python', 'PYTHON SOURCE']);
+    const code = (implementation, owner) => packages.resolveProvider(implementation, owner).then(() => null, (error) => error.code);
+    assert.equal(await code(reference({ providerId: 'example.node' })), 'PLUGIN_PROVIDER_MISSING', 'A node provider is not a relationship\'s.');
+    assert.equal(await code(reference(), node), 'PLUGIN_PROVIDER_MISSING', 'A relationship provider is not a node\'s.');
+    assert.equal(await code(reference({ providerId: 'example.case' }), node), 'PLUGIN_RUNTIME_UNSUPPORTED');
+    const nodeModel = { nodes: [{ id: 1, name: 'Channel', sourceTerms: [], implementation: reference({ providerId: 'example.node' }) }], edges: [] };
+    assert.equal(JSON.parse(await packages.resolveModel(nodeModel)).nodes[0].implementation.source, 'PYTHON SOURCE');
+});
+
 test('which plugins a model needs that are not usable, and why', () => {
     const installed = [
         { packageType: 'plugin', packageId: 'example.here', version: '1.0.0', enabled: true },

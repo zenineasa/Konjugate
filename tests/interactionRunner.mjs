@@ -15366,6 +15366,56 @@ class Flow(Relationship):
         await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
     }, { skip: !driver.capabilities.fittedSampling && 'Make a fitted version… runs the part alone with the desktop\'s engine' });
 
+    await run('a run of Make a fitted version… that fails says why, in the program\'s own words (docs/proposals/fittedParts.md, stage 4)', async () => {
+        // Probe's program fails above u = 2: those runs are counted as failed and the first one's error is shown, so the person sees what to fix.
+        const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
+        const program = `from konjugate.v2 import Input, Node, Output
+
+
+class Probe(Node):
+    u = Input("")
+    y = Output("")
+
+    def evaluate(self, t, x):
+        if x.u > 2:
+            raise RuntimeError("the probe cannot read above 2")
+        return self.outputs(y=3 * x.u)
+`;
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [
+                { id: 1, name: 'Source', position: [-2, 0, 0], appearance, states: [{ id: 11, name: 'R', symbol: 'r', initialValue: 0, unit: '', kind: 'rate' }],
+                    sourceTerms: [{ id: 12, state: 'r', expression: '1', expressionModel: { latex: '1', output: { stateId: 11 }, mathJson: 1, bindings: [] } }] },
+                { id: 2, name: 'Probe', position: [2, 0, 0], appearance, sourceTerms: [], states: [{ id: 21, name: 'Y', symbol: 'y', initialValue: 0, unit: '', kind: 'update' }],
+                    implementation: { kind: 'python', providerApiVersion: 2, source: program, bindings: [{ key: 'u', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'y', stateId: 21 }] } }
+            ],
+            edges: []
+        };
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Probe.kjt')`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await openNode('Probe');
+        await waitFor(window, `Boolean(document.querySelector('#nodeFittedVersion .fittedVersionMake'))`, 'Probe\'s card did not offer Make a fitted version….');
+        await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionMake').click()`);
+        await waitFor(window, `document.querySelector('#fittedVersionDialog').open`, 'The dialog did not open.');
+        const row = `document.querySelector('#fittedVersionInputs tr[data-key="u"]')`;
+        const setField = (selector, value) => evaluate(window, `(() => { const field = ${selector}; field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await evaluate(window, `(() => { const box = ${row}.querySelector('input[type="checkbox"]'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await setField(`${row}.querySelector('[data-field="minimum"]')`, '0');
+        await setField(`${row}.querySelector('[data-field="maximum"]')`, '4');
+        await setField(`document.querySelector('#fittedVersionDegree')`, '1');
+        await evaluate(window, `document.querySelector('#fittedVersionStart').click()`);
+        await waitFor(window, `!document.querySelector('#fittedVersionStart').hidden && document.querySelector('#fittedVersionProgress').value === 12`, 'The runs did not finish.', 180000);
+        // The runs are fitted as they end; the line then says how they went.
+        const failedPattern = trPattern('cards.fitted.dialog.failedRuns', { count: ANY }, { within: true });
+        await waitFor(window, `${failedPattern}.test(document.querySelector('#fittedVersionProgressText').textContent)`, 'The failed runs were not counted.', 60000);
+        const told = await evaluate(window, `document.querySelector('#fittedVersionProgressText').textContent`);
+        assert.match(told, trPattern('cards.fitted.dialog.firstFailure', { reason: ANY }, { within: true }));
+        assert.ok(told.includes('the probe cannot read above 2'), `The first failure's own words are shown: ${told}`);
+        await evaluate(window, `document.querySelector('#fittedVersionCancel').click()`);
+        await waitFor(window, `!document.querySelector('#fittedVersionDialog').open`, 'The dialog did not close.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+    }, { skip: !driver.capabilities.fittedSampling && 'Make a fitted version… runs the part alone with the desktop\'s engine' });
+
     await run('an FMU node with a fitted version runs as it in the web edition, which says so (docs/proposals/fittedParts.md, stage 5)', async () => {
         // Pump is an FMU the web edition cannot run, with a fitted version (y = 2 u + 0.5 of Source's state) kept live: the run uses the
         // fitted version and the status names the part.

@@ -417,7 +417,9 @@ export class FittedVersionDialog {
         if (session.plan) parts.push(t('cards.fitted.dialog.progress', { done, planned }));
         if (failed) parts.push(t('cards.fitted.dialog.failedRuns', { count: failed }));
         if (unsettled) parts.push(t('cards.fitted.dialog.unsettledRuns', { count: unsettled }));
-        const firstFailure = session.samples.find((sample) => sample.failed && sample.error)?.error;
+        // A failed run keeps why it failed (src/fittedSampling.mjs): the program's own error, so the person sees what to fix.
+        const failure = session.samples.find((sample) => typeof sample.failed === 'string' || (sample.failed && sample.error));
+        const firstFailure = failure ? (typeof failure.failed === 'string' ? failure.failed : failure.error) : null;
         if (firstFailure) parts.push(t('cards.fitted.dialog.firstFailure', { reason: firstFailure }));
         $('#fittedVersionProgressText').textContent = parts.join(' ');
     }

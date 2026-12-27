@@ -427,6 +427,29 @@ private:
                 environment.emplace_back("PYTHONPATH", existingPythonPath && *existingPythonPath
                     ? config.pythonSdkPath + separator + existingPythonPath : config.pythonSdkPath);
             }
+            // A Python given by its path (Settings › Providers › Python › Another…) is often a conda or virtual environment's, run
+            // without activating it: its folder first on PATH, as activation puts it, lets a package find the programs installed beside
+            // it (OpenMC's `openmc`, a conda environment's compilers). On Windows a conda environment keeps them in Scripts and
+            // Library\bin as well.
+            const std::filesystem::path interpreter(pythonExe);
+            if (interpreter.has_parent_path()) {
+#ifdef _WIN32
+                constexpr const char* listSeparator = ";";
+#else
+                constexpr const char* listSeparator = ":";
+#endif
+                const auto folder = interpreter.parent_path();
+                std::string path = folder.string();
+#ifdef _WIN32
+                for (const auto* extra : {"Scripts", "Library\\bin"}) {
+                    std::error_code missing;
+                    if (std::filesystem::is_directory(folder / extra, missing)) path += std::string(listSeparator) + (folder / extra).string();
+                }
+#endif
+                const char* existingPath = std::getenv("PATH");
+                if (existingPath && *existingPath) path += std::string(listSeparator) + existingPath;
+                environment.emplace_back("PATH", path);
+            }
         } else {
             commands.push_back({sourcePath_});
         }

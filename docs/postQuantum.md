@@ -30,7 +30,7 @@ This page says, for each place Konjugate uses cryptography, where it stands. NIS
 
 ### Moving a prefix to post-quantum signatures
 
-Konjugate's own prefixes in `registry/` still list only their Ed25519 keys. For each: make the keys with `node scripts/generateSigningKeys.mjs <folder>`, add the two public keys to its entry, sign every package again with `node scripts/signPackage.mjs`, publish them, and then remove the Ed25519 key, so that a classical signature, which a quantum computer could forge, no longer counts for the prefix. [Package registry](registry.md#packages-signed-with-ed25519-before) has the details.
+Konjugate's own six prefixes in `registry/` (fintech, helloWorld, logistics, poseVisualizer, resultPlotViewer, robotics) list their ECDSA P-521 and ML-DSA-87 keys beside the Ed25519 key they had, so an Ed25519 signature still counts for each of them. What remains for each: sign every package again with `node scripts/signPackage.mjs`, publish them, and then remove the Ed25519 key, so that a classical signature, which a quantum computer could forge, no longer counts for the prefix. [Package registry](registry.md#packages-signed-with-ed25519-before) has the details.
 
 ## What others' formats fix
 

@@ -38,9 +38,11 @@ export const lossCoefficient = 30 / 180;
 export const surroundings = 292.15;
 export const thermocoupleTimeConstant = 60;
 export const startPower = 0.0098;
-// The fuel feedback in dollars, ρ_fb = a1 (T − T_ref) + a2 (T − T_ref)^2: a weighted fit to OpenMC 0.16 (ENDF/B-VIII.0) keff at seven fuel
-// temperatures, 293–1200 K, with the fuel expanding from the bottom of the core.
-export const feedback = { referenceTemperature: 292.15, linear: -0.00147093, quadratic: -8.8356e-7 };
+// The fuel feedback in dollars, ρ_fb = a1 (T − T_ref) + a2 (T − T_ref)^2, zero at T_ref by its form: this form fitted, weighted by each point's
+// standard deviation, by Konjugate's own fitter (the engine's fitTable, as Make a fitted version… fits a written equation) to OpenMC 0.16
+// (ENDF/B-VIII.0) keff at seven fuel temperatures, 293–1200 K, with the fuel expanding from the bottom of the core. a1 ± 6.8e-5, a2 ± 8.7e-8.
+// The form does not follow the points closely: it is 2.2–2.5 standard deviations too strong at 400 and 500 K (see the guide).
+export const feedback = { referenceTemperature: 292.15, linear: -0.00123636, quadratic: -1.0915e-6 };
 
 export const exampleRun = Object.freeze({
     id: 5, name: 'Free run, 34 minutes', globalTimeStep: 1, outputInterval: 1, targetTime: 2040, method: 'rodas5p',

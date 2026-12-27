@@ -3,6 +3,7 @@
 #include "modelValidator.hpp"
 #include "relationshipArrays.hpp"
 #include "executionPlan.hpp"
+#include "fittedParts.hpp"
 #include "stabilityAnalysis.hpp"
 #include "wholeModelIntegration.hpp"
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <functional>
 #include <iomanip>
+#include <limits>
 #include <regex>
 #include <cstdlib>
 #include <map>
@@ -789,6 +791,127 @@ void addNodeProgramRings(ValidationResult& result, const ExecutionPlan& plan,
 
 // A reset's condition and value (docs/proposals/resetAtEvent.md), on a node's or a relationship's (`kind` "node" or "edge"): its firing, a
 // condition with an ordering comparison and no = or ≠, and a value, each readable from the symbols its bindings give.
+// A part's fitted version (docs/proposals/fittedParts.md): what it says checked against the part it stands in for, whether or not it is
+// in use, so switching to it later finds nothing new wrong. `owner` is node (a node program), part (a node's own part) or relationship.
+void validateFittedVersion(ValidationResult& result, const boost::property_tree::ptree& implementation, const std::string& owner,
+                           const std::string& name, const std::string& entityKind, const std::string& entityId, const std::string& field,
+                           std::vector<NamedPart>& inUse) {
+    const auto fittedTree = implementation.get_child_optional("fitted");
+    if (!fittedTree) return;
+    const auto& fitted = *fittedTree;
+    const std::string phrase = owner == "relationship" ? "relationship " + name : owner == "part" ? "node " + name + "'s own part" : "node " + name + "'s program";
+    const auto issue = [&](const std::string& variant, const std::string& message) -> ValidationIssue& {
+        auto& added = add(result, "fittedVersionInvalid", "error", message, entityKind, entityId, field);
+        added.arguments.entity("part", entityKind, entityId, name).text("owner", owner).variant(variant);
+        return added;
+    };
+    const auto use = value(fitted, "use");
+    if (use != "live" && use != "fitted") {
+        issue("use", "The fitted version of " + phrase + " says use \"" + use + "\", which is neither \"live\" nor \"fitted\".").arguments.text("use", use);
+    }
+    const auto outsideRange = value(fitted, "outsideRange");
+    if (!outsideRange.empty() && outsideRange != "warn" && outsideRange != "stop" && outsideRange != "refuse") {
+        issue("outsideRange", "The fitted version of " + phrase + " says outsideRange \"" + outsideRange + "\", which is not \"warn\", \"stop\" or \"refuse\".")
+            .arguments.text("outsideRange", outsideRange);
+    }
+    // The part's ports: what its bindings give it, and what it outputs.
+    std::set<std::string> inputs, outputs;
+    if (const auto bindings = implementation.get_child_optional("bindings")) for (const auto& [unused, binding] : *bindings) inputs.insert(value(binding, "key"));
+    if (const auto several = implementation.get_child_optional("outputs")) for (const auto& [unused, output] : *several) outputs.insert(value(output, "key"));
+    if (!value(implementation, "output.key").empty()) outputs.insert(value(implementation, "output.key"));
+    if (const auto declared = fitted.get_child_optional("inputs")) {
+        for (const auto& [unused, input] : *declared) {
+            const auto key = value(input, "key");
+            const auto minimum = input.get_optional<std::string>("minimum");
+            const auto maximum = input.get_optional<std::string>("maximum");
+            // A held input of an FMU may be one its node leaves unbound, at the FMU's own start value: only a varied input, which the
+            // equations read, must be bound.
+            if (!inputs.contains(key) && (minimum || maximum)) {
+                issue("inputPort", "The fitted version of " + phrase + " names an input ‘" + key + "’, which is not an input of the part.").arguments.text("key", key);
+                continue;
+            }
+            if (!minimum && !maximum) continue;
+            const auto number = [](const boost::optional<std::string>& text) {
+                if (!text) return std::numeric_limits<double>::quiet_NaN();
+                char* end = nullptr;
+                const double parsed = std::strtod(text->c_str(), &end);
+                return end && *end == '\0' && !text->empty() ? parsed : std::numeric_limits<double>::quiet_NaN();
+            };
+            const double low = number(minimum);
+            const double high = number(maximum);
+            if (!std::isfinite(low) || !std::isfinite(high) || !(low < high)) {
+                const auto minimumText = minimum ? *minimum : std::string("none");
+                const auto maximumText = maximum ? *maximum : std::string("none");
+                issue("range", "Input ‘" + key + "’ of the fitted version of " + phrase + " is fitted over " + minimumText + " to " + maximumText +
+                    ": its minimum must be a number below its maximum.").arguments.text("key", key).text("minimum", minimumText).text("maximum", maximumText);
+            }
+        }
+    }
+    std::set<std::string> equations;
+    if (const auto declared = fitted.get_child_optional("outputs")) {
+        for (const auto& [unused, output] : *declared) {
+            const auto key = value(output, "key");
+            if (!outputs.contains(key)) {
+                issue("outputPort", "The fitted version of " + phrase + " names an output ‘" + key + "’, which is not an output of the part.").arguments.text("key", key);
+                continue;
+            }
+            const auto mathJson = output.get_child_optional("equation.mathJson");
+            if (!mathJson || (mathJson->empty() && mathJson->data().empty())) continue;
+            equations.insert(key);
+            std::vector<ExpressionProblem> problems;
+            validateTypedMathJson(*mathJson, inputs, problems, false);
+            const auto unknown = std::find_if(problems.begin(), problems.end(), [](const auto& problem) { return problem.variant == "unknownSymbol"; });
+            if (unknown != problems.end()) {
+                issue("equationSymbol", "The fitted equation of output ‘" + key + "’ of " + phrase + " reads ‘" + unknown->detail +
+                    "’, which is not an input of the part.").arguments.text("key", key).text("symbol", unknown->detail);
+            } else if (!problems.empty()) {
+                issue("equation", "The fitted equation of output ‘" + key + "’ of " + phrase + " is not one Konjugate can evaluate.").arguments.text("key", key);
+            }
+        }
+    }
+    if (use != "fitted") return;
+    inUse.push_back({entityKind, entityId, name});
+    for (const auto& key : outputs) {
+        if (equations.contains(key)) continue;
+        issue("equationMissing", "The fitted version of " + phrase + " is in use but has no equation for output ‘" + key + "’.").arguments.text("key", key);
+    }
+}
+
+void validateFittedVersions(ValidationResult& result, const ModelSource& source, const boost::property_tree::ptree& core) {
+    std::vector<NamedPart> inUse;
+    source.forEachNode([&](const boost::property_tree::ptree& node) {
+        const auto nodeId = value(node, "id");
+        const auto name = value(node, "name");
+        if (const auto implementation = node.get_child_optional("implementation")) {
+            validateFittedVersion(result, *implementation, "node", name, "node", nodeId, "implementation", inUse);
+        }
+        if (const auto terms = node.get_child_optional("sourceTerms")) {
+            for (const auto& [unused, term] : *terms) {
+                if (const auto implementation = term.get_child_optional("implementation")) {
+                    validateFittedVersion(result, *implementation, "part", name, "node", nodeId, "sourceTerms", inUse);
+                }
+            }
+        }
+    });
+    source.forEachEdge([&](const boost::property_tree::ptree& edge) {
+        if (const auto implementation = edge.get_child_optional("implementation")) {
+            validateFittedVersion(result, *implementation, "relationship", value(edge, "name"), "edge", value(edge, "id"), "implementation", inUse);
+        }
+    });
+    if (inUse.empty()) return;
+    const auto required = core.get_child_optional("requires");
+    const bool said = required && std::any_of(required->begin(), required->end(),
+        [](const auto& entry) { return entry.second.template get_value<std::string>() == "fittedParts"; });
+    if (said) return;
+    // A part's name is in the list once, however many of its parts are fitted.
+    std::vector<NamedPart> names;
+    for (const auto& part : inUse) note(names, part);
+    auto& issue = add(result, "fittedRequiresMissing", "warning", "Fitted versions are in use in " + listText(names) + ", but the file does not list "
+        "\"fittedParts\" in its requires, so a Konjugate from before it was added would run the live parts instead of refusing the file. Saving the "
+        "model here adds it.", names.front().kind, names.front().id, "implementation");
+    listArguments(issue.arguments, "parts", names);
+}
+
 void validateResetExpressions(ValidationResult& result, const boost::property_tree::ptree& reset, const std::set<std::string>& resetSymbols,
                               const std::string& kind, const std::string& id) {
     const auto fires = value(reset, "fires");
@@ -2286,7 +2409,10 @@ ValidationResult validateModel(const ModelSource& source) {
     }
     // The plan compiled here, if any, serves the stability pass below too: compiling a large model takes seconds.
     std::shared_ptr<const ExecutionPlan> compiledPlan;
-    if ((!relationshipStateIds.empty() || hasVerletNode) && std::none_of(result.issues.begin(), result.issues.end(), [](const auto& item) { return item.severity == "error"; })) {
+    validateFittedVersions(result, source, core);
+    // A fitted version is compiled here too: its equations, units and bindings are only read when it is.
+    const bool usesFittedParts = modelUsesFittedParts(source);
+    if ((!relationshipStateIds.empty() || hasVerletNode || usesFittedParts) && std::none_of(result.issues.begin(), result.issues.end(), [](const auto& item) { return item.severity == "error"; })) {
         try {
             compiledPlan = std::make_shared<const ExecutionPlan>(compileExecutionPlan(source));
         } catch (const VerletStructureError& error) {

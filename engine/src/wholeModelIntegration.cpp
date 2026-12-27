@@ -414,7 +414,8 @@ const std::set<std::string>& knownRequirements() {
     // relationshipArrays, one relationship written once for many pairs of nodes (docs/relationshipArrays.md); chunkedModel, a model
     // written in chunks (docs/kjtFormat.md), which only a chunked file's prelude lists. The one list: the chunked file's prelude is
     // checked against it too (projectContainer.cpp). equalityTolerance, an = or ≠ with a tolerance of its own (docs/proposals/equalityTolerance.md).
-    static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings", "relationshipArrays", "chunkedModel", "equalityTolerance"};
+    // fittedParts, a part read as the equations fitted to it rather than its program (docs/proposals/fittedParts.md).
+    static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings", "relationshipArrays", "chunkedModel", "equalityTolerance", "fittedParts"};
     return known;
 }
 

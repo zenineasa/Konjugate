@@ -1858,6 +1858,360 @@
      "number": 241.41088854587485
     }
    ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "The fitted version of node Part's program says outsideRange \"ignore\", which is not \"warn\", \"stop\" or \"refuse\".",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "node",
+     "entityId": "2",
+     "text": "Part"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "node"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "outsideRange"
+    },
+    {
+     "name": "outsideRange",
+     "entityKind": "",
+     "entityId": "",
+     "text": "ignore"
+    }
+   ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "Input ‘u’ of the fitted version of node Part's program is fitted over 3 to 1: its minimum must be a number below its maximum.",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "node",
+     "entityId": "2",
+     "text": "Part"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "node"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "range"
+    },
+    {
+     "name": "key",
+     "entityKind": "",
+     "entityId": "",
+     "text": "u"
+    },
+    {
+     "name": "minimum",
+     "entityKind": "",
+     "entityId": "",
+     "text": "3"
+    },
+    {
+     "name": "maximum",
+     "entityKind": "",
+     "entityId": "",
+     "text": "1"
+    }
+   ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "The fitted version of node Part's program names an input ‘v’, which is not an input of the part.",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "node",
+     "entityId": "2",
+     "text": "Part"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "node"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "inputPort"
+    },
+    {
+     "name": "key",
+     "entityKind": "",
+     "entityId": "",
+     "text": "v"
+    }
+   ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "The fitted equation of output ‘y’ of node Part's program reads ‘w’, which is not an input of the part.",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "node",
+     "entityId": "2",
+     "text": "Part"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "node"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "equationSymbol"
+    },
+    {
+     "name": "key",
+     "entityKind": "",
+     "entityId": "",
+     "text": "y"
+    },
+    {
+     "name": "symbol",
+     "entityKind": "",
+     "entityId": "",
+     "text": "w"
+    }
+   ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "The fitted version of node Part's program names an output ‘z’, which is not an output of the part.",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "node",
+     "entityId": "2",
+     "text": "Part"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "node"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "outputPort"
+    },
+    {
+     "name": "key",
+     "entityKind": "",
+     "entityId": "",
+     "text": "z"
+    }
+   ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "The fitted version of node Part's program is in use but has no equation for output ‘y’.",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "node",
+     "entityId": "2",
+     "text": "Part"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "node"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "equationMissing"
+    },
+    {
+     "name": "key",
+     "entityKind": "",
+     "entityId": "",
+     "text": "y"
+    }
+   ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "The fitted version of node Tank 1's own part says use \"sometimes\", which is neither \"live\" nor \"fitted\".",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "node",
+     "entityId": "1",
+     "text": "Tank 1"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "part"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "use"
+    },
+    {
+     "name": "use",
+     "entityKind": "",
+     "entityId": "",
+     "text": "sometimes"
+    }
+   ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "The fitted version of relationship Pipe says use \"sometimes\", which is neither \"live\" nor \"fitted\".",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "edge",
+     "entityId": "30",
+     "text": "Pipe"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "relationship"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "use"
+    },
+    {
+     "name": "use",
+     "entityKind": "",
+     "entityId": "",
+     "text": "sometimes"
+    }
+   ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "Input ‘y’ of the fitted version of node Tank 1's own part is fitted over 0 to x: its minimum must be a number below its maximum.",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "node",
+     "entityId": "1",
+     "text": "Tank 1"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "part"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "range"
+    },
+    {
+     "name": "key",
+     "entityKind": "",
+     "entityId": "",
+     "text": "y"
+    },
+    {
+     "name": "minimum",
+     "entityKind": "",
+     "entityId": "",
+     "text": "0"
+    },
+    {
+     "name": "maximum",
+     "entityKind": "",
+     "entityId": "",
+     "text": "x"
+    }
+   ]
+  },
+  {
+   "code": "fittedVersionInvalid",
+   "message": "The fitted equation of output ‘flow’ of relationship Pipe is not one Konjugate can evaluate.",
+   "arguments": [
+    {
+     "name": "part",
+     "entityKind": "edge",
+     "entityId": "30",
+     "text": "Pipe"
+    },
+    {
+     "name": "owner",
+     "entityKind": "",
+     "entityId": "",
+     "text": "relationship"
+    },
+    {
+     "name": "variant",
+     "entityKind": "",
+     "entityId": "",
+     "text": "equation"
+    },
+    {
+     "name": "key",
+     "entityKind": "",
+     "entityId": "",
+     "text": "flow"
+    }
+   ]
+  },
+  {
+   "code": "fittedRequiresMissing",
+   "message": "Fitted versions are in use in Tank 1 and Pipe, but the file does not list \"fittedParts\" in its requires, so a Konjugate from before it was added would run the live parts instead of refusing the file. Saving the model here adds it.",
+   "arguments": [
+    {
+     "name": "parts",
+     "entityKind": "node",
+     "entityId": "1",
+     "text": "Tank 1"
+    },
+    {
+     "name": "parts",
+     "entityKind": "edge",
+     "entityId": "30",
+     "text": "Pipe"
+    },
+    {
+     "name": "partsCount",
+     "entityKind": "",
+     "entityId": "",
+     "number": 2
+    }
+   ]
   }
  ],
  "findings": [
@@ -1993,6 +2347,114 @@
     {
      "name": "growth",
      "number": 2.046089749870128
+    }
+   ]
+  },
+  {
+   "code": "fittedInputOutOfRange",
+   "message": "Input ‘u’ of the fitted version of node Part is 2.25 at t = 2.25 s, outside the range it was fitted over, 0 to 2.12346.",
+   "arguments": [
+    {
+     "name": "part",
+     "text": "Part",
+     "entityKind": "node",
+     "entityId": "2"
+    },
+    {
+     "name": "variant",
+     "text": "node"
+    },
+    {
+     "name": "input",
+     "text": "u"
+    },
+    {
+     "name": "value",
+     "number": 2.25
+    },
+    {
+     "name": "time",
+     "number": 2.25
+    },
+    {
+     "name": "minimum",
+     "number": 0
+    },
+    {
+     "name": "maximum",
+     "number": 2.123456789
+    }
+   ]
+  },
+  {
+   "code": "fittedInputOutOfRange",
+   "message": "Input ‘y’ of the fitted version of node Tank 1's own part is 3.4295 at t = 0.75 s, outside the range it was fitted over, 3.5 to 10.",
+   "arguments": [
+    {
+     "name": "part",
+     "text": "Tank 1",
+     "entityKind": "node",
+     "entityId": "1"
+    },
+    {
+     "name": "variant",
+     "text": "part"
+    },
+    {
+     "name": "input",
+     "text": "y"
+    },
+    {
+     "name": "value",
+     "number": 3.4295
+    },
+    {
+     "name": "time",
+     "number": 0.75
+    },
+    {
+     "name": "minimum",
+     "number": 3.5
+    },
+    {
+     "name": "maximum",
+     "number": 10
+    }
+   ]
+  },
+  {
+   "code": "fittedInputOutOfRange",
+   "message": "Input ‘b’ of the fitted version of relationship Pipe is 1.58252 at t = 0.75 s, outside the range it was fitted over, 0 to 1.5.",
+   "arguments": [
+    {
+     "name": "part",
+     "text": "Pipe",
+     "entityKind": "relationship",
+     "entityId": "30"
+    },
+    {
+     "name": "variant",
+     "text": "relationship"
+    },
+    {
+     "name": "input",
+     "text": "b"
+    },
+    {
+     "name": "value",
+     "number": 1.582515625
+    },
+    {
+     "name": "time",
+     "number": 0.75
+    },
+    {
+     "name": "minimum",
+     "number": 0
+    },
+    {
+     "name": "maximum",
+     "number": 1.5
     }
    ]
   }
@@ -2762,6 +3224,42 @@
     {
      "name": "above",
      "number": 0.012
+    }
+   ]
+  },
+  {
+   "code": "fittedInputOutOfRange",
+   "message": "Input ‘u’ of the fitted version of node Part is 2.25 at t = 2.25 s, outside the range it was fitted over, 0 to 2.12346.",
+   "arguments": [
+    {
+     "name": "part",
+     "text": "Part",
+     "entityKind": "node",
+     "entityId": "2"
+    },
+    {
+     "name": "variant",
+     "text": "node"
+    },
+    {
+     "name": "input",
+     "text": "u"
+    },
+    {
+     "name": "value",
+     "number": 2.25
+    },
+    {
+     "name": "time",
+     "number": 2.25
+    },
+    {
+     "name": "minimum",
+     "number": 0
+    },
+    {
+     "name": "maximum",
+     "number": 2.123456789
     }
    ]
   }

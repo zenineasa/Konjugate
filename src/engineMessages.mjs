@@ -41,7 +41,9 @@ const special = {
     'engine.failure.programFailed': { defaults: { inputs: '', inputsCount: '0' } },
     // How much the energy of Verlet nodes coupled both ways grows, and over how long, to two significant digits as the engine writes them.
     'engine.issue.numericsVerletCoupling': { digits: 2 },
-    'engine.finding.duringRunVerletCouplingGrowth': { digits: 2 }
+    'engine.finding.duringRunVerletCouplingGrowth': { digits: 2 },
+    // A fitted part's input out of its range stops a run in the numbers of the finding it gives otherwise: six significant digits.
+    'engine.failure.fittedInputOutOfRange': { digits: 6 }
 };
 // For every run failure: a program's owner taken apart, its inputs listed as they are, numbers to ten significant digits, as the
 // engine writes a run's.

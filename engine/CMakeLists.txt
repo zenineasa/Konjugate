@@ -149,6 +149,7 @@ add_library(konjugateCore STATIC
     src/dependencyGraph.cpp
     src/executionBackend.cpp
     src/executionPlan.cpp
+    src/fittedParts.cpp
     src/wholeModelIntegration.cpp
     src/eventLocation.cpp
     src/jacobianAssembly.cpp

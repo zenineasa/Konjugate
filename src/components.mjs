@@ -24,6 +24,7 @@ import { distinctPartName } from './boxPorts.mjs';
 import { settlingNodeProgramsRequirement } from './nodeProgram.mjs';
 import { requiresWithResets } from './resets.mjs';
 import { requiresWithOwnTolerances } from './equalityTolerance.mjs';
+import { requiresWithFittedParts } from './fittedParts.mjs';
 import { LocalizedError, messagePart, t } from './i18n.mjs';
 import {
     arrayMemberAt, arrayMembers, detachArrayMembers, fileFormOfHeld, holdsRelationshipArrays, heldRelationshipArrays, largestArrayId, withoutRelationshipArraysNotice, memberCount, memberId, relationshipArraysForEngine, relationshipArraysRequirement,
@@ -1289,7 +1290,8 @@ export function componentDocumentOf(document, subsystemId) {
     // resets its definition has.
     // And one holding an = or ≠ with a tolerance of its own (docs/proposals/equalityTolerance.md).
     const relationships = [...(result.edges ?? []), ...(result.relationshipArrays ?? []).map((entry) => entry.definition)];
-    const requires = requiresWithOwnTolerances(requiresWithResets(settled, result.nodes, relationships), result.nodes, relationships);
+    // And one holding a part in use as its fitted version (docs/proposals/fittedParts.md).
+    const requires = requiresWithFittedParts(requiresWithOwnTolerances(requiresWithResets(settled, result.nodes, relationships), result.nodes, relationships), result.nodes, relationships);
     if (requires.length) result.requires = requires;
     else delete result.requires;
     // Its relationship arrays packed, as a file holds them: relationshipArrays in `requires` and the sentinel first, so a Konjugate that

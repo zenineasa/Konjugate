@@ -1402,6 +1402,10 @@ private:
     void checkProgramClocks();
     void startPrograms(double time);
     void afterGlobalStep(double time, double stepSize);
+    // The fitted parts' inputs checked against their ranges at the step's end (docs/proposals/fittedParts.md, Outside the range): a finding
+    // once an excursion, or the run stopped, as each part says.
+    void checkFittedRanges(double time);
+    std::vector<bool> fittedOutside;
     // The settling programs' memory at `time`, once the Updates have settled (docs/proposals/updateTiming.md, change 1): every one whose
     // clock ticks, and, after a step (`afterStep`), every one that advances each step; then, if any advanced, the Updates settled again
     // from what they were settled from, so their values follow the memory.
@@ -2400,6 +2404,11 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     if (!configuration.get_child_optional("startCheckpoint")) advanceSettlingPrograms(startTime, 0, false);
     // A fresh run's imported FMUs are initialized at its start, with their inputs there, and their outputs are the first sample's
     // (FMI review #6: it showed the nodes' initial values). A run from a checkpoint has the FMUs' state in the checkpoint.
+    // A fresh run's fitted node programs in the current format set their Update states at its start, as the live programs do.
+    if (!configuration.get_child_optional("startCheckpoint") &&
+        applyFittedStartValues(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, startTime)) {
+        stepExecutor->restore(states);
+    }
     if (!configuration.get_child_optional("startCheckpoint") && providerRuntime &&
         applyInitialNodeOutputs(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, startTime, providerRuntime.get())) {
         stepExecutor->restore(states);
@@ -3574,6 +3583,39 @@ void Simulation::recordResets(const std::vector<integrators::ResetFiring>& fired
     for (const auto& firing : fired) recordResetEvent(firing.reset, firing.time, firing.round, firing.before, firing.after);
 }
 
+void Simulation::checkFittedRanges(double time) {
+    if (executionPlan.fittedRanges.empty()) return;
+    std::size_t inputCount = 0;
+    std::vector<std::size_t> firstInput;
+    for (const auto& range : executionPlan.fittedRanges) {
+        firstInput.push_back(inputCount);
+        inputCount += range.inputs.size();
+    }
+    if (fittedOutside.size() != inputCount) fittedOutside.assign(inputCount, false);
+    std::vector<bool> outsideNow(inputCount, false);
+    for (const auto& excursion : fittedRangeExcursions(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time)) {
+        const auto slot = firstInput[excursion.range] + excursion.input;
+        outsideNow[slot] = true;
+        if (fittedOutside[slot]) continue;
+        const auto& range = executionPlan.fittedRanges[excursion.range];
+        const auto& input = range.inputs[excursion.input];
+        MessageArguments arguments;
+        arguments.entity("part", range.ownerKind == "relationship" ? "relationship" : "node", std::to_string(range.ownerId), range.ownerName)
+            .variant(range.ownerKind).text("input", input.key).number("value", excursion.value).number("time", time)
+            .number("minimum", input.minimum).number("maximum", input.maximum);
+        const auto message = fittedRangeExcursionText(executionPlan, excursion, time);
+        if (range.policy != CompiledFittedRange::Policy::warn) throw CodedError("fittedInputOutOfRange", message, std::move(arguments));
+        DuringRunStabilityFinding finding;
+        finding.nodeId = range.ownerKind == "relationship" ? 0 : range.ownerId;
+        finding.code = "fittedInputOutOfRange";
+        finding.globalTime = time;
+        finding.message = message;
+        finding.arguments = std::move(arguments);
+        stabilityFindings.push_back(std::move(finding));
+    }
+    fittedOutside = std::move(outsideNow);
+}
+
 void Simulation::reportResetConflict(double time, std::size_t taken, std::size_t dropped) {
     if (resetConflictReported) return;
     resetConflictReported = true;
@@ -4450,6 +4492,7 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
     // The states algebraic relationships set, from the states the step reached, at its end: every
     // node reads them from the next step's synchronization snapshot.
     afterGlobalStep(currentTime, synchronizationStep);
+    checkFittedRanges(currentTime);
     if (!stabilityMonitoredNodeIds.empty()) {
         auto newFindings = stabilityMonitor->observeGlobalStep(states, currentTime);
         stabilityFindings.insert(stabilityFindings.end(),
@@ -4498,8 +4541,26 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     // Whether the executor times its nodes; when not, the whole step's time is shared among them at its end, by the terms each evaluated.
     const bool timesNodes = stepExecutor->timesItsNodes();
     if (!timesNodes) stepTermWeights.resize(executionPlan.nodes.size(), 0);
+    // A fitted part that refuses the step outside its range (docs/proposals/fittedParts.md, Outside the range) raises OutOfDomain at the
+    // stage, so an adaptive method shortens the step, as a program refusing its inputs does.
+    const bool refusesOutside = std::any_of(executionPlan.fittedRanges.begin(), executionPlan.fittedRanges.end(),
+        [](const auto& range) { return range.policy == CompiledFittedRange::Policy::refuse; });
+    const auto refuseOutside = [&](double time, const Values& stageStates) {
+        if (!refusesOutside) return;
+        for (const auto& excursion : fittedRangeExcursions(executionPlan, stageStates, runControl.parameterValues, runControl.activeSchedules, time)) {
+            const auto& range = executionPlan.fittedRanges[excursion.range];
+            if (range.policy != CompiledFittedRange::Policy::refuse) continue;
+            const auto& input = range.inputs[excursion.input];
+            MessageArguments arguments;
+            arguments.entity("part", range.ownerKind == "relationship" ? "relationship" : "node", std::to_string(range.ownerId), range.ownerName)
+                .variant(range.ownerKind).text("input", input.key).number("value", excursion.value).number("time", time)
+                .number("minimum", input.minimum).number("maximum", input.maximum);
+            throw ProgramOutOfDomain(fittedRangeExcursionText(executionPlan, excursion, time), "fittedInputOutOfRange", std::move(arguments));
+        }
+    };
     const auto evaluateAt = [&](bool atStart, double time, const Values& stageStates, Values& derivatives) {
         request.stageTime = time;
+        refuseOutside(time, stageStates);
         request.evaluateHeld = atStart;
         request.summedNodes = nullptr;
         if (!wholeModel.sharedArrayTerms.empty() || batchTerms) {
@@ -4918,6 +4979,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     states = std::move(reached);
     currentTime = elapsed;
     afterGlobalStep(currentTime, synchronizationStep);
+    checkFittedRanges(currentTime);
     if (!stabilityMonitoredNodeIds.empty()) {
         auto newFindings = stabilityMonitor->observeGlobalStep(states, currentTime);
         stabilityFindings.insert(stabilityFindings.end(),

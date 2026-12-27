@@ -254,5 +254,20 @@
     "engineUnavailable.simulation": "The native simulation engine is unavailable.",
     "engineUnavailable.validation": "The native validation engine is unavailable.",
     "engineUnavailable.webSimulation": "The C++ simulation engine is unavailable.",
-    "engine.python.notPrepared": "Konjugate's Python could not be prepared: {reason}"
+    "engine.python.notPrepared": "Konjugate's Python could not be prepared: {reason}",
+    "engine.failure.fittedInputOutOfRange.node": "Input ‘{input}’ of the fitted version of node {part} is {value} at t = {time} s, outside the range it was fitted over, {minimum} to {maximum}.",
+    "engine.failure.fittedInputOutOfRange.part": "Input ‘{input}’ of the fitted version of node {part}'s own part is {value} at t = {time} s, outside the range it was fitted over, {minimum} to {maximum}.",
+    "engine.failure.fittedInputOutOfRange.relationship": "Input ‘{input}’ of the fitted version of relationship {part} is {value} at t = {time} s, outside the range it was fitted over, {minimum} to {maximum}.",
+    "engine.finding.fittedInputOutOfRange.node": "Input ‘{input}’ of the fitted version of node {part} is {value} at t = {time} s, outside the range it was fitted over, {minimum} to {maximum}.",
+    "engine.finding.fittedInputOutOfRange.part": "Input ‘{input}’ of the fitted version of node {part}'s own part is {value} at t = {time} s, outside the range it was fitted over, {minimum} to {maximum}.",
+    "engine.finding.fittedInputOutOfRange.relationship": "Input ‘{input}’ of the fitted version of relationship {part} is {value} at t = {time} s, outside the range it was fitted over, {minimum} to {maximum}.",
+    "engine.issue.fittedVersionInvalid.use": "The fitted version of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} says use \"{use}\", which is neither \"live\" nor \"fitted\".",
+    "engine.issue.fittedVersionInvalid.outsideRange": "The fitted version of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} says outsideRange \"{outsideRange}\", which is not \"warn\", \"stop\" or \"refuse\".",
+    "engine.issue.fittedVersionInvalid.inputPort": "The fitted version of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} names an input ‘{key}’, which is not an input of the part.",
+    "engine.issue.fittedVersionInvalid.range": "Input ‘{key}’ of the fitted version of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} is fitted over {minimum} to {maximum}: its minimum must be a number below its maximum.",
+    "engine.issue.fittedVersionInvalid.outputPort": "The fitted version of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} names an output ‘{key}’, which is not an output of the part.",
+    "engine.issue.fittedVersionInvalid.equationSymbol": "The fitted equation of output ‘{key}’ of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} reads ‘{symbol}’, which is not an input of the part.",
+    "engine.issue.fittedVersionInvalid.equation": "The fitted equation of output ‘{key}’ of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} is not one Konjugate can evaluate.",
+    "engine.issue.fittedVersionInvalid.equationMissing": "The fitted version of {owner, select, node {node {part}'s program} part {node {part}'s own part} relationship {relationship {part}} other {{part}}} is in use but has no equation for output ‘{key}’.",
+    "engine.issue.fittedRequiresMissing": "Fitted versions are in use in {parts}, but the file does not list \"fittedParts\" in its requires, so a Konjugate from before it was added would run the live parts instead of refusing the file. Saving the model here adds it."
 }

@@ -789,6 +789,34 @@ struct RelationshipArrayInfo {
     std::string name;
 };
 
+// A fitted part's range check (docs/proposals/fittedParts.md, recommendation 3): each varied input as it is read (a state's place in
+// the plan's states, a parameter, the time or a fixed value) and converted into the port's unit, with the range it was fitted over.
+struct CompiledFittedRangeInput {
+    std::string key;
+    enum class Source { state, time, parameter, value } source = Source::state;
+    std::size_t stateIndex = 0;
+    CompiledParameter parameter;
+    double value = 0;
+    double scale = 1;
+    double offset = 0;
+    double minimum = 0;
+    double maximum = 0;
+};
+struct CompiledFittedRange {
+    EntityId ownerId = 0;
+    // "node", "part" or "relationship".
+    std::string ownerKind;
+    std::string ownerName;
+    enum class Policy { warn, stop, refuse } policy = Policy::warn;
+    std::vector<CompiledFittedRangeInput> inputs;
+};
+// An input of a fitted part found outside its range: which range and input, and its value in the port's unit.
+struct FittedRangeExcursion {
+    std::size_t range = 0;
+    std::size_t input = 0;
+    double value = 0;
+};
+
 struct ExecutionPlan {
     std::vector<AlgebraicRelationship> algebraicRelationships;
     // A relationship's several equations, each setting an Update state; where they form no ring, in an order in which
@@ -818,6 +846,10 @@ struct ExecutionPlan {
     // The relationships' resets (docs/proposals/resetAtEvent.md, stage 3), in the order of the relationships and, in each, as it lists
     // them: a collision setting both ends at one condition, or a condition watching another node. Null for a model with none.
     std::shared_ptr<const NodeResets> relationshipResets;
+    // The fitted parts in use with a range to check, each read as its equations (docs/proposals/fittedParts.md).
+    std::vector<CompiledFittedRange> fittedRanges;
+    // The values fitted node programs in the current format set at the start of a fresh run, each an equation reading the plan's states.
+    std::vector<ContributionTask> fittedStartTasks;
     std::vector<RelationshipArrayInfo> relationshipArrays;
     // Per-state absolute tolerances (numerics.absoluteTolerance) and ring state labels, captured at plan compile time so
     // simulations of chunked models never need the full document tree.
@@ -1036,6 +1068,15 @@ std::vector<double> resolveNodeProviderParameterValues(const NodeProviderTask& t
 // exercising a single substep in isolation) keeps its previous flat-override-only behavior
 // unchanged -- an empty schedule list can never match, so resolution falls through exactly as
 // before. Only simulationRunner.cpp's main loop (via integrateNode) passes real schedules.
+// Every varied input of the plan's fitted parts outside its range at this instant, the states being the plan's whole state vector.
+std::vector<FittedRangeExcursion> fittedRangeExcursions(const ExecutionPlan& plan, const std::vector<double>& states, const EntityValues& liveParameterValues,
+                                                         const std::vector<ParameterSchedule>& activeSchedules, double simulationTime);
+// Sets the states the plan's fitted node programs set at the start of a fresh run; whether it set any.
+bool applyFittedStartValues(const ExecutionPlan& plan, std::vector<double>& states, const EntityValues& liveParameterValues,
+                            const std::vector<ParameterSchedule>& activeSchedules, double simulationTime);
+// The sentence for an excursion: the input, the part, its value and its range, in the port's unit.
+std::string fittedRangeExcursionText(const ExecutionPlan& plan, const FittedRangeExcursion& excursion, double simulationTime);
+
 NodeParameterValues resolveParameterValues(const NodeExecutionPlan& node, const EntityValues& liveParameterValues,
                                             const std::vector<ParameterSchedule>& activeSchedules = {}, double simulationTime = 0);
 // Shared by evaluateContributionTasks (indexed by position in node.contributions) and

@@ -1,6 +1,8 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "executionPlan.hpp"
+#include "fittedParts.hpp"
+#include <cstdio>
 #include "computeClock.hpp"
 #include "relationshipArrays.hpp"
 #include "wholeModelIntegration.hpp"
@@ -2571,9 +2573,15 @@ ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) 
     return compileExecutionPlan(PtreeModelSource(document));
 }
 
-ExecutionPlan compileExecutionPlan(const ModelSource& source) {
-    const auto& core = source.core();
+ExecutionPlan compileExecutionPlan(const ModelSource& original) {
+    const auto& core = original.core();
     checkRequiredFeatures(core);
+    // Parts whose fitted version is in use are read as their equations (docs/proposals/fittedParts.md). A file with one lists
+    // "fittedParts" in its requires, so an engine from before refuses it; one that does not is still run as it says, and validation
+    // warns (fittedRequiresMissing), as for settlingNodePrograms.
+    std::optional<FittedPartsSource> fittedSource;
+    if (modelUsesFittedParts(original)) fittedSource.emplace(original);
+    const ModelSource& source = fittedSource ? static_cast<const ModelSource&>(*fittedSource) : original;
     // Only a version 2 program reads the model's names, units and labels: worked out the first time one does, not for every model.
     std::optional<ProgramContext> programContextStore;
     const auto programContext = [&]() -> const ProgramContext& {
@@ -3350,6 +3358,69 @@ ExecutionPlan compileExecutionPlan(const ModelSource& source) {
         node.hasParameterSchedules = scheduled(node.contributions) || scheduled(node.algebraicTasks) || (node.nodeProvider &&
             std::any_of(node.nodeProvider->parameters.begin(), node.nodeProvider->parameters.end(), [](const auto& parameter) { return parameter.schedule != nullptr; }));
     }
+    // The fitted parts' ranges, each varied input read as its part reads it (a disabled node's part has none).
+    if (fittedSource) {
+        const std::unordered_map<EntityId, std::size_t> noLocalStates;
+        for (const auto& start : fittedSource->startValues()) {
+            const auto found = plan.stateIndexes.find(start.stateId);
+            if (found == plan.stateIndexes.end()) continue;
+            ContributionTask task;
+            task.outputStateId = start.stateId;
+            task.outputStateIndex = found->second;
+            task.bindings = compileBindings(start.bindings, 0, false, plan.stateIndexes, noLocalStates);
+            for (const auto& [unused, parameter] : start.parameters) task.parameters.push_back(compileParameter(parameter, sharedParameters, storedSchedules));
+            task.expression = compileExpression(start.mathJson);
+            bindTask(task);
+            task.program = expressionProgram(task.expression);
+            plan.fittedStartTasks.push_back(std::move(task));
+        }
+        for (const auto& check : fittedSource->rangeChecks()) {
+            if (check.ownerKind != "relationship" && disabledNodeIds.contains(check.ownerId)) continue;
+            CompiledFittedRange range;
+            range.ownerId = check.ownerId;
+            range.ownerKind = check.ownerKind;
+            range.ownerName = check.ownerName;
+            range.policy = check.policy == "stop" ? CompiledFittedRange::Policy::stop
+                : check.policy == "refuse" ? CompiledFittedRange::Policy::refuse : CompiledFittedRange::Policy::warn;
+            bool readable = true;
+            for (const auto& input : check.inputs) {
+                CompiledFittedRangeInput compiled;
+                compiled.key = input.key;
+                compiled.scale = input.scale;
+                compiled.offset = input.offset;
+                compiled.minimum = input.minimum;
+                compiled.maximum = input.maximum;
+                compiled.value = input.value;
+                if (input.source == FittedRangeInput::Source::state) {
+                    const auto found = plan.stateIndexes.find(input.stateId);
+                    if (found == plan.stateIndexes.end()) {
+                        readable = false;
+                        break;
+                    }
+                    compiled.stateIndex = found->second;
+                } else if (input.source == FittedRangeInput::Source::time) {
+                    compiled.source = CompiledFittedRangeInput::Source::time;
+                } else if (input.source == FittedRangeInput::Source::value) {
+                    compiled.source = CompiledFittedRangeInput::Source::value;
+                } else {
+                    compiled.source = CompiledFittedRangeInput::Source::parameter;
+                    if (input.source == FittedRangeInput::Source::sharedParameter) {
+                        boost::property_tree::ptree link;
+                        link.put("id", input.parameterId);
+                        link.put("sharedParameterId", input.parameterId);
+                        compiled.parameter = compileParameter(link, sharedParameters, storedSchedules);
+                    } else {
+                        const auto own = std::find_if(check.ownParameters.begin(), check.ownParameters.end(),
+                            [&](const auto& parameter) { return idValue(parameter, "id") == input.parameterId; });
+                        if (own == check.ownParameters.end()) throw std::runtime_error("A fitted part's parameter binding is unresolved.");
+                        compiled.parameter = compileParameter(*own, sharedParameters, storedSchedules);
+                    }
+                }
+                range.inputs.push_back(std::move(compiled));
+            }
+            if (readable && !range.inputs.empty()) plan.fittedRanges.push_back(std::move(range));
+        }
+    }
     return plan;
 }
 
@@ -3694,6 +3765,57 @@ double resolveParameterValue(const CompiledParameter& parameter, const EntityVal
     const auto override = liveParameterValues.find(controlIdOf(parameter));
     return override != liveParameterValues.end() ? override->second : ownValue;
 }
+}
+
+namespace {
+std::string fittedNumber(double value) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "%.6g", value);
+    return buffer;
+}
+}
+
+std::vector<FittedRangeExcursion> fittedRangeExcursions(const ExecutionPlan& plan, const std::vector<double>& states, const EntityValues& liveParameterValues,
+                                                         const std::vector<ParameterSchedule>& activeSchedules, double simulationTime) {
+    std::vector<FittedRangeExcursion> found;
+    for (std::size_t range = 0; range < plan.fittedRanges.size(); ++range) {
+        const auto& inputs = plan.fittedRanges[range].inputs;
+        for (std::size_t index = 0; index < inputs.size(); ++index) {
+            const auto& input = inputs[index];
+            double bound = input.value;
+            if (input.source == CompiledFittedRangeInput::Source::state) bound = states.at(input.stateIndex);
+            else if (input.source == CompiledFittedRangeInput::Source::time) bound = simulationTime;
+            else if (input.source == CompiledFittedRangeInput::Source::parameter) bound = resolveParameterValue(input.parameter, liveParameterValues, activeSchedules, simulationTime);
+            const double value = bound * input.scale + input.offset;
+            // Not a number is outside every range.
+            if (!(value >= input.minimum && value <= input.maximum)) found.push_back({range, index, value});
+        }
+    }
+    return found;
+}
+
+bool applyFittedStartValues(const ExecutionPlan& plan, std::vector<double>& states, const EntityValues& liveParameterValues,
+                            const std::vector<ParameterSchedule>& activeSchedules, double simulationTime) {
+    for (const auto& task : plan.fittedStartTasks) {
+        std::vector<double> symbols(task.bindings.size());
+        for (std::size_t index = 0; index < task.bindings.size(); ++index) {
+            const auto& binding = task.bindings[index];
+            if (binding.source == BindingSource::parameter) symbols[index] = resolveParameterValue(task.parameters.at(binding.parameterIndex), liveParameterValues, activeSchedules, simulationTime);
+            else if (binding.source == BindingSource::simulationTime) symbols[index] = simulationTime;
+            else symbols[index] = states.at(binding.valueIndex);
+        }
+        states.at(task.outputStateIndex) = evaluateTask(task, symbols);
+    }
+    return !plan.fittedStartTasks.empty();
+}
+
+std::string fittedRangeExcursionText(const ExecutionPlan& plan, const FittedRangeExcursion& excursion, double simulationTime) {
+    const auto& range = plan.fittedRanges.at(excursion.range);
+    const auto& input = range.inputs.at(excursion.input);
+    const auto owner = range.ownerKind == "relationship" ? "relationship " + range.ownerName
+        : range.ownerKind == "part" ? "node " + range.ownerName + "'s own part" : "node " + range.ownerName;
+    return "Input ‘" + input.key + "’ of the fitted version of " + owner + " is " + fittedNumber(excursion.value) + " at t = " + fittedNumber(simulationTime)
+        + " s, outside the range it was fitted over, " + fittedNumber(input.minimum) + " to " + fittedNumber(input.maximum) + ".";
 }
 
 NodeParameterValues resolveParameterValues(const std::vector<ContributionTask>& tasks, const EntityValues& liveParameterValues,

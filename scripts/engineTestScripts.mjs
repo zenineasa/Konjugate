@@ -108,6 +108,7 @@ export const engineTestScripts = [
     ['tests/engine/metisStdoutIsolation.mjs', withEngine],
     ['scripts/checkNodeProviderExample.mjs'],
     ['tests/engine/programRewrites.mjs', withEngine],
+    ['tests/engine/fittedParts.mjs', withEngine],
     ['tests/engine/writeInCpp.mjs', withEngine],
     ['tests/engine/webCheckProgram.mjs', withWebEngine],
     ['tests/engine/programTest.mjs', withWebEngine],

@@ -82,7 +82,7 @@ import {
     latexForBinding,
     reconcileEquationBindings,
     timeBinding,
-    bindingsRead, validateEquationLatex
+    bindingsRead, mathJsonToLatex, validateEquationLatex
 } from '../equationModel.mjs';
 import {
     checkSeveralEquations,
@@ -112,6 +112,12 @@ import { describeAssistantProgress } from '../assistantProgress.mjs';
 import { targetTimeIsReachable, validateRunConfigurationValues } from './runConfigurationValidation.mjs';
 import { describeOutdated, heldBackSentence, heldBackText, incompatibleText, installedTypeLabels, outdatedCountsByType, outdatedEntries, summarizeUpdateAll, updatePlan } from './extensionUpdates.mjs';
 import { shownUnit, stateValueText } from './valueFormat.mjs';
+import { fitNumberText, FittedVersionDialog } from './fittedVersionDialog.mjs';
+import { documentHasFittedVersions, modelUsesFittedParts, withFittedUse } from '../fittedParts.mjs';
+import { findPart, partNeedsSettling } from '../fittedBench.mjs';
+import { fittedUsable, heldOutSummary, largestDifference } from '../fittedVersion.mjs';
+import { inputPortConversion } from '../programPortUnits.mjs';
+import { sourceMemory, sourcePorts } from '../providerEditor/sourcePorts.mjs';
 import * as cardEdit from './cardEditStatus.mjs';
 import { declutterAbove, declutterAbovePhone, declutterLabels } from './labelDeclutter.mjs';
 import { isPhoneLayout } from './phoneLayout.mjs';
@@ -964,6 +970,11 @@ let selectedSourceTermNodeId = null;
 let selectedSourceTermId = null;
 let simulationRunning = false;
 let activeResult = null;
+// Each state's least and greatest value in the last finished run ({ minimum, maximum } by state id): the ranges Make a fitted version…
+// starts from. Whether that run used a fitted version, and whether Compare live and fitted has been suggested after one this session.
+let lastRunStateRanges = new Map();
+let lastRunUsedFitted = false;
+let fittedCompareSuggested = false;
 let activeEngineJobId = null;
 let activeResultPersistedInProject = false;
 let liveParameterValues = new Map();
@@ -1034,7 +1045,9 @@ let runLaunchSettings = {
     stabilityMonitoring: true,
     // Numerics and execution chosen for this one run when it continues or forks a result: the model's
     // saved run configuration is left as it is. Null for an ordinary run, whose choices are saved.
-    configurationOverride: null
+    configurationOverride: null,
+    // Parts with a fitted version, for this run (docs/proposals/fittedParts.md): asSaid, fitted or live.
+    fittedParts: 'asSaid'
 };
 let pendingRestart = null;
 // A fork is structurally distinct from pendingRestart's "continue in place" flow: a fork must
@@ -5404,6 +5417,7 @@ function renderNodeProgram(node) {
         $('#editNodeProgramFmu').replaceChildren();
         nodeProgramFmusWritten.list = nodeProgramFmusWritten.about = ++nodeProgramFmusDrawing;
     }
+    renderFittedVersionBlock($('#nodeFittedVersion'), implementation ? fittedNodePart(node) : null);
     if (!implementation) return;
     const isFmu = kind === 'fmi';
     $('#nodeProgramSourceFields').hidden = isFmu;
@@ -6164,6 +6178,7 @@ function renderSourceTermEditor(node, term) {
             record: programRecord(term.implementation.kind, term.implementation.source ?? '') });
         termProgramSection.outputKey = term.implementation.output?.key;
     }
+    renderFittedVersionBlock($('#termFittedVersion'), isEquation ? null : fittedTermPart(node, term));
 }
 
 // `tab` opens it on a tab of its own; the same term opened again stays on the tab it is on.
@@ -6913,6 +6928,7 @@ function renderEdgeEditor(definition) {
         edgeProgramSection.outputKey = definition.implementation.output?.key;
         renderProgramOutputRows(definition);
     }
+    renderFittedVersionBlock($('#edgeFittedVersion'), definition.implementation ? fittedEdgePart(definition) : null);
     renderRelationshipRows(definition);
 }
 
@@ -11332,6 +11348,8 @@ window.__debugRun = {
 async function discardResultPlayback({ markProjectChanged = false } = {}) {
     if (!activeResult) return;
     if (simulationRunning) return;
+    // The ranges the run's states took, kept for Make a fitted version… however the results came in.
+    rememberStateRanges(activeResult.samples);
     stopResultPlayback();
     const jobIds = new Set([...branches.values()].map((branch) => branch.jobId).filter(Boolean));
     if (activeEngineJobId) jobIds.add(activeEngineJobId);
@@ -11676,6 +11694,7 @@ $('#continueRun').addEventListener('click', () => {
     $('#runStabilityMonitoring').checked = runLaunchSettings.stabilityMonitoring;
     updateRunModeFields();
     $('#runLaunchError').textContent = '';
+    showRunFittedParts(false);
     $('#runLaunchDialog').showModal();
 });
 
@@ -11736,6 +11755,7 @@ function openForkLaunchDialog() {
     $('#runStabilityMonitoring').checked = runLaunchSettings.stabilityMonitoring;
     updateRunModeFields();
     $('#runLaunchError').textContent = '';
+    showRunFittedParts(false);
     $('#runLaunchDialog').showModal();
 }
 $('#closeResults').addEventListener('click', () => closeResultPlayback());
@@ -12621,7 +12641,9 @@ async function startSimulation() {
             : activeRunConfiguration();
         // Every instance as its component has it now, before the engine is given the flat graph.
         syncComponents();
-        const runDocument = serializeProjectDocument();
+        // Parts with a fitted version as the Run dialog says for this run.
+        const runDocument = withFittedUse(serializeProjectDocument(), runLaunchSettings.fittedParts ?? 'asSaid');
+        lastRunUsedFitted = modelUsesFittedParts(runDocument.nodes, runDocument.edges);
         // A tutorial's step can ask what the latest run was run with (after a change it asked for, say). The run is the latest from the
         // moment it is asked for, so nothing seen with the one before counts as seen with it while the engine is starting.
         if (tour.active) tutorialRunModel = { jobId: null, document: runDocument, finished: false };
@@ -12713,6 +12735,7 @@ function openRunDialog() {
     $('#runStabilityMonitoring').checked = runLaunchSettings.stabilityMonitoring;
     updateRunModeFields();
     $('#runLaunchError').textContent = currentValidation.valid ? '' : t('run.modelHasErrors');
+    showRunFittedParts(true);
     $('#runLaunchDialog').showModal();
     showRunPythonPackages().catch(() => { $('#runPythonPackages').hidden = true; });
 }
@@ -13189,7 +13212,8 @@ $('#runLaunchDialog form').addEventListener('submit', async (event) => {
         online,
         pacing: { mode: pacingMode, simulationSecondsPerWallSecond: pacingRatio },
         stabilityMonitoring: $('#runStabilityMonitoring').checked,
-        configurationOverride: continuing ? values : null
+        configurationOverride: continuing ? values : null,
+        fittedParts: continuing ? runLaunchSettings.fittedParts : $('#runFittedParts').value
     };
     $('#runLaunchDialog').close();
     // Saving new numerics revalidates the model; a run must not start on settings that validation has
@@ -13202,6 +13226,12 @@ window.engine.onUpdate(({ jobId, result }) => applyLiveResult(jobId, result));
 // A run is over, and all of its result is in.
 function runResultIn(status) {
     activeResultPersistedInProject = false;
+    rememberStateRanges(activeResult?.samples);
+    // After the first run with a fitted version, the check worth making next (docs/proposals/fittedParts.md, Choosing live or fitted).
+    if (lastRunUsedFitted && !fittedCompareSuggested) {
+        fittedCompareSuggested = true;
+        status = `${status} ${t('cards.fitted.afterRun')}`;
+    }
     documentController.setSupplementalDirty(true);
     selectSuggestedPlaybackRate();
     updateLiveResultControls();
@@ -23274,6 +23304,315 @@ window.providerEditor.onStatus?.(({ kind, source, problems = [], checkPassed = f
         if (view.details && view.details.kind === kind && view.details.source === source) view.render({ ...view.details, record: programRecord(kind, source) });
     }
 });
+
+// ---- Fitted versions (docs/proposals/fittedParts.md, recommendation 7) -------------------------------------------------------------------
+// A part written as a program says on its card which it runs as, Live or Fitted, with the fit's held-out error; Make a fitted version…
+// (src/renderer/fittedVersionDialog.mjs) samples it and fits its runs, Refit… opens the same with its runs kept, and Compare live and
+// fitted runs the model both ways. Making one needs the desktop's engine to run the part alone; the web edition shows a fit it has.
+function fittedDialog() {
+    if (!fittedDialog.instance && window.engine?.fittedParts) {
+        fittedDialog.instance = new FittedVersionDialog({
+            engine: window.engine.fittedParts, toLatex: mathJsonToLatex, concurrency: navigator.hardwareConcurrency || 1,
+            readLatex: (latex, symbols) => validateEquationLatex(latex, symbols.map((symbol) => ({ symbol })))
+        });
+    }
+    return fittedDialog.instance ?? null;
+}
+
+// The units of a program's ports as its source declares them, or an FMU's as its description does; none for an older program.
+function fittedPortUnits(implementation) {
+    const byKey = (ports) => Object.fromEntries((ports ?? []).map((port) => [port.key, port.unit ?? '']));
+    if (implementation.kind === 'fmi') {
+        const ports = fmuPortsFor(implementation);
+        return { inputs: byKey(ports?.inputs), outputs: byKey(ports?.outputs) };
+    }
+    if ((implementation.providerApiVersion ?? 2) === 1 || !['python', 'cpp'].includes(implementation.kind)) return { inputs: {}, outputs: {} };
+    const ports = sourcePorts(implementation.kind, implementation.source ?? '');
+    return { inputs: byKey(ports.inputs), outputs: byKey(ports.outputs) };
+}
+
+// Whether a part remembers between steps, from its source where the engine's description is not at hand (src/fittedBench.mjs).
+function fittedPartRemembers(implementation) {
+    const source = implementation.source ?? '';
+    const python = implementation.kind === 'python';
+    return partNeedsSettling(implementation, { memory: ['python', 'cpp'].includes(implementation.kind) ? sourceMemory(implementation.kind, source) : [],
+        clock: (python ? /\bClock\s*\(/ : /\bk::Clock\b/).test(source) ? {} : null });
+}
+
+// Each input's current value and the range its bound state took in the last run, in the port's unit: { values, ranges }.
+function fittedInputValues(document_, owner, implementation, units) {
+    const values = {};
+    const ranges = {};
+    const states = new Map((document_.nodes ?? []).flatMap((node) => (node.states ?? []).map((state) => [String(state.id), state])));
+    const parameterOf = (binding) => (binding.sharedParameterId !== undefined
+        ? (document_.sharedParameters ?? []).find((parameter) => String(parameter.id) === String(binding.sharedParameterId))
+        : (owner.parameters ?? []).find((parameter) => String(parameter.id) === String(binding.parameterId)));
+    for (const binding of implementation.bindings ?? []) {
+        const portUnit = units.inputs[binding.key] ?? '';
+        const convert = (value, unit) => {
+            const conversion = inputPortConversion(unit ?? '', portUnit);
+            return conversion.error ? value : value * conversion.scale + conversion.offset;
+        };
+        if (binding.kind === 'value') values[binding.key] = Number(binding.value);
+        else if (binding.kind === 'parameter') {
+            const parameter = parameterOf(binding);
+            if (parameter) values[binding.key] = convert(Number(parameter.value), parameter.unit);
+        } else if (binding.kind === 'state') {
+            const state = states.get(String(binding.stateId));
+            if (!state) continue;
+            values[binding.key] = convert(Number(state.initialValue), state.unit);
+            const range = lastRunStateRanges.get(String(binding.stateId));
+            if (range) ranges[binding.key] = { minimum: convert(range.minimum, state.unit), maximum: convert(range.maximum, state.unit) };
+        }
+    }
+    return { values, ranges };
+}
+
+// Each state's least and greatest value in a finished run, kept for the next Make a fitted version… after its results are closed.
+function rememberStateRanges(samples) {
+    lastRunStateRanges = new Map();
+    for (const sample of samples ?? []) {
+        for (const { stateId, value } of sample.states ?? []) {
+            const number = Number(value);
+            if (!Number.isFinite(number)) continue;
+            const range = lastRunStateRanges.get(String(stateId));
+            if (!range) lastRunStateRanges.set(String(stateId), { minimum: number, maximum: number });
+            else {
+                range.minimum = Math.min(range.minimum, number);
+                range.maximum = Math.max(range.maximum, number);
+            }
+        }
+    }
+}
+
+// The part a card shows, for its fitted version: how the bench names it, its implementation, its title, what it reads, the states it
+// sets, and how a change to its implementation is made (one undoable step).
+function fittedNodePart(node) {
+    const definition = node.userData.definition;
+    return {
+        part: { kind: 'node', nodeId: definition.id }, implementation: definition.implementation, title: qualifiedNodeTitle(definition),
+        boundTo: Object.fromEntries(nodeProgramBindingsSummary(node).reads.map((read) => [read.key, read.label])),
+        stateIds: (definition.implementation?.outputs ?? []).map((output) => output.stateId).filter((id) => id !== null && id !== undefined),
+        change: (mutate, describe) => changeNodeModel(node, (snapshot) => mutate(snapshot.implementation), describe)
+    };
+}
+function fittedTermPart(node, term) {
+    const definition = node.userData.definition;
+    const state = definition.states.find((candidate) => candidate.id === term.implementation?.output?.stateId);
+    return {
+        part: { kind: 'ownPart', nodeId: definition.id, termId: term.id }, implementation: term.implementation,
+        title: `${qualifiedNodeTitle(definition)} · ${state?.label ?? state?.symbol ?? ''}`,
+        boundTo: Object.fromEntries(sourceTermProgramBindingsSummary(node, term).reads.map((read) => [read.key, read.label])),
+        stateIds: state ? [state.id] : [], owner: term,
+        change: (mutate, describe) => changeSourceTermModel(node, term.id, (snapshot) => mutate(snapshot.implementation), describe)
+    };
+}
+function fittedEdgePart(definition) {
+    const summary = edgeProgramBindingsSummary(definition);
+    return {
+        part: { kind: 'relationship', edgeId: definition.id }, implementation: definition.implementation, title: definition.title,
+        boundTo: Object.fromEntries(summary.reads.map((read) => [read.key, read.label])),
+        stateIds: summary.sets.map((entry) => Number(entry.key)), owner: definition,
+        change: (mutate, describe) => changeEdgeModel(definition, (snapshot) => mutate(snapshot.implementation), describe)
+    };
+}
+
+// The held-out error said beside Fitted.
+function fittedErrorText(fitted) {
+    const summary = heldOutSummary(fitted);
+    if (!summary) return '';
+    return summary.standardised !== undefined
+        ? t('cards.fitted.errorStandardised', { error: fitNumberText(summary.standardised) })
+        : t('cards.fitted.errorRelative', { error: fitNumberText(summary.relative, { percent: true }) });
+}
+
+// The ranges a fitted version is right in, and the values it holds, in a line.
+function fittedRangeText(fitted) {
+    const number = (value) => localizedNumber(value, { maximumSignificantDigits: 6 });
+    const unit = (input) => (shownUnit(input.unit) ? ` ${shownUnit(input.unit)}` : '');
+    const varied = (fitted.inputs ?? []).filter((input) => input.minimum !== undefined).map((input) => t('cards.fitted.rangeOf', { input: input.key, minimum: number(input.minimum), maximum: number(input.maximum), unit: unit(input) }));
+    const held = (fitted.inputs ?? []).filter((input) => input.value !== undefined).map((input) => t('cards.fitted.heldAt', { input: input.key, value: number(input.value), unit: unit(input) }));
+    return [varied.length ? t('cards.fitted.over', { ranges: joinList(varied) }) : '', held.length ? t('cards.fitted.holding', { held: joinList(held) }) : ''].filter(Boolean).join(' ');
+}
+
+// The card's block: Make a fitted version… for a part with none; Calculation: Live · Fitted, Refit… and Compare live and fitted for one
+// with a fit. `context` is null for a part that is not a program.
+function renderFittedVersionBlock(container, context) {
+    container.replaceChildren();
+    const implementation = context?.implementation;
+    const fitted = implementation?.fitted ?? null;
+    const canMake = Boolean(fittedDialog());
+    container.hidden = !implementation || (!canMake && !fittedUsable(fitted));
+    if (container.hidden) return;
+    const heading = document.createElement('h3');
+    heading.textContent = t('cards.fitted.heading');
+    container.append(heading);
+    const usable = fittedUsable(fitted);
+    if (usable) {
+        const row = document.createElement('div');
+        row.className = 'fittedVersionUse';
+        row.setAttribute('role', 'group');
+        row.setAttribute('aria-label', t('cards.fitted.calculation'));
+        const label = document.createElement('span');
+        label.textContent = t('cards.fitted.calculation');
+        row.append(label);
+        for (const use of ['live', 'fitted']) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.use = use;
+            button.textContent = use === 'live' ? t('cards.fitted.live') : t('cards.fitted.fitted');
+            button.setAttribute('aria-pressed', String((fitted.use ?? 'live') === use));
+            button.disabled = Boolean(activeResult);
+            button.addEventListener('click', () => {
+                if ((fitted.use ?? 'live') === use) return;
+                context.change((snapshot) => { snapshot.fitted.use = use; }, use === 'fitted' ? t('cards.fitted.nowFitted', { part: context.title }) : t('cards.fitted.nowLive', { part: context.title }));
+            });
+            row.append(button);
+        }
+        const error = document.createElement('small');
+        error.className = 'fittedVersionError';
+        error.textContent = fittedErrorText(fitted);
+        row.append(error);
+        container.append(row);
+        const range = document.createElement('p');
+        range.className = 'builderHint fittedVersionRange';
+        range.textContent = fittedRangeText(fitted);
+        container.append(range);
+    } else if (fitted?.samples?.length) {
+        const kept = document.createElement('p');
+        kept.className = 'builderHint';
+        kept.textContent = t('cards.fitted.runsKept', { count: fitted.samples.length });
+        container.append(kept);
+    }
+    const actions = document.createElement('p');
+    actions.className = 'fittedVersionActions';
+    if (canMake) {
+        const make = document.createElement('button');
+        make.type = 'button';
+        make.className = usable ? 'fittedVersionRefit' : 'fittedVersionMake';
+        make.textContent = usable ? t('cards.fitted.refit') : t('cards.fitted.make');
+        make.disabled = Boolean(activeResult);
+        make.addEventListener('click', () => openFittedVersionDialog(context));
+        actions.append(make);
+    }
+    if (usable) {
+        const compare = document.createElement('button');
+        compare.type = 'button';
+        compare.className = 'fittedVersionCompare';
+        compare.textContent = t('cards.fitted.compareButton');
+        compare.disabled = Boolean(activeResult);
+        compare.addEventListener('click', () => openFittedCompare(context));
+        actions.append(compare);
+    }
+    container.append(actions);
+}
+
+function openFittedVersionDialog(context) {
+    const dialog = fittedDialog();
+    if (!dialog || activeResult) return;
+    const document_ = serializeProjectDocument();
+    const found = findPart(document_, context.part);
+    if (!found) return;
+    const units = fittedPortUnits(found.implementation);
+    const { values, ranges } = fittedInputValues(document_, found.owner, found.implementation, units);
+    dialog.open({
+        title: context.title, part: context.part, implementation: found.implementation, units, values, ranges, boundTo: context.boundTo,
+        needsSettling: fittedPartRemembers(found.implementation), timeStep: Number(activeRunConfiguration()?.globalTimeStep) || 1,
+        document: () => serializeProjectDocument(),
+        onKeep: (fitted, { runsOnly = false } = {}) => context.change((implementation) => { implementation.fitted = fitted; },
+            runsOnly ? t('cards.fitted.runsSaved', { part: context.title, count: fitted.samples.length }) : t('cards.fitted.kept', { part: context.title }))
+    });
+}
+
+// Compare live and fitted: the states it offers (every state of the model, the part's own ticked), run both ways with the active run
+// settings, plotted with their difference and the largest difference of each.
+let fittedCompareContext = null;
+function openFittedCompare(context) {
+    if (activeResult) return;
+    fittedCompareContext = context;
+    $('#fittedCompareTitle').textContent = context.title;
+    $('#fittedCompareStatus').textContent = '';
+    $('#fittedCompareLines').replaceChildren();
+    $('#fittedComparePlot').hidden = true;
+    const picked = new Set(context.stateIds.map(String));
+    const rows = model.nodes.filter((node) => !node.deleted).flatMap((node) => (node.states ?? []).map((state) => {
+        const label = document.createElement('label');
+        label.className = 'fittedCompareState';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = String(state.id);
+        box.checked = picked.has(String(state.id));
+        label.append(box, ` ${qualifiedNodeTitle(node)} · ${state.label || state.symbol}`);
+        return label;
+    }));
+    $('#fittedCompareStates').replaceChildren(...rows);
+    $('#fittedCompareDialog').showModal();
+}
+
+async function runFittedCompare() {
+    const context = fittedCompareContext;
+    if (!context) return;
+    const stateIds = $$('#fittedCompareStates input:checked').map((box) => box.value);
+    if (!stateIds.length) {
+        $('#fittedCompareStatus').textContent = t('cards.fitted.compareNoStates');
+        return;
+    }
+    const button = $('#fittedCompareRun');
+    button.disabled = true;
+    $('#fittedCompareStatus').textContent = t('cards.fitted.compareRunning');
+    $('#fittedCompareLines').replaceChildren();
+    try {
+        const { id: _id, name: _name, ...settings } = activeRunConfiguration() ?? {};
+        const configuration = { ...settings, targetTime: runUntil(), pacing: { mode: 'fastest' } };
+        syncComponents();
+        const document_ = serializeProjectDocument();
+        const live = await window.engine.run(await engineContent(documentForEngine(withFittedUse(document_, 'live', context.part))), configuration);
+        const fitted = await window.engine.run(await engineContent(documentForEngine(withFittedUse(document_, 'fitted', context.part))), configuration);
+        if (!live.available || !fitted.available) throw new Error(t('engineUnavailable.simulation'));
+        if (!live.result || !fitted.result) throw new Error(live.error ?? fitted.error ?? t('cards.fitted.compareFailed'));
+        const ids = stateIds.map((id) => (Number.isNaN(Number(id)) ? id : Number(id)));
+        const liveSeries = resultSeriesForStateIds(live.result, ids);
+        const fittedSeries = resultSeriesForStateIds(fitted.result, ids);
+        const entries = ids.map((id) => {
+            const owner = model.nodes.flatMap((node) => (node.states ?? []).map((state) => ({ node, state }))).find((entry) => String(entry.state.id) === String(id));
+            const liveValues = liveSeries.get(id) ?? [];
+            const fittedValues = fittedSeries.get(id) ?? [];
+            return {
+                name: owner ? `${qualifiedNodeTitle(owner.node)} · ${owner.state.label || owner.state.symbol}` : String(id), unit: owner?.state.unit ?? '',
+                times: liveValues.map((sample) => sample.time), measured: liveValues.map((sample) => sample.value), simulated: fittedValues.map((sample) => sample.value)
+            };
+        }).filter((entry) => entry.times.length && entry.measured.length === entry.simulated.length);
+        $('#fittedCompareLines').replaceChildren(...entries.map((entry) => {
+            const largest = largestDifference(entry.times, entry.measured, entry.simulated);
+            const item = document.createElement('li');
+            item.textContent = largest
+                ? t('cards.fitted.compareLine', { state: entry.name, difference: stateValueText(largest.difference, entry.unit).text, time: formatResultTime(largest.time) })
+                : entry.name;
+            return item;
+        }));
+        $('#fittedCompareStatus').textContent = t('cards.fitted.compareDone', { count: entries.length });
+        if (entries.length) {
+            $('#fittedComparePlot').hidden = false;
+            await renderMeasuredVsSimulatedComparison($('#fittedComparePlot'), entries, {
+                simulatedLabel: t('cards.fitted.fitted'), measuredLabel: t('cards.fitted.live'), residualLabel: t('cards.fitted.compareDifference')
+            });
+        }
+    } catch (error) {
+        console.error('Compare live and fitted could not run.', error);
+        $('#fittedCompareStatus').textContent = t('cards.fitted.compareFailedBecause', { reason: localizedMessage(error) || String(error?.message ?? error) });
+    } finally {
+        button.disabled = false;
+    }
+}
+$('#fittedCompareRun').addEventListener('click', () => runFittedCompare());
+$('#fittedCompareDialog').addEventListener('close', () => { fittedCompareContext = null; });
+
+// The Run dialog's Parts with a fitted version, shown for a fresh run of a model that has one; a continued run keeps what its start used.
+function showRunFittedParts(fresh) {
+    const field = $('#runFittedPartsField');
+    field.hidden = !fresh || !documentHasFittedVersions(serializeProjectDocument());
+    $('#runFittedParts').value = runLaunchSettings.fittedParts ?? 'asSaid';
+}
 
 // A state in the model's names, as chips write it: "Room · Temperature".
 function modelStateName(stateId) {

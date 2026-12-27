@@ -359,7 +359,9 @@ const measuredColor = plotColors.measured;
 // measured and simulated must already be the same length and index-paired per entry. An entry with a
 // `tolerance` (a replayed data log's) also draws it either side of zero on the residual, so the
 // stretches where the model was out of step can be seen. `simulatedLabel` names the model's line.
-export async function renderMeasuredVsSimulatedComparison(element, entries, { simulatedLabel = t('results.compare.simulated') } = {}) {
+// `measuredLabel` and `residualLabel` name the other line and the difference, for a comparison of two runs (Compare live and fitted: the
+// live run in place of the measurements, the fitted one in place of the model's).
+export async function renderMeasuredVsSimulatedComparison(element, entries, { simulatedLabel = t('results.compare.simulated'), measuredLabel = t('results.compare.measured'), residualLabel = t('results.compare.residual') } = {}) {
     if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
     const labelFor = (entry, kind) => (entries.length > 1 ? `${entry.name}: ${kind}` : kind);
     const units = [...new Set(entries.map((entry) => entry.unit ?? ''))];
@@ -390,17 +392,17 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
                 hovertemplate: `${entry.name}: ${simulatedLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             },
             {
-                type: 'scatter', mode: 'lines', name: labelFor(entry, t('results.compare.measured')), legendrank: 1,
+                type: 'scatter', mode: 'lines', name: labelFor(entry, measuredLabel), legendrank: 1,
                 x: entry.times, y: entry.measured, yaxis: plotAxis,
                 line: { width: 2, dash: 'dot', color: measuredColor },
-                hovertemplate: `${entry.name}: ${t('results.compare.measured')}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
+                hovertemplate: `${entry.name}: ${measuredLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             },
             {
-                type: 'scatter', mode: 'lines', name: `${entry.name}: ${t('results.compare.residual')}`, showlegend: false,
+                type: 'scatter', mode: 'lines', name: `${entry.name}: ${residualLabel}`, showlegend: false,
                 x: entry.times, y: entry.times.map((_, sampleIndex) => entry.simulated[sampleIndex] - entry.measured[sampleIndex]),
                 xaxis: 'x2', yaxis: residualAxis,
                 line: { width: 2, color: simulatedColor },
-                hovertemplate: `${entry.name}: ${t('results.compare.residual')}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
+                hovertemplate: `${entry.name}: ${residualLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>`
             }
         ];
     });
@@ -424,7 +426,7 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
         // enough for one -- confirmed by screenshot, the title silently never rendered at any
         // margin setting. A horizontal label has no such constraint and reads better here anyway.
         annotations: [{
-            text: t('results.compare.residual'), xref: 'paper', yref: 'paper', x: 0, y: 0.2,
+            text: residualLabel, xref: 'paper', yref: 'paper', x: 0, y: 0.2,
             xanchor: 'left', yanchor: 'bottom', showarrow: false,
             font: { color: plotColors.label, size: 9 }
         }]
@@ -458,4 +460,22 @@ export async function renderBeforeAfterComparison(element, entries) {
         font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, hovermode: 'x unified', showlegend: true,
         legend: { orientation: 'h', x: 0, y: 1.14, yanchor: 'bottom' }, xaxis: { ...axis, title: { text: t('results.plot.time'), standoff: 4 } }, ...axes.layout
     }, { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
+}
+
+// A candidate's residuals against one input (docs/proposals/fittedParts.md, Fitting): each run's held-out prediction minus what the part
+// gave, over the input's value, with zero drawn across. points: [{ x, residual }].
+export async function renderResidualChart(element, points, { inputLabel, residualLabel, unit = '' }) {
+    if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
+    const unitSuffix = unit ? ` ${unit}` : '';
+    const xs = points.map((point) => point.x);
+    const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true };
+    await globalThis.Plotly.newPlot(element, [
+        { type: 'scatter', mode: 'markers', name: residualLabel, x: xs, y: points.map((point) => point.residual), marker: { size: 6, color: simulatedColor },
+            hovertemplate: `${inputLabel} = %{x:.6g}<br>${residualLabel}: %{y:.6g}${unitSuffix}<extra></extra>` }
+    ], {
+        autosize: true, margin: { l: 52, r: 12, t: 12, b: 38 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, showlegend: false,
+        xaxis: { ...axis, title: { text: inputLabel, standoff: 4 }, range: paddedRange(xs, 0.04), exponentformat: 'e' },
+        yaxis: { ...axis, title: { text: `${residualLabel}${unitSuffix}`, standoff: 4 }, zeroline: true, exponentformat: 'e' }
+    }, { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
 }

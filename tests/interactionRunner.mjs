@@ -15108,6 +15108,235 @@ export async function runInteractionTests(driver) {
         }
     });
 
+    await run('a node program is given a fitted version by Make a fitted version…, run fitted, compared with live, and saved and reopened with both (docs/proposals/fittedParts.md, stage 4)', async () => {
+        // Source's state is the time; Heater's program (current format) sets Power to 2 u + 0.5, u read from Source.
+        const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
+        const program = `from konjugate.v2 import Input, Node, Output
+
+
+class Heater(Node):
+    u = Input("")
+    power = Output("")
+
+    def evaluate(self, t, x):
+        return self.outputs(power=2 * x.u + 0.5)
+`;
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [
+                { id: 1, name: 'Source', position: [-2, 0, 0], appearance, states: [{ id: 11, name: 'R', symbol: 'r', initialValue: 0, unit: '', kind: 'rate' }],
+                    sourceTerms: [{ id: 12, state: 'r', expression: '1', expressionModel: { latex: '1', output: { stateId: 11 }, mathJson: 1, bindings: [] } }] },
+                { id: 2, name: 'Heater', position: [2, 0, 0], appearance, sourceTerms: [], states: [{ id: 21, name: 'Power', symbol: 'power', initialValue: 0, unit: '', kind: 'update' }],
+                    implementation: { kind: 'python', providerApiVersion: 2, source: program, bindings: [{ key: 'u', kind: 'state', nodeId: 1, stateId: 11 }], outputs: [{ key: 'power', stateId: 21 }] } }
+            ],
+            edges: []
+        };
+        const saved = () => evaluate(window, `window.__debugProject.serialize()`);
+        const heater = async () => (await saved()).nodes.find((node) => node.name === 'Heater').implementation;
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Fitted.kjt')`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        await openNode('Heater');
+        // A program part offers Make a fitted version… on its card, and says nothing else of a fit it does not have.
+        await waitFor(window, `!document.querySelector('#nodeFittedVersion').hidden && Boolean(document.querySelector('#nodeFittedVersion .fittedVersionMake'))`, 'Heater\'s card did not offer Make a fitted version….');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionMake').textContent`), tr('cards.fitted.make'));
+        assert.equal(await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionUse')`), null);
+        await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionMake').click()`);
+        await waitFor(window, `document.querySelector('#fittedVersionDialog').open`, 'The dialog did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionTitle').textContent`), 'Heater');
+        // With no run yet, u is held at its value; varied, it is given a range, and the runs suggested follow the degree.
+        const row = `document.querySelector('#fittedVersionInputs tr[data-key="u"]')`;
+        assert.equal(await evaluate(window, `${row}.querySelector('input[type="checkbox"]').checked`), false);
+        assert.equal(await evaluate(window, `${row}.querySelector('[data-field="held"]').value`), '0');
+        assert.ok((await evaluate(window, `${row}.textContent`)).includes('Source'), 'u says what it reads.');
+        const setField = (selector, value) => evaluate(window, `(() => { const field = ${selector}; field.value = ${pageLiteral(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        // Started with nothing varied, it says why it cannot.
+        await evaluate(window, `document.querySelector('#fittedVersionStart').click()`);
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionError').textContent`), tr('cards.fitted.dialog.problem.noInputVaried'));
+        await evaluate(window, `(() => { const box = ${row}.querySelector('input[type="checkbox"]'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await setField(`${row}.querySelector('[data-field="minimum"]')`, '0');
+        await setField(`${row}.querySelector('[data-field="maximum"]')`, '4');
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionRuns').value`), '15', 'Three runs for each of the five coefficients of degree 4.');
+        await setField(`document.querySelector('#fittedVersionDegree')`, '2');
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionRuns').value`), '12', 'Never fewer than 12.');
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionSettle').hidden`), true, 'A part that keeps nothing needs no settling.');
+        // Time a run, then the runs: each shown as it finishes, then fitted, the straight line preselected.
+        await evaluate(window, `document.querySelector('#fittedVersionTrial').click()`);
+        await waitFor(window, `${trPatternIn('cards.fitted.dialog.estimate', { run: ANY, runs: ANY, atOnce: ANY, total: ANY })}.test(document.querySelector('#fittedVersionEstimate').textContent)`, 'Time a run did not estimate the runs.', 120000);
+        await evaluate(window, `document.querySelector('#fittedVersionStart').click()`);
+        await waitFor(window, `!document.querySelector('#fittedVersionResults').hidden && document.querySelectorAll('#fittedVersionCandidates tr').length > 0`, 'The runs were not fitted.', 180000);
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionProgress').value`), 12);
+        const chosen = await evaluate(window, `(() => { const row = document.querySelector('#fittedVersionCandidates tr.chosen'); return { tags: row.querySelector('.fittedVersionTags').textContent, coefficients: row.children[2].textContent }; })()`);
+        assert.ok(chosen.tags.includes(tr('cards.fitted.dialog.preselected')), 'The chosen candidate is the preselected one.');
+        assert.equal(chosen.coefficients, '2', 'The straight line, with two coefficients, is preselected.');
+        await waitFor(window, `!document.querySelector('#fittedVersionResidualPlot').hidden && document.querySelector('#fittedVersionResidualPlot').data?.length === 1`, 'The residuals were not drawn.');
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionResidualPlot').data[0].x.length`), 12);
+        assert.ok((await evaluate(window, `document.querySelector('#fittedVersionEquation').textContent`)).startsWith('power = '));
+        assert.ok((await evaluate(window, `document.querySelector('#fittedVersionEquation math-field').value`)).includes('u'), 'The chosen equation is drawn, reading u.');
+        // An equation of your own, a u + b, fitted beside the others and listed with them by its name.
+        await evaluate(window, `document.querySelector('#fittedVersionForms').open = true`);
+        await setField(`document.querySelector('#fittedVersionFormLatex')`, 'a\\cdot u+b');
+        for (const symbol of ['a', 'b']) {
+            await evaluate(window, `document.querySelector('#fittedVersionAddCoefficient').click()`);
+            await setField(`[...document.querySelectorAll('#fittedVersionFormCoefficients tr')].at(-1).querySelector('input')`, symbol);
+        }
+        await evaluate(window, `document.querySelector('#fittedVersionFit').click()`);
+        await waitFor(window, `[...document.querySelectorAll('#fittedVersionCandidates tr')].some((row) => row.children[1].firstChild.textContent === ${trIn('cards.fitted.dialog.formName')})`, 'Your equation was not fitted.', 60000);
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionFormError').textContent`), '');
+        // Kept: the part keeps running live, the card offers Live · Fitted with the held-out error, and the file holds the fit and its runs.
+        await evaluate(window, `document.querySelector('#fittedVersionKeep').click()`);
+        await waitFor(window, `!document.querySelector('#fittedVersionDialog').open && Boolean(document.querySelector('#nodeFittedVersion .fittedVersionUse'))`, 'The card did not show the fitted version.');
+        const kept = (await heater()).fitted;
+        assert.equal(kept.use, 'live');
+        assert.deepEqual(kept.inputs, [{ key: 'u', unit: '', minimum: 0, maximum: 4 }]);
+        assert.equal(kept.samples.length, 12);
+        assert.equal(kept.plan.form.latex, 'a\\cdot u+b', 'Your equation is kept with the plan, for Refit.');
+        assert.equal(kept.outputs[0].key, 'power');
+        assert.ok(kept.outputs[0].equation.mathJson !== undefined && kept.outputs[0].candidates.length > 0);
+        assert.equal((await saved()).requires, undefined, 'Not in use, it needs nothing of an older version.');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeFittedVersion [data-use="live"]').getAttribute('aria-pressed')`), 'true');
+        assert.match(await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionError').textContent`), trPattern('cards.fitted.errorRelative', { error: ANY }));
+        assert.equal(await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionRange').textContent`), `${tr('cards.fitted.over', { ranges: tr('cards.fitted.rangeOf', { input: 'u', minimum: '0', maximum: '4', unit: '' }) })}`);
+        // Fitted: the file says so and requires it; Undo takes it back.
+        await evaluate(window, `document.querySelector('#nodeFittedVersion [data-use="fitted"]').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[1].implementation.fitted.use === 'fitted'`, 'Fitted was not chosen.');
+        assert.deepEqual((await saved()).requires, ['fittedParts']);
+        await evaluate(window, `document.querySelector('#undoButton').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[1].implementation.fitted.use === 'live'`, 'Undo did not take Fitted back.');
+        await evaluate(window, `document.querySelector('#redoButton').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes[1].implementation.fitted.use === 'fitted' && document.querySelector('#nodeFittedVersion [data-use="fitted"]').getAttribute('aria-pressed') === 'true'`, 'Redo did not choose Fitted again.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+        // Run: the Run dialog offers Parts with a fitted version; the run with the fitted part gives the line it was fitted to, and the status
+        // suggests comparing.
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
+        await openRunDialog(window);
+        assert.equal(await evaluate(window, `document.querySelector('#runFittedPartsField').hidden`), false);
+        assert.equal(await evaluate(window, `document.querySelector('#runFittedParts').value`), 'asSaid');
+        await evaluate(window, `document.querySelector('#startRun').click()`);
+        await waitFor(window, `window.__debugResults.completedTo() > 0`, 'The fitted run did not finish.', 60000);
+        assert.ok((await evaluate(window, `document.querySelector('#statusText').textContent`)).includes(tr('cards.fitted.afterRun')), 'The status suggests Compare live and fitted.');
+        await evaluate(window, `(() => {
+            document.querySelector('#closeResults').click();
+            document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
+        })()`);
+        await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+        // Compare live and fitted: both runs, the largest difference of Power, which is rounding at most.
+        await openNode('Heater');
+        await waitFor(window, `Boolean(document.querySelector('#nodeFittedVersion .fittedVersionCompare')) && !document.querySelector('#nodeFittedVersion .fittedVersionCompare').disabled`, 'Compare was not offered.');
+        await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionCompare').click()`);
+        await waitFor(window, `document.querySelector('#fittedCompareDialog').open`, 'Compare live and fitted did not open.');
+        assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#fittedCompareStates input:checked')].map((box) => box.value)`), ['21'], 'The part\'s own state is picked.');
+        await evaluate(window, `document.querySelector('#fittedCompareRun').click()`);
+        await waitFor(window, `document.querySelector('#fittedCompareStatus').textContent === ${trIn('cards.fitted.compareDone', { count: 1 })}`, 'The two runs were not compared.', 60000);
+        const line = await evaluate(window, `document.querySelector('#fittedCompareLines li').textContent`);
+        assert.match(line, trPattern('cards.fitted.compareLine', { state: 'Heater · Power', difference: ANY, time: ANY }));
+        await waitFor(window, `!document.querySelector('#fittedComparePlot').hidden && document.querySelector('#fittedComparePlot').data?.length === 3`, 'The comparison was not drawn.');
+        // The lower plot is fitted minus live: rounding at most, for a straight line fitted to a straight line.
+        const difference = await evaluate(window, `Math.max(...document.querySelector('#fittedComparePlot').data[2].y.map(Math.abs))`);
+        assert.ok(difference < 1e-6, `Live and fitted differ by ${line}.`);
+        await evaluate(window, `document.querySelector('#fittedCompareClose').click()`);
+        // Saved and opened again: both versions, the fit field for field, and the card as it was.
+        const before = await heater();
+        const file = await evaluate(window, `window.__debugProject.fileContent()`);
+        const reopened = JSON.parse(typeof file === 'string' ? file : new TextDecoder().decode(new Uint8Array(file)));
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(reopened)}, 'Fitted.kjt')`);
+        await openNode('Heater');
+        assert.deepEqual(await heater(), before, 'The part and its fitted version came back as they were saved.');
+        assert.equal(await evaluate(window, `document.querySelector('#nodeFittedVersion [data-use="fitted"]').getAttribute('aria-pressed')`), 'true');
+        // Refit… opens the dialog on the runs kept, fitted again without running the part.
+        await evaluate(window, `document.querySelector('#nodeFittedVersion .fittedVersionRefit').click()`);
+        await waitFor(window, `document.querySelector('#fittedVersionDialog').open && !document.querySelector('#fittedVersionResults').hidden`, 'Refit did not fit the runs kept.', 60000);
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionProgress').value`), 12);
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionRuns').value`), '12');
+        await evaluate(window, `document.querySelector('#fittedVersionCancel').click()`);
+        assert.deepEqual(await heater(), before, 'Cancel changed nothing.');
+        await evaluate(window, `document.querySelector('#nodeEditor [data-close-card]').click()`);
+    });
+
+    await run('a relationship program is fitted over the ranges the last run took, and runs as its fitted version (docs/proposals/fittedParts.md, stage 4)', async () => {
+        // Two tanks joined by Pipe, a program: a flow 0.3 (a - b) from the first to the second.
+        const appearance = { type: 'primitive', shape: 'box', color: '#888888' };
+        const program = `from konjugate.v2 import Input, Output, Relationship
+
+
+class Flow(Relationship):
+    a = Input("")
+    b = Input("")
+    flow = Output("")
+
+    def evaluate(self, t, x):
+        return 0.3 * (x.a - x.b)
+`;
+        const tank = (id, name, initialValue, x) => ({ id, name, position: [x, 0, 0], appearance, sourceTerms: [], states: [{ id: id * 10, name: 'Level', symbol: 'level', initialValue, unit: '', kind: 'rate' }] });
+        const project = {
+            format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [],
+            nodes: [tank(1, 'Upper', 4, -2), tank(2, 'Lower', 1, 2)],
+            edges: [{ id: 30, name: 'Pipe', directionality: 'directed', source: { nodeId: 1, stateId: 10 }, target: { nodeId: 2, stateId: 20 }, parameters: [], appearance: { color: '#888888', offset: 0 },
+                implementation: { kind: 'python', providerApiVersion: 2, source: program,
+                    bindings: [{ key: 'a', kind: 'state', role: 'source', nodeId: 1, stateId: 10 }, { key: 'b', kind: 'state', role: 'target', nodeId: 2, stateId: 20 }],
+                    output: { key: 'flow', role: 'target', stateId: 20 } } }]
+        };
+        const pipe = async () => (await evaluate(window, `window.__debugProject.serialize()`)).edges[0].implementation;
+        await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Tanks.kjt')`);
+        await evaluate(window, `document.querySelectorAll('.contextCard').forEach((card) => card.classList.add('hidden'))`);
+        // A run first: its levels' ranges are where Make a fitted version… starts.
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not available.', 15000);
+        await openRunDialog(window);
+        assert.equal(await evaluate(window, `document.querySelector('#runFittedPartsField').hidden`), true, 'With no fitted version, the Run dialog does not offer one.');
+        await evaluate(window, `document.querySelector('#startRun').click()`);
+        await waitFor(window, `window.__debugResults.completedTo() > 0`, 'The live run did not finish.', 60000);
+        await evaluate(window, `(() => {
+            document.querySelector('#closeResults').click();
+            document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
+        })()`);
+        await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+        await openRelationship('Pipe');
+        await waitFor(window, `!document.querySelector('#edgeFittedVersion').hidden && Boolean(document.querySelector('#edgeFittedVersion .fittedVersionMake'))`, 'Pipe\'s card did not offer Make a fitted version….');
+        await evaluate(window, `document.querySelector('#edgeFittedVersion .fittedVersionMake').click()`);
+        await waitFor(window, `document.querySelector('#fittedVersionDialog').open`, 'The dialog did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionTitle').textContent`), 'Pipe');
+        // Each input starts from what its level did in the run: Lower rose from 1, so b is varied over that range; Upper, which the flow
+        // does not reach, stayed at 4, so a is held there until given a range.
+        const inputs = await evaluate(window, `[...document.querySelectorAll('#fittedVersionInputs tr')].map((row) => ({ key: row.dataset.key, vary: row.querySelector('input[type="checkbox"]').checked,
+            minimum: Number(row.querySelector('[data-field="minimum"]').value), maximum: Number(row.querySelector('[data-field="maximum"]').value), held: Number(row.querySelector('[data-field="held"]').value) }))`);
+        assert.deepEqual(inputs.map((input) => [input.key, input.vary]), [['a', false], ['b', true]]);
+        assert.equal(inputs[0].held, 4);
+        assert.equal(inputs[1].minimum, 1);
+        assert.ok(inputs[1].maximum > 1 && inputs[1].maximum < 4, `Lower's range is the run's: ${inputs[1].minimum}–${inputs[1].maximum}.`);
+        const rowA = `document.querySelector('#fittedVersionInputs tr[data-key="a"]')`;
+        await evaluate(window, `(() => { const box = ${rowA}.querySelector('input[type="checkbox"]'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        for (const [field, value] of [['minimum', '0'], ['maximum', '5']]) {
+            await evaluate(window, `(() => { const input = ${rowA}.querySelector('[data-field="${field}"]'); input.value = '${value}'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        }
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionDegree').value`), '4');
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionRuns').value`), '45', 'Three for each of the 15 coefficients of degree 4 in two inputs.');
+        await evaluate(window, `(() => { const field = document.querySelector('#fittedVersionDegree'); field.value = '1'; field.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionRuns').value`), '12');
+        await evaluate(window, `document.querySelector('#fittedVersionStart').click()`);
+        await waitFor(window, `!document.querySelector('#fittedVersionResults').hidden && document.querySelectorAll('#fittedVersionCandidates tr').length > 0`, 'The runs were not fitted.', 180000);
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionCandidates tr.chosen').children[2].textContent`), '3', 'A plane in a and b, three coefficients, is preselected.');
+        // Two inputs: the residuals can be drawn against either.
+        assert.equal(await evaluate(window, `document.querySelector('#fittedVersionResidualInputField').hidden`), false);
+        await evaluate(window, `document.querySelector('#fittedVersionKeep').click()`);
+        await waitFor(window, `Boolean(document.querySelector('#edgeFittedVersion .fittedVersionUse'))`, 'Pipe\'s card did not show its fitted version.');
+        await evaluate(window, `document.querySelector('#edgeFittedVersion [data-use="fitted"]').click()`);
+        await waitFor(window, `window.__debugProject.serialize().edges[0].implementation.fitted?.use === 'fitted'`, 'Fitted was not chosen.');
+        const fitted = (await pipe()).fitted;
+        assert.deepEqual(fitted.inputs.map((input) => input.key), ['a', 'b']);
+        assert.equal(fitted.outputs[0].key, 'flow');
+        // Validated and run as the fitted version: Run is offered and the run finishes, with Live everywhere offered too.
+        await evaluate(window, `document.querySelector('#edgeEditor [data-close-card]').click()`);
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'The fitted model was not valid.', 15000);
+        await openRunDialog(window);
+        assert.equal(await evaluate(window, `document.querySelector('#runFittedPartsField').hidden`), false);
+        await evaluate(window, `document.querySelector('#startRun').click()`);
+        await waitFor(window, `window.__debugResults.completedTo() > 0`, 'The fitted run did not finish.', 60000);
+        await evaluate(window, `(() => {
+            document.querySelector('#closeResults').click();
+            document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
+        })()`);
+        await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+    });
+
     await run('a node program\'s values settle within the step when chosen on the Numerics tab, a new program settles when its node does, and the file says so (docs/proposals/updateTiming.md, change 1)', async () => {
         // Heater's program (current format) sets Power, an Update; Heater settles. Fresh is a node with no program.
         const appearance = { type: 'primitive', shape: 'box', color: '#888888' };

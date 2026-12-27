@@ -961,6 +961,72 @@
         </form>
     </dialog>
 
+    <!-- Make a fitted version… (docs/proposals/fittedParts.md, recommendation 7): the inputs to vary and their ranges, the outputs to fit,
+         the runs, then the candidates fitTable found, each with its held-out error; src/renderer/fittedVersionDialog.mjs. -->
+    <dialog id="fittedVersionDialog" class="passwordDialog fittedVersionDialog" aria-labelledby="fittedVersionTitle">
+        <form method="dialog">
+            <span class="contextKicker" data-i18n="cards.fitted.dialog.kicker">Make a fitted version</span>
+            <strong id="fittedVersionTitle"></strong>
+            <p class="builderHint" data-i18n="cards.fitted.dialog.intro">Konjugate runs this part alone at inputs spread over the ranges you give, fits equations to what it gives, and shows how far each is from runs it was not fitted to. The part itself is kept: you choose which one a run uses.</p>
+            <section id="fittedVersionSetup" class="fittedVersionSection">
+                <span class="configurationSectionTitle" data-i18n="cards.fitted.dialog.inputs">Inputs</span>
+                <table class="fittedVersionTable"><thead><tr><th data-i18n="cards.fitted.dialog.vary">Vary</th><th data-i18n="cards.fitted.dialog.input">Input</th><th data-i18n="cards.fitted.dialog.minimum">Minimum</th><th data-i18n="cards.fitted.dialog.maximum">Maximum</th><th data-i18n="cards.fitted.dialog.heldAt">Held at</th></tr></thead><tbody id="fittedVersionInputs"></tbody></table>
+                <p class="builderHint" data-i18n="cards.fitted.dialog.heldHint">An input not varied is held at its value: the fitted version is right only while it stays there.</p>
+                <span class="configurationSectionTitle" data-i18n="cards.fitted.dialog.outputs">Outputs</span>
+                <table class="fittedVersionTable"><thead><tr><th data-i18n="cards.fitted.dialog.fit">Fit</th><th data-i18n="cards.fitted.dialog.output">Output</th><th data-i18n="cards.fitted.dialog.standardDeviation">Its standard deviation</th></tr></thead><tbody id="fittedVersionOutputs"></tbody></table>
+                <label class="editorField"><span data-i18n="cards.fitted.dialog.outsideRange">Outside the range</span><select id="fittedVersionOutsideRange"><option value="warn" data-i18n="cards.fitted.dialog.outsideWarn">Warn, and go on</option><option value="stop" data-i18n="cards.fitted.dialog.outsideStop">Stop the run</option><option value="refuse" data-i18n="cards.fitted.dialog.outsideRefuse">Refuse the step</option></select></label>
+                <label class="editorField"><span data-i18n="cards.fitted.dialog.degree">Highest degree tried</span><select id="fittedVersionDegree"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+                <label class="editorField"><span data-i18n="cards.fitted.dialog.runs">Runs</span><input id="fittedVersionRuns" type="number" min="4" step="1" required></label>
+                <p id="fittedVersionRunsHint" class="builderHint"></p>
+                <p class="fittedVersionTrialRow"><button id="fittedVersionTrial" type="button" data-i18n="cards.fitted.dialog.trial">Time a run</button> <span id="fittedVersionEstimate" class="builderHint"></span></p>
+                <div id="fittedVersionSettle" hidden>
+                    <p class="builderHint" id="fittedVersionSettleNote"></p>
+                    <label class="editorField"><span data-i18n="cards.fitted.dialog.settleDuration">Run each for (s)</span><input id="fittedVersionSettleDuration" type="number" min="0" step="any"></label>
+                    <label class="editorField"><span data-i18n="cards.fitted.dialog.settleWindow">Settled when steady over the last (s)</span><input id="fittedVersionSettleWindow" type="number" min="0" step="any"></label>
+                    <label class="editorField"><span data-i18n="cards.fitted.dialog.settleTolerance">Within (relative)</span><input id="fittedVersionSettleTolerance" type="number" min="0" step="any"></label>
+                </div>
+                <details id="fittedVersionForms" class="fittedVersionForms">
+                    <summary data-i18n="cards.fitted.dialog.forms">An equation of your own</summary>
+                    <p class="builderHint" data-i18n="cards.fitted.dialog.formsHint">Write the form you expect, in LaTeX, with the inputs by their keys and the coefficients to find by names of their own; each coefficient needs a start and bounds. It is fitted beside the others and listed with them.</p>
+                    <label class="editorField"><span data-i18n="cards.fitted.dialog.formLatex">Equation</span><input id="fittedVersionFormLatex" autocomplete="off" spellcheck="false" placeholder="a\,e^{-b/T}"></label>
+                    <table class="fittedVersionTable"><thead><tr><th data-i18n="cards.fitted.dialog.coefficient">Coefficient</th><th data-i18n="cards.fitted.dialog.start">Start</th><th data-i18n="cards.fitted.dialog.minimum">Minimum</th><th data-i18n="cards.fitted.dialog.maximum">Maximum</th><th></th></tr></thead><tbody id="fittedVersionFormCoefficients"></tbody></table>
+                    <button id="fittedVersionAddCoefficient" type="button" data-i18n="cards.fitted.dialog.addCoefficient">＋ Coefficient</button>
+                    <p id="fittedVersionFormError" class="passwordError" role="alert"></p>
+                </details>
+            </section>
+            <section id="fittedVersionSampling" class="fittedVersionSection">
+                <p class="fittedVersionActions"><button id="fittedVersionStart" type="button" data-i18n="cards.fitted.dialog.start2">Start runs</button><button id="fittedVersionStop" type="button" hidden data-i18n="cards.fitted.dialog.stop">Stop</button><button id="fittedVersionMore" type="button" hidden data-i18n="cards.fitted.dialog.more">Add runs</button><button id="fittedVersionTopUp" type="button" hidden data-i18n="cards.fitted.dialog.topUp">Add runs where it is least sure</button><button id="fittedVersionFit" type="button" hidden data-i18n="cards.fitted.dialog.fitNow">Fit</button></p>
+                <progress id="fittedVersionProgress" max="1" value="0" hidden></progress>
+                <p id="fittedVersionProgressText" class="builderHint" role="status"></p>
+            </section>
+            <section id="fittedVersionResults" class="fittedVersionSection" hidden>
+                <label class="editorField"><span data-i18n="cards.fitted.dialog.output">Output</span><select id="fittedVersionOutput"></select></label>
+                <p id="fittedVersionFitSummary" class="builderHint"></p>
+                <table class="fittedVersionTable fittedVersionCandidates"><thead><tr><th></th><th data-i18n="cards.fitted.dialog.candidate">Candidate</th><th data-i18n="cards.fitted.dialog.coefficients">Coefficients</th><th id="fittedVersionErrorHeading" data-i18n="cards.fitted.dialog.heldOutError">Held-out error</th><th data-i18n="cards.fitted.dialog.largestError">Largest</th><th data-i18n="cards.fitted.dialog.largestRelative">Largest relative</th></tr></thead><tbody id="fittedVersionCandidates"></tbody></table>
+                <p id="fittedVersionNoiseNote" class="builderHint"></p>
+                <p id="fittedVersionEquation" class="fittedVersionEquation"></p>
+                <label class="editorField" id="fittedVersionResidualInputField"><span data-i18n="cards.fitted.dialog.residualsAgainst">Residuals against</span><select id="fittedVersionResidualInput"></select></label>
+                <div id="fittedVersionResidualPlot" class="fittedVersionResidualPlot" role="img" aria-label="Residuals" data-i18n-attr="aria-label:cards.fitted.dialog.residuals"></div>
+                <p id="fittedVersionResidualNote" class="builderHint" hidden data-i18n="cards.fitted.dialog.noResiduals">The fit kept held-out predictions for its best candidates only; fit again to see this one's.</p>
+            </section>
+            <div class="passwordError" id="fittedVersionError" role="alert"></div>
+            <footer><button id="fittedVersionCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="fittedVersionKeep" class="doneButton" type="button" disabled data-i18n="cards.fitted.dialog.keep">Keep this fit</button></footer>
+        </form>
+    </dialog>
+    <!-- Compare live and fitted: the model run with the part live and with it fitted, the difference in the states picked. -->
+    <dialog id="fittedCompareDialog" class="passwordDialog fittedCompareDialog" aria-labelledby="fittedCompareTitle">
+        <form method="dialog">
+            <span class="contextKicker" data-i18n="cards.fitted.compare.kicker">Compare live and fitted</span>
+            <strong id="fittedCompareTitle"></strong>
+            <p class="builderHint" data-i18n="cards.fitted.compare.intro">The model is run twice with the active run settings, once with this part live and once with its fitted version, every other part as it says. Pick the states to compare.</p>
+            <div id="fittedCompareStates" class="fittedCompareStates"></div>
+            <p class="fittedVersionActions"><button id="fittedCompareRun" type="button" data-i18n="cards.fitted.compare.run">Run both</button></p>
+            <p id="fittedCompareStatus" class="builderHint" role="status"></p>
+            <ul id="fittedCompareLines" class="fittedCompareLines"></ul>
+            <div id="fittedComparePlot" class="fittedComparePlot" hidden></div>
+            <footer><button id="fittedCompareClose" class="doneButton" type="submit" data-i18n="common.close">Close</button></footer>
+        </form>
+    </dialog>
     <dialog id="runLaunchDialog" class="passwordDialog runConfigurationDialog">
         <form method="dialog">
             <span class="contextKicker" data-i18n="run.simulation">Simulation</span>
@@ -1002,6 +1068,8 @@
             <label class="runModeSwitch"><span><b id="runModeName" data-i18n="run.offlineSimulation">Offline simulation</b><small id="runModeDescription" data-i18n="run.runModeDescription">Run at maximum speed without wall-clock synchronization.</small></span><input id="runOnlineMode" type="checkbox" role="switch" aria-label="Use online simulation mode" data-i18n-attr="aria-label:run.runOnlineMode"></label>
             <label id="runPacingModeField" hidden><span data-i18n="run.onlinePacing">Online pacing</span><select id="runPacingMode"><option value="realTime" data-i18n="run.realTime">Real time</option><option value="limitedRatio" data-i18n="run.customRate">Custom rate</option></select></label>
             <label id="runPacingRatioField" hidden><span data-i18n="run.simulationSecondsWallSecond">Simulation seconds / wall second</span><input id="runPacingRatio" type="number" min="0.01" step="any" value="1" required></label>
+            <!-- Parts with a fitted version (docs/proposals/fittedParts.md, Choosing live or fitted): for this run only. -->
+            <label id="runFittedPartsField" hidden><span data-i18n="run.fittedParts.label">Parts with a fitted version</span><select id="runFittedParts"><option value="asSaid" data-i18n="run.fittedParts.asSaid">As each part says</option><option value="fitted" data-i18n="run.fittedParts.fitted">Fitted everywhere</option><option value="live" data-i18n="run.fittedParts.live">Live everywhere</option></select></label>
             <label class="runModeSwitch"><span><b data-i18n="run.stabilityMonitoring">Stability monitoring</b><small data-i18n="run.watchForNumericalInstability">Watch for numerical instability while this run executes.</small></span><input id="runStabilityMonitoring" type="checkbox" role="switch" aria-label="Monitor numerical stability during this run" checked data-i18n-attr="aria-label:run.runStabilityMonitoring"></label>
             <details id="runExecutionAdvanced" class="executionAdvanced">
                 <summary data-i18n="run.execution">Execution</summary>
@@ -1390,6 +1458,7 @@
                              docs/proposals/fmuImportWorkflow.md). -->
                         <p id="nodeProgramFmuKeep" class="builderHint fmuKeep" hidden><span id="nodeProgramFmuKeepText"></span> <button id="nodeProgramFmuKeepToggle" type="button"></button> <button id="nodeProgramFmuReplace" type="button" data-i18n="cards.node.nodeProgramFmuReplace">Replace FMU…</button></p>
                     </div>
+                    <div id="nodeFittedVersion" class="fittedVersionBlock" hidden></div>
                     <h3 data-i18n="cards.node.inputs">Inputs <button id="editAddNodeProgramInput" type="button" title="Add an input" data-i18n-attr="title:cards.node.editAddNodeProgramInputTitle">＋</button></h3>
                     <div id="nodeProgramInputs"></div>
                     <h3 data-i18n="cards.node.outputs">Outputs <button id="editAddNodeProgramOutput" type="button" title="Add an output" data-i18n-attr="title:cards.node.editAddNodeProgramOutputTitle">＋</button></h3>
@@ -1526,6 +1595,7 @@
                 <details id="termFunctions" class="equationFunctions"><summary data-i18n="cards.sourceTerm.functions">Functions</summary><p class="builderHint" data-i18n="cards.sourceTerm.functionsSinCosTan">Functions: \sin, \cos, \tan, \sec, \csc, \cot, \arcsin, \arccos, \arctan, atan2(y, x), \sinh, \cosh, \tanh, arsinh, arcosh, artanh, \exp, \ln, \log (the natural logarithm, or \log_2 to a base), \sqrt, |x|, \lfloor x\rfloor, \lceil x\rceil, sgn, erf, \min and \max (of two or more), and cases for a piecewise value.</p></details>
                 <div id="termReferencePicker" class="referencePicker"><span data-i18n="cards.sourceTerm.references">References</span><div id="termStateReferenceChips"></div></div>
                 <div id="termProviderSection" hidden></div>
+                <div id="termFittedVersion" class="fittedVersionBlock" hidden></div>
             </section>
             </div>
             <div data-editor-panel="parameters" hidden>
@@ -1557,6 +1627,7 @@
                 <details id="edgeFunctions" class="equationFunctions"><summary data-i18n="cards.edge.functions">Functions</summary><p class="builderHint" data-i18n="cards.edge.functionsSinCosTan">Functions: \sin, \cos, \tan, \sec, \csc, \cot, \arcsin, \arccos, \arctan, atan2(y, x), \sinh, \cosh, \tanh, arsinh, arcosh, artanh, \exp, \ln, \log (the natural logarithm, or \log_2 to a base), \sqrt, |x|, \lfloor x\rfloor, \lceil x\rceil, sgn, erf, \min and \max (of two or more), and cases for a piecewise value.</p></details>
                 <div id="editEdgeReferencePicker" class="referencePicker"><span data-i18n="cards.edge.references">References</span><div id="editStateReferenceChips"></div></div>
                 <div id="editEdgeProviderSection" hidden></div>
+                <div id="edgeFittedVersion" class="fittedVersionBlock" hidden></div>
                 <div id="edgeResets" class="edgeResets"></div>
             </section>
             </div>

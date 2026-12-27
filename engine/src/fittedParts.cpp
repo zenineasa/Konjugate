@@ -313,7 +313,11 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
                 model.put("output.stateId", stateId);
                 model.add_child("bindings", bindings);
                 rangeCheck(fitted, inputs, nodeId, "part", nodeName, id(term, "id"), &term);
+                // What the part was written as is replaced whole: the app keeps an equation model beside a program (empty, or the one
+                // before it became a program), and a second expressionModel added beside it would never be read.
                 term.erase("implementation");
+                term.erase("expressionModel");
+                term.erase("expression");
                 term.add_child("expressionModel", model);
                 changed = true;
             }
@@ -448,7 +452,11 @@ const FittedPartsSource::Context& FittedPartsSource::context() const {
             const auto stateId = id(output, "stateId");
             const bool setsValue = units.updateStates.contains(stateId);
             ptree copy = edge;
+            // The relationship's own equation model goes with its program: the app keeps one beside a program (its mathJson null), which
+            // would otherwise be read before the fitted equation added after it.
             copy.erase("implementation");
+            copy.erase("equationModel");
+            copy.erase("equation");
             copy.add_child("equationModel.mathJson", equation(fitted, key, stateId, !setsValue, inputs, who));
             copy.put("equationModel.output.role", text(output, "role").empty() ? "target" : text(output, "role"));
             copy.put("equationModel.output.stateId", stateId);

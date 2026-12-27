@@ -3381,3 +3381,41 @@ td > .valueSourceLine { font-size: 10px; }
 
 .replaceFmuReach { margin: 6px 0; padding: 6px 8px; border: 1px solid #c9923a; border-radius: 6px; background: rgb(201 146 58 / 12%); color: #f6e7c8; font-size: 9px; }
 .replaceFmuReach[hidden] { display: none; }
+
+/* Fitted versions (docs/proposals/fittedParts.md): the card's block, Make a fitted version… and Compare live and fitted. */
+.editorCard .fittedVersionBlock h3 { margin-top: 14px; }
+.fittedVersionBlock { font-size: 8px; color: #a9bcc5; }
+.fittedVersionUse { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.fittedVersionUse > span { color: #6e828e; }
+.fittedVersionBlock button, .fittedVersionDialog .fittedVersionActions button, .fittedCompareDialog .fittedVersionActions button, #fittedVersionTrial, #fittedVersionAddCoefficient, .fittedVersionTable button {
+    height: 23px; padding: 0 10px; color: var(--accent); background: transparent; border: 1px solid #31525a; border-radius: 5px; font-size: 8px; cursor: pointer;
+}
+.fittedVersionBlock button:disabled, .fittedVersionDialog button:disabled, .fittedCompareDialog button:disabled { opacity: 0.45; cursor: default; }
+.fittedVersionUse button[aria-pressed="true"] { color: #d8fffb; background: rgb(66 201 188 / 16%); border-color: #3b8f88; }
+.fittedVersionUse .fittedVersionError { color: #8aa0aa; font-size: 7px; }
+.fittedVersionActions { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.fittedVersionDialog { width: min(680px, calc(100% - 16px)); }
+.fittedVersionDialog form { max-height: calc(100vh - 48px); overflow-y: auto; }
+.fittedVersionSection { margin: 8px 0; }
+.fittedVersionTable { width: 100%; border-collapse: collapse; font-size: 8px; color: #a9bcc5; }
+.fittedVersionTable th { text-align: left; font-weight: 600; color: #6e828e; padding: 3px 4px; }
+.fittedVersionTable td { padding: 3px 4px; vertical-align: middle; }
+.fittedVersionTable input[type="number"], .fittedVersionTable input:not([type]), .fittedVersionTable select { width: 8em; height: 22px; font-size: 8px; }
+.fittedVersionBound { color: #6e828e; }
+.fittedVersionCandidates td:nth-child(2) { min-width: 12em; }
+.fittedVersionCandidates tr.withinNoise td { background: rgb(66 201 188 / 8%); }
+.fittedVersionCandidates tr.chosen td { color: #d8fffb; }
+.fittedVersionTags { color: #e2bf86; }
+.fittedVersionEquation { display: flex; align-items: center; gap: 4px; font-size: 9px; color: #a9bcc5; }
+.fittedVersionEquationField { flex: 1; min-width: 0; font-size: 11px; background: transparent; border: 0; }
+.fittedVersionForms summary { color: var(--accent); font-size: 8px; cursor: pointer; }
+#fittedVersionProgress { width: 100%; }
+.fittedVersionResidualPlot { height: 200px; }
+.fittedVersionTrialRow { display: flex; align-items: center; gap: 8px; }
+.fittedVersionTrialRow .builderHint { margin: 0; }
+.fittedCompareDialog { width: min(640px, calc(100% - 16px)); }
+.fittedCompareStates { max-height: 160px; overflow-y: auto; display: grid; gap: 2px; font-size: 8px; color: #a9bcc5; }
+.fittedCompareLines { font-size: 8px; color: #a9bcc5; }
+.fittedComparePlot { height: 300px; }
+.passwordDialog .fittedCompareState { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; }
+.passwordDialog .fittedCompareState input, .passwordDialog .fittedVersionTable input[type="checkbox"], .passwordDialog .fittedVersionTable input[type="radio"] { width: auto; height: auto; margin: 0; }

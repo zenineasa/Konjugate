@@ -11,7 +11,7 @@ implementation: none
 
 # Fitted versions of expensive parts
 
-**Status: accepted; stages 0 (a spike), 1 (the `fitted` object and the engine evaluating it), 2 (`fitTable`) and 3 (the test bench and sampling) done, stages 4–5 not yet built.** Where they differ from the design is in [As built](#as-built). The state below was read from master at `ea896d41` on 27 December 2026; each statement about Konjugate names the file it was read from.
+**Status: accepted; stages 0 (a spike), 1 (the `fitted` object and the engine evaluating it), 2 (`fitTable`), 3 (the test bench and sampling) and 4 (the dialog and the card) done, stage 5 not yet built.** Where they differ from the design is in [As built](#as-built). The state below was read from master at `ea896d41` on 27 December 2026; each statement about Konjugate names the file it was read from.
 
 ## In short
 
@@ -146,7 +146,7 @@ Opening a project, or editing the live part, compares the part's fingerprint wit
 1. **The `fitted` object and the engine evaluating it** (recommendations 1–3). **Done 27 December 2026**, with the differences in [As built](#as-built); written by hand in tests: a fitted part gives the same numbers as the same equations written as an ordinary source term, to the bit, under Euler, Adaptive and Stiff; range findings fire at the right instants; a fitted node-program output that sets a value keeps the live output's timing (read at the step's start, reported at its end); `requires` refuses the file in an engine without it. Round-trip test: a project with a fitted part saved, reopened in the app and the web codec, and saved again keeps the object field for field.
 2. **`fitTable`** (recommendation 6). **Done 27 December 2026** ([As built](#as-built)); with tests on synthetic tables of known forms (a quadratic, an Arrhenius curve, noise of known size), checking that the true form is preselected and its coefficients recovered within their uncertainty.
 3. **The test bench and sampling** (recommendations 4–5). **Done 27 December 2026** ([As built](#as-built)); with tests: a deterministic plan for a seed, resume after cancel, parallel and serial benches giving identical samples, a stateful part settling or reported unsettled.
-4. **The dialog and the card** (recommendation 7), with interaction scenarios from Make a fitted version… to a run with the fitted part and Compare live and fitted, including a project saved and reopened with both versions.
+4. **The dialog and the card** (recommendation 7). **Done 27 December 2026** ([As built](#as-built)); with interaction scenarios from Make a fitted version… to a run with the fitted part and Compare live and fitted, including a project saved and reopened with both versions.
 5. **Web edition, exports and fingerprints** (recommendations 8–9): a model with an FMU fitted runs in the web edition with the fitted version and says so; code and FMU export write the fitted equations; editing a program makes its fit out of date.
 
 ## As built
@@ -175,6 +175,18 @@ Stage 3 (27 December 2026): `src/fittedBench.mjs` builds a part's bench, `src/fi
 - **"Where it is least sure" is the held-out error of the three runs nearest**, weighted up by the distance to the nearest run, chosen from a seeded pool and kept apart from each other; no prediction band is computed.
 - **Parallel by default, one run per core.** A part that uses every core itself (a plugin may say so) waits for the solver plugins of the other proposal; until then the caller sets how many run at once.
 - **A program that reads the time itself** (`t` in `evaluate`), not through a binding, sees the bench's own time, which the plan does not vary.
+
+Stage 4 (27 December 2026): `src/renderer/fittedVersionDialog.mjs` is the dialog, over the pure choices of `src/fittedVersion.mjs` (the inputs and outputs it offers, the degree and run suggestion, the plan, the candidates and residuals, the fitted object), with `tests/fittedVersion.test.mjs`; `src/renderer/renderer.mjs` puts the Fitted version block on a node program's, an own part's and a relationship's card, the Run dialog's **Parts with a fitted version**, and **Compare live and fitted…**; `withFittedUse` in `src/fittedParts.mjs` makes the run's copy of the model. Two interaction scenarios in `tests/interactionRunner.mjs` go from **Make a fitted version…** on a node program to a run with the part fitted, Compare, a save and a reopen with both versions and a refit, and fit a relationship program over the range the last run took, with one input held. The stage-4 scenario found a stage 1 bug: the app keeps an empty equation model beside a program, which the engine's lowering kept beside the fitted equation (`Unknown executable symbol: null`); the lowering now replaces it, and `tests/engine/fittedParts.mjs` runs a part as the app saves it. As built:
+
+- **The runs are written into the part when the dialog is closed**, by Keep this fit, or by Cancel without a fit (the runs only, `use` left live, so a later Make a fitted version… goes on from them), as one change that Undo takes back, not each as it finishes. Writing each run into the project would have made every run an undo step and a re-render of the card while sampling. Cancel keeps no runs when the part has a fit of another plan's ranges, which they would not match.
+- **The candidates within the noise of the preselected one are shaded**, with a note to choose by what is known of the part, as stage 2 found the dialog should.
+- **The highest degree defaults to 4 for one or two varied inputs, 3 for three and 2 for more**, so the suggested runs (at least 12, three for each coefficient of the most flexible candidate) stay in reach; the person may raise it.
+- **Time a run runs the program twice at the middle of the ranges, one at a time**, and takes the second run's time, since the first builds a C++ program or an FMU.
+- **Whether a part settles is read from its source:** memory as the code editor reads it, a clock by its constructor (`Clock(` in Python, `k::Clock` in C++); an FMU and an older-format program always settle.
+- **The Run dialog's choice is for that run**, remembered while the window is open, not saved in the project or a run configuration; the card's choice is saved.
+- **Compare live and fitted runs this part live and fitted**, every other part as it says, with the active run configuration.
+- **Refit opens the dialog on the runs and choices kept**; rerunning the same plan when the part changes is stage 5.
+- **The dialog needs the engine in the main process**, so the web edition does not offer Make a fitted version…; its card shows a fitted version that exists, with the choice of Live or Fitted. Running it there is stage 5.
 
 ## Open questions
 

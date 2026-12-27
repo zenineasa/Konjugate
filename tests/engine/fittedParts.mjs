@@ -230,6 +230,13 @@ try {
         assert.equal(pairFit.code, 0, pairFit.diagnostics);
         const pairEquations = await run(termAndEdge('equations'), method);
         assert.equal(pairEquations.code, 0, pairEquations.diagnostics);
+        // As the app writes them: an empty equation model kept beside each program, which the fitted version replaces whole.
+        const asApp = termAndEdge('fitted');
+        Object.assign(asApp.edges[0], { equation: '', equationModel: { latex: '', output: { role: 'target', stateId: 20 }, bindings: [], mathJson: null } });
+        Object.assign(asApp.nodes[0].sourceTerms[0], { expression: '', expressionModel: { latex: '', output: { stateId: 10 }, bindings: [], mathJson: null } });
+        const pairApp = await run(asApp, method);
+        assert.equal(pairApp.code, 0, pairApp.diagnostics);
+        for (const stateId of [10, 20]) assert.deepEqual(series(pairApp.result, stateId), series(pairFit.result, stateId), `${methodName}: tank ${stateId / 10}, an empty equation model beside the program changes nothing.`);
         for (const stateId of [10, 20]) {
             assert.deepEqual(series(pairFit.result, stateId), series(pairEquations.result, stateId), `${methodName}: tank ${stateId / 10}, fitted is the same equations to the bit.`);
             series(pairLive.result, stateId).forEach((value, index) => {

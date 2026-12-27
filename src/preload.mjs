@@ -463,7 +463,7 @@ contextBridge.exposeInMainWorld('engine', {
     discardFit: () => ipcRenderer.invoke('engineFitDiscard'),
     // A part's fitted version (desktop only): its runs on test benches, each as it finishes, a stop keeping them, and the fit of them.
     fittedParts: {
-        sample: (content, part, fitted) => ipcRenderer.invoke('fittedPartSample', content, part, fitted),
+        sample: (content, part, fitted, settings) => ipcRenderer.invoke('fittedPartSample', content, part, fitted, settings),
         onSampled: (callback) => ipcRenderer.on('fittedPartSampled', (_event, sample) => callback(sample)),
         stopSampling: () => ipcRenderer.invoke('fittedPartSampleStop'),
         fit: (fitted, settings) => ipcRenderer.invoke('fittedPartFit', fitted, settings)

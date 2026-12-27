@@ -6096,13 +6096,15 @@ ipcMain.handle('engineCheckObjective', async (event, objective) => checkObjectiv
 // run by the engine, as many at once as there are cores, each finished one sent to the window at once ('fittedPartSampled'), so a stop
 // keeps what finished and a later sampling runs only the rest. `part` names it ({ kind: 'node', nodeId } and so on, src/fittedBench.mjs);
 // `fitted` is its fitted object, with the plan and the samples it has.
-ipcMain.handle('fittedPartSample', async (event, content, part, fitted) => {
+ipcMain.handle('fittedPartSample', async (event, content, part, fitted, settings = {}) => {
     const owner = event.sender;
     const active = { owner, controller: new AbortController(), completion: null };
     activeSamplingOperations.add(active);
     try {
         const document = typeof content === 'string' ? JSON.parse(content) : content;
-        active.completion = samplePart({ document, part, fitted, options: await engineOptions(), signal: active.controller.signal,
+        // `settings.concurrency`: runs at once, one per core unless said (Time a run asks for one at a time).
+        const concurrency = Number.isInteger(settings?.concurrency) && settings.concurrency > 0 ? { concurrency: settings.concurrency } : {};
+        active.completion = samplePart({ document, part, fitted, ...concurrency, options: await engineOptions(), signal: active.controller.signal,
             onSample: (sample) => { if (!owner.isDestroyed()) owner.send('fittedPartSampled', sample); } });
         return await active.completion;
     } finally {

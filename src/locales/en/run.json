@@ -230,5 +230,9 @@
     "runFailure.value.scheduled": "follows a schedule ({label})",
     "runFailure.where.model": "the FMU ''{model}''",
     "runFailure.where.nodes": "the FMU in {nodes}",
-    "runFailure.zeroParameters": "A parameter at 0 is a common cause: check {names}."
+    "runFailure.zeroParameters": "A parameter at 0 is a common cause: check {names}.",
+    "run.fittedParts.label": "Parts with a fitted version",
+    "run.fittedParts.asSaid": "As each part says",
+    "run.fittedParts.fitted": "Fitted everywhere",
+    "run.fittedParts.live": "Live everywhere"
 }

@@ -12,11 +12,6 @@
       "name": "konjugate",
       "source": "./plugins/claude/konjugate",
       "description": "Build, run and fit engineering simulations with Konjugate, the open-source simulation app installed on your computer."
-    },
-    {
-      "name": "konjugate-connect",
-      "source": "./plugins/claude/konjugate-connect",
-      "description": "Instructions only: teaches Claude to build, run and fit simulations with the Konjugate on your computer, and shows you how to connect it the first time. Install this or konjugate, not both."
     }
   ]
 }

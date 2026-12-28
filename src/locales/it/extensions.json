@@ -74,6 +74,7 @@
     "launcher.storedGone": "Un file conservato indicato non è più conservato.",
     "launcher.tableTooLarge": "La tabella supera i {size} MB che l’edizione web analizza.",
     "launcher.waitingBeforeSave": "In attesa delle ultime modifiche del toolbox prima di salvare…",
+    "launcher.web.checkProgramsUnavailable": "La ricerca di programmi su questo computer non è ancora disponibile nell’edizione web. Funziona nell’applicazione desktop.",
     "launcher.web.checkPythonUnavailable": "Il controllo di Python non è ancora disponibile nell’edizione web. Funziona nell’applicazione desktop.",
     "launcher.web.featuresUnavailable": "Questo launcher richiede {features}, che l’edizione web non fornisce ancora. Funziona nell’applicazione desktop.",
     "launcher.web.permissionsUnavailable": "Questo launcher chiede {permissions}, che l’edizione web non può ancora concedere a un add-on. Funziona nell’applicazione desktop.",

@@ -74,6 +74,7 @@
     "launcher.storedGone": "Un fichier conservé cité n’est plus conservé.",
     "launcher.tableTooLarge": "Le tableau dépasse les {size} Mo que l’édition web analyse.",
     "launcher.waitingBeforeSave": "Attente des dernières modifications de la boîte à outils avant l’enregistrement…",
+    "launcher.web.checkProgramsUnavailable": "La recherche de programmes sur cet ordinateur n’est pas encore disponible dans l’édition web. Elle fonctionne dans l’application de bureau.",
     "launcher.web.checkPythonUnavailable": "La vérification de Python n’est pas encore disponible dans l’édition web. Elle fonctionne dans l’application de bureau.",
     "launcher.web.featuresUnavailable": "Ce lanceur a besoin de {features}, que l’édition web ne fournit pas encore. Il fonctionne dans l’application de bureau.",
     "launcher.web.permissionsUnavailable": "Ce lanceur demande {permissions}, que l’édition web ne peut pas encore accorder à un module complémentaire. Il fonctionne dans l’application de bureau.",

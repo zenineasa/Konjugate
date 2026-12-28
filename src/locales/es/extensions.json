@@ -74,6 +74,7 @@
     "launcher.storedGone": "Un archivo guardado indicado ya no se conserva.",
     "launcher.tableTooLarge": "La tabla supera los {size} MB que analiza la edición web.",
     "launcher.waitingBeforeSave": "Esperando los últimos cambios de la caja de herramientas antes de guardar…",
+    "launcher.web.checkProgramsUnavailable": "La búsqueda de programas en este equipo todavía no está disponible en la edición web. Funciona en la aplicación de escritorio.",
     "launcher.web.checkPythonUnavailable": "La comprobación de Python todavía no está disponible en la edición web. Funciona en la aplicación de escritorio.",
     "launcher.web.featuresUnavailable": "Este lanzador necesita {features}, que la edición web todavía no ofrece. Funciona en la aplicación de escritorio.",
     "launcher.web.permissionsUnavailable": "Este lanzador pide {permissions}, que la edición web todavía no puede dar a un complemento. Funciona en la aplicación de escritorio.",

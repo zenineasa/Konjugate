@@ -288,6 +288,41 @@ export async function checkPythonModules({ interpreter, chosen = false, source =
     };
 }
 
+// Whether each program is on the PATH Konjugate's engine and its node programs' workers inherit (a node program may start one: a
+// solver, mpirun), and where (`requires: ["programCheck"]`). A name may end with * for every program it begins (openfoam*: openfoam2512,
+// openfoam2506 and the rest). Nothing is run; on Windows a name is found with PATHEXT's extensions.
+export const maximumPrograms = 8;
+export async function findPrograms(names, { pathValue = process.env.PATH ?? '', platform = process.platform, pathExtensions = process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD' } = {}) {
+    if (!Array.isArray(names) || !names.length || names.length > maximumPrograms || !names.every((name) => typeof name === 'string' && /^[A-Za-z0-9._+-]{1,64}\*?$/.test(name))) {
+        throw new Error(`Name between 1 and ${maximumPrograms} programs to look for, each a program's file name, ending with * to find every one it begins.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+    }
+    const windows = platform === 'win32';
+    const extensions = windows ? pathExtensions.split(';').filter(Boolean).map((extension) => extension.toLowerCase()) : [''];
+    const directories = [...new Set(pathValue.split(windows ? ';' : ':').filter(Boolean))];
+    const programs = Object.fromEntries(names.map((name) => [name, { found: false, paths: [] }]));
+    for (const directory of directories) {
+        let entries;
+        try { entries = await readdir(directory, { withFileTypes: true }); } catch { continue; }
+        for (const entry of entries) {
+            const fileName = windows ? entry.name.toLowerCase() : entry.name;
+            for (const name of names) {
+                const wanted = windows ? name.toLowerCase() : name;
+                const stem = extensions.map((extension) => (extension && fileName.endsWith(extension) ? fileName.slice(0, -extension.length) : extension ? null : fileName)).find((value) => value !== null);
+                if (stem === undefined || stem === null) continue;
+                const matches = wanted.endsWith('*') ? stem.startsWith(wanted.slice(0, -1)) && stem.length > wanted.length - 1 : stem === wanted;
+                if (!matches) continue;
+                const path = join(directory, entry.name);
+                const kind = await stat(path).catch(() => null);
+                if (!kind?.isFile()) continue;
+                if (!windows && !(kind.mode & 0o111)) continue;
+                if (!programs[name].paths.includes(path)) programs[name].paths.push(path);
+                programs[name].found = true;
+            }
+        }
+    }
+    return { programs };
+}
+
 export function registerLauncherHandlers(deps) {
     const {
         ipcMain, dialog, BrowserWindow, app, screen, currentDir, iconPath, projectWindows, projectWindowState, installCustomWindowState,
@@ -524,6 +559,12 @@ export function registerLauncherHandlers(deps) {
         // Konjugate's Python is made ready first, as for a run (engineAdapter.mjs, preparePython).
         await python.prepare?.();
         return checkPython({ interpreter: python.interpreterPath || null, chosen: Boolean(python.chosen), source: python.source ?? null, modules });
+    }));
+
+    // Where the programs named are on the PATH, for a launcher that requires programCheck (findPrograms, above).
+    ipcMain.handle('launcherCheckPrograms', guarded(async ({ addon }, { names }) => {
+        if (!(addon.manifest.requires ?? []).includes('programCheck')) throw new Error('checkPrograms needs requires: ["programCheck"] in the manifest.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+        return findPrograms(names);
     }));
 
     // Fetches a page of text from a listed host and hands it to the window, for a launcher that needs an answer to show

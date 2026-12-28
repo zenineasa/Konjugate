@@ -74,6 +74,7 @@
     "launcher.storedGone": "指定された保存ファイルはもう保持されていません。",
     "launcher.tableTooLarge": "表が、Web 版で分析できる {size} MB を超えています。",
     "launcher.waitingBeforeSave": "保存する前にツールボックスの最新の変更を待っています…",
+    "launcher.web.checkProgramsUnavailable": "Web 版ではまだこのコンピューター上のプログラムを探せません。デスクトップアプリでは使えます。",
     "launcher.web.checkPythonUnavailable": "Web 版ではまだ Python を確認できません。デスクトップアプリでは使えます。",
     "launcher.web.featuresUnavailable": "このランチャーには {features} が必要ですが、Web 版ではまだ提供していません。デスクトップアプリでは使えます。",
     "launcher.web.permissionsUnavailable": "このランチャーは {permissions} を求めていますが、Web 版ではまだアドオンに許可できません。デスクトップアプリでは使えます。",

@@ -357,6 +357,15 @@ test('the Python check is asked of the providers\' Python, saying whether it was
     assert.deepEqual(asked, [{ interpreter: '/usr/bin/python3', chosen: true, source: null, modules: ['numpy'] }]);
 });
 
+test('programs are looked for only by a launcher that requires programCheck', async (t) => {
+    const { ask } = await openedLauncher(t);
+    assert.match((await ask('launcherCheckPrograms', { names: ['sh'] })).message, /requires: \["programCheck"\]/);
+    const { ask: askChecking } = await openedLauncher(t, { change: (value) => ({ ...value, requires: [...value.requires, 'programCheck'] }) });
+    const answer = await askChecking('launcherCheckPrograms', { names: ['konjugate-no-such-program'] });
+    assert.deepEqual(answer, { ok: true, programs: { 'konjugate-no-such-program': { found: false, paths: [] } } });
+    assert.match((await askChecking('launcherCheckPrograms', { names: ['../sh'] })).message, /Name between 1 and/);
+});
+
 test('inference takes a CSV and answers the edges and self terms, or says the engine is missing', async (t) => {
     let available = false;
     const { ask } = await openedLauncher(t, { deps: { inferWithEngine: async (csv) => (available ? { available: true, report: { edges: [{ from: 'a', to: csv.length }] } } : { available: false }) } });

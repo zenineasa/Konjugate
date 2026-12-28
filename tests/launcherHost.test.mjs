@@ -1,7 +1,8 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,7 @@ import { validateAddonManifest } from '../src/addonHost.mjs';
 import {
     binaryChoice, checkedDerived, storedFileKinds, checkedProgress, importerInputs, unreadableFile, maximumBinaryInputBytes, maximumBinaryTotalBytes,
     attachAddonData, buildSessionEntry, sessionInputs,
-    checkForkTime, checkPythonModules, maximumPythonModules,
+    checkForkTime, checkPythonModules, maximumPythonModules, findPrograms, maximumPrograms,
     checkRunLength, baselineRunTime, ensureBaseline,
     addressAllowed, applyOverrides, buildRunManifest, composeBranchSamples, decodeText, extractSeries, fetchAllowed, safeFileName, resolveInterventions, resultsToCsv, runImporter, runScenarioBranches, sha256
 } from '../src/launcherHost.mjs';
@@ -673,4 +674,34 @@ test('the check runs a real Python, importing what is there and not what is not'
     assert.equal(answer.modules.json.found, true);
     assert.equal(answer.modules.konjugate_no_such_module.found, false);
     assert.match(answer.modules.konjugate_no_such_module.error, /ModuleNotFoundError/);
+});
+
+test('programs are found on the PATH by name or by the name they begin with, and nothing is run', { skip: process.platform === 'win32' && 'executable bits are not used on Windows' }, async (t) => {
+    const first = mkdtempSync(join(tmpdir(), 'konjugate-programs-'));
+    const second = mkdtempSync(join(tmpdir(), 'konjugate-programs-'));
+    t.after(() => { rmSync(first, { recursive: true, force: true }); rmSync(second, { recursive: true, force: true }); });
+    const program = (directory, name, mode = 0o755) => { writeFileSync(join(directory, name), '#!/bin/sh\nexit 7\n'); chmodSync(join(directory, name), mode); };
+    program(first, 'openfoam2512');
+    program(second, 'openfoam2506');
+    program(second, 'mpirun');
+    program(second, 'blockMesh', 0o644);
+    const { programs } = await findPrograms(['openfoam*', 'mpirun', 'blockMesh', 'openfoam', 'simpleFoam'], { pathValue: `${first}:${join(first, 'missing')}:${second}`, platform: 'darwin' });
+    assert.deepEqual(programs['openfoam*'], { found: true, paths: [join(first, 'openfoam2512'), join(second, 'openfoam2506')] });
+    assert.deepEqual(programs.mpirun, { found: true, paths: [join(second, 'mpirun')] });
+    assert.deepEqual(programs.blockMesh, { found: false, paths: [] }, 'A file that cannot be run is not a program.');
+    assert.deepEqual(programs.openfoam, { found: false, paths: [] }, 'Without * the name must match whole.');
+    assert.deepEqual(programs.simpleFoam, { found: false, paths: [] });
+    for (const names of [[], ['../sh'], ['a b'], ['*'], Array.from({ length: maximumPrograms + 1 }, (_, index) => `p${index}`), 'sh']) {
+        await assert.rejects(findPrograms(names, { pathValue: first }), /Name between 1 and/);
+    }
+});
+
+test('on Windows a program is found by PATHEXT and its name in any case', async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), 'konjugate-programs-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    writeFileSync(join(directory, 'MPIEXEC.EXE'), '');
+    writeFileSync(join(directory, 'notes.txt'), '');
+    const { programs } = await findPrograms(['mpiexec', 'notes'], { pathValue: directory, platform: 'win32', pathExtensions: '.COM;.EXE' });
+    assert.deepEqual(programs.mpiexec, { found: true, paths: [join(directory, 'MPIEXEC.EXE')] });
+    assert.equal(programs.notes.found, false);
 });

@@ -890,6 +890,7 @@
     "launcher.engineStopped": "e9a829f0f67313b8d5ba692d192ef755",
     "launcher.folder.nothingMatched": "b9dc0e2593aa41a2139d872bd98f8973",
     "launcher.folder.tooMuch": "286a44ac70cfbbf3c7996856458c4716",
+    "launcher.web.checkProgramsUnavailable": "c022b7fddd8c278b19201e56926dc01d",
     "liveTwin.bacnet.alarmCleared": "952d79ab6c426c6e88358efecaf0818b",
     "liveTwin.bacnet.answeringAgain": "276530a3bc3cc00649e08ba926d6925f",
     "liveTwin.bacnet.bbmdRefused": "bfbc81f0a516d8320e78078fe624b467",

@@ -35,7 +35,8 @@ export function webLauncherRefusal(manifest) {
 }
 
 const unavailableMethods = {
-    checkPython: 'launcher.web.checkPythonUnavailable'
+    checkPython: 'launcher.web.checkPythonUnavailable',
+    checkPrograms: 'launcher.web.checkProgramsUnavailable'
 };
 
 // `host`: { readPackageFile(path) -> Uint8Array | null, chooseFiles(file) -> [{ name, bytes }] | null (for a binary role [{ name, size, read() -> Uint8Array }]), runImporter({ importer, files, options, onProgress }) ->

@@ -67,7 +67,7 @@ export const frameApiSource = frameApi(`    window.konjugateVisualizer = Object.
 
 // The API a launcher sees as `konjugateLauncher`: the desktop's launcherPreload.cjs surface. Every method answers { ok, ... } and never rejects
 // for a refusal, as there.
-const launcherMethods = ['getManifest', 'chooseFile', 'clearFile', 'fetchText', 'openLink', 'fetchFile', 'cacheInfo', 'clearCache', 'keepSession', 'reloadFiles', 'useSample', 'infer', 'runImport', 'runScenario', 'runBaseline', 'openInCanvas', 'restoreSession', 'exportResults', 'openPage', 'checkPython', 'storedFiles', 'storeFiles', 'downloadFile', 'cancelDownload', 'partialDownloads', 'discardPartialDownload', 'fileSize', 'describeStoredFile', 'removeStoredFile', 'useStoredFiles'];
+const launcherMethods = ['getManifest', 'chooseFile', 'clearFile', 'fetchText', 'openLink', 'fetchFile', 'cacheInfo', 'clearCache', 'keepSession', 'reloadFiles', 'useSample', 'infer', 'runImport', 'runScenario', 'runBaseline', 'openInCanvas', 'restoreSession', 'exportResults', 'openPage', 'checkPython', 'checkPrograms', 'storedFiles', 'storeFiles', 'downloadFile', 'cancelDownload', 'partialDownloads', 'discardPartialDownload', 'fileSize', 'describeStoredFile', 'removeStoredFile', 'useStoredFiles'];
 export const launcherApiSource = frameApi(`    const methods = ${JSON.stringify('LAUNCHER_METHODS')};
     const api = {};
     // Positional arguments, named as the desktop's preload names them.

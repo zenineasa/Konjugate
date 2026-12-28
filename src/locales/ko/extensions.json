@@ -74,6 +74,7 @@
     "launcher.storedGone": "지정된 저장 파일이 더 이상 보관되어 있지 않습니다.",
     "launcher.tableTooLarge": "표가 웹 버전에서 분석할 수 있는 {size} MB보다 큽니다.",
     "launcher.waitingBeforeSave": "저장하기 전에 툴박스의 최신 변경 사항을 기다리는 중…",
+    "launcher.web.checkProgramsUnavailable": "이 컴퓨터에서 프로그램 찾기는 아직 웹 버전에서 사용할 수 없습니다. 데스크톱 앱에서는 작동합니다.",
     "launcher.web.checkPythonUnavailable": "Python 확인은 아직 웹 버전에서 사용할 수 없습니다. 데스크톱 앱에서는 작동합니다.",
     "launcher.web.featuresUnavailable": "이 런처에는 {features}이(가) 필요하지만 웹 버전은 아직 이를 제공하지 않습니다. 데스크톱 앱에서는 작동합니다.",
     "launcher.web.permissionsUnavailable": "이 런처는 {permissions}을(를) 요청하지만 웹 버전은 아직 애드온에 이를 부여할 수 없습니다. 데스크톱 앱에서는 작동합니다.",

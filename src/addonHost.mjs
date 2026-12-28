@@ -51,12 +51,14 @@ export const maximumVisualizerDataBytes = 1024 * 1024;
 // folderInputs: an importer file role may be a folder (`folder: true`): the person chooses a folder, the files in it that match the role's
 // `include` patterns are given to the importer, each named by its path inside the folder and carrying the folder's own path, so a model can
 // name the folder (a plugin node's folder setting, say: docs/proposals/solverPlugins.md, stages 3 and 4).
+// programCheck: checkPrograms(names) says where programs are on the PATH a node program's worker inherits (findPrograms in
+// launcherHost.mjs), so a window can say a solver is missing before a run fails on it.
 // resumableDownloads: a download that stops is kept, and downloading the same address again continues it (downloadFile
 // takes `fresh` to start over; its progress says `resumedFrom`); partialDownloads() lists those kept and
 // discardPartialDownload(id) gives one up.
 // A folder role's include pattern: a relative path of names, `*` standing for any name or part of one and `**` for any folders.
 const folderPatternAllowed = (pattern) => pattern.length <= 200 && !pattern.startsWith('/') && !pattern.includes('\\') && pattern.split('/').every((segment) => segment && segment !== '.' && segment !== '..');
-export const launcherFeatures = new Set(['scenarioOverrides', 'runRecord', 'projectSession', 'parameterSchedules', 'scenarioForkTime', 'baselineRun', 'suppliedPerParameter', 'fetchCache', 'keepSession', 'openLink', 'scenarioEveryBackend', 'binaryInputs', 'multipleBinaryInputs', 'importProgress', 'storedFiles', 'nodeProviderInputs', 'pythonCheck', 'algebraicRelationships', 'resumableDownloads', 'folderInputs']);
+export const launcherFeatures = new Set(['scenarioOverrides', 'runRecord', 'projectSession', 'parameterSchedules', 'scenarioForkTime', 'baselineRun', 'suppliedPerParameter', 'fetchCache', 'keepSession', 'openLink', 'scenarioEveryBackend', 'binaryInputs', 'multipleBinaryInputs', 'importProgress', 'storedFiles', 'nodeProviderInputs', 'pythonCheck', 'algebraicRelationships', 'resumableDownloads', 'folderInputs', 'programCheck']);
 const launcherPermissions = new Set(['data.import', 'scenario.run', 'model.open', 'results.export', 'pages.open', 'analysis.infer', 'network.fetch', 'project.data', 'links.open', 'files.store', 'component.save']);
 const contributionIdPattern = /^[a-z][A-Za-z0-9]*$/;
 

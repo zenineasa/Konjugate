@@ -74,6 +74,7 @@
     "launcher.storedGone": "Eine genannte gespeicherte Datei wird nicht mehr aufbewahrt.",
     "launcher.tableTooLarge": "Die Tabelle ist größer als die {size} MB, die die Web-Edition analysiert.",
     "launcher.waitingBeforeSave": "Warten auf die letzten Änderungen der Toolbox vor dem Speichern…",
+    "launcher.web.checkProgramsUnavailable": "Nach Programmen auf diesem Computer zu suchen ist in der Web-Edition noch nicht möglich. In der Desktop-App funktioniert es.",
     "launcher.web.checkPythonUnavailable": "Python zu prüfen ist in der Web-Edition noch nicht möglich. In der Desktop-App funktioniert es.",
     "launcher.web.featuresUnavailable": "Dieser Launcher braucht {features}, was die Web-Edition noch nicht bietet. In der Desktop-App funktioniert er.",
     "launcher.web.permissionsUnavailable": "Dieser Launcher verlangt {permissions}, was die Web-Edition einem Add-on noch nicht geben kann. In der Desktop-App funktioniert er.",

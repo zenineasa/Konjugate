@@ -74,6 +74,7 @@
     "launcher.storedGone": "所指定的某个存储文件已不再保留。",
     "launcher.tableTooLarge": "表格大于网页版可分析的 {size} MB。",
     "launcher.waitingBeforeSave": "保存前正在等待工具箱的最新更改…",
+    "launcher.web.checkProgramsUnavailable": "网页版尚无法查找这台电脑上的程序。可在桌面应用中使用。",
     "launcher.web.checkPythonUnavailable": "网页版尚无法检查 Python。可在桌面应用中使用。",
     "launcher.web.featuresUnavailable": "此启动器需要 {features}，而网页版尚不提供。可在桌面应用中使用。",
     "launcher.web.permissionsUnavailable": "此启动器请求 {permissions}，而网页版尚无法赋予附加模块这些权限。可在桌面应用中使用。",

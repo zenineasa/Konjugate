@@ -193,6 +193,7 @@
     "webAddons.refusal.visualizerPermissions": "In Extensions in the web edition: why an add-on cannot run there. {permissions} are the names the add-on asks for (left in English).",
     "webAddons.refusal.visualizerFeatures": "In Extensions in the web edition: why an add-on cannot run there. {features} are the names the add-on needs (left in English).",
     "launcher.web.checkPythonUnavailable": "A toolbox add-on (launcher) asked to check this computer's Python, which the web edition cannot do; the add-on may show this to the person.",
+    "launcher.web.checkProgramsUnavailable": "A toolbox add-on (launcher) asked whether programs it needs (such as a simulation solver) are installed on this computer, which the web edition cannot check; the add-on may show this to the person.",
     "addons.unavailable": "In the status bar, when an add-on's command in the toolstrip failed to open.",
     "launcher.waitingBeforeSave": "In the status bar when saving a model a toolbox add-on is still changing.",
     "launcher.engineStopped": "In the web edition, in a toolbox add-on's window (a launcher: an add-on that builds and runs a model from your data): the engine stopped without saying why.",

@@ -74,6 +74,7 @@
     "launcher.storedGone": "Um arquivo armazenado indicado não é mais guardado.",
     "launcher.tableTooLarge": "A tabela é maior que os {size} MB que a edição web analisa.",
     "launcher.waitingBeforeSave": "Aguardando as últimas alterações da caixa de ferramentas antes de salvar…",
+    "launcher.web.checkProgramsUnavailable": "A busca de programas neste computador ainda não está disponível na edição web. Ela funciona no aplicativo desktop.",
     "launcher.web.checkPythonUnavailable": "A verificação do Python ainda não está disponível na edição web. Ela funciona no aplicativo desktop.",
     "launcher.web.featuresUnavailable": "Este lançador precisa de {features}, que a edição web ainda não oferece. Ele funciona no aplicativo desktop.",
     "launcher.web.permissionsUnavailable": "Este lançador pede {permissions}, que a edição web ainda não pode dar a um complemento. Ele funciona no aplicativo desktop.",

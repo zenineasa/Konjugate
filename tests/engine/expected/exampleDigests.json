@@ -48,7 +48,7 @@
             ]
         },
         {
-            "recordedWith": "the engine of Konjugate 3.1.0",
+            "recordedWith": "the engine built from 8af2be50 (its engine last changed in f8d04cb6), not a release: no released engine runs a plugin's node program in use as its fitted version without the plugin installed",
             "examples": [
                 "papers/krustyFreeRun.kjt"
             ]
@@ -74,7 +74,7 @@
         "papers/braessPowerGrid.kjt": "bd392b4cac60d23dd7ff0834258fe1b529c5c8f090be2ed3938738533efebb6f",
         "papers/climateTippingCascade.kjt": "29cd4ac62ea2f48c329dd72e3456a5cc73a758ba16a9369a9b3bd52ee53e4a2e",
         "papers/fireflySynchrony.kjt": "17acf7c69bdf03f38ffa033bfc48666fda95c541f53ee8f20189e853caeba8c3",
-        "papers/krustyFreeRun.kjt": "5ff4fe8e4edaa71b78d0a3ac584801dddfb5243f2cf88cdab280eed2203d1d6f",
+        "papers/krustyFreeRun.kjt": "55e8adeefc910c82bca89f8126dca6b33068823143cf4bed63d85a047fa97fcf",
         "papers/lorenz96Ring.kjt": "887a43505fd0524baa41c15062fdf59964b9eb93f33cd17fd9e554656f268d17",
         "papers/maglevCascade.kjt": "b5eeabd401f977fe36eca2e001f77a5d0143c103f31324966399fe087e2eb615",
         "papers/phantomTrafficJam.kjt": "31f892f9dbc5798b0b1ae6aff1e377f34389934c1ec1101868e8214e76372440",

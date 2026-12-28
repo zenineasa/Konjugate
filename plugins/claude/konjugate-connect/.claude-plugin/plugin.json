@@ -2,7 +2,7 @@
   "name": "konjugate-connect",
   "displayName": "Konjugate Connect",
   "version": "1.0.0",
-  "description": "Build, run and fit engineering simulations with Konjugate, the open-source simulation app installed on your computer. This plugin teaches Claude to work with Konjugate and connects Claude to it the first time, with your agreement.",
+  "description": "Build, run and fit engineering simulations with Konjugate, the open-source simulation app installed on your computer. This plugin teaches Claude to work with Konjugate and shows you how to connect it the first time.",
   "icon": ".claude-plugin/icon.png",
   "author": {
     "name": "Zenin Easa Panthakkalakath",

@@ -1,6 +1,6 @@
 ---
 name: konjugate-models
-description: Use when the person asks to simulate, model or fit something that changes over time (a tank filling, a room heating, a battery draining, a robot arm, a population, a circuit, money in an account), names Konjugate or a .kjt project, or asks to connect Claude to Konjugate. Connects Claude to the Konjugate installed on the person's computer if it is not connected yet, builds the model with Konjugate's tools, runs it with Konjugate's engine, and answers from the engine's numbers.
+description: Use when the person asks to simulate, model or fit something that changes over time (a tank filling, a room heating, a battery draining, a robot arm, a population, a circuit, money in an account), names Konjugate or a .kjt project, or asks to connect Claude to Konjugate. Shows the person how to connect the Konjugate installed on their computer if it is not connected yet, builds the model with Konjugate's tools, runs it with Konjugate's engine, and answers from the engine's numbers.
 ---
 
 # Simulating with Konjugate
@@ -9,16 +9,17 @@ Konjugate is an open-source simulation app on the person's computer. Its tools (
 
 ## If the tools are not there: connecting Konjugate
 
-The tools come from Konjugate's own MCP server, `konjugate --cli mcp`, which Claude starts on the person's computer once it is connected. This plugin does not connect it by itself. If the tools are missing, help the person connect it, and change nothing on their computer until they agree.
+The tools come from Konjugate's own MCP server, `konjugate --cli mcp`, which Claude starts on the person's computer once it is connected. This plugin does not connect it, and neither do you: you show the person what to run or add, and they do it themselves. Do not run the command or edit Claude's configuration for them, even if they ask; explain that the person makes this one change themselves.
 
 1. **Where you are.** In a chat in the browser or on a phone, Claude cannot start a program on the computer: say that Konjugate's tools work in Claude Code and in Claude's desktop app, and stop here.
 2. **Is Konjugate installed?** If not, point to <https://github.com/zenineasa/Konjugate/releases/latest> (or Homebrew: `brew install --cask zenineasa/konjugate/konjugate`; apt, the snap, Flatpak, the Microsoft Store and Chocolatey also have it). Version 3.1.2 or later is needed. The web edition at <https://web.konjugate.com/> runs in a browser but has no agent tools.
-3. **The exact command for their copy.** Konjugate shows it in **Settings › AI agents**: the line for Claude Code and the configuration for other clients, with the command its installer keeps when the app updates. Ask the person to open it and paste what it shows, or, if you can run commands, look for `konjugate` on PATH yourself. Prefer the line from Settings › AI agents; it is right for every installer, including an AppImage, which is not on PATH.
-4. **Connect it, once they agree.**
-   - **Claude Code:** say what you will run, and run it only when they agree:
+3. **The exact command for their copy.** Konjugate shows it in **Settings › AI agents**: the line for Claude Code and the configuration for other clients, with the command its installer keeps when the app updates. Ask the person to open it and use what it shows. It is right for every installer, including an AppImage, which is not on PATH.
+4. **Show them how to connect it.**
+   - **Claude Code:** show the line from Settings › AI agents, which normally reads
      `claude mcp add --scope user --transport stdio konjugate -- konjugate --cli mcp`
-     using the command from Settings › AI agents in place of `konjugate` if it differs. Then the person starts a new Claude Code session; the tools are there from then on, in every project.
-   - **Claude's desktop app:** the person adds the configuration from Settings › AI agents under `mcpServers` in Claude's configuration file (in the desktop app, **Settings › Developer › Edit Config**), then quits and reopens the app. Offer to make that edit only if you can reach the file, show the entry first, and keep every other entry in the file as it is.
+     and say they can run it in a terminal, or type `!` followed by the line into Claude Code's prompt. Then they start a new Claude Code session; the tools are there from then on, in every project.
+   - **Claude's desktop app:** show the configuration from Settings › AI agents and say where it goes: under `mcpServers` in Claude's configuration file (in the desktop app, **Settings › Developer › Edit Config**), keeping every other entry as it is. Then they quit and reopen the app.
+   If the line fails, ask them to paste the error and help from that.
 5. **Check.** In the new session, the tools above are listed. If they are not, ask the person to run `konjugate --cli mcp` in a terminal: it waits silently for a client when it works (they stop it with Ctrl+C), and prints the reason when it does not.
 
 Do not offer to write the simulation in Python instead unless the person asks for that.

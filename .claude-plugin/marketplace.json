@@ -16,7 +16,7 @@
     {
       "name": "konjugate-connect",
       "source": "./plugins/claude/konjugate-connect",
-      "description": "Instructions only: teaches Claude to build, run and fit simulations with the Konjugate on your computer, and connects it the first time. Install this or konjugate, not both."
+      "description": "Instructions only: teaches Claude to build, run and fit simulations with the Konjugate on your computer, and shows you how to connect it the first time. Install this or konjugate, not both."
     }
   ]
 }

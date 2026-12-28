@@ -5,7 +5,7 @@
 // the current format giving a rate, or a value into an Update state, reading another node's state; one reading its own state; one in the
 // older format setting a value; a node's own part and a relationship written as programs; and a fitted part in other units than what it
 // is bound to; and a node program with two outputs. A fitted part gives, to the bit, what the same equations written as an own part or a
-// relationship give. Under node by node, Adaptive and Stiff. Then the range: Warn gives one finding an excursion, Stop and Refuse stop
+// relationship give; a plugin's node program the host has not resolved runs as its fitted version. Under node by node, Adaptive and Stiff. Then the range: Warn gives one finding an excursion, Stop and Refuse stop
 // the run naming the input. Then validation: a fitted version's use, outsideRange, ranges, ports and equations are checked, and a file
 // whose fitted parts are in use without saying it requires "fittedParts" is warned and run as it says.
 //
@@ -216,6 +216,24 @@ try {
                     `${methodName}, ${kind}: at sample ${index} the fitted part gives ${fitSeries[index]}, the live one ${liveSeries[index]}.`);
                 compared += 1;
             }
+        }
+        // A plugin's node program the host has not resolved (the plugin is not installed here), in use as its fitted version: its equations
+        // run, to the bit as an older-format program's fitted version does, and its settings, which only the plugin reads, are left as they
+        // are. Switched to live it is refused, since the host must resolve a plugin that runs.
+        if (methodName === 'node by node') {
+            const asPlugin = (use) => {
+                const model = sourceAndPart({ kind: 'older', use });
+                const { source, ...rest } = model.nodes[1].implementation;
+                model.nodes[1].implementation = { ...rest, kind: 'plugin', pluginId: 'example.solver', pluginVersion: '1.0.0', providerId: 'example.solver.case',
+                    providerKind: 'computationalNode', settings: { case: { path: '/nowhere/case', relativePath: 'case' }, steps: 3 } };
+                return model;
+            };
+            const older = await run(sourceAndPart({ kind: 'older', use: 'fitted' }), method);
+            const plugin = await run(asPlugin('fitted'), method);
+            assert.equal(plugin.code, 0, plugin.diagnostics);
+            assert.deepEqual(series(plugin.result, 20), series(older.result, 20), 'An unresolved plugin node in use as its fitted version runs its equations.');
+            const live = await run(asPlugin('live'), method);
+            assert.notEqual(live.code, 0, 'An unresolved plugin node run live is refused.');
         }
         // Reading its own state: the fitted version is, to the bit, the same equation written as an own part.
         const ownLive = await run(ownState('live'), method);

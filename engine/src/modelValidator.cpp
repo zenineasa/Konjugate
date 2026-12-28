@@ -1416,7 +1416,9 @@ ValidationResult validateModel(const ModelSource& source) {
                     }
                 }
             }
-            if (termImplementationKind != "equation" && termImplementationKind != "cpp" && termImplementationKind != "python") {
+            // A plugin's program the host has not resolved, whose fitted version is in use: its equations run and the plugin is never loaded.
+            const bool fittedPluginTerm = termImplementationKind == "plugin" && termImplementation && fittedInUse(*termImplementation);
+            if (termImplementationKind != "equation" && termImplementationKind != "cpp" && termImplementationKind != "python" && !fittedPluginTerm) {
                 add(result, "sourceKindInvalid", "error", "A node's own part must be written as an equation, a C++ program or a Python program.", "node", id, "sourceTerms");
             }
             if (termImplementationKind == "cpp" || termImplementationKind == "python") {
@@ -1575,18 +1577,21 @@ ValidationResult validateModel(const ModelSource& source) {
         if (nodeEnabled) {
             if (const auto implementation = node.get_child_optional("implementation")) {
                 const auto kind = value(*implementation, "kind");
-                // An FMU the host has not resolved (the web edition has no FMUs) whose fitted version is in use: its equations run and the
-                // FMU is never loaded (docs/proposals/fittedParts.md, "Where live cannot run"), so it needs no program of its own.
-                const bool fittedFmu = kind == "fmi" && fittedInUse(*implementation);
-                if (kind != "python" && kind != "cpp" && !fittedFmu) {
+                // An FMU the host has not resolved (the web edition has no FMUs), or a plugin's program it has not resolved (the plugin need not
+                // be installed), whose fitted version is in use: its equations run and the FMU or plugin is never loaded
+                // (docs/proposals/fittedParts.md, "Where live cannot run"), so it needs no program of its own, and its settings, which only
+                // the plugin reads, are left as the host keeps them.
+                const bool fittedPlugin = kind == "plugin" && fittedInUse(*implementation);
+                const bool fittedHostPart = (kind == "fmi" && fittedInUse(*implementation)) || fittedPlugin;
+                if (kind != "python" && kind != "cpp" && !fittedHostPart) {
                     add(result, "nodeProviderKindInvalid", "error",
                         "Computational-node provider implementation kind must be python or cpp.",
                         "node", id, "implementation");
                 }
-                if (!fittedFmu) checkProgramVersion(result, *implementation, kind, "node", id, "implementation");
+                if (!fittedHostPart) checkProgramVersion(result, *implementation, kind, "node", id, "implementation");
                 // Its settings (docs/proposals/solverPlugins.md, recommendation 2): names with text, numbers or true or false, given to a
                 // program in the older format, whose worker or artifact is made for them.
-                if (const auto settings = implementation->get_child_optional("settings")) {
+                if (const auto settings = fittedPlugin ? boost::none : implementation->get_child_optional("settings")) {
                     if (!settings->data().empty()) {
                         add(result, "nodeProgramSettingsInvalid", "error", "A node program's settings must be names, each with a value.", "node", id, "implementation");
                     } else {
@@ -1605,7 +1610,7 @@ ValidationResult validateModel(const ModelSource& source) {
                         }
                     }
                 }
-                if (value(*implementation, "source").empty() && !fittedFmu) {
+                if (value(*implementation, "source").empty() && !fittedHostPart) {
                     add(result, "providerSourceEmpty", "error", "Programmable computational-node providers require inline source.", "node", id, "implementation")
                         .arguments.variant("nodeProgram");
                 }
@@ -1927,7 +1932,9 @@ ValidationResult validateModel(const ModelSource& source) {
         }
         const auto implementation = edge.get_child_optional("implementation");
         const auto implementationKind = implementation ? value(*implementation, "kind") : "equation";
-        if (implementationKind != "equation" && implementationKind != "cpp" && implementationKind != "python") {
+        // A plugin's program the host has not resolved, whose fitted version is in use: its equations run and the plugin is never loaded.
+        const bool fittedPluginEdge = implementationKind == "plugin" && fittedInUse(*implementation);
+        if (implementationKind != "equation" && implementationKind != "cpp" && implementationKind != "python" && !fittedPluginEdge) {
             add(result, "providerKindInvalid", "error", "Relationship implementation kind must be equation, cpp or python.", "edge", id, "implementation");
         }
         if (implementationKind == "cpp" || implementationKind == "python") {

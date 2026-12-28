@@ -83,6 +83,14 @@ test('rejects an uninstalled or version-mismatched plugin', async () => {
     );
 });
 
+test('a part whose fitted version is in use needs no installed plugin and is left as it is; switched to live, it needs it again', async () => {
+    const fitted = (use) => ({ use, inputs: [{ key: 'u', unit: '', minimum: 0, maximum: 1 }], outputs: [{ key: 'y', unit: '', equation: { latex: 'u', mathJson: 'u' } }] });
+    const withUse = (use) => ({ ...model, nodes: [{ id: 1, sourceTerms: [{ id: 2, implementation: { ...model.nodes[0].sourceTerms[0].implementation, fitted: fitted(use) } }] }] });
+    const content = JSON.stringify(withUse('fitted'));
+    assert.equal(await resolveInstalledPlugins(content, { pluginDirectory: '/missing' }), content, 'Its equations run: the plugin is never looked for.');
+    await assert.rejects(resolveInstalledPlugins(withUse('live'), { pluginDirectory: '/missing' }), (error) => error.code === 'PLUGIN_NOT_INSTALLED');
+});
+
 test('rejects path-shaped plugin references', async () => {
     const unsafe = structuredClone(model);
     unsafe.nodes[0].sourceTerms[0].implementation.pluginId = '../outside';

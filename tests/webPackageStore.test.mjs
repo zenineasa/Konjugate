@@ -217,4 +217,10 @@ test('which plugins a model needs that are not usable, and why', () => {
     assert.deepEqual(missing[1].installedVersions, ['1.0.0']);
     assert.deepEqual(pluginReferencesIn(document).length, 5);
     assert.deepEqual(missingPluginReferences({ nodes: [], edges: [] }, installed), []);
+    // A part whose fitted version is in use runs as its equations: the run needs no plugin, so none is said to be missing for it.
+    const fitted = { ...use('example.gone', '1.0.0'), implementation: { ...reference({ pluginId: 'example.gone', pluginVersion: '1.0.0' }), fitted: { use: 'fitted', inputs: [], outputs: [] } } };
+    fitted.sourceTerms = [];
+    assert.deepEqual(missingPluginReferences({ nodes: [fitted], edges: [] }, installed), []);
+    assert.deepEqual(missingPluginReferences({ nodes: [{ ...fitted, implementation: { ...fitted.implementation, fitted: { use: 'live', inputs: [], outputs: [] } } }], edges: [] }, installed).map((item) => item.reason), ['not-installed']);
+    assert.equal(pluginReferencesIn({ nodes: [fitted], edges: [] }).length, 1, 'The model still names it.');
 });

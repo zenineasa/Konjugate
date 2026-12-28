@@ -5,6 +5,7 @@
 // edition its browser storage), and saying which plugins a model needs that are not available. pluginResolver.mjs (desktop) and
 // webPackageStore.mjs (web) are the two hosts, so a reference means the same thing in both.
 
+import { fittedInUse } from './fittedParts.mjs';
 import { englishText } from './i18n.mjs';
 import { packageKey } from './packageInspection.mjs';
 
@@ -38,16 +39,19 @@ export function* implementationsOf(document) {
 }
 
 export const isPluginReference = (implementation) => implementation?.kind === 'plugin';
+// A plugin reference a run needs the plugin for: one whose fitted version is in use runs as its equations, and the plugin is never loaded
+// (docs/proposals/fittedParts.md, "Where live cannot run"), so the plugin need not be installed.
+const neededReference = (implementation) => isPluginReference(implementation) && !fittedInUse(implementation);
 
-// Replaces each plugin reference in `content` (JSON text or an object) with what `resolveImplementation(reference, owner)` returns, `owner`
-// saying what it belongs to ({ kind: 'node' | 'sourceTerm' | 'edge' | 'array', node }), awaiting
-// them in turn. Returns the model as JSON text, and the text unchanged when it holds no reference. `owned`: `content` is the caller's own
+// Replaces each plugin reference a run needs (not one whose fitted version is in use) in `content` (JSON text or an object) with what
+// `resolveImplementation(reference, owner)` returns, `owner` saying what it belongs to ({ kind: 'node' | 'sourceTerm' | 'edge' | 'array',
+// node }), awaiting them in turn. Returns the model as JSON text, and the text unchanged when it holds no reference. `owned`: `content` is the caller's own
 // document, changed in place and given back as a document (a model too large for one text never becomes one: docs/proposals/largerProjects.md).
 export async function resolveReferencesInDocument(content, resolveImplementation, { owned = false } = {}) {
     const document = typeof content === 'string' ? JSON.parse(content) : owned ? content : structuredClone(content);
     let changed = false;
     for (const [holder, implementation, owner] of implementationsOf(document)) {
-        if (!isPluginReference(implementation)) continue;
+        if (!neededReference(implementation)) continue;
         changed = true;
         holder.implementation = await resolveImplementation(implementation, owner);
     }
@@ -55,11 +59,12 @@ export async function resolveReferencesInDocument(content, resolveImplementation
     return changed ? JSON.stringify(document) : (typeof content === 'string' ? content : JSON.stringify(document));
 }
 
-// The plugins a model names: [{ pluginId, pluginVersion, providerIds }], one per plugin and version.
-export function pluginReferencesIn(document) {
+// The plugins a model names: [{ pluginId, pluginVersion, providerIds }], one per plugin and version. `needed`: only those a run of it as
+// saved needs, leaving out parts whose fitted version is in use.
+export function pluginReferencesIn(document, { needed = false } = {}) {
     const found = new Map();
     for (const [, implementation] of implementationsOf(document)) {
-        if (!isPluginReference(implementation)) continue;
+        if (!(needed ? neededReference(implementation) : isPluginReference(implementation))) continue;
         const key = packageKey('plugin', implementation.pluginId, implementation.pluginVersion);
         const entry = found.get(key) ?? { pluginId: implementation.pluginId, pluginVersion: implementation.pluginVersion, providerIds: [] };
         if (implementation.providerId && !entry.providerIds.includes(implementation.providerId)) entry.providerIds.push(implementation.providerId);
@@ -68,13 +73,14 @@ export function pluginReferencesIn(document) {
     return [...found.values()];
 }
 
-// Of the plugins a model names, those that cannot be used here, and why: `installed` is the Extensions list. `reason` is
+// Of the plugins a run of the model as saved needs, those that cannot be used here, and why: `installed` is the Extensions list. A part
+// whose fitted version is in use needs no plugin. `reason` is
 // 'not-installed', 'other-version' (the plugin is installed, but not the version the model pins; `installedVersions` says which),
 // 'disabled', or 'incompatible'.
 export function missingPluginReferences(document, installed) {
     const plugins = installed.filter((entry) => entry.packageType === 'plugin');
     const missing = [];
-    for (const reference of pluginReferencesIn(document)) {
+    for (const reference of pluginReferencesIn(document, { needed: true })) {
         const sameVersion = plugins.find((entry) => entry.packageId === reference.pluginId && entry.version === reference.pluginVersion);
         if (sameVersion?.incompatible) missing.push({ ...reference, reason: 'incompatible' });
         else if (sameVersion && sameVersion.enabled === false) missing.push({ ...reference, reason: 'disabled' });

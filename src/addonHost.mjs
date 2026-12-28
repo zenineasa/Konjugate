@@ -56,9 +56,12 @@ export const maximumVisualizerDataBytes = 1024 * 1024;
 // resumableDownloads: a download that stops is kept, and downloading the same address again continues it (downloadFile
 // takes `fresh` to start over; its progress says `resumedFrom`); partialDownloads() lists those kept and
 // discardPartialDownload(id) gives one up.
+// namedSamples: an importer may list samples by name (`samples`: each a sampleId, a label, an optional description and the files of
+// each role it fills, paths inside the package), and useSample(importerId, sampleId) uses one; a window can then offer several, as an
+// extension's window offers each model its package ships.
 // A folder role's include pattern: a relative path of names, `*` standing for any name or part of one and `**` for any folders.
 const folderPatternAllowed = (pattern) => pattern.length <= 200 && !pattern.startsWith('/') && !pattern.includes('\\') && pattern.split('/').every((segment) => segment && segment !== '.' && segment !== '..');
-export const launcherFeatures = new Set(['scenarioOverrides', 'runRecord', 'projectSession', 'parameterSchedules', 'scenarioForkTime', 'baselineRun', 'suppliedPerParameter', 'fetchCache', 'keepSession', 'openLink', 'scenarioEveryBackend', 'binaryInputs', 'multipleBinaryInputs', 'importProgress', 'storedFiles', 'nodeProviderInputs', 'pythonCheck', 'algebraicRelationships', 'resumableDownloads', 'folderInputs', 'programCheck']);
+export const launcherFeatures = new Set(['scenarioOverrides', 'runRecord', 'projectSession', 'parameterSchedules', 'scenarioForkTime', 'baselineRun', 'suppliedPerParameter', 'fetchCache', 'keepSession', 'openLink', 'scenarioEveryBackend', 'binaryInputs', 'multipleBinaryInputs', 'importProgress', 'storedFiles', 'nodeProviderInputs', 'pythonCheck', 'algebraicRelationships', 'resumableDownloads', 'folderInputs', 'programCheck', 'namedSamples']);
 const launcherPermissions = new Set(['data.import', 'scenario.run', 'model.open', 'results.export', 'pages.open', 'analysis.infer', 'network.fetch', 'project.data', 'links.open', 'files.store', 'component.save']);
 const contributionIdPattern = /^[a-z][A-Za-z0-9]*$/;
 
@@ -135,6 +138,28 @@ export function validateLauncherManifest(manifest) {
             }
             for (const sample of file.sample === undefined ? [] : [file.sample].flat()) safeRelativePath(sample, 'importer sample', null);
             if (Array.isArray(file.sample) && !file.multiple) throw new Error('Only a file role that accepts several files can list several samples.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+        }
+        // Samples by name: each fills the roles it names, a folder role with one folder in the package, a role that accepts several files
+        // with one or more, any other with one file, and every required role.
+        if (importer.samples !== undefined) {
+            if (!(manifest.requires ?? []).includes('namedSamples')) throw new Error('A launcher whose importer lists samples must list namedSamples in requires.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (!Array.isArray(importer.samples) || !importer.samples.length) throw new Error('An importer\'s samples must be a list of at least one.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            unique(importer.samples, 'sampleId', 'importer sample');
+            for (const sample of importer.samples) {
+                if (!sample.label || typeof sample.label !== 'string') throw new Error('An importer sample needs a label.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+                if (sample.description !== undefined && typeof sample.description !== 'string') throw new Error('An importer sample\'s description must be text.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+                const given = sample.files && typeof sample.files === 'object' && !Array.isArray(sample.files) ? sample.files : null;
+                if (!given || !Object.keys(given).length) throw new Error('An importer sample needs files: the path of each role it fills.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+                for (const [role, paths] of Object.entries(given)) {
+                    const file = files.find((item) => item.role === role);
+                    if (!file) throw new Error(`The importer sample ${sample.sampleId} names an undeclared file role.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+                    if (file.binary) throw new Error('A binary importer file is optional, with no sample.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+                    if (Array.isArray(paths) && (!file.multiple || !paths.length)) throw new Error('Only a file role that accepts several files can list several samples.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+                    for (const path of [paths].flat()) safeRelativePath(path, 'importer sample', null);
+                }
+                const missing = files.filter((file) => file.required && given[file.role] === undefined);
+                if (missing.length) throw new Error(`The importer sample ${sample.sampleId} fills no file for the required role ${missing[0].role}.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            }
         }
     }
     const scenarios = contributes.scenarios ?? [];

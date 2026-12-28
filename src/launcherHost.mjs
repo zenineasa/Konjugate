@@ -23,7 +23,7 @@ import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, compose
 import { binaryChoice, maximumBinaryInputBytes, maximumBinaryTotalBytes, storedFileKinds } from './launcherFiles.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs as sessionInputsWith } from './launcherSession.mjs';
 import { formatList, LocalizedError, localizedMessage, t } from './i18n.mjs';
-import { addressAllowed, checkAddress, checkedDerived, checkedImporterResult, checkedProgress, decodeText, fetchTimeoutMilliseconds, folderPathMatcher, importedComponentFileName, importerInputs, maximumFetchBytes, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
+import { addressAllowed, checkAddress, checkedDerived, checkedImporterResult, checkedProgress, decodeText, fetchTimeoutMilliseconds, folderPathMatcher, importedComponentFileName, importerInputs, importerSamples, maximumFetchBytes, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
 // Re-exported so what imported them from here still can.
 export { addressAllowed, checkedDerived, checkedProgress, decodeText, importerInputs, safeFileName };
 export { resultsToCsv };
@@ -439,9 +439,11 @@ export function registerLauncherHandlers(deps) {
         return {
             addonId: manifest.addonId, name: manifest.name, version: manifest.version,
             network: { hosts: manifest.network?.hosts ?? [] },
-            importers: (contributes.importers ?? []).map(({ importerId, name, guide, files }) => ({
-                importerId, name, guide: guide ?? null,
-                files: files.map(({ role, label, required = false, description = '', accept = ['csv'], sample, multiple = false, binary = false, folder = false }) => ({ role, label, required, description, accept, multiple, binary, ...(folder ? { folder: true } : {}), hasSample: Boolean(sample) }))
+            importers: (contributes.importers ?? []).map((importer) => ({
+                importerId: importer.importerId, name: importer.name, guide: importer.guide ?? null,
+                files: importer.files.map(({ role, label, required = false, description = '', accept = ['csv'], sample, multiple = false, binary = false, folder = false }) => ({ role, label, required, description, accept, multiple, binary, ...(folder ? { folder: true } : {}), hasSample: Boolean(sample) })),
+                // The samples listed by name, said to exist, not where they are.
+                samples: importerSamples(importer).filter((sample) => sample.sampleId !== null).map(({ sampleId, label, description }) => ({ sampleId, label, description }))
             })),
             scenarios: (contributes.scenarios ?? []).map(({ scenarioId, name, description, forkAt, runTime, choose, effects, interventions }) => ({ scenarioId, name, description, forkAt, runTime, choose: choose ?? null, effects: effects ?? [], interventions: (interventions ?? []).map(({ parameter, target, value, fractionOfMaximum, at, duration }) => ({ parameter, target, value: value ?? null, fractionOfMaximum: fractionOfMaximum ?? null, at: at ?? 0, duration: duration ?? 0 })) })),
             pages: (contributes.pages ?? []).map(({ pageId, label }) => ({ pageId, label })),
@@ -521,17 +523,20 @@ export function registerLauncherHandlers(deps) {
         return {};
     }));
 
-    ipcMain.handle('launcherUseSample', guarded(async ({ addon, workspace }, { importerId }) => {
+    // The importer's sample, or with sampleId (namedSamples) the one it lists by that name.
+    ipcMain.handle('launcherUseSample', guarded(async ({ addon, workspace }, { importerId, sampleId = null }) => {
         needs(addon, 'data.import');
         const importer = declared(addon.manifest.contributes?.importers, 'importerId', importerId, 'importer');
+        const chosen = importerSamples(importer).find((sample) => sample.sampleId === (sampleId ?? null));
+        if (!chosen) throw new Error(sampleId === null || sampleId === undefined ? 'The importer has no sample.' : 'The launcher named an undeclared importer sample.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         workspace.pending.clear();
-        for (const file of importer.files.filter((item) => item.sample)) {
+        for (const { file, paths } of chosen.roles) {
             // A folder role's sample is a folder inside the package: the model built from it names that folder, in the installed package.
             if (file.folder) {
-                for (const entry of await readFolderRole(insidePackage(addon, file.sample), file)) workspace.pending.set(pendingKey(file, entry.name), { ...entry, sample: true });
+                for (const entry of await readFolderRole(insidePackage(addon, paths[0]), file)) workspace.pending.set(pendingKey(file, entry.name), { ...entry, sample: true });
                 continue;
             }
-            for (const sample of [file.sample].flat()) {
+            for (const sample of paths) {
                 const bytes = await readFile(insidePackage(addon, sample));
                 workspace.pending.set(pendingKey(file, basename(sample)), { role: file.role, name: basename(sample), ...decodeText(bytes), sha256: sha256(bytes), bytes: bytes.length, sample: true });
             }

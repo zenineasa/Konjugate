@@ -14,7 +14,7 @@ import {
     checkRunLength, baselineRunTime, ensureBaseline,
     addressAllowed, applyOverrides, buildRunManifest, composeBranchSamples, decodeText, extractSeries, fetchAllowed, safeFileName, resolveInterventions, resultsToCsv, runImporter, runScenarioBranches, sha256
 } from '../src/launcherHost.mjs';
-import { folderPathMatcher } from '../src/launcherImport.mjs';
+import { folderPathMatcher, importerSamples } from '../src/launcherImport.mjs';
 
 const fixtureDirectory = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'launcher');
 
@@ -133,6 +133,32 @@ test('a folder role needs folderInputs and include patterns inside the folder, a
         assert.throws(() => validateAddonManifest(withRole({ folder: true, include })), /needs include/, JSON.stringify(include));
     }
     assert.throws(() => validateAddonManifest(withRole({ folder: true, include: ['*.xml'], sample: ['a', 'b'] })), /sample is one folder/);
+});
+
+test('an importer may list samples by name, each filling declared roles and every required one, with namedSamples', () => {
+    const withSamples = (samples, requires = ['folderInputs', 'namedSamples']) => {
+        const manifest = launcher();
+        manifest.requires = requires;
+        manifest.contributes.importers[0].files = [
+            { role: 'model', label: 'Model', required: true, folder: true, include: ['*.xml', 'build.py'], sample: 'samples/pinCell' },
+            { role: 'notes', label: 'Notes', multiple: true }
+        ];
+        manifest.contributes.importers[0].samples = samples;
+        return manifest;
+    };
+    const krusty = { sampleId: 'krusty', label: 'KRUSTY core', description: 'A reactor whose fuel grows as it heats.', files: { model: 'samples/krusty' } };
+    assert.equal(validateAddonManifest(withSamples([krusty, { sampleId: 'notes', label: 'With notes', files: { model: 'samples/pinCell', notes: ['samples/a.md', 'samples/b.md'] } }])).kind, 'launcher');
+    assert.throws(() => validateAddonManifest(withSamples([krusty], ['folderInputs'])), /must list namedSamples/);
+    assert.throws(() => validateAddonManifest(withSamples([])), /at least one/);
+    assert.throws(() => validateAddonManifest(withSamples([krusty, krusty])), /duplicated importer sample id/);
+    assert.throws(() => validateAddonManifest(withSamples([{ ...krusty, label: '' }])), /needs a label/);
+    assert.throws(() => validateAddonManifest(withSamples([{ ...krusty, files: {} }])), /needs files/);
+    assert.throws(() => validateAddonManifest(withSamples([{ ...krusty, files: { model: 'samples/krusty', other: 'x' } }])), /undeclared file role/);
+    assert.throws(() => validateAddonManifest(withSamples([{ ...krusty, files: { model: ['samples/a', 'samples/b'] } }])), /several samples/);
+    assert.throws(() => validateAddonManifest(withSamples([{ ...krusty, files: { model: '../outside' } }])), /relative path/);
+    assert.throws(() => validateAddonManifest(withSamples([{ sampleId: 'bare', label: 'Notes alone', files: { notes: 'samples/a.md' } }])), /required role model/);
+    assert.deepEqual(importerSamples(withSamples([krusty]).contributes.importers[0]).map((sample) => [sample.sampleId, sample.roles.map((role) => [role.file.role, role.paths])]),
+        [[null, [['model', ['samples/pinCell']]]], ['krusty', [['model', ['samples/krusty']]]]], 'The roles\' own samples come first, under no name.');
 });
 
 test('a folder role\'s patterns match paths inside the folder: * within a name, ** across folders', () => {

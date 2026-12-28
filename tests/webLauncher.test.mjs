@@ -80,6 +80,19 @@ test('the window is told what the manifest declares, and what is chosen', async 
     assert.equal((await bridge.call('getManifest')).files.data.name, 'mine.csv');
 });
 
+test('a sample listed by name is offered by its id, label and description, and used by its id', async () => {
+    const manifest = launcherManifest({ requires: ['namedSamples'] });
+    manifest.contributes.importers[0].samples = [{ sampleId: 'other', label: 'Other data', description: 'A second set.', files: { data: 'other.csv' } }];
+    const { bridge, calls } = bridgeFor(manifest, { readPackageFile: async (path) => (path === 'other.csv' ? strToU8('c\n5\n') : path === 'sample.csv' ? strToU8('a\n1\n') : null) });
+    assert.deepEqual((await bridge.call('getManifest')).importers[0].samples, [{ sampleId: 'other', label: 'Other data', description: 'A second set.' }]);
+    assert.equal((await bridge.call('useSample', { importerId: 'csv', sampleId: 'other' })).ok, true);
+    await bridge.call('runImport', { importerId: 'csv' });
+    assert.deepEqual(calls.importer.at(-1).files.map((file) => [file.name, file.text]), [['other.csv', 'c\n5\n']]);
+    assert.match((await bridge.call('useSample', { importerId: 'csv', sampleId: 'nope' })).message, /undeclared importer sample/);
+    await bridge.call('useSample', { importerId: 'csv' });
+    assert.equal((await bridge.call('getManifest')).files.data.name, 'sample.csv', 'Without an id, the roles\' own sample is used.');
+});
+
 test('choosing a file, the sample and clearing work on declared ids only', async () => {
     const { bridge } = bridgeFor();
     assert.deepEqual(await bridge.call('chooseFile', { importerId: 'csv', role: 'data' }), { ok: true, chosen: true, name: 'mine.csv', names: ['mine.csv'], bytes: 8 });

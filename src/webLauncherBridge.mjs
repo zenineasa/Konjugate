@@ -11,7 +11,7 @@
 // No DOM and no storage in this module: the page gives it `host` callbacks.
 
 import { maximumAgeDaysLimit } from './addonCacheLimits.mjs';
-import { addressAllowed, checkedProgress, decodeText, importedComponentFileName, importerInputs, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
+import { addressAllowed, checkedProgress, decodeText, importedComponentFileName, importerInputs, importerSamples, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
 import { binaryChoice, maximumBinaryInputBytes, storedFileKinds } from './launcherFiles.mjs';
 import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, composeBranchSamples, ensureBaseline, extractSeries, resolveInterventions, resultsToCsv, runManifest } from './launcherRuns.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs } from './launcherSession.mjs';
@@ -83,9 +83,10 @@ export function createLauncherBridge({ manifest, host }) {
             }
             return {
                 addonId: manifest.addonId, name: manifest.name, version: manifest.version, network: { hosts },
-                importers: (contributes.importers ?? []).map(({ importerId, name, guide, files: roles }) => ({
-                    importerId, name, guide: guide ?? null,
-                    files: roles.map(({ role, label, required = false, description = '', accept = ['csv'], sample, multiple: several = false, binary = false }) => ({ role, label, required, description, accept, multiple: several, binary, hasSample: Boolean(sample) }))
+                importers: (contributes.importers ?? []).map((importer) => ({
+                    importerId: importer.importerId, name: importer.name, guide: importer.guide ?? null,
+                    files: importer.files.map(({ role, label, required = false, description = '', accept = ['csv'], sample, multiple: several = false, binary = false }) => ({ role, label, required, description, accept, multiple: several, binary, hasSample: Boolean(sample) })),
+                    samples: importerSamples(importer).filter((sample) => sample.sampleId !== null).map(({ sampleId, label, description }) => ({ sampleId, label, description }))
                 })),
                 scenarios: (contributes.scenarios ?? []).map(({ scenarioId, name, description, forkAt, runTime, choose, effects, interventions }) => ({ scenarioId, name, description, forkAt, runTime, choose: choose ?? null, effects: effects ?? [], interventions: (interventions ?? []).map(({ parameter, target, value, fractionOfMaximum, at, duration }) => ({ parameter, target, value: value ?? null, fractionOfMaximum: fractionOfMaximum ?? null, at: at ?? 0, duration: duration ?? 0 })) })),
                 pages: (contributes.pages ?? []).map(({ pageId, label }) => ({ pageId, label })),
@@ -208,12 +209,15 @@ export function createLauncherBridge({ manifest, host }) {
             releaseRuns();
             return {};
         },
-        useSample: async ({ importerId }) => {
+        // The importer's sample, or with sampleId (namedSamples) the one it lists by that name.
+        useSample: async ({ importerId, sampleId = null }) => {
             needs('data.import');
             const importer = declared(contributes.importers, 'importerId', importerId, 'importer');
+            const chosen = importerSamples(importer).find((sample) => sample.sampleId === (sampleId ?? null));
+            if (!chosen) throw new Error(sampleId === null || sampleId === undefined ? 'The importer has no sample.' : 'The launcher named an undeclared importer sample.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             workspace.pending.clear();
-            for (const file of importer.files.filter((item) => item.sample)) {
-                for (const sample of [file.sample].flat()) {
+            for (const { file, paths } of chosen.roles) {
+                for (const sample of paths) {
                     const bytes = await host.readPackageFile(sample);
                     if (!bytes) throw new Error(`The sample ${sample} is not in the package.`); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
                     workspace.pending.set(pendingKey(file, sampleName(sample)), { role: file.role, name: sampleName(sample), ...decodeText(bytes), sha256: await host.sha256(bytes), bytes: bytes.length, sample: true });

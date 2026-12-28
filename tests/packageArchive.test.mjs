@@ -296,13 +296,13 @@ test('an invalid example contribution is rejected', () => {
     rejects({ thumbnail: '../escape.png' }, {}, /Unsafe|unsafe|missing/);
 });
 
-function launcherArchive(files, roles = [{ role: 'rooms', label: 'Rooms', sample: 'samples/rooms.csv' }], requires) {
+function launcherArchive(files, roles = [{ role: 'rooms', label: 'Rooms', sample: 'samples/rooms.csv' }], requires, samples) {
     const manifest = {
         addonId: 'example.helloWorld', name: 'Hello Launcher', version: '0.1.0', apiVersion: 1, kind: 'launcher', entry: 'index.html', permissions: ['data.import', 'pages.open'],
         ...(requires ? { requires } : {}),
         contributes: {
             toolstrip: [{ commandId: 'openStart', label: 'Hello', tooltip: 'Open', symbol: 'H', when: 'always', contexts: [] }],
-            importers: [{ importerId: 'rooms', name: 'Rooms', entry: 'importers/rooms.mjs', files: roles }],
+            importers: [{ importerId: 'rooms', name: 'Rooms', entry: 'importers/rooms.mjs', files: roles, ...(samples ? { samples } : {}) }],
             pages: [{ pageId: 'help', label: 'Help', entry: 'help/help.html' }]
         }
     };
@@ -323,6 +323,16 @@ test('a launcher\'s folder role sample is a folder in the archive with files in 
     const base = { 'index.html': '<!doctype html>', 'importers/rooms.mjs': 'export default 1', 'help/help.html': '<p>' };
     assert.equal(inspectPackageArchive(launcherArchive({ ...base, 'samples/pinCell/settings.xml': '<settings/>' }, folderRole, ['folderInputs']), { extension: '.kja' }).contributionManifest.kind, 'launcher');
     assert.throws(() => inspectPackageArchive(launcherArchive({ ...base, 'samples/pinCellar.xml': '<a/>' }, folderRole, ['folderInputs']), { extension: '.kja' }), (error) => error.key === 'packages.launcherFile');
+});
+
+test('a launcher\'s samples listed by name ship in the archive: a folder with files in it, or the files themselves', () => {
+    const roles = [{ role: 'model', label: 'Model', required: true, folder: true, include: ['*.xml'], sample: 'samples/pinCell' }, { role: 'notes', label: 'Notes', multiple: true }];
+    const base = { 'index.html': '<!doctype html>', 'importers/rooms.mjs': 'export default 1', 'help/help.html': '<p>', 'samples/pinCell/settings.xml': '<settings/>' };
+    const named = (files, samples) => launcherArchive(files, roles, ['folderInputs', 'namedSamples'], samples);
+    const krusty = { sampleId: 'krusty', label: 'KRUSTY core', files: { model: 'samples/krusty', notes: ['samples/notes.md'] } };
+    assert.equal(inspectPackageArchive(named({ ...base, 'samples/krusty/build.py': 'def build(): pass', 'samples/notes.md': '#' }, [krusty]), { extension: '.kja' }).contributionManifest.kind, 'launcher');
+    assert.throws(() => inspectPackageArchive(named({ ...base, 'samples/notes.md': '#' }, [krusty]), { extension: '.kja' }), (error) => error.key === 'packages.launcherFile' && error.values?.path === 'samples/krusty');
+    assert.throws(() => inspectPackageArchive(named({ ...base, 'samples/krusty/build.py': 'x' }, [krusty]), { extension: '.kja' }), (error) => error.key === 'packages.launcherFile' && error.values?.path === 'samples/notes.md');
 });
 
 // ---- Publisher signing (see docs/registry.md) ----------------------------------------------------

@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld('konjugateLauncher', Object.freeze({
     clearCache: () => ipcRenderer.invoke('launcherClearCache'),
     keepSession: (session) => ipcRenderer.invoke('launcherKeepSession', { session }),
     reloadFiles: (importerId) => ipcRenderer.invoke('launcherReloadFiles', { importerId }),
-    useSample: (importerId) => ipcRenderer.invoke('launcherUseSample', { importerId }),
+    useSample: (importerId, sampleId = null) => ipcRenderer.invoke('launcherUseSample', { importerId, sampleId }),
     infer: (csv, config) => ipcRenderer.invoke('launcherInfer', { csv, config }),
     runImport: (importerId, options) => ipcRenderer.invoke('launcherRunImport', { importerId, options }),
     runScenario: (scenarioId, options) => ipcRenderer.invoke('launcherRunScenario', { scenarioId, ...options }),

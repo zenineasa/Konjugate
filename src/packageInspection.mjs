@@ -8,6 +8,7 @@
 import { settingDeclarationProblem } from './nodeProgramSettings.mjs';
 import { strFromU8, unzipSync } from 'fflate';
 import { validateAddonManifest } from './addonHost.mjs';
+import { importerSamples } from './launcherImport.mjs';
 import { compareVersions } from './versionCompare.mjs';
 import { LocalizedError, messagePart } from './i18n.mjs';
 
@@ -258,18 +259,18 @@ function checkContributionManifest(packageManifest, contributionManifest, files)
             // time and not the first time a user clicks it.
             const declared = [
                 contributionManifest.entry,
-                ...(contributionManifest.contributes.importers ?? []).flatMap((importer) => [importer.entry, ...importer.files.filter((file) => !file.folder).flatMap((file) => [file.sample].flat()).filter(Boolean)]),
+                ...(contributionManifest.contributes.importers ?? []).flatMap((importer) => [importer.entry, ...importerSamples(importer).flatMap((sample) => sample.roles.filter((role) => !role.file.folder).flatMap((role) => role.paths))]),
                 ...(contributionManifest.contributes.pages ?? []).map((page) => page.entry)
             ];
             for (const path of declared) {
                 safeArchivePath(path);
                 if (!files[path]) throw new PackageArchiveError('packages.launcherFile', { path }, 'MISSING_ENTRY');
             }
-            // A folder role's sample is a folder in the archive, with files in it.
-            for (const file of (contributionManifest.contributes.importers ?? []).flatMap((importer) => importer.files.filter((item) => item.folder && item.sample))) {
-                safeArchivePath(file.sample);
-                const prefix = `${file.sample.replace(/\/+$/, '')}/`;
-                if (!Object.keys(files).some((path) => path.startsWith(prefix))) throw new PackageArchiveError('packages.launcherFile', { path: file.sample }, 'MISSING_ENTRY');
+            // A folder role's sample, by name or not, is a folder in the archive, with files in it.
+            for (const folder of (contributionManifest.contributes.importers ?? []).flatMap((importer) => importerSamples(importer).flatMap((sample) => sample.roles.filter((role) => role.file.folder).flatMap((role) => role.paths)))) {
+                safeArchivePath(folder);
+                const prefix = `${folder.replace(/\/+$/, '')}/`;
+                if (!Object.keys(files).some((path) => path.startsWith(prefix))) throw new PackageArchiveError('packages.launcherFile', { path: folder }, 'MISSING_ENTRY');
             }
         }
     } else {

@@ -146,3 +146,17 @@ export function checkedImporterResult(importer, result, { suite = null } = {}) {
     if (result.derived !== undefined) result.derived = checkedDerived(importer, result.derived);
     return result;
 }
+
+// An importer's samples, each as { sampleId, label, description, roles: [{ file, paths }] }: those it lists by name, and before them the
+// one its file roles' `sample` make, under the id null, when any role has one. A folder role's paths are one folder in the package.
+export function importerSamples(importer) {
+    const files = importer?.files ?? [];
+    const samples = [];
+    const unnamed = files.filter((file) => file.sample !== undefined).map((file) => ({ file, paths: [file.sample].flat() }));
+    if (unnamed.length) samples.push({ sampleId: null, label: '', description: '', roles: unnamed });
+    for (const sample of importer?.samples ?? []) {
+        samples.push({ sampleId: sample.sampleId, label: sample.label, description: sample.description ?? '',
+            roles: Object.entries(sample.files).map(([role, paths]) => ({ file: files.find((file) => file.role === role), paths: [paths].flat() })) });
+    }
+    return samples;
+}

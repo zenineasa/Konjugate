@@ -260,10 +260,10 @@ test('chosen files are read once chosen, listed by role, cleared one by one, and
 // folder, and the importer is given them with the folder's path, so a model can name the folder (docs/proposals/solverPlugins.md, stages 3 and 4).
 test('a folder role reads the files its patterns match from a chosen folder or a sample folder, and the importer is given the folder', async (t) => {
     const withFolder = (value) => ({
-        ...value, requires: [...value.requires, 'folderInputs'],
+        ...value, requires: [...value.requires, 'folderInputs', 'namedSamples'],
         contributes: { ...value.contributes, importers: [...value.contributes.importers, { importerId: 'case', name: 'Case', entry: 'echoImporter.mjs', files: [
             { role: 'model', label: 'Model folder', required: true, folder: true, include: ['*.xml', 'system/**/*Dict'], sample: 'samples/case' }
-        ] }] }
+        ], samples: [{ sampleId: 'other', label: 'Another case', description: 'One more.', files: { model: 'samples/other' } }] }] }
     });
     const { ask, directory, addonDirectory, dialogAnswers, fake } = await openedLauncher(t, { change: withFolder });
     const folder = join(directory, 'pinCell');
@@ -313,6 +313,16 @@ test('a folder role reads the files its patterns match from a chosen folder or a
     assert.equal((await ask('launcherUseSample', { importerId: 'case' })).ok, true);
     const sample = await ask('launcherRunImport', { importerId: 'case' });
     assert.deepEqual(sample.data.files.map((file) => [file.name, file.folder]), [['materials.xml', join(addonDirectory, 'samples', 'case')]], 'A sample folder is named where the package is installed.');
+
+    // A sample listed by name (namedSamples): the window is told its id, label and description, never its path, and asks for it by its id.
+    assert.deepEqual((await ask('launcherGetManifest', {})).importers[1].samples, [{ sampleId: 'other', label: 'Another case', description: 'One more.' }]);
+    await mkdir(join(addonDirectory, 'samples', 'other'), { recursive: true });
+    await writeFile(join(addonDirectory, 'samples', 'other', 'geometry.xml'), '<geometry/>');
+    assert.equal((await ask('launcherUseSample', { importerId: 'case', sampleId: 'other' })).ok, true);
+    const other = await ask('launcherRunImport', { importerId: 'case' });
+    assert.deepEqual(other.data.files.map((file) => [file.name, file.folder]), [['geometry.xml', join(addonDirectory, 'samples', 'other')]]);
+    assert.deepEqual(await ask('launcherUseSample', { importerId: 'case', sampleId: 'nope' }), { ok: false, message: 'The launcher named an undeclared importer sample.' });
+    assert.equal((await ask('launcherGetManifest', {})).files.model[0].name, 'geometry.xml', 'An undeclared sample leaves the files chosen before.');
 });
 
 test('a fetch reaches only the listed hosts, and a fetched file can be kept in the add-on\'s cache', async (t) => {

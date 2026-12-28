@@ -74,6 +74,7 @@ export const engineTestScripts = [
     ['tests/engine/heldPause.mjs', withEngine],
     ['tests/engine/fitProgress.mjs', withEngine],
     ['tests/engine/tankCalibrationExample.mjs', withEngine],
+    ['tests/engine/convectionLoopControlExample.mjs', withEngine],
     ['tests/engine/objectiveFit.mjs', withEngine],
     ['tests/engine/tuningGradients.mjs', withEngine],
     ['tests/engine/objectiveProgram.mjs', withEngine],

@@ -52,6 +52,12 @@
             "examples": [
                 "papers/krustyFreeRun.kjt"
             ]
+        },
+        {
+            "recordedWith": "the engine of Konjugate 3.1.0",
+            "examples": [
+                "papers/convectionLoopControl.kjt"
+            ]
         }
     ],
     "configuration": {
@@ -73,6 +79,7 @@
         "heatedWaterTank.kjt": "06ede4a50042916dcf8cdf0573f9ba33d6c21c8cd0a80b67e394c5c9f9c283a5",
         "papers/braessPowerGrid.kjt": "bd392b4cac60d23dd7ff0834258fe1b529c5c8f090be2ed3938738533efebb6f",
         "papers/climateTippingCascade.kjt": "29cd4ac62ea2f48c329dd72e3456a5cc73a758ba16a9369a9b3bd52ee53e4a2e",
+        "papers/convectionLoopControl.kjt": "a6b5b1ca4df317fc8fd16cd7ba45e475f5f9bfb2f7e561f22ba11cf8e54037bb",
         "papers/fireflySynchrony.kjt": "17acf7c69bdf03f38ffa033bfc48666fda95c541f53ee8f20189e853caeba8c3",
         "papers/krustyFreeRun.kjt": "55e8adeefc910c82bca89f8126dca6b33068823143cf4bed63d85a047fa97fcf",
         "papers/lorenz96Ring.kjt": "887a43505fd0524baa41c15062fdf59964b9eb93f33cd17fd9e554656f268d17",

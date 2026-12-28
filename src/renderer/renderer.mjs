@@ -6005,12 +6005,25 @@ const shownState = ({ name, ...state }) => {
 // The node given `reference`'s program with `settings`, wired to the ports the program describes for them: one undo step. When the
 // program cannot be described yet (a setting still to choose), the node keeps its program and settings and the card says what is needed. A
 // change that drops a port the node reads or writes asks first.
+// The program and settings last asked of each node's plugin program, while they are described: a later ask supersedes an earlier one, which then
+// keeps nothing (the later one holds its settings too), so two changes in quick succession are both kept, in order.
+const pluginSettingsAsked = new WeakMap();
 async function setPluginNodeProgram(node, reference, settings, describe) {
+    const sequence = (pluginSettingsAsked.get(node)?.sequence ?? 0) + 1;
+    pluginSettingsAsked.set(node, { reference, settings, sequence });
+    try {
+        await askPluginNodeProgram(node, reference, settings, describe, () => pluginSettingsAsked.get(node)?.sequence !== sequence);
+    } finally {
+        if (pluginSettingsAsked.get(node)?.sequence === sequence) pluginSettingsAsked.delete(node);
+    }
+}
+async function askPluginNodeProgram(node, reference, settings, describe, superseded) {
     const definition = node.userData.definition;
     const asked = { ...reference, ...(Object.keys(settings).length ? { settings } : {}) };
     const choice = (installedNodeProviders ?? []).find((candidate) => candidate.value === pluginProviderValue(reference));
     const ready = choice && !missingSettings(choice.settings, settings).length;
     const ports = ready ? await describePluginNode(asked, definition.title) : null;
+    if (superseded()) return;
     const previous = node.userData.definition.implementation;
     if (ports?.ok) {
         const dropped = previous?.kind === 'plugin' ? droppedBoundPorts(previous, ports) : [];
@@ -6033,7 +6046,8 @@ async function setPluginNodeProgram(node, reference, settings, describe) {
             kind: 'plugin', ...reference, providerKind: 'computationalNode', providerApiVersion: 1,
             ...(Object.keys(settings).length ? { settings } : {}),
             bindings: kept?.bindings ?? [], outputs: kept?.outputs ?? [],
-            ...(kept?.updates ? { updates: kept.updates } : {})
+            ...(kept?.updates ? { updates: kept.updates } : {}),
+            ...(kept?.fitted ? { fitted: kept.fitted } : {})
         };
     }, describe);
     if (ports && !ports.ok) $('#statusText').textContent = pluginNodeProblem(ports);
@@ -6042,12 +6056,14 @@ async function setPluginNodeProgram(node, reference, settings, describe) {
 function applyPluginNodeSettings(node, choice, declaration, value) {
     const implementation = node.userData.definition.implementation;
     if (implementation?.kind !== 'plugin') return;
-    const settings = { ...(implementation.settings ?? {}) };
+    // From the settings last asked for, not those last kept: a change made while the one before is still described (OpenMC's build.py
+    // takes seconds) keeps that one.
+    const settings = { ...(pluginSettingsAsked.get(node)?.settings ?? implementation.settings ?? {}) };
     if (value === undefined || value === '') delete settings[declaration.key];
     else settings[declaration.key] = value;
     const shown = value === undefined || value === '' ? '' : declaration.kind === 'choice'
         ? declaration.choices?.find((option) => option.value === value)?.label ?? String(value) : settingText(value);
-    setPluginNodeProgram(node, pluginReference(implementation), settings, cardEdit.changedTo(node.userData.definition.title, declaration.label, shown));
+    setPluginNodeProgram(node, pluginSettingsAsked.get(node)?.reference ?? pluginReference(implementation), settings, cardEdit.changedTo(node.userData.definition.title, declaration.label, shown));
 }
 
 // ---- A node's body parts, for result visualizers ------------------------------------------------------------------
@@ -23963,6 +23979,7 @@ async function runFittedCompare() {
             return item;
         }));
         $('#fittedCompareStatus').textContent = t('cards.fitted.compareDone', { count: entries.length });
+        if (tour.active && entries.length) tutorialFittedCompared = true;
         if (entries.length) {
             $('#fittedComparePlot').hidden = false;
             await renderMeasuredVsSimulatedComparison($('#fittedComparePlot'), entries, {
@@ -24760,6 +24777,46 @@ let tutorialDiscoverSeen = false;
 // Whether an assistant proposal has been applied while a tutorial ran.
 let tutorialAssistantApplied = false;
 const tutorialAddonsOpened = new Set();
+// "Run OpenMC inside a model" (src/tutorials/runOpenmcLive.mjs): which Python modules the providers' Python imports (found stays found:
+// the check starts a Python, so it is not asked again once it has said yes), whether a plugin's sample folder is beside the project (read
+// every few seconds, since the person copies it in Finder), and whether Compare live and fitted has run to the end while the tutorial ran.
+const tutorialPythonFound = new Map();
+let tutorialPythonReadAt = 0;
+let tutorialPythonReading = false;
+const tutorialSamplesBeside = new Map();
+let tutorialSamplesReadAt = 0;
+let tutorialFittedCompared = false;
+const tutorialSampleKey = (sample) => `${sample.addonId}\u0000${sample.path}`;
+function refreshTutorialPython(modules, force = false) {
+    const asked = [modules].flat().filter((module) => tutorialPythonFound.get(module) !== true);
+    if (!asked.length || !window.tutorials?.checkPython || tutorialPythonReading || (!force && Date.now() - tutorialPythonReadAt < 5000)) return Promise.resolve();
+    tutorialPythonReading = true;
+    return window.tutorials.checkPython(asked).then((answer) => {
+        asked.forEach((module) => tutorialPythonFound.set(module, answer?.modules?.[module]?.found === true));
+    }).catch(() => {}).finally(() => {
+        tutorialPythonReadAt = Date.now();
+        tutorialPythonReading = false;
+    });
+}
+function refreshTutorialSample(sample, force = false) {
+    if (!window.tutorials?.sampleBeside || (!force && Date.now() - tutorialSamplesReadAt < 2000)) return Promise.resolve();
+    tutorialSamplesReadAt = Date.now();
+    return window.tutorials.sampleBeside(sample).then((answer) => {
+        tutorialSamplesBeside.set(tutorialSampleKey(sample), answer?.beside === true);
+    }).catch(() => tutorialSamplesBeside.set(tutorialSampleKey(sample), false));
+}
+// A node's card open on its Equations tab, as a click on the node opens it (the tutorials' steps that change something on it).
+async function openTutorialNodeCard(name) {
+    const node = [...nodeObjects.values()].find((object) => object.userData.definition.title === name && object.visible);
+    if (!node) return null;
+    if ($('#nodeEditor').classList.contains('hidden') || selectedNode !== node) {
+        selectNode(node);
+        openNodeEditor(node.userData.definition, undefined, undefined, { tab: 'equations' });
+    } else {
+        $('#nodeEditor [data-editor-tab="equations"]')?.click();
+    }
+    return node;
+}
 // Returns the read, for a tutorial that must not start before it has it.
 function refreshTutorialInstalledPackages(force = false) {
     if (!window.extensions?.list || (!force && Date.now() - tutorialInstalledReadAt < 3000)) return Promise.resolve();
@@ -24952,7 +25009,7 @@ async function runTutorialModel(step) {
     $('#startRun').click();
     // The step is done when the run is: the card waits with it (its buttons off), rather than moving on to a step about results.
     await waitUntil(() => simulationRunning, 5000);
-    await waitUntil(() => !simulationRunning && activeResult, 180000);
+    await waitUntil(() => !simulationRunning && activeResult, 1000 * (step.waitSeconds ?? 180));
 }
 
 // The room with Konjugate's PI switched on, with the relationship that gives it the setpoint, as one undo step (the controller tutorial).
@@ -25161,6 +25218,18 @@ const tour = createTour({
                 installedVersion: (id) => tutorialInstalledVersions.get(id) ?? null,
                 addonActive: (id) => Boolean(document.querySelector(`#addonRailButtons .addonTool[data-addon-id="${id}"]`)),
                 addonButtonOf: (id) => document.querySelector(`#addonRailButtons .addonTool[data-addon-id="${id}"]`),
+                pythonHas: (module) => {
+                    refreshTutorialPython(module);
+                    return tutorialPythonFound.get(module) === true;
+                },
+                providersShown: $('#settingsDialog').open && !$('[data-settings-page="providers"]').hidden,
+                projectSaved: currentProjectPath !== null,
+                sampleBeside: (sample) => {
+                    refreshTutorialSample(sample);
+                    return tutorialSamplesBeside.get(tutorialSampleKey(sample)) === true;
+                },
+                fittedCompareOpen: $('#fittedCompareDialog').open,
+                fittedCompared: tutorialFittedCompared,
                 addonsOpened: [...tutorialAddonsOpened],
                 loggerOffered: !$('#parameterTuningLoggerSection').hidden,
                 replayRead: !$('#parameterTuningReplaySection').hidden,
@@ -25820,6 +25889,60 @@ const tour = createTour({
             keepTutorialForRestart();
             await window.applicationInfo.restart();
         },
+        // Settings › Providers, where the Python that runs Python programs is chosen; it is checked again for the step's module.
+        openProviders: async (step) => {
+            openSettings('providers');
+            await refreshTutorialPython(step.module, true);
+        },
+        // Save as, as the toolbar's Save asks for a place for a project not saved yet (the person chooses where).
+        saveProjectAs: async () => { await saveProject(true); },
+        // The link in the card: the folder the plugin's package ships, shown in Finder (or Explorer, or the file manager), for the
+        // person to copy beside the project.
+        revealPluginSample: async (step) => {
+            const shown = await window.tutorials.revealSample(step.sample);
+            return shown.destination ? t('tutorials.action.sampleShown', { path: shown.destination }) : t('tutorials.action.sampleShownSaveFirst');
+        },
+        // "Skip this step": the folder copied beside the project (saved first, if it is not), leaving one already there as it is.
+        copyPluginSample: async (step) => {
+            if (currentProjectPath === null) await saveProject(true);
+            if (currentProjectPath === null) return t('tutorials.action.sampleShownSaveFirst');
+            const copied = await window.tutorials.copySample(step.sample);
+            await refreshTutorialSample(step.sample, true);
+            return t(copied.copied ? 'tutorials.action.sampleCopied' : 'tutorials.action.sampleAlreadyThere', { path: copied.destination });
+        },
+        // The node's settings typed into its card's fields, as the person types them: each field's change applies it.
+        quickCalculations: async (step) => {
+            await waitUntil(() => !simulationRunning, 60000);
+            if (activeResult) await closeResultPlayback({ confirm: false });
+            if (!await openTutorialNodeCard(step.node)) return;
+            for (const [key, value] of Object.entries(step.settings)) {
+                const selector = `#nodeProgramPluginSettings .pluginNodeSetting[data-key="${key}"] [data-field="setting"]`;
+                await waitUntil(() => Boolean(document.querySelector(selector)), 15000);
+                if (document.querySelector(selector)) setField(selector, String(value), 'change');
+            }
+        },
+        chooseLive: async (step) => {
+            await waitUntil(() => !simulationRunning, 60000);
+            if (activeResult) await closeResultPlayback({ confirm: false });
+            if (!await openTutorialNodeCard(step.node)) return;
+            const live = () => document.querySelector('#nodeFittedVersion [data-use="live"]');
+            await waitUntil(() => Boolean(live()), 10000);
+            if (live()?.getAttribute('aria-pressed') !== 'true') live()?.click();
+        },
+        // Compare live and fitted from the node's card, run for the length of the run before, and waited for to the end.
+        compareFitted: async (step) => {
+            await waitUntil(() => !simulationRunning, 1000 * (step.waitSeconds ?? 60));
+            if (activeResult) await closeResultPlayback({ confirm: false });
+            if (!$('#fittedCompareDialog').open) {
+                if (!await openTutorialNodeCard(step.node)) return;
+                const compare = () => document.querySelector('#nodeFittedVersion .fittedVersionCompare');
+                await waitUntil(() => Boolean(compare()) && !compare().disabled, 10000);
+                compare()?.click();
+                await waitUntil(() => $('#fittedCompareDialog').open, 5000);
+            }
+            if (!$('#fittedCompareRun').disabled) $('#fittedCompareRun').click();
+            await waitUntil(() => !$('#fittedCompareRun').disabled, 5000 + 1000 * (step.waitSeconds ?? 180));
+        },
         // The 3D view: the add-on's window opened on the run going now, when it is installed and started; otherwise its entry in
         // Discover, to install it from (after the tutorial: installing one asks for a restart, which would end the run).
         openPoseVisualizer: async (step) => {
@@ -26334,6 +26457,15 @@ async function startTutorial(id, { resumeAt = null } = {}) {
     tutorialDiscoverSeen = false;
     tutorialAddonsOpened.clear();
     tutorialAssistantApplied = false;
+    tutorialFittedCompared = false;
+    tutorialSamplesBeside.clear();
+    tutorialSamplesReadAt = 0;
+    // The Python is checked afresh for each play, and before the tutorial starts, as what is installed is (a play carried on after a
+    // restart judges its earlier steps by it).
+    tutorialPythonFound.clear();
+    tutorialPythonReadAt = 0;
+    await refreshTutorialPython(tutorial.pythonModules ?? [], true);
+    for (const sample of tutorial.pluginSamples ?? []) await refreshTutorialSample(sample, true);
     if (pendingAssistantProposal) discardAssistantProposal();
     // What is installed is read before the tutorial starts: a tutorial carried on after a restart judges its earlier steps by it (an
     // add-on installed), and until it was read they read as undone ("Something from step 1 is no longer there").

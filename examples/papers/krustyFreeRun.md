@@ -74,6 +74,8 @@ The OpenMC node can run OpenMC itself instead of its fitted version, on the desk
 2. Save the example as a project, and put the suite's `krusty` sample folder (`samples/krusty` in the suite, holding `build.py`) beside it, named `krusty`; or choose that folder for the node's Model folder.
 3. On the OpenMC node's card, choose Live.
 
+On the desktop, the tutorial "Run OpenMC inside a model", under Tutorials on this example at the end of this guide, takes you through these steps with quicker calculations, a short live run and Compare live and fitted.
+
 At the accuracy the fit was made with (300,000 neutrons for each of 100 active batches) a calculation takes about 11 minutes with 8 threads, and the node calculates once a minute of simulated time, so the free run takes about 6 hours. Fewer particles make it faster and each k-effective noisier: 15.7 cents is only about 108 pcm, so with much noise the run follows the noise. Refit… on the card runs the node again over a range of temperatures and fits it again, and Compare live and fitted… shows what the fitted version changes.
 
 ## Simplifications

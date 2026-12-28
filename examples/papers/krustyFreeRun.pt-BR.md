@@ -74,6 +74,8 @@ O nó OpenMC pode rodar o próprio OpenMC em vez da sua versão ajustada, no apl
 2. Salve o exemplo como projeto e coloque ao lado dele a pasta de exemplo `krusty` da suíte (`samples/krusty` na suíte, com o `build.py`), com o nome `krusty`; ou escolha essa pasta como Model folder do nó.
 3. No cartão do nó OpenMC, escolha Ao vivo.
 
+No desktop, o tutorial “Executar o OpenMC dentro de um modelo”, em Tutoriais sobre este exemplo no fim deste guia, leva você por estes passos com cálculos mais rápidos, uma simulação ao vivo curta e Comparar ao vivo e ajustada.
+
 Com a precisão com que o ajuste foi feito (300 000 nêutrons em cada um de 100 lotes ativos), um cálculo leva cerca de 11 minutos com 8 threads, e o nó calcula uma vez por minuto de tempo simulado, então a marcha livre leva cerca de 6 horas. Menos partículas a deixam mais rápida e cada k efetivo mais ruidoso: 15,7 centavos são só cerca de 108 pcm, então com muito ruído a simulação segue o ruído. Ajustar de novo… no cartão roda o nó de novo numa faixa de temperaturas e o ajusta de novo, e Comparar ao vivo e ajustada… mostra o que a versão ajustada muda.
 
 ## Simplificações

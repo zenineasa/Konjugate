@@ -4,7 +4,7 @@ import { app, autoUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcM
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { access, copyFile, link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, copyFile, cp, link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir, release as osRelease, tmpdir, totalmem } from 'node:os';
 import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -68,7 +68,7 @@ import { createLatestThrottle, createRequestWatchdog, maximumRequestSeconds } fr
 import { channelVideosFrom, fetchChannelVideos, fetchWelcomeFeed, highlightById, mergeWatchVideos, parseWelcomeFeed, selectHighlight, welcomeFeedUrl, welcomeImageUrl } from './welcomeFeed.mjs';
 import { suggestedTutorials, welcomeLinks } from './welcomeModel.mjs';
 import { createWelcomeStateStore, updateModes, withAssistantOpensOnLaunch, withEpisodeOpened, withHighlightShown, withLanguage, withLastSeenVersion, withTourCompleted, withTourOffered, withTutorialCompleted, withUpdateMode } from './welcomeStateStore.mjs';
-import { groupTutorials, tutorialById, tutorialDataFiles, tutorialFmuFiles, tutorialModelFiles, tutorialsForExample } from './tutorials/index.mjs';
+import { groupTutorials, tutorialById, tutorialDataFiles, tutorialFmuFiles, tutorialModelFiles, tutorialPluginSamples, tutorialPythonModules, tutorialsForExample } from './tutorials/index.mjs';
 import { fetchRecentBlogPosts } from './welcomeContent.mjs';
 import { launchGreeting } from './firstLaunchTour.mjs';
 import { shouldSkipWelcomeTrigger } from './welcomeTrigger.mjs';
@@ -117,7 +117,7 @@ import { categoriesOf, exampleFacets } from './exampleCategories.mjs';
 import { validateComponentTemplate } from './componentTemplate.mjs';
 import { createUserLibraryStore } from './userLibraryStore.mjs';
 import { describeIntervention, parameterChangeEntries } from './parameterHistory.mjs';
-import { registerLauncherHandlers } from './launcherHost.mjs';
+import { checkPythonModules, registerLauncherHandlers } from './launcherHost.mjs';
 import { addonCacheDirectory } from './addonCache.mjs';
 import { createAddonSettingsStore } from './addonSettingsStore.mjs';
 import { createOwnershipDefaultsStore } from './ownershipDefaultsStore.mjs';
@@ -2575,6 +2575,61 @@ ipcMain.handle('tutorialOpenSsp', async (event, fileName) => {
     requireProjectWindow(event, 'Only a project window can open a tutorial\'s SSP.');
     if (!tutorialDataFiles.includes(fileName) || !/\.ssp$/i.test(fileName)) throw new LocalizedError('main.error.notTutorialFile');
     return sspOpenOffer(join(examplesDir, fileName));
+});
+// A folder a plugin's package ships that a tutorial has the person put beside their project (the OpenMC extension's krusty folder:
+// src/tutorials/runOpenmcLive.mjs), only those the shipped tutorials list, where the package is installed.
+function tutorialSampleFolder(addonId, path) {
+    if (!tutorialPluginSamples.some((sample) => sample.addonId === addonId && sample.path === path)) throw new LocalizedError('main.error.notTutorialFile');
+    const addon = addonRegistry.get(addonId);
+    if (!addon) throw new LocalizedError('main.error.tutorialExtensionMissing');
+    const folder = resolve(addon.addonDirectory, path);
+    if (!folder.startsWith(`${resolve(addon.addonDirectory)}${sep}`)) throw new LocalizedError('main.error.notTutorialFile');
+    return folder;
+}
+// Where that folder goes beside the window's project, by its own name: null while the project is not saved.
+const tutorialSampleDestination = (event, path) => {
+    const projectPath = projectWindowState.get(getWindowFromEvent(event))?.currentProjectPath ?? null;
+    return projectPath ? join(dirname(projectPath), basename(path)) : null;
+};
+// Every file of the sample's own folder (its top level) is in the folder beside the project.
+async function sampleIsBeside(folder, destination) {
+    const names = (await readdir(folder, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name);
+    for (const name of names) if (!(await stat(join(destination, name)).catch(() => null))?.isFile()) return false;
+    return names.length > 0;
+}
+// The card's link: the folder shown in Finder (or Explorer, or the file manager), for the person to copy beside their project.
+ipcMain.handle('tutorialRevealSample', async (event, { addonId, path }) => {
+    requireProjectWindow(event, 'Only a project window can show a tutorial\'s folder.');
+    const folder = tutorialSampleFolder(addonId, path);
+    shell.showItemInFolder(folder);
+    return { folder, destination: tutorialSampleDestination(event, path) };
+});
+// Whether the person has put it there yet: the step is done by what is on disk, however it got there.
+ipcMain.handle('tutorialSampleBeside', async (event, { addonId, path }) => {
+    requireProjectWindow(event, 'Only a project window can ask about a tutorial\'s folder.');
+    const destination = tutorialSampleDestination(event, path);
+    if (!destination) return { saved: false, beside: false };
+    return { saved: true, beside: await sampleIsBeside(tutorialSampleFolder(addonId, path), destination), destination };
+});
+// "Skip this step": the folder copied beside the project, leaving alone one already there (the person's own, perhaps changed).
+ipcMain.handle('tutorialCopySample', async (event, { addonId, path }) => {
+    requireProjectWindow(event, 'Only a project window can copy a tutorial\'s folder.');
+    const folder = tutorialSampleFolder(addonId, path);
+    const destination = tutorialSampleDestination(event, path);
+    if (!destination) throw new LocalizedError('main.error.tutorialSaveFirst');
+    if (await stat(destination).catch(() => null)) return { copied: false, destination, beside: await sampleIsBeside(folder, destination) };
+    await cp(folder, destination, { recursive: true, errorOnExist: true, force: false, filter: (source) => basename(source) !== '__pycache__' });
+    return { copied: true, destination, beside: true };
+});
+// Whether the Python that runs Python node programs (the one under Settings › Providers, or else the one found) imports the modules a
+// tutorial needs (only those the shipped tutorials list), as an extension's window asks (launcherCheckPython).
+ipcMain.handle('tutorialCheckPython', async (event, modules) => {
+    requireProjectWindow(event, 'Only a project window can check Python for a tutorial.');
+    const asked = [modules].flat().filter((module) => tutorialPythonModules.includes(module));
+    if (!asked.length) throw new LocalizedError('main.error.notTutorialFile');
+    const python = (await engineOptions(event)).providerToolchains?.python ?? {};
+    await python.prepare?.();
+    return checkPythonModules({ interpreter: python.interpreterPath || null, chosen: Boolean(python.chosen), source: python.source ?? null, modules: asked });
 });
 ipcMain.handle('projectLoadTutorialData', async (event, fileName) => {
     requireProjectWindow(event, 'Only a project window can read a tutorial\'s data.');

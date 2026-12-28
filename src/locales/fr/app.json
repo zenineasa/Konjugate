@@ -234,6 +234,8 @@
     "main.error.simulationNotRunning": "La simulation n’est plus en cours.",
     "main.error.tooManyCopies": "Le dossier Téléchargements contient déjà trop de copies de ce fichier.",
     "main.error.turnGone": "Cet échange n’est plus conservé.",
+    "main.error.tutorialExtensionMissing": "L’extension utilisée par ce tutoriel n’est pas installée. Installez-la à l’étape précédente.",
+    "main.error.tutorialSaveFirst": "Enregistrez d’abord le projet, pour que le dossier ait une place à côté.",
     "main.error.twinProjectClosed": "La fenêtre du projet de ce jumeau a été fermée.",
     "main.error.windowClosed": "Cette fenêtre a été fermée.",
     "main.fmu.noEngine": "Le binaire du moteur de simulation Konjugate est introuvable, or c’est lui qui compile les FMU à partir de leurs sources.",

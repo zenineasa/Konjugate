@@ -74,6 +74,8 @@ Il nodo OpenMC può eseguire OpenMC stesso al posto della sua versione adattata,
 2. Salvate l’esempio come progetto e mettetegli accanto la cartella di esempio `krusty` della suite (`samples/krusty` nella suite, con `build.py`), con il nome `krusty`; oppure scegliete quella cartella come Model folder del nodo.
 3. Sulla scheda del nodo OpenMC, scegliete Diretta.
 
+Sul desktop, il tutorial «Eseguire OpenMC dentro un modello», in Tutorial su questo esempio alla fine di questa guida, guida attraverso questi passi con calcoli più rapidi, una breve simulazione in diretta e Confronta diretta e adattata.
+
 Con la precisione con cui è stato fatto l’adattamento (300 000 neutroni per ciascuno di 100 lotti attivi), un calcolo richiede circa 11 minuti con 8 thread, e il nodo calcola una volta per minuto di tempo simulato, quindi la corsa libera richiede circa 6 ore. Meno particelle la rendono più veloce e ogni k efficace più rumoroso: 15,7 cent sono solo circa 108 pcm, quindi con molto rumore la simulazione segue il rumore. Adatta di nuovo… sulla scheda esegue di nuovo il nodo su un intervallo di temperature e lo adatta di nuovo, e Confronta diretta e adattata… mostra cosa cambia la versione adattata.
 
 ## Semplificazioni

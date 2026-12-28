@@ -18012,7 +18012,8 @@ class Heater(Node):
             contributionManifest: { pluginId: packageId, name: 'Interaction Solver', version: '1.0.0', apiVersion: 1, permissions: [], contributes: [
                 { providerId: 'interaction.case', name: 'Channel case', providerKind: 'computationalNode', apiVersion: 1, runtime: 'python', entry: 'case.py', settings: [
                     { key: 'caseFolder', label: 'Case folder', kind: 'folder', description: 'The folder the case is in.' },
-                    { key: 'count', label: 'Outputs', kind: 'number', default: 1 }
+                    { key: 'count', label: 'Outputs', kind: 'number', default: 1 },
+                    { key: 'scale', label: 'Scale', kind: 'number', default: 1 }
                 ] }
             ] },
             files: { 'case.py': program }
@@ -18030,7 +18031,7 @@ class Heater(Node):
             // The only plugin program installed is taken; its folder still to choose, which the card says.
             await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.providerId === 'interaction.case'`, 'The node did not take the plugin\'s program.');
             await waitFor(window, `document.querySelector('#nodeProgramPluginStatus').textContent === ${trIn('cards.node.plugin.needsSettings', { settings: 'Case folder' })}`, 'The card does not say the folder is needed.');
-            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#nodeProgramPluginSettings .pluginNodeSetting')].map((row) => row.querySelector('span').textContent)`), ['Case folder', 'Outputs']);
+            assert.deepEqual(await evaluate(window, `[...document.querySelectorAll('#nodeProgramPluginSettings .pluginNodeSetting')].map((row) => row.querySelector('span').textContent)`), ['Case folder', 'Outputs', 'Scale']);
             // The folder, chosen: kept by its path, and the node wired to the program's ports, a state per output.
             const asked = await driver.answerDialogs({ open: caseFolder }, async () => {
                 await evaluate(window, `document.querySelector('.pluginNodeSetting[data-key="caseFolder"] button').click()`);
@@ -18068,6 +18069,19 @@ class Heater(Node):
             await evaluate(window, setOne);
             await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.outputs?.length === 1`, 'OK did not change the settings.', 60000);
             assert.equal((await implementation()).bindings[0].stateId, out2, 'What drive reads is kept.');
+            // Two settings changed one after the other, the second while the first is still described by the program: both are kept.
+            await evaluate(window, `(() => {
+                for (const [key, value] of [['scale', '5'], ['count', '2']]) {
+                    const field = document.querySelector(\`.pluginNodeSetting[data-key="\${key}"] input\`); field.value = value; field.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            })()`);
+            await waitFor(window, `(() => { const settings = window.__debugProject.serialize().nodes[0]?.implementation?.settings ?? {}; return settings.scale === 5 && settings.count === 2; })()`,
+                'A setting changed while the one before was still described was lost.', 60000).catch(async (error) => {
+                throw new Error(`${error.message} Kept: ${JSON.stringify((await implementation()).settings)}`);
+            });
+            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.outputs?.length === 2`, 'The ports did not follow the second setting.', 60000);
+            await evaluate(window, setOne);
+            await waitFor(window, `window.__debugProject.serialize().nodes[0]?.implementation?.outputs?.length === 1 && window.__debugProject.serialize().nodes[0].implementation.settings.scale === 5`, 'Back to one output did not keep the scale.', 60000);
             // Run: out0 is what the program read from its folder.
             await openRunDialog(window);
             await evaluate(window, `(() => {

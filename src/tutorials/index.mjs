@@ -5,6 +5,7 @@
 // reports and the data files it asks for against this list).
 
 import { t } from '../i18n.mjs';
+import { exampleCollections } from '../exampleLink.mjs';
 import { askAssistant } from './askAssistant.mjs';
 import { ballThatBounces } from './ballThatBounces.mjs';
 import { buildFromComponents } from './buildFromComponents.mjs';
@@ -31,13 +32,14 @@ import { programRelationship } from './programRelationship.mjs';
 import { refitTwin } from './refitTwin.mjs';
 import { replayLog } from './replayLog.mjs';
 import { reuseComponent } from './reuseComponent.mjs';
+import { runOpenmcLive } from './runOpenmcLive.mjs';
 import { scheduleChanges } from './scheduleChanges.mjs';
 import { steerByHand } from './steerByHand.mjs';
 import { systemFromAnotherTool } from './systemFromAnotherTool.mjs';
 import { tuneController } from './tuneController.mjs';
 import { whatIfBranches } from './whatIfBranches.mjs';
 
-export const tutorials = Object.freeze([firstModel, buildFromComponents, organiseModel, reuseComponent, equationsThatDoMore, programRelationship, askAssistant, parametersAndRuns, layoutModel, fixInstability, chooseMethod, ballThatBounces, calibrateTank, optimiseObjective, tuneController, steerByHand, driveWithJoysticks, controllerFromAnotherTool, scheduleChanges, whatIfBranches, keepAndShare, exportModel, fmuRoundTrip, systemFromAnotherTool, extendKonjugate, discoverEquations, replayLog, liveTwin, matchSignals, followDevice, refitTwin]);
+export const tutorials = Object.freeze([firstModel, buildFromComponents, organiseModel, reuseComponent, equationsThatDoMore, programRelationship, askAssistant, parametersAndRuns, layoutModel, fixInstability, chooseMethod, ballThatBounces, calibrateTank, optimiseObjective, tuneController, steerByHand, driveWithJoysticks, controllerFromAnotherTool, scheduleChanges, whatIfBranches, keepAndShare, exportModel, fmuRoundTrip, systemFromAnotherTool, extendKonjugate, runOpenmcLive, discoverEquations, replayLog, liveTwin, matchSignals, followDevice, refitTwin]);
 
 // The groups of the list, in order, with the heading each shows. A tutorial's `area` is one of these ids.
 // Each heading is looked up when shown, in the language then in use.
@@ -54,8 +56,17 @@ export const tutorialDataFiles = Object.freeze([...new Set(tutorials.flatMap((tu
 // The FMUs a tutorial puts in the library, beside the examples (examples/tutorialFmus/); the main process hands out these alone.
 export const tutorialFmuFiles = Object.freeze([...new Set(tutorials.flatMap((tutorial) => tutorial.fmus ?? []))]);
 
+// Whether a tutorial's starting file is an example of a collection the Examples dialog lists (papers/krustyFreeRun.kjt), not a model
+// beside the examples that it does not.
+const inCollection = (example) => exampleCollections.includes(example.split('/')[0]) && example.split('/').length === 2;
+
 // The models beside the examples a tutorial starts from (examples/dataSources/labVessel.kjt, say): opened as examples are, and only these.
-export const tutorialModelFiles = Object.freeze([...new Set(tutorials.filter((tutorial) => tutorial.start.from === 'example' && tutorial.start.example.includes('/')).map((tutorial) => tutorial.start.example))]);
+export const tutorialModelFiles = Object.freeze([...new Set(tutorials.filter((tutorial) => tutorial.start.from === 'example' && tutorial.start.example.includes('/') && !inCollection(tutorial.start.example)).map((tutorial) => tutorial.start.example))]);
+
+// The folders a plugin's package ships that a tutorial has the person put beside their project ({ addonId, path }), the only ones the main
+// process shows or copies, and the Python modules a tutorial checks the providers' Python for.
+export const tutorialPluginSamples = Object.freeze(tutorials.flatMap((tutorial) => tutorial.pluginSamples ?? []));
+export const tutorialPythonModules = Object.freeze([...new Set(tutorials.flatMap((tutorial) => tutorial.pythonModules ?? []))]);
 
 // An example's name as people see it ("tankCalibration.kjt" is "Tank Calibration"), as src/exampleCatalog.mjs's exampleLabel names it;
 // that module reads files, so it cannot be loaded in a page, and a test keeps the two the same.
@@ -68,7 +79,7 @@ export const exampleTitle = (fileName) => {
 // (dataSources/labVessel.kjt), which that dialog does not list, as a model.
 export const tutorialStartLabel = (tutorial, exampleLabel = exampleTitle) => {
     if (tutorial.start.from !== 'example') return t('tutorials.start.emptyCanvas');
-    return tutorial.start.example.includes('/') ? t('tutorials.start.model', { model: exampleTitle(tutorial.start.example) }) : t('tutorials.start.example', { example: exampleLabel(tutorial.start.example) });
+    return tutorial.start.example.includes('/') && !inCollection(tutorial.start.example) ? t('tutorials.start.model', { model: exampleTitle(tutorial.start.example) }) : t('tutorials.start.example', { example: exampleLabel(tutorial.start.example) });
 };
 
 const normalize = (text) => String(text ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');

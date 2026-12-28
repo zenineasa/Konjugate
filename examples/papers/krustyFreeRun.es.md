@@ -74,6 +74,8 @@ El nodo OpenMC puede ejecutar el propio OpenMC en lugar de su versión ajustada,
 2. Guarde el ejemplo como proyecto y ponga a su lado la carpeta de ejemplo `krusty` de la suite (`samples/krusty` en la suite, con `build.py`), con el nombre `krusty`; o elija esa carpeta como Model folder del nodo.
 3. En la tarjeta del nodo OpenMC, elija En vivo.
 
+En el escritorio, el tutorial «Ejecutar OpenMC dentro de un modelo», en Tutoriales sobre este ejemplo al final de esta guía, le lleva por estos pasos con cálculos más rápidos, una simulación en vivo corta y Comparar en vivo y ajustada.
+
 Con la precisión con la que se hizo el ajuste (300 000 neutrones en cada uno de 100 lotes activos), un cálculo tarda unos 11 minutos con 8 hilos, y el nodo calcula una vez por minuto de tiempo simulado, así que la marcha libre tarda unas 6 horas. Menos partículas la hacen más rápida y cada k efectiva más ruidosa: 15,7 centavos son solo unos 108 pcm, así que con mucho ruido la simulación sigue al ruido. Volver a ajustar… en la tarjeta vuelve a ejecutar el nodo en un intervalo de temperaturas y lo ajusta de nuevo, y Comparar en vivo y ajustada… muestra qué cambia la versión ajustada.
 
 ## Simplificaciones

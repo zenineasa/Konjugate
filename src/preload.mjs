@@ -127,6 +127,12 @@ contextBridge.exposeInMainWorld('tutorials', {
     fmuPath: (fileName) => ipcRenderer.invoke('tutorialFmuPath', fileName),
     // The SSP a tutorial opens (examples/ssp/), offered as File › Open offers one: for "Skip this step".
     openSsp: (fileName) => ipcRenderer.invoke('tutorialOpenSsp', fileName),
+    // A folder a plugin's package ships, for a tutorial that has the person put it beside their project: shown in Finder (the step's
+    // link), whether it is there yet, and copied there ("Skip this step"). And whether the providers' Python imports what the tutorial needs.
+    revealSample: (sample) => ipcRenderer.invoke('tutorialRevealSample', sample),
+    sampleBeside: (sample) => ipcRenderer.invoke('tutorialSampleBeside', sample),
+    copySample: (sample) => ipcRenderer.invoke('tutorialCopySample', sample),
+    checkPython: (modules) => ipcRenderer.invoke('tutorialCheckPython', modules),
     onStart: (callback) => ipcRenderer.on('tutorialStart', (_event, id) => callback(id)),
     // The Welcome window's "See all tutorials": main asks this window to show its Tutorials list.
     onOpenList: (callback) => ipcRenderer.on('tutorialsOpenList', () => callback())

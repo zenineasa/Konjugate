@@ -234,6 +234,8 @@
     "main.error.simulationNotRunning": "仿真已不在运行。",
     "main.error.tooManyCopies": "“下载”文件夹中该文件的副本已经太多。",
     "main.error.turnGone": "该轮对话已不再保留。",
+    "main.error.tutorialExtensionMissing": "本教程使用的扩展尚未安装。请在前面的步骤中安装它。",
+    "main.error.tutorialSaveFirst": "请先保存项目，这样文件夹才能放在它旁边。",
     "main.error.twinProjectClosed": "此孪生的项目窗口已关闭。",
     "main.error.windowClosed": "该窗口已关闭。",
     "main.fmu.noEngine": "找不到 Konjugate 仿真引擎的二进制文件，而 FMU 需要由它根据源代码构建。",

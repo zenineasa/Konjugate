@@ -198,6 +198,8 @@
     "main.error.noTwinRunning": "There is no live twin running.",
     "main.error.notThisTwinsRecording": "That is not a recording this live twin made.",
     "main.error.notTutorialFile": "That file is not part of a tutorial.",
+    "main.error.tutorialExtensionMissing": "The extension this tutorial uses is not installed. Install it from the earlier step.",
+    "main.error.tutorialSaveFirst": "Save the project first, so the folder has a place beside it.",
     "main.error.notTutorialFmu": "That FMU is not part of a tutorial.",
     "main.error.onlyKjt": "Only .kjt project files are supported.",
     "main.error.projectNotVerified": "The saved project could not be verified.",

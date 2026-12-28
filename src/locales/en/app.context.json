@@ -64,6 +64,8 @@
     "main.error.addonDisabled": "An error shown when something the person asked for could not be done.",
     "main.error.simulationNotRunning": "An error shown when something the person asked for could not be done.",
     "main.error.notTutorialFile": "An error shown when something the person asked for could not be done.",
+    "main.error.tutorialExtensionMissing": "An error shown in a tutorial when the extension it uses (for example OpenMC) is not installed.",
+    "main.error.tutorialSaveFirst": "An error shown in a tutorial when the person asks to copy a folder beside the project before saving the project.",
     "main.error.tooManyCopies": "An error shown when something the person asked for could not be done.",
     "main.error.notTutorialFmu": "An error shown when something the person asked for could not be done.",
     "main.error.shapeUnavailable": "An error shown when something the person asked for could not be done.",

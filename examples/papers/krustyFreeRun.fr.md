@@ -74,6 +74,8 @@ Le nœud OpenMC peut exécuter OpenMC lui-même au lieu de sa version ajustée, 
 2. Enregistrez l’exemple comme projet, et placez à côté le dossier d’exemple `krusty` de la suite (`samples/krusty` dans la suite, qui contient `build.py`), sous le nom `krusty` ; ou choisissez ce dossier comme Model folder du nœud.
 3. Sur la carte du nœud OpenMC, choisissez Direct.
 
+Sur le bureau, le tutoriel « Exécuter OpenMC dans un modèle », sous Tutoriels sur cet exemple à la fin de ce guide, vous fait suivre ces étapes avec des calculs plus rapides, une courte simulation en direct et Comparer direct et ajustée.
+
 Avec la précision de l’ajustement (300 000 neutrons pour chacun de 100 lots actifs), un calcul prend environ 11 minutes avec 8 fils d’exécution, et le nœud calcule une fois par minute de temps simulé, si bien que la marche libre prend environ 6 heures. Moins de particules la rendent plus rapide et chaque k effectif plus bruité : 15,7 cents ne font qu’environ 108 pcm, si bien qu’avec beaucoup de bruit la simulation suit le bruit. Réajuster… sur la carte exécute de nouveau le nœud sur une plage de températures et l’ajuste de nouveau, et Comparer direct et ajustée… montre ce que la version ajustée change.
 
 ## Simplifications

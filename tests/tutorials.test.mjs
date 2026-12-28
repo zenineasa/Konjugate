@@ -841,3 +841,63 @@ test('in German, the refit tutorial\'s plan step says on its card what is left t
     assert.match(plan.status({ twinInputs: inZone('Asia/Calcutta') }), /^Der Plan ist in Asia\/Calcutta: Die Uhr des Prüfstands ist UTC/);
     assert.match(plan.status({ twinInputs: inZone('UTC') }), /^Der Plan ist übernommen/);
 });
+
+test('the OpenMC tutorial works on the KRUSTY example as shipped: its OpenMC node, its settings, its fitted version in use', async () => {
+    const { runOpenmcLive, runOpenmcLiveValues: values, quickCalculations } = await import('../src/tutorials/runOpenmcLive.mjs');
+    const { tutorialPluginSamples, tutorialPythonModules } = await import('../src/tutorials/index.mjs');
+    const example = await exampleDocument(runOpenmcLive.start.example);
+    const openmc = example.nodes.filter((entry) => entry.implementation?.kind === 'plugin' && entry.implementation.pluginId === values.prefix);
+    assert.equal(openmc.length, 1, 'The example has one OpenMC node.');
+    const [part] = openmc;
+    assert.equal(part.title ?? part.name, values.node, 'The steps find the node by its name in the example.');
+    assert.equal(part.implementation.fitted?.use, 'fitted', 'The example starts on its fitted version, so the tutorial\'s Live step has something to change.');
+    assert.equal(part.implementation.settings.model?.relativePath, values.folder, 'The node reads its model from the folder the tutorial has the person put beside the project.');
+    assert.equal(values.sample.path.split('/').at(-1), values.folder, 'The extension\'s folder is copied under the name the node reads.');
+    assert.equal(quickCalculations(example), false, 'The example\'s calculations are the long ones.');
+    assert.ok(values.batches > values.inactiveBatches);
+    const quick = structuredClone(example);
+    const quickPart = quick.nodes.find((entry) => entry.id === part.id);
+    Object.assign(quickPart.implementation.settings, { particles: values.particles, batches: values.batches });
+    assert.equal(quickCalculations(quick), true);
+    quickPart.implementation.settings.batches = values.inactiveBatches;
+    assert.equal(quickCalculations(quick), false, 'No more batches than inactive ones runs nothing that counts.');
+    assert.ok(tutorialStartLabel(runOpenmcLive).includes(exampleTitle(runOpenmcLive.start.example)), 'It starts from the example, named as the Examples dialog names it.');
+    assert.deepEqual(runOpenmcLive.editions, ['desktop']);
+    assert.ok(!tutorialModelFiles.includes(runOpenmcLive.start.example), 'An example in the Examples dialog is not a tutorial-only model.');
+    assert.deepEqual(tutorialPluginSamples, [{ addonId: 'konjugate.openmc', path: 'samples/krusty' }], 'Main shows and copies only the folders the tutorials list.');
+    assert.deepEqual(tutorialPythonModules, ['openmc'], 'Main checks Python only for the modules the tutorials list.');
+});
+
+test('the OpenMC tutorial\'s steps are done by Python, the saved project, the folder beside it, the node\'s settings and the comparison', async () => {
+    const { runOpenmcLive, runOpenmcLiveValues: values } = await import('../src/tutorials/runOpenmcLive.mjs');
+    const example = await exampleDocument(runOpenmcLive.start.example);
+    const stepOf = (id) => runOpenmcLive.steps.find((candidate) => candidate.id === id);
+    const facts = (extra = {}, document = example) => ({ document, start: {}, ui: ui({ installed: [], pythonHas: () => false, sampleBeside: () => false, projectSaved: false, fittedCompared: false, fittedCompareOpen: false, resultsOpen: false, ...extra }) });
+    assert.equal(stepOf('python').done(facts()), false);
+    assert.equal(stepOf('python').done(facts({ pythonHas: (module) => module === 'openmc' })), true);
+    assert.equal(stepOf('python').target(ui({ settingsOpen: false })), '#settingsButton');
+    assert.equal(stepOf('python').target(ui({ settingsOpen: true })), '[data-settings-target="providers"]');
+    assert.equal(stepOf('python').target(ui({ settingsOpen: true, providersShown: true })), '#pythonChoice');
+    assert.equal(stepOf('save').done(facts({ projectSaved: true })), true);
+    assert.equal(stepOf('copy').done(facts({ sampleBeside: (sample) => sample === values.sample })), true);
+    assert.equal(stepOf('copy').link.action, 'revealPluginSample');
+    assert.equal(stepOf('copy').skip, 'copyPluginSample');
+    const part = example.nodes.find((entry) => entry.implementation?.pluginId === values.prefix);
+    const live = structuredClone(example);
+    live.nodes.find((entry) => entry.id === part.id).implementation.fitted.use = 'live';
+    assert.equal(stepOf('live').done(facts()), false);
+    assert.equal(stepOf('live').done(facts({}, live)), true);
+    assert.equal(stepOf('card').done(facts({}, live)), true, 'A later step done keeps the card step done once the card is closed.');
+    // The live step points at Live on the card while it is open, and at the node to open it otherwise.
+    const label = { node: values.node };
+    assert.equal(stepOf('live').target(ui({ nodeEditorFor: values.node })), '#nodeFittedVersion [data-use="live"]');
+    assert.equal(stepOf('live').target(ui({ labelOf: (name) => (name === values.node ? label : null) })), label);
+    assert.equal(stepOf('run').runSeconds, values.runSeconds);
+    assert.equal(stepOf('run').done(facts({ hasResult: true })), false, 'A live run\'s first results are not the end of the run.');
+    assert.equal(stepOf('run').done(facts({ hasResult: true, runModel: example })), true);
+    assert.ok(stepOf('run').waitSeconds > 180, 'A live run waits longer than an ordinary tutorial run.');
+    assert.equal(stepOf('compare').target(ui({ resultsOpen: true })), '#closeResults');
+    assert.equal(stepOf('compare').target(ui({ fittedCompareOpen: true })), '#fittedCompareRun');
+    assert.equal(stepOf('compare').target(ui({ nodeEditorFor: values.node })), '#nodeFittedVersion .fittedVersionCompare');
+    assert.equal(stepOf('compare').done(facts({ fittedCompared: true })), true);
+});

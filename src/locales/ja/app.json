@@ -234,6 +234,8 @@
     "main.error.simulationNotRunning": "シミュレーションはもう実行されていません。",
     "main.error.tooManyCopies": "「ダウンロード」フォルダーにそのファイルのコピーがすでに多すぎます。",
     "main.error.turnGone": "そのやり取りはもう保持されていません。",
+    "main.error.tutorialExtensionMissing": "このチュートリアルが使う拡張機能がインストールされていません。前のステップでインストールしてください。",
+    "main.error.tutorialSaveFirst": "先にプロジェクトを保存してください。フォルダーを置く場所がその隣にできます。",
     "main.error.twinProjectClosed": "このツインのプロジェクトウィンドウは閉じられました。",
     "main.error.windowClosed": "そのウィンドウは閉じられました。",
     "main.fmu.noEngine": "Konjugate のシミュレーションエンジンのバイナリが見つかりません。FMU をソースからビルドするのはこのエンジンです。",

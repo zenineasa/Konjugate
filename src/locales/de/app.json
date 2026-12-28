@@ -234,6 +234,8 @@
     "main.error.simulationNotRunning": "Die Simulation läuft nicht mehr.",
     "main.error.tooManyCopies": "Der Ordner „Downloads“ enthält schon zu viele Kopien dieser Datei.",
     "main.error.turnGone": "Dieser Schritt ist nicht mehr gespeichert.",
+    "main.error.tutorialExtensionMissing": "Die Erweiterung, die dieses Tutorial verwendet, ist nicht installiert. Installieren Sie sie im früheren Schritt.",
+    "main.error.tutorialSaveFirst": "Speichern Sie zuerst das Projekt, damit der Ordner einen Platz daneben hat.",
     "main.error.twinProjectClosed": "Das Projektfenster dieses Zwillings wurde geschlossen.",
     "main.error.windowClosed": "Dieses Fenster wurde geschlossen.",
     "main.fmu.noEngine": "Das Programm der Konjugate-Engine wurde nicht gefunden, und sie baut FMUs aus ihren Quellen.",

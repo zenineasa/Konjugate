@@ -234,6 +234,8 @@
     "main.error.simulationNotRunning": "A simulação não está mais rodando.",
     "main.error.tooManyCopies": "A pasta Downloads já tem cópias demais desse arquivo.",
     "main.error.turnGone": "Essa rodada não está mais guardada.",
+    "main.error.tutorialExtensionMissing": "A extensão que este tutorial usa não está instalada. Instale-a no passo anterior.",
+    "main.error.tutorialSaveFirst": "Salve o projeto primeiro, para que a pasta tenha um lugar ao lado dele.",
     "main.error.twinProjectClosed": "A janela do projeto deste gêmeo foi fechada.",
     "main.error.windowClosed": "Essa janela foi fechada.",
     "main.fmu.noEngine": "O binário do motor do Konjugate não foi encontrado, e é ele que compila FMUs a partir das fontes.",

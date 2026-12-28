@@ -74,6 +74,8 @@ Der OpenMC-Knoten kann statt seiner angepassten Version OpenMC selbst rechnen, i
 2. Speichern Sie das Beispiel als Projekt und legen Sie den Beispielordner `krusty` der Suite (`samples/krusty` in der Suite, mit `build.py`) daneben, mit dem Namen `krusty`; oder wählen Sie diesen Ordner als Model folder des Knotens.
 3. Wählen Sie auf der Karte des OpenMC-Knotens Live.
 
+Auf dem Desktop führt Sie das Tutorial „OpenMC in einem Modell ausführen“, unter „Tutorials zu diesem Beispiel“ am Ende dieser Anleitung, durch diese Schritte, mit schnelleren Berechnungen, einer kurzen Live-Simulation und „Live und angepasst vergleichen“.
+
 Mit der Genauigkeit, mit der die Anpassung gemacht wurde (300.000 Neutronen in jedem von 100 aktiven Batches), dauert eine Rechnung mit 8 Threads etwa 11 Minuten, und der Knoten rechnet einmal pro Minute simulierter Zeit, sodass der Freilauf etwa 6 Stunden dauert. Weniger Teilchen machen ihn schneller und jeden k-effektiv verrauschter: 15,7 Cent sind nur etwa 108 pcm, sodass der Lauf bei viel Rauschen dem Rauschen folgt. Neu anpassen… auf der Karte rechnet den Knoten erneut über einen Temperaturbereich und passt neu an, und Live und angepasst vergleichen… zeigt, was die angepasste Version ändert.
 
 ## Vereinfachungen

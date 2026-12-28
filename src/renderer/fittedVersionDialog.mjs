@@ -10,11 +10,11 @@ import { formatNumber, t } from '../i18n.mjs';
 import { topUpPoints } from '../fittedSampling.mjs';
 import {
     candidateRows, choiceProblems, defaultDegree, defaultSettle, estimatedSeconds, fittedObject, initialInputChoices, initialOutputChoices,
-    newPlan, plannedRuns, planMatches, residualsByInput, rowsFitted, suggestedConcurrency, suggestedRunCount, coefficientCount, withMoreRuns, withTopUp
+    newPlan, plannedRuns, planMatches, residualsByInput, fitAgainstInput, rowsFitted, suggestedConcurrency, suggestedRunCount, coefficientCount, withMoreRuns, withTopUp
 } from '../fittedVersion.mjs';
 import { formatBytes } from '../suggestedLocalModels.mjs';
 import { fittedChanged, fittedSource } from '../fittedParts.mjs';
-import { renderResidualChart } from './resultPlot.mjs';
+import { renderFitChart, renderResidualChart } from './resultPlot.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -569,12 +569,24 @@ export class FittedVersionDialog {
         const output = this.outputReport();
         const candidate = this.chosenCandidate(output);
         const element = $('#fittedVersionResidualPlot');
+        const fitElement = $('#fittedVersionFitPlot');
+        const key = $('#fittedVersionResidualInput').value || session.report.inputs[0];
         const residuals = candidate ? residualsByInput(session.samples, session.report.inputs, output, candidate) : null;
+        const chart = candidate ? fitAgainstInput(session.samples, session.report.inputs, output, candidate, key) : null;
         $('#fittedVersionResidualNote').hidden = Boolean(residuals) || !candidate;
         element.hidden = !residuals;
-        if (!residuals) return;
-        const key = $('#fittedVersionResidualInput').value || session.report.inputs[0];
+        fitElement.hidden = !chart;
         const unit = session.outputs.find((entry) => entry.key === output.key)?.unit ?? '';
+        if (chart) {
+            try {
+                await renderFitChart(fitElement, chart, { inputLabel: key, outputLabel: output.key, unit, runsLabel: t('cards.fitted.dialog.chartRuns'),
+                    fitLabel: t('cards.fitted.dialog.chartFit'), fitAtRunsLabel: t('cards.fitted.dialog.chartFitAtRuns') });
+            } catch (error) {
+                console.error('The fit chart could not be drawn.', error);
+                fitElement.hidden = true;
+            }
+        }
+        if (!residuals) return;
         try {
             await renderResidualChart(element, residuals[key] ?? [], { inputLabel: key, residualLabel: t('cards.fitted.dialog.residual'), unit });
         } catch (error) {

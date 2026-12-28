@@ -1008,9 +1008,10 @@
                 <table class="fittedVersionTable fittedVersionCandidates"><thead><tr><th></th><th data-i18n="cards.fitted.dialog.candidate">Candidate</th><th data-i18n="cards.fitted.dialog.coefficients">Coefficients</th><th id="fittedVersionErrorHeading" data-i18n="cards.fitted.dialog.heldOutError">Held-out error</th><th data-i18n="cards.fitted.dialog.largestError">Largest</th><th data-i18n="cards.fitted.dialog.largestRelative">Largest relative</th></tr></thead><tbody id="fittedVersionCandidates"></tbody></table>
                 <p id="fittedVersionNoiseNote" class="builderHint"></p>
                 <p id="fittedVersionEquation" class="fittedVersionEquation"></p>
-                <label class="editorField" id="fittedVersionResidualInputField"><span data-i18n="cards.fitted.dialog.residualsAgainst">Residuals against</span><select id="fittedVersionResidualInput"></select></label>
+                <label class="editorField" id="fittedVersionResidualInputField"><span data-i18n="cards.fitted.dialog.plotAgainst">Plotted against</span><select id="fittedVersionResidualInput"></select></label>
+                <div id="fittedVersionFitPlot" class="fittedVersionFitPlot" role="img" aria-label="The runs and the fit" data-i18n-attr="aria-label:cards.fitted.dialog.runsAndFit"></div>
                 <div id="fittedVersionResidualPlot" class="fittedVersionResidualPlot" role="img" aria-label="Residuals" data-i18n-attr="aria-label:cards.fitted.dialog.residuals"></div>
-                <p id="fittedVersionResidualNote" class="builderHint" hidden data-i18n="cards.fitted.dialog.noResiduals">The fit kept held-out predictions for its best candidates only; fit again to see this one's.</p>
+                <p id="fittedVersionResidualNote" class="builderHint" hidden data-i18n="cards.fitted.dialog.noResiduals">The fit kept the values of its best candidates only; fit again to see this one's charts.</p>
             </section>
             <div class="passwordError" id="fittedVersionError" role="alert"></div>
             <footer><button id="fittedVersionCancel" type="button" data-i18n="common.cancel">Cancel</button><button id="fittedVersionKeep" class="doneButton" type="button" disabled data-i18n="cards.fitted.dialog.keep">Keep this fit</button></footer>

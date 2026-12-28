@@ -3,7 +3,7 @@
 // fitTable (docs/proposals/fittedParts.md, stage 2) on synthetic tables of known forms: a quadratic in two inputs with a cross term, an
 // Arrhenius curve (found as ln y linear in 1/T and ln c), the same curves with noise of known size given as each run's standard deviation,
 // and a form the person writes. The true form is preselected, every time, and its coefficients are recovered within their standard
-// errors; the equation written gives the fit's values; a candidate that changes sign where every sample is positive is flagged; the same
+// errors; the equation written gives the fit's values, and so do its curves and its values at the runs; a candidate that changes sign where every sample is positive is flagged; the same
 // table and seed give the same report.
 //
 //   node tests/engine/fitTable.mjs <konjugateEngine>
@@ -103,6 +103,22 @@ try {
         }
         assert.ok(chosen.errors.rmsOfSpread < 1e-12, `held-out error ${chosen.errors.rmsOfSpread}`);
         assert.ok(chosen.heldOutPredictions.length === 40, 'The preselected candidate carries its held-out predictions for the residual chart.');
+        // Its curves along each input, the other held at the middle of the runs' box, and its value at each run, for the dialog's chart.
+        const { middles, points } = output.curve;
+        const box = (key, index) => { const values = rows.map((row) => row[index]); return [Math.min(...values), Math.max(...values)]; };
+        const [xLow, xHigh] = box('x', 0);
+        const [wLow, wHigh] = box('w', 1);
+        assert.equal(middles.x, (xLow + xHigh) / 2);
+        assert.equal(middles.w, (wLow + wHigh) / 2);
+        assert.equal(points.x.length, 65);
+        assert.equal(points.x[0], xLow);
+        assert.equal(points.x.at(-1), xHigh);
+        points.x.forEach((x, index) => assert.ok(Math.abs(chosen.curves.x[index] - truth(x, middles.w)) < 1e-9, `curve along x at ${x}`));
+        points.w.forEach((w, index) => assert.ok(Math.abs(chosen.curves.w[index] - truth(middles.x, w)) < 1e-9, `curve along w at ${w}`));
+        rows.forEach(([x, w, y], index) => assert.ok(Math.abs(chosen.fittedValues[index] - y) < 1e-9, `value at run ${index}`));
+        const listed = output.candidates.filter((entry) => entry.heldOutPredictions);
+        assert.ok(listed.every((entry) => entry.curves && entry.fittedValues?.length === 40), 'Every candidate with held-out predictions has its curves.');
+        assert.ok(output.candidates.filter((entry) => !entry.heldOutPredictions).every((entry) => !entry.curves), 'The others do not.');
     }
 
     // An Arrhenius curve, k = A c exp(-E/T), no noise: ln k in 1/T and ln c, three coefficients. A form the person writes recovers A and E.
@@ -155,6 +171,9 @@ try {
         assert.ok(Math.abs(fitted.a_1.value + 0.00147093) < 3 * fitted.a_1.standardError, JSON.stringify(fitted));
         assert.ok(Math.abs(fitted.a_2.value + 8.8356e-7) < 3 * fitted.a_2.standardError, JSON.stringify(fitted));
         assert.ok(written.score < 2, `The true form scores as its noise: ${written.score}`);
+        // A form's curve is its equation, as the engine evaluates it.
+        const fittedTruth = (T) => fitted.a_1.value * (T - 292.15) + fitted.a_2.value * (T - 292.15) ** 2;
+        output.curve.points.T.forEach((T, index) => assert.ok(Math.abs(written.curves.T[index] - fittedTruth(T)) < 1e-12, `form curve at ${T}`));
     }
 
     // Noise of known size, given as each run's standard deviation: the true form is preselected in five seeds out of five, and its

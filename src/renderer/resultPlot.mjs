@@ -359,8 +359,7 @@ const measuredColor = plotColors.measured;
 // measured and simulated must already be the same length and index-paired per entry. An entry with a
 // `tolerance` (a replayed data log's) also draws it either side of zero on the residual, so the
 // stretches where the model was out of step can be seen. `simulatedLabel` names the model's line.
-// `measuredLabel` and `residualLabel` name the other line and the difference, for a comparison of two runs (Compare live and fitted: the
-// live run in place of the measurements, the fitted one in place of the model's).
+// `measuredLabel` and `residualLabel` name the other line and the difference.
 export async function renderMeasuredVsSimulatedComparison(element, entries, { simulatedLabel = t('results.compare.simulated'), measuredLabel = t('results.compare.measured'), residualLabel = t('results.compare.residual') } = {}) {
     if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
     const labelFor = (entry, kind) => (entries.length > 1 ? `${entry.name}: ${kind}` : kind);
@@ -437,6 +436,94 @@ export async function renderMeasuredVsSimulatedComparison(element, entries, { si
         scrollZoom: true,
         modeBarButtonsToRemove: ['lasso2d', 'select2d']
     });
+}
+
+// Two runs compared state by state (Compare live and fitted): a panel per state, each with its own scale, and under it the difference on a
+// scale of its own. One axis per unit put a state and its standard deviation (k-effective near 0.97, its deviation near 0.002, both without
+// a unit) on one scale, where both read as flat. Colour and dash say which run, as in renderMeasuredVsSimulatedComparison; each panel says
+// its state. entries: [{ name, unit, times, measured, simulated }], index-paired; `measuredLabel` names the first run (dotted),
+// `simulatedLabel` the second (solid), `residualLabel` second minus first. The element is made tall enough for every panel.
+export async function renderComparisonPanels(element, entries, { simulatedLabel, measuredLabel, residualLabel, panelHeight = 190 }) {
+    if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
+    const count = Math.max(1, entries.length);
+    const titleRoom = 22;
+    const legendRoom = 30;
+    const bottomRoom = 34;
+    const inner = count * (panelHeight + titleRoom);
+    element.style.height = `${legendRoom + bottomRoom + inner}px`;
+    const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true, exponentformat: 'e' };
+    const allTimes = entries.flatMap((entry) => entry.times);
+    // Domains are fractions of the area inside the margins: the legend sits in the top margin, the time axis in the bottom one.
+    const slot = 1 / count;
+    const title = titleRoom / inner;
+    const layout = {
+        autosize: true, margin: { l: 56, r: 14, t: legendRoom, b: bottomRoom }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, hovermode: 'x unified', showlegend: true,
+        legend: { orientation: 'h', x: 0, y: 1, yanchor: 'bottom' }, annotations: []
+    };
+    const traces = [];
+    entries.forEach((entry, index) => {
+        const unitSuffix = entry.unit ? ` ${entry.unit}` : '';
+        const top = 1 - index * slot - title;
+        const bottom = 1 - (index + 1) * slot + 0.35 * title;
+        const span = top - bottom;
+        const plot = 2 * index + 1;
+        const difference = plot + 1;
+        const name = (number) => (number === 1 ? '' : String(number));
+        layout[`xaxis${name(plot)}`] = { ...axis, anchor: `y${name(plot)}`, showticklabels: false, ...(index ? { matches: 'x' } : { range: paddedRange(allTimes, 0.04) }) };
+        layout[`xaxis${name(difference)}`] = { ...axis, anchor: `y${name(difference)}`, matches: 'x', showticklabels: index === entries.length - 1,
+            ...(index === entries.length - 1 ? { title: { text: t('results.plot.time'), standoff: 4 } } : {}) };
+        layout[`yaxis${name(plot)}`] = { ...axis, anchor: `x${name(plot)}`, domain: [bottom + 0.34 * span, top], ...(entry.unit ? { title: { text: entry.unit, standoff: 4 } } : {}) };
+        layout[`yaxis${name(difference)}`] = { ...axis, anchor: `x${name(difference)}`, domain: [bottom, bottom + 0.26 * span], zeroline: true, nticks: 3 };
+        layout.annotations.push(
+            { text: entry.name, xref: 'paper', yref: 'paper', x: 0, y: top, xanchor: 'left', yanchor: 'bottom', showarrow: false, font: { color: plotColors.label, size: 10 } },
+            { text: residualLabel, xref: 'paper', yref: 'paper', x: 1, y: bottom + 0.26 * span, xanchor: 'right', yanchor: 'bottom', showarrow: false, font: { color: plotColors.label, size: 8 } }
+        );
+        const xPlot = `x${name(plot)}`;
+        const yPlot = `y${name(plot)}`;
+        traces.push(
+            { type: 'scatter', mode: 'lines', name: simulatedLabel, legendgroup: 'simulated', showlegend: index === 0, legendrank: 2, x: entry.times, y: entry.simulated, xaxis: xPlot, yaxis: yPlot,
+                line: { width: 2, color: simulatedColor }, hovertemplate: `${entry.name}: ${simulatedLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` },
+            { type: 'scatter', mode: 'lines', name: measuredLabel, legendgroup: 'measured', showlegend: index === 0, legendrank: 1, x: entry.times, y: entry.measured, xaxis: xPlot, yaxis: yPlot,
+                line: { width: 2, dash: 'dot', color: measuredColor }, hovertemplate: `${entry.name}: ${measuredLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` },
+            { type: 'scatter', mode: 'lines', name: `${entry.name}: ${residualLabel}`, showlegend: false, x: entry.times,
+                y: entry.times.map((_, sample) => entry.simulated[sample] - entry.measured[sample]), xaxis: `x${name(difference)}`, yaxis: `y${name(difference)}`,
+                line: { width: 1.5, color: simulatedColor }, hovertemplate: `${entry.name}: ${residualLabel}<br>%{y:.6g}${unitSuffix}<br>t = %{x:.6g} s<extra></extra>` }
+        );
+    });
+    await globalThis.Plotly.newPlot(element, traces, layout, { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
+}
+
+// The runs a fit read and the chosen candidate's fit, against one varied input (docs/proposals/fittedParts.md, Fitting): each run a dot,
+// with its standard deviation either side when the fit is weighted; the fit a line over the input when only one input varies, and
+// otherwise a ring at each run, since the runs do not lie along one curve. chart: fitAgainstInput's { runs, line }.
+export async function renderFitChart(element, chart, { inputLabel, outputLabel, unit = '', runsLabel, fitLabel, fitAtRunsLabel }) {
+    if (!globalThis.Plotly) throw new Error('Plotly.js is unavailable.');
+    const unitSuffix = unit ? ` ${unit}` : '';
+    const { runs, line } = chart;
+    const weighted = runs.some((run) => Number.isFinite(run.deviation));
+    const axis = { gridcolor: plotColors.grid, zerolinecolor: plotColors.zeroLine, automargin: true, exponentformat: 'e' };
+    const fit = line
+        ? { type: 'scatter', mode: 'lines', name: fitLabel, x: line.x, y: line.y, line: { width: 2, color: simulatedColor },
+            hovertemplate: `${fitLabel}<br>${inputLabel} = %{x:.6g}<br>${outputLabel} = %{y:.6g}${unitSuffix}<extra></extra>` }
+        : { type: 'scatter', mode: 'markers', name: fitAtRunsLabel, x: runs.map((run) => run.x), y: runs.map((run) => run.fitted),
+            marker: { size: 9, symbol: 'circle-open', line: { width: 2 }, color: simulatedColor },
+            hovertemplate: `${fitAtRunsLabel}<br>${inputLabel} = %{x:.6g}<br>${outputLabel} = %{y:.6g}${unitSuffix}<extra></extra>` };
+    const points = {
+        type: 'scatter', mode: 'markers', name: runsLabel, x: runs.map((run) => run.x), y: runs.map((run) => run.value),
+        marker: { size: 6, color: measuredColor },
+        ...(weighted ? { error_y: { type: 'data', array: runs.map((run) => run.deviation ?? 0), visible: true, thickness: 1.2, width: 3, color: measuredColor },
+            customdata: runs.map((run) => run.deviation) } : {}),
+        hovertemplate: `${runsLabel}<br>${inputLabel} = %{x:.6g}<br>${outputLabel} = %{y:.6g}${weighted ? ' ± %{customdata:.3g}' : ''}${unitSuffix}<extra></extra>`
+    };
+    const xs = [...runs.map((run) => run.x), ...(line?.x ?? [])];
+    await globalThis.Plotly.newPlot(element, [fit, points], {
+        autosize: true, margin: { l: 56, r: 12, t: 28, b: 38 }, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: plotColors.plotBackground,
+        font: { color: plotColors.label, family: 'system-ui, sans-serif', size: 9 }, showlegend: true, hovermode: 'closest',
+        legend: { orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom' },
+        xaxis: { ...axis, title: { text: inputLabel, standoff: 4 }, range: paddedRange(xs, 0.04) },
+        yaxis: { ...axis, title: { text: `${outputLabel}${unitSuffix}`, standoff: 4 } }
+    }, { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d'] });
 }
 
 // What tuning towards an objective changed, for the states the objective names: the run with the starting parameter values (dotted) and with

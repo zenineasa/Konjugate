@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     candidateRows, choiceProblems, coefficientCount, defaultDegree, defaultSettle, estimatedSeconds, fittedObject, fittedUsable, heldOutSummary,
-    initialInputChoices, initialOutputChoices, largestDifference, newPlan, plannedRuns, planMatches, residualsByInput, rowsFitted,
+    initialInputChoices, initialOutputChoices, largestDifference, newPlan, plannedRuns, planMatches, residualsByInput, rowsFitted, fitAgainstInput,
     suggestedRunCount, withMoreRuns, withTopUp
 } from '../src/fittedVersion.mjs';
 import { documentHasFittedVersions, fittedPartsRequirement, withFittedUse } from '../src/fittedParts.mjs';
@@ -85,10 +85,10 @@ const samples = [
 const report = {
     reportVersion: 1, rows: 7, folds: 5, seed: 1, inputs: ['u'],
     outputs: [{
-        key: 'y', rows: 4, rowsLeftOut: 1, weighted: false, best: 'poly:2', threshold: 0.2, preselected: 'poly:1',
+        key: 'y', rows: 4, rowsLeftOut: 1, weighted: false, best: 'poly:2', threshold: 0.2, preselected: 'poly:1', curve: { middles: { u: 2 }, points: { u: [0, 2, 4] } },
         candidates: [
             { id: 'poly:2', description: 'degree 2 in u', family: 'polynomial', coefficientCount: 3, coefficients: [], mathJson: ['Add', 1, ['Multiply', 2, 'u'], ['Power', 'u', 2]], score: 0.1, errors: { rms: 0.1, rmsOfSpread: 0.0125 }, signChange: false, heldOutPredictions: [1.1, 3, 5, 8.8] },
-            { id: 'poly:1', description: 'degree 1 in u', family: 'polynomial', coefficientCount: 2, coefficients: [], mathJson: ['Add', 1, ['Multiply', 2, 'u']], score: 0.15, errors: { rms: 0.15, rmsOfSpread: 0.01875 }, signChange: false, heldOutPredictions: [0.9, 3, 5.1, 9.2] },
+            { id: 'poly:1', description: 'degree 1 in u', family: 'polynomial', coefficientCount: 2, coefficients: [], mathJson: ['Add', 1, ['Multiply', 2, 'u']], score: 0.15, errors: { rms: 0.15, rmsOfSpread: 0.01875 }, signChange: false, heldOutPredictions: [0.9, 3, 5.1, 9.2], fittedValues: [1, 3, 5, 9], curves: { u: [1, 5, 9] } },
             { id: 'logOutput:1', description: 'ln y degree 1', family: 'logOutput', coefficientCount: 2, coefficients: [], mathJson: ['Exp', 'u'], score: 2, errors: { rms: 2, rmsOfSpread: 0.25 }, signChange: true }
         ]
     }]
@@ -114,6 +114,24 @@ test('the residuals are of the runs the fit read, in its order, against each inp
     assert.deepEqual(rowsFitted(weighted, ['u'], 'y', true).map((sample) => sample.index), [0, 2, 6]);
 });
 
+test('the fit chart pairs each run the fit read with the fit at it, draws the curve when one input varies, and needs the candidate\'s values', () => {
+    const output = report.outputs[0];
+    const chart = fitAgainstInput(samples, ['u'], output, output.candidates[1], 'u');
+    assert.deepEqual(chart.runs, [{ x: 0, value: 1, deviation: null, fitted: 1 }, { x: 1, value: 3.1, deviation: null, fitted: 3 }, { x: 2, value: 4.9, deviation: null, fitted: 5 }, { x: 4, value: 9, deviation: null, fitted: 9 }]);
+    assert.deepEqual(chart.line, { x: [0, 2, 4], y: [1, 5, 9] });
+    assert.equal(fitAgainstInput(samples, ['u'], output, output.candidates[2], 'u'), null, 'none without its values');
+    assert.equal(fitAgainstInput(samples, ['u'], output, output.candidates[1], 'w'), null, 'none against an input not varied');
+    // Two inputs varied: no curve, since the runs do not lie along one; the fit is shown at each run instead.
+    const two = samples.map((sample) => ({ ...sample, inputs: { ...sample.inputs, w: 1 } }));
+    const twoReport = { ...output, curve: { middles: { u: 2, w: 1 }, points: { u: [0, 2, 4], w: [1, 1, 1] } } };
+    const twoChart = fitAgainstInput(two, ['u', 'w'], twoReport, { ...output.candidates[1], curves: { u: [1, 5, 9], w: [5, 5, 5] } }, 'u');
+    assert.equal(twoChart.line, null);
+    assert.deepEqual(twoChart.runs.map((run) => run.fitted), [1, 3, 5, 9]);
+    // Weighted: each run carries its standard deviation.
+    const weighted = samples.map((sample) => ({ ...sample, standardDeviations: { y: 0.1 } }));
+    assert.deepEqual(fitAgainstInput(weighted, ['u'], { ...output, weighted: true }, output.candidates[1], 'u').runs.map((run) => run.deviation), [0.1, 0.1, 0.1, 0.1]);
+});
+
 test('the fitted object keeps the chosen equation, its errors, the candidates and the runs, and the part says live until changed', () => {
     const inputs = [{ key: 'u', unit: 'K', vary: true, minimum: 0, maximum: 4 }, { key: 'k', unit: '', vary: false, value: 0.2 }];
     const outputs = [{ key: 'y', unit: 'W', fit: true, standardDeviation: '' }];
@@ -128,7 +146,7 @@ test('the fitted object keeps the chosen equation, its errors, the candidates an
     assert.deepEqual(output.equation, { latex: toLatex(report.outputs[0].candidates[1].mathJson), mathJson: report.outputs[0].candidates[1].mathJson });
     assert.deepEqual(output.fit, { rows: 4, rowsLeftOut: 1, weighted: false, best: 'poly:2', threshold: 0.2, preselected: 'poly:1', folds: 5, seed: 1 });
     assert.equal(output.candidates.length, 3);
-    assert.ok(output.candidates.every((candidate) => !('heldOutPredictions' in candidate) && typeof candidate.latex === 'string'));
+    assert.ok(output.candidates.every((candidate) => !('heldOutPredictions' in candidate) && !('fittedValues' in candidate) && !('curves' in candidate) && typeof candidate.latex === 'string'));
     assert.equal(fitted.samples, samples);
     assert.equal(fitted.plan, plan);
     assert.ok(fittedUsable(fitted));

@@ -123,6 +123,23 @@ export function residualsByInput(samples, inputKeys, outputReport, candidate) {
     return Object.fromEntries(inputKeys.map((key) => [key, rows.map((sample, index) => ({ x: sample.inputs[key], residual: predictions[index] - sample.outputs[outputReport.key] }))]));
 }
 
+// The runs and a candidate's fit against one varied input, for the dialog's chart: each run the fit read, with its standard deviation when
+// the fit is weighted, and the fit's value at it; and, when only one input varies, the candidate's curve over it (fitTable's curve
+// points and the candidate's curves). { runs: [{ x, value, deviation, fitted }], line: { x, y } | null }, or null when the report did not
+// keep the candidate's values.
+export function fitAgainstInput(samples, inputKeys, outputReport, candidate, key) {
+    const fittedValues = candidate?.fittedValues;
+    if (!Array.isArray(fittedValues) || !inputKeys.includes(key)) return null;
+    const rows = rowsFitted(samples, inputKeys, outputReport.key, outputReport.weighted);
+    if (rows.length !== fittedValues.length) return null;
+    const runs = rows.map((sample, index) => ({ x: sample.inputs[key], value: sample.outputs[outputReport.key],
+        deviation: outputReport.weighted ? sample.standardDeviations[outputReport.key] : null, fitted: fittedValues[index] }));
+    const x = outputReport.curve?.points?.[key];
+    const y = candidate.curves?.[key];
+    const line = inputKeys.length === 1 && Array.isArray(x) && Array.isArray(y) && x.length === y.length ? { x, y } : null;
+    return { runs, line };
+}
+
 // The candidates of one output as the dialog lists them, best held-out score first: each with its coefficient count, its errors, whether
 // it is preselected, whether it is within the noise of the preselected one (its score within the report's threshold), and whether it
 // changes sign where every run has one sign.
@@ -143,11 +160,11 @@ export function candidateRows(outputReport) {
 }
 
 // The candidates kept with a chosen fit, so another can be chosen later without fitting again: the best `limit` and the chosen one, each
-// without its held-out predictions.
+// without its held-out predictions, its values at the runs or its curves.
 function keptCandidates(outputReport, chosenId, toLatex, limit = 12) {
     const candidates = outputReport.candidates ?? [];
     const kept = candidates.filter((candidate, index) => index < limit || candidate.id === chosenId);
-    return kept.map(({ heldOutPredictions: _predictions, ...candidate }) => ({ ...candidate, latex: safeLatex(toLatex, candidate.mathJson) }));
+    return kept.map(({ heldOutPredictions: _predictions, fittedValues: _values, curves: _curves, ...candidate }) => ({ ...candidate, latex: safeLatex(toLatex, candidate.mathJson) }));
 }
 
 function safeLatex(toLatex, mathJson) {

@@ -131,7 +131,7 @@ import { captureProgramWarnings, programWarningIssues } from '../programWarnings
 import { canvasFog, draggedNodePositions, eligibleEndpointIds, farPlaneFor, fogDensityFor, labelElementOf, virtualKeyboardInset } from './viewportLayout.mjs';
 import { groupRelationshipBundles } from '../relationshipBundles.mjs';
 import { clearLabelSpot, labelSpotPreferences } from '../labelPlacement.mjs';
-import { nearestSampleIndex, nodeResultSeries, renderBeforeAfterComparison, renderMeasuredVsSimulatedComparison, resultSeriesForStateIds, ResultPlot, withResetJumps } from './resultPlot.mjs';
+import { nearestSampleIndex, nodeResultSeries, renderBeforeAfterComparison, renderComparisonPanels, renderMeasuredVsSimulatedComparison, resultSeriesForStateIds, ResultPlot, withResetJumps } from './resultPlot.mjs';
 import { partKey, relationshipPartSeries, relationshipResultsEmptyState, samplePartValues, suggestedPlaybackRate } from '../resultSession.mjs';
 import { seriesToCsv, withInstancePaths } from '../resultExport.mjs';
 import { generateStandaloneProgram } from '../codeExport.mjs';
@@ -23982,7 +23982,7 @@ async function runFittedCompare() {
         if (tour.active && entries.length) tutorialFittedCompared = true;
         if (entries.length) {
             $('#fittedComparePlot').hidden = false;
-            await renderMeasuredVsSimulatedComparison($('#fittedComparePlot'), entries, {
+            await renderComparisonPanels($('#fittedComparePlot'), entries, {
                 simulatedLabel: t('cards.fitted.fitted'), measuredLabel: t('cards.fitted.live'), residualLabel: t('cards.fitted.compareDifference')
             });
         }

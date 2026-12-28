@@ -240,6 +240,8 @@ struct Candidate {
     ptree mathJsonTree;
     Scores scores;
     std::vector<double> heldOut;
+    std::vector<std::vector<double>> curves; // [input][grid point]: the equation along each input, the others at the middle of the box
+    std::vector<double> fittedValues;        // [row]: the equation at each row's inputs
     bool signChange = false;
     bool form = false;
     bool converged = true;
@@ -457,7 +459,56 @@ struct Settings {
     bool logOutput = true;
     std::vector<double> penalties{0.0, 1e-10, 1e-8, 1e-6, 1e-4, 1e-2};
     std::size_t predictionsFor = 12;
+    std::size_t curvePoints = 65;
 };
+
+// Where a candidate's curves are drawn: along each input from its lowest to its highest value among the rows, the other inputs held at
+// the middle of theirs. points[input][index] is the input's value; middles[input] where it is held while another input is drawn.
+struct CurveGrid {
+    std::vector<double> middles;
+    std::vector<std::vector<double>> points;
+};
+
+CurveGrid curveGrid(const OutputData& data, std::size_t count) {
+    const auto inputs = data.inputs.front().size();
+    std::vector<double> lows(inputs, infinity), highs(inputs, -infinity);
+    for (const auto& row : data.inputs) {
+        for (std::size_t input = 0; input < inputs; ++input) lows[input] = std::min(lows[input], row[input]), highs[input] = std::max(highs[input], row[input]);
+    }
+    CurveGrid grid;
+    for (std::size_t input = 0; input < inputs; ++input) {
+        grid.middles.push_back((lows[input] + highs[input]) / 2);
+        std::vector<double> points(count);
+        for (std::size_t index = 0; index < count; ++index) {
+            points[index] = count == 1 ? lows[input] : lows[input] + (highs[input] - lows[input]) * static_cast<double>(index) / static_cast<double>(count - 1);
+        }
+        grid.points.push_back(std::move(points));
+    }
+    return grid;
+}
+
+// A candidate's curves over the grid and its values at the rows, as the engine evaluates its equation.
+void addCurves(Candidate& candidate, const OutputData& data, const CurveGrid& grid, const std::vector<std::string>& inputKeys) {
+    const auto expression = compileNamedExpression(candidate.mathJsonTree, inputKeys);
+    candidate.curves.clear();
+    for (std::size_t input = 0; input < grid.points.size(); ++input) {
+        std::vector<double> values;
+        std::vector<double> point = grid.middles;
+        for (const double at : grid.points[input]) {
+            point[input] = at;
+            values.push_back(expression.evaluate(point));
+        }
+        candidate.curves.push_back(std::move(values));
+    }
+    candidate.fittedValues.clear();
+    for (const auto& row : data.inputs) candidate.fittedValues.push_back(expression.evaluate(row));
+}
+
+std::string numberArray(const std::vector<double>& values) {
+    std::string out = "[";
+    for (std::size_t index = 0; index < values.size(); ++index) out += (index ? "," : "") + jsonNumber(values[index]);
+    return out + "]";
+}
 
 // The polynomial candidates of one output.
 std::vector<Candidate> polynomialCandidates(const OutputData& data, const Settings& settings, std::size_t& skipped) {
@@ -824,9 +875,9 @@ std::string candidateJson(const Candidate& candidate, const std::vector<std::str
            jsonNumber(scores.maximumOfSpread) + ",\"largestRelative\":" + jsonNumber(scores.largestRelative) + ",\"standardisedRms\":" +
            jsonNumber(scores.standardisedRms) + ",\"standardError\":" + jsonNumber(scores.standardError) + "},\"signChange\":" + (candidate.signChange ? "true" : "false");
     if (withPredictions) {
-        out += ",\"heldOutPredictions\":[";
-        for (std::size_t index = 0; index < candidate.heldOut.size(); ++index) out += (index ? "," : "") + jsonNumber(candidate.heldOut[index]);
-        out += "]";
+        out += ",\"heldOutPredictions\":" + numberArray(candidate.heldOut) + ",\"fittedValues\":" + numberArray(candidate.fittedValues) + ",\"curves\":{";
+        for (std::size_t input = 0; input < candidate.curves.size(); ++input) out += (input ? "," : "") + jsonString(inputKeys[input]) + ":" + numberArray(candidate.curves[input]);
+        out += "}";
     }
     return out + "}";
 }
@@ -866,6 +917,7 @@ std::string fitTable(const SampleTable& table, const ptree& configuration) {
     settings.transforms = configuration.get<bool>("transforms", true);
     settings.logOutput = configuration.get<bool>("logOutput", true);
     settings.predictionsFor = static_cast<std::size_t>(std::max(0, configuration.get<int>("predictionsFor", 12)));
+    settings.curvePoints = static_cast<std::size_t>(std::clamp(configuration.get<int>("curvePoints", 65), 2, 1025));
     if (const auto penalties = configuration.get_child_optional("ridgePenalties")) {
         settings.penalties.clear();
         for (const auto& [unused, penalty] : *penalties) settings.penalties.push_back(std::max(0.0, penalty.get_value<double>()));
@@ -954,11 +1006,18 @@ std::string fitTable(const SampleTable& table, const ptree& configuration) {
         }
         out += ",\"spread\":" + jsonNumber(data.spread) + ",\"skippedForSize\":" + std::to_string(skipped) + ",\"best\":" +
                (bestId.empty() ? "null" : jsonString(bestId)) + ",\"threshold\":" + jsonNumber(threshold) + ",\"preselected\":" +
-               (preselected.empty() ? "null" : jsonString(preselected)) + ",\"formErrors\":[";
+               (preselected.empty() ? "null" : jsonString(preselected));
+        const auto grid = curveGrid(data, settings.curvePoints);
+        out += ",\"curve\":{\"middles\":{";
+        for (std::size_t input = 0; input < grid.middles.size(); ++input) out += (input ? "," : "") + jsonString(settings.inputKeys[input]) + ":" + jsonNumber(grid.middles[input]);
+        out += "},\"points\":{";
+        for (std::size_t input = 0; input < grid.points.size(); ++input) out += (input ? "," : "") + jsonString(settings.inputKeys[input]) + ":" + numberArray(grid.points[input]);
+        out += "}},\"formErrors\":[";
         for (std::size_t index = 0; index < formErrors.size(); ++index) out += (index ? "," : "") + jsonString(formErrors[index]);
         out += "],\"candidates\":[";
         for (std::size_t index = 0; index < candidates.size(); ++index) {
             const bool withPredictions = index < settings.predictionsFor || candidates[index].id == preselected;
+            if (withPredictions) addCurves(candidates[index], data, grid, settings.inputKeys);
             out += (index ? "," : "") + candidateJson(candidates[index], settings.inputKeys, withPredictions);
         }
         out += "]}";

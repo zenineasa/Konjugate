@@ -15268,6 +15268,17 @@ class Heater(Node):
         assert.equal(chosen.coefficients, '2', 'The straight line, with two coefficients, is preselected.');
         await waitFor(window, `!document.querySelector('#fittedVersionResidualPlot').hidden && document.querySelector('#fittedVersionResidualPlot').data?.length === 1`, 'The residuals were not drawn.');
         assert.equal(await evaluate(window, `document.querySelector('#fittedVersionResidualPlot').data[0].x.length`), 12);
+        // Above the residuals, the runs as dots and the chosen equation as a line over the input's range, as the engine evaluates it.
+        await waitFor(window, `!document.querySelector('#fittedVersionFitPlot').hidden && document.querySelector('#fittedVersionFitPlot').data?.length === 2`, 'The runs and the fit were not drawn.');
+        const fitChart = await evaluate(window, `(() => { const [line, runs] = document.querySelector('#fittedVersionFitPlot').data; return { mode: line.mode, lineX: [...line.x], lineY: [...line.y], runsX: [...runs.x], runsY: [...runs.y] }; })()`);
+        assert.equal(fitChart.mode, 'lines');
+        assert.equal(fitChart.lineX.length, 65);
+        assert.equal(fitChart.runsX.length, 12);
+        assert.equal(fitChart.lineX[0], Math.min(...fitChart.runsX));
+        assert.equal(fitChart.lineX.at(-1), Math.max(...fitChart.runsX));
+        // A straight line fitted to a straight line goes through every run.
+        const slope = (fitChart.lineY.at(-1) - fitChart.lineY[0]) / (fitChart.lineX.at(-1) - fitChart.lineX[0]);
+        fitChart.runsX.forEach((x, index) => assert.ok(Math.abs(fitChart.lineY[0] + slope * (x - fitChart.lineX[0]) - fitChart.runsY[index]) < 1e-6 * (1 + Math.abs(fitChart.runsY[index])), `run ${index} is off the line`));
         assert.ok((await evaluate(window, `document.querySelector('#fittedVersionEquation').textContent`)).startsWith('power = '));
         assert.ok((await evaluate(window, `document.querySelector('#fittedVersionEquation math-field').value`)).includes('u'), 'The chosen equation is drawn, reading u.');
         // An equation of your own, a u + b, fitted beside the others and listed with them by its name.
@@ -15328,6 +15339,8 @@ class Heater(Node):
         const line = await evaluate(window, `document.querySelector('#fittedCompareLines li').textContent`);
         assert.match(line, trPattern('cards.fitted.compareLine', { state: 'Heater · Power', difference: ANY, time: ANY }));
         await waitFor(window, `!document.querySelector('#fittedComparePlot').hidden && document.querySelector('#fittedComparePlot').data?.length === 3`, 'The comparison was not drawn.');
+        // A panel per state, on axes of its own: the two runs on one, their difference on another.
+        assert.deepEqual(await evaluate(window, `document.querySelector('#fittedComparePlot').data.map((trace) => trace.yaxis)`), ['y', 'y', 'y2']);
         // The lower plot is fitted minus live: rounding at most, for a straight line fitted to a straight line.
         const difference = await evaluate(window, `Math.max(...document.querySelector('#fittedComparePlot').data[2].y.map(Math.abs))`);
         assert.ok(difference < 1e-6, `Live and fitted differ by ${line}.`);

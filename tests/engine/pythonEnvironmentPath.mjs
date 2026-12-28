@@ -1,8 +1,8 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 // A Python given by its path (Settings › Providers › Python › Another…) runs a program with its own folder first on PATH, as activating
-// its conda or virtual environment would, so a package finds the programs installed beside it (OpenMC's `openmc`). Through the real
-// engine: an environment folder holding a link to this computer's Python and a program `konjugate-path-probe`; a node program gives 1
+// its conda or virtual environment would, so a package finds the programs installed beside it (a solver's command line). Through the
+// real engine: an environment folder holding a link to this computer's Python and a program `konjugate-path-probe`; a node program gives 1
 // when it finds the probe on PATH. With the folder's Python it does; with the interpreter found by name, it does not.
 //
 // Skipped on Windows, where linking a Python needs privileges. Run: node tests/engine/pythonEnvironmentPath.mjs [path/to/konjugateEngine]

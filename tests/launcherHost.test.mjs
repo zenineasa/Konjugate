@@ -681,16 +681,16 @@ test('programs are found on the PATH by name or by the name they begin with, and
     const second = mkdtempSync(join(tmpdir(), 'konjugate-programs-'));
     t.after(() => { rmSync(first, { recursive: true, force: true }); rmSync(second, { recursive: true, force: true }); });
     const program = (directory, name, mode = 0o755) => { writeFileSync(join(directory, name), '#!/bin/sh\nexit 7\n'); chmodSync(join(directory, name), mode); };
-    program(first, 'openfoam2512');
-    program(second, 'openfoam2506');
-    program(second, 'mpirun');
-    program(second, 'blockMesh', 0o644);
-    const { programs } = await findPrograms(['openfoam*', 'mpirun', 'blockMesh', 'openfoam', 'simpleFoam'], { pathValue: `${first}:${join(first, 'missing')}:${second}`, platform: 'darwin' });
-    assert.deepEqual(programs['openfoam*'], { found: true, paths: [join(first, 'openfoam2512'), join(second, 'openfoam2506')] });
-    assert.deepEqual(programs.mpirun, { found: true, paths: [join(second, 'mpirun')] });
-    assert.deepEqual(programs.blockMesh, { found: false, paths: [] }, 'A file that cannot be run is not a program.');
-    assert.deepEqual(programs.openfoam, { found: false, paths: [] }, 'Without * the name must match whole.');
-    assert.deepEqual(programs.simpleFoam, { found: false, paths: [] });
+    program(first, 'solver2512');
+    program(second, 'solver2506');
+    program(second, 'launcher');
+    program(second, 'mesher', 0o644);
+    const { programs } = await findPrograms(['solver*', 'launcher', 'mesher', 'solver', 'other'], { pathValue: `${first}:${join(first, 'missing')}:${second}`, platform: 'darwin' });
+    assert.deepEqual(programs['solver*'], { found: true, paths: [join(first, 'solver2512'), join(second, 'solver2506')] });
+    assert.deepEqual(programs.launcher, { found: true, paths: [join(second, 'launcher')] });
+    assert.deepEqual(programs.mesher, { found: false, paths: [] }, 'A file that cannot be run is not a program.');
+    assert.deepEqual(programs.solver, { found: false, paths: [] }, 'Without * the name must match whole.');
+    assert.deepEqual(programs.other, { found: false, paths: [] });
     for (const names of [[], ['../sh'], ['a b'], ['*'], Array.from({ length: maximumPrograms + 1 }, (_, index) => `p${index}`), 'sh']) {
         await assert.rejects(findPrograms(names, { pathValue: first }), /Name between 1 and/);
     }

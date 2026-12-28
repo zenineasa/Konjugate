@@ -39,10 +39,11 @@ export function partPorts(implementation) {
 }
 
 // Whether a part keeps something between steps, so a run must step it until its outputs settle: an FMU, a program in the older format
-// (which may keep members of its own), or a program whose description (describeProgram) declares memory or a clock.
+// (which may keep members of its own) unless its description says it remembers nothing (`remembers: false`, as describeNodeProgram
+// gives it), or a program whose description (describeProgram) declares memory or a clock.
 export function partNeedsSettling(implementation, description = null) {
     if (implementation?.kind === 'fmi') return true;
-    if ((implementation?.providerApiVersion ?? 2) === 1) return true;
+    if ((implementation?.providerApiVersion ?? 2) === 1) return description?.remembers !== false;
     return Boolean((description?.memory ?? []).length || description?.clock);
 }
 

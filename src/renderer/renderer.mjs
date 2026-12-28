@@ -23655,8 +23655,10 @@ function fittedPortUnits(implementation) {
     return { inputs: byKey(ports.inputs), outputs: byKey(ports.outputs) };
 }
 
-// Whether a part remembers between steps, from its source where the engine's description is not at hand (src/fittedBench.mjs).
+// Whether a part remembers between steps, from its source where the engine's description is not at hand (src/fittedBench.mjs); a plugin's
+// node program from what its description on the card said.
 function fittedPartRemembers(implementation) {
+    if (implementation.kind === 'plugin') return partNeedsSettling(implementation, pluginNodePorts.get(pluginNodePortsKey(implementation))?.answer ?? null);
     const source = implementation.source ?? '';
     const python = implementation.kind === 'python';
     return partNeedsSettling(implementation, { memory: ['python', 'cpp'].includes(implementation.kind) ? sourceMemory(implementation.kind, source) : [],

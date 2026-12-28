@@ -48,7 +48,8 @@ class Configured(NodeProvider):
     def describe(self):
         outputs = [ScalarPort(f"out{index}", f"Output {index}", "W") for index in range(self.count)]
         outputs += [ScalarPort("flag", "Flag", ""), ScalarPort("labelLength", "Label length", "")]
-        return NodeProviderDescription("test.configured", "Configured", [ScalarPort("drive", "Drive", "K")], outputs)
+        # A flag set stands in for settings under which the program keeps nothing between steps.
+        return NodeProviderDescription("test.configured", "Configured", [ScalarPort("drive", "Drive", "K")], outputs, remembers=not self.settings.get("flag", False))
     def initialize(self, context):
         if dict(context.settings) != self.settings: raise RuntimeError("initialize() was given other settings than describe()")
         if isinstance(self.settings.get("gain"), bool) or not isinstance(self.settings.get("gain"), (int, float)): raise RuntimeError("the gain did not arrive as a number")
@@ -83,6 +84,7 @@ public:
     konjugate::sdk::v1::NodeProviderDescription describe() const override {
         konjugate::sdk::v1::NodeProviderDescription description{"test.configured", "Configured", {{"drive", "Drive", "K"}}, {}};
         for (int index = 0; index < count_; ++index) description.outputs.push_back({"out" + std::to_string(index), "Output " + std::to_string(index), "W"});
+        description.remembers = count_ != 2; // two outputs stand in for settings under which it keeps nothing between steps
         return description;
     }
     void initialize(const konjugate::sdk::v1::InitializationContext& context) override {
@@ -175,6 +177,9 @@ try {
         const none = await describe(null);
         assert.equal(none.ok, true, JSON.stringify(none.problems));
         assert.deepEqual(none.outputs.map((port) => port.key), ['out0', 'flag', 'labelLength']);
+        // A program that keeps nothing between steps says so (a fitted version then samples it without settling); one that does says nothing.
+        assert.equal(four.remembers, false);
+        assert.equal(none.remembers, undefined);
         const nested = await describe({ count: { deep: 1 } });
         assert.equal(nested.ok, false);
         assert.match(nested.problems[0].message, /count/);
@@ -197,6 +202,7 @@ try {
         const report = JSON.parse(await readFile(join(directory, 'describeCpp.report.json'), 'utf8'));
         assert.equal(report.ok, true, JSON.stringify(report.problems));
         assert.deepEqual(report.outputs, [{ key: 'out0', name: 'Output 0', unit: 'W' }, { key: 'out1', name: 'Output 1', unit: 'W' }]);
+        assert.equal(report.remembers, false);
     }
 
     // A plugin's node programs (recommendation 1): installed as Extensions installs them, resolved by the desktop's resolver with a folder

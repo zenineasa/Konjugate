@@ -233,6 +233,8 @@ def _encode_node_handshake_response(description):
     # Said only when it declines checkpoints, so a program that keeps its state answers as before.
     if not getattr(description, "checkpoints", True):
         ports["checkpoints"] = False
+    if not getattr(description, "remembers", True):
+        ports["remembers"] = False
     payload += _encode_length_delimited(10, json.dumps(ports, separators=(",", ":")))
     return _encode_length_delimited(1, payload)
 

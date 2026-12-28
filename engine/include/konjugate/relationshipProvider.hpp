@@ -37,6 +37,9 @@ struct NodeProviderDescription {
     // on, its checkpoints keep no state for it, and continuing, forking or extending from one is refused, naming its node
     // (docs/proposals/solverPlugins.md, recommendation 4).
     bool checkpoints = true;
+    // False for a program whose outputs at a step are a function of that step's inputs alone, keeping nothing between steps but what its
+    // last calculation gave: Make a fitted version... then runs it for one step a sample instead of until its outputs settle.
+    bool remembers = true;
 };
 
 // A node program's settings (docs/proposals/solverPlugins.md, recommendation 2): what its node's `implementation.settings` holds, as a

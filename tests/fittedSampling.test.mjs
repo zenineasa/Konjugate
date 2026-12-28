@@ -109,6 +109,11 @@ test('a bench is the part alone, every input a value, each fitted output an Upda
     assert.ok(!partNeedsSettling(document.nodes[0].implementation));
     assert.ok(partNeedsSettling(document.nodes[0].implementation, { memory: [{ name: 'held' }] }));
     assert.ok(partNeedsSettling({ kind: 'fmi' }));
+    // A program in the older format settles unless its description says it remembers nothing.
+    const plugin = { kind: 'plugin', providerApiVersion: 1 };
+    assert.ok(partNeedsSettling(plugin));
+    assert.ok(partNeedsSettling(plugin, { ok: true, inputs: [], outputs: [] }));
+    assert.ok(!partNeedsSettling(plugin, { ok: true, inputs: [], outputs: [], remembers: false }));
     assert.throws(() => benchDocument(document, { kind: 'node', nodeId: 1 }, {}), /no value for input temperature/);
     // Settled when every output changed by at most the tolerance over the window.
     const result = { samples: [0, 1, 2, 3].map((time) => ({ time, states: [{ stateId: outputs[0].stateId, value: time < 2 ? time : 2 + 1e-9 * time }] })) };

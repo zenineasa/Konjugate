@@ -110,6 +110,9 @@ class NodeProviderDescription:
     # False for a program that cannot keep its state in a checkpoint (a solver whose state is fields on disk): the run goes on, its
     # checkpoints keep no state for it, and continuing, forking or extending from one is refused, naming its node.
     checkpoints: bool = True
+    # False for a program whose outputs at a step are a function of that step's inputs alone, keeping nothing between steps but what its
+    # last calculation gave: Make a fitted version... then runs it for one step a sample instead of until its outputs settle.
+    remembers: bool = True
 
 
 class NodeOutputCollector:

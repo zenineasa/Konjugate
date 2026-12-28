@@ -372,6 +372,7 @@ extern "C" KONJUGATE_IN_PROCESS_EXPORT const char* konjugate_in_process_node_por
         appendPorts(json, shimState.description.outputs);
         // Said only when it declines, so a program that keeps its state answers as before.
         if (!shimState.description.checkpoints) json += ",\"checkpoints\":false";
+        if (!shimState.description.remembers) json += ",\"remembers\":false";
         json += '}';
         shimState.portsJson = std::move(json);
     }

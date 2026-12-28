@@ -3892,6 +3892,8 @@
     "launcher.file.unknownReason": "1f2249ff8dc35a61dfee330ed17c7758",
     "launcher.file.unreadable": "0df2fffd8a6db80be32a4a8aa4cab23a",
     "launcher.file.wrongKind": "080442c7a23de0a52c02c967dd664bdf",
+    "launcher.folder.nothingMatched": "b9dc0e2593aa41a2139d872bd98f8973",
+    "launcher.folder.tooMuch": "286a44ac70cfbbf3c7996856458c4716",
     "launcher.importFirst": "05d806bf8c71935267f174188d5317e0",
     "launcher.inferenceUnavailable": "05a0d19ba9e112703041b0efe0e3b731",
     "launcher.progress.baseline": "eb0a0c3eeca9ce5ea2b22baf2a34ea2b",

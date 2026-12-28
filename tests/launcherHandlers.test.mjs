@@ -256,6 +256,65 @@ test('chosen files are read once chosen, listed by role, cleared one by one, and
     assert.equal((await ask('launcherGetManifest', {})).files.data, undefined);
 });
 
+// A folder role (requires folderInputs): a folder is chosen, the files in it its include patterns match are read, named by their path in the
+// folder, and the importer is given them with the folder's path, so a model can name the folder (docs/proposals/solverPlugins.md, stages 3 and 4).
+test('a folder role reads the files its patterns match from a chosen folder or a sample folder, and the importer is given the folder', async (t) => {
+    const withFolder = (value) => ({
+        ...value, requires: [...value.requires, 'folderInputs'],
+        contributes: { ...value.contributes, importers: [...value.contributes.importers, { importerId: 'case', name: 'Case', entry: 'echoImporter.mjs', files: [
+            { role: 'model', label: 'Model folder', required: true, folder: true, include: ['*.xml', 'system/**/*Dict'], sample: 'samples/case' }
+        ] }] }
+    });
+    const { ask, directory, addonDirectory, dialogAnswers, fake } = await openedLauncher(t, { change: withFolder });
+    const folder = join(directory, 'pinCell');
+    await mkdir(join(folder, 'system', 'deep'), { recursive: true });
+    await mkdir(join(folder, 'results'));
+    await writeFile(join(folder, 'settings.xml'), '<settings/>');
+    await writeFile(join(folder, 'geometry.xml'), '<geometry/>');
+    await writeFile(join(folder, 'system', 'controlDict'), 'endTime 1;');
+    await writeFile(join(folder, 'system', 'deep', 'fvDict'), 'x');
+    await writeFile(join(folder, 'results', 'statepoint.xml.h5'), 'big');
+    await writeFile(join(folder, 'notes.txt'), 'not read');
+
+    assert.deepEqual((await ask('launcherGetManifest', {})).importers[1].files.map((file) => [file.role, file.folder, file.hasSample]), [['model', true, true]]);
+    dialogAnswers.push({ canceled: false, filePaths: [folder] });
+    const chosen = await ask('launcherChooseFile', { importerId: 'case', role: 'model' });
+    assert.deepEqual(fake.dialogOptions.properties, ['openDirectory']);
+    assert.deepEqual(chosen, { ok: true, chosen: true, name: 'pinCell', names: ['geometry.xml', 'settings.xml', 'system/controlDict', 'system/deep/fvDict'], bytes: 33, folder: 'pinCell' });
+    const listed = (await ask('launcherGetManifest', {})).files.model;
+    assert.deepEqual(listed.map((file) => [file.name, file.folder]), [['geometry.xml', 'pinCell'], ['settings.xml', 'pinCell'], ['system/controlDict', 'pinCell'], ['system/deep/fvDict', 'pinCell']], 'The window sees the folder\'s name, never its path.');
+
+    const imported = await ask('launcherRunImport', { importerId: 'case' });
+    assert.equal(imported.ok, true);
+    assert.deepEqual(imported.data.files.map((file) => [file.name, file.folder]), listed.map((file) => [file.name, folder]));
+    assert.equal(imported.data.files[1].text, '<settings/>');
+
+    await writeFile(join(folder, 'settings.xml'), '<settings particles="10"/>');
+    assert.deepEqual(await ask('launcherReloadFiles', { importerId: 'case' }), { ok: true, changed: 1, missing: [] }, 'A file of the folder that changed is read again.');
+
+    const empty = join(directory, 'empty');
+    await mkdir(empty);
+    await writeFile(join(empty, 'readme.md'), 'nothing');
+    dialogAnswers.push({ canceled: false, filePaths: [empty] });
+    assert.deepEqual(await ask('launcherChooseFile', { importerId: 'case', role: 'model' }), { ok: false, message: 'empty has none of the files this toolbox reads (*.xml, system/**/*Dict). Choose the folder that holds them.' });
+    assert.equal((await ask('launcherGetManifest', {})).files.model.length, 4, 'A folder that could not be read leaves the one chosen before.');
+
+    const crowded = join(directory, 'crowded');
+    await mkdir(crowded);
+    for (let index = 0; index <= 400; index += 1) await writeFile(join(crowded, `part${index}.xml`), '<a/>');
+    dialogAnswers.push({ canceled: false, filePaths: [crowded] });
+    assert.deepEqual(await ask('launcherChooseFile', { importerId: 'case', role: 'model' }), { ok: false, message: 'The files crowded holds that this toolbox reads are more than it takes: at most 400 files and 64 MB together. Choose the folder of one case or model.' });
+
+    await ask('launcherClearFile', { importerId: 'case', role: 'model', name: 'settings.xml' });
+    assert.equal((await ask('launcherGetManifest', {})).files.model, undefined, 'Clearing a folder role clears the whole folder.');
+
+    await mkdir(join(addonDirectory, 'samples', 'case'), { recursive: true });
+    await writeFile(join(addonDirectory, 'samples', 'case', 'materials.xml'), '<materials/>');
+    assert.equal((await ask('launcherUseSample', { importerId: 'case' })).ok, true);
+    const sample = await ask('launcherRunImport', { importerId: 'case' });
+    assert.deepEqual(sample.data.files.map((file) => [file.name, file.folder]), [['materials.xml', join(addonDirectory, 'samples', 'case')]], 'A sample folder is named where the package is installed.');
+});
+
 test('a fetch reaches only the listed hosts, and a fetched file can be kept in the add-on\'s cache', async (t) => {
     let fetches = 0;
     const { ask } = await openedLauncher(t, { deps: { fetchImpl: async (url) => { fetches += 1; return new Response(`answer ${fetches} from ${new URL(url).pathname}`); } } });

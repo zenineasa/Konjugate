@@ -46,6 +46,8 @@
     "launcher.file.unknownReason": "不明な理由",
     "launcher.file.unreadable": "{file} を読み取れませんでした（{reason}）。選び直してください。",
     "launcher.file.wrongKind": "{file} は保持しませんでした。ここで保持するのは {kinds} ファイルだけです。",
+    "launcher.folder.nothingMatched": "{folder} には、このツールボックスが読むファイル（{patterns}）がありません。それらを含むフォルダーを選んでください。",
+    "launcher.folder.tooMuch": "{folder} の中でこのツールボックスが読むファイルが、受け付けられる量を超えています（最大 {files} ファイル、合計 {size} MB）。1 つのケースまたはモデルのフォルダーを選んでください。",
     "launcher.importFirst": "先にデータをインポートしてください。",
     "launcher.inferenceUnavailable": "推論エンジンを利用できません。",
     "launcher.progress.baseline": "ベースラインを実行中…",

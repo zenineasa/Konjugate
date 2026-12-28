@@ -13,6 +13,7 @@ import {
     checkRunLength, baselineRunTime, ensureBaseline,
     addressAllowed, applyOverrides, buildRunManifest, composeBranchSamples, decodeText, extractSeries, fetchAllowed, safeFileName, resolveInterventions, resultsToCsv, runImporter, runScenarioBranches, sha256
 } from '../src/launcherHost.mjs';
+import { folderPathMatcher } from '../src/launcherImport.mjs';
 
 const fixtureDirectory = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'launcher');
 
@@ -113,6 +114,30 @@ test('a launcher file role may accept several files and list several samples', (
     const manifest = launcher();
     Object.assign(manifest.contributes.importers[0].files[0], { multiple: true, sample: ['samples/a.csv', 'samples/b.csv'] });
     assert.equal(validateAddonManifest(manifest).kind, 'launcher');
+});
+
+test('a folder role needs folderInputs and include patterns inside the folder, and is neither binary nor multiple', () => {
+    const withRole = (role, requires = ['folderInputs']) => {
+        const manifest = launcher();
+        manifest.requires = requires;
+        manifest.contributes.importers[0].files = [{ role: 'model', label: 'Model', ...role }];
+        return manifest;
+    };
+    assert.equal(validateAddonManifest(withRole({ folder: true, include: ['*.xml', 'system/**/*Dict'], sample: 'samples/pinCell' })).kind, 'launcher');
+    assert.throws(() => validateAddonManifest(withRole({ folder: true, include: ['*.xml'] }, [])), /must list folderInputs/);
+    assert.throws(() => validateAddonManifest(withRole({ folder: 'yes', include: ['*.xml'] })), /folder must be true or false/);
+    assert.throws(() => validateAddonManifest(withRole({ folder: true, multiple: true, include: ['*.xml'] })), /neither binary nor multiple/);
+    assert.throws(() => validateAddonManifest(withRole({ folder: true, binary: true, include: ['*.xml'] })), /neither binary nor multiple|binary importer file/);
+    for (const include of [undefined, [], ['../up.xml'], ['/abs.xml'], ['a\\b'], ['a//b'], [3]]) {
+        assert.throws(() => validateAddonManifest(withRole({ folder: true, include })), /needs include/, JSON.stringify(include));
+    }
+    assert.throws(() => validateAddonManifest(withRole({ folder: true, include: ['*.xml'], sample: ['a', 'b'] })), /sample is one folder/);
+});
+
+test('a folder role\'s patterns match paths inside the folder: * within a name, ** across folders', () => {
+    const matches = folderPathMatcher(['*.xml', 'system/**/*Dict', 'constant/polyMesh/**']);
+    for (const path of ['settings.xml', 'system/controlDict', 'system/a/b/fvDict', 'constant/polyMesh/points', 'constant/polyMesh/sets/x']) assert.ok(matches(path), path);
+    for (const path of ['results/statepoint.xml', 'settings.xml.h5', 'system/controlDictX', 'constant/transportProperties', 'aXml']) assert.equal(matches(path), false, path);
 });
 
 test('a scenario can take values or paths of values that the window supplies', () => {
@@ -407,6 +432,14 @@ test('a saved session gives back the inputs its launcher still declares, as pend
     assert.equal(restored[0].file.bytes, 2);
     assert.equal(sessionInputs(null, importers), null);
     assert.equal(sessionInputs({ version: 2, inputs: [] }, importers), null, 'an entry of a version this host does not know is left alone');
+});
+
+test('a folder role\'s files keep their folder in the session, as the model built from them names it, and never their own paths', () => {
+    const entry = buildSessionEntry({ addon: { version: '1.0.0' }, window: {}, inputs: [{ role: 'model', name: 'system/controlDict', folder: '/cases/channel', path: '/cases/channel/system/controlDict', text: 'x', sha256: 'h', bytes: 1 }] });
+    assert.equal(entry.inputs[0].folder, '/cases/channel');
+    assert.equal(entry.inputs[0].path, undefined);
+    const restored = sessionInputs(entry, [{ importerId: 'case', files: [{ role: 'model', folder: true, include: ['**'] }] }]);
+    assert.deepEqual(restored.map((item) => [item.key, item.file.folder]), [['model::system/controlDict', '/cases/channel']]);
 });
 
 test('a launcher may ask for project.data and require projectSession', () => {

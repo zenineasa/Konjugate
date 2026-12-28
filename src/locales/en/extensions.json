@@ -39,6 +39,8 @@
     "launcher.file.gone": "{file} could not be read: it is no longer where it was chosen. Choose it again.",
     "launcher.file.notAllowed": "{file} could not be read: Konjugate is not allowed to read that folder. {platform, select, mac {On macOS, allow it under System Settings, Privacy & Security, Files and Folders, or move the file to a folder it may read, and choose it again.} other {Allow it to read the folder, or move the file where it may, and choose it again.}}",
     "launcher.file.tooLarge": "{file} is larger than the {size} MB limit.",
+    "launcher.folder.tooMuch": "The files {folder} holds that this toolbox reads are more than it takes: at most {files} files and {size} MB together. Choose the folder of one case or model.",
+    "launcher.folder.nothingMatched": "{folder} has none of the files this toolbox reads ({patterns}). Choose the folder that holds them.",
     "launcher.file.tooLargeHere": "{file} could not be read here: it may be too large for this device''s memory, or it was moved. Choose it again.",
     "launcher.file.tooLargeTogether": "These files come to {total, number} MB, more than the {size} MB they may come to together.",
     "launcher.file.unknownReason": "unknown reason",

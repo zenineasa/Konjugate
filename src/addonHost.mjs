@@ -48,10 +48,15 @@ export const maximumVisualizerDataBytes = 1024 * 1024;
 // importProgress: an importer may say how far it has got (helpers.progress), and the window hears it with onProgress.
 // storedFiles: a launcher with files.store keeps large files for the user (downloaded, or brought in from disk) and
 // gives them to its importer as binary inputs (addonFileStore.mjs).
+// folderInputs: an importer file role may be a folder (`folder: true`): the person chooses a folder, the files in it that match the role's
+// `include` patterns are given to the importer, each named by its path inside the folder and carrying the folder's own path, so a model can
+// name the folder (a plugin node's folder setting, say: docs/proposals/solverPlugins.md, stages 3 and 4).
 // resumableDownloads: a download that stops is kept, and downloading the same address again continues it (downloadFile
 // takes `fresh` to start over; its progress says `resumedFrom`); partialDownloads() lists those kept and
 // discardPartialDownload(id) gives one up.
-export const launcherFeatures = new Set(['scenarioOverrides', 'runRecord', 'projectSession', 'parameterSchedules', 'scenarioForkTime', 'baselineRun', 'suppliedPerParameter', 'fetchCache', 'keepSession', 'openLink', 'scenarioEveryBackend', 'binaryInputs', 'multipleBinaryInputs', 'importProgress', 'storedFiles', 'nodeProviderInputs', 'pythonCheck', 'algebraicRelationships', 'resumableDownloads']);
+// A folder role's include pattern: a relative path of names, `*` standing for any name or part of one and `**` for any folders.
+const folderPatternAllowed = (pattern) => pattern.length <= 200 && !pattern.startsWith('/') && !pattern.includes('\\') && pattern.split('/').every((segment) => segment && segment !== '.' && segment !== '..');
+export const launcherFeatures = new Set(['scenarioOverrides', 'runRecord', 'projectSession', 'parameterSchedules', 'scenarioForkTime', 'baselineRun', 'suppliedPerParameter', 'fetchCache', 'keepSession', 'openLink', 'scenarioEveryBackend', 'binaryInputs', 'multipleBinaryInputs', 'importProgress', 'storedFiles', 'nodeProviderInputs', 'pythonCheck', 'algebraicRelationships', 'resumableDownloads', 'folderInputs']);
 const launcherPermissions = new Set(['data.import', 'scenario.run', 'model.open', 'results.export', 'pages.open', 'analysis.infer', 'network.fetch', 'project.data', 'links.open', 'files.store', 'component.save']);
 const contributionIdPattern = /^[a-z][A-Za-z0-9]*$/;
 
@@ -117,6 +122,15 @@ export function validateLauncherManifest(manifest) {
             // into text files of its other roles: it has no sample and is not kept with a session.
             if (file.binary !== undefined && typeof file.binary !== 'boolean') throw new Error('A launcher importer file\'s binary must be true or false.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
             if (file.binary && (file.sample !== undefined || file.required)) throw new Error('A binary importer file is optional, with no sample.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (file.folder !== undefined && typeof file.folder !== 'boolean') throw new Error('A launcher importer file\'s folder must be true or false.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            if (file.folder) {
+                if (!(manifest.requires ?? []).includes('folderInputs')) throw new Error('A launcher with a folder role must list folderInputs in requires.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+                if (file.binary || file.multiple) throw new Error('A folder role is neither binary nor multiple: the folder\'s files are given together.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+                if (!Array.isArray(file.include) || !file.include.length || file.include.some((pattern) => typeof pattern !== 'string' || !folderPatternAllowed(pattern))) {
+                    throw new Error('A folder role needs include: a list of paths inside the folder, with * for any name and ** for any folders.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+                }
+                if (Array.isArray(file.sample)) throw new Error('A folder role\'s sample is one folder inside the package.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
+            }
             for (const sample of file.sample === undefined ? [] : [file.sample].flat()) safeRelativePath(sample, 'importer sample', null);
             if (Array.isArray(file.sample) && !file.multiple) throw new Error('Only a file role that accepts several files can list several samples.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         }

@@ -296,12 +296,13 @@ test('an invalid example contribution is rejected', () => {
     rejects({ thumbnail: '../escape.png' }, {}, /Unsafe|unsafe|missing/);
 });
 
-function launcherArchive(files) {
+function launcherArchive(files, roles = [{ role: 'rooms', label: 'Rooms', sample: 'samples/rooms.csv' }], requires) {
     const manifest = {
         addonId: 'example.helloWorld', name: 'Hello Launcher', version: '0.1.0', apiVersion: 1, kind: 'launcher', entry: 'index.html', permissions: ['data.import', 'pages.open'],
+        ...(requires ? { requires } : {}),
         contributes: {
             toolstrip: [{ commandId: 'openStart', label: 'Hello', tooltip: 'Open', symbol: 'H', when: 'always', contexts: [] }],
-            importers: [{ importerId: 'rooms', name: 'Rooms', entry: 'importers/rooms.mjs', files: [{ role: 'rooms', label: 'Rooms', sample: 'samples/rooms.csv' }] }],
+            importers: [{ importerId: 'rooms', name: 'Rooms', entry: 'importers/rooms.mjs', files: roles }],
             pages: [{ pageId: 'help', label: 'Help', entry: 'help/help.html' }]
         }
     };
@@ -315,6 +316,13 @@ test('a launcher package must contain every file its manifest declares', () => {
         const { [missing]: _removed, ...rest } = complete;
         assert.throws(() => inspectPackageArchive(launcherArchive(rest), { extension: '.kja' }), /does not contain|missing/i, `dropping ${missing}`);
     }
+});
+
+test('a launcher\'s folder role sample is a folder in the archive with files in it', () => {
+    const folderRole = [{ role: 'model', label: 'Model', folder: true, include: ['*.xml'], sample: 'samples/pinCell' }];
+    const base = { 'index.html': '<!doctype html>', 'importers/rooms.mjs': 'export default 1', 'help/help.html': '<p>' };
+    assert.equal(inspectPackageArchive(launcherArchive({ ...base, 'samples/pinCell/settings.xml': '<settings/>' }, folderRole, ['folderInputs']), { extension: '.kja' }).contributionManifest.kind, 'launcher');
+    assert.throws(() => inspectPackageArchive(launcherArchive({ ...base, 'samples/pinCellar.xml': '<a/>' }, folderRole, ['folderInputs']), { extension: '.kja' }), (error) => error.key === 'packages.launcherFile');
 });
 
 // ---- Publisher signing (see docs/registry.md) ----------------------------------------------------

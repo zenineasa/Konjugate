@@ -46,6 +46,8 @@
     "launcher.file.unknownReason": "raison inconnue",
     "launcher.file.unreadable": "{file} n’a pas pu être lu ({reason}). Choisissez-le de nouveau.",
     "launcher.file.wrongKind": "{file} n’a pas été conservé : seuls les fichiers {kinds} sont conservés ici.",
+    "launcher.folder.nothingMatched": "{folder} ne contient aucun des fichiers que lit cette boîte à outils ({patterns}). Choisissez le dossier qui les contient.",
+    "launcher.folder.tooMuch": "Les fichiers de {folder} que lit cette boîte à outils dépassent ce qu’elle accepte : au plus {files} fichiers et {size} Mo au total. Choisissez le dossier d’un seul cas ou modèle.",
     "launcher.importFirst": "Importez d’abord vos données.",
     "launcher.inferenceUnavailable": "Le moteur d’inférence n’est pas disponible.",
     "launcher.progress.baseline": "Simulation de référence en cours…",

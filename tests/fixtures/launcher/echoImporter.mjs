@@ -8,6 +8,10 @@ export default async function importData({ files, helpers, options }) {
         const derived = options?.derive ?? [{ role: 'data', name: 'from-extract.csv', text: `bytes,sum\n${binary.data.length},${total}\n`, source: binary.name }];
         return { ok: true, data: { bytes: binary.data.length, isBytes: binary.data instanceof Uint8Array, text: binary.text ?? null }, derived, report: { errors: [], warnings: [], summary: {} } };
     }
+    // A folder role's files: what the importer is given of them (docs/addonDevelopment.md, folderInputs).
+    if (files.some((file) => file.folder)) {
+        return { ok: true, data: { files: files.map(({ role, name, text, folder }) => ({ role, name, text, folder })) }, report: { errors: [], warnings: [], summary: {} } };
+    }
     const text = files.find((file) => file.role === 'data')?.text ?? '';
     if (text.startsWith('boom')) throw new Error('boom');
     if (text.startsWith('progress')) {

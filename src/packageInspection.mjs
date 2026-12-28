@@ -258,12 +258,18 @@ function checkContributionManifest(packageManifest, contributionManifest, files)
             // time and not the first time a user clicks it.
             const declared = [
                 contributionManifest.entry,
-                ...(contributionManifest.contributes.importers ?? []).flatMap((importer) => [importer.entry, ...importer.files.flatMap((file) => [file.sample].flat()).filter(Boolean)]),
+                ...(contributionManifest.contributes.importers ?? []).flatMap((importer) => [importer.entry, ...importer.files.filter((file) => !file.folder).flatMap((file) => [file.sample].flat()).filter(Boolean)]),
                 ...(contributionManifest.contributes.pages ?? []).map((page) => page.entry)
             ];
             for (const path of declared) {
                 safeArchivePath(path);
                 if (!files[path]) throw new PackageArchiveError('packages.launcherFile', { path }, 'MISSING_ENTRY');
+            }
+            // A folder role's sample is a folder in the archive, with files in it.
+            for (const file of (contributionManifest.contributes.importers ?? []).flatMap((importer) => importer.files.filter((item) => item.folder && item.sample))) {
+                safeArchivePath(file.sample);
+                const prefix = `${file.sample.replace(/\/+$/, '')}/`;
+                if (!Object.keys(files).some((path) => path.startsWith(prefix))) throw new PackageArchiveError('packages.launcherFile', { path: file.sample }, 'MISSING_ENTRY');
             }
         }
     } else {

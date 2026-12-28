@@ -7,9 +7,9 @@
 
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { windowShowOption } from './drivenWindows.mjs';
@@ -23,7 +23,7 @@ import { applyOverrides, baselineRunTime, checkForkTime, checkRunLength, compose
 import { binaryChoice, maximumBinaryInputBytes, maximumBinaryTotalBytes, storedFileKinds } from './launcherFiles.mjs';
 import { attachAddonData, buildSessionEntry, sessionInputs as sessionInputsWith } from './launcherSession.mjs';
 import { formatList, LocalizedError, localizedMessage, t } from './i18n.mjs';
-import { addressAllowed, checkAddress, checkedDerived, checkedImporterResult, checkedProgress, decodeText, fetchTimeoutMilliseconds, importedComponentFileName, importerInputs, maximumFetchBytes, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
+import { addressAllowed, checkAddress, checkedDerived, checkedImporterResult, checkedProgress, decodeText, fetchTimeoutMilliseconds, folderPathMatcher, importedComponentFileName, importerInputs, maximumFetchBytes, maximumFetchedTextBytes, maximumInputBytes, maximumOptionsBytes, safeFileName } from './launcherImport.mjs';
 // Re-exported so what imported them from here still can.
 export { addressAllowed, checkedDerived, checkedProgress, decodeText, importerInputs, safeFileName };
 export { resultsToCsv };
@@ -122,6 +122,40 @@ export function runImporter({ addonDirectory, importer, files, options = {}, tim
         });
         worker.once('error', (error) => { settled = true; clearTimeout(timer); reject(new LocalizedError('webAddons.importerFailed', { reason: error.message })); });
     });
+}
+
+// A folder role's files (`folder: true`, with `requires: ["folderInputs"]`): every file under `folder` whose path inside it, with forward
+// slashes, matches the role's include patterns, read as text, the deepest eight folders down and symbolic links followed. At most
+// maximumFolderFiles files of maximumInputBytes each and maximumFolderBytes together, so a case folder with gigabytes of results in it
+// reads only what was asked for, and a pattern that would read too much says so. Each entry carries the folder's path, which the
+// importer may write into the model (a plugin node's folder setting).
+export const maximumFolderFiles = 400;
+export const maximumFolderBytes = 64 * 1024 * 1024;
+export async function readFolderRole(folder, file) {
+    const matches = folderPathMatcher(file.include);
+    const found = [];
+    let total = 0;
+    const walk = async (directory, depth) => {
+        for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
+            const path = join(directory, entry.name);
+            const inside = relative(folder, path).split(sep).join('/');
+            const kind = entry.isSymbolicLink() ? await stat(path).catch(() => null) : entry;
+            if (!kind) continue;
+            if (kind.isDirectory()) {
+                if (depth < 8) await walk(path, depth + 1);
+                continue;
+            }
+            if (!kind.isFile() || !matches(inside)) continue;
+            const bytes = await readFile(path);
+            if (bytes.length > maximumInputBytes) throw new LocalizedError('launcher.file.tooLarge', { file: inside, size: maximumInputBytes / 1024 / 1024 });
+            total += bytes.length;
+            if (found.length >= maximumFolderFiles || total > maximumFolderBytes) throw new LocalizedError('launcher.folder.tooMuch', { folder: basename(folder), files: maximumFolderFiles, size: maximumFolderBytes / 1024 / 1024 });
+            found.push({ role: file.role, name: inside, folder, path, ...decodeText(bytes), sha256: sha256(bytes), bytes: bytes.length, sample: false });
+        }
+    };
+    await walk(folder, 0);
+    if (!found.length) throw new LocalizedError('launcher.folder.nothingMatched', { folder: basename(folder), patterns: file.include.join(', ') });
+    return found.sort((first, second) => first.name.localeCompare(second.name));
 }
 
 // Why a chosen file could not be read, in words a user can act on: gone, not allowed (macOS keeps Desktop, Documents
@@ -372,16 +406,17 @@ export function registerLauncherHandlers(deps) {
             network: { hosts: manifest.network?.hosts ?? [] },
             importers: (contributes.importers ?? []).map(({ importerId, name, guide, files }) => ({
                 importerId, name, guide: guide ?? null,
-                files: files.map(({ role, label, required = false, description = '', accept = ['csv'], sample, multiple = false, binary = false }) => ({ role, label, required, description, accept, multiple, binary, hasSample: Boolean(sample) }))
+                files: files.map(({ role, label, required = false, description = '', accept = ['csv'], sample, multiple = false, binary = false, folder = false }) => ({ role, label, required, description, accept, multiple, binary, ...(folder ? { folder: true } : {}), hasSample: Boolean(sample) }))
             })),
             scenarios: (contributes.scenarios ?? []).map(({ scenarioId, name, description, forkAt, runTime, choose, effects, interventions }) => ({ scenarioId, name, description, forkAt, runTime, choose: choose ?? null, effects: effects ?? [], interventions: (interventions ?? []).map(({ parameter, target, value, fractionOfMaximum, at, duration }) => ({ parameter, target, value: value ?? null, fractionOfMaximum: fractionOfMaximum ?? null, at: at ?? 0, duration: duration ?? 0 })) })),
             pages: (contributes.pages ?? []).map(({ pageId, label }) => ({ pageId, label })),
             // One entry per role; a role that accepts several files lists them all.
             files: (() => {
                 const chosen = {};
-                const multiple = new Set((contributes.importers ?? []).flatMap((importer) => importer.files.filter((file) => file.multiple).map((file) => file.role)));
+                const multiple = new Set((contributes.importers ?? []).flatMap((importer) => importer.files.filter((file) => file.multiple || file.folder).map((file) => file.role)));
                 for (const file of workspace.pending.values()) {
-                    const summary = { name: file.name, bytes: file.bytes, sample: file.sample, fetched: Boolean(file.url), ...(file.binary ? { binary: true } : {}), ...(file.source ? { derivedFrom: file.source } : {}) };
+                    // A folder's files say the folder's name, never its path.
+                    const summary = { name: file.name, bytes: file.bytes, sample: file.sample, fetched: Boolean(file.url), ...(file.binary ? { binary: true } : {}), ...(file.source ? { derivedFrom: file.source } : {}), ...(file.folder ? { folder: basename(file.folder) } : {}) };
                     if (multiple.has(file.role)) (chosen[file.role] ??= []).push(summary);
                     else chosen[file.role] = summary;
                 }
@@ -392,13 +427,24 @@ export function registerLauncherHandlers(deps) {
     }));
 
     // A pending file is kept under its role, or under role and name for a role that accepts several files.
-    const pendingKey = (file, name) => (file.multiple ? `${file.role}::${name}` : file.role);
+    const pendingKey = (file, name) => (file.multiple || file.folder ? `${file.role}::${name}` : file.role);
     const dropRole = (workspace, file) => { for (const [key, item] of workspace.pending) if (item.role === file.role) workspace.pending.delete(key); };
 
     ipcMain.handle('launcherChooseFile', guarded(async ({ addon, workspace, projectWindow, state }, { importerId, role }) => {
         needs(addon, 'data.import');
         const importer = declared(addon.manifest.contributes?.importers, 'importerId', importerId, 'importer');
         const file = declared(importer.files, 'role', role, 'file role');
+        if (file.folder) {
+            // A folder: the files in it the role asks for, read now, replacing the role's earlier folder.
+            const picked = await dialog.showOpenDialog(state.launcherWindow, { title: file.label, properties: ['openDirectory'] });
+            if (picked.canceled || !picked.filePaths.length) return { chosen: false };
+            const entries = await readFolderRole(picked.filePaths[0], file);
+            dropRole(workspace, file);
+            for (const entry of entries) workspace.pending.set(pendingKey(file, entry.name), entry);
+            workspace.imported = null;
+            await releaseRuns(workspace);
+            return { chosen: true, name: basename(picked.filePaths[0]), names: entries.map((entry) => entry.name), bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0), folder: basename(picked.filePaths[0]) };
+        }
         const extensions = file.accept ?? ['csv'];
         const chosen = await dialog.showOpenDialog(state.launcherWindow, {
             title: file.label, properties: file.multiple ? ['openFile', 'multiSelections'] : ['openFile'], filters: [{ name: extensions.join(', ').toUpperCase(), extensions }]
@@ -433,7 +479,7 @@ export function registerLauncherHandlers(deps) {
         needs(addon, 'data.import');
         const importer = declared(addon.manifest.contributes?.importers, 'importerId', importerId, 'importer');
         const file = declared(importer.files, 'role', role, 'file role');
-        if (file.multiple && typeof name === 'string') workspace.pending.delete(pendingKey(file, name));
+        if (file.multiple && !file.folder && typeof name === 'string') workspace.pending.delete(pendingKey(file, name));
         else dropRole(workspace, file);
         workspace.imported = null;
         await releaseRuns(workspace);
@@ -445,6 +491,11 @@ export function registerLauncherHandlers(deps) {
         const importer = declared(addon.manifest.contributes?.importers, 'importerId', importerId, 'importer');
         workspace.pending.clear();
         for (const file of importer.files.filter((item) => item.sample)) {
+            // A folder role's sample is a folder inside the package: the model built from it names that folder, in the installed package.
+            if (file.folder) {
+                for (const entry of await readFolderRole(insidePackage(addon, file.sample), file)) workspace.pending.set(pendingKey(file, entry.name), { ...entry, sample: true });
+                continue;
+            }
             for (const sample of [file.sample].flat()) {
                 const bytes = await readFile(insidePackage(addon, sample));
                 workspace.pending.set(pendingKey(file, basename(sample)), { role: file.role, name: basename(sample), ...decodeText(bytes), sha256: sha256(bytes), bytes: bytes.length, sample: true });
@@ -676,7 +727,7 @@ export function registerLauncherHandlers(deps) {
         if (JSON.stringify(options ?? {}).length > maximumOptionsBytes) throw new Error('The options are larger than the host accepts.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
         const files = [];
         for (const file of importerInputs(workspace.pending.values(), roles, options)) {
-            if (!file.binary) { files.push({ role: file.role, name: file.name, text: file.text, encoding: file.encoding }); continue; }
+            if (!file.binary) { files.push({ role: file.role, name: file.name, text: file.text, encoding: file.encoding, ...(file.folder ? { folder: file.folder } : {}) }); continue; }
             // A binary input is read now, into memory of its own, and handed over to the importer.
             let bytes;
             try { bytes = await readFile(file.path); } catch (error) { throw new Error(unreadableFile(file.name, error)); }

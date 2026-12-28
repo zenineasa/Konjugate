@@ -46,6 +46,8 @@
     "launcher.file.unknownReason": "motivo sconosciuto",
     "launcher.file.unreadable": "Impossibile leggere {file} ({reason}). Sceglierlo di nuovo.",
     "launcher.file.wrongKind": "{file} non è stato conservato: qui si conservano solo file {kinds}.",
+    "launcher.folder.nothingMatched": "{folder} non contiene nessuno dei file che questa toolbox legge ({patterns}). Scegli la cartella che li contiene.",
+    "launcher.folder.tooMuch": "I file di {folder} che questa toolbox legge sono più di quanti ne accetta: al massimo {files} file e {size} MB in tutto. Scegli la cartella di un solo caso o modello.",
     "launcher.importFirst": "Importare prima i propri dati.",
     "launcher.inferenceUnavailable": "Il motore di inferenza non è disponibile.",
     "launcher.progress.baseline": "Simulazione di riferimento in corso…",

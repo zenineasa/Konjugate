@@ -46,6 +46,8 @@
     "launcher.file.unknownReason": "原因未知",
     "launcher.file.unreadable": "无法读取 {file}（{reason}）。请重新选择。",
     "launcher.file.wrongKind": "{file} 未保留：这里只保留 {kinds} 文件。",
+    "launcher.folder.nothingMatched": "{folder} 中没有此工具箱读取的文件（{patterns}）。请选择包含这些文件的文件夹。",
+    "launcher.folder.tooMuch": "{folder} 中此工具箱读取的文件超出了它接受的数量：最多 {files} 个文件，合计 {size} MB。请选择单个算例或模型的文件夹。",
     "launcher.importFirst": "请先导入您的数据。",
     "launcher.inferenceUnavailable": "推断引擎不可用。",
     "launcher.progress.baseline": "正在运行基线…",

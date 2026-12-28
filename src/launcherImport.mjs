@@ -56,6 +56,22 @@ export function checkedProgress(progress) {
     return { done: Math.min(total, Math.max(0, done)), total, message: typeof progress.message === 'string' ? progress.message.slice(0, 200) : '' };
 }
 
+// A folder role's include patterns as one test of a path inside the folder ('system/controlDict'): `*` is any name or part of one, `**` any
+// number of folders, matched whole.
+export function folderPathMatcher(include) {
+    const segmentSource = (segment) => segment.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*');
+    const expressions = include.map((pattern) => {
+        const segments = pattern.split('/');
+        const source = segments.map((segment, index) => {
+            const last = index === segments.length - 1;
+            if (segment === '**') return last ? '.*' : '(?:[^/]+/)*';
+            return `${segmentSource(segment)}${last ? '' : '/'}`;
+        }).join('');
+        return new RegExp(`^${source}$`);
+    });
+    return (path) => expressions.some((expression) => expression.test(path));
+}
+
 // The inputs an importer is given for a run: those of its roles, and binary files only when the run asks for them
 // (`options.useBinaryFiles`). A binary file is read from disk for each run it is given to, and may be a gigabyte: the
 // steps that do not read it (most of them) do not wait for it or hold it.

@@ -46,6 +46,8 @@
     "launcher.file.unknownReason": "unbekannter Grund",
     "launcher.file.unreadable": "{file} konnte nicht gelesen werden ({reason}). Wählen Sie sie erneut.",
     "launcher.file.wrongKind": "{file} wurde nicht aufbewahrt: Hier werden nur Dateien vom Typ {kinds} aufbewahrt.",
+    "launcher.folder.nothingMatched": "{folder} enthält keine der Dateien, die diese Toolbox liest ({patterns}). Wählen Sie den Ordner, der sie enthält.",
+    "launcher.folder.tooMuch": "Die Dateien in {folder}, die diese Toolbox liest, sind mehr, als sie annimmt: höchstens {files} Dateien und zusammen {size} MB. Wählen Sie den Ordner eines einzelnen Falls oder Modells.",
     "launcher.importFirst": "Importieren Sie zuerst Ihre Daten.",
     "launcher.inferenceUnavailable": "Die Inferenz-Engine ist nicht verfügbar.",
     "launcher.progress.baseline": "Der Basislauf wird gerechnet…",

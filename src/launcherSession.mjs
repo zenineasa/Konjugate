@@ -16,8 +16,11 @@ export function buildSessionEntry({ addon, window, inputs, savedAt = new Date().
     const windowText = JSON.stringify(window ?? null);
     if (windowText.length > maximumSessionWindowBytes) throw new Error('The window\'s session is larger than the host keeps.'); // i18n-ignore: for the add-on's author (docs/proposals/i18n.md: author-facing messages stay English)
     // A binary input is not kept: what was derived from it is.
-    const kept = inputs.filter((input) => !input.binary).map(({ role, name, text, encoding, url, retrievedAt, sha256: hash, bytes, sample, source }) => ({
+    const kept = inputs.filter((input) => !input.binary).map(({ role, name, text, encoding, url, retrievedAt, sha256: hash, bytes, sample, source, folder }) => ({
         role, name, text, encoding: encoding ?? 'utf-8', sha256: hash, bytes, ...(url ? { url, retrievedAt } : {}), ...(sample ? { sample: true } : {}),
+        // A folder role's file keeps the folder it was read from, so the importer can name it again: the model built from it names the same
+        // folder (a plugin node's folder setting keeps its path, as a linked document does). The file's own path is not kept.
+        ...(folder ? { folder } : {}),
         // A derived file says what it was read from (the binary file's name).
         ...(source ? { source } : {})
     }));
@@ -38,11 +41,11 @@ export function attachAddonData(contentText, addonId, entry) {
 export function sessionInputs(entry, importers, hashText = () => null) {
     if (entry?.version !== 1 || !Array.isArray(entry.inputs)) return null;
     const roles = new Set((importers ?? []).flatMap((importer) => importer.files.map((file) => file.role)));
-    const multiple = new Set((importers ?? []).flatMap((importer) => importer.files.filter((file) => file.multiple).map((file) => file.role)));
+    const multiple = new Set((importers ?? []).flatMap((importer) => importer.files.filter((file) => file.multiple || file.folder).map((file) => file.role)));
     return entry.inputs
         .filter((input) => roles.has(input.role) && typeof input.text === 'string' && typeof input.name === 'string')
         .map((input) => ({ key: multiple.has(input.role) ? `${input.role}::${input.name}` : input.role, file: {
             role: input.role, name: input.name, text: input.text, encoding: input.encoding ?? 'utf-8', sha256: input.sha256 ?? hashText(input.text),
-            bytes: input.bytes ?? new TextEncoder().encode(input.text).length, sample: Boolean(input.sample), ...(input.url ? { url: input.url, retrievedAt: input.retrievedAt } : {}), ...(typeof input.source === 'string' ? { source: input.source } : {}), restored: true
+            bytes: input.bytes ?? new TextEncoder().encode(input.text).length, sample: Boolean(input.sample), ...(input.url ? { url: input.url, retrievedAt: input.retrievedAt } : {}), ...(typeof input.source === 'string' ? { source: input.source } : {}), ...(typeof input.folder === 'string' ? { folder: input.folder } : {}), restored: true
         } }));
 }

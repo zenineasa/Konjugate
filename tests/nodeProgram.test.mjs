@@ -394,6 +394,23 @@ test('a plugin program is wired to its ports: an input each, reading nothing unt
     assert.deepEqual(second.states.map((state) => state.id), [101, 102, 103], 'A state an output no longer writes is kept, the person\'s to remove.');
 });
 
+test('a part\'s fitted version and its runs stay with it when its settings change, and not when it becomes another program or FMU', () => {
+    const fitted = { use: 'fitted', samples: [{ inputs: { inletTemperature: 300 }, outputs: { heat: 1 } }], model: { kind: 'polynomial' } };
+    const node = { id: 1, title: 'Channel', states: [{ id: 101, symbol: 'heat' }],
+        implementation: { kind: 'plugin', ...reference, settings: { particles: 0 }, bindings: [], outputs: [{ key: 'heat', stateId: 101, setsValue: true }], fitted } };
+    const quicker = pluginNodeFromPorts(node, { reference, settings: { particles: 20000 }, ports: casePorts(['heat']), newId: () => 200 });
+    assert.deepEqual(quicker.implementation.fitted, fitted, 'A setting changed (fewer particles) keeps the fitted version and the runs it was fitted to.');
+    assert.equal(quicker.implementation.settings.particles, 20000);
+    const newer = pluginNodeFromPorts(node, { reference: { ...reference, pluginVersion: '2.0.0' }, settings: {}, ports: casePorts(['heat']), newId: () => 200 });
+    assert.deepEqual(newer.implementation.fitted, fitted, 'A newer version of the same program keeps it, for its fingerprint to call out of date.');
+    const other = pluginNodeFromPorts(node, { reference: { ...reference, providerId: 'example.other' }, settings: {}, ports: casePorts(['heat']), newId: () => 200 });
+    assert.equal(other.implementation.fitted, undefined, 'Another program does not inherit a fit of this one.');
+    const fmu = { ...node, implementation: { kind: 'fmi', fmuId: 'g', fmuVersion: '1.0.0', bindings: [], outputs: [], fitted } };
+    const ports = { inputs: [], outputs: [{ key: 'heat', name: 'heat' }] };
+    assert.deepEqual(fmiNodeFromPorts(fmu, { guid: 'g', version: '1.1.0', ports, newId: () => 200 }).implementation.fitted, fitted, 'The same FMU, a newer version of it, keeps it.');
+    assert.equal(fmiNodeFromPorts(fmu, { guid: 'h', version: '1.0.0', ports, newId: () => 200 }).implementation.fitted, undefined, 'Another FMU does not.');
+});
+
 test('settings that take away a port the node reads or writes are found, and one it does not use is not', () => {
     const implementation = { bindings: [{ key: 'inletTemperature', kind: 'state', stateId: 8 }, { key: 'spare', kind: 'state', stateId: null }, { key: 'gain', kind: 'value', value: 2 }],
         outputs: [{ key: 'heat', stateId: 101 }, { key: 'unwired', stateId: null }] };

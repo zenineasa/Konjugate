@@ -344,7 +344,10 @@ export function pluginNodeFromPorts(definition, { reference, settings, ports, ne
             return earlier ? { ...earlier, key } : { key, kind: 'state', stateId: null };
         }),
         outputs,
-        ...(previous?.updates ? { updates: previous.updates } : {})
+        ...(previous?.updates ? { updates: previous.updates } : {}),
+        // The part's fitted version and the runs it was fitted to stay with the same program (a setting changed, its ports read again):
+        // whether it still fits is its fingerprint's to say (fittedParts.mjs, fittedOutOfDate), not lost with the change.
+        ...(previous?.fitted && previous.pluginId === reference.pluginId && previous.providerId === reference.providerId ? { fitted: previous.fitted } : {})
     };
     return { states, implementation };
 }
@@ -364,6 +367,8 @@ export function droppedBoundPorts(implementation, ports) {
 export function fmiNodeFromPorts(definition, { guid, version, ports, newId, removableStateIds = [], makeState = (state) => state, takenNames = [] }) {
     const previous = definition.implementation?.kind === 'fmi' ? definition.implementation : null;
     const implementation = fmiImplementation(guid, version, ports, previous);
+    // The fitted version stays with the same FMU, a newer version of it included (its fingerprint then says it is out of date).
+    if (previous?.fitted && previous.fmuId === guid) implementation.fitted = previous.fitted;
     // Kept in the project by its archive's SHA-256 (stage 8), unless the node was linked, or the archive is over the limit kept by
     // default (then linked, which the card says and can change).
     if (ports.about?.archiveSha256) {

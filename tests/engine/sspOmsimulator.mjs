@@ -40,6 +40,13 @@ if (!python || !existsSync(python)) {
     process.exit(0);
 }
 
+// The OMSimulator release decides some of the known differences (see newer below). Its post number, from the package's __version__
+// (3.0.0.post198 → 198); a release that does not say is taken as the one the differences were first recorded with.
+const versionProbe = spawnSync(python, ['-I', '-c', 'import OMSimulator; print(getattr(OMSimulator, "__version__", ""))'], { encoding: 'utf8' });
+const omsimulatorVersion = versionProbe.status === 0 ? versionProbe.stdout.trim() : '';
+const omsimulatorPost = Number(/post(\d+)/.exec(omsimulatorVersion)?.[1] ?? 198);
+console.log(`OMSimulator ${omsimulatorVersion || 'of unknown version (taken as 3.0.0.post198)'}`);
+
 const engineOptions = { applicationPath: root, resourcesPath: '', packaged: false };
 const directory = await mkdtemp(join(tmpdir(), 'konjugateSspOms-'));
 const work = join(directory, 'work');
@@ -211,6 +218,13 @@ const why = {
     suppressDropped: 'OMSimulator neither reads nor writes suppressUnitConversion (its connection.py), so it saves an SSP 1.0 conversion written out as a LinearTransformation without it, and an SSP reader then converts the units as well as applying the transformation'
 };
 
+// Differences recorded with 3.0.0.post198 (the PyPI release on macOS, 21 December 2026) that 3.0.0.post256 (bundled with
+// OpenModelica 1.28, run on 29 December 2026) no longer shows: it reads, writes and applies suppressUnitConversion (OMSimulator #1682),
+// and it solves the PID loops so that the room's temperature, and ssp1Pid's system output, agree with Konjugate's within the
+// comparison's bounds. Each such entry is still accepted when it appears, but required only before post256; the post numbers between
+// 199 and 255 were not run on these cases (they need the macOS-only example FMUs).
+const newer = omsimulatorPost >= 256 ? { required: false } : {};
+
 function omsimulatorExpectations(item) {
     const known = { describe: [], run: [], resave: [] };
     const add = (stage, match, reason, extra = {}) => known[stage].push({ match, why: reason, ...extra });
@@ -222,18 +236,18 @@ function omsimulatorExpectations(item) {
     if (['part', 'pid', 'kelvin', 'withProject'].includes(item.kind)) add('resave', /^run settings lost: /, why.runSettings);
     if (item.kind === 'node' || item.kind === 'spacedName') add('run', /^copy\.copy differs only at t = 0: 0 in Konjugate/, why.atStart);
     if (item.kind === 'withProject') {
-        add('run', /^HeatedRoomPidWithItsProject\.Room\.Temperature differs: /, why.loop, { below: 0.05 });
+        add('run', /^HeatedRoomPidWithItsProject\.Room\.Temperature differs: /, why.loop, { below: 0.05, ...newer });
         add('run', /^PidController\.command differs: /, why.loop, { below: 0.6 });
     }
     if (item.kind === 'pid') {
-        add('run', /^HeatedRoomPid\.Room\.Temperature differs: /, why.loop, { below: 0.05 });
+        add('run', /^HeatedRoomPid\.Room\.Temperature differs: /, why.loop, { below: 0.05, ...newer });
         add('run', /^PidController\.command differs: /, why.loop, { below: 0.6 });
     }
     if (item.kind === 'kelvin') {
         add('run', /^HeatedRoomPidInKelvin\.Room\.Temperature differs: /, why.linearInLoop, { below: 20 });
         add('run', /^PidController\.command differs: /, why.linearInLoop, { below: 1.01 });
-        add('resave', /^changed: system\.connections\[HeatedRoomPidInKelvin\.Room\.Temperature\]\.suppressUnitConversion$/, why.suppressDropped);
-        add('resave', /^rerun differs: largest 12\.88\d* \(HeatedRoomPidInKelvin\.Room\.Temperature/, why.suppressDropped);
+        add('resave', /^changed: system\.connections\[HeatedRoomPidInKelvin\.Room\.Temperature\]\.suppressUnitConversion$/, why.suppressDropped, newer);
+        add('resave', /^rerun differs: largest 12\.88\d* \(HeatedRoomPidInKelvin\.Room\.Temperature/, why.suppressDropped, newer);
     }
     if (item.kind === 'nested') add('run', /^ran, but wrote no results$/, why.binary);
     if (item.kind === 'transforms') {
@@ -259,11 +273,11 @@ function omsimulatorExpectations(item) {
     if (item.kind === 'ssp1Pid' && item.sspVersion === '2.0') add('describe', /^not read: TypeError: Unit can only be set for Real values\.$/, why.float64Unit);
     if (item.kind === 'ssp1Pid' && item.sspVersion === '1.0') {
         add('run', /^Controller\.command differs: .*after t = 0 it is OMSimulator's value before the connections pass it on, at every time$/, why.ordering, { below: 0.07 });
-        add('run', /^command\.command differs: /, `the system output carries Controller.command: ${why.ordering.split(':')[0]}`, { below: 0.07 });
+        add('run', /^command\.command differs: /, `the system output carries Controller.command: ${why.ordering.split(':')[0]}`, { below: 0.07, ...newer });
         // Both of the controller's inputs are converted from K, so with the conversion done twice their difference, all the
         // controller uses, is the same, and the rerun is too.
-        add('resave', /^changed: system\.connections\[Bodies\.Hot body\.Temperature\]\.suppressUnitConversion$/, why.suppressDropped);
-        add('resave', /^changed: system\.connections\[Bodies\.Cold body\.Temperature\]\.suppressUnitConversion$/, why.suppressDropped);
+        add('resave', /^changed: system\.connections\[Bodies\.Hot body\.Temperature\]\.suppressUnitConversion$/, why.suppressDropped, newer);
+        add('resave', /^changed: system\.connections\[Bodies\.Cold body\.Temperature\]\.suppressUnitConversion$/, why.suppressDropped, newer);
     }
     return known;
 }

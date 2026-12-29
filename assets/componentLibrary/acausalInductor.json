@@ -1,0 +1,129 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "acausalInductor",
+    "kind": "bundle",
+    "name": "Inductor",
+    "domains": [
+        "electrical"
+    ],
+    "section": [
+        "Acausal electrical"
+    ],
+    "description": "An inductor between two junctions: its Current (A, from pin p to pin n, starting at 0) changes at Voltage across / Inductance (H, default 0.001), and its Voltage across (V) is found at every instant to be the voltage from p to n. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its four pins in one step, Pin p voltage and Pin n voltage bringing the junctions' voltages into its equation, Pin p current and Pin n current taking its current out of the junction at pin p and into the junction at pin n.",
+    "color": "#7a6fb0",
+    "endpoints": [
+        {
+            "id": "p",
+            "label": "Junction at pin p"
+        },
+        {
+            "id": "n",
+            "label": "Junction at pin n"
+        }
+    ],
+    "node": {
+        "id": "inductor",
+        "name": "Inductor",
+        "shape": "box",
+        "color": "#7a6fb0",
+        "numerics": {
+            "integration": "semiImplicit"
+        },
+        "states": [
+            {
+                "symbol": "current",
+                "label": "Current",
+                "initialValue": 0,
+                "unit": "A",
+                "kind": "rate"
+            },
+            {
+                "symbol": "voltageAcross",
+                "label": "Voltage across",
+                "initialValue": 0,
+                "unit": "V",
+                "kind": "algebraic"
+            }
+        ],
+        "sourceTerms": [
+            {
+                "state": "current",
+                "expression": "\\frac{\\mathrm{voltageAcross}}{\\mathrm{inductance}}",
+                "parameters": [
+                    {
+                        "name": "Inductance",
+                        "symbol": "inductance",
+                        "value": 0.001,
+                        "unit": "H"
+                    }
+                ]
+            },
+            {
+                "state": "voltageAcross",
+                "expression": "-\\mathrm{voltageAcross}"
+            }
+        ]
+    },
+    "edges": [
+        {
+            "name": "Pin p voltage",
+            "from": "p",
+            "to": "inductor",
+            "ports": {
+                "source": "voltage",
+                "target": "voltageAcross"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltageAcross"
+            },
+            "latex": "\\mathrm{sourceVoltage}",
+            "description": "Pin p's voltage enters the element's equation on its Voltage across with a plus sign: what the element holds is the voltage from pin p to pin n."
+        },
+        {
+            "name": "Pin n voltage",
+            "from": "n",
+            "to": "inductor",
+            "ports": {
+                "source": "voltage",
+                "target": "voltageAcross"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltageAcross"
+            },
+            "latex": "-\\mathrm{sourceVoltage}",
+            "description": "Pin n's voltage enters the element's equation on its Voltage across with a minus sign, so the two pins together give the voltage from p to n."
+        },
+        {
+            "name": "Pin p current",
+            "from": "inductor",
+            "to": "p",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "-\\mathrm{sourceCurrent}",
+            "description": "The element's Current leaves the junction at pin p: it is subtracted from that junction's balance of currents."
+        },
+        {
+            "name": "Pin n current",
+            "from": "inductor",
+            "to": "n",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "\\mathrm{sourceCurrent}",
+            "description": "The element's Current arrives at the junction at pin n: it is added to that junction's balance of currents."
+        }
+    ]
+}

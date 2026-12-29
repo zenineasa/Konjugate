@@ -10,6 +10,12 @@
 //                 Konjugate has no acausal network solver, and C2 and C4 join two node voltages, so the node equations are C dv/dt = q
 //                 with a capacitance matrix C; the matrix is inverted here, by hand, and its entries written as the relationships'
 //                 coefficients. The states are the three node voltages (C1.v, C3.v, C5.v) and the two inductor currents.
+//   cauerLowPassAcausal
+//                 The same filter with algebraic rates in place of the hand-inverted matrix (docs/proposals/algebraicConstraints.md,
+//                 stage 3): each node's voltage a Rate state whose rate is an algebraic state, found at every instant so that Kirchhoff's
+//                 current law holds at the node, each capacitor between nodes a two-way relationship. Compared with the published result,
+//                 the exact solution, and the hand-inverted graph above (the same equations, so the two agree to the integrator's error,
+//                 not the published result's).
 //   first         Modelica.Mechanics.Rotational.Examples.First: a motor (0.1 kg m²) driven by 10 sin(2π 5 t) N m through an ideal gear
 //                 of ratio 10 into an inertia of 2 kg m² with a bearing damper (10 N m s/rad), a spring of 10⁴ N m/rad and a load of
 //                 2 kg m². Modelling difference: the ideal gear is a rigid constraint, which a Modelica tool removes by index reduction;
@@ -95,6 +101,56 @@ function buildCauer() {
     return { document: model.document({ runConfiguration: { name: 'Benchmark', globalTimeStep: 0.00375, outputInterval: 0.06 } }), ids: [network.stateIds.v1, network.stateIds.v2, network.stateIds.v3, inductors[0].stateIds.current, inductors[1].stateIds.current], map: (values) => values };
 }
 
+// The Cauer filter with algebraic rates (docs/proposals/algebraicConstraints.md, Index: a capacitor joined through junctions is written with
+// an algebraic state for each rate): each ladder node's voltage v is a Rate state whose own part is a, and a, the rate itself, is found at
+// every instant so that Kirchhoff's current law holds at the node: the currents in through R1, the inductors and the capacitors between
+// nodes, less those out through the capacitors to ground and R2, sum to zero. A capacitor between two nodes is one two-way relationship,
+// C (a_from − a_to), added at one node and subtracted at the other; nothing is inverted. (Built from the library's capacitors instead,
+// C1, C2 and C3 form a loop of capacitors whose voltages a Rate state each cannot all hold, index 2, which the engine refuses by name.)
+// Compared: the nodes' voltages (C1.v, C3.v, C5.v) and the inductors' currents.
+function buildCauerAcausal() {
+    const c = constants.cauerLowPass;
+    const model = createModel('Benchmark: MSL Electrical.Analog.Examples.CauerLowPassAnalog, with algebraic rates');
+    const source = model.node('V (step voltage)', { type: 'Voltage source', position: [-4, 0, 0], color: '#d98b54', shape: 'sphere', states: [['amplitude', 'Step height (V)', c.stepVoltage, 'V']] });
+    const nodes = [1, 2, 3].map((index) => model.node(`Node ${index}`, {
+        type: 'Junction', position: [index * 4 - 4, 0, 0], color: '#3f6fb0', shape: 'sphere',
+        states: [['v', `C${2 * index - 1}.v`, 0, 'V'], ['a', `Rate of node ${index}'s voltage`, 0, 'V/s', 'algebraic']]
+    }));
+    const inductors = [['L1', c.l1], ['L2', c.l2]].map(([name], index) => model.node(name, { type: 'Inductor', position: [index * 4 - 2, 3, 0], color: '#3f6fb0', states: [['current', `${name}.i`, 0, 'A']] }));
+    // Each node's voltage changes at its rate a; the capacitor to ground draws C a out of the node.
+    nodes.forEach((node, index) => {
+        model.sourceTerm(node, 'v', 'a', { a: state(node, 'a') });
+        const capacitance = [c.c1, c.c3, c.c5][index];
+        model.sourceTerm(node, 'a', negate(product('capacitance', 'a')), { capacitance: parameter(`C${2 * index + 1}`, capacitance, 'F'), a: state(node, 'a') });
+    });
+    model.sourceTerm(nodes[2], 'a', negate(quotient('v', 'r2')), { v: state(nodes[2], 'v'), r2: parameter('R2', c.r2, 'Ω') });
+    model.edge('V through R1', source, nodes[0], 'a', quotient(difference(cases(['Less', 't', 'stepAt'], 0, 'True', 'amplitude'), 'v'), 'r1'), {
+        t: time, stepAt: parameter('V.startTime', c.stepAt, 's'), amplitude: state(source, 'amplitude'), v: state(nodes[0], 'v'), r1: parameter('R1', c.r1, 'Ω')
+    }, { color: '#d98b54' });
+    [[0, 1, c.c2, 'C2'], [1, 2, c.c4, 'C4']].forEach(([from, to, capacitance, name]) => {
+        model.edge(name, nodes[from], nodes[to], 'a', product('capacitance', difference('fromRate', 'toRate')), {
+            capacitance: parameter(name, capacitance, 'F'), fromRate: state(nodes[from], 'a'), toRate: state(nodes[to], 'a')
+        }, { twoWay: true, sourceState: 'a' });
+    });
+    inductors.forEach((inductor, index) => {
+        const [from, to] = [nodes[index], nodes[index + 1]];
+        const inductance = parameter(index ? 'L2' : 'L1', index ? c.l2 : c.l1, 'H');
+        model.edge(`${inductor.document.name} current out of node ${index + 1}`, inductor, from, 'a', negate('current'), { current: state(inductor, 'current') });
+        model.edge(`${inductor.document.name} current into node ${index + 2}`, inductor, to, 'a', 'current', { current: state(inductor, 'current') });
+        model.edge(`Node ${index + 1}'s voltage across ${inductor.document.name}`, from, inductor, 'current', quotient('v', 'inductance'), { v: state(from, 'v'), inductance });
+        model.edge(`Node ${index + 2}'s voltage across ${inductor.document.name}`, to, inductor, 'current', negate(quotient('v', 'inductance')), { v: state(to, 'v'), inductance });
+    });
+    return {
+        document: model.document({ runConfiguration: { name: 'Benchmark', globalTimeStep: 0.01, outputInterval: 0.06 } }),
+        ids: [...nodes.map((node) => node.stateIds.v), ...inductors.map((node) => node.stateIds.current)],
+        rates: nodes.map((node) => node.stateIds.a),
+        map: (values) => values
+    };
+}
+// The filter with algebraic rates, for the comparisons with other tools (benchmarks/comparisons/problems.mjs): its document, the compared
+// states' ids (C1.v, C3.v, C5.v, L1.i, L2.i) and the rates' (a1, a2, a3).
+export const cauerAlgebraicRates = () => buildCauerAcausal();
+
 function buildFirst() {
     const c = constants.first;
     const reflected = c.gearInertia + c.ratio ** 2 * c.motorInertia;
@@ -148,7 +204,7 @@ function buildOscillator() {
     };
 }
 
-const builders = { twoMasses: buildTwoMasses, cauerLowPass: buildCauer, first: buildFirst, oscillator: buildOscillator };
+const builders = { twoMasses: buildTwoMasses, cauerLowPass: buildCauer, cauerLowPassAcausal: buildCauerAcausal, first: buildFirst, oscillator: buildOscillator };
 export const models = Object.fromEntries(Object.entries(builders).map(([name, build]) => [name, () => build().document]));
 
 // Exact solutions, in the compared signals.
@@ -172,6 +228,9 @@ export const exact = {
         const forcing = [...[0, 1, 2].map((k) => inverse[k][0] * c.stepVoltage / c.r1), 0, 0];
         return linear(matrix, forcing, [0, 0, 0, 0, 0], times, c.stepAt);
     },
+    cauerLowPassAcausal(times) {
+        return exact.cauerLowPass(times);
+    },
     first(times) {
         const c = constants.first;
         const j = c.gearInertia + c.ratio ** 2 * c.motorInertia;
@@ -192,9 +251,11 @@ export const exact = {
     }
 };
 
-const titles = { twoMasses: 'TwoMasses', cauerLowPass: 'CauerLowPassAnalog', first: 'Rotational First', oscillator: 'Translational Oscillator' };
-const variantOf = (method) => ({ explicit: { integration: 'explicit' }, semiImplicit: { integration: 'semiImplicit' }, rungeKutta4: { method: 'rungeKutta4' } })[method];
-const methodKey = (method) => ({ explicit: 'Explicit', semiImplicit: 'SemiImplicit', rungeKutta4: 'RungeKutta4' })[method];
+const titles = { twoMasses: 'TwoMasses', cauerLowPass: 'CauerLowPassAnalog', cauerLowPassAcausal: 'CauerLowPassAnalog, algebraic rates', first: 'Rotational First', oscillator: 'Translational Oscillator' };
+const variantOf = (method) => ({
+    explicit: { integration: 'explicit' }, semiImplicit: { integration: 'semiImplicit' }, rungeKutta4: { method: 'rungeKutta4' }, stiff: { method: 'rodas5p', tolerance: { relative: 1e-8, absolute: 1e-10 } }
+})[method];
+const methodKey = (method) => ({ explicit: 'Explicit', semiImplicit: 'SemiImplicit', rungeKutta4: 'RungeKutta4', stiff: 'Stiff' })[method];
 
 export async function evaluate({ engine, config }) {
     const { add, checks } = createChecks(config.thresholds);
@@ -203,11 +264,24 @@ export async function evaluate({ engine, config }) {
     const data = referenceData(directory);
     if (!data) throw new Error('modelica/standardLibrary needs its reference.json (generateReference.py).');
     for (const [name, build] of Object.entries(builders)) {
-        const published = data.examples[name];
         const settings = config.examples[name];
+        // The acausal filter is the same example: the published result is the filter's.
+        const published = data.examples[settings.reference ?? name];
         const { ids, map } = build();
         const exactSamples = exact[name](published.times);
         const publishedAgainstExact = errorMetrics(published.values, exactSamples);
+        if (settings.reference) {
+            // Against the hand-inverted graph under the same method and step (the same equations, so the difference is only how they are
+            // put together: the rates found at every stage against the inverted matrix).
+            const run = engineRun({ targetTime: published.times.at(-1), outputInterval: published.interval, globalTimeStep: settings.globalTimeStep.rungeKutta4 });
+            const original = builders[settings.reference]();
+            const ownTrace = trajectory(await engine.run(modelPath(name), variantOf('rungeKutta4'), run), ids).map(map);
+            const causalTrace = trajectory(await engine.run(modelPath(settings.reference), variantOf('rungeKutta4'), run), original.ids).map(original.map);
+            const agreement = errorMetrics(ownTrace, causalTrace);
+            rows.push(resultRow({ caseName: `${titles[name]}: against the hand-inverted graph`, model: name, variant: variantOf('rungeKutta4'), run, errors: agreement, unit: published.signals.join(', '),
+                note: 'the same filter with each node\'s rate found at every instant by Kirchhoff\'s current law, against the graph whose capacitance matrix is inverted by hand' }));
+            add(`${name}AgainstCausal`, agreement.relativeError, `${titles[name]}: the filter with algebraic rates against the hand-inverted graph, largest difference relative to range, Runge–Kutta 4, h = ${run.globalTimeStep} s`);
+        }
         rows.push({ ...resultRow({ caseName: `${titles[name]}: published result against exact`, model: name, errors: publishedAgainstExact, unit: published.signals.join(', '),
             note: `${published.generationTool}, DASSL, tolerance ${published.tolerance}: the published reference's own error` }), method: 'published (Dymola)' });
         add(`${name}PublishedAccuracy`, publishedAgainstExact.relativeError, `${titles[name]}: the published reference against the exact solution, largest error relative to range (how far it can be trusted)`);
@@ -257,7 +331,8 @@ export async function evaluate({ engine, config }) {
         notes: [
             'The published results are accurate to between 1e-5 and 5e-4 of each signal\'s range (DASSL at a tolerance of 1e-6); Runge–Kutta 4 agrees with the exact solutions far more closely than that, so its agreement with the published results is the published results\' own error.',
             'The Cauer filter is driven by a step at 1 s, a condition on time in its equation, which Runge–Kutta 4 locates and steps to (docs/proposals/integrators.md, Event location): it keeps its fourth order on this example, as on the other three.',
-            'Two modelling differences: Konjugate has no acausal network solver or index reduction, so the Cauer filter\'s capacitance matrix is inverted by hand, and the drive train\'s rigid ideal gear is removed by hand by reflecting the motor\'s inertia through it. Both give the same equations the Modelica tool derives; neither is automatic in Konjugate.'
+            'Two modelling differences: Konjugate has no index reduction, so the drive train\'s rigid ideal gear is removed by hand by reflecting the motor\'s inertia through it, and the Cauer filter\'s capacitance matrix is inverted by hand in its first graph. Both give the same equations the Modelica tool derives.',
+            'The Cauer filter\'s second graph needs no inverted matrix: each node\'s rate is an algebraic state, found at every instant so that Kirchhoff\'s current law holds there, and each capacitor between nodes is a two-way relationship (docs/proposals/algebraicConstraints.md). It agrees with the first graph to rounding under Runge–Kutta 4, keeps its fourth order, and runs under Stiff too. Each capacitor\'s voltage cannot be a Rate state of its own here: C1, C2 and C3 form a loop of capacitors (index 2), which the engine refuses by name.'
         ]
     };
 }

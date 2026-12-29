@@ -26,6 +26,7 @@ import { describeComponentDocument as describeInV2, placeComponentAsReleased as 
 import { allToAllFireflies, conductionGroup, diffusionArray, programArray } from './fixtures/relationshipArrayModels.mjs';
 import { largeModel } from '../benchmarks/largeModels/models.mjs';
 import { diodeClamp } from './engine/fixtures/algebraicModels.mjs';
+import { createLibraryCircuit } from './engine/fixtures/acausalLibrary.mjs';
 import { projectFilesIn, savedFingerprint } from './fixtures/roundTripSaves.mjs';
 import { labelInSentence } from '../src/twinWindow/common.mjs';
 // A pad as the app names it: its id without the kind in brackets ("Left joystick (simulated)" is "Left joystick").
@@ -16730,6 +16731,92 @@ class Heater(Node):
         await evaluate(window, `document.querySelector('#runLaunchCancel').click()`);
     });
 
+    // Stage 3 (docs/proposals/algebraicConstraints.md, Entry points): the library's Acausal electrical section; a Resistor placed between two
+    // junctions is its node, its four pins and their parts, one undoable step; a library junction is drawn as a dot.
+    await run('placing a Resistor between two junctions from the Acausal electrical section makes it, its pins and their parts in one undo step, the junctions drawn as dots', async () => {
+        await loadKinds([]);
+        await evaluate(window, `if (document.querySelector('#componentLibraryPanel').hidden) document.querySelector('#componentLibraryButton').click()`);
+        await waitFor(window, `document.querySelectorAll('.componentLibraryItem').length > 0`, 'Component library did not load any templates.');
+        const section = `document.querySelector('[data-library-section="Acausal electrical"]')`;
+        assert.equal(await evaluate(window, `${section}?.querySelector('h3')?.textContent`), tr('library.bundledSection.acausalElectrical'));
+        assert.deepEqual(await evaluate(window, `[...${section}.querySelectorAll('.componentLibraryItem b')].map((name) => name.textContent).sort()`),
+            ['Capacitor', 'Current source', 'Diode', 'Ground', 'Inductor', 'Junction', 'Resistor', 'Voltage source']);
+        assert.ok(await evaluate(window, `Boolean(document.querySelector('[data-library-section="Hydraulic network"] [data-template-id="hydraulicPipe"]'))`), 'The Hydraulic network section is missing its pipe.');
+        // It says what it is placed between (the two ends' labels, joined as the language joins a list) and its four pins.
+        const [kindBefore, kindAfter] = tr('library.kind.between', { ends: '\u0000', count: 4 }).split('\u0000');
+        const kindText = await evaluate(window, `document.querySelector('[data-template-id="acausalResistor"] small').textContent`);
+        assert.ok(kindText.startsWith(kindBefore) && kindText.includes(kindAfter) && kindText.includes('Junction at pin p') && kindText.includes('Junction at pin n'), kindText);
+        // With nothing selected it says what it needs and changes nothing.
+        await evaluate(window, `document.querySelector('[data-template-id="acausalResistor"]').click()`);
+        assert.match(await evaluate(window, `document.querySelector('#componentLibraryHint').textContent`), trPattern('library.bundle.selectFirst', { count: 2, labels: ANY, name: 'Resistor' }, { within: true }));
+        assert.equal((await savedProject()).nodes.length, 0);
+        for (let k = 0; k < 2; k += 1) await evaluate(window, `document.querySelector('[data-template-id="acausalJunction"]').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes.length === 2`, 'The two junctions were not placed.');
+        // Drawn as dots: a small sphere, and the file says so.
+        assert.deepEqual((await savedProject()).nodes.map((node) => node.appearance.shape), ['dot', 'dot']);
+        const twoJunctions = await savedProject();
+        await evaluate(window, `document.querySelector('[data-action="select-all"]').click()`);
+        await evaluate(window, `document.querySelector('[data-template-id="acausalResistor"]').click()`);
+        await waitFor(window, `window.__debugProject.serialize().nodes.length === 3`, 'The resistor was not placed between the junctions.');
+        const placed = await savedProject();
+        const resistor = placed.nodes.find((node) => node.name === 'Resistor');
+        assert.deepEqual(resistor.states.map((state) => [state.symbol, state.kind]), [['current', 'algebraic']]);
+        const junctionIds = placed.nodes.filter((node) => node.name.startsWith('Junction')).map((node) => node.id);
+        const pins = placed.edges.filter((edge) => edge.sentinel === undefined);
+        assert.equal(pins.length, 4, 'The resistor did not bring its four pins.');
+        assert.ok(pins.every((edge) => [edge.source.nodeId, edge.target.nodeId].includes(resistor.id) && [edge.source.nodeId, edge.target.nodeId].some((id) => junctionIds.includes(id))), 'A pin does not join the resistor to a junction.');
+        assert.ok(pins.every((edge) => edge.equationModel?.mathJson !== null && edge.equationModel?.mathJson !== undefined), 'A pin\'s part did not resolve.');
+        // Placed between them, and said so.
+        const middle = placed.nodes.filter((node) => junctionIds.includes(node.id)).reduce((total, node) => total + node.position[0], 0) / 2;
+        assert.ok(Math.abs(resistor.position[0] - middle) < 1e-9, 'The resistor is not placed between its junctions.');
+        const [placedBefore, placedAfter] = tr('dialogs.componentLibrary.placedBetween', { template: 'Resistor', ends: '\u0000', count: 4 }).split('\u0000');
+        const placedText = await evaluate(window, `document.querySelector('#statusText').textContent`);
+        assert.ok(placedText.startsWith(placedBefore) && placedText.endsWith(placedAfter) && placedText.includes('Junction 2'), placedText);
+        // The model check finds nothing wrong with the junctions' balances now that something reaches them (no algebraicStateEmpty).
+        await settle(window, 'validation', 'The circuit\'s validation');
+        assert.ok(!(await evaluate(window, `[...document.querySelectorAll('#validationIssues .validationIssue')].map((issue) => issue.dataset.code)`)).includes('algebraicStateEmpty'), 'A junction is still empty.');
+        // One undo takes the resistor and its pins away together; one redo brings them back.
+        await undoRedo('undo');
+        assert.deepEqual(await savedProject(), twoJunctions, 'One undo did not take the resistor and its pins away together.');
+        await undoRedo('redo');
+        assert.deepEqual(await savedProject(), placed, 'Redo did not bring the resistor and its pins back as placed.');
+        await evaluate(window, `document.querySelector('#componentLibraryButton').click()`);
+    });
+
+    // Stage 3 (docs/proposals/algebraicConstraints.md, Entry points): constraintsMakeStiff, before a run, with Use Stiff as one undo step.
+    await run('a model its constraints make stiff says so before a run under Runge–Kutta 4, and Use Stiff chooses Stiff in one undo step', async () => {
+        const circuit = createLibraryCircuit('Two time constants');
+        const ground = circuit.node('acausalGround', { position: [0, -3, 0] });
+        const top = circuit.node('acausalJunction', { name: 'Junction 1', position: [0, 3, 0] });
+        const middle = circuit.node('acausalJunction', { name: 'Junction 2', position: [6, 3, 0] });
+        const fast = circuit.node('acausalJunction', { name: 'Junction 3', position: [12, 3, 0] });
+        circuit.element('acausalVoltageSource', top, ground, { values: { voltage: 1 } });
+        circuit.element('acausalResistor', top, middle, { name: 'Resistor 1', values: { resistance: 1000 } });
+        circuit.element('acausalCapacitor', middle, ground, { name: 'Slow capacitor', values: { capacitance: 1e-3 } });
+        circuit.element('acausalResistor', middle, fast, { name: 'Resistor 2', values: { resistance: 1 } });
+        circuit.element('acausalCapacitor', fast, ground, { name: 'Fast capacitor', values: { capacitance: 1e-5 } });
+        const document = circuit.document({ runConfiguration: { name: 'Run', method: 'rungeKutta4', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 5 } });
+        await loadProject(document, document.nodes.length);
+        const asLoaded = await savedProject();
+        const said = `[...document.querySelectorAll('#validationIssues .validationIssue')].find((item) => item.textContent.includes(${pageLiteral(tr('canvas.validation.constraintsMakeStiff', { states: '\u0000', more: 0, method: 'rungeKutta4', named: 'false', fastest: '' }).split('\u0000')[1])}))`;
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && Boolean(${said})`,
+            `The model check did not say the constraints make the model stiff: ${await evaluate(window, `[...document.querySelectorAll('#validationIssues .validationIssue')].map((item) => item.textContent).join(' | ')`)}`, 20000);
+        assert.ok((await evaluate(window, `${said}.textContent`)).includes(tr('canvas.validation.constraintsMakeStiffState', { node: 'Fast capacitor', state: 'Voltage across' })), 'It does not name the states the constraints meet.');
+        assert.equal(await evaluate(window, `[...document.querySelectorAll('#validationIssues .validationIssue')].some((item) => item.textContent.includes(${pageLiteral(tr('engine.issue.numericsPotentiallyUnstable.fixedSteps', { method: 'rungeKutta4', step: '\u0000', amplification: '', requiredSteps: '', largestStep: '', named: 'false', judged: 'false', symbol: '', stateCount: '' }).split('\u0000')[0])}))`), false, 'The engine\'s own finding is said beside it.');
+        await evaluate(window, `document.querySelector('#validationSummary').click()`);
+        const offered = `${said}?.closest('.issueWithAction, li, div')?.parentElement?.querySelector('.useStiffMethod') ?? document.querySelector('#validationIssues .useStiffMethod')`;
+        await waitFor(window, `Boolean(${offered})`, 'Use Stiff is not offered with the finding.');
+        assert.equal(await evaluate(window, `(${offered}).textContent`), tr('run.useStiff.button'));
+        await evaluate(window, `(${offered}).click()`);
+        await waitFor(window, `window.__debugProject.serialize().runConfigurations[0].method.startsWith('rodas')`, 'Use Stiff did not choose Stiff.');
+        await waitFor(window, `document.querySelector('#validationSummary').dataset.validationSource === 'engine' && !${said}`, 'Under Stiff the finding is still said.', 20000);
+        await undoRedo('undo');
+        assert.deepEqual(await savedProject(), asLoaded, 'One undo did not put Runge–Kutta 4 back.');
+        await undoRedo('redo');
+        assert.ok((await savedProject()).runConfigurations[0].method.startsWith('rodas'), 'Redo did not choose Stiff again.');
+        await evaluate(window, `document.querySelector('#validationPanel').hidden = true`);
+    });
+
     await run('a project with algebraic states opened from the system and saved where it is keeps its kinds, requirement and sentinel, the same at every save', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'konjugate-algebraic-'));
         let opened = null;
@@ -20611,6 +20698,45 @@ class Heater(Node):
         await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tutorial.');
     });
 
+    // docs/proposals/algebraicConstraints.md, Entry points: the tutorial on the diode clamp, by hand: 0 = chosen on the junction's voltage
+    // from its card, a run under Stiff, the junction's voltage plotted and clamped.
+    await run('the condition tutorial chooses 0 = on the diode clamp\'s junction from its card, runs it under Stiff and plots the clamped voltage', async () => {
+        const { press, waitForStep, clickLabel, clean, readAndGoOn } = tutorialHelpers();
+        await clean();
+        assert.equal(await evaluate(window, `window.__debugTour.startTutorial('conditionEveryInstant')`), true);
+        await waitForStep('welcome');
+        await press('.tourFloating .tourPrimary');
+        await waitForStep('openJunction');
+        await clickLabel('Junction');
+        await waitForStep('chooseZero', 15000);
+        const card = '#nodeEditorStates .stateCard[data-symbol="voltage"]';
+        await waitFor(window, `document.querySelector('${card} .stateKind')?.dataset.kind === 'rate'`, 'The junction\'s voltage does not start as a Rate.');
+        const ringOn = (selector) => `!document.querySelector('.tourRing').hidden && Boolean(document.querySelector(${pageLiteral(selector)})) && Math.abs(document.querySelector('.tourRing').getBoundingClientRect().top - document.querySelector(${pageLiteral(selector)}).getBoundingClientRect().top) < 8`;
+        await waitFor(window, ringOn(`${card} .stateKind`), 'The ring was not on the left side of Voltage\'s equation.');
+        await evaluate(window, `document.querySelector('${card} .stateKind').click()`);
+        await waitFor(window, ringOn(`${card} .kindOption[data-kind="algebraic"]`), 'The ring did not move to 0 =.');
+        await evaluate(window, `document.querySelector('${card} .kindOption[data-kind="algebraic"]').click()`);
+        await waitForStep('run', 15000);
+        assert.equal((await savedProject()).nodes[0].states[0].kind, 'algebraic');
+        await waitFor(window, `!document.querySelector('#runButton').disabled`, 'Run was not ready.', 15000);
+        await press('#runButton');
+        await waitFor(window, `document.querySelector('#runLaunchDialog').open`, 'The Run dialog did not open.');
+        assert.equal(await evaluate(window, `document.querySelector('#runConstraintsNote').hidden`), false, 'The Run dialog does not say the model has a state found at every instant.');
+        assert.equal(await evaluate(window, `document.querySelector('#runMethod').value`), 'rodas4', 'The example does not run under Stiff.');
+        await press('#startRun');
+        await waitForStep('readVoltage', 60000);
+        await waitFor(window, `!window.__debugTour.blockers().simulationRunning`, 'The run did not end.', 60000);
+        {
+            const voltages = await evaluate(window, `window.__debugSteering.result().samples.map((sample) => sample.states.find((entry) => entry.stateId === 2).value)`);
+            assert.ok(Math.max(...voltages) > 0.68 && Math.max(...voltages) < 0.7 && Math.min(...voltages) < -2.9, `The card's clamp near 0.69 V and low near -2.9 V: ${Math.max(...voltages)}, ${Math.min(...voltages)}.`);
+        }
+        await clickLabel('Junction');
+        await readAndGoOn('readVoltage');
+        await waitForStep('finish');
+        await press('.tourFloating .tourPrimary');
+        await waitFor(window, `!window.__debugTour.active()`, 'Finishing did not end the tutorial.');
+    });
+
     await run('the components tutorial builds a motor and its load from library parts and relationships, and runs it', async () => {
         const { press, waitForStep, clickLabel, clean, readAndGoOn } = tutorialHelpers();
         await clean();
@@ -21216,7 +21342,7 @@ class Heater(Node):
         };
         // KONJUGATE_INTERACTION_TUTORIALS=refitTwin,liveTwin skips through only those, to check one tutorial without the rest.
         const onlyTutorials = process.env.KONJUGATE_INTERACTION_TUTORIALS?.split(',').map((entry) => entry.trim()).filter(Boolean) ?? null;
-        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'chooseMethod', 'ballThatBounces', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool', 'systemFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'followDevice', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
+        for (const id of ['firstModel', 'buildFromComponents', 'organiseModel', 'reuseComponent', 'equationsThatDoMore', ...(driver.capabilities.multiWindow ? ['programRelationship'] : []), ...(driver.capabilities.aiAssistant ? ['askAssistant'] : []), 'parametersAndRuns', 'layoutModel', 'fixInstability', 'chooseMethod', 'ballThatBounces', 'conditionEveryInstant', 'calibrateTank', 'optimiseObjective', 'tuneController', ...(driver.capabilities.multiWindow ? ['steerByHand', 'driveWithJoysticks'] : []), ...(driver.capabilities.forks ? ['scheduleChanges'] : []), ...(driver.capabilities.forks ? ['whatIfBranches'] : []), 'discoverEquations', 'replayLog', ...(driver.capabilities.multiWindow ? ['keepAndShare', 'exportModel'] : []), ...(driver.capabilities.fmuExport ? ['fmuRoundTrip', 'controllerFromAnotherTool', 'systemFromAnotherTool'] : []), ...(driver.capabilities.multiWindow ? ['extendKonjugate', 'liveTwin', 'matchSignals', 'followDevice', 'refitTwin'] : [])].filter((entry) => !onlyTutorials || onlyTutorials.includes(entry))) {
             await clean();
             // The assistant's model is the person's to set up; here, the fake Ollama's, in use (as an earlier test may have left it).
             if (id === 'askAssistant') {
@@ -21313,6 +21439,10 @@ class Heater(Node):
                 // Skipping adds h⁺ = 0 under Height, with the first reset's condition, and leaves the run on Runge–Kutta 4.
                 assert.deepEqual(saved.nodes.find((node) => node.name === 'Ball').resets.map((reset) => [reset.state, reset.when.mathJson, typeof reset.value.mathJson === 'number' ? reset.value.mathJson : 'formula']), [['velocity', ['Less', 'height', 0], 'formula'], ['height', ['Less', 'height', 0], 0]]);
                 assert.equal(saved.runConfigurations.find((entry) => entry.id === saved.activeRunConfigurationId).method, 'rungeKutta4');
+            } else if (id === 'conditionEveryInstant') {
+                // Skipping chooses 0 = on the junction's voltage, and leaves the run on Stiff.
+                assert.equal(saved.nodes.find((node) => node.name === 'Junction').states[0].kind, 'algebraic');
+                assert.equal(saved.runConfigurations.find((entry) => entry.id === saved.activeRunConfigurationId).method, 'rodas5p');
             } else if (id === 'optimiseObjective') {
                 // The search lands at its limit: held, or a whisker over it (the report says by how much).
                 assert.match(await evaluate(window, `document.querySelector('#parameterTuningComparisonStatus').textContent`), trPattern('tuning.limitOutcome.line', { number: 'only', bound: 'atMost', limit: '340 K', tolerance: '0.01', verdict: tr('tuning.limitOutcome.holds'), reached: ANY }, { within: true }), 'The skipped search was not reported against its limit.');

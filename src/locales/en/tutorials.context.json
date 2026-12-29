@@ -87,5 +87,21 @@
     "tutorials.start.model": "{model} is the name of a model beside the examples, which is not translated.",
     "tutorials.systemFromAnotherTool.export.text": "\"Export simulation code\" and \"SSP (a system of FMUs)\" are the export button's tooltip and the format's name in the export dialog: use the same words as those.",
     "tutorials.systemFromAnotherTool.open.text": "{file} is the file's name (TwoFmus.ssp) and {tool} the tool that wrote it; keep both. Open is the title bar's open button.",
-    "tutorials.systemFromAnotherTool.welcome.text": "{tool} is OMSimulator, the open-source tool from OpenModelica that wrote the file; keep the name. SSP (System Structure and Parameterization) and FMU are standard names; keep them."
+    "tutorials.systemFromAnotherTool.welcome.text": "{tool} is OMSimulator, the open-source tool from OpenModelica that wrote the file; keep the name. SSP (System Structure and Parameterization) and FMU are standard names; keep them.",
+    "tutorials.conditionEveryInstant.title": "A tutorial's name in the Tutorials list: a state whose equation is a condition (0 = …) rather than a rate.",
+    "tutorials.conditionEveryInstant.summary": "The tutorial's one-line summary in the Tutorials list.",
+    "tutorials.conditionEveryInstant.welcome.title": "The tutorial's first card's title.",
+    "tutorials.conditionEveryInstant.welcome.text": "The tutorial's first card. \"0 =\" is the app's own notation for an algebraic state; keep it as is.",
+    "tutorials.conditionEveryInstant.welcome.next": "The button that starts the tutorial.",
+    "tutorials.conditionEveryInstant.openJunction.title": "A tutorial step's title.",
+    "tutorials.conditionEveryInstant.openJunction.text": "{node} is the node's name (Junction). dV/dt is a derivative; keep it as written.",
+    "tutorials.conditionEveryInstant.chooseZero.title": "A tutorial step's title; \"0 =\" is the app's notation, kept as is.",
+    "tutorials.conditionEveryInstant.chooseZero.text": "\"found so its parts sum to zero\" quotes the choice's caption in the card (cards.node.kind.found); use the same words.",
+    "tutorials.conditionEveryInstant.run.title": "A tutorial step's title.",
+    "tutorials.conditionEveryInstant.run.text": "{runSeconds} is a number of seconds. \"Run until\" quotes a field in the Run dialog.",
+    "tutorials.conditionEveryInstant.readVoltage.title": "A tutorial step's title.",
+    "tutorials.conditionEveryInstant.readVoltage.text": "{node} is the node's name; {clamp} and {lowest} are voltages in volts.",
+    "tutorials.conditionEveryInstant.finish.title": "The tutorial's last card's title.",
+    "tutorials.conditionEveryInstant.finish.text": "The tutorial's last card. Acausal electrical and Hydraulic network are the library's section headings (library.bundledSection.*); Diode Clamp and Four Bar Linkage Rigid are examples' names, which are not translated.",
+    "tutorials.conditionEveryInstant.finish.next": "The button that ends the tutorial."
 }

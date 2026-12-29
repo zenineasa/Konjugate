@@ -156,7 +156,7 @@ import {
     applyRootPortSignals, constantSignalNumber, portNameAsKept, portNameLimit, rootPortRequires, rootPortSignalUsable, setRootPortSignal
 } from '../components.mjs';
 import { exposeBakedParameters, fmuExportInterface, fmuInterfaceSummary } from '../fmuInterface.mjs';
-import { boxDropProblem, fmuBoxPorts, fmuPortsRetryMs, shouldAskFmuPorts, fmuInputBinding, inputArrowhead, inputTerminalLineEnd, inputTerminalOrder, inputTerminalText, instanceBoxPorts, outputTerminalLineStart, placementBeside, settingRefusal, settingRelationship } from '../boxPorts.mjs';
+import { boxDropProblem, distinctPartName, fmuBoxPorts, fmuPortsRetryMs, shouldAskFmuPorts, fmuInputBinding, inputArrowhead, inputTerminalLineEnd, inputTerminalOrder, inputTerminalText, instanceBoxPorts, outputTerminalLineStart, placementBeside, settingRefusal, settingRelationship } from '../boxPorts.mjs';
 import { componentInterfaceLine, layoutRootPortTerminals, linkedChangeWarning, placedTerminalPositions, portCountText, portNodeDocument, rootPortSignalSentence, rootPortSignalText, rootPortStatus, rootPortTerminalText, takesFromOutside } from '../rootPortTerminals.mjs';
 import {
     executionProjectDocument, hydrateSubsystems, normalizeSubsystemName, subsystemBoundaryCrossings, subsystemContains, subsystemContents, subsystemDeletion,
@@ -178,6 +178,7 @@ import { bothWays, findMembers, memberName, parseMemberQuery, pickMember, rowsTo
 import { unknownProjectRequirement } from '../projectRequirements.mjs';
 import { algebraicBlocks, markAlgebraicStates } from '../algebraicStates.mjs';
 import { constraintUnitIssues } from '../constraintUnits.mjs';
+import { withConstraintStiffness } from '../constraintsStiffness.mjs';
 import { elsewhereTopic } from '../assistantCoverage.mjs';
 import { citedValues, documentEntry, documentsSendable, isPictureDocument, mergeFolderScan, nextSourceId, normalizeDocumentFolders, normalizeDocuments, markSourcesChangedByHand, sameDocument } from '../assistantDocumentList.mjs';
 import { findQuoteAgain } from '../documentCitations.mjs';
@@ -1620,6 +1621,8 @@ function geometryFor(definition) {
     if (definition.importedGeometry) return definition.importedGeometry.clone();
     if (definition.shape === 'cylinder') return new THREE.CylinderGeometry(1.15, 1.15, 2.9, 32);
     if (definition.shape === 'sphere') return new THREE.SphereGeometry(1.05, 32, 24);
+    // A library junction (docs/proposals/algebraicConstraints.md, On the canvas): a small dot where elements meet.
+    if (definition.shape === 'dot') return new THREE.SphereGeometry(0.4, 24, 16);
     return new THREE.BoxGeometry(2.8, 1.8, 1.8, 2, 1, 1);
 }
 
@@ -8588,6 +8591,8 @@ let componentLibraryType = 'all';
 let componentLibraryPlacementCount = 0;
 
 function componentLibraryKindLabel(template) {
+    // An element placed between two ends (docs/proposals/algebraicConstraints.md, Entry points) says what it is placed between.
+    if (template.kind === 'bundle' && template.node) return t('library.kind.between', { ends: joinList(template.endpoints.map((endpoint) => endpoint.label)), count: template.edges.length });
     if (template.kind === 'bundle') return t('library.kind.bundle', { relationships: countText(template.edges.length, 'relationship') });
     if (template.kind === 'component') return t('library.kind.component', { ports: countText(template.document.component?.ports?.length ?? 0, 'port') });
     if (template.kind === 'fragment') {
@@ -8668,7 +8673,7 @@ function renderComponentLibraryResults() {
         if (componentLibraryType === 'mine' ? template.source !== 'user' : componentLibraryType !== 'all' && template.kind !== componentLibraryType) return false;
         if (componentLibraryDomains.size && !template.domains.some((domain) => componentLibraryDomains.has(domain))) return false;
         if (!query) return true;
-        const haystack = [template.name, template.description ?? '', ...template.domains, sectionPathText(template.section ?? [])].join(' ').toLowerCase();
+        const haystack = [template.name, template.description ?? '', ...template.domains, sectionPathText(template.section ?? []), template.section?.length ? bundledSectionLabel(sectionPathText(template.section)) : ''].join(' ').toLowerCase();
         return haystack.includes(query);
     });
     const container = $('#componentLibraryResults');
@@ -8686,20 +8691,37 @@ function renderComponentLibraryResults() {
             section.appendChild(renderUserLibraryNode(sectionTree(mine)));
             return section;
         })() : null;
+        // A bundled template filed in a section (the acausal electrical and hydraulic network parts) is listed under that section, after
+        // the domains, rather than under its domains, so the parts that work together are found together.
+        const sectioned = matches.filter((template) => template.source !== 'user' && template.section?.length);
+        const sections = [...new Set(sectioned.map((template) => sectionPathText(template.section)))].map((key) => {
+            const section = document.createElement('div');
+            section.className = 'componentLibrarySection';
+            section.dataset.librarySection = key;
+            section.innerHTML = `<h3>${escapeHtml(bundledSectionLabel(key))}</h3>`;
+            sectioned.filter((template) => sectionPathText(template.section) === key).forEach((template) => section.appendChild(renderComponentLibraryItem(template)));
+            return section;
+        });
         container.replaceChildren(...[myLibrary, ...domains.map((domain) => {
-            const items = matches.filter((template) => template.source !== 'user' && template.domains.includes(domain));
+            const items = matches.filter((template) => template.source !== 'user' && !template.section?.length && template.domains.includes(domain));
             if (!items.length) return null;
             const section = document.createElement('div');
             section.className = 'componentLibrarySection';
             section.innerHTML = `<h3>${escapeHtml(domainLabel(domain))}</h3>`;
             items.forEach((template) => section.appendChild(renderComponentLibraryItem(template)));
             return section;
-        })].filter(Boolean));
+        }), ...sections].filter(Boolean));
     }
     $('#componentLibraryEmpty').textContent = componentLibraryType === 'mine' && !query && !componentLibraryDomains.size
         ? t('library.nothingSaved')
         : t('cards.library.componentLibraryEmpty');
     $('#componentLibraryEmpty').hidden = matches.length > 0;
+}
+
+// A section the bundled library files templates in, named in the language in use; another (a plugin's) as it is written.
+const bundledLibrarySections = { 'Acausal electrical': 'library.bundledSection.acausalElectrical', 'Hydraulic network': 'library.bundledSection.hydraulicNetwork' };
+function bundledSectionLabel(key) {
+    return bundledLibrarySections[key] ? t(bundledLibrarySections[key]) : key;
 }
 
 function renderComponentLibraryChips() {
@@ -8779,6 +8801,36 @@ function insertRelationshipDefinition(definition, { openInspector = true, tab = 
 // interaction yet (see docs/proposals/componentLibrary.md), so this mirrors "Add node"'s own
 // fixed-position default as closely as possible while staying usable for several placements in a row.
 function applyNodeTemplate(template) {
+    componentLibraryPlacementCount += 1;
+    // X is deliberately biased toward positive and cascaded, not plane-matched: the component
+    // library sidebar docks over the left side of the canvas while it's open, so placing new
+    // nodes there would put them behind it on screen, and successive drops need to not land
+    // exactly on top of each other. Y/Z still follow whatever plane the rest of the model is
+    // already in, the same as the "Add node" builder. A step of 3.5 keeps their labels (about that wide at the default zoom) apart, and
+    // four of them stay in a project's opening view; the count starts again with each project.
+    const position = [
+        1.5 + ((componentLibraryPlacementCount - 1) % 4) * 3.5,
+        sharedVisibleNodeAxisValue(1) ?? -0.7,
+        sharedVisibleNodeAxisValue(2) ?? 0
+    ];
+    const sharedBefore = structuredClone(model.sharedParameters);
+    const { sharedAfter, sharedByKey } = resolveTemplateSharedParameters(template.sharedParameters, sharedBefore);
+    // A junction or ground of the acausal sections is named apart from the others ("Junction 2"), as an element placed between them is, so
+    // a balance, a finding or a pin's name says which one is meant.
+    const title = template.section?.length ? distinctPartName(template.name, model.nodes.filter((node) => !node.deleted).map((node) => node.title)) : template.name;
+    const definition = nodeDefinitionFromTemplate(template, position, sharedByKey, { title });
+    hideCards();
+    model.sharedParameters = sharedAfter;
+    insertNodeDefinition(definition, {
+        history: {
+            undo: () => { model.sharedParameters = structuredClone(sharedBefore); },
+            redo: () => { model.sharedParameters = structuredClone(sharedAfter); }
+        }
+    });
+}
+
+// A node template as the node it places at `position`, its own parts linked to the shared parameters already resolved for it.
+function nodeDefinitionFromTemplate(template, position, sharedByKey, { title = template.name, description = template.description ?? '' } = {}) {
     const id = allocateModelEntityId();
     const resolvedStates = template.states.map((state) => ({
         id: allocateModelEntityId(),
@@ -8789,26 +8841,15 @@ function applyNodeTemplate(template) {
         ...(state.kind ? { kind: state.kind } : {}),
         value: stateValueText(state.initialValue, state.unit).text, exactValue: stateValueText(state.initialValue, state.unit).exact
     }));
-    componentLibraryPlacementCount += 1;
     const definition = {
         id,
-        title: template.name,
+        title,
         type: t('cards.node.defaultType'),
-        description: template.description ?? '',
+        description,
         shape: template.shape ?? 'box',
         importedGeometry: null,
         geometryFileName: null,
-        // X is deliberately biased toward positive and cascaded, not plane-matched: the component
-        // library sidebar docks over the left side of the canvas while it's open, so placing new
-        // nodes there would put them behind it on screen, and successive drops need to not land
-        // exactly on top of each other. Y/Z still follow whatever plane the rest of the model is
-        // already in, the same as the "Add node" builder. A step of 3.5 keeps their labels (about that wide at the default zoom) apart, and
-        // four of them stay in a project's opening view; the count starts again with each project.
-        position: [
-            1.5 + ((componentLibraryPlacementCount - 1) % 4) * 3.5,
-            sharedVisibleNodeAxisValue(1) ?? -0.7,
-            sharedVisibleNodeAxisValue(2) ?? 0
-        ],
+        position,
         subsystemId: activeSubsystemId,
         deleted: false,
         enabled: true,
@@ -8824,8 +8865,6 @@ function applyNodeTemplate(template) {
     // Built against `definition` after its states are resolved, via the same function the node
     // editor's own source term UI uses -- a self-referencing coupling (e.g. displacement's rate
     // equals velocity) needs no cross-node binding, just a symbol match against this node's own states.
-    const sharedBefore = structuredClone(model.sharedParameters);
-    const { sharedAfter, sharedByKey } = resolveTemplateSharedParameters(template.sharedParameters, sharedBefore);
     definition.sourceTerms = (template.sourceTerms ?? []).map((term) => {
         const built = {
             id: allocateModelEntityId(), state: term.state, expression: term.expression,
@@ -8836,14 +8875,7 @@ function applyNodeTemplate(template) {
         built.expression = built.expressionModel.latex;
         return built;
     });
-    hideCards();
-    model.sharedParameters = sharedAfter;
-    insertNodeDefinition(definition, {
-        history: {
-            undo: () => { model.sharedParameters = structuredClone(sharedBefore); },
-            redo: () => { model.sharedParameters = structuredClone(sharedAfter); }
-        }
-    });
+    return definition;
 }
 
 // Arms the existing endpoint-pick flow for both endpoints in sequence (no node needs to be
@@ -8867,9 +8899,10 @@ function applyEdgeTemplate(template) {
 // which node to click first. Returns { assignment: Map(endpointId -> node) } or { error }.
 function assignBundleEndpoints(template, nodes) {
     const required = new Map(template.endpoints.map((endpoint) => [endpoint.id, new Set()]));
+    // A bundle's own node (template.node) is made by the bundle, not chosen: only the endpoints are fitted to the selection.
     for (const edge of template.edges) {
-        [edge.ports.source].flat().forEach((symbol) => required.get(edge.from).add(symbol));
-        [edge.ports.target].flat().forEach((symbol) => required.get(edge.to).add(symbol));
+        [edge.ports.source].flat().forEach((symbol) => required.get(edge.from)?.add(symbol));
+        [edge.ports.target].flat().forEach((symbol) => required.get(edge.to)?.add(symbol));
     }
     const fits = (endpoint, node) => [...required.get(endpoint.id)].every((symbol) => node.states.some((state) => state.symbol === symbol));
     const permutations = (items) => items.length <= 1 ? [items] : items.flatMap((item, index) =>
@@ -8946,6 +8979,31 @@ function applyBundleTemplate(template) {
     const sharedBefore = structuredClone(model.sharedParameters);
     const { sharedAfter, sharedByKey } = resolveTemplateSharedParameters(template.sharedParameters, sharedBefore);
 
+    // A bundle with a node of its own (an acausal element, docs/proposals/algebraicConstraints.md, Entry points) places that node between
+    // its endpoints, beside any element already joining the same two, and its edges (the element's pins) reach it: node, pins and their
+    // parts are one undoable step.
+    let placed = null;
+    if (template.node) {
+        const ends = template.endpoints.map((endpoint) => assignment.get(endpoint.id));
+        const middle = [0, 1, 2].map((axis) => ends.reduce((total, node) => total + Number(node.position?.[axis] ?? 0), 0) / ends.length);
+        const along = [0, 1].map((axis) => Number(ends.at(-1).position?.[axis] ?? 0) - Number(ends[0].position?.[axis] ?? 0));
+        const length = Math.hypot(...along) || 1;
+        const endIds = new Set(ends.map((node) => node.id));
+        const beside = model.nodes.filter((node) => !node.deleted && ends.every((end) => model.relationships.some((edge) => !edge.deleted
+            && ((edge.source === node.id && edge.target === end.id) || (edge.target === node.id && edge.source === end.id)))) && !endIds.has(node.id)).length;
+        // Across the line between the ends, a label's height further out for each element already there (so parallel elements stay apart).
+        const offset = beside ? 1.6 * beside : 0;
+        const position = [middle[0] - (along[1] / length) * offset, middle[1] + (along[0] / length) * offset, middle[2]];
+        const title = distinctPartName(template.node.name, model.nodes.filter((node) => !node.deleted).map((node) => node.title));
+        placed = nodeDefinitionFromTemplate(template.node, position, sharedByKey, { title, description: template.node.description ?? template.description ?? '' });
+        assignment.set(template.node.id, placed);
+        // In the model while its pins' equations are read (they bind its states), taken out again if one cannot be.
+        model.nodes.push(placed);
+    }
+    const withdraw = () => {
+        if (placed) model.nodes.splice(model.nodes.indexOf(placed), 1);
+    };
+
     const definitions = [];
     for (const [index, edge] of template.edges.entries()) {
         const fromNode = assignment.get(edge.from);
@@ -8957,7 +9015,8 @@ function applyBundleTemplate(template) {
         const outputNode = edge.output.role === 'source' ? fromNode : toNode;
         const parameters = (edge.parameters ?? []).map((parameter) => templateParameter(parameter, sharedByKey));
         const definition = {
-            id: allocateModelEntityId(), title: edge.name, description: edge.description ?? template.description ?? '', source: fromNode.id, target: toNode.id,
+            id: allocateModelEntityId(), title: placed ? `${placed.title} ${edge.name.charAt(0).toLowerCase()}${edge.name.slice(1)}` : edge.name,
+            description: edge.description ?? template.description ?? '', source: fromNode.id, target: toNode.id,
             sourceStateId: stateFor(fromNode, 'source', edge.ports.source)?.id ?? null,
             targetStateId: stateFor(toNode, 'target', edge.ports.target)?.id ?? null,
             directionality: edge.bidirectional ? 'bidirectional' : 'directed',
@@ -8969,6 +9028,7 @@ function applyBundleTemplate(template) {
         definition.equationModel = normalizeEdgeEquationModel(definition);
         const outputState = outputNode.states.find((state) => state.symbol === edge.output.state);
         if (!outputState || definition.equationModel.mathJson === null) {
+            withdraw();
             fail(!outputState ? t('library.bundle.noState', { name: template.name, relationship: edge.name, node: outputNode.title, state: edge.output.state }) : t('library.bundle.unresolved', { name: template.name, relationship: edge.name }));
             return;
         }
@@ -8979,6 +9039,9 @@ function applyBundleTemplate(template) {
     hint.hidden = true;
     hideCards();
     model.sharedParameters = sharedAfter;
+    // The placed node says its kinds as the model does, in the same step (src/ratesAndUpdates.mjs).
+    const kinds = placed ? sayKindsAsTheModel([placed], definitions) : null;
+    if (placed) createNode(placed);
     for (const definition of definitions) {
         model.relationships.push(definition);
         createRelationship(definition);
@@ -8986,15 +9049,21 @@ function applyBundleTemplate(template) {
     updateRelationships();
     updateModelStatus();
     updateValidationStatus();
-    $('#statusText').textContent = t('dialogs.componentLibrary.addedRelationships', { count: definitions.length, template: template.name });
+    $('#statusText').textContent = placed ? t('dialogs.componentLibrary.placedBetween', { template: template.name, ends: joinList(template.endpoints.map((endpoint) => assignment.get(endpoint.id).title)), count: definitions.length })
+        : t('dialogs.componentLibrary.addedRelationships', { count: definitions.length, template: template.name });
+    if (placed) selectNode(nodeObjects.get(placed.id));
     recordHistory({
         undo: () => {
             definitions.forEach((definition) => setRelationshipVisibility(definition.id, false));
+            if (placed) setNodeVisibility(placed.id, false);
+            kinds?.undo();
             model.sharedParameters = structuredClone(sharedBefore);
             updateRelationships();
             updateModelStatus();
         },
         redo: () => {
+            kinds?.redo();
+            if (placed) setNodeVisibility(placed.id, true);
             definitions.forEach((definition) => setRelationshipVisibility(definition.id, true));
             model.sharedParameters = structuredClone(sharedAfter);
             updateRelationships();
@@ -9327,8 +9396,12 @@ function renderValidationStatus() {
     const fromEngine = $('#validationSummary').dataset.validationSource === 'engine';
     // Parts of an algebraic state's equation in different units (src/constraintUnits.mjs): the engine checks no units, so the app says it.
     const unitIssues = fromEngine && modelHasAlgebraicStates() ? constraintUnitIssues(serializeProjectDocument()) : [];
+    // Stiffness the constraints leave, said in their words with Use Stiff (src/constraintsStiffness.mjs), in place of the engine's finding.
+    const engineIssues = fromEngine && modelHasAlgebraicStates()
+        ? withConstraintStiffness(serializeProjectDocument(), currentValidation.issues, { stiff: dialogMethodOf(methodOf(activeRunConfiguration())) === stiffIntegrationMethod })
+        : currentValidation.issues;
     const issues = withIntendedGrowth([...(capturedProgramWarnings.length && fromEngine
-        ? [...currentValidation.issues, ...programWarningIssues(capturedProgramWarnings, serializeProjectDocument())] : currentValidation.issues), ...unitIssues], projectIntendedGrowth);
+        ? [...engineIssues, ...programWarningIssues(capturedProgramWarnings, serializeProjectDocument())] : engineIssues), ...unitIssues], projectIntendedGrowth);
     const errors = issues.filter((item) => item.severity === 'error').length;
     const warnings = issues.filter((item) => item.severity === 'warning').length;
     const summary = $('#validationSummary');
@@ -9397,7 +9470,7 @@ function renderValidationStatus() {
         container.appendChild(item.code === 'updatesRing' ? withRingCutAction(button, item)
             : item.code === 'numericsVerletCoupling' ? withRungeKutta4Action(button)
             : withSemiImplicitAction(button, item.code === 'numericsUndampedOscillation' ? Number(item.location.entityId) : null));
-        if (item.code === 'numericsStiffModel' && dialogMethodOf(methodOf(activeRunConfiguration())) !== stiffIntegrationMethod) container.appendChild(useStiffButton());
+        if ((item.code === 'numericsStiffModel' || item.code === 'constraintsMakeStiff') && dialogMethodOf(methodOf(activeRunConfiguration())) !== stiffIntegrationMethod) container.appendChild(useStiffButton());
     });
 }
 
@@ -26412,6 +26485,21 @@ const tour = createTour({
             if (!node) return;
             selectNode(node);
             openNodeEditor(node.userData.definition, undefined, undefined, { tab: 'equations' });
+        },
+        // A state's kind chosen as a person chooses it: its left side pressed on the card, then the choice ("A condition that holds at every
+        // instant", src/tutorials/conditionEveryInstant.mjs: 0 = on the junction's voltage).
+        chooseStateKind: async (step) => {
+            await waitUntil(() => !simulationRunning, 60000);
+            if (activeResult) await closeResultPlayback({ confirm: false });
+            const node = [...nodeObjects.values()].find((object) => object.userData.definition.title === step.node && object.visible);
+            const state = node?.userData.definition.states.find((candidate) => candidate.symbol === step.state);
+            if (!state) return;
+            selectNode(node);
+            openNodeEditor(node.userData.definition, undefined, undefined, { tab: 'equations' });
+            const option = () => $(`#nodeEditorStates .stateCard[data-symbol="${state.symbol}"] .kindOption[data-kind="${step.kind}"]`);
+            await waitUntil(() => Boolean(option()), 3000);
+            if (option()) option().click();
+            else setStateKind(node, state.id, step.kind);
         },
         // A reset added under a state as a person adds one: "+ Add a reset" (its condition the node's first reset's), then its value typed.
         addReset: async (step) => {

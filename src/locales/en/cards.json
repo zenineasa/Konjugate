@@ -296,6 +296,7 @@
     "cards.node.deleteNode": "Delete node",
     "cards.node.description": "Description",
     "cards.node.details": "Details",
+    "cards.node.dot": "Dot",
     "cards.node.eachOfItsOutputs": "Each of its outputs is a state of this node, set by the FMU. Its parameters and inputs keep the FMU's own values unless you give one a value of its own, share it, or have it read a state.",
     "cards.node.fmuInterface.label": "Integration",
     "cards.node.fmuInterface.coSimulation": "Integrated by the FMU (Co-Simulation)",

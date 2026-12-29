@@ -227,6 +227,8 @@
     "canvas.terminal.portMoved": "Anschlusspunkt verschoben",
     "canvas.validation.closeValidationPanelLabel": "Probleme schließen",
     "canvas.validation.constraintUnitsDiffer": "{state} von {node} wird so bestimmt, dass sich seine Anteile zu null summieren, doch in seiner Gleichung werden {firstQuantity} ({first}) und {secondQuantity} ({second}) addiert. Geben Sie jedem Anteil die Einheit der Bilanz.",
+    "canvas.validation.constraintsMakeStiff": "Dieses Modell ist dort steif, wo seine Bedingungen auf {states}{more, plural, =0 {} one { und # weiteren} other { und # weitere}} treffen: {method, select, adaptive {Adaptiv} dormandPrince54Fixed {Dormand–Prince 5(4) mit festen Schritten} tsit5Fixed {Tsit5 mit festen Schritten} rungeKutta4 {Runge–Kutta 4} other {{method}}} braucht hier sehr kleine Zeitschritte{named, select, true { ({fastest} ändert sich am schnellsten)} other {}}. Steif macht die Zeitschritte, die seine langsamsten Anteile brauchen.",
+    "canvas.validation.constraintsMakeStiffState": "{node} · {state}",
     "canvas.validation.engineFailed": "Die C++-Prüfung ist fehlgeschlagen: {message}",
     "canvas.validation.engineValidating": "Die C++-Engine prüft dieses Modell.",
     "canvas.validation.errors": "{count, plural, one {# Fehler im Modell} other {# Fehler im Modell}}",

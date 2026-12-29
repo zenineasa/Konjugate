@@ -22,7 +22,8 @@ async function waitFor(window, expression, message, timeout = 5000) {
 // running app: opening each bundled example, fitting the camera, and capturing the canvas --
 // rather than hand-authoring images that would silently drift from the real model over time.
 // Run via `npm run generate:exampleThumbnails` whenever an example's layout or content changes,
-// or a new example is added.
+// or a new example is added. KONJUGATE_THUMBNAIL_EXAMPLES="a.kjt,papers/b.kjt" makes only those (a new example's), leaving the others' as
+// they are.
 export const thumbnailWidth = 800;
 
 export async function generateExampleThumbnails(window) {
@@ -34,7 +35,10 @@ export async function generateExampleThumbnails(window) {
     // same module singleton main.mjs uses) sidesteps needing to drive an OS-level modal.
     dialog.showMessageBox = async () => ({ response: 1 });
     try {
-        const exampleIds = await evaluate(window, `window.projectFiles.listExamples().then((examples) => examples.map((e) => e.id))`);
+        const only = (process.env.KONJUGATE_THUMBNAIL_EXAMPLES ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+        const listed = await evaluate(window, `window.projectFiles.listExamples().then((examples) => examples.map((e) => e.id))`);
+        const exampleIds = only.length ? listed.filter((id) => only.includes(id)) : listed;
+        if (only.length && exampleIds.length !== only.length) throw new Error(`Not bundled examples: ${only.filter((id) => !listed.includes(id)).join(', ')}.`);
         for (const id of exampleIds) {
             await evaluate(window, `document.querySelector('#exampleButton').click()`);
             await waitFor(window, `document.querySelector('#examplesExplorerDialog').open`, `Examples explorer did not open for ${id}.`);

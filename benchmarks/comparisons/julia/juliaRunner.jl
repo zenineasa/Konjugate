@@ -133,6 +133,20 @@ function problemFunction(spec, switch)
             nothing
         end
         return ODEFunction(f!; jac = jac!, mass_matrix = Diagonal([1.0, 0.0, 0.0]))
+    elseif kind == "cauer"
+        # The MSL Cauer filter, the nodes' rates a algebraic: Kirchhoff's current law at each node (benchmarks/modelica/standardLibrary).
+        l1, l2, c1, c2, c3, c4, c5, r1, r2, stepAt, stepVoltage = (Float64(p[k]) for k in ("l1", "l2", "c1", "c2", "c3", "c4", "c5", "r1", "r2", "stepAt", "stepVoltage"))
+        f! = (du, u, _, t) -> begin
+            v1, v2, v3, i1, i2, a1, a2, a3 = u
+            source = t < stepAt ? 0.0 : stepVoltage
+            du[1] = a1; du[2] = a2; du[3] = a3
+            du[4] = (v1 - v2) / l1; du[5] = (v2 - v3) / l2
+            du[6] = (source - v1) / r1 - i1 - c1 * a1 - c2 * (a1 - a2)
+            du[7] = i1 - i2 + c2 * (a1 - a2) - c3 * a2 - c4 * (a2 - a3)
+            du[8] = i2 + c4 * (a2 - a3) - c5 * a3 - v3 / r2
+            nothing
+        end
+        return ODEFunction(f!; mass_matrix = Diagonal([1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]))
     elseif kind == "diodeLadder"
         n = Int(p["size"])
         A, f, Rs, Is, VT, R, Rc = (Float64(p[k]) for k in ("amplitude", "frequency", "sourceResistance", "saturationCurrent", "thermalVoltage", "resistance", "capacitorResistance"))
@@ -213,6 +227,22 @@ function runOnce(spec, method, rtol, switching)
         return solve(problem, ALGORITHMS[method](); options..., tstops = first.(edges), callback = callback)
     end
     problem = ODEProblem(problemFunction(spec, nothing), u0, (times[1], times[end]))
+    # The Cauer filter's source steps at stepAt: given as a stop, as the buck's switching instants are, so a step lands on it. There the rates
+    # (algebraic) jump with the source: they are set to the stepped source's consistent values (Kirchhoff's current law, linear in them)
+    # before the integration goes on, which a multistep method needs, its own reinitialisation only checking them.
+    if spec["kind"] == "cauer"
+        q = spec["parameters"]
+        stepAt = Float64(q["stepAt"])
+        l1, l2, c1, c2, c3, c4, c5, r1, r2, stepVoltage = (Float64(q[k]) for k in ("l1", "l2", "c1", "c2", "c3", "c4", "c5", "r1", "r2", "stepVoltage"))
+        capacitance = [c1 + c2 -c2 0.0; -c2 c2 + c3 + c4 -c4; 0.0 -c4 c4 + c5]
+        consistent! = integrator -> begin
+            v1, v2, v3, i1, i2 = integrator.u[1:5]
+            integrator.u[6:8] = capacitance \ [(stepVoltage - v1) / r1 - i1, i1 - i2, i2 - v3 / r2]
+            u_modified!(integrator, true)
+        end
+        callback = DiscreteCallback((u, t, integrator) -> t == stepAt, consistent!; save_positions = (false, false))
+        return solve(problem, ALGORITHMS[method](); options..., tstops = [stepAt], callback = callback)
+    end
     solve(problem, ALGORITHMS[method](); options...)
 end
 

@@ -128,6 +128,15 @@ function validateBundleTemplate(template) {
         if (endpointIds.has(endpoint.id)) throw new LocalizedError('componentTemplate.bundle.endpointDuplicate', { id: String(endpoint.id) });
         endpointIds.add(endpoint.id);
     });
+    // A bundle may place a node of its own between its endpoints (an acausal element between two junctions, docs/proposals/
+    // algebraicConstraints.md, Entry points): a node template under `node`, with an id no endpoint has, which its edges may name as an end.
+    if (template.node !== undefined) {
+        if (!template.node || !componentTemplateIdPattern.test(template.node.id ?? '') || endpointIds.has(template.node.id) || !template.node.name) {
+            throw new LocalizedError('componentTemplate.bundle.nodeId');
+        }
+        validateNodeTemplate(template.node);
+        endpointIds.add(template.node.id);
+    }
     const sharedKeys = validateSharedParameters(template.sharedParameters, 'bundle');
     if (!Array.isArray(template.edges) || !template.edges.length) throw new LocalizedError('componentTemplate.bundle.oneEdge');
     template.edges.forEach((edge) => {
@@ -153,6 +162,38 @@ function validateBundleTemplate(template) {
             if (parameter.shared !== undefined && !sharedKeys.has(parameter.shared)) {
                 throw new LocalizedError('componentTemplate.bundle.parameterShared', { edge: edge.name, symbol: String(parameter.symbol), shared: String(parameter.shared) });
             }
+        });
+    });
+}
+
+// A node template's states, numerics and own parts; also a bundle's own node.
+function validateNodeTemplate(template) {
+    if (!Array.isArray(template.states) || !template.states.length) throw new LocalizedError('componentTemplate.node.states');
+    if (template.numerics !== undefined && !['explicit', 'semiImplicit'].includes(template.numerics?.integration ?? 'explicit')) {
+        throw new LocalizedError('componentTemplate.node.integration');
+    }
+    // A node template may say how its Updates are worked out, and each state's kind (docs/proposals/ratesAndUpdates.md): a
+    // Previous step says once per step, so a settling subsystem around it leaves it so (docs/proposals/updateTiming.md).
+    if (template.updates !== undefined && !['oncePerStep', 'settle'].includes(template.updates)) throw new LocalizedError('componentTemplate.node.updates');
+    const stateSymbols = new Set();
+    template.states.forEach((state) => {
+        if (!componentTemplateIdPattern.test(state.symbol ?? '') || !state.label) throw new LocalizedError('componentTemplate.node.stateLabelSymbol');
+        if (state.kind !== undefined && !['rate', 'update', 'algebraic'].includes(state.kind)) throw new LocalizedError('componentTemplate.node.stateKind', { symbol: String(state.symbol) });
+        stateSymbols.add(state.symbol);
+    });
+    const sharedKeys = validateSharedParameters(template.sharedParameters, 'node');
+    (template.sourceTerms ?? []).forEach((term) => {
+        if (!stateSymbols.has(term.state) || !term.expression) throw new LocalizedError('componentTemplate.node.sourceTermState');
+        if (term.setsValue !== undefined && typeof term.setsValue !== 'boolean') throw new LocalizedError('componentTemplate.node.setsValue', { state: String(term.state) });
+        const symbols = new Set();
+        (term.parameters ?? []).forEach((parameter) => {
+            if (!componentTemplateIdPattern.test(parameter?.symbol ?? '') || !parameter.name) throw new LocalizedError('componentTemplate.node.parameterNameSymbol', { state: String(term.state) });
+            if (symbols.has(parameter.symbol) || stateSymbols.has(parameter.symbol)) throw new LocalizedError('componentTemplate.node.symbolReused', { state: String(term.state), symbol: String(parameter.symbol) });
+            symbols.add(parameter.symbol);
+            if (parameter.shared !== undefined && !sharedKeys.has(parameter.shared)) {
+                throw new LocalizedError('componentTemplate.node.parameterShared', { state: String(term.state), symbol: String(parameter.symbol), shared: String(parameter.shared) });
+            }
+            if (parameter.shared === undefined && !Number.isFinite(parameter.value)) throw new LocalizedError('componentTemplate.node.parameterFinite', { state: String(term.state), symbol: String(parameter.symbol) });
         });
     });
 }
@@ -185,34 +226,7 @@ export function validateComponentTemplate(template) {
     } else if (template.kind === 'bundle') {
         validateBundleTemplate(template);
     } else if (template.kind === 'node') {
-        if (!Array.isArray(template.states) || !template.states.length) throw new LocalizedError('componentTemplate.node.states');
-        if (template.numerics !== undefined && !['explicit', 'semiImplicit'].includes(template.numerics?.integration ?? 'explicit')) {
-            throw new LocalizedError('componentTemplate.node.integration');
-        }
-        // A node template may say how its Updates are worked out, and each state's kind (docs/proposals/ratesAndUpdates.md): a
-        // Previous step says once per step, so a settling subsystem around it leaves it so (docs/proposals/updateTiming.md).
-        if (template.updates !== undefined && !['oncePerStep', 'settle'].includes(template.updates)) throw new LocalizedError('componentTemplate.node.updates');
-        const stateSymbols = new Set();
-        template.states.forEach((state) => {
-            if (!componentTemplateIdPattern.test(state.symbol ?? '') || !state.label) throw new LocalizedError('componentTemplate.node.stateLabelSymbol');
-            if (state.kind !== undefined && !['rate', 'update'].includes(state.kind)) throw new LocalizedError('componentTemplate.node.stateKind', { symbol: String(state.symbol) });
-            stateSymbols.add(state.symbol);
-        });
-        const sharedKeys = validateSharedParameters(template.sharedParameters, 'node');
-        (template.sourceTerms ?? []).forEach((term) => {
-            if (!stateSymbols.has(term.state) || !term.expression) throw new LocalizedError('componentTemplate.node.sourceTermState');
-            if (term.setsValue !== undefined && typeof term.setsValue !== 'boolean') throw new LocalizedError('componentTemplate.node.setsValue', { state: String(term.state) });
-            const symbols = new Set();
-            (term.parameters ?? []).forEach((parameter) => {
-                if (!componentTemplateIdPattern.test(parameter?.symbol ?? '') || !parameter.name) throw new LocalizedError('componentTemplate.node.parameterNameSymbol', { state: String(term.state) });
-                if (symbols.has(parameter.symbol) || stateSymbols.has(parameter.symbol)) throw new LocalizedError('componentTemplate.node.symbolReused', { state: String(term.state), symbol: String(parameter.symbol) });
-                symbols.add(parameter.symbol);
-                if (parameter.shared !== undefined && !sharedKeys.has(parameter.shared)) {
-                    throw new LocalizedError('componentTemplate.node.parameterShared', { state: String(term.state), symbol: String(parameter.symbol), shared: String(parameter.shared) });
-                }
-                if (parameter.shared === undefined && !Number.isFinite(parameter.value)) throw new LocalizedError('componentTemplate.node.parameterFinite', { state: String(term.state), symbol: String(parameter.symbol) });
-            });
-        });
+        validateNodeTemplate(template);
     } else {
         // A port is usually one expected state symbol per role, but an edge whose equation
         // couples more than one state on the same side (e.g. a motor's current and angular

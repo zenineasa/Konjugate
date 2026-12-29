@@ -19,6 +19,7 @@ import { buildFromComponentsValues } from '../src/tutorials/buildFromComponents.
 import { fixInstabilityValues } from '../src/tutorials/fixInstability.mjs';
 import { chooseMethod, chooseMethodValues } from '../src/tutorials/chooseMethod.mjs';
 import { ballThatBounces, ballThatBouncesValues } from '../src/tutorials/ballThatBounces.mjs';
+import { conditionEveryInstant, conditionEveryInstantValues } from '../src/tutorials/conditionEveryInstant.mjs';
 import { newReset, resetFromFields } from '../src/resets.mjs';
 import { optimiseObjectiveValues } from '../src/tutorials/optimiseObjective.mjs';
 import { steerByHandValues } from '../src/tutorials/steerByHand.mjs';
@@ -211,7 +212,7 @@ test('what a tutorial points at, fills in and starts from exists', () => {
             const { example } = tutorial.start;
             assert.ok(existsSync(join(root, 'examples', example)), `${tutorial.id} starts from ${example}, which is not shipped`);
             // An example in the Examples dialog, or a model beside them (examples/dataSources/) that the loader opens for tutorials alone.
-            assert.ok(manifest.examples.some((entry) => `${entry.id}.kjt` === example) || ((example.startsWith('dataSources/') || example.startsWith('pidController/')) && tutorialModelFiles.includes(example)), `${tutorial.id}'s example is not in examples/manifest.json`);
+            assert.ok(manifest.examples.some((entry) => `${entry.id}.kjt` === example) || ((example.startsWith('dataSources/') || example.startsWith('pidController/') || example.startsWith('constraints/')) && tutorialModelFiles.includes(example)), `${tutorial.id}'s example is not in examples/manifest.json`);
             assert.ok(tutorialsForExample(example).includes(tutorial));
         } else {
             assert.equal(tutorial.start.from, 'empty');
@@ -470,6 +471,40 @@ test('the bouncing ball tutorial reads the example\'s reset, adds one under Heig
     assert.deepEqual([runEuler.method, runLocated.method], [values.euler, values.located], 'Their skips choose the method in the dialog.');
     assert.equal(searchTutorials('reset')[0].id, 'ballThatBounces');
     assert.equal(searchTutorials('bouncing ball')[0].id, 'ballThatBounces');
+});
+
+test('the condition tutorial starts from the diode clamp with its junction a Rate, chooses 0 = on it, runs it and plots the junction', async () => {
+    const values = conditionEveryInstantValues;
+    const start = await exampleDocument(conditionEveryInstant.start.example);
+    const example = await exampleDocument('diodeClamp.kjt');
+    const junction = start.nodes.find((node) => node.id === values.nodeId);
+    assert.equal(junction.name, values.node);
+    const voltage = junction.states.find((state) => state.id === values.voltage.stateId);
+    assert.equal(voltage.symbol, values.voltage.symbol);
+    assert.equal(voltage.kind, 'rate', 'The starting model leaves the junction\'s voltage a Rate, for the person to choose 0 =.');
+    assert.equal(example.nodes.find((node) => node.id === values.nodeId).states[0].kind, 'algebraic', 'The example it is built on has it found at every instant.');
+    const active = start.runConfigurations.find((configuration) => configuration.id === start.activeRunConfigurationId);
+    assert.deepEqual([active.targetTime, active.method], [values.runSeconds, 'rodas5p'], 'It runs five cycles under Stiff, as the run step says.');
+    const solved = structuredClone(start);
+    solved.nodes.find((node) => node.id === values.nodeId).states.find((state) => state.id === values.voltage.stateId).kind = 'algebraic';
+    const plotted = { plotsSeen: [values.node] };
+    assert.deepEqual(play(conditionEveryInstant, start, [
+        { ui: { nodeEditorFor: values.node } },
+        { document: solved, ui: { nodeEditorFor: values.node } },
+        { document: solved, ui: { hasResult: true, runModel: start } },
+        { document: solved, ui: { hasResult: true, runModel: solved } },
+        { document: solved, ui: { hasResult: true, runModel: solved, ...plotted } }
+    ]), ['chooseZero', 'run', 'run', 'readVoltage', 'finish'], 'A run of the model with the voltage still a Rate is not the run step done.');
+    // Making it a Rate again undoes choosing 0 =.
+    const finishIndex = conditionEveryInstant.steps.findIndex((candidate) => candidate.id === 'finish');
+    assert.equal(brokenStep({ document: solved, start, ui: ui({ hasResult: true, runModel: solved, ...plotted }) }, finishIndex, conditionEveryInstant.steps), null);
+    assert.equal(conditionEveryInstant.steps[brokenStep({ document: start, start, ui: ui({ runModel: solved, ...plotted }) }, finishIndex, conditionEveryInstant.steps)].id, 'chooseZero');
+    // On the card the ring is on Voltage's left side, then, with its choices open, on 0 =; its skip chooses it as the card does.
+    const chooseZero = conditionEveryInstant.steps.find((candidate) => candidate.id === 'chooseZero');
+    assert.equal(chooseZero.target(ui({ labelOf: (name) => `label:${name}` })), `label:${values.node}`);
+    assert.equal(chooseZero.target(ui({ nodeEditorFor: values.node })),
+        '#nodeEditorStates .stateCard[data-symbol="voltage"] .stateKind[aria-expanded="false"], #nodeEditorStates .stateCard[data-symbol="voltage"] .kindChooser:not([hidden]) .kindOption[data-kind="algebraic"]');
+    assert.deepEqual([chooseZero.skip, chooseZero.node, chooseZero.state, chooseZero.kind], ['chooseStateKind', values.node, values.voltage.symbol, 'algebraic']);
 });
 
 test('only the closing card of the first-model tour is a bonus step; the others\' closing cards are not numbered', () => {

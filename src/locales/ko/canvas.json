@@ -227,6 +227,8 @@
     "canvas.terminal.portMoved": "포트 단자 이동됨",
     "canvas.validation.closeValidationPanelLabel": "문제 닫기",
     "canvas.validation.constraintUnitsDiffer": "{node}의 {state}은(는) 기여분의 합이 0이 되도록 구해지지만, 그 방정식은 {firstQuantity}({first})과(와) {secondQuantity}({second})을(를) 더합니다. 모든 기여분에 수지의 단위를 지정하십시오.",
+    "canvas.validation.constraintsMakeStiff": "이 모델은 조건이 {states}{more, plural, =0 {} other { 외 #개}}에 닿는 곳에서 강성입니다. {method, select, adaptive {적응형} dormandPrince54Fixed {고정 스텝 Dormand–Prince 5(4)} tsit5Fixed {고정 스텝 Tsit5} rungeKutta4 {Runge–Kutta 4} other {{method}}} 방법은 여기서 매우 작은 시간 스텝이 필요합니다{named, select, true { (가장 빠르게 변하는 것: {fastest})} other {}}. 강성은 가장 느린 부분에 필요한 만큼의 스텝으로 진행합니다.",
+    "canvas.validation.constraintsMakeStiffState": "{node} · {state}",
     "canvas.validation.engineFailed": "C++ 검사 엔진 실패: {message}",
     "canvas.validation.engineValidating": "C++ 엔진이 이 모델을 검사하고 있습니다.",
     "canvas.validation.errors": "{count, plural, other {모델 오류 #개}}",

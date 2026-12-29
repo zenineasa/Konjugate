@@ -407,6 +407,7 @@
     "cards.node.deleteNode": "Supprimer le nœud",
     "cards.node.description": "Description",
     "cards.node.details": "Détails",
+    "cards.node.dot": "Point",
     "cards.node.eachOfItsOutputs": "Chacune de ses sorties est un état de ce nœud, défini par la FMU. Ses paramètres et entrées gardent les valeurs propres à la FMU, sauf si vous leur donnez une valeur à eux, les partagez ou leur faites lire un état.",
     "cards.node.editAddNodeProgramInputTitle": "Ajouter une entrée",
     "cards.node.editAddNodeProgramOutputTitle": "Ajouter une sortie",

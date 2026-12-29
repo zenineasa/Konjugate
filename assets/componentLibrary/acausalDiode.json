@@ -1,0 +1,135 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "acausalDiode",
+    "kind": "bundle",
+    "name": "Diode",
+    "domains": [
+        "electrical"
+    ],
+    "section": [
+        "Acausal electrical"
+    ],
+    "description": "A diode between two junctions, conducting from pin p (anode) to pin n (cathode): its Current (A) is Saturation current (A, default 1e-14) times (e^(Voltage across / Thermal voltage) − 1), Thermal voltage in V (default 0.025852, at 27 °C), and its Voltage across (V) is found at every instant to be the voltage from p to n, so both are found together, by Newton, at every instant. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its four pins in one step, Pin p voltage and Pin n voltage bringing the junctions' voltages into its equation, Pin p current and Pin n current taking its current out of the junction at pin p and into the junction at pin n.",
+    "color": "#8a9a3a",
+    "endpoints": [
+        {
+            "id": "p",
+            "label": "Junction at pin p"
+        },
+        {
+            "id": "n",
+            "label": "Junction at pin n"
+        }
+    ],
+    "node": {
+        "id": "diode",
+        "name": "Diode",
+        "shape": "box",
+        "color": "#8a9a3a",
+        "numerics": {
+            "integration": "semiImplicit"
+        },
+        "states": [
+            {
+                "symbol": "current",
+                "label": "Current",
+                "initialValue": 0,
+                "unit": "A",
+                "kind": "algebraic"
+            },
+            {
+                "symbol": "voltageAcross",
+                "label": "Voltage across",
+                "initialValue": 0,
+                "unit": "V",
+                "kind": "algebraic"
+            }
+        ],
+        "sourceTerms": [
+            {
+                "state": "current",
+                "expression": "\\mathrm{saturationCurrent}\\cdot \\left(\\exp\\left(\\frac{\\mathrm{voltageAcross}}{\\mathrm{thermalVoltage}}\\right)-1\\right)-\\mathrm{current}",
+                "parameters": [
+                    {
+                        "name": "Saturation current",
+                        "symbol": "saturationCurrent",
+                        "value": 1e-14,
+                        "unit": "A"
+                    },
+                    {
+                        "name": "Thermal voltage",
+                        "symbol": "thermalVoltage",
+                        "value": 0.025852,
+                        "unit": "V"
+                    }
+                ]
+            },
+            {
+                "state": "voltageAcross",
+                "expression": "-\\mathrm{voltageAcross}"
+            }
+        ]
+    },
+    "edges": [
+        {
+            "name": "Pin p voltage",
+            "from": "p",
+            "to": "diode",
+            "ports": {
+                "source": "voltage",
+                "target": "voltageAcross"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltageAcross"
+            },
+            "latex": "\\mathrm{sourceVoltage}",
+            "description": "Pin p's voltage enters the element's equation on its Voltage across with a plus sign: what the element holds is the voltage from pin p to pin n."
+        },
+        {
+            "name": "Pin n voltage",
+            "from": "n",
+            "to": "diode",
+            "ports": {
+                "source": "voltage",
+                "target": "voltageAcross"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltageAcross"
+            },
+            "latex": "-\\mathrm{sourceVoltage}",
+            "description": "Pin n's voltage enters the element's equation on its Voltage across with a minus sign, so the two pins together give the voltage from p to n."
+        },
+        {
+            "name": "Pin p current",
+            "from": "diode",
+            "to": "p",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "-\\mathrm{sourceCurrent}",
+            "description": "The element's Current leaves the junction at pin p: it is subtracted from that junction's balance of currents."
+        },
+        {
+            "name": "Pin n current",
+            "from": "diode",
+            "to": "n",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "\\mathrm{sourceCurrent}",
+            "description": "The element's Current arrives at the junction at pin n: it is added to that junction's balance of currents."
+        }
+    ]
+}

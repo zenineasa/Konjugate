@@ -15,6 +15,7 @@
     "dialogs.componentLibrary.addedRelationships": "“{template}”에서 관계 {count, plural, other {#개}}를 추가했습니다.",
     "dialogs.componentLibrary.pickEnds": "“{template}”의 원인 노드와 대상 노드를 고르십시오. {source}(원인)와 {target}(대상)(이)라는 이름의 상태는 자동으로 할당되며, 나머지는 나중에 직접 고치도록 남겨 둡니다.",
     "dialogs.componentLibrary.placed": "{template} 배치됨 · {nodes}",
+    "dialogs.componentLibrary.placedBetween": "{ends} 사이에 {template}을(를) 배치했습니다(핀 {count, plural, other {#개}}).",
     "dialogs.componentPlace.closeResults": "{file}을(를) 배치하려면 여기서 결과를 닫으십시오.",
     "dialogs.componentPlace.componentPlaceConfirm": "배치",
     "dialogs.componentPlace.componentPlaceKicker": "컴포넌트 배치",

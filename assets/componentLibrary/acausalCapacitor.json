@@ -1,0 +1,129 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "acausalCapacitor",
+    "kind": "bundle",
+    "name": "Capacitor",
+    "domains": [
+        "electrical"
+    ],
+    "section": [
+        "Acausal electrical"
+    ],
+    "description": "A capacitor between two junctions: its Voltage across (V, from pin p to pin n, starting at 0) changes at Current / Capacitance (F, default 1e-6), and its Current (A) is found at every instant so that the voltage across equals the voltage from p to n. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its four pins in one step, Pin p voltage and Pin n voltage bringing the junctions' voltages into its equation, Pin p current and Pin n current taking its current out of the junction at pin p and into the junction at pin n.",
+    "color": "#5a8fc4",
+    "endpoints": [
+        {
+            "id": "p",
+            "label": "Junction at pin p"
+        },
+        {
+            "id": "n",
+            "label": "Junction at pin n"
+        }
+    ],
+    "node": {
+        "id": "capacitor",
+        "name": "Capacitor",
+        "shape": "box",
+        "color": "#5a8fc4",
+        "numerics": {
+            "integration": "semiImplicit"
+        },
+        "states": [
+            {
+                "symbol": "current",
+                "label": "Current",
+                "initialValue": 0,
+                "unit": "A",
+                "kind": "algebraic"
+            },
+            {
+                "symbol": "voltageAcross",
+                "label": "Voltage across",
+                "initialValue": 0,
+                "unit": "V",
+                "kind": "rate"
+            }
+        ],
+        "sourceTerms": [
+            {
+                "state": "current",
+                "expression": "-\\mathrm{voltageAcross}"
+            },
+            {
+                "state": "voltageAcross",
+                "expression": "\\frac{\\mathrm{current}}{\\mathrm{capacitance}}",
+                "parameters": [
+                    {
+                        "name": "Capacitance",
+                        "symbol": "capacitance",
+                        "value": 0.000001,
+                        "unit": "F"
+                    }
+                ]
+            }
+        ]
+    },
+    "edges": [
+        {
+            "name": "Pin p voltage",
+            "from": "p",
+            "to": "capacitor",
+            "ports": {
+                "source": "voltage",
+                "target": "current"
+            },
+            "output": {
+                "role": "target",
+                "state": "current"
+            },
+            "latex": "\\mathrm{sourceVoltage}",
+            "description": "Pin p's voltage enters the element's equation on its Current with a plus sign: what the element holds is the voltage from pin p to pin n."
+        },
+        {
+            "name": "Pin n voltage",
+            "from": "n",
+            "to": "capacitor",
+            "ports": {
+                "source": "voltage",
+                "target": "current"
+            },
+            "output": {
+                "role": "target",
+                "state": "current"
+            },
+            "latex": "-\\mathrm{sourceVoltage}",
+            "description": "Pin n's voltage enters the element's equation on its Current with a minus sign, so the two pins together give the voltage from p to n."
+        },
+        {
+            "name": "Pin p current",
+            "from": "capacitor",
+            "to": "p",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "-\\mathrm{sourceCurrent}",
+            "description": "The element's Current leaves the junction at pin p: it is subtracted from that junction's balance of currents."
+        },
+        {
+            "name": "Pin n current",
+            "from": "capacitor",
+            "to": "n",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "\\mathrm{sourceCurrent}",
+            "description": "The element's Current arrives at the junction at pin n: it is added to that junction's balance of currents."
+        }
+    ]
+}

@@ -15,6 +15,7 @@
     "dialogs.componentLibrary.addedRelationships": "「{template}」から関係を {count, plural, other {# 個}}追加しました。",
     "dialogs.componentLibrary.pickEnds": "「{template}」の始点と終点のノードを選んでください。{source}（始点）と {target}（終点）という名前の状態は自動的に割り当てられます。それ以外はあとで自分で修正してください。",
     "dialogs.componentLibrary.placed": "{template} を配置しました · {nodes}",
+    "dialogs.componentLibrary.placedBetween": "{ends} の間に {template} を配置しました（{count, plural, other {# ピン}}）。",
     "dialogs.componentPlace.closeResults": "{file} を配置するには、ここの結果を閉じてください。",
     "dialogs.componentPlace.componentPlaceConfirm": "配置",
     "dialogs.componentPlace.componentPlaceKicker": "コンポーネントの配置",

@@ -407,6 +407,7 @@
     "cards.node.deleteNode": "노드 삭제",
     "cards.node.description": "설명",
     "cards.node.details": "세부 정보",
+    "cards.node.dot": "점",
     "cards.node.eachOfItsOutputs": "각 출력은 FMU가 설정하는 이 노드의 상태입니다. 파라미터와 입력은 자체 값을 주거나, 공유하거나, 상태를 읽게 하지 않는 한 FMU 자체 값을 유지합니다.",
     "cards.node.editAddNodeProgramInputTitle": "입력 추가",
     "cards.node.editAddNodeProgramOutputTitle": "출력 추가",

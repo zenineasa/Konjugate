@@ -227,6 +227,8 @@
     "canvas.terminal.portMoved": "端口端子已移动",
     "canvas.validation.closeValidationPanelLabel": "关闭问题列表",
     "canvas.validation.constraintUnitsDiffer": "{node} 的 {state} 按其各项之和为零来求得，但它的方程把 {firstQuantity}（{first}）与 {secondQuantity}（{second}）相加。请让每一项都使用该平衡的单位。",
+    "canvas.validation.constraintsMakeStiff": "此模型在其条件与 {states}{more, plural, =0 {} other { 等另外 # 个}}相接处是刚性的：{method, select, adaptive {自适应} dormandPrince54Fixed {固定步长的 Dormand–Prince 5(4)} tsit5Fixed {固定步长的 Tsit5} rungeKutta4 {Runge–Kutta 4} other {{method}}}在这里需要非常小的时间步{named, select, true {（变化最快的是 {fastest}）} other {}}。刚性方法按其最慢部分所需的步长推进。",
+    "canvas.validation.constraintsMakeStiffState": "{node} · {state}",
     "canvas.validation.engineFailed": "C++ 检查引擎失败：{message}",
     "canvas.validation.engineValidating": "C++ 引擎正在检查此模型。",
     "canvas.validation.errors": "{count, plural, other {# 个模型错误}}",

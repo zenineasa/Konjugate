@@ -430,3 +430,20 @@ test('relationshipArrays is written last in requires, however the app ordered it
     assert.equal(save(model), file);
     assert.deepEqual(JSON.parse(file).requires, ['resets', 'resetCrossings', relationshipArraysRequirement]);
 });
+
+// The algebraic states' sentinel (src/algebraicStates.mjs) says nothing of arrays: a held model with array records, their members and an
+// algebraic state is not packed, and the engine is given it packed once, the members not made again on top of the records.
+test('a held model with an array and an algebraic state is given to the engine packed once, not read as packed already', async () => {
+    const { diffusionArray } = await import('./fixtures/relationshipArrayModels.mjs');
+    const { markAlgebraicStates } = await import('../src/algebraicStates.mjs');
+    const held = structuredClone(diffusionArray().arrayed);
+    held.nodes[0].states[0].kind = 'algebraic';
+    const marked = markAlgebraicStates(structuredClone(held));
+    assert.equal(marked.edges[0].sentinel, algebraicStatesRequirement);
+    assert.equal(isPackedDocument(marked), false, 'The algebraic states\' sentinel made the held model read as packed.');
+    const given = engineDocument(held);
+    assert.equal(given.edges.some((edge) => edge.arrayId != null), false, 'The members are given beside their array.');
+    assert.deepEqual(given.edges.filter((edge) => edge.sentinel !== undefined).map((edge) => edge.sentinel).sort(), ['relationshipArrays']);
+    assert.ok(given.requires.includes(algebraicStatesRequirement) && given.requires.includes('relationshipArrays'));
+    assert.equal(given.relationshipArrays.length, 1);
+});

@@ -68,6 +68,13 @@ function modelica(problem, name) {
             + `  Real a(start = 0.0, fixed = true);\n  Real b(start = ${real(start[1])});\n  Real c(start = ${real(start[2])});\nequation\n  der(a) = w;\n`
             + `  0 = cr*cos(a) + co*cos(b) - ro*cos(c) - g;\n  0 = cr*sin(a) + co*sin(b) - ro*sin(c);\nend ${name};\n`;
     }
+    if (problem.kind === 'cauer') {
+        // Flat equations (no Modelica Standard Library here): each node's voltage integrates its rate, which Kirchhoff's current law fixes.
+        return `model ${name}\n  parameter Real l1 = ${real(p.l1)}, l2 = ${real(p.l2)}, c1 = ${real(p.c1)}, c2 = ${real(p.c2)}, c3 = ${real(p.c3)}, c4 = ${real(p.c4)}, c5 = ${real(p.c5)};\n`
+            + `  parameter Real r1 = ${real(p.r1)}, r2 = ${real(p.r2)}, stepAt = ${real(p.stepAt)}, stepVoltage = ${real(p.stepVoltage)};\n${scalar(['v1', 'v2', 'v3', 'i1', 'i2'])}\n  Real a1, a2, a3;\n  Real u;\nequation\n`
+            + `  u = if time < stepAt then 0.0 else stepVoltage;\n  der(v1) = a1;\n  der(v2) = a2;\n  der(v3) = a3;\n  der(i1) = (v1 - v2)/l1;\n  der(i2) = (v2 - v3)/l2;\n`
+            + `  0 = (u - v1)/r1 - i1 - c1*a1 - c2*(a1 - a2);\n  0 = i1 - i2 + c2*(a1 - a2) - c3*a2 - c4*(a2 - a3);\n  0 = i2 + c4*(a2 - a3) - c5*a3 - v3/r2;\nend ${name};\n`;
+    }
     if (problem.kind === 'diodeLadder') return modelicaLadder(p.size, name, { nominalCharge: nominal[0] });
     throw new Error(`unknown kind ${problem.kind}`);
 }
@@ -79,6 +86,7 @@ function stateNames(problem) {
     if (problem.kind === 'buck') return ['i', 'v', 'Ein', 'Eloss', 'Eload'];
     if (problem.kind === 'diodeClamp') return ['q', 'V'];
     if (problem.kind === 'fourBar') return ['a', 'b', 'c'];
+    if (problem.kind === 'cauer') return ['v1', 'v2', 'v3', 'i1', 'i2', 'a1', 'a2', 'a3'];
     if (problem.kind === 'diodeLadder') return [...Array.from({ length: problem.parameters.size }, (_unused, index) => `q[${index + 1}]`), ...Array.from({ length: problem.parameters.size }, (_unused, index) => `V[${index + 1}]`)];
     return problem.parameters.rows.map((_row, index) => `x[${index + 1}]`);
 }

@@ -1,0 +1,118 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "acausalResistor",
+    "kind": "bundle",
+    "name": "Resistor",
+    "domains": [
+        "electrical"
+    ],
+    "section": [
+        "Acausal electrical"
+    ],
+    "description": "A resistor between two junctions: its Current (A) from pin p to pin n is found at every instant so that the voltage from p to n equals Resistance (Ω, default 100) times it. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its four pins in one step, Pin p voltage and Pin n voltage bringing the junctions' voltages into its equation, Pin p current and Pin n current taking its current out of the junction at pin p and into the junction at pin n.",
+    "color": "#c99a4a",
+    "endpoints": [
+        {
+            "id": "p",
+            "label": "Junction at pin p"
+        },
+        {
+            "id": "n",
+            "label": "Junction at pin n"
+        }
+    ],
+    "node": {
+        "id": "resistor",
+        "name": "Resistor",
+        "shape": "box",
+        "color": "#c99a4a",
+        "numerics": {
+            "integration": "semiImplicit"
+        },
+        "states": [
+            {
+                "symbol": "current",
+                "label": "Current",
+                "initialValue": 0,
+                "unit": "A",
+                "kind": "algebraic"
+            }
+        ],
+        "sourceTerms": [
+            {
+                "state": "current",
+                "expression": "-\\mathrm{resistance}\\cdot \\mathrm{current}",
+                "parameters": [
+                    {
+                        "name": "Resistance",
+                        "symbol": "resistance",
+                        "value": 100,
+                        "unit": "Ω"
+                    }
+                ]
+            }
+        ]
+    },
+    "edges": [
+        {
+            "name": "Pin p voltage",
+            "from": "p",
+            "to": "resistor",
+            "ports": {
+                "source": "voltage",
+                "target": "current"
+            },
+            "output": {
+                "role": "target",
+                "state": "current"
+            },
+            "latex": "\\mathrm{sourceVoltage}",
+            "description": "Pin p's voltage enters the element's equation on its Current with a plus sign: what the element holds is the voltage from pin p to pin n."
+        },
+        {
+            "name": "Pin n voltage",
+            "from": "n",
+            "to": "resistor",
+            "ports": {
+                "source": "voltage",
+                "target": "current"
+            },
+            "output": {
+                "role": "target",
+                "state": "current"
+            },
+            "latex": "-\\mathrm{sourceVoltage}",
+            "description": "Pin n's voltage enters the element's equation on its Current with a minus sign, so the two pins together give the voltage from p to n."
+        },
+        {
+            "name": "Pin p current",
+            "from": "resistor",
+            "to": "p",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "-\\mathrm{sourceCurrent}",
+            "description": "The element's Current leaves the junction at pin p: it is subtracted from that junction's balance of currents."
+        },
+        {
+            "name": "Pin n current",
+            "from": "resistor",
+            "to": "n",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "\\mathrm{sourceCurrent}",
+            "description": "The element's Current arrives at the junction at pin n: it is added to that junction's balance of currents."
+        }
+    ]
+}

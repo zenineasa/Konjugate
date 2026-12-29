@@ -399,13 +399,16 @@ function ownIdSpan(edge) {
 // ---- The document ----------------------------------------------------------------------------------------------------------
 
 const isSentinel = (edge) => edge?.sentinel !== undefined;
+// The arrays' own sentinel: what says a document is packed. Another requirement's (algebraic states', added by markAlgebraicStates to the
+// held model too) says nothing of its arrays.
+const isArraysSentinel = (edge) => edge?.sentinel === relationshipArraysRequirement;
 
 // Whether a document is as a file holds it, its arrays packed: a sentinel among its relationships, or arrays and no relationship a member
 // of one (the app never holds an array without a member).
 export function isPackedDocument(document) {
     if (!Array.isArray(document?.relationshipArrays) || !document.relationshipArrays.length) return false;
     const edges = document.edges ?? [];
-    return edges.some(isSentinel) || !edges.some((edge) => edge.arrayId != null);
+    return edges.some(isArraysSentinel) || !edges.some((edge) => edge.arrayId != null);
 }
 
 const nodesOf = (document) => new Map((document.nodes ?? []).map((node) => [node.id, node]));
@@ -439,7 +442,8 @@ export function unpackRelationshipArrays(document) {
 // stay as they are held, entries and any members the app holds as relationships (with their array's id), without the sentinel or the
 // requirement, and the export writes each array from its pattern (src/codeExport.mjs, src/arrayLoops.mjs) without making its members.
 export function expandRelationshipArrays(document, { keepArrayIds = false } = {}) {
-    if (!Array.isArray(document?.relationshipArrays) && !(document?.edges ?? []).some((edge) => edge.arrayId != null || isSentinel(edge))
+    // Without arrays, another requirement's sentinel (algebraic states') is no reason to change the document.
+    if (!Array.isArray(document?.relationshipArrays) && !(document?.edges ?? []).some((edge) => edge.arrayId != null || isArraysSentinel(edge))
         && !(document?.requires ?? []).includes(relationshipArraysRequirement)) return document;
     if (keepArrayIds) {
         const edges = (document.edges ?? []).filter((edge) => !isSentinel(edge));
@@ -466,7 +470,7 @@ export function expandRelationshipArrays(document, { keepArrayIds = false } = {}
 // the engine expands itself; a document packed already, or without arrays, as it is.
 export function relationshipArraysForEngine(document) {
     // The app's own held document (no sentinel) is given as a file holds it.
-    if (isPackedDocument(document)) return (document.edges ?? []).some(isSentinel) ? document : fileFormOfHeld(document);
+    if (isPackedDocument(document)) return (document.edges ?? []).some(isArraysSentinel) ? document : fileFormOfHeld(document);
     const edges = document?.edges ?? [];
     if (!edges.some((edge) => edge.arrayId != null)) return document;
     return packRelationshipArrays(document);
@@ -483,7 +487,8 @@ export function packRelationshipArrays(document, { normalize = (edge) => edge, p
     const records = Array.isArray(document.relationshipArrays) ? document.relationshipArrays : [];
     const hasMembers = (document.edges ?? []).some((edge) => edge.arrayId != null);
     const required = (document.requires ?? []).includes(relationshipArraysRequirement);
-    if (!records.length && !hasMembers && !required && !(document.edges ?? []).some(isSentinel)) {
+    // Without arrays, only the arrays' own sentinel makes it packed: another requirement's (algebraic states') is left as it is.
+    if (!records.length && !hasMembers && !required && !(document.edges ?? []).some(isArraysSentinel)) {
         if (!('relationshipArrays' in document)) return document;
         const { relationshipArrays: unusedArrays, ...rest } = document;
         return rest;

@@ -1,0 +1,27 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "acausalJunction",
+    "kind": "node",
+    "name": "Junction",
+    "domains": [
+        "electrical"
+    ],
+    "section": [
+        "Acausal electrical"
+    ],
+    "description": "A point where elements meet, drawn as a dot. Its one state, Voltage (V), is found at every instant so that the currents its elements bring in sum to zero (Kirchhoff's current law): its equation is 0 = the sum of what reaches it, with no part of its own. Place two, select them and click a Resistor, Capacitor, Inductor, Voltage source, Current source or Diode to join them.",
+    "shape": "dot",
+    "color": "#3b6f8f",
+    "numerics": {
+        "integration": "semiImplicit"
+    },
+    "states": [
+        {
+            "symbol": "voltage",
+            "label": "Voltage",
+            "initialValue": 0,
+            "unit": "V",
+            "kind": "algebraic"
+        }
+    ]
+}

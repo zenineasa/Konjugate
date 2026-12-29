@@ -15,6 +15,7 @@
     "dialogs.componentLibrary.addedRelationships": "已从“{template}”添加 {count, plural, other {# 个关系}}。",
     "dialogs.componentLibrary.pickEnds": "为“{template}”选择源节点和目标节点。名为 {source}（源）和 {target}（目标）的状态会自动绑定；其他内容需要您之后自行修正。",
     "dialogs.componentLibrary.placed": "已放置 {template} · {nodes}",
+    "dialogs.componentLibrary.placedBetween": "已在 {ends} 之间放置 {template}，带 {count, plural, other {# 个引脚}}。",
     "dialogs.componentPlace.closeResults": "请关闭此处的结果后再放置 {file}。",
     "dialogs.componentPlace.componentPlaceConfirm": "放置",
     "dialogs.componentPlace.componentPlaceKicker": "放置组件",

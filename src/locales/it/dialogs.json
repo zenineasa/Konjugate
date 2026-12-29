@@ -15,6 +15,7 @@
     "dialogs.componentLibrary.addedRelationships": "{count, plural, one {Aggiunta # relazione} many {Aggiunte # relazioni} other {Aggiunte # relazioni}} da «{template}».",
     "dialogs.componentLibrary.pickEnds": "Scegliere un nodo di partenza e uno di arrivo per «{template}». Gli stati denominati {source} (partenza) e {target} (arrivo) vengono associati automaticamente; il resto andrà sistemato in seguito.",
     "dialogs.componentLibrary.placed": "{template} inserito · {nodes}",
+    "dialogs.componentLibrary.placedBetween": "{template} inserito tra {ends}, con {count, plural, one {# pin} many {# pin} other {# pin}}.",
     "dialogs.componentPlace.closeResults": "Chiudere qui i risultati per inserire {file}.",
     "dialogs.componentPlace.componentPlaceConfirm": "Inserisci",
     "dialogs.componentPlace.componentPlaceKicker": "Inserisci un componente",

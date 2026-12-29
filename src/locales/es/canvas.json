@@ -227,6 +227,8 @@
     "canvas.terminal.portMoved": "Terminal del puerto movido",
     "canvas.validation.closeValidationPanelLabel": "Cerrar problemas",
     "canvas.validation.constraintUnitsDiffer": "{state} de {node} se determina de modo que sus contribuciones sumen cero, pero su ecuación suma {firstQuantity} ({first}) a {secondQuantity} ({second}). Dé a cada contribución la unidad del balance.",
+    "canvas.validation.constraintsMakeStiff": "Este modelo es rígido donde sus condiciones tocan {states}{more, plural, =0 {} one { y # más} many { y # más} other { y # más}}: {method, select, adaptive {Adaptativo} dormandPrince54Fixed {Dormand–Prince 5(4) con pasos fijos} tsit5Fixed {Tsit5 con pasos fijos} rungeKutta4 {Runge–Kutta 4} other {{method}}} necesita aquí pasos de tiempo muy pequeños{named, select, true { ({fastest} es lo que cambia más rápido)} other {}}. Rígido da los pasos que necesitan sus partes más lentas.",
+    "canvas.validation.constraintsMakeStiffState": "{node} · {state}",
     "canvas.validation.engineFailed": "El motor de verificación C++ falló: {message}",
     "canvas.validation.engineValidating": "El motor C++ está verificando este modelo.",
     "canvas.validation.errors": "{count, plural, one {# error del modelo} many {# errores del modelo} other {# errores del modelo}}",

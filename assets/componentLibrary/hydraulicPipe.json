@@ -1,0 +1,164 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "hydraulicPipe",
+    "kind": "bundle",
+    "name": "Resistive pipe",
+    "domains": [
+        "fluid"
+    ],
+    "section": [
+        "Hydraulic network"
+    ],
+    "description": "A pipe without inertia between two junctions, flow from the inlet to the outlet. Its Flow (m³/s, starting near 0.001) is found at every instant so that the pressure drop equals Darcy–Weisbach's, Friction factor × Length (m, default 10) / Diameter (m, default 0.05) × Density (kg/m³, default 1000) × v|v| / 2, v the mean velocity; its Friction factor (starting near 0.02) is found at the same time from Colebrook–White, written as f = 1 / (2 log₁₀(ε / 3.7 D + 2.51 / (Re √f)))², which has no root below zero, with Roughness (m, default 4.5e-5, commercial steel) and the Reynolds number from Viscosity (Pa·s, default 0.001), taken as at least 4000 (laminar flow is not modelled). Select its inlet and outlet junctions (or a Tank) and click it: it is placed between them with its four pins in one step, Inlet pressure and Outlet pressure bringing the junctions' pressures into its equation, Inlet flow and Outlet flow taking its flow out of the inlet junction and into the outlet one.",
+    "color": "#4f8fbf",
+    "endpoints": [
+        {
+            "id": "in",
+            "label": "Inlet junction"
+        },
+        {
+            "id": "out",
+            "label": "Outlet junction"
+        }
+    ],
+    "node": {
+        "id": "pipe",
+        "name": "Resistive pipe",
+        "shape": "cylinder",
+        "color": "#4f8fbf",
+        "states": [
+            {
+                "symbol": "flow",
+                "label": "Flow",
+                "initialValue": 0.001,
+                "unit": "m³/s",
+                "kind": "algebraic"
+            },
+            {
+                "symbol": "frictionFactor",
+                "label": "Friction factor",
+                "initialValue": 0.02,
+                "unit": "",
+                "kind": "algebraic"
+            }
+        ],
+        "sourceTerms": [
+            {
+                "state": "flow",
+                "expression": "-\\frac{8\\cdot \\mathrm{frictionFactor}\\cdot \\mathrm{length}\\cdot \\mathrm{density}\\cdot \\mathrm{flow}\\cdot \\left|\\mathrm{flow}\\right|}{\\pi^{2}\\cdot \\mathrm{diameter}^{5}}",
+                "parameters": [
+                    {
+                        "name": "Length",
+                        "symbol": "length",
+                        "value": 10,
+                        "unit": "m"
+                    },
+                    {
+                        "name": "Diameter",
+                        "symbol": "diameter",
+                        "value": 0.05,
+                        "unit": "m"
+                    },
+                    {
+                        "name": "Density",
+                        "symbol": "density",
+                        "value": 1000,
+                        "unit": "kg/m³"
+                    }
+                ]
+            },
+            {
+                "state": "frictionFactor",
+                "expression": "\\frac{\\ln\\left(10\\right)^{2}}{4\\cdot \\ln\\left(\\frac{\\mathrm{roughness}}{3.7\\cdot \\mathrm{diameter}}+\\frac{2.51}{\\max\\left(\\frac{4\\cdot \\mathrm{density}\\cdot \\left|\\mathrm{flow}\\right|}{\\pi\\cdot \\mathrm{viscosity}\\cdot \\mathrm{diameter}},4000\\right)\\cdot \\sqrt{\\left|\\mathrm{frictionFactor}\\right|}}\\right)^{2}}-\\mathrm{frictionFactor}",
+                "parameters": [
+                    {
+                        "name": "Roughness",
+                        "symbol": "roughness",
+                        "value": 4.5e-05,
+                        "unit": "m"
+                    },
+                    {
+                        "name": "Diameter",
+                        "symbol": "diameter",
+                        "value": 0.05,
+                        "unit": "m"
+                    },
+                    {
+                        "name": "Density",
+                        "symbol": "density",
+                        "value": 1000,
+                        "unit": "kg/m³"
+                    },
+                    {
+                        "name": "Viscosity",
+                        "symbol": "viscosity",
+                        "value": 0.001,
+                        "unit": "Pa·s"
+                    }
+                ]
+            }
+        ]
+    },
+    "edges": [
+        {
+            "name": "Inlet pressure",
+            "from": "in",
+            "to": "pipe",
+            "ports": {
+                "source": "pressure",
+                "target": "flow"
+            },
+            "output": {
+                "role": "target",
+                "state": "flow"
+            },
+            "latex": "\\mathrm{sourcePressure}",
+            "description": "The inlet junction's pressure enters the element's equation on its Flow with a plus sign."
+        },
+        {
+            "name": "Outlet pressure",
+            "from": "out",
+            "to": "pipe",
+            "ports": {
+                "source": "pressure",
+                "target": "flow"
+            },
+            "output": {
+                "role": "target",
+                "state": "flow"
+            },
+            "latex": "-\\mathrm{sourcePressure}",
+            "description": "The outlet junction's pressure enters it with a minus sign, so the two give the pressure difference along the element."
+        },
+        {
+            "name": "Inlet flow",
+            "from": "pipe",
+            "to": "in",
+            "ports": {
+                "source": "flow",
+                "target": "pressure"
+            },
+            "output": {
+                "role": "target",
+                "state": "pressure"
+            },
+            "latex": "-\\mathrm{sourceFlow}",
+            "description": "The element's Flow leaves the inlet junction: it is subtracted from that junction's balance of flows."
+        },
+        {
+            "name": "Outlet flow",
+            "from": "pipe",
+            "to": "out",
+            "ports": {
+                "source": "flow",
+                "target": "pressure"
+            },
+            "output": {
+                "role": "target",
+                "state": "pressure"
+            },
+            "latex": "\\mathrm{sourceFlow}",
+            "description": "The element's Flow arrives at the outlet junction: it is added to that junction's balance of flows."
+        }
+    ]
+}

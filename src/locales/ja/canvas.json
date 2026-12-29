@@ -227,6 +227,8 @@
     "canvas.terminal.portMoved": "ポートの端子を移動しました",
     "canvas.validation.closeValidationPanelLabel": "問題一覧を閉じる",
     "canvas.validation.constraintUnitsDiffer": "{node} の {state} は各寄与の和がゼロになるように求められますが、その式は {firstQuantity}（{first}）と {secondQuantity}（{second}）を足し合わせています。すべての寄与に収支の単位を与えてください。",
+    "canvas.validation.constraintsMakeStiff": "このモデルは、条件が {states}{more, plural, =0 {} other { ほか # 件}} に接するところでスティッフです。{method, select, adaptive {適応型} dormandPrince54Fixed {固定ステップの Dormand–Prince 5(4)} tsit5Fixed {固定ステップの Tsit5} rungeKutta4 {Runge–Kutta 4} other {{method}}}では、ここで非常に小さいタイムステップが必要になります{named, select, true {（最も速く変化するのは {fastest}）} other {}}。スティッフなら、最も遅い部分に必要なステップで進みます。",
+    "canvas.validation.constraintsMakeStiffState": "{node} · {state}",
     "canvas.validation.engineFailed": "C++ のチェックエンジンが失敗しました：{message}",
     "canvas.validation.engineValidating": "C++ エンジンがこのモデルをチェックしています。",
     "canvas.validation.errors": "{count, plural, other {モデルのエラー # 件}}",

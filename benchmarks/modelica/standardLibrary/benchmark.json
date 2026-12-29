@@ -1,14 +1,16 @@
 {
     "title": "Modelica Standard Library examples",
-    "summary": "Four examples from the Modelica Standard Library 4.1.0 (TwoMasses, CauerLowPassAnalog, Rotational First, Translational Oscillator), rebuilt as Konjugate graphs: against the Modelica Association's published reference results and against each example's exact solution, with the published results' own accuracy measured too, under explicit and semi-implicit Euler and Runge–Kutta 4.",
+    "summary": "Four examples from the Modelica Standard Library 4.1.0 (TwoMasses, CauerLowPassAnalog, Rotational First, Translational Oscillator), rebuilt as Konjugate graphs, the Cauer filter also with its nodes' rates found at every instant (algebraic states) in place of the hand-inverted capacitance matrix: against the Modelica Association's published reference results and against each example's exact solution, with the published results' own accuracy measured too, under explicit and semi-implicit Euler, Runge–Kutta 4 and, for the acausal filter, Stiff.",
     "examples": {
         "twoMasses": { "methods": ["explicit", "rungeKutta4"], "globalTimeStep": { "explicit": 0.0005, "rungeKutta4": 0.002 }, "plotSignal": 0 },
         "cauerLowPass": { "methods": ["explicit", "rungeKutta4"], "globalTimeStep": { "explicit": 0.0025, "rungeKutta4": 0.01 }, "orderSteps": { "explicit": [0.005, 0.0025, 0.00125], "rungeKutta4": [0.02, 0.01, 0.005] }, "plotSignal": 2 },
+        "cauerLowPassAcausal": { "reference": "cauerLowPass", "methods": ["rungeKutta4", "stiff"], "globalTimeStep": { "rungeKutta4": 0.01, "stiff": 0.06 }, "orderSteps": { "rungeKutta4": [0.02, 0.01, 0.005] }, "plotSignal": 2 },
         "first": { "methods": ["explicit", "semiImplicit", "rungeKutta4"], "globalTimeStep": { "explicit": 0.0000625, "semiImplicit": 0.0000625, "rungeKutta4": 0.0005 }, "orderSteps": { "explicit": [0.000125, 0.0000625, 0.00003125], "rungeKutta4": [0.002, 0.001, 0.0005] }, "plotSignal": 3 },
         "oscillator": { "methods": ["explicit", "semiImplicit", "rungeKutta4"], "globalTimeStep": { "explicit": 0.0000625, "semiImplicit": 0.0000625, "rungeKutta4": 0.0005 }, "orderSteps": { "explicit": [0.000125, 0.0000625, 0.00003125], "rungeKutta4": [0.002, 0.001, 0.0005] }, "plotSignal": 0 }
     },
     "timing": [
         { "label": "Cauer filter, 24,000 steps, explicit", "model": "cauerLowPass", "variant": { "integration": "explicit" }, "run": { "globalTimeStep": 0.0025, "targetTime": 60, "outputInterval": 0.06 } },
+        { "label": "Cauer filter with algebraic rates, 6,000 steps, Runge–Kutta 4", "model": "cauerLowPassAcausal", "variant": { "method": "rungeKutta4" }, "run": { "globalTimeStep": 0.01, "targetTime": 60, "outputInterval": 0.06 } },
         { "label": "Rotational First, 16,000 steps, explicit", "model": "first", "variant": { "integration": "explicit" }, "run": { "globalTimeStep": 0.0000625, "targetTime": 1, "outputInterval": 0.002 } }
     ],
     "thresholds": {
@@ -26,6 +28,14 @@
         "cauerLowPassExactRungeKutta4": { "max": 1.4e-10 },
         "cauerLowPassOrderExplicit": { "min": 0.95, "max": 1.1 },
         "cauerLowPassOrderRungeKutta4": { "min": 3.8, "max": 4.2 },
+        "cauerLowPassAcausalPublishedAccuracy": { "max": 0.000033 },
+        "cauerLowPassAcausalExactAgreement": { "max": 1e-10 },
+        "cauerLowPassAcausalAgainstCausal": { "max": 1e-12 },
+        "cauerLowPassAcausalPublishedRungeKutta4": { "max": 3.5e-05 },
+        "cauerLowPassAcausalExactRungeKutta4": { "max": 1.4e-10 },
+        "cauerLowPassAcausalPublishedStiff": { "max": 3.5e-05 },
+        "cauerLowPassAcausalExactStiff": { "max": 1e-11 },
+        "cauerLowPassAcausalOrderRungeKutta4": { "min": 3.8, "max": 4.2 },
         "firstPublishedAccuracy": { "max": 0.0004 },
         "firstExactAgreement": { "max": 1e-10 },
         "firstPublishedExplicit": { "max": 0.017 },

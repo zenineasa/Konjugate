@@ -15,6 +15,7 @@
     "dialogs.componentLibrary.addedRelationships": "{count, plural, one {# relation ajoutée} many {# relations ajoutées} other {# relations ajoutées}} depuis « {template} ».",
     "dialogs.componentLibrary.pickEnds": "Choisissez un nœud de départ et un nœud d’arrivée pour « {template} ». Les états nommés {source} (départ) et {target} (arrivée) sont affectés automatiquement ; le reste est à corriger par vous ensuite.",
     "dialogs.componentLibrary.placed": "{template} placé · {nodes}",
+    "dialogs.componentLibrary.placedBetween": "{template} placé entre {ends}, avec {count, plural, one {# broche} many {# broches} other {# broches}}.",
     "dialogs.componentPlace.closeResults": "Fermez ici les résultats pour placer {file}.",
     "dialogs.componentPlace.componentPlaceConfirm": "Placer",
     "dialogs.componentPlace.componentPlaceKicker": "Placer un composant",

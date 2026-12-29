@@ -15,6 +15,7 @@
     "dialogs.componentLibrary.addedRelationships": "{count, plural, one {Adicionada # relação} many {Adicionadas # de relações} other {Adicionadas # relações}} de “{template}”.",
     "dialogs.componentLibrary.pickEnds": "Escolha um nó de origem e um de destino para “{template}”. Estados chamados {source} (origem) e {target} (destino) são ligados automaticamente; o resto fica para você corrigir depois.",
     "dialogs.componentLibrary.placed": "{template} inserido · {nodes}",
+    "dialogs.componentLibrary.placedBetween": "{template} inserido entre {ends}, com {count, plural, one {# pino} many {# de pinos} other {# pinos}}.",
     "dialogs.componentPlace.closeResults": "Feche os resultados aqui para inserir {file}.",
     "dialogs.componentPlace.componentPlaceConfirm": "Inserir",
     "dialogs.componentPlace.componentPlaceKicker": "Inserir um componente",

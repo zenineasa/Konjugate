@@ -230,3 +230,45 @@ test('the bundled mechanical and electrical node templates say semi-implicit Eul
     assert.throws(() => validateComponentTemplate({ ...node, numerics: { integration: 'implicit' } }), /must be "explicit" or "semiImplicit"/);
     assert.equal(validateComponentTemplate({ ...node, numerics: { integration: 'explicit' } }).numerics.integration, 'explicit');
 });
+
+// docs/proposals/algebraicConstraints.md, Entry points: a bundle may place a node of its own between its endpoints (an acausal element
+// between two junctions), and a node template's states may be algebraic (found at every instant).
+test('a bundle may place a node of its own between its endpoints, and a state may be algebraic', () => {
+    const element = () => ({
+        id: 'twoTerminal', kind: 'bundle', name: 'Element', domains: ['electrical'],
+        endpoints: [{ id: 'p', label: 'Junction at pin p' }, { id: 'n', label: 'Junction at pin n' }],
+        node: { id: 'element', name: 'Element', states: [{ symbol: 'current', label: 'Current', kind: 'algebraic' }], sourceTerms: [{ state: 'current', expression: '-\\mathrm{current}' }] },
+        edges: [
+            { name: 'Pin p voltage', from: 'p', to: 'element', ports: { source: 'voltage', target: 'current' }, output: { role: 'target', state: 'current' }, latex: '\\mathrm{sourceVoltage}' },
+            { name: 'Pin n current', from: 'element', to: 'n', ports: { source: 'current', target: 'voltage' }, output: { role: 'target', state: 'voltage' }, latex: '\\mathrm{sourceCurrent}' }
+        ]
+    });
+    assert.deepEqual(validateComponentTemplate(element()), element());
+    const rejects = (mutate, pattern) => {
+        const template = element();
+        mutate(template);
+        assert.throws(() => validateComponentTemplate(template), pattern);
+    };
+    rejects((template) => { template.node.id = 'p'; }, /id that none of its endpoints has/);
+    rejects((template) => { delete template.node.name; }, /id that none of its endpoints has/);
+    rejects((template) => { template.node.states = []; }, /at least one state/);
+    rejects((template) => { template.node.states[0].kind = 'implicit'; }, /"rate", "update" or "algebraic"/);
+    rejects((template) => { template.edges[0].to = 'nowhere'; }, /two different declared endpoints/);
+    assert.equal(validateComponentTemplate({ id: 'junction', kind: 'node', name: 'Junction', domains: ['electrical'], states: [{ symbol: 'voltage', label: 'Voltage', kind: 'algebraic' }] }).states[0].kind, 'algebraic');
+});
+
+test('the library has the acausal electrical and hydraulic network sections the proposal names', async () => {
+    const directory = new URL('../assets/componentLibrary/', import.meta.url).pathname;
+    const names = (await readdir(directory)).filter((name) => name.endsWith('.json') && name !== 'webManifest.json');
+    const templates = await Promise.all(names.map(async (name) => validateComponentTemplate(JSON.parse(await readFile(join(directory, name), 'utf8')))));
+    const inSection = (section) => templates.filter((template) => template.section?.[0] === section).map((template) => template.name).sort();
+    assert.deepEqual(inSection('Acausal electrical'), ['Capacitor', 'Current source', 'Diode', 'Ground', 'Inductor', 'Junction', 'Resistor', 'Voltage source']);
+    assert.deepEqual(inSection('Hydraulic network'), ['Junction', 'Pump curve', 'Resistive pipe', 'Tank']);
+    // Every two-terminal element is placed between two junctions, its own node and pins in one step; the junctions are drawn as dots.
+    for (const template of templates.filter((candidate) => candidate.section && candidate.kind === 'bundle')) {
+        assert.equal(template.endpoints.length, 2, template.id);
+        assert.ok(template.node, `${template.id} places its own node.`);
+        assert.ok(template.edges.every((edge) => edge.from === template.node.id || edge.to === template.node.id), `${template.id}'s pins all reach its node.`);
+    }
+    for (const template of templates.filter((candidate) => candidate.section && candidate.name === 'Junction')) assert.equal(template.shape, 'dot');
+});

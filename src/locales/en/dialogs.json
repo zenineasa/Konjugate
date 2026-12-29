@@ -11,6 +11,7 @@
     "dialogs.componentLibrary.addedRelationships": "Added {count, plural, one {# relationship} other {# relationships}} from \"{template}\".",
     "dialogs.componentLibrary.pickEnds": "Pick a source and target node for \"{template}\". States named {source} (source) and {target} (target) bind automatically; anything else is left for you to fix afterward.",
     "dialogs.componentLibrary.placed": "{template} placed · {nodes}",
+    "dialogs.componentLibrary.placedBetween": "{template} placed between {ends}, with {count, plural, one {# pin} other {# pins}}.",
     "dialogs.componentPlace.closeResults": "Close the results here to place {file}.",
     "dialogs.componentPlace.componentPlaceConfirm": "Place",
     "dialogs.componentPlace.componentPlaceKicker": "Place a component",

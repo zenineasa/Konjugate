@@ -1,0 +1,88 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "acausalCurrentSource",
+    "kind": "bundle",
+    "name": "Current source",
+    "domains": [
+        "electrical"
+    ],
+    "section": [
+        "Acausal electrical"
+    ],
+    "description": "A current source between two junctions: its Current (A, from pin p through the source to pin n) is held at Set current (A, default 0.01), whatever the voltage across it. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its two pins in one step, Pin p current taking the current out of the junction at pin p and Pin n current bringing it into the junction at pin n; a current source reads no voltage.",
+    "color": "#c46a8a",
+    "endpoints": [
+        {
+            "id": "p",
+            "label": "Junction at pin p"
+        },
+        {
+            "id": "n",
+            "label": "Junction at pin n"
+        }
+    ],
+    "node": {
+        "id": "source",
+        "name": "Current source",
+        "shape": "box",
+        "color": "#c46a8a",
+        "numerics": {
+            "integration": "semiImplicit"
+        },
+        "states": [
+            {
+                "symbol": "current",
+                "label": "Current",
+                "initialValue": 0,
+                "unit": "A",
+                "kind": "algebraic"
+            }
+        ],
+        "sourceTerms": [
+            {
+                "state": "current",
+                "expression": "\\mathrm{setCurrent}-\\mathrm{current}",
+                "parameters": [
+                    {
+                        "name": "Set current",
+                        "symbol": "setCurrent",
+                        "value": 0.01,
+                        "unit": "A"
+                    }
+                ]
+            }
+        ]
+    },
+    "edges": [
+        {
+            "name": "Pin p current",
+            "from": "source",
+            "to": "p",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "-\\mathrm{sourceCurrent}",
+            "description": "The element's Current leaves the junction at pin p: it is subtracted from that junction's balance of currents."
+        },
+        {
+            "name": "Pin n current",
+            "from": "source",
+            "to": "n",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "\\mathrm{sourceCurrent}",
+            "description": "The element's Current arrives at the junction at pin n: it is added to that junction's balance of currents."
+        }
+    ]
+}

@@ -15,6 +15,7 @@
     "dialogs.componentLibrary.addedRelationships": "{count, plural, one {# Beziehung} other {# Beziehungen}} aus „{template}“ hinzugefügt.",
     "dialogs.componentLibrary.pickEnds": "Wählen Sie einen Quell- und einen Zielknoten für „{template}“. Zustände namens {source} (Quelle) und {target} (Ziel) werden automatisch verbunden; alles andere beheben Sie danach selbst.",
     "dialogs.componentLibrary.placed": "{template} platziert · {nodes}",
+    "dialogs.componentLibrary.placedBetween": "{template} zwischen {ends} platziert, mit {count, plural, one {# Pin} other {# Pins}}.",
     "dialogs.componentPlace.closeResults": "Schließen Sie hier die Ergebnisse, um {file} zu platzieren.",
     "dialogs.componentPlace.componentPlaceConfirm": "Platzieren",
     "dialogs.componentPlace.componentPlaceKicker": "Eine Komponente platzieren",

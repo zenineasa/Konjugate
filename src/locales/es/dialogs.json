@@ -15,6 +15,7 @@
     "dialogs.componentLibrary.addedRelationships": "Se {count, plural, one {añadió # relación} many {añadieron # relaciones} other {añadieron # relaciones}} de «{template}».",
     "dialogs.componentLibrary.pickEnds": "Elija un nodo de origen y uno de destino para «{template}». Los estados llamados {source} (origen) y {target} (destino) se asignan automáticamente; lo demás queda para que usted lo corrija después.",
     "dialogs.componentLibrary.placed": "{template} colocado · {nodes}",
+    "dialogs.componentLibrary.placedBetween": "{template} colocado entre {ends}, con {count, plural, one {# pin} many {# pines} other {# pines}}.",
     "dialogs.componentPlace.closeResults": "Cierre aquí los resultados para colocar {file}.",
     "dialogs.componentPlace.componentPlaceConfirm": "Colocar",
     "dialogs.componentPlace.componentPlaceKicker": "Colocar un componente",

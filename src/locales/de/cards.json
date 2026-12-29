@@ -407,6 +407,7 @@
     "cards.node.deleteNode": "Knoten löschen",
     "cards.node.description": "Beschreibung",
     "cards.node.details": "Details",
+    "cards.node.dot": "Punkt",
     "cards.node.eachOfItsOutputs": "Jeder ihrer Ausgänge ist ein Zustand dieses Knotens, den die FMU setzt. Ihre Parameter und Eingänge behalten die eigenen Werte der FMU, außer Sie geben einem einen eigenen Wert, teilen ihn oder lassen ihn einen Zustand lesen.",
     "cards.node.editAddNodeProgramInputTitle": "Eingang hinzufügen",
     "cards.node.editAddNodeProgramOutputTitle": "Ausgang hinzufügen",

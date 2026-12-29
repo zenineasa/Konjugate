@@ -1,0 +1,136 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "acausalVoltageSource",
+    "kind": "bundle",
+    "name": "Voltage source",
+    "domains": [
+        "electrical"
+    ],
+    "section": [
+        "Acausal electrical"
+    ],
+    "description": "A voltage source between two junctions, pin p the positive one: the voltage from p to n is held at Voltage (V, default 10) plus Amplitude (V, default 0) times sin(2π Frequency t) (Frequency in Hz, default 50) from Switched on at (s, default 0), and 0 before it; its Current (A, from p through the source to n) is found at every instant to be whatever that takes. Select the two junctions it joins (or a junction and Ground) and click it: it is placed between them with its four pins in one step, Pin p voltage and Pin n voltage bringing the junctions' voltages into its equation, Pin p current and Pin n current taking its current out of the junction at pin p and into the junction at pin n.",
+    "color": "#d98b54",
+    "endpoints": [
+        {
+            "id": "p",
+            "label": "Junction at pin p"
+        },
+        {
+            "id": "n",
+            "label": "Junction at pin n"
+        }
+    ],
+    "node": {
+        "id": "source",
+        "name": "Voltage source",
+        "shape": "box",
+        "color": "#d98b54",
+        "numerics": {
+            "integration": "semiImplicit"
+        },
+        "states": [
+            {
+                "symbol": "current",
+                "label": "Current",
+                "initialValue": 0,
+                "unit": "A",
+                "kind": "algebraic"
+            }
+        ],
+        "sourceTerms": [
+            {
+                "state": "current",
+                "expression": "-\\begin{cases} \\mathrm{voltage} + \\mathrm{amplitude}\\cdot \\sin\\left(2\\cdot \\pi\\cdot \\mathrm{frequency}\\cdot t\\right) & t \\ge \\mathrm{switchedOnAt} \\\\ 0 & \\text{otherwise} \\end{cases}",
+                "parameters": [
+                    {
+                        "name": "Voltage",
+                        "symbol": "voltage",
+                        "value": 10,
+                        "unit": "V"
+                    },
+                    {
+                        "name": "Amplitude",
+                        "symbol": "amplitude",
+                        "value": 0,
+                        "unit": "V"
+                    },
+                    {
+                        "name": "Frequency",
+                        "symbol": "frequency",
+                        "value": 50,
+                        "unit": "Hz"
+                    },
+                    {
+                        "name": "Switched on at",
+                        "symbol": "switchedOnAt",
+                        "value": 0,
+                        "unit": "s"
+                    }
+                ]
+            }
+        ]
+    },
+    "edges": [
+        {
+            "name": "Pin p voltage",
+            "from": "p",
+            "to": "source",
+            "ports": {
+                "source": "voltage",
+                "target": "current"
+            },
+            "output": {
+                "role": "target",
+                "state": "current"
+            },
+            "latex": "\\mathrm{sourceVoltage}",
+            "description": "Pin p's voltage enters the element's equation on its Current with a plus sign: what the element holds is the voltage from pin p to pin n."
+        },
+        {
+            "name": "Pin n voltage",
+            "from": "n",
+            "to": "source",
+            "ports": {
+                "source": "voltage",
+                "target": "current"
+            },
+            "output": {
+                "role": "target",
+                "state": "current"
+            },
+            "latex": "-\\mathrm{sourceVoltage}",
+            "description": "Pin n's voltage enters the element's equation on its Current with a minus sign, so the two pins together give the voltage from p to n."
+        },
+        {
+            "name": "Pin p current",
+            "from": "source",
+            "to": "p",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "-\\mathrm{sourceCurrent}",
+            "description": "The element's Current leaves the junction at pin p: it is subtracted from that junction's balance of currents."
+        },
+        {
+            "name": "Pin n current",
+            "from": "source",
+            "to": "n",
+            "ports": {
+                "source": "current",
+                "target": "voltage"
+            },
+            "output": {
+                "role": "target",
+                "state": "voltage"
+            },
+            "latex": "\\mathrm{sourceCurrent}",
+            "description": "The element's Current arrives at the junction at pin n: it is added to that junction's balance of currents."
+        }
+    ]
+}

@@ -1,0 +1,74 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "hydraulicTank",
+    "kind": "node",
+    "name": "Tank",
+    "domains": [
+        "fluid"
+    ],
+    "section": [
+        "Hydraulic network"
+    ],
+    "description": "An open tank that pipes connect to at its bottom, as to a junction. Its Level (m, starting at 1) rises at Inflow / Area (m², default 1); its Pressure (Pa, gauge, at the bottom) is found at every instant to be Density (kg/m³, default 1000) × Gravity (m/s², default 9.81) × Level, and its Inflow (m³/s) to be whatever its pipes bring in, so continuity holds at the tank as at a junction.",
+    "shape": "cylinder",
+    "color": "#2f6f9f",
+    "states": [
+        {
+            "symbol": "level",
+            "label": "Level",
+            "initialValue": 1,
+            "unit": "m",
+            "kind": "rate"
+        },
+        {
+            "symbol": "pressure",
+            "label": "Pressure",
+            "initialValue": 0,
+            "unit": "Pa",
+            "kind": "algebraic"
+        },
+        {
+            "symbol": "inflow",
+            "label": "Inflow",
+            "initialValue": 0,
+            "unit": "m³/s",
+            "kind": "algebraic"
+        }
+    ],
+    "sourceTerms": [
+        {
+            "state": "level",
+            "expression": "\\frac{\\mathrm{inflow}}{\\mathrm{area}}",
+            "parameters": [
+                {
+                    "name": "Area",
+                    "symbol": "area",
+                    "value": 1,
+                    "unit": "m²"
+                }
+            ]
+        },
+        {
+            "state": "pressure",
+            "expression": "-\\mathrm{inflow}"
+        },
+        {
+            "state": "inflow",
+            "expression": "\\mathrm{density}\\cdot \\mathrm{gravity}\\cdot \\mathrm{level}-\\mathrm{pressure}",
+            "parameters": [
+                {
+                    "name": "Density",
+                    "symbol": "density",
+                    "value": 1000,
+                    "unit": "kg/m³"
+                },
+                {
+                    "name": "Gravity",
+                    "symbol": "gravity",
+                    "value": 9.81,
+                    "unit": "m/s²"
+                }
+            ]
+        }
+    ]
+}

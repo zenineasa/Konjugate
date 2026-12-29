@@ -1,0 +1,133 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "id": "hydraulicPump",
+    "kind": "bundle",
+    "name": "Pump curve",
+    "domains": [
+        "fluid"
+    ],
+    "section": [
+        "Hydraulic network"
+    ],
+    "description": "A pump between a suction and a discharge junction, following its curve: the head it adds is Shutoff head (m, default 20) minus Curve coefficient (s²/m⁵, default 20000) × Flow × |Flow|, so the discharge pressure is the suction's plus Density (kg/m³, default 1000) × Gravity (m/s², default 9.81) × that head; its Flow (m³/s, starting near 0.01) is found at every instant so that this holds. Select the suction and discharge junctions (or a Tank) and click it: it is placed between them with its four pins in one step, Suction pressure and Discharge pressure bringing the junctions' pressures into its equation, Suction flow and Discharge flow taking its flow out of the suction junction and into the discharge one.",
+    "color": "#d07a3a",
+    "endpoints": [
+        {
+            "id": "in",
+            "label": "Suction junction"
+        },
+        {
+            "id": "out",
+            "label": "Discharge junction"
+        }
+    ],
+    "node": {
+        "id": "pump",
+        "name": "Pump curve",
+        "shape": "cylinder",
+        "color": "#d07a3a",
+        "states": [
+            {
+                "symbol": "flow",
+                "label": "Flow",
+                "initialValue": 0.01,
+                "unit": "m³/s",
+                "kind": "algebraic"
+            }
+        ],
+        "sourceTerms": [
+            {
+                "state": "flow",
+                "expression": "\\mathrm{density}\\cdot \\mathrm{gravity}\\cdot \\left(\\mathrm{shutoffHead}-\\mathrm{curveCoefficient}\\cdot \\mathrm{flow}\\cdot \\left|\\mathrm{flow}\\right|\\right)",
+                "parameters": [
+                    {
+                        "name": "Density",
+                        "symbol": "density",
+                        "value": 1000,
+                        "unit": "kg/m³"
+                    },
+                    {
+                        "name": "Gravity",
+                        "symbol": "gravity",
+                        "value": 9.81,
+                        "unit": "m/s²"
+                    },
+                    {
+                        "name": "Shutoff head",
+                        "symbol": "shutoffHead",
+                        "value": 20,
+                        "unit": "m"
+                    },
+                    {
+                        "name": "Curve coefficient",
+                        "symbol": "curveCoefficient",
+                        "value": 20000,
+                        "unit": "s²/m⁵"
+                    }
+                ]
+            }
+        ]
+    },
+    "edges": [
+        {
+            "name": "Suction pressure",
+            "from": "in",
+            "to": "pump",
+            "ports": {
+                "source": "pressure",
+                "target": "flow"
+            },
+            "output": {
+                "role": "target",
+                "state": "flow"
+            },
+            "latex": "\\mathrm{sourcePressure}",
+            "description": "The suction junction's pressure enters the element's equation on its Flow with a plus sign."
+        },
+        {
+            "name": "Discharge pressure",
+            "from": "out",
+            "to": "pump",
+            "ports": {
+                "source": "pressure",
+                "target": "flow"
+            },
+            "output": {
+                "role": "target",
+                "state": "flow"
+            },
+            "latex": "-\\mathrm{sourcePressure}",
+            "description": "The discharge junction's pressure enters it with a minus sign, so the two give the pressure difference along the element."
+        },
+        {
+            "name": "Suction flow",
+            "from": "pump",
+            "to": "in",
+            "ports": {
+                "source": "flow",
+                "target": "pressure"
+            },
+            "output": {
+                "role": "target",
+                "state": "pressure"
+            },
+            "latex": "-\\mathrm{sourceFlow}",
+            "description": "The element's Flow leaves the suction junction: it is subtracted from that junction's balance of flows."
+        },
+        {
+            "name": "Discharge flow",
+            "from": "pump",
+            "to": "out",
+            "ports": {
+                "source": "flow",
+                "target": "pressure"
+            },
+            "output": {
+                "role": "target",
+                "state": "pressure"
+            },
+            "latex": "\\mathrm{sourceFlow}",
+            "description": "The element's Flow arrives at the discharge junction: it is added to that junction's balance of flows."
+        }
+    ]
+}

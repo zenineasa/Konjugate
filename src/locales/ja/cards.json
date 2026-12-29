@@ -407,6 +407,7 @@
     "cards.node.deleteNode": "ノードを削除",
     "cards.node.description": "説明",
     "cards.node.details": "詳細",
+    "cards.node.dot": "点",
     "cards.node.eachOfItsOutputs": "出力はそれぞれこのノードの状態で、FMU が設定します。パラメーターと入力は、独自の値を与えるか、共有するか、状態を読み取らせない限り、FMU 自身の値を保ちます。",
     "cards.node.editAddNodeProgramInputTitle": "入力を追加",
     "cards.node.editAddNodeProgramOutputTitle": "出力を追加",

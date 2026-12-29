@@ -407,6 +407,7 @@
     "cards.node.deleteNode": "删除节点",
     "cards.node.description": "描述",
     "cards.node.details": "详细信息",
+    "cards.node.dot": "点",
     "cards.node.eachOfItsOutputs": "它的每个输出都是此节点的一个状态，由 FMU 设置。它的参数和输入保持 FMU 自身的值，除非您给其中一个赋予自己的值、共享它或让它读取某个状态。",
     "cards.node.editAddNodeProgramInputTitle": "添加输入",
     "cards.node.editAddNodeProgramOutputTitle": "添加输出",

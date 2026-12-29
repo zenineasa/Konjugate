@@ -8,6 +8,8 @@
         { "id": "batteryPoweredJoint", "domains": ["electrical", "mechanical", "thermal"], "topics": ["builtFromComponents"] },
         { "id": "positionControlledJoint", "domains": ["electrical", "mechanical", "robotics", "control"], "topics": ["driveItLive"] },
         { "id": "fourBarLinkage", "domains": ["mechanical"], "topics": ["builtFromComponents", "driveItLive"] },
+        { "id": "fourBarLinkageRigid", "domains": ["mechanical"], "topics": ["builtFromComponents"] },
+        { "id": "diodeClamp", "domains": ["electrical"], "topics": ["firstSteps"] },
         { "id": "thermalManagement", "domains": ["thermal", "electrical"], "topics": [] },
         { "id": "pumpSuctionHydraulics", "domains": ["fluid"], "topics": ["digitalTwin", "programs"] },
         { "id": "heatedWaterTank", "domains": ["thermal"], "topics": ["firstSteps"] },

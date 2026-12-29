@@ -16,6 +16,7 @@
 //   diodeClamp [q, V], V algebraic (a singular mass matrix for Julia)
 //   fourBar    [a, b, c], b and c algebraic
 //   diodeLadder [q_1 .. q_n, V_1 .. V_n], the junction voltages algebraic
+//   cauer      [v1, v2, v3, i1, i2, a1, a2, a3], the nodes' rates a algebraic (the MSL Cauer filter, benchmarks/modelica/standardLibrary)
 //
 // The last three are the algebraic-constraints checkpoint's (docs/proposals/algebraicConstraints.md, The nested solve under Stiff): Konjugate
 // solves its algebraic states by Newton inside each evaluation (state-space form), Julia's Rodas5P and FBDF are given the singular mass
@@ -34,6 +35,7 @@ import { constants as switchedConstants, buckSwitchedReference, models as switch
 import { generateGraph, graphDocument } from '../scaling/graphScalability/graphs.mjs';
 import { sampleTimes } from '../lib/engine.mjs';
 import { buildLadder, ladder, ladderCapacitance } from '../electrical/algebraicCircuits/ladder.mjs';
+import { cauerAlgebraicRates, constants as standardLibraryConstants, exact as standardLibraryExact } from '../modelica/standardLibrary/problem.mjs';
 import { diode, diodeClamp as diodeClampModel, diodeReference, fourBar as fourBarModel, linkage, linkageClosedForm } from '../../tests/engine/fixtures/algebraicModels.mjs';
 
 const benchmarks = join(import.meta.dirname, '..');
@@ -205,6 +207,22 @@ function fourBar() {
     };
 }
 
+// The MSL Cauer low-pass filter with its nodes' rates algebraic (benchmarks/modelica/standardLibrary, cauerLowPassAcausal): Kirchhoff's current
+// law at each node holds the capacitors' currents C (a_from − a_to), linear in the rates, so a tool solves it at every evaluation in place of
+// the hand-inverted capacitance matrix. The reference is its exact solution (the matrix exponential, as the MSL benchmark checks it).
+function cauer() {
+    const { document, ids, rates } = cauerAlgebraicRates();
+    const run = { targetTime: 60, outputInterval: 0.06 };
+    const times = sampleTimes(run.targetTime, run.outputInterval);
+    return {
+        id: 'cauer', title: 'MSL Cauer low-pass filter, the nodes\' rates algebraic', kind: 'cauer', stiff: false, algebraic: [5, 6, 7], methods: algebraicMethods,
+        parameters: { ...standardLibraryConstants.cauerLowPass }, initial: new Array(8).fill(0), document, stateIds: [...ids, ...rates], compared: [0, 1, 2, 3, 4],
+        absoluteScale: new Array(8).fill(1), run, times,
+        reference: { samples: standardLibraryExact.cauerLowPass(times), source: 'the exact solution, by the matrix exponential (benchmarks/modelica/standardLibrary)' },
+        skipped: { explicit: 'Julia\'s explicit methods take no mass matrix.' }
+    };
+}
+
 // The large stiff circuit: a ladder of `size` junctions (electrical/algebraicCircuits/ladder.mjs); its reference, made once by Julia
 // (references/diodeLadder<size>.json, diodeLadderReference.mjs).
 export const diodeLadderReferencePath = (size) => join(import.meta.dirname, 'references', `diodeLadder${size}.json`);
@@ -225,7 +243,7 @@ function diodeLadder(size) {
 }
 
 export function comparisonProblems() {
-    return [robertson(), vanDerPol(), lorenz(), rcNetwork(), grid(256), grid(1024), buck(), diodeClamp(), fourBar(), diodeLadder(500)];
+    return [robertson(), vanDerPol(), lorenz(), rcNetwork(), grid(256), grid(1024), buck(), diodeClamp(), fourBar(), cauer(), diodeLadder(500)];
 }
 
 // What the other tools are given: everything but Konjugate's model.

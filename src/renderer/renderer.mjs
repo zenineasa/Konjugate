@@ -67,7 +67,7 @@ import { createHumanInput } from './humanInput.mjs';
 import { createSteering, deviceName, snapPlugHint } from './inputSteering.mjs';
 import { originalScheduleModes, parseScheduleText, scheduleError, scheduleSummary, scheduleText, scheduleValueAt, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../parameterSchedule.mjs';
 import {
-    documentRequires, droppedBoundPorts, fmiNodeFromPorts, fmuAboutLines, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue, pluginNodeFromPorts
+    documentRequires, droppedBoundPorts, fmiNodeFromPorts, fmuAboutLines, fmuRunsModelExchange, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue, pluginNodeFromPorts
 } from '../nodeProgram.mjs';
 import { isPathSetting, missingSettings, settingText } from '../nodeProgramSettings.mjs';
 import { describeRunFailure } from '../runFailure.mjs';
@@ -5699,7 +5699,8 @@ async function renderNodeProgramFmus(node) {
     nodeProgramFmusWritten.about = drawing;
     await showFmuNotes(ports);
     if (drawing < nodeProgramFmusWritten.about) return;
-    const aboutLines = fmuAboutLines(ports && !ports.error ? ports.about : null);
+    renderFmuInterface(implementation, ports && !ports.error ? ports : null);
+    const aboutLines = fmuAboutLines(ports && !ports.error ? { ...ports.about, runsModelExchange: fmuRunsModelExchange(implementation) } : null);
     // Which copy of the library it runs: another build that kept its ID is kept beside it under another version (FMI review #1).
     if (aboutLines.length && implementation?.fmuVersion) aboutLines.push(t('cards.node.fmu.libraryVersion', { version: implementation.fmuVersion }));
     $('#nodeProgramFmuAbout').hidden = !aboutLines.length;
@@ -5727,6 +5728,47 @@ async function renderNodeProgramFmus(node) {
     // file leaves to the FMU, src/nodeProgram.mjs implementationForFile, has its row reading nothing). The model is not touched.
     if (!known && ports && !ports.error && selectedNode === node) renderNodeProgram(node);
 }
+
+// Under the run's stepped nodes, Use Model Exchange for each one running an FMU in Co-Simulation that offers Model Exchange: the results
+// close (asking first, as Close results does) and the node's FMU is integrated with the model from the next run.
+function renderUseModelExchange(steppedNodeIds, nodeName) {
+    const exchangeable = steppedNodeIds.filter((nodeId) => {
+        const implementation = nodeById(nodeId)?.implementation;
+        return implementation?.kind === 'fmi' && !fmuRunsModelExchange(implementation) && fmuPortsFor(implementation)?.interfaces?.includes('modelExchange');
+    });
+    const buttons = exchangeable.map((nodeId) => {
+        const use = document.createElement('button');
+        use.type = 'button';
+        use.className = 'linkButton resultsUseModelExchange';
+        use.textContent = exchangeable.length > 1 ? t('run.participation.useModelExchangeFor', { node: nodeName(nodeId) }) : t('run.participation.useModelExchange');
+        use.addEventListener('click', async () => {
+            await closeResultPlayback();
+            if (activeResult) return;
+            const node = nodeObjects.get(nodeId);
+            const implementation = node?.userData.definition.implementation;
+            if (implementation?.kind === 'fmi') await useFmuForNode(node, implementation.fmuId, implementation.fmuVersion, 'modelExchange');
+        });
+        return use;
+    });
+    $('#executionSummaryModelExchange').replaceChildren(...buttons);
+    $('#executionSummaryModelExchange').hidden = !buttons.length;
+}
+
+// The card's Integration (docs/proposals/modelExchange.md): a choice where the FMU offers both interfaces, and a line saying how it runs.
+function renderFmuInterface(implementation, ports) {
+    const offered = ports?.interfaces ?? [];
+    const exchange = fmuRunsModelExchange(implementation);
+    $('#nodeProgramFmuInterfaceField').hidden = offered.length < 2;
+    $('#editNodeProgramFmuInterface').value = exchange ? 'modelExchange' : 'coSimulation';
+    const hint = $('#nodeProgramFmuInterfaceHint');
+    hint.textContent = !ports ? '' : exchange ? t('cards.node.fmuInterface.modelExchangeHint') : t('cards.node.fmuInterface.coSimulationHint');
+    hint.hidden = !ports;
+}
+$('#editNodeProgramFmuInterface').addEventListener('change', (event) => {
+    const implementation = selectedNode?.userData.definition.implementation;
+    if (implementation?.kind !== 'fmi' || !implementation.fmuId) return;
+    useFmuForNode(selectedNode, implementation.fmuId, implementation.fmuVersion, event.target.value);
+});
 
 // The FMU the card's Build from its sources, Rebuild and Show build log act on.
 let fmuCardBuildTarget = null;
@@ -5814,7 +5856,9 @@ async function showFmuNotes(ports) {
 }
 
 // Wires an installed FMU into the node, keeping what the earlier wiring read and wrote under the same keys.
-async function useFmuForNode(node, guid, version) {
+// `fmuInterface`, "coSimulation" or "modelExchange", where the person chose one (the card's Integration, Use Model Exchange); else the
+// interface the node ran before, or the FMU's default (fmuInterfaceFor).
+async function useFmuForNode(node, guid, version, fmuInterface = null) {
     const ports = await window.extensions.fmuPorts(guid, version);
     if (!ports || ports.error) {
         $('#nodeProgramError').textContent = ports?.error ?? t('cards.node.fmu.unreadable');
@@ -5825,17 +5869,55 @@ async function useFmuForNode(node, guid, version) {
     // untouched state a new node starts with gone, and the node named after the FMU while it has a new node's name.
     const definition = node.userData.definition;
     const removableStateIds = untouchedFirstState(definition);
+    let built = null;
     changeNodeModel(node, (snapshot) => {
-        const built = fmiNodeFromPorts(snapshot, {
+        built = fmiNodeFromPorts(snapshot, {
             guid, version, ports, newId: allocateModelEntityId, removableStateIds,
             takenNames: model.nodes.filter((other) => !other.deleted && other.id !== definition.id).map((other) => other.title),
-            makeState: shownState
+            makeState: shownState, fmuInterface, usedStateIds: [...statesInUse(snapshot, definition.id)]
         });
         snapshot.states = built.states;
         snapshot.implementation = built.implementation;
         snapshot.title = built.name;
-    });
+        // The step's own terms on a removed state go with it, as Remove state does.
+        const removedSymbols = new Set(built.removedStates.map((state) => state.symbol));
+        if (removedSymbols.size) snapshot.sourceTerms = (snapshot.sourceTerms ?? []).filter((term) => !removedSymbols.has(term.state));
+    }, (after) => fmuInterfaceStepText(built, after.title));
     await showFmuNotes(ports);
+}
+
+// The states of a node (its snapshot, captureNodeModel) the model uses beyond the node's FMU: a relationship reads or writes it, a term of
+// the node changes it, it is offered outside as a port, or a program (of this node or another) reads it.
+function statesInUse(snapshot, nodeId) {
+    const used = new Set();
+    for (const binding of snapshot.bindings ?? []) {
+        const edge = ownRelationshipById(binding.id);
+        if (edge?.source === nodeId && binding.sourceStateId !== null && binding.sourceStateId !== undefined) used.add(binding.sourceStateId);
+        if (edge?.target === nodeId && binding.targetStateId !== null && binding.targetStateId !== undefined) used.add(binding.targetStateId);
+    }
+    const termStates = new Set((snapshot.sourceTerms ?? []).map((term) => term.state));
+    for (const state of snapshot.states ?? []) if (termStates.has(state.symbol)) used.add(state.id);
+    for (const port of projectComponentBlock?.ports ?? []) if (port.stateId !== null && port.stateId !== undefined) used.add(port.stateId);
+    for (const binding of snapshot.implementation?.bindings ?? []) {
+        if (binding?.kind === 'state' && (binding.nodeId ?? nodeId) === nodeId && binding.stateId !== null && binding.stateId !== undefined) used.add(binding.stateId);
+    }
+    for (const other of model.nodes) {
+        if (other.deleted || other.id === nodeId) continue;
+        for (const binding of other.implementation?.bindings ?? []) {
+            if (binding?.kind === 'state' && binding.nodeId === nodeId && binding.stateId !== null && binding.stateId !== undefined) used.add(binding.stateId);
+        }
+    }
+    return used;
+}
+
+// What taking a node back to Co-Simulation did with the states Model Exchange added: removed, or kept because the model uses them.
+function fmuInterfaceStepText(built, nodeName) {
+    if (!built || (!built.removedStates.length && !built.keptStates.length)) return null;
+    const names = (states) => formatList(states.map((state) => cardEdit.stateName(state)));
+    return [
+        built.removedStates.length ? t('cards.node.fmuInterface.statesRemoved', { node: nodeName, states: names(built.removedStates) }) : '',
+        built.keptStates.length ? t('cards.node.fmuInterface.statesKept', { states: names(built.keptStates) }) : ''
+    ].filter(Boolean).join(' ');
 }
 
 // ---- A plugin's node program (docs/proposals/solverPlugins.md, recommendations 1 to 3) --------------------------------------------
@@ -10169,6 +10251,7 @@ function renderExecutionSummary() {
         }));
     }
     $('#executionSummaryMethod').textContent = methodLines.join(' ');
+    renderUseModelExchange(integration?.steppedNodeIds ?? [], nodeName);
     renderRunPlugins(activeResult.plugins ?? [], nodeName);
     const communication = execution.partitionCommunication ?? {};
     const selected = partitionPlan.selected ?? partitionPlan.greedy ?? {};
@@ -13213,7 +13296,8 @@ function fillRunConfigurationFields({ continuing }) {
 // ---- An FMU's steps, before the run (docs/proposals/fmuImportWorkflow.md, stage 6; src/fmuSteps.mjs) -------------------------
 // Each FMU node with what its FMU says of its steps (from the ports the card reads, fetched here when not yet known).
 function fmuNodesForSteps() {
-    return model.nodes.filter((node) => !node.deleted && node.enabled !== false && node.implementation?.kind === 'fmi').map((node) => {
+    // An FMU integrated by Konjugate (Model Exchange) has no communication step: its steps are the run's (docs/proposals/modelExchange.md).
+    return model.nodes.filter((node) => !node.deleted && node.enabled !== false && node.implementation?.kind === 'fmi' && !fmuRunsModelExchange(node.implementation)).map((node) => {
         const ports = fmuPortsFor(node.implementation);
         return {
             name: node.title ?? node.name, fmuName: ports?.name ?? node.title, substeps: node.substepsPerGlobalStep ?? 1,
@@ -13348,6 +13432,25 @@ function updateRunMethodFields() {
         + heldRelationships().arrays.reduce((total, record) => total + (record.definition.enabled === false ? 0 : (record.definition.resets?.length ?? 0) * heldRelationships().table(record).table.size), 0) : 0;
     if (resetCount) lines.push(t('run.participation.resetsAtSubsteps', { count: resetCount }));
     if (relationshipResetCount) lines.push(t('run.participation.relationshipResetsAtGlobalSteps', { count: relationshipResetCount }));
+    // An FMU stepped on its own that offers Model Exchange: Use Model Exchange integrates it with the model instead (docs/proposals/modelExchange.md).
+    const exchangeable = (participation.fmuNodes ?? []).filter(({ nodeId }) => {
+        const implementation = nodeById(nodeId)?.implementation;
+        return fmuPortsFor(implementation)?.interfaces?.includes('modelExchange');
+    });
+    for (const { name, nodeId } of exchangeable) {
+        const use = document.createElement('button');
+        use.type = 'button';
+        use.className = 'linkButton runUseModelExchange';
+        use.textContent = exchangeable.length > 1 ? t('run.participation.useModelExchangeFor', { node: name }) : t('run.participation.useModelExchange');
+        use.addEventListener('click', async () => {
+            const node = nodeObjects.get(nodeId);
+            const implementation = node?.userData.definition.implementation;
+            if (implementation?.kind !== 'fmi') return;
+            await useFmuForNode(node, implementation.fmuId, implementation.fmuVersion, 'modelExchange');
+            updateRunMethodFields();
+        });
+        links.push(use);
+    }
     if (resetCount || relationshipResetCount) {
         const use = document.createElement('button');
         use.type = 'button';

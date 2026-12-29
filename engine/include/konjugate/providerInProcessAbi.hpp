@@ -108,6 +108,21 @@ using KonjugateInProcessNodeCreateWithSettingsV1Fn = void* (*)(const char* setti
 // {"inputs":[{"key","name","unit"}],"outputs":[...]}, for Konjugate to show and bind them (recommendation 3).
 using KonjugateInProcessNodePortsV1Fn = const char* (*)(void* self);
 
+// Optional, beside the node vtable: a node with events (konjugate::sdk::v1::NodeWithEvents, docs/proposals/modelExchange.md). Beginning with
+// its own size and ABI version, so the later stages' calls (indicators, the event update, next event times, Jacobian columns) are appended
+// and an engine reads only the part it knows. `withEvents`: whether the artifact's program is a node with events (a library built from any
+// other program exports the table and answers 0). `acceptedStep`: NodeWithEvents::acceptedStep for one instance, with its inputs at the
+// step's end in its binding order; *outcome gets bit 0 for an event asked for, bit 1 for the end of the simulation. Returns false and sets
+// lastError() on failure.
+struct KonjugateInProcessNodeEventsV1 {
+    std::uint32_t size;
+    std::uint32_t abiVersion;
+    std::int32_t (*withEvents)(void* self);
+    bool (*acceptedStep)(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCount, std::int32_t* outcome);
+};
+
+using KonjugateInProcessNodeEventsV1Fn = const KonjugateInProcessNodeEventsV1* (*)();
+
 // Version 2 of the program SDK (konjugate/sdk/v2/program.hpp, docs/proposals/programSdkV2.md): one table for both kinds of program,
 // beginning with its own size and ABI version so later fields are appended and an engine reads only the part it knows; an optional
 // method (a Jacobian) is a capability, answered by status 3 when the program gives none. One object per instance; the engine owns
@@ -163,5 +178,7 @@ inline constexpr const char* kKonjugateInProcessNodeProviderEntryPoint = "konjug
 inline constexpr const char* kKonjugateInProcessNodeInitialOutputsEntryPoint = "konjugate_in_process_node_initial_outputs_v1";
 inline constexpr const char* kKonjugateInProcessNodeCreateWithSettingsEntryPoint = "konjugate_in_process_node_create_with_settings_v1";
 inline constexpr const char* kKonjugateInProcessNodePortsEntryPoint = "konjugate_in_process_node_ports_v1";
+inline constexpr const char* kKonjugateInProcessNodeEventsEntryPoint = "konjugate_in_process_node_events_v1";
+inline constexpr std::uint32_t kKonjugateInProcessNodeEventsAbiVersion = 1;
 inline constexpr const char* kKonjugateInProcessProgramEntryPoint = "konjugate_in_process_program_v2";
 inline constexpr std::uint32_t kKonjugateInProcessProgramAbiVersion = 1;

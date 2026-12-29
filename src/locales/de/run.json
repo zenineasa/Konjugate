@@ -148,6 +148,8 @@
     "run.participation.relationshipResetsAtGlobalSteps": "{count, plural, one {Die Rücksetzung einer Beziehung wird} other {Die # Rücksetzungen von Beziehungen werden}} am Ende jedes globalen Zeitschritts angewendet, bis zu einem globalen Zeitschritt zu spät; mit Runge–Kutta 4, Adaptiv oder Steif {count, plural, one {wird sie} other {werden sie}} genau bestimmt.",
     "run.participation.resetsAtSubsteps": "{count, plural, one {Seine Rücksetzung wird} other {Seine # Rücksetzungen werden}} am Ende von Teilschritten angewendet, bis zu einem Teilschritt zu spät; mit Runge–Kutta 4, Adaptiv oder Steif {count, plural, one {wird sie} other {werden sie}} genau bestimmt.",
     "run.participation.stepped": "Für sich gerechnet und von den übrigen so gelesen, wie sie zu Beginn jedes Schritts waren, also in erster Ordnung gekoppelt: {names}.",
+    "run.participation.useModelExchange": "Model Exchange verwenden",
+    "run.participation.useModelExchangeFor": "Model Exchange für {node} verwenden",
     "run.participation.useRungeKutta4": "Runge–Kutta 4 verwenden",
     "run.partitionCount": "Anzahl der Partitionen",
     "run.partitioned": "Partitioniert",

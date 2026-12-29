@@ -3075,7 +3075,8 @@ async function prepareFmuArchive(event, archive, sourceFileName) {
                 : t('fmiBinary.install.cannotRun', { name, problem: chosen.problem })
         };
     }
-    if (inspected.description.coSimulation?.needsExecutionTool) return { refusal: 'needsTool', name, error: t('fmiBinary.install.needsTool', { name }) };
+    // The interface its node runs by default: Co-Simulation when it offers it, else Model Exchange (docs/proposals/modelExchange.md).
+    if ((inspected.description.coSimulation ?? inspected.description.modelExchange)?.needsExecutionTool) return { refusal: 'needsTool', name, error: t('fmiBinary.install.needsTool', { name }) };
     const directory = join(app.getPath('userData'), 'packages');
     // The library's copy only when it is this very archive: a different build that kept its ID goes beside it (FMI review #1).
     const installed = await installOrReuseFmu(directory, archive, { sourceFileName });
@@ -3222,6 +3223,10 @@ ipcMain.handle('projectImportSsp', async (event, { token, ssdName } = {}) => {
         ssdName,
         prepareFmu: async (bytes, { path: fmuPath }) => {
             try {
+                // An FMU offering only Model Exchange stays a placeholder in an SSP import, as before: a system's components are brought in
+                // as Co-Simulation until SSP import learns Model Exchange (docs/proposals/modelExchange.md, stage 3).
+                const { description } = inspectFmuArchive(bytes);
+                if (!description.coSimulation && description.modelExchange) throw new LocalizedError('fmiModelDescription.modelExchangeOnly');
                 const prepared = await prepareFmuArchive(event, bytes, basename(fmuPath));
                 if (!prepared) { declined = true; return { refused: { reason: 'buildDeclined', detail: '' } }; } // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
                 if (prepared.error) return { refused: { reason: prepared.refusal ?? 'cannotRun', detail: prepared.error } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)

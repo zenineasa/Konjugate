@@ -270,10 +270,11 @@ export const settlingNodeProgramsRequirement = 'settlingNodePrograms';
 // binding it left out is not known here without the FMU's ports. `settlingNodePrograms` while a node's program settles an Update;
 // `resets` while a node or one of `edges` has a reset (docs/proposals/resetAtEvent.md), and `resetCrossings` while one's condition holds a crossing;
 // `equalityTolerance` while an = or ≠ has a tolerance of its own (docs/proposals/equalityTolerance.md); `fittedParts` while a part is in
-// use as its fitted version (docs/proposals/fittedParts.md).
+// use as its fitted version (docs/proposals/fittedParts.md); `fmiModelExchange` while a node runs its FMU in Model Exchange.
 export function documentRequires(previous, nodes, portsFor = () => null, edges = []) {
     const others = (previous ?? []).filter((entry) => entry !== fmuStartValuesRequirement && entry !== fmuAttachmentsRequirement && entry !== bindingTransformsRequirement && entry !== settlingNodeProgramsRequirement
-        && entry !== resetsRequirement && entry !== resetCrossingsRequirement && entry !== equalityToleranceRequirement && entry !== fittedPartsRequirement);
+        && entry !== resetsRequirement && entry !== resetCrossingsRequirement && entry !== equalityToleranceRequirement && entry !== fittedPartsRequirement
+        && entry !== fmiModelExchangeRequirement);
     const settling = (nodes ?? []).some((node) => !node?.deleted && programSettlesUpdates(node));
     const fmuNodes = (nodes ?? []).filter((node) => node?.implementation?.kind === 'fmi');
     const needed = fmuNodes.some((node) => fmuUsesStartValues(node.implementation, portsFor(node.implementation)))
@@ -283,7 +284,8 @@ export function documentRequires(previous, nodes, portsFor = () => null, edges =
     return [...others, ...(needed ? [fmuStartValuesRequirement] : []), ...(kept ? [fmuAttachmentsRequirement] : []), ...(transformed ? [bindingTransformsRequirement] : []), ...(settling ? [settlingNodeProgramsRequirement] : []),
         ...(modelHasResets(nodes, edges) ? [resetsRequirement, ...(modelHasResetCrossings(nodes, edges) ? [resetCrossingsRequirement] : [])] : []),
         ...(modelHasOwnTolerances(nodes, edges) ? [equalityToleranceRequirement] : []),
-        ...(modelUsesFittedParts(nodes, edges) ? [fittedPartsRequirement] : [])];
+        ...(modelUsesFittedParts(nodes, edges) ? [fittedPartsRequirement] : []),
+        ...(fmuNodes.some((node) => !node.deleted && fmuRunsModelExchange(node.implementation)) ? [fmiModelExchangeRequirement] : [])];
 }
 
 // ---- The node an FMU becomes (docs/proposals/fmuImportWorkflow.md, stage 3) -----------------------------------------------
@@ -364,9 +366,34 @@ export function droppedBoundPorts(implementation, ports) {
     ];
 }
 
-export function fmiNodeFromPorts(definition, { guid, version, ports, newId, removableStateIds = [], makeState = (state) => state, takenNames = [] }) {
+// ---- Model Exchange (docs/proposals/modelExchange.md) ------------------------------------------------------------------------
+// An FMU node integrated by Konjugate rather than by the FMU says `interface: "modelExchange"` and lists `states`, one { key, stateId }
+// per continuous state of the FMU: a Rate state of the node, integrated with the rest of the model. A file holding one says so in
+// `requires`, so a Konjugate from before refuses it by name. A node without `interface` runs in Co-Simulation, as every file did before.
+export const fmiModelExchangeRequirement = 'fmiModelExchange';
+
+// Whether a node runs its FMU in Model Exchange.
+export function fmuRunsModelExchange(implementation) {
+    return implementation?.kind === 'fmi' && implementation.interface === 'modelExchange';
+}
+
+// The interface a node built from `ports` runs: the one asked for when the FMU offers it, else Co-Simulation when it offers that (the
+// default for an FMU offering both), else Model Exchange.
+export function fmuInterfaceFor(ports, requested = null) {
+    const offered = ports?.interfaces ?? ['coSimulation'];
+    if (requested && offered.includes(requested)) return requested;
+    return offered.includes('coSimulation') ? 'coSimulation' : 'modelExchange';
+}
+
+// Model Exchange marks each state it had to add (`added: true` on its `states` entry). Taking the node back to Co-Simulation removes those
+// states, in the same step; one the model still uses (`usedStateIds`: a relationship, a term, a port offered outside or a program reads or
+// writes it) stays, and is returned in `keptStates` (with the removed ones in `removedStates`) for the step to say so. A state the person
+// made, or one an output writes, is never removed.
+export function fmiNodeFromPorts(definition, { guid, version, ports, newId, removableStateIds = [], makeState = (state) => state, takenNames = [], fmuInterface = null, usedStateIds = [] }) {
     const previous = definition.implementation?.kind === 'fmi' ? definition.implementation : null;
     const implementation = fmiImplementation(guid, version, ports, previous);
+    // The interface: the one asked for, else the one the node ran before, when the FMU offers it.
+    const chosenInterface = fmuInterfaceFor(ports, fmuInterface ?? previous?.interface ?? null);
     // The fitted version stays with the same FMU, a newer version of it included (its fingerprint then says it is out of date).
     if (previous?.fitted && previous.fmuId === guid) implementation.fitted = previous.fitted;
     // Kept in the project by its archive's SHA-256 (stage 8), unless the node was linked, or the archive is over the limit kept by
@@ -375,11 +402,60 @@ export function fmiNodeFromPorts(definition, { guid, version, ports, newId, remo
         implementation.fmuSha256 = ports.about.archiveSha256;
         if (previous?.fmuLink || (!previous?.fmuSha256 && ports.about.archiveBytes > fmuKeepLimitBytes)) implementation.fmuLink = true;
     }
-    const { states, outputs } = outputStatesFor(definition, previous, ports.outputs, { newId, removableStateIds, makeState });
+    const outputStates = outputStatesFor(definition, previous, ports.outputs, { newId, removableStateIds, makeState });
+    let states = outputStates.states;
+    const outputs = outputStates.outputs;
     implementation.outputs = outputs;
+    const removedStates = [];
+    const keptStates = [];
+    if (chosenInterface !== 'modelExchange' && fmuRunsModelExchange(previous)) {
+        const writtenByOutput = new Set(outputs.map((output) => output.stateId));
+        const used = new Set(usedStateIds);
+        const added = new Set((previous.states ?? []).filter((entry) => entry?.added === true && !writtenByOutput.has(entry.stateId)).map((entry) => entry.stateId));
+        states = states.filter((state) => {
+            if (!added.has(state.id)) return true;
+            (used.has(state.id) ? keptStates : removedStates).push(state);
+            return used.has(state.id);
+        });
+    }
+    if (chosenInterface === 'modelExchange') {
+        // Each continuous state a Rate state of the node: the state of the output that is that variable, else the state the node's earlier
+        // wiring gave it, else a state of its key as its symbol, else a new one, starting at the FMU's start value (the FMU gives the
+        // value after its initialization when the run starts).
+        const previousStates = new Map((previous?.states ?? []).map((entry) => [entry?.key, entry]));
+        const removable = new Set(removableStateIds);
+        const symbols = new Set(states.map((state) => state.symbol));
+        const used = new Set(outputs.map((output) => output.stateId));
+        implementation.states = (ports.modelExchange?.continuousStates ?? []).map((continuous) => {
+            const output = continuous.outputKey ? outputs.find((entry) => entry.key === continuous.outputKey) : null;
+            if (output) {
+                // The output is the state itself: integrated by Konjugate, not set by a step.
+                delete output.setsValue;
+                return { key: continuous.key, stateId: output.stateId };
+            }
+            const earlier = previousStates.get(continuous.key);
+            let state = states.find((entry) => entry.id === earlier?.stateId && !used.has(entry.id));
+            // Added by Model Exchange before, it stays marked so; a state the node had already is the person's.
+            let added = Boolean(state && earlier?.added === true);
+            state ??= states.find((entry) => entry.symbol === continuous.key && !used.has(entry.id) && !removable.has(entry.id));
+            if (!state) {
+                let symbol = continuous.key;
+                for (let suffix = 2; symbols.has(symbol); suffix += 1) symbol = `${continuous.key}${suffix}`;
+                symbols.add(symbol);
+                state = makeState({ id: newId(), name: continuous.name, symbol, initialValue: Number.isFinite(continuous.start) ? continuous.start : 0, unit: continuous.unit ?? '' });
+                states.push(state);
+                added = true;
+            }
+            used.add(state.id);
+            return { key: continuous.key, stateId: state.id, ...(added ? { added: true } : {}) };
+        });
+        implementation.interface = 'modelExchange';
+    }
     return {
         states,
         implementation,
+        removedStates,
+        keptStates,
         // In the canvas a node's name is its `title`; in the file, its `name`. Named after the FMU, it is numbered when another node
         // (`takenNames`) has that name already: the same FMU added twice is "PidController" and "PidController 2".
         name: ((current) => (!current || isNewNodeName(current) ? (ports.name ? distinctPartName(ports.name, takenNames) : current) : current))(definition.title ?? definition.name)
@@ -419,15 +495,20 @@ export function buildInformationLine(build, { runsHere }) {
 export function fmuAboutLines(about) {
     if (!about) return [];
     const lines = [];
-    lines.push(about.generationTool ? t('nodeProgram.about.kindGenerated', { version: about.fmiVersion, tool: about.generationTool }) : t('nodeProgram.about.kind', { version: about.fmiVersion }));
+    // The interface the node runs: Co-Simulation unless it runs Model Exchange, or the FMU offers only that.
+    const exchange = about.runsModelExchange || (about.modelExchange && !about.coSimulation);
+    lines.push(exchange
+        ? (about.generationTool ? t('nodeProgram.about.kindGeneratedExchange', { version: about.fmiVersion, tool: about.generationTool }) : t('nodeProgram.about.kindExchange', { version: about.fmiVersion }))
+        : (about.generationTool ? t('nodeProgram.about.kindGenerated', { version: about.fmiVersion, tool: about.generationTool }) : t('nodeProgram.about.kind', { version: about.fmiVersion })));
     if (about.description) lines.push(about.description);
     const made = [about.author && t('nodeProgram.about.by', { author: about.author }), about.version && t('nodeProgram.about.version', { version: about.version }), about.copyright, about.license && t('nodeProgram.about.license', { license: about.license })].filter(Boolean);
     if (made.length) lines.push(made.join(' · '));
     if (about.platforms?.length) lines.push(t(about.runsHere === false ? 'nodeProgram.about.binariesNoneHere' : 'nodeProgram.about.binaries', { platforms: joinList(about.platforms) }));
-    const step = about.coSimulation?.fixedInternalStepSize;
+    // Its own steps matter only when it integrates itself (Co-Simulation).
+    const step = exchange ? undefined : about.coSimulation?.fixedInternalStepSize;
     const steps = [];
     if (Number.isFinite(step)) steps.push(t('nodeProgram.about.ownStep', { step: String(step) }));
-    if (about.coSimulation && !about.coSimulation.canHandleVariableCommunicationStepSize) steps.push(t('nodeProgram.about.sameLength'));
+    if (!exchange && about.coSimulation && !about.coSimulation.canHandleVariableCommunicationStepSize) steps.push(t('nodeProgram.about.sameLength'));
     if (steps.length) lines.push(t('nodeProgram.about.steps', { steps: steps.join('; ') }));
     const experiment = about.defaultExperiment;
     if (experiment && Object.keys(experiment).length) {
@@ -448,6 +529,6 @@ export function fmuAboutLines(about) {
         if (sources) lines.push(sources);
     }
     lines.push(t(about.canGetAndSetFMUState ? 'nodeProgram.about.canSave' : 'nodeProgram.about.cannotSave'));
-    if (about.coSimulation?.canBeInstantiatedOnlyOncePerProcess) lines.push(t('nodeProgram.about.oneCopy'));
+    if ((exchange ? about.modelExchange : about.coSimulation)?.canBeInstantiatedOnlyOncePerProcess) lines.push(t('nodeProgram.about.oneCopy'));
     return lines;
 }

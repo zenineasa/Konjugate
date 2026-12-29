@@ -1514,11 +1514,29 @@ private:
     std::vector<unsigned char> stageNodeMask;
     // A clock's tick changed some program's memory at the last global step's end: BDF's table, carried across global steps, starts again.
     bool programMemoryTicked = false;
+    // `values` with the nodes with events' outputs worked out at the stages (applyStageValues) at `time`; `values` itself for a model
+    // with none (docs/proposals/modelExchange.md, Q1).
+    Values stageValuesScratch;
+    const Values& withStageValues(const Values& values, double time) {
+        if (executionPlan.stageValueNodes.empty()) return values;
+        stageValuesScratch = values;
+        applyStageValues(executionPlan, stageValuesScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+        return stageValuesScratch;
+    }
+    // The same for the switching conditions, in a copy of their own: a condition reading such an output is evaluated where the event
+    // location asks, inside a step, never at the output's value at the step's start.
+    Values switchingStageScratch;
+    const Values& switchingValues(const Values& values, double time) {
+        if (executionPlan.stageValueNodes.empty()) return values;
+        switchingStageScratch = values;
+        applyStageValues(executionPlan, switchingStageScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+        return switchingStageScratch;
+    }
     // advance() for the programs of the nodes taking part in the stages, after a step an adaptive or stiff method accepted, at `time`
     // with its size, reading the states it reached; whether any program's memory changed.
     bool advanceProgramsAfter(double time, double step, const Values& accepted) {
         const auto before = providerRuntime->programMemory();
-        advancePlanPrograms(executionPlan, accepted, runControl.parameterValues, runControl.activeSchedules, time, step, false,
+        advancePlanPrograms(executionPlan, withStageValues(accepted, time), runControl.parameterValues, runControl.activeSchedules, time, step, false,
             providerRuntime.get(), stageNodeMask);
         const auto after = providerRuntime->programMemory();
         for (std::size_t index = 0; index < before.size() && index < after.size(); ++index) {
@@ -2169,7 +2187,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
                 std::vector<unsigned char> comparisons;
                 for (std::size_t index = 0; index < eventPlan.functionCount(); ++index) comparisons.push_back(eventPlan.functionComparison(index));
                 switching.emplace([this](double time, const Values& values, std::vector<double>& out) {
-                    evaluateSwitchingFunctions(executionPlan, eventPlan, values, runControl.parameterValues, runControl.activeSchedules, time, out);
+                    evaluateSwitchingFunctions(executionPlan, eventPlan, switchingValues(values, time), runControl.parameterValues, runControl.activeSchedules, time, out);
                 }, std::move(comparisons));
             }
         }
@@ -2485,6 +2503,9 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     }
     if (!configuration.get_child_optional("startCheckpoint") && providerRuntime &&
         applyInitialNodeOutputs(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, startTime, providerRuntime.get())) {
+        // The nodes with events' outputs worked out at the stages once more, output by output in their order (stageValueOrder): the
+        // initial outputs were written node by node, so one reading another node's output may have read it before it was written.
+        applyStageValues(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, startTime, providerRuntime.get());
         stepExecutor->restore(states);
     }
     const auto continued = configuration.get_optional<std::string>("continuesResult");
@@ -3555,7 +3576,8 @@ void Simulation::checkProgramClocks() {
             for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
                 for (const auto& task : *tasks) if (task.programVersion == 2 && providerRuntime->programAdvancesEachStep(task.sourceId)) programsAdvanceAtSteps = true;
             }
-            if (node.nodeProvider && node.nodeProvider->programVersion == 2 && !node.nodeProvider->settles && providerRuntime->programAdvancesEachStep(node.nodeId)) programsAdvanceAtSteps = true;
+            if (node.nodeProvider && (node.nodeProvider->programVersion == 2 || node.nodeProvider->withEvents) && !node.nodeProvider->settles &&
+                providerRuntime->programAdvancesEachStep(node.nodeId)) programsAdvanceAtSteps = true;
         }
     }
     for (const auto& node : executionPlan.nodes) {
@@ -3596,20 +3618,32 @@ void Simulation::startPrograms(double time) {
 // the states as the update phase reads them (Rate states at the step's end, Update states at its start); between them, once the Updates
 // have settled, the memory of the programs that settle.
 void Simulation::afterGlobalStep(double time, double stepSize) {
+    // The nodes with events' outputs worked out at the stages, at the step's end from the states it reached, before anything reads them.
+    if (!executionPlan.stageValueNodes.empty()) {
+        applyStageValues(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+    }
     if (programClocksPresent) {
         advanceNotingMemory([&] {
             advancePlanPrograms(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, 0, true, providerRuntime.get());
         });
     }
+    // Once the Updates have landed, those outputs again from what they read now, so a sample shows them with the step's Updates.
+    const auto restage = [&] {
+        if (!executionPlan.stageValueNodes.empty()) {
+            applyStageValues(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+        }
+    };
     if (!programUpdatesPresent) {
         updateStates(time, true, stepSize);
         advanceSettlingPrograms(time, stepSize, true);
+        restage();
         return;
     }
     const auto read = states;
     updateStates(time, true, stepSize);
     advanceSettlingPrograms(time, stepSize, true);
     applyProgramUpdates(executionPlan, read, states, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+    restage();
 }
 
 void Simulation::advanceSettlingPrograms(double time, double stepSize, bool afterStep) {
@@ -3765,7 +3799,7 @@ void Simulation::throwZeno(std::size_t place, double time) const {
 void Simulation::resyncCrossings(double time, const Values& values) {
     if (!wholeCrossings) return;
     std::vector<double> g;
-    evaluateSwitchingFunctions(executionPlan, eventPlan, values, runControl.parameterValues, runControl.activeSchedules, time, g);
+    evaluateSwitchingFunctions(executionPlan, eventPlan, switchingValues(values, time), runControl.parameterValues, runControl.activeSchedules, time, g);
     const auto updateCrossing = [&](std::size_t function) {
         // One still within rounding of the event that latched it is where that event put it, on the side it crossed to even when its value is a
         // hair short of zero (which, read as it is, would be located as the same crossing again, at once).
@@ -4649,7 +4683,9 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             throw ProgramOutOfDomain(fittedRangeExcursionText(executionPlan, excursion, time), "fittedInputOutOfRange", std::move(arguments));
         }
     };
-    const auto evaluateAt = [&](bool atStart, double time, const Values& stageStates, Values& derivatives) {
+    const auto evaluateAt = [&](bool atStart, double time, const Values& givenStates, Values& derivatives) {
+        // The nodes with events' outputs worked out at this stage first, from its states, so the nodes reading them read them as of now.
+        const Values& stageStates = withStageValues(givenStates, time);
         request.stageTime = time;
         refuseOutside(time, stageStates);
         request.evaluateHeld = atStart;
@@ -4990,7 +5026,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 }
                 else integrators::rungeKutta4GlobalStep(start, internal, 1, reached, wholeModel.integrated, evaluateStep);
                 const double end = step + 1 == std::max<std::size_t>(1, steps) ? elapsed : currentTime + static_cast<double>(step + 1) * internal;
-                advancePlanPrograms(executionPlan, reached, runControl.parameterValues, runControl.activeSchedules, end, internal, false,
+                advancePlanPrograms(executionPlan, withStageValues(reached, end), runControl.parameterValues, runControl.activeSchedules, end, internal, false,
                     providerRuntime.get(), stageNodeMask);
             }
         }

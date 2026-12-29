@@ -1456,7 +1456,14 @@
                     <div id="nodeProgramSourceFields"><div id="nodeProgramSummary"></div></div>
                     <div id="nodeProgramFmuFields" hidden>
                         <label class="editorField"><span data-i18n="cards.node.fmu">FMU</span><select id="editNodeProgramFmu"></select></label>
-                        <p class="builderHint" data-i18n="cards.node.eachOfItsOutputs">Each of its outputs is a state of this node, set by the FMU. Its parameters and inputs keep the FMU's own values unless you give one a value of its own, share it, or have it read a state. It runs in Co-Simulation: the FMU steps its own equations and handles its own events within each step.</p>
+                        <!-- How the FMU runs (docs/proposals/modelExchange.md): integrated by itself (Co-Simulation), the default, or by Konjugate
+                             with the rest of the model (Model Exchange), where the FMU offers both. -->
+                        <label id="nodeProgramFmuInterfaceField" class="editorField" hidden><span data-i18n="cards.node.fmuInterface.label">Integration</span><select id="editNodeProgramFmuInterface">
+                            <option value="coSimulation" data-i18n="cards.node.fmuInterface.coSimulation">Integrated by the FMU (Co-Simulation)</option>
+                            <option value="modelExchange" data-i18n="cards.node.fmuInterface.modelExchange">Integrated by Konjugate with the model (Model Exchange)</option>
+                        </select></label>
+                        <p class="builderHint" data-i18n="cards.node.eachOfItsOutputs">Each of its outputs is a state of this node, set by the FMU. Its parameters and inputs keep the FMU's own values unless you give one a value of its own, share it, or have it read a state.</p>
+                        <p id="nodeProgramFmuInterfaceHint" class="builderHint"></p>
                         <p id="nodeProgramFmuNotes" class="builderHint" hidden></p>
                         <details id="nodeProgramFmuAbout" class="fmuAbout" hidden><summary data-i18n="cards.node.aboutThisFmu">About this FMU</summary><ul id="nodeProgramFmuAboutLines"></ul><div id="nodeProgramFmuBuildActions" class="fmuBuildActions" hidden><button id="nodeProgramFmuBuild" type="button" title="Compile its sources with this computer's C compiler, after saying what will run" data-i18n="cards.node.nodeProgramFmuBuild" data-i18n-attr="title:cards.node.nodeProgramFmuBuildTitle">Build from its sources</button><button id="nodeProgramFmuBuildLog" type="button" data-i18n="cards.node.nodeProgramFmuBuildLog">Show build log</button><button id="nodeProgramFmuUseOwn" type="button" title="Run the binary the FMU came with again, keeping the build for later" data-i18n="cards.node.nodeProgramFmuUseOwn" data-i18n-attr="title:cards.node.nodeProgramFmuUseOwnTitle">Use its own binary</button><button id="nodeProgramFmuSaveWithBinary" type="button" title="A new .fmu, the FMU as it came with this computer's build added to its binaries, to give to a computer that cannot build it" data-i18n="cards.node.nodeProgramFmuSaveWithBinary" data-i18n-attr="title:cards.node.nodeProgramFmuSaveWithBinaryTitle">Save FMU with this computer's binary…</button></div></details>
                         <!-- Where the FMU is kept: in the project's file, or linked to the library, and Replace FMU… (stage 8 of
@@ -2201,6 +2208,7 @@
             <header><span><small data-i18n="results.execution.executionSummary">Execution summary</small><strong id="executionSummaryTitle" data-i18n="results.execution.executionSummaryTitle">Automatic</strong></span><button id="closeExecutionSummary" type="button" aria-label="Close execution summary" data-i18n-attr="aria-label:results.execution.closeExecutionSummaryLabel">×</button></header>
             <p id="executionSummaryReason"></p>
             <p id="executionSummaryMethod"></p>
+            <p id="executionSummaryModelExchange" hidden></p>
             <div id="executionSummaryPlugins" class="executionSummaryPlugins" hidden><small data-i18n="results.execution.pluginsHeading">Plugin programs it ran</small><ul></ul></div>
             <dl id="executionSummaryMetrics"></dl>
         </section>

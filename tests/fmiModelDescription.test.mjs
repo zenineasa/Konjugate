@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseModelDescription, parseOutputStartValues, FmiModelDescriptionError } from '../src/fmiModelDescription.mjs';
+import { chosenFmuInterface, fmuInterfaces, interfaceModelIdentifier, parseModelDescription, parseOutputStartValues, FmiModelDescriptionError } from '../src/fmiModelDescription.mjs';
 
 function fmi2Xml({ coSimulation = true, variables = '', fmiVersion = '2.0', guid = 'guid-1' } = {}) {
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -46,10 +46,10 @@ test('a single ScalarVariable is still returned as an array entry, not collapsed
     assert.equal(description.variables.length, 1);
 });
 
-test('rejects an FMU with no CoSimulation element (Model Exchange only)', () => {
+test('rejects an FMU with neither a CoSimulation nor a ModelExchange element', () => {
     const xml = fmi2Xml({ coSimulation: false });
     assert.throws(() => parseModelDescription(xml), FmiModelDescriptionError);
-    assert.throws(() => parseModelDescription(xml), /Co-Simulation/);
+    assert.throws(() => parseModelDescription(xml), /neither Co-Simulation nor Model Exchange/);
 });
 
 test('skips variables whose causality is not input/output/parameter, even non-Real ones', () => {
@@ -81,9 +81,51 @@ test('Integer, Boolean and Enumeration variables are ports with their type; a St
     assert.deepEqual(description.notExposed, [{ name: 'label', causality: 'input', type: 'String' }]);
 });
 
-test('an FMU offering only Model Exchange is refused saying so', () => {
-    const xml = fmi2Xml({ coSimulation: false }).replace('<ModelVariables>', '<ModelExchange modelIdentifier="m"/><ModelVariables>');
-    assert.throws(() => parseModelDescription(xml), /offers only Model Exchange\. Konjugate runs FMUs in Co-Simulation/);
+test('an FMU offering only Model Exchange is read, its interface and identifier from <ModelExchange> (docs/proposals/modelExchange.md)', () => {
+    const xml = fmi2Xml({ coSimulation: false }).replace('<ModelVariables>', '<ModelExchange modelIdentifier="m" completedIntegratorStepNotNeeded="true"/><ModelVariables>');
+    const description = parseModelDescription(xml);
+    assert.equal(description.coSimulation, undefined);
+    assert.equal(description.modelIdentifier, 'm');
+    assert.equal(description.modelExchange.modelIdentifier, 'm');
+    assert.equal(description.modelExchange.needsCompletedIntegratorStep, false);
+    assert.deepEqual(fmuInterfaces(description), ['modelExchange']);
+    assert.equal(chosenFmuInterface(description, null), 'modelExchange');
+});
+
+test('Model Exchange: continuous states from <Derivatives>, their derivatives, the outputs\' dependencies and the event indicators, in FMI 2.0 and 3.0', () => {
+    const fmi2 = `<?xml version="1.0"?><fmiModelDescription fmiVersion="2.0" modelName="Lag" guid="{g}" numberOfEventIndicators="0">
+        <CoSimulation modelIdentifier="lagCs"/><ModelExchange modelIdentifier="lagMe"/>
+        <ModelVariables>
+            <ScalarVariable name="u" valueReference="0" causality="input"><Real start="0"/></ScalarVariable>
+            <ScalarVariable name="x" valueReference="1" causality="output" initial="exact"><Real start="1" unit="m"/></ScalarVariable>
+            <ScalarVariable name="der(x)" valueReference="2"><Real derivative="2"/></ScalarVariable>
+            <ScalarVariable name="y" valueReference="3" causality="output"><Real/></ScalarVariable>
+        </ModelVariables>
+        <ModelStructure><Outputs><Unknown index="2"/><Unknown index="4" dependencies="1 2"/></Outputs><Derivatives><Unknown index="3" dependencies="1 2"/></Derivatives><InitialUnknowns/></ModelStructure>
+    </fmiModelDescription>`;
+    const description = parseModelDescription(fmi2);
+    assert.equal(description.modelIdentifier, 'lagCs');
+    assert.equal(interfaceModelIdentifier(description, 'modelExchange'), 'lagMe');
+    assert.deepEqual(fmuInterfaces(description), ['coSimulation', 'modelExchange']);
+    assert.equal(chosenFmuInterface(description, null), 'coSimulation');
+    const [state] = description.modelExchange.continuousStates;
+    assert.deepEqual([state.name, state.valueReference, state.derivativeName, state.derivativeValueReference, state.start], ['x', 1, 'der(x)', 2, 1]);
+    assert.deepEqual(description.modelExchange.outputDependencies.y, ['u', 'x']);
+    assert.equal(description.modelExchange.numberOfEventIndicators, 0);
+    const fmi3 = `<?xml version="1.0"?><fmiModelDescription fmiVersion="3.0" modelName="D" instantiationToken="{t}">
+        <ModelExchange modelIdentifier="d" needsCompletedIntegratorStep="false"/>
+        <ModelVariables>
+            <Float64 name="x" valueReference="1" causality="output" start="1"/>
+            <Float64 name="der(x)" valueReference="2" derivative="1"/>
+            <Float64 name="k" valueReference="3" causality="parameter" variability="fixed" start="1"/>
+        </ModelVariables>
+        <ModelStructure><Output valueReference="1"/><ContinuousStateDerivative valueReference="2"/><EventIndicator valueReference="1"/></ModelStructure>
+    </fmiModelDescription>`;
+    const three = parseModelDescription(fmi3);
+    assert.deepEqual(fmuInterfaces(three), ['modelExchange']);
+    assert.deepEqual(three.modelExchange.continuousStates.map((entry) => [entry.name, entry.derivativeValueReference]), [['x', 2]]);
+    assert.equal(three.modelExchange.numberOfEventIndicators, 1);
+    assert.equal(three.modelExchange.needsCompletedIntegratorStep, false);
 });
 
 test('rejects malformed XML with a clear error, not a garbled parse', () => {

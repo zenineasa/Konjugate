@@ -2635,6 +2635,128 @@ std::optional<std::string> oneEndedTaskKey(
     return key;
 }
 
+namespace {
+
+// The name of the node a node program runs on, from its owner in words ("node PlantA").
+std::string eventNodeName(const NodeProviderTask& task) {
+    return task.programOwner.rfind("node ", 0) == 0 ? task.programOwner.substr(5) : task.programOwner;
+}
+
+// A node with events (an FMU integrated by Konjugate) owns its states: its program gives their rates, or works their values out at the
+// stages, so no relationship, source term or Update may add to them or set them (docs/proposals/modelExchange.md).
+void refuseTermsOnEventNodeStates(const ExecutionPlan& plan) {
+    for (const auto& node : plan.nodes) {
+        if (!node.nodeProvider || !node.nodeProvider->withEvents) continue;
+        const auto& task = *node.nodeProvider;
+        const auto owned = [&](std::size_t local) {
+            return std::any_of(task.outputs.begin(), task.outputs.end(), [&](const auto& output) { return output.stateIndex == local; });
+        };
+        for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
+            for (const auto& term : *tasks) {
+                if (!owned(term.outputStateIndex)) continue;
+                const auto name = eventNodeName(task);
+                throw CodedError("modelExchangeStateTerm", "The states of '" + name + "' are worked out by its FMU, integrated by Konjugate (Model Exchange): "
+                    "no relationship or term may change them. Remove the term, or run the FMU in Co-Simulation.",
+                    MessageArguments().entity("node", "node", std::to_string(node.nodeId), name));
+            }
+        }
+    }
+}
+
+}
+
+std::vector<std::size_t> stageValueOrder(const ExecutionPlan& plan) {
+    struct Entry {
+        std::size_t node = 0;
+        std::size_t output = 0;
+    };
+    std::vector<Entry> entries;
+    std::unordered_map<std::size_t, std::size_t> entryOfState;
+    for (std::size_t index = 0; index < plan.nodes.size(); ++index) {
+        const auto& node = plan.nodes[index];
+        if (!node.nodeProvider || !node.nodeProvider->withEvents) continue;
+        for (std::size_t output = 0; output < node.nodeProvider->outputs.size(); ++output) {
+            if (!node.nodeProvider->outputs[output].stageValue) continue;
+            entryOfState[node.stateIndexes.at(node.nodeProvider->outputs[output].stateIndex)] = entries.size();
+            entries.push_back({index, output});
+        }
+    }
+    if (entries.empty()) return {};
+    // Each output after the outputs it reads at the same instant, through the inputs it depends on.
+    std::vector<std::vector<std::size_t>> after(entries.size());
+    std::vector<std::size_t> waiting(entries.size(), 0);
+    for (std::size_t entry = 0; entry < entries.size(); ++entry) {
+        const auto& node = plan.nodes[entries[entry].node];
+        const auto& task = *node.nodeProvider;
+        const auto& output = task.outputs[entries[entry].output];
+        std::set<std::size_t> read;
+        for (const auto& binding : task.bindings) {
+            if (output.declaresDependencies && std::find(output.dependsOn.begin(), output.dependsOn.end(), binding.symbol) == output.dependsOn.end()) continue;
+            std::size_t state = std::numeric_limits<std::size_t>::max();
+            if (binding.source == BindingSource::localState) state = node.stateIndexes.at(binding.valueIndex);
+            else if (binding.source == BindingSource::synchronizationSnapshot) state = binding.valueIndex;
+            const auto found = entryOfState.find(state);
+            if (found != entryOfState.end() && read.insert(found->second).second) {
+                after[found->second].push_back(entry);
+                ++waiting[entry];
+            }
+        }
+    }
+    std::vector<std::size_t> ready;
+    for (std::size_t entry = entries.size(); entry-- > 0;) if (!waiting[entry]) ready.push_back(entry);
+    std::vector<std::size_t> order;
+    std::vector<unsigned char> placed(entries.size(), 0);
+    while (!ready.empty()) {
+        const auto entry = ready.back();
+        ready.pop_back();
+        placed[entry] = 1;
+        if (order.empty() || order.back() != entries[entry].node) order.push_back(entries[entry].node);
+        for (const auto next : after[entry]) if (--waiting[next] == 0) ready.push_back(next);
+    }
+    if (std::find(placed.begin(), placed.end(), 0) != placed.end()) {
+        std::vector<std::string> names;
+        for (std::size_t entry = 0; entry < entries.size(); ++entry) {
+            if (placed[entry]) continue;
+            const auto name = "'" + eventNodeName(*plan.nodes[entries[entry].node].nodeProvider) + "'";
+            if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+        }
+        std::string joined;
+        for (std::size_t index = 0; index < names.size(); ++index) {
+            joined += index == 0 ? "" : index + 1 == names.size() ? " and " : ", ";
+            joined += names[index];
+        }
+        throw CodedError("modelExchangeRing", "The outputs of " + joined + " depend instantly on each other's inputs, a loop Konjugate cannot solve yet; "
+            "run one of them in Co-Simulation, or connect them through a state.",
+            MessageArguments().text("nodes", joined).number("nodesCount", static_cast<double>(names.size())));
+    }
+    return order;
+}
+
+void applyStageValues(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
+                      const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator) {
+    if (plan.stageValueNodes.empty()) return;
+    if (!providerEvaluator) throw std::runtime_error("A node program requires an initialized provider runtime.");
+    for (const auto index : plan.stageValueNodes) {
+        const auto& node = plan.nodes[index];
+        const auto& task = *node.nodeProvider;
+        StateValues localStates(node.stateIndexes.size());
+        for (std::size_t local = 0; local < node.stateIndexes.size(); ++local) localStates[local] = states.at(node.stateIndexes[local]);
+        const auto inputs = programInputs(task.bindings, localStates, states,
+            resolveTaskParameterValues(task.parameters, liveParameterValues, activeSchedules, time), time);
+        const auto outputs = providerEvaluator->evaluateNode(task, inputs, time, 0);
+        for (std::size_t position = 0; position < outputs.size(); ++position) {
+            const auto& [key, value] = outputs[position];
+            const auto slot = nodeProviderOutputSlot(task, key, position);
+            if (slot == task.outputs.size() || !task.outputs[slot].stageValue) continue;
+            if (!std::isfinite(value)) {
+                throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
+                    MessageArguments().entity("node", "node", std::to_string(task.nodeId), "").text("output", key));
+            }
+            states.at(node.stateIndexes.at(task.outputs[slot].stateIndex)) = value;
+        }
+    }
+}
+
 ExecutionPlan compileExecutionPlan(const boost::property_tree::ptree& document) {
     return compileExecutionPlan(PtreeModelSource(document));
 }
@@ -2981,7 +3103,30 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                 output.stateId = idValue(outputEntry, "stateId");
                 output.stateIndex = localStateIndexes.at(output.stateId);
                 output.setsValue = value(outputEntry, "setsValue") == "true";
+                output.stageValue = value(outputEntry, "stageValue") == "true";
+                if (const auto depends = outputEntry.get_child_optional("dependsOn")) {
+                    output.declaresDependencies = true;
+                    for (const auto& item : *depends) output.dependsOn.push_back(item.second.get_value<std::string>());
+                }
                 providerTask.outputs.push_back(std::move(output));
+            }
+            // A node with events (an FMU integrated by Konjugate, docs/proposals/modelExchange.md): an in-process C++ program in the older
+            // format, whose outputs are rates of its own states or values worked out at the stages, never values set by a step.
+            providerTask.withEvents = value(*implementation, "withEvents") == "true";
+            for (const auto& output : providerTask.outputs) {
+                if (output.stageValue && (!providerTask.withEvents || output.setsValue)) {
+                    throw std::runtime_error("Only a node integrated by Konjugate (Model Exchange) works out values at the stages.");
+                }
+                if (!output.stageValue) continue;
+                for (const auto& binding : providerTask.bindings) {
+                    if (binding.source == BindingSource::localState && binding.valueId == output.stateId) {
+                        throw std::runtime_error("A node's output worked out at the stages may not also be one of its own inputs.");
+                    }
+                }
+            }
+            if (providerTask.withEvents && (providerTask.implementation != ContributionImplementation::cppProvider ||
+                std::any_of(providerTask.outputs.begin(), providerTask.outputs.end(), [](const auto& output) { return output.setsValue; }))) {
+                throw std::runtime_error("A node integrated by Konjugate (Model Exchange) runs a C++ program that sets no value by a step.");
             }
             // Same reasoning, and same defensive necessity (main.cpp's run command compiles
             // without validating), as the algebraic-source-term self-reference throw above: a
@@ -2998,6 +3143,11 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                 }
             }
             providerTask.programVersion = programVersionOf(*implementation);
+            if (providerTask.withEvents && providerTask.programVersion != 1) {
+                throw std::runtime_error("A node integrated by Konjugate (Model Exchange) runs a program in the older format.");
+            }
+            // Told of every accepted step as a version 2 program with memory advances (advanceNodePrograms, advancePlanPrograms).
+            if (providerTask.withEvents) compiledNode.hasVersion2Programs = true;
             // Whether its outputs into Update states settle with the Updates around them (docs/proposals/updateTiming.md, change 1):
             // only a program in the current format can, as only its evaluate() is pure.
             const auto programUpdates = value(*implementation, "updates");
@@ -3048,6 +3198,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             binding.valueIndex = found->second;
         }
     }
+    plan.stageValueNodes = stageValueOrder(plan);
 
     std::shared_ptr<NodeResets> relationshipResets;
     // An array member's resets, while one is compiled for its array (below), rather than the plan's.
@@ -3493,6 +3644,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             if (readable && !range.inputs.empty()) plan.fittedRanges.push_back(std::move(range));
         }
     }
+    refuseTermsOnEventNodeStates(plan);
     return plan;
 }
 
@@ -3711,6 +3863,8 @@ void evaluateContributionTasksInto(
             const auto found = task.outputs.begin() + static_cast<std::ptrdiff_t>(slot);
             // A version 2 program's output into an Update state is read at the update instant (applyProgramUpdates), not here.
             if (found->setsValue && task.programVersion == 2) continue;
+            // A node with events' output worked out at the stages is written before the nodes reading it (applyStageValues), not here.
+            if (found->stageValue) continue;
             if (!std::isfinite(outputValue)) {
                 throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
                     MessageArguments().entity("node", "node", std::to_string(task.nodeId), "").text("output", outputKey));
@@ -3977,7 +4131,9 @@ void forEachNodeProgram(const NodeExecutionPlan& node, AdvancedPrograms which, W
             visit(task.sourceId, task.bindings, task.parameters);
         }
     }
-    if (node.nodeProvider && node.nodeProvider->programVersion == 2 && node.nodeProvider->settles == (which == AdvancedPrograms::settling) && want(node.nodeId)) {
+    // A node with events is told of each accepted step the same way (NodeWithEvents::acceptedStep, through advancePrograms).
+    if (node.nodeProvider && (node.nodeProvider->programVersion == 2 || node.nodeProvider->withEvents) &&
+        node.nodeProvider->settles == (which == AdvancedPrograms::settling) && want(node.nodeId)) {
         visit(node.nodeId, node.nodeProvider->bindings, node.nodeProvider->parameters);
     }
 }
@@ -4071,7 +4227,7 @@ bool applyInitialNodeOutputs(const ExecutionPlan& plan, StateValues& states, con
     }
     const auto setBy = [](const NodeExecutionPlan& node, std::size_t stateIndex) {
         return std::any_of(node.nodeProvider->outputs.begin(), node.nodeProvider->outputs.end(),
-            [&](const auto& output) { return output.setsValue && node.stateIndexes.at(output.stateIndex) == stateIndex; });
+            [&](const auto& output) { return (output.setsValue || output.stageValue) && node.stateIndexes.at(output.stateIndex) == stateIndex; });
     };
     const auto waits = [&](const NodeExecutionPlan& node) {
         return std::any_of(node.nodeProvider->bindings.begin(), node.nodeProvider->bindings.end(), [&](const auto& binding) {
@@ -4097,7 +4253,9 @@ bool applyInitialNodeOutputs(const ExecutionPlan& plan, StateValues& states, con
             const auto slot = nodeProviderOutputSlot(task, key, position);
             if (slot == task.outputs.size()) continue;
             const auto output = task.outputs.begin() + static_cast<std::ptrdiff_t>(slot);
-            if (!output->setsValue) continue;
+            // A node with events (an FMU integrated by Konjugate) gives its states' starts under their rates' keys, as the FMU has them
+            // after its initialization, and its outputs worked out at the stages.
+            if (!output->setsValue && !task.withEvents) continue;
             if (!std::isfinite(value)) {
                 throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
                     MessageArguments().entity("node", "node", std::to_string(task.nodeId), "").text("output", key));

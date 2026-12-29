@@ -25,7 +25,7 @@ import { exampleAppLinkUrl, exampleLinkUrl } from '../exampleLink.mjs';
 import { exampleNeeds } from '../exampleNeeds.mjs';
 import { integrationMethods } from '../integrationMethods.mjs';
 import { nativePartsOf } from '../nativeParts.mjs';
-import { settlingNodeProgramsRequirement } from '../nodeProgram.mjs';
+import { fmiModelExchangeRequirement, settlingNodeProgramsRequirement } from '../nodeProgram.mjs';
 import { describeModelDiff, diffIsEmpty, diffModels } from '../modelDiff.mjs';
 import { decodeProjectBundle, encodeProjectFile, sha256Hex } from '../projectFile.mjs';
 import { confirmedFindingsOnceCompleted } from '../stabilityFindingGroups.mjs';
@@ -70,7 +70,9 @@ export const actingNote = 'Next: when the request has one natural reading in thi
 // hands, and a live twin's connection is the desktop's.
 // The features a model may require by name that this Konjugate's engine knows (engine/src/wholeModelIntegration.cpp, checkRequiredFeatures):
 // a model requiring another was written by a newer Konjugate, and its numbers would not be what it means.
-export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement, relationshipArraysRequirement, equalityToleranceRequirement, fittedPartsRequirement]);
+// fmiModelExchange is known too: a model needing it has an FMU node, which stage 1 refuses as native code (unsupportedReason), not by the name.
+export const knownRequirements = Object.freeze([settlingNodeProgramsRequirement, resetsRequirement, resetCrossingsRequirement, relationshipArraysRequirement, equalityToleranceRequirement, fittedPartsRequirement,
+    fmiModelExchangeRequirement]);
 
 // `native: false` leaves native code to the caller: a project open in the app runs its programs and FMUs there, once the person agrees
 // (stage 3).

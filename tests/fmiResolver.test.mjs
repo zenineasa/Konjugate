@@ -334,6 +334,8 @@ test('an installed FMU\'s ports are described under the keys a node\'s implement
         });
         assert.deepEqual(ports, {
             name: 'Decay', fmiVersion: '2.0',
+            // The interfaces it offers (docs/proposals/modelExchange.md): Co-Simulation only, so no continuous states are described.
+            interfaces: ['coSimulation'],
             inputs: [{ key: 'k', name: 'k', causality: 'input', type: 'Real', variability: 'continuous', start: 0.3 }],
             outputs: [{ key: 'decayLevel', name: 'Decay.Level', type: 'Real', start: 10 }],
             notExposed: [],
@@ -437,4 +439,73 @@ test('cppStringLiteral escapes control characters below 0xA0 as 3-digit octal, k
     // JSON.stringify only emits \u00XX for control chars below 0x20; verify none remain in the C++ literal.
     assert.doesNotMatch(cppStringLiteral('x\x01\x0b\x0e\x1b'), /\\u00[0-9a-f]{2}/i);
     assert.match(cppStringLiteral('x\x01\x0b\x0e\x1b'), /^"x\\001\\013\\016\\033"$/);
+});
+
+// ---- Model Exchange (docs/proposals/modelExchange.md, stage 1) --------------------------------------------------------------------------
+// A Lag-like FMU offering both interfaces: x' = -k x + u, x an output, y an output depending on u and x at the same instant.
+function lagFmuBytes({ indicators = 0, coSimulation = true } = {}) {
+    const xml = `<?xml version="1.0"?>
+<fmiModelDescription fmiVersion="2.0" modelName="Lag" guid="lag-guid" generationTool="Test" numberOfEventIndicators="${indicators}">
+    ${coSimulation ? '<CoSimulation modelIdentifier="decayModel"/>' : ''}<ModelExchange modelIdentifier="decayModel" canGetAndSetFMUstate="true" canSerializeFMUstate="true"/>
+    <ModelVariables>
+        <ScalarVariable name="u" valueReference="0" causality="input"><Real start="0"/></ScalarVariable>
+        <ScalarVariable name="x" valueReference="1" causality="output" initial="exact"><Real start="1"/></ScalarVariable>
+        <ScalarVariable name="der(x)" valueReference="2"><Real derivative="2"/></ScalarVariable>
+        <ScalarVariable name="y" valueReference="3" causality="output"><Real/></ScalarVariable>
+    </ModelVariables>
+    <ModelStructure><Outputs><Unknown index="2"/><Unknown index="4" dependencies="1 2"/></Outputs><Derivatives><Unknown index="3" dependencies="1 2"/></Derivatives><InitialUnknowns/></ModelStructure>
+</fmiModelDescription>`;
+    return zipSync({ 'modelDescription.xml': new TextEncoder().encode(xml), [thisPlatformBinary]: new TextEncoder().encode('fake-binary-bytes') }, { level: 0 });
+}
+
+async function withLagFmu(callback, options = {}) {
+    const directory = await mkdtemp(join(tmpdir(), 'konjugateFmiResolverExchange-'));
+    try {
+        await callback(directory, await installFmuArchive(lagFmuBytes(options), { directory, version: '1.0.0' }));
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+}
+
+const lagImplementation = (installed, extra = {}) => ({
+    kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version, interface: 'modelExchange',
+    bindings: [{ key: 'u', kind: 'state', stateId: 31 }],
+    outputs: [{ key: 'x', stateId: 21 }, { key: 'y', stateId: 22, setsValue: true }],
+    states: [{ key: 'x', stateId: 21 }],
+    ...extra
+});
+
+test('a node running its FMU in Model Exchange resolves to a node with events: its continuous states read and integrated, an output that is not a state worked out at the stages', async () => {
+    await withLagFmu(async (directory, installed) => {
+        const ports = await describeInstalledFmuPorts(directory, installed.guid, installed.version);
+        assert.deepEqual(ports.interfaces, ['coSimulation', 'modelExchange']);
+        assert.deepEqual(ports.modelExchange, { continuousStates: [{ key: 'x', name: 'x', start: 1, outputKey: 'x' }], numberOfEventIndicators: 0 });
+        const resolved = await resolveFmiSource(lagImplementation(installed), directory);
+        assert.equal(resolved.kind, 'cpp');
+        assert.equal(resolved.withEvents, true);
+        assert.equal(resolved.interface, undefined);
+        assert.equal(resolved.states, undefined);
+        assert.ok(resolved.source.includes('konjugate::fmi::makeImportedModelExchange2({'));
+        assert.deepEqual(resolved.bindings, [{ key: 'u', kind: 'state', stateId: 31 }, { key: 'stateX', kind: 'state', stateId: 21 }]);
+        // x is the state itself (its output dropped); y depends on u at the same instant.
+        assert.deepEqual(resolved.outputs, [{ key: 'rateX', stateId: 21 }, { key: 'y', stateId: 22, stageValue: true, dependsOn: ['u', 'stateX'] }]);
+        // The same node in Co-Simulation resolves as it always has.
+        const { interface: _interface, states: _states, ...cs } = lagImplementation(installed);
+        const steps = await resolveFmiSource(cs, directory);
+        assert.equal(steps.withEvents, undefined);
+        assert.ok(steps.source.includes('konjugate::fmi::makeImportedFmu2({'));
+    });
+});
+
+test('Model Exchange refusals are said by name: a missing state, event indicators, and Model Exchange asked of an FMU without it', async () => {
+    await withLagFmu(async (directory, installed) => {
+        await assert.rejects(resolveFmiSource(lagImplementation(installed, { states: [] }), directory), /continuous state ''?x''? has no state of its node/);
+    });
+    await withLagFmu(async (directory, installed) => {
+        await assert.rejects(resolveFmiSource(lagImplementation(installed), directory), /has 2 event indicators, which Konjugate cannot follow yet/);
+    }, { indicators: 2 });
+    await withInstalledFmu(async (directory, installed) => {
+        await assert.rejects(resolveFmiSource({ kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version, interface: 'modelExchange', bindings: [], outputs: [{ key: 'decayLevel', stateId: 12 }] }, directory),
+            /does not offer Model Exchange/);
+    });
 });

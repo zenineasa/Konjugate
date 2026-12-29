@@ -4,6 +4,8 @@
     "engine.failure.fittedInputOutOfRange.node": "ノード {part} のフィット版の入力「{input}」は t = {time} s で {value} となり、フィットに使った範囲 {minimum} ～ {maximum} の外にあります。",
     "engine.failure.fittedInputOutOfRange.part": "ノード {part} の自身の部分のフィット版の入力「{input}」は t = {time} s で {value} となり、フィットに使った範囲 {minimum} ～ {maximum} の外にあります。",
     "engine.failure.fittedInputOutOfRange.relationship": "関係 {part} のフィット版の入力「{input}」は t = {time} s で {value} となり、フィットに使った範囲 {minimum} ～ {maximum} の外にあります。",
+    "engine.failure.modelExchangeRing": "{nodes} の出力は互いの入力に瞬時に依存しており、このループは Konjugate ではまだ解けません。いずれかを Co-Simulation で実行するか、状態を介して接続してください。",
+    "engine.failure.modelExchangeStateTerm": "{node} の状態は、Konjugate が積分する（Model Exchange）その FMU が計算します。関係や項はそれらを変更できません。項を削除するか、FMU を Co-Simulation で実行してください。",
     "engine.failure.nodeProgramCouldNotStart": "{node} のプログラムを開始できませんでした：{reason}",
     "engine.failure.nodeProgramFailed": "{node} のプログラムが失敗しました：{reason}",
     "engine.failure.nodeProgramNoCheckpoints": "チェックポイントからシミュレーションを続行できません：{node} のプログラムはチェックポイントに状態を保存しません。最初から実行し直してください。",

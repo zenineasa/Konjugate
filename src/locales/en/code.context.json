@@ -156,6 +156,8 @@
     "nodeProgram.sources.canBuildExported": "What About this FMU and the install review say of an FMU's sources. {files} is \"12 source files\" or \"3 C files\"; {source} where they are listed.",
     "nodeProgram.about.kind": "A line of \"About this FMU\" on an FMU node's card.",
     "nodeProgram.about.kindGenerated": "A line of \"About this FMU\" on an FMU node's card.",
+    "nodeProgram.about.kindExchange": "A line of \"About this FMU\" on an FMU node's card, for a node whose FMU is integrated by Konjugate (FMI Model Exchange); \"Model Exchange\" is the FMI standard's name for the interface, kept as it is.",
+    "nodeProgram.about.kindGeneratedExchange": "As nodeProgram.about.kindExchange, with the tool that generated the FMU.",
     "nodeProgram.about.by": "A line of \"About this FMU\" on an FMU node's card.",
     "nodeProgram.about.version": "A line of \"About this FMU\" on an FMU node's card.",
     "nodeProgram.about.license": "A line of \"About this FMU\" on an FMU node's card.",

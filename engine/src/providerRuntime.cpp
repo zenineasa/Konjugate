@@ -270,6 +270,15 @@ public:
         static_cast<void>(payload);
         throw std::runtime_error("This provider transport does not support computational-node restore.");
     }
+    // A node with events (konjugate::sdk::v1::NodeWithEvents, docs/proposals/modelExchange.md): whether the program is one, and its
+    // acceptedStep() for one instance at the end of an accepted step, with its inputs there. Only an in-process C++ node program can be.
+    virtual bool nodeWithEvents() const { return false; }
+    virtual void nodeAcceptedStep(std::uint64_t instanceId, double time, std::span<const double> inputs) {
+        static_cast<void>(instanceId);
+        static_cast<void>(time);
+        static_cast<void>(inputs);
+        throw std::runtime_error("This provider transport does not support nodes with events.");
+    }
 };
 
 // Owns one provider process's control channel: the start (a ChildProcess, the same class that starts a person's objective program),
@@ -1083,6 +1092,21 @@ public:
         }
     }
 
+    bool nodeWithEvents() const override {
+        return events_ && events_->size >= sizeof(KonjugateInProcessNodeEventsV1) && events_->withEvents(instance_) != 0;
+    }
+
+    void nodeAcceptedStep(std::uint64_t instanceId, double time, std::span<const double> inputs) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!nodeWithEvents()) throw std::runtime_error("This node program is not a node with events.");
+        std::int32_t outcome = 0;
+        if (!events_->acceptedStep(instance_, instanceId, time, inputs.data(), static_cast<std::uint32_t>(inputs.size()), &outcome)) {
+            throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
+        }
+        // The program says in words what an event or the end of the simulation means until events are handled (modelExchange.md, stage 2).
+        if (outcome != 0) throw nodeProgramError("nodeProgramFailed", "A node program failed: ", "it asked for an event, which this version cannot handle yet.");
+    }
+
     void shutdown() noexcept override {
         std::lock_guard<std::mutex> lock(mutex_);
         unload();
@@ -1106,6 +1130,7 @@ private:
         createWithSettings_ = reinterpret_cast<KonjugateInProcessNodeCreateWithSettingsV1Fn>(
             ::GetProcAddress(handle_, kKonjugateInProcessNodeCreateWithSettingsEntryPoint));
         ports_ = reinterpret_cast<KonjugateInProcessNodePortsV1Fn>(::GetProcAddress(handle_, kKonjugateInProcessNodePortsEntryPoint));
+        const auto events = reinterpret_cast<KonjugateInProcessNodeEventsV1Fn>(::GetProcAddress(handle_, kKonjugateInProcessNodeEventsEntryPoint));
 #else
         handle_ = ::dlopen(path.c_str(), RTLD_LOCAL | RTLD_NOW);
         if (!handle_) {
@@ -1121,7 +1146,10 @@ private:
         createWithSettings_ = reinterpret_cast<KonjugateInProcessNodeCreateWithSettingsV1Fn>(
             ::dlsym(handle_, kKonjugateInProcessNodeCreateWithSettingsEntryPoint));
         ports_ = reinterpret_cast<KonjugateInProcessNodePortsV1Fn>(::dlsym(handle_, kKonjugateInProcessNodePortsEntryPoint));
+        // Optional too: a node with events (docs/proposals/modelExchange.md); a library built before it has none, and is not one.
+        const auto events = reinterpret_cast<KonjugateInProcessNodeEventsV1Fn>(::dlsym(handle_, kKonjugateInProcessNodeEventsEntryPoint));
 #endif
+        events_ = events ? events() : nullptr;
         if (!entryPoint) {
             unloadLibrary();
             throw std::runtime_error("In-process computational-node provider library '" + path + "' is missing its entry point.");
@@ -1140,6 +1168,7 @@ private:
         if (handle_) { ::dlclose(handle_); handle_ = nullptr; }
 #endif
         vtable_ = nullptr;
+        events_ = nullptr;
     }
 
     void unload() noexcept {
@@ -1156,6 +1185,7 @@ private:
     KonjugateInProcessNodeInitialOutputsV1Fn initialOutputs_ = nullptr;
     KonjugateInProcessNodeCreateWithSettingsV1Fn createWithSettings_ = nullptr;
     KonjugateInProcessNodePortsV1Fn ports_ = nullptr;
+    const KonjugateInProcessNodeEventsV1* events_ = nullptr;
     void* instance_ = nullptr;
 #ifdef _WIN32
     HMODULE handle_ = nullptr;
@@ -3047,6 +3077,14 @@ void ProviderRuntime::initialize(const ExecutionPlan& plan) {
             proc->addInstance(instanceId, task.bindings);
             recordInstance(task.nodeId, key, task.implementation, task.bindings);
             nodesByProcess_[key].push_back(task.nodeId);
+            // A node with events (an FMU in Model Exchange): its program must be one, as the file says it is.
+            if (task.withEvents) {
+                if (!proc->nodeWithEvents()) {
+                    throw std::runtime_error("The program of a node integrated by Konjugate (Model Exchange) does not take part in the stages; build it again.");
+                }
+                eventKeys_.insert(key);
+                eventNodes_[task.nodeId] = {proc.get(), instanceId, task.outputs};
+            }
         }
     }
 
@@ -3218,9 +3256,11 @@ std::vector<double> ProviderRuntime::evaluateBatch(const std::vector<const Contr
     return ordered;
 }
 
-bool ProviderRuntime::declaredPure(const std::string& processKey) const { return isProgramKey(processKey); }
+bool ProviderRuntime::declaredPure(const std::string& processKey) const { return isProgramKey(processKey) || eventKeys_.contains(processKey); }
 
 bool ProviderRuntime::programAdvancesEachStep(EntityId owner) const {
+    // A node with events is told of every accepted step (NodeWithEvents::acceptedStep), as a program with memory advances.
+    if (eventNodes_.contains(owner)) return true;
     const auto found = programOwners_.find(owner);
     return found != programOwners_.end() && found->second.backend->advancesEachStep(found->second.instanceId);
 }
@@ -3234,6 +3274,14 @@ void ProviderRuntime::advancePrograms(const std::vector<ProgramAdvanceCall>& cal
     // One batch per program source, in the order the calls come.
     std::vector<std::pair<ProgramBackend*, std::vector<std::pair<std::uint64_t, std::span<const double>>>>> batches;
     for (const auto& call : calls) {
+        if (const auto event = eventNodes_.find(call.owner); event != eventNodes_.end()) {
+            try {
+                event->second.backend->nodeAcceptedStep(event->second.instanceId, time, call.inputs);
+            } catch (const CodedError& error) {
+                throw withNode(error, std::to_string(call.owner));
+            }
+            continue;
+        }
         const auto found = programOwners_.find(call.owner);
         if (found == programOwners_.end()) throw std::runtime_error("A program was advanced that the run never started.");
         auto batch = std::find_if(batches.begin(), batches.end(), [&](const auto& item) { return item.first == found->second.backend; });
@@ -3244,6 +3292,14 @@ void ProviderRuntime::advancePrograms(const std::vector<ProgramAdvanceCall>& cal
 }
 
 std::optional<std::vector<std::string>> ProviderRuntime::programOutputDependencies(EntityId owner, const std::string& outputKey) const {
+    // A node with events: an output worked out at the stages declares the inputs it depends on in the file (dependsOn, from the FMU's
+    // model structure); its rates depend on every input.
+    if (const auto event = eventNodes_.find(owner); event != eventNodes_.end()) {
+        for (const auto& output : event->second.outputs) {
+            if (output.key == outputKey && output.stageValue && output.declaresDependencies) return output.dependsOn;
+        }
+        return std::nullopt;
+    }
     const auto found = programOwners_.find(owner);
     if (found == programOwners_.end()) return std::nullopt;
     const auto& description = found->second.backend->description();

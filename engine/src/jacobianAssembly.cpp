@@ -300,6 +300,12 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
             }
         }
     }
+    // A node with events' outputs worked out at the stages carry the states they read into every term reading them, which no term's
+    // derivatives follow: every column is differenced (docs/proposals/modelExchange.md, Q1).
+    if (!plan.stageValueNodes.empty()) {
+        opaque = true;
+        std::fill(result.exactColumn.begin(), result.exactColumn.end(), 0);
+    }
     // The entries of the exact columns, by (row, column).
     const auto entryOf = [&](std::size_t row, std::size_t column) {
         const auto& columns = system.rows[row];

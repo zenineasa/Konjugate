@@ -9,6 +9,8 @@
     "run.fmu.suggests": "{fmu} is an FMU's name, as its maker gave it.",
     "run.globalStep.tolerance": "{method} is a method's name, Adaptive or Stiff.",
     "run.participation.stepped": "{names} is a list of node names.",
+    "run.participation.useModelExchange": "A link button under the line naming nodes stepped on their own (run.participation.stepped, results.execution.stepped), shown when the node runs an FMU that also offers Model Exchange: it switches the node to \"Integrated by Konjugate with the model (Model Exchange)\" (cards.node.fmuInterface.modelExchange). Model Exchange is the FMI standard's name, kept as it is.",
+    "run.participation.useModelExchangeFor": "As run.participation.useModelExchange, one per node when several could; {node} is a node's name.",
     "run.participation.programs": "{names} is a list of program names.",
     "run.untilTooSoon": "Each value is a time with its unit, such as 0.01 s.",
     "run.methodGuide.benchmarks.convergenceOrder": "A benchmark's name; its page on GitHub stays in English.",

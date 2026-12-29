@@ -4,6 +4,8 @@
     "engine.failure.fittedInputOutOfRange.node": "Der Eingang ‘{input}’ der angepassten Version von Knoten {part} ist {value} bei t = {time} s, außerhalb des Bereichs, über den sie angepasst wurde, {minimum} bis {maximum}.",
     "engine.failure.fittedInputOutOfRange.part": "Der Eingang ‘{input}’ der angepassten Version des eigenen Anteils von Knoten {part} ist {value} bei t = {time} s, außerhalb des Bereichs, über den sie angepasst wurde, {minimum} bis {maximum}.",
     "engine.failure.fittedInputOutOfRange.relationship": "Der Eingang ‘{input}’ der angepassten Version der Beziehung {part} ist {value} bei t = {time} s, außerhalb des Bereichs, über den sie angepasst wurde, {minimum} bis {maximum}.",
+    "engine.failure.modelExchangeRing": "Die Ausgänge von {nodes} hängen unmittelbar von den Eingängen der jeweils anderen ab, eine Schleife, die Konjugate noch nicht lösen kann; führen Sie einen von ihnen in Co-Simulation aus oder verbinden Sie sie über einen Zustand.",
+    "engine.failure.modelExchangeStateTerm": "Die Zustände von {node} werden von ihrer FMU berechnet, von Konjugate integriert (Model Exchange): Keine Beziehung und kein Term darf sie ändern. Entfernen Sie den Term oder führen Sie die FMU in Co-Simulation aus.",
     "engine.failure.nodeProgramCouldNotStart": "Das Programm von {node} konnte nicht starten: {reason}",
     "engine.failure.nodeProgramFailed": "Das Programm von {node} schlug fehl: {reason}",
     "engine.failure.nodeProgramNoCheckpoints": "Die Simulation kann nicht von einem Schnappschuss aus fortgesetzt werden: Das Programm von {node} hält seinen Zustand nicht in Schnappschüssen fest. Starten Sie sie erneut von Anfang an.",

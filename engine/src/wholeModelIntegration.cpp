@@ -414,8 +414,10 @@ const std::set<std::string>& knownRequirements() {
     // relationshipArrays, one relationship written once for many pairs of nodes (docs/relationshipArrays.md); chunkedModel, a model
     // written in chunks (docs/kjtFormat.md), which only a chunked file's prelude lists. The one list: the chunked file's prelude is
     // checked against it too (projectContainer.cpp). equalityTolerance, an = or ≠ with a tolerance of its own (docs/proposals/equalityTolerance.md).
-    // fittedParts, a part read as the equations fitted to it rather than its program (docs/proposals/fittedParts.md).
-    static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings", "relationshipArrays", "chunkedModel", "equalityTolerance", "fittedParts"};
+    // fittedParts, a part read as the equations fitted to it rather than its program (docs/proposals/fittedParts.md). fmiModelExchange,
+    // an FMU integrated by Konjugate rather than by itself (docs/proposals/modelExchange.md).
+    static const std::set<std::string> known{"settlingNodePrograms", "resets", "resetCrossings", "relationshipArrays", "chunkedModel", "equalityTolerance", "fittedParts",
+        "fmiModelExchange"};
     return known;
 }
 
@@ -462,7 +464,7 @@ WholeModelPlan buildWholeModelPlan(const ExecutionPlan& plan, const ProviderEval
             integrated.insert(task.outputStateIndex);
         }
         if (provider) {
-            for (const auto& output : provider->outputs) if (!output.setsValue) integrated.insert(output.stateIndex);
+            for (const auto& output : provider->outputs) if (!output.setsValue && !output.stageValue) integrated.insert(output.stateIndex);
         }
         for (const auto local : integrated) {
             compiled.integratedStates.push_back(node.stateIndexes.at(local));
@@ -816,7 +818,7 @@ std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, cons
             for (const auto& output : provider->outputs) {
                 if (output.setsValue) continue;
                 std::vector<unsigned char> used(provider->bindings.size(), 1);
-                if (provider->programVersion == 2) narrow(node.nodeId, output.key, provider->bindings, used);
+                if (provider->programVersion == 2 || provider->withEvents) narrow(node.nodeId, output.key, provider->bindings, used);
                 for (std::size_t index = 0; index < provider->bindings.size(); ++index) {
                     if (!used[index]) continue;
                     const auto& binding = provider->bindings[index];
@@ -825,6 +827,32 @@ std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, cons
                 }
             }
         }
+    }
+    // A node with events' output worked out at the stages (NodeProviderOutputBinding::stageValue) is no state of the method's: a term
+    // reading it reads, at the same instant, the states it is worked out from (in its order, stageValueOrder, so the states of the outputs
+    // it reads are already expanded).
+    if (!plan.stageValueNodes.empty()) {
+        std::vector<unsigned char> stageValue(reads.size(), 0);
+        for (const auto index : plan.stageValueNodes) {
+            const auto& node = plan.nodes[index];
+            for (const auto& output : node.nodeProvider->outputs) if (output.stageValue) stageValue[node.stateIndexes.at(output.stateIndex)] = 1;
+        }
+        std::vector<unsigned char> expanded(reads.size(), 0);
+        const auto expand = [&](auto&& self, std::size_t state) -> void {
+            if (expanded[state]) return;
+            expanded[state] = 1;
+            std::vector<std::size_t> result;
+            for (const auto read : reads[state]) {
+                if (!stageValue[read]) {
+                    result.push_back(read);
+                    continue;
+                }
+                self(self, read);
+                result.insert(result.end(), reads[read].begin(), reads[read].end());
+            }
+            reads[state] = std::move(result);
+        };
+        for (std::size_t state = 0; state < reads.size(); ++state) expand(expand, state);
     }
     for (auto& list : reads) {
         std::sort(list.begin(), list.end());

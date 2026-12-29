@@ -4,6 +4,8 @@
     "engine.failure.fittedInputOutOfRange.node": "L’entrée ‘{input}’ de la version ajustée du nœud {part} vaut {value} à t = {time} s, hors de la plage sur laquelle elle a été ajustée, de {minimum} à {maximum}.",
     "engine.failure.fittedInputOutOfRange.part": "L’entrée ‘{input}’ de la version ajustée de la partie propre du nœud {part} vaut {value} à t = {time} s, hors de la plage sur laquelle elle a été ajustée, de {minimum} à {maximum}.",
     "engine.failure.fittedInputOutOfRange.relationship": "L’entrée ‘{input}’ de la version ajustée de la relation {part} vaut {value} à t = {time} s, hors de la plage sur laquelle elle a été ajustée, de {minimum} à {maximum}.",
+    "engine.failure.modelExchangeRing": "Les sorties de {nodes} dépendent instantanément des entrées les unes des autres, une boucle que Konjugate ne sait pas encore résoudre ; exécutez l’un d’eux en Co-Simulation, ou reliez-les par un état.",
+    "engine.failure.modelExchangeStateTerm": "Les états de {node} sont calculés par sa FMU, intégrée par Konjugate (Model Exchange) : aucune relation ni aucun terme ne peut les modifier. Supprimez le terme, ou exécutez la FMU en Co-Simulation.",
     "engine.failure.nodeProgramCouldNotStart": "Le programme de {node} n’a pas pu démarrer : {reason}",
     "engine.failure.nodeProgramFailed": "Le programme de {node} a échoué : {reason}",
     "engine.failure.nodeProgramNoCheckpoints": "La simulation ne peut pas reprendre depuis un point de reprise : le programme de {node} ne conserve pas son état dans les points de reprise. Relancez-la depuis le début.",

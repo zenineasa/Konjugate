@@ -669,5 +669,12 @@
     "cards.fitted.dismissConfirm": "Button beside cards.fitted.dismissReason that records the dismissal.",
     "cards.fitted.dismissed": "On a part's card in place of cards.fitted.outOfDate once dismissed. {reason} is the person's own words, kept as written.",
     "cards.fitted.dismissedStatus": "Status bar after a dismissal (cards.fitted.dismiss); the change can be undone. {part} names the part.",
-    "cards.fitted.dialog.changedSetAside": "In the Make a fitted version dialog, opened on a part whose program changed since its fit: its earlier runs are not used. “Start” is the Start runs button (cards.fitted.dialog.start2)."
+    "cards.fitted.dialog.changedSetAside": "In the Make a fitted version dialog, opened on a part whose program changed since its fit: its earlier runs are not used. “Start” is the Start runs button (cards.fitted.dialog.start2).",
+    "cards.node.fmuInterface.label": "Label of a choice on an FMU node's card: how the FMU's equations are integrated over time.",
+    "cards.node.fmuInterface.coSimulation": "Choice on an FMU node's card; Co-Simulation is the FMI standard's name, kept as it is. Quoted in fmiResolver.noModelExchange.",
+    "cards.node.fmuInterface.modelExchange": "Choice on an FMU node's card; Model Exchange is the FMI standard's name, kept as it is. Quoted by run.participation.useModelExchange's context.",
+    "cards.node.fmuInterface.coSimulationHint": "Hint under the Integration choice on an FMU node's card, for an FMU that runs in Co-Simulation (FMI term, kept as it is).",
+    "cards.node.fmuInterface.modelExchangeHint": "Hint under the Integration choice on an FMU node's card, for an FMU integrated by Konjugate (Model Exchange, FMI term, kept as it is).",
+    "cards.node.fmuInterface.statesRemoved": "Status line after an FMU node's card is switched from Model Exchange back to Co-Simulation (FMI terms, kept as they are): the states that switching to Model Exchange had added were removed. {node} is the node's name, {states} a comma-separated list of state names.",
+    "cards.node.fmuInterface.statesKept": "Status line, after cards.node.fmuInterface.statesRemoved or alone: states Model Exchange had added were kept because something in the model still uses them. {states} is a comma-separated list of state names."
 }

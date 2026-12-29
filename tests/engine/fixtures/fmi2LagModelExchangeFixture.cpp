@@ -1,0 +1,322 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+
+// A hand-authored, real FMI 2.0 Model Exchange shared library, for tests/engine/fmiModelExchangeImport.mjs: an FMU Konjugate did not
+// write, with what the Reference FMUs lack for Model Exchange import's checks:
+//   - an output worked out from the FMU's own state and its input at the same instant (y = c x + u, x' = -k x + u), so a Konjugate
+//     state reading y depends on x through the FMU (the Stiff methods' Jacobian pattern, switching conditions on y);
+//   - memory Konjugate does not hold (`steps`, the integrator steps completed, an output), so a run continued from a checkpoint matches
+//     the whole run only if the FMU's own state was restored;
+//   - a tunable parameter k and fixed parameters c, n (an Integer) and failAfter (getDerivatives refuses after that time), so a
+//     checkpoint continued with another k, a fixed parameter changed, and an FMU in its error state can be checked;
+//   - a record of calls the standard forbids in the state the FMU is in (fmi2Terminate in initialization mode or after an error, any call
+//     after an error but fmi2FreeInstance, fmi2SetFMUstate to an earlier point after noSetFMUStatePriorToCurrentPoint), appended to the
+//     file KONJUGATE_FMU_FIXTURE_LOG names, which the test reads.
+//
+// Value references: 0 x (state, output), 1 der(x), 2 y (output), 3 u (input), 4 k (tunable), 5 c (fixed), 6 steps (output),
+// 7 failAfter (fixed), 8 n (fixed Integer). Compiled by the test with a plain compiler invocation, as fmi3DecayFixture.cpp is.
+
+#include "fmi2/fmi2Functions.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+
+namespace {
+
+enum class Mode { instantiated, initialization, event, continuous, terminated, error };
+
+struct LagInstance {
+    double time = 0;
+    double x = 1.0;
+    double u = 0.0;
+    double k = 1.0;
+    double c = 3.0;
+    double steps = 0.0;
+    double failAfter = 1e300;
+    int n = 0;
+    Mode mode = Mode::instantiated;
+    bool noSetPrior = false;
+    double latestCompleted = -1e300;
+    fmi2CallbackFunctions functions{};
+};
+
+struct LagState {
+    double time, x, u, k, c, steps, failAfter;
+    int n;
+};
+
+void violation(const char* what) {
+    const char* path = std::getenv("KONJUGATE_FMU_FIXTURE_LOG");
+    if (!path || !*path) return;
+    if (std::FILE* file = std::fopen(path, "a")) {
+        std::fprintf(file, "%s\n", what);
+        std::fclose(file);
+    }
+}
+
+LagInstance* lag(fmi2Component component, const char* call) {
+    auto* self = static_cast<LagInstance*>(component);
+    if (self && self->mode == Mode::error) {
+        char text[160];
+        std::snprintf(text, sizeof text, "%s called after the FMU returned fmi2Error", call);
+        violation(text);
+    }
+    return self;
+}
+
+fmi2Status refuse(LagInstance* self, const char* message) {
+    if (self->functions.logger) self->functions.logger(self->functions.componentEnvironment, "lag", fmi2Error, "logStatusError", message);
+    self->mode = Mode::error;
+    return fmi2Error;
+}
+
+double* real(LagInstance* self, fmi2ValueReference reference) {
+    switch (reference) {
+    case 0: return &self->x;
+    case 2: return nullptr;
+    case 3: return &self->u;
+    case 4: return &self->k;
+    case 5: return &self->c;
+    case 6: return &self->steps;
+    case 7: return &self->failAfter;
+    default: return nullptr;
+    }
+}
+
+} // namespace
+
+extern "C" {
+
+FMI2_Export const char* fmi2GetTypesPlatform(void) { return fmi2TypesPlatform; }
+FMI2_Export const char* fmi2GetVersion(void) { return fmi2Version; }
+
+FMI2_Export fmi2Component fmi2Instantiate(fmi2String, fmi2Type type, fmi2String guid, fmi2String, const fmi2CallbackFunctions* functions, fmi2Boolean, fmi2Boolean) {
+    if (type != fmi2ModelExchange || !guid || std::strcmp(guid, "{konjugate-lag-model-exchange-fixture}") != 0) return nullptr;
+    auto* self = new (std::nothrow) LagInstance();
+    if (self && functions) self->functions = *functions;
+    return self;
+}
+
+FMI2_Export void fmi2FreeInstance(fmi2Component component) { delete static_cast<LagInstance*>(component); }
+
+FMI2_Export fmi2Status fmi2SetDebugLogging(fmi2Component, fmi2Boolean, size_t, const fmi2String[]) { return fmi2OK; }
+
+FMI2_Export fmi2Status fmi2SetupExperiment(fmi2Component component, fmi2Boolean, fmi2Real, fmi2Real startTime, fmi2Boolean, fmi2Real) {
+    auto* self = lag(component, "fmi2SetupExperiment");
+    self->time = startTime;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2EnterInitializationMode(fmi2Component component) {
+    lag(component, "fmi2EnterInitializationMode")->mode = Mode::initialization;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2ExitInitializationMode(fmi2Component component) {
+    lag(component, "fmi2ExitInitializationMode")->mode = Mode::event;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2Terminate(fmi2Component component) {
+    auto* self = static_cast<LagInstance*>(component);
+    if (self->mode == Mode::error) violation("fmi2Terminate called after the FMU returned fmi2Error");
+    else if (self->mode == Mode::initialization || self->mode == Mode::instantiated) violation("fmi2Terminate called before initialization was finished");
+    self->mode = Mode::terminated;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2Reset(fmi2Component component) {
+    auto* self = static_cast<LagInstance*>(component);
+    auto functions = self->functions;
+    *self = LagInstance();
+    self->functions = functions;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetReal(fmi2Component component, const fmi2ValueReference references[], size_t count, fmi2Real values[]) {
+    auto* self = lag(component, "fmi2GetReal");
+    for (size_t index = 0; index < count; ++index) {
+        if (references[index] == 1) values[index] = -self->k * self->x + self->u;
+        else if (references[index] == 2) values[index] = self->c * self->x + self->u;
+        else if (double* value = real(self, references[index])) values[index] = *value;
+        else return refuse(self, "No such Real variable.");
+    }
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetInteger(fmi2Component component, const fmi2ValueReference references[], size_t count, fmi2Integer values[]) {
+    auto* self = lag(component, "fmi2GetInteger");
+    for (size_t index = 0; index < count; ++index) {
+        if (references[index] != 8) return refuse(self, "No such Integer variable.");
+        values[index] = self->n;
+    }
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetBoolean(fmi2Component component, const fmi2ValueReference[], size_t count, fmi2Boolean[]) {
+    return count ? refuse(lag(component, "fmi2GetBoolean"), "No Boolean variables.") : fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetString(fmi2Component component, const fmi2ValueReference[], size_t count, fmi2String[]) {
+    return count ? refuse(lag(component, "fmi2GetString"), "No String variables.") : fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2SetReal(fmi2Component component, const fmi2ValueReference references[], size_t count, const fmi2Real values[]) {
+    auto* self = lag(component, "fmi2SetReal");
+    for (size_t index = 0; index < count; ++index) {
+        const auto reference = references[index];
+        const bool initializing = self->mode == Mode::instantiated || self->mode == Mode::initialization;
+        if (reference == 5 || reference == 7) {
+            if (!initializing) return refuse(self, "A fixed parameter is set only before initialization ends.");
+        } else if (reference == 4) {
+            if (!initializing && self->mode != Mode::event) return refuse(self, "The tunable parameter k is set only in initialization or event mode.");
+        } else if (reference != 3 && !(reference == 0 && initializing)) {
+            return refuse(self, "That variable cannot be set.");
+        }
+        *real(self, reference) = values[index];
+    }
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2SetInteger(fmi2Component component, const fmi2ValueReference references[], size_t count, const fmi2Integer values[]) {
+    auto* self = lag(component, "fmi2SetInteger");
+    for (size_t index = 0; index < count; ++index) {
+        if (references[index] != 8) return refuse(self, "No such Integer variable.");
+        self->n = values[index];
+    }
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2SetBoolean(fmi2Component component, const fmi2ValueReference[], size_t count, const fmi2Boolean[]) {
+    return count ? refuse(lag(component, "fmi2SetBoolean"), "No Boolean variables.") : fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2SetString(fmi2Component component, const fmi2ValueReference[], size_t count, const fmi2String[]) {
+    return count ? refuse(lag(component, "fmi2SetString"), "No String variables.") : fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetFMUstate(fmi2Component component, fmi2FMUstate* state) {
+    auto* self = lag(component, "fmi2GetFMUstate");
+    auto* copy = new (std::nothrow) LagState{self->time, self->x, self->u, self->k, self->c, self->steps, self->failAfter, self->n};
+    if (!copy) return refuse(self, "Out of memory.");
+    if (*state) delete static_cast<LagState*>(*state);
+    *state = copy;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2SetFMUstate(fmi2Component component, fmi2FMUstate state) {
+    auto* self = lag(component, "fmi2SetFMUstate");
+    const auto* copy = static_cast<const LagState*>(state);
+    if (self->noSetPrior && copy->time < self->latestCompleted) violation("fmi2SetFMUstate to an earlier point after noSetFMUStatePriorToCurrentPoint = fmi2True");
+    self->time = copy->time;
+    self->x = copy->x;
+    self->u = copy->u;
+    self->k = copy->k;
+    self->c = copy->c;
+    self->steps = copy->steps;
+    self->failAfter = copy->failAfter;
+    self->n = copy->n;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2FreeFMUstate(fmi2Component, fmi2FMUstate* state) {
+    delete static_cast<LagState*>(*state);
+    *state = nullptr;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2SerializedFMUstateSize(fmi2Component, fmi2FMUstate, size_t* size) {
+    *size = sizeof(LagState);
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2SerializeFMUstate(fmi2Component component, fmi2FMUstate state, fmi2Byte bytes[], size_t size) {
+    if (size != sizeof(LagState)) return refuse(lag(component, "fmi2SerializeFMUstate"), "Wrong size.");
+    std::memcpy(bytes, state, sizeof(LagState));
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2DeSerializeFMUstate(fmi2Component component, const fmi2Byte bytes[], size_t size, fmi2FMUstate* state) {
+    auto* self = lag(component, "fmi2DeSerializeFMUstate");
+    if (size != sizeof(LagState)) return refuse(self, "Wrong size.");
+    auto* copy = new (std::nothrow) LagState();
+    if (!copy) return refuse(self, "Out of memory.");
+    std::memcpy(copy, bytes, sizeof(LagState));
+    *state = copy;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetDirectionalDerivative(fmi2Component component, const fmi2ValueReference[], size_t, const fmi2ValueReference[], size_t, const fmi2Real[], fmi2Real[]) {
+    return refuse(lag(component, "fmi2GetDirectionalDerivative"), "Not provided.");
+}
+
+FMI2_Export fmi2Status fmi2EnterEventMode(fmi2Component component) {
+    lag(component, "fmi2EnterEventMode")->mode = Mode::event;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2NewDiscreteStates(fmi2Component component, fmi2EventInfo* info) {
+    lag(component, "fmi2NewDiscreteStates");
+    info->newDiscreteStatesNeeded = fmi2False;
+    info->terminateSimulation = fmi2False;
+    info->nominalsOfContinuousStatesChanged = fmi2False;
+    info->valuesOfContinuousStatesChanged = fmi2False;
+    info->nextEventTimeDefined = fmi2False;
+    info->nextEventTime = 0;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2EnterContinuousTimeMode(fmi2Component component) {
+    lag(component, "fmi2EnterContinuousTimeMode")->mode = Mode::continuous;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2CompletedIntegratorStep(fmi2Component component, fmi2Boolean noSetFMUStatePriorToCurrentPoint, fmi2Boolean* enterEventMode, fmi2Boolean* terminateSimulation) {
+    auto* self = lag(component, "fmi2CompletedIntegratorStep");
+    self->steps += 1;
+    self->latestCompleted = self->time;
+    if (noSetFMUStatePriorToCurrentPoint) self->noSetPrior = true;
+    *enterEventMode = fmi2False;
+    *terminateSimulation = fmi2False;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2SetTime(fmi2Component component, fmi2Real time) {
+    lag(component, "fmi2SetTime")->time = time;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2SetContinuousStates(fmi2Component component, const fmi2Real states[], size_t count) {
+    auto* self = lag(component, "fmi2SetContinuousStates");
+    if (count != 1) return refuse(self, "One continuous state.");
+    self->x = states[0];
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetDerivatives(fmi2Component component, fmi2Real derivatives[], size_t count) {
+    auto* self = lag(component, "fmi2GetDerivatives");
+    if (count != 1) return refuse(self, "One continuous state.");
+    if (self->time > self->failAfter) return refuse(self, "Lag gives up after failAfter.");
+    derivatives[0] = -self->k * self->x + self->u;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetEventIndicators(fmi2Component component, fmi2Real[], size_t count) {
+    return count ? refuse(lag(component, "fmi2GetEventIndicators"), "No event indicators.") : fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetContinuousStates(fmi2Component component, fmi2Real states[], size_t count) {
+    auto* self = lag(component, "fmi2GetContinuousStates");
+    if (count != 1) return refuse(self, "One continuous state.");
+    states[0] = self->x;
+    return fmi2OK;
+}
+
+FMI2_Export fmi2Status fmi2GetNominalsOfContinuousStates(fmi2Component component, fmi2Real nominals[], size_t count) {
+    lag(component, "fmi2GetNominalsOfContinuousStates");
+    for (size_t index = 0; index < count; ++index) nominals[index] = 1.0;
+    return fmi2OK;
+}
+
+} // extern "C"

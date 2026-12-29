@@ -4,86 +4,13 @@
 
 #include "../fmi2/fmi2Functions.h"
 #include "../fmi3/fmi3Functions.h"
+#include "fmiImportCommon.hpp"
 
 #include <filesystem>
 #include <stdexcept>
 #include <string>
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX // or <windows.h> makes min and max macros, breaking std::max in whatever includes this after it
-#endif
-#include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
 
 namespace konjugate::fmi {
-
-// Cross-platform dlopen()/LoadLibrary() wrapper for loading a compiled FMU's own shared library
-// at runtime -- the same pattern already proven in engine/src/providerRuntime.cpp's
-// InProcessProviderBackend, generalized here for a THIRD-PARTY binary's exported symbols rather
-// than Konjugate's own in-process provider ABI. Shared by engine/src/fmiImport.cpp's
-// dependency-free FMU export round-trip validator and by the C++ source generated for general
-// FMI import (see src/fmiResolver.mjs) -- both need to dlopen an FMI-compliant shared library and
-// drive it through the real FMI2 C API, so this boilerplate is written once, not regenerated as
-// text on every codegen call.
-class LoadedLibrary {
-public:
-    explicit LoadedLibrary(const std::filesystem::path& path) {
-#ifdef _WIN32
-        // Wide, so a path with letters outside the computer's code page (a user name, say) opens as it is.
-        handle_ = ::LoadLibraryW(path.c_str());
-        if (!handle_) {
-            const auto text = path.u8string();
-            throw std::runtime_error("Failed to load FMU shared library '" + std::string(text.begin(), text.end()) + "'.");
-        }
-#else
-        handle_ = ::dlopen(path.string().c_str(), RTLD_LOCAL | RTLD_NOW);
-        if (!handle_) throw std::runtime_error("Failed to load FMU shared library '" + path.string() + "': " + std::string(::dlerror()));
-#endif
-    }
-
-    ~LoadedLibrary() {
-#ifdef _WIN32
-        if (handle_) ::FreeLibrary(handle_);
-#else
-        if (handle_) ::dlclose(handle_);
-#endif
-    }
-
-    LoadedLibrary(const LoadedLibrary&) = delete;
-    LoadedLibrary& operator=(const LoadedLibrary&) = delete;
-
-    template <typename FunctionPointer>
-    FunctionPointer resolve(const char* symbolName) const {
-#ifdef _WIN32
-        auto* address = ::GetProcAddress(handle_, symbolName);
-#else
-        auto* address = ::dlsym(handle_, symbolName);
-#endif
-        if (!address) throw std::runtime_error(std::string("The FMU shared library is missing the symbol '") + symbolName + "'.");
-        return reinterpret_cast<FunctionPointer>(address);
-    }
-
-    // Null when the library does not export symbolName: for the functions an importer needs only for some FMUs (an
-    // integer or Boolean variable's getter, say), so an FMU that never needs one still loads without it.
-    template <typename FunctionPointer>
-    FunctionPointer resolveOptional(const char* symbolName) const noexcept {
-#ifdef _WIN32
-        auto* address = ::GetProcAddress(handle_, symbolName);
-#else
-        auto* address = ::dlsym(handle_, symbolName);
-#endif
-        return reinterpret_cast<FunctionPointer>(address);
-    }
-
-private:
-#ifdef _WIN32
-    HMODULE handle_ = nullptr;
-#else
-    void* handle_ = nullptr;
-#endif
-};
 
 // Resolves every FMI2 Co-Simulation function pointer this codebase needs -- both the standalone
 // round-trip driver and FMI-import's generated node-provider glue. Deliberately not the complete

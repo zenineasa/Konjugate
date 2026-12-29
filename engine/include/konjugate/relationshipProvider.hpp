@@ -158,6 +158,31 @@ public:
     virtual void shutdown() noexcept {}
 };
 
+// A node with events (docs/proposals/modelExchange.md, Engine shape): a node program whose equations Konjugate integrates rather than one it
+// tells to step -- an FMU imported for Model Exchange is one. Implemented beside NodeProvider by the same object, it changes what the
+// engine asks of the program:
+//  - evaluate() is pure: it may be called at any time and inputs, as often as a method needs (every stage, retaken and rejected steps),
+//    and changes nothing the next call sees. So the node takes part in every stage of a whole-model method, never stepped on its own.
+//  - The node owns its Rate states: each output that is a rate (one the file does not mark setsValue or stageValue) is the whole rate of
+//    its state, which no other term or reset may change; the state is read back through an input bound to it.
+//  - An output marked stageValue is a value worked out at every stage, from the inputs there, in the order the programs' declared
+//    dependencies give; readers see it at the stage, with no delay.
+//  - initialOutputs() gives, under each rate output's key, the value its state starts at (the program's own start), and each stageValue
+//    output's value at the start.
+//  - acceptedStep() is called once a step is accepted (each substep under Euler), with the inputs at its end: the one call that may move the
+//    program on. Its answer says whether the program asks for an event there or to end the simulation.
+// Until events are built (stage 2), a program asking for either stops the run, in its own words.
+struct AcceptedStepOutcome {
+    bool eventNeeded = false;
+    bool terminate = false;
+};
+
+class NodeWithEvents {
+public:
+    virtual ~NodeWithEvents() = default;
+    virtual AcceptedStepOutcome acceptedStep(const EvaluationContext& context) = 0;
+};
+
 } // namespace konjugate::sdk::v1
 
 std::unique_ptr<konjugate::sdk::v1::RelationshipProvider> createRelationshipProvider();

@@ -86,17 +86,18 @@ export function binaryArchitectures(bytes) {
 const architectureList = (names) => (names.length === 1 ? names[0] : messagePart('fmiBinary.architectureList', { first: names.slice(0, -1).join(', '), last: names.at(-1) }));
 
 // The binary this machine runs from an installed or inspected FMU. readBinary(relativePath) returns its bytes, or
-// null when the FMU has no such file. Returns { directory, relativePath, bytes, architectures, standardName } --
+// null when the FMU has no such file. `modelIdentifier` names the binary of the interface the node runs (Model Exchange's may differ from
+// Co-Simulation's, src/fmiModelDescription.mjs interfaceModelIdentifier); by default the description's, Co-Simulation's. Returns { directory, relativePath, bytes, architectures, standardName } --
 // standardName false when the binary was found under the other FMI version's directory name -- or
 // { error, problem, machine } saying why none can run: `error` in the language chosen, `problem` the same as a part of a
 // sentence (src/i18n.mjs messagePart), for a message that says it in its own language.
-export async function chooseFmuBinary(description, readBinary, { platform = process.platform, arch = process.arch } = {}) {
+export async function chooseFmuBinary(description, readBinary, { platform = process.platform, arch = process.arch, modelIdentifier = description.modelIdentifier } = {}) {
     const system = operatingSystems(platform);
     const wanted = fmiArchitecture(arch);
     const candidates = binaryDirectoryCandidates(description.fmiVersion, { platform, arch });
     const refused = [];
     for (const [index, directory] of candidates.entries()) {
-        const relativePath = `binaries/${directory}/${description.modelIdentifier}${system.extension}`;
+        const relativePath = `binaries/${directory}/${modelIdentifier}${system.extension}`;
         const bytes = await readBinary(relativePath);
         if (!bytes) continue;
         const architectures = binaryArchitectures(bytes);

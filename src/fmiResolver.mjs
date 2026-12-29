@@ -26,7 +26,7 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { parseModelDescription } from './fmiModelDescription.mjs';
+import { chosenFmuInterface, fmuInterfaces, interfaceModelIdentifier, parseModelDescription } from './fmiModelDescription.mjs';
 import { chooseInstalledFmuBinary, describeChosenBinary } from './fmiBinary.mjs';
 import { fittedInUse } from './fittedParts.mjs';
 import { bindingTransformsRequirement, fmuAttachmentsRequirement, fmuStartValuesRequirement } from './nodeProgram.mjs';
@@ -166,7 +166,7 @@ function validateBindingTransform(transform, variable, modelName) {
 
 // Wraps `innerExpr` in a tiny NodeProvider that transforms bound input values before the FMU sees them (both on initialOutputs
 // and evaluate), so konjugate/fmiImportedNode.hpp itself stays unchanged. Emitted only when at least one binding has a transform.
-function generateTransformWrapper(innerExpr, boundInputs, boundTransforms, modelName) {
+function generateTransformWrapper(innerExpr, boundInputs, boundTransforms, modelName, withEvents = false) {
     const cases = [];
     for (let port = 0; port < boundInputs.length; port += 1) {
         const transform = boundTransforms[port];
@@ -188,7 +188,14 @@ function generateTransformWrapper(innerExpr, boundInputs, boundTransforms, model
             cases.push(`            {\n                const double raw = values_[${port}];\n                const double rounded = std::floor(raw + 0.5);\n${branches}\n                else throw std::runtime_error(${message} + konjugate::fmi::numberText(raw) + ${tail});\n            }`);
         }
     }
-    return `    class TransformedFmuProvider final : public konjugate::sdk::v1::NodeProvider {
+    // An FMU imported for Model Exchange is a node with events (konjugate::sdk::v1::NodeWithEvents): the wrapper is one too, and passes its
+    // accepted steps on with the same inputs transformed.
+    const bases = withEvents ? 'public konjugate::sdk::v1::NodeProvider, public konjugate::sdk::v1::NodeWithEvents' : 'public konjugate::sdk::v1::NodeProvider';
+    const forwardEvents = withEvents ? `
+        konjugate::sdk::v1::AcceptedStepOutcome acceptedStep(const konjugate::sdk::v1::EvaluationContext& context) override {
+            return dynamic_cast<konjugate::sdk::v1::NodeWithEvents&>(*inner_).acceptedStep(transformed(context));
+        }` : '';
+    return `    class TransformedFmuProvider final : ${bases} {
     public:
         explicit TransformedFmuProvider(std::unique_ptr<konjugate::sdk::v1::NodeProvider> inner) : inner_(std::move(inner)) {
             const auto description = inner_->describe();
@@ -207,7 +214,7 @@ function generateTransformWrapper(innerExpr, boundInputs, boundTransforms, model
         }
         std::vector<std::byte> checkpoint() const override { return inner_->checkpoint(); }
         void restore(std::span<const std::byte> payload) override { inner_->restore(payload); }
-        void shutdown() noexcept override { inner_->shutdown(); }
+        void shutdown() noexcept override { inner_->shutdown(); }${forwardEvents}
     private:
         konjugate::sdk::v1::EvaluationContext transformed(const konjugate::sdk::v1::EvaluationContext& context) const {
             values_.resize(context.inputs.size());
@@ -233,6 +240,70 @@ ${cases.join('\n')}
 // savesState, written only then, so every other FMU's program is as it was) instead of failing at the first (docs/proposals/solverPlugins.md,
 // recommendation 4).
 const savesState = (description) => description.canGetAndSetFMUState === true && description.coSimulation?.canSerializeFMUState === true;
+// The same for Model Exchange, from its own element.
+const savesModelExchangeState = (description) => description.modelExchange?.canGetAndSetFMUState === true && description.modelExchange?.canSerializeFMUState === true;
+
+// The keys a continuous state of an FMU imported for Model Exchange goes by: in the file its sanitized name (`states[].key`), and in the
+// program the input reading its Rate state ("state" before it) and the output giving that state's rate ("rate" before it), so neither
+// meets an input or output of the FMU's own.
+const capitalized = (key) => key.charAt(0).toUpperCase() + key.slice(1);
+export const modelExchangeStateInputKey = (key) => `state${capitalized(key)}`;
+export const modelExchangeRateKey = (key) => `rate${capitalized(key)}`;
+
+// An FMU's continuous states as the node names them: { name, key, ... } each, its key its sanitized name, refused when two meet.
+export function continuousStateKeys(description) {
+    const states = description.modelExchange?.continuousStates ?? [];
+    const keys = keyByVariableName(states, 'input');
+    return states.map((state) => ({ ...state, key: keys.get(state.name) }));
+}
+
+// A discrete input or parameter (an integer, Boolean or enumeration, or a real that does not change continuously) of an FMU imported for
+// Model Exchange may change only at an event.
+const discreteVariable = (variable) => !['Real', 'Float64', 'Float32'].includes(variable.type) || (variable.variability !== 'continuous' && variable.causality === 'input');
+
+// The generated source of an FMU imported for Model Exchange (docs/proposals/modelExchange.md): its variable table, its continuous states
+// and which variables are discrete, handed to makeImportedModelExchange2 or 3 (engine/include/konjugate/fmiModelExchangeNode.hpp).
+function generateModelExchangeGlue({ description, binaryPath, binaryRelativePath, resources, guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms = [], givenVariables, stageOutputs, states }) {
+    const fmi3 = description.fmiVersion.startsWith('3.');
+    const variable = (entry, key, given = false) => `{${cppStringLiteral(key)}, ${cppStringLiteral(entry.name)}, ${entry.valueReference}u, ValueType::${cppValueTypes[entry.type] ?? 'float64'}, Role::${variableRole(entry)}${given ? ', true' : ''}}`;
+    const table = [
+        ...boundInputs.map((entry) => ({ entry, key: inputKeys.get(entry.name) })),
+        ...givenVariables.map((entry) => ({ entry, key: inputKeys.get(entry.name), given: true })),
+        ...stageOutputs.map((entry) => ({ entry, key: outputKeys.get(entry.name) }))
+    ];
+    const rows = table.map(({ entry, key, given }) => `        ${variable(entry, key, given)}`);
+    const stateRows = states.map((state) => `        {${cppStringLiteral(modelExchangeStateInputKey(state.key))}, ${cppStringLiteral(modelExchangeRateKey(state.key))}, ${cppStringLiteral(state.name)}, ${state.valueReference}u, ${state.derivativeValueReference}u}`);
+    const discrete = table.map(({ entry }) => (entry.causality !== 'output' && discreteVariable(entry) ? '1' : '0'));
+    const inner = `konjugate::fmi::${fmi3 ? 'makeImportedModelExchange3' : 'makeImportedModelExchange2'}({
+        ${cppStringLiteral(`fmi.${guid}.modelExchange`)}, ${cppStringLiteral(description.modelName)}, ${cppStringLiteral(guid)},
+        ${cppStringLiteral(binaryPath)},
+        ${cppStringLiteral(resources)},
+        {
+${rows.join(',\n')}
+        },
+        {
+${stateRows.join(',\n')}
+        },
+        {${discrete.join(', ')}},
+        ${savesModelExchangeState(description) ? 'true' : 'false'}, ${description.modelExchange.needsCompletedIntegratorStep ? 'true' : 'false'}
+    })`;
+    const hasTransform = boundTransforms.some(Boolean);
+    const body = hasTransform ? generateTransformWrapper(inner, boundInputs, boundTransforms, description.modelName, true) : `    return ${inner};`;
+    return `// Generated by src/fmiResolver.mjs for the imported FMU ${cppStringLiteral(description.modelName)}
+// (guid ${cppStringLiteral(guid)}, version ${cppStringLiteral(version)}, FMI ${description.fmiVersion}, Model Exchange),
+// running ${cppStringLiteral(binaryRelativePath)}.
+// Content hash ${cppStringLiteral(contentHash)} -- embedded so replacing the installed FMU's binary in place builds this again.
+// A node with events (konjugate::sdk::v1::NodeWithEvents): each continuous state's derivative is the whole rate of its Rate state,
+// and each output that is not a state is worked out at every stage (stageValue in the resolved implementation's outputs[]).
+#include <konjugate/fmiModelExchangeNode.hpp>${hasTransform ? '\n#include <cmath>' : ''}
+
+std::unique_ptr<konjugate::sdk::v1::NodeProvider> createNodeProvider() {
+    using konjugate::fmi::Role;
+    using konjugate::fmi::ValueType;
+${body}
+}
+`;
+}
 
 function generateGlue({ description, binaryPath, binaryRelativePath, resources, guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms = [], givenVariables }) {
     const outputVariables = description.variables.filter((variable) => variable.causality === 'output');
@@ -300,11 +371,21 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
         throw new FmiResolutionError('fmiResolver.notInstalled', { guid, version }, 'FMU_NOT_INSTALLED');
     }
     const description = parseModelDescription(xmlText);
-    if (description.coSimulation?.needsExecutionTool) {
+    // Co-Simulation unless the node asks for Model Exchange or the FMU offers only that (docs/proposals/modelExchange.md).
+    if (implementation.interface === 'modelExchange' && !description.modelExchange) {
+        throw new FmiResolutionError('fmiResolver.noModelExchange', { name: description.modelName }, 'FMU_NO_MODEL_EXCHANGE');
+    }
+    const fmuInterface = chosenFmuInterface(description, implementation.interface);
+    const modelExchange = fmuInterface === 'modelExchange';
+    if ((modelExchange ? description.modelExchange : description.coSimulation)?.needsExecutionTool) {
         throw new FmiResolutionError('fmiResolver.needsTool', { name: description.modelName }, 'FMU_NEEDS_TOOL');
     }
+    // Events are stage 2 of the plan: until then an FMU whose equations switch is refused, by name, rather than run without its events.
+    if (modelExchange && description.modelExchange.numberOfEventIndicators > 0) {
+        throw new FmiResolutionError('fmiResolver.modelExchangeEvents', { name: description.modelName, count: String(description.modelExchange.numberOfEventIndicators) }, 'FMU_MODEL_EXCHANGE_EVENTS');
+    }
 
-    let chosen = await chooseInstalledFmuBinary(fmuRoot, description);
+    let chosen = await chooseInstalledFmuBinary(fmuRoot, description, { modelIdentifier: interfaceModelIdentifier(description, fmuInterface) });
     let platformBinaryPath = chosen.error ? null : resolve(fmuRoot, ...chosen.relativePath.split('/'));
     // Built from its sources on request, it runs in place of its own binary until Use its own binary (stage 5).
     const preferred = chosen.error ? null : await currentBuildFor(fmuDirectory, await installedArchiveSha256(fmuRoot), undefined, { preferredOnly: true });
@@ -381,6 +462,13 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
         }
     }
 
+    if (modelExchange) {
+        return resolveModelExchange({
+            implementation, description, fmuDirectory, fmuRoot, guid, version, contentHash, chosen, platformBinaryPath,
+            inputKeys, outputKeys, outputVariables, outputs, boundInputs, boundTransforms, givenVariables, engineBindings
+        });
+    }
+
     const source = generateGlue({
         description, binaryPath: packagesRelative(fmuDirectory, platformBinaryPath), binaryRelativePath: chosen.relativePath,
         resources: await resourceLocation(fmuDirectory, fmuRoot, description.fmiVersion), guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms, givenVariables
@@ -398,6 +486,61 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
         source,
         bindings: engineBindings,
         outputs: setsValueOutputs
+    };
+}
+
+// An FMU imported for Model Exchange as the engine runs it (docs/proposals/modelExchange.md, Engine shape): a node with events
+// (`withEvents`), whose program reads each continuous state through an input bound to the node's own Rate state and gives its derivative as
+// that state's rate; an output that is a continuous state, written to that same state, is the state itself; every other output is a
+// value worked out at every stage (`stageValue`), with the inputs it depends on instantly (`dependsOn`, from the FMU's declared output
+// dependencies, every input when it declares none), by which the engine orders them and refuses a ring.
+async function resolveModelExchange({ implementation, description, fmuDirectory, fmuRoot, guid, version, contentHash, chosen, platformBinaryPath,
+    inputKeys, outputKeys, outputVariables, outputs, boundInputs, boundTransforms, givenVariables, engineBindings }) {
+    const states = continuousStateKeys(description);
+    const fileStates = new Map((Array.isArray(implementation.states) ? implementation.states : []).map((entry) => [entry?.key, entry]));
+    const programKeys = new Set([...inputKeys.values(), ...outputKeys.values()]);
+    for (const state of states) {
+        const entry = fileStates.get(state.key);
+        if (!entry || entry.stateId === undefined || entry.stateId === null) {
+            throw new FmiResolutionError('fmiResolver.stateMissing', { name: description.modelName, variable: state.name, key: state.key }, 'FMU_STATE_MISSING');
+        }
+        for (const key of [modelExchangeStateInputKey(state.key), modelExchangeRateKey(state.key)]) {
+            if (programKeys.has(key)) throw new FmiResolutionError('fmiResolver.keyCollisionInput', { name: state.name, other: key, key }, 'FMU_KEY_COLLISION');
+        }
+    }
+    const stateIdOf = new Map(states.map((state) => [state.valueReference, fileStates.get(state.key).stateId]));
+    const dependencies = description.modelExchange.outputDependencies ?? {};
+    const inputNames = new Set(boundInputs.filter((variable) => variable.causality === 'input').map((variable) => variable.name));
+    const stageOutputs = [];
+    const engineOutputs = states.map((state) => ({ key: modelExchangeRateKey(state.key), stateId: fileStates.get(state.key).stateId }));
+    for (const output of outputs) {
+        const variable = outputVariables.find((entry) => outputKeys.get(entry.name) === output.key);
+        // An output that is a continuous state, written to that state: the state itself, read by others at the stage's values.
+        if (stateIdOf.get(variable.valueReference) === output.stateId) continue;
+        // The inputs and the FMU's own states it depends on at the same instant: a reader of the output reads them through it (the Stiff
+        // methods' Jacobian pattern, wholeModelIntegration.cpp stageReads); none declared means every input and every state.
+        const declared = dependencies[variable.name];
+        const dependsOn = [
+            ...(declared === null || declared === undefined ? [...inputNames] : declared.filter((name) => inputNames.has(name))).map((name) => inputKeys.get(name)),
+            ...states.filter((state) => declared === null || declared === undefined || declared.includes(state.name)).map((state) => modelExchangeStateInputKey(state.key))
+        ];
+        stageOutputs.push(variable);
+        engineOutputs.push({ key: output.key, stateId: output.stateId, stageValue: true, dependsOn });
+    }
+    const source = generateModelExchangeGlue({
+        description, binaryPath: packagesRelative(fmuDirectory, platformBinaryPath), binaryRelativePath: chosen.relativePath,
+        resources: await resourceLocation(fmuDirectory, fmuRoot, description.fmiVersion), guid, version, contentHash, inputKeys, outputKeys,
+        boundInputs, boundTransforms, givenVariables, stageOutputs, states
+    });
+    const { states: _fileStates, interface: _interface, ...rest } = implementation;
+    return {
+        ...rest,
+        kind: 'cpp',
+        providerApiVersion: 1,
+        withEvents: true,
+        source,
+        bindings: [...engineBindings, ...states.map((state) => ({ key: modelExchangeStateInputKey(state.key), kind: 'state', stateId: fileStates.get(state.key).stateId }))],
+        outputs: engineOutputs
     };
 }
 
@@ -449,6 +592,9 @@ function fmuAbout(description, platforms, chosen, build = null, built = null) {
         generationDateAndTime: description.generationDateAndTime,
         defaultExperiment: description.defaultExperiment,
         coSimulation: description.coSimulation,
+        // Its Model Exchange flags (docs/proposals/modelExchange.md), for About this FMU; the model structure is the ports' own.
+        modelExchange: description.modelExchange ? Object.fromEntries(['needsCompletedIntegratorStep', 'canGetAndSetFMUState', 'canSerializeFMUState',
+            'canBeInstantiatedOnlyOncePerProcess', 'providesDirectionalDerivatives', 'numberOfEventIndicators'].map((name) => [name, description.modelExchange[name]])) : undefined,
         canGetAndSetFMUState: description.canGetAndSetFMUState,
         platforms,
         runsHere: !chosen.error || Boolean(built),
@@ -461,9 +607,11 @@ function fmuAbout(description, platforms, chosen, build = null, built = null) {
 
 // An installed FMU's ports as a node's implementation names them: each input or parameter, which the node must bind
 // to a state or a shared parameter, and each output, which sets a state of the node. For the canvas, so a user can wire
-// an FMU into a node without writing the keys by hand, and to say how it runs here. Returns { name, fmiVersion,
+// an FMU into a node without writing the keys by hand, and to say how it runs here. Returns { name, fmiVersion, interfaces,
 // inputs: [{ key, name, causality, type, variability }], outputs: [{ key, name, type }], notExposed: [{ name, causality,
-// type }], binary } -- binary the sentence describeChosenBinary gives (which file runs, or why none can).
+// type }], binary } -- binary the sentence describeChosenBinary gives (which file runs, or why none can); interfaces ['coSimulation',
+// 'modelExchange'] as offered; and for an FMU offering Model Exchange, modelExchange: { continuousStates: [{ key, name, start?, unit?,
+// description?, outputKey? }], numberOfEventIndicators }.
 export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
     if (!fmuDirectory) throw new FmiResolutionError('fmiResolver.directoryMissing', {}, 'FMU_DIRECTORY_MISSING');
     if (typeof guid !== 'string' || !guid || typeof version !== 'string' || !versionPattern.test(version)) {
@@ -488,8 +636,22 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
     const kept = await currentBuildFor(fmuDirectory, archiveSha256);
     // The build that runs: the only way it runs with no binary of its own, else the one the person chose (stage 5).
     const built = kept && (chosen.error || kept.preferred) ? kept : null;
+    // The interfaces it offers, and for Model Exchange each continuous state the node gets a Rate state for (with the output that is that
+    // state, when one is), and how many event indicators it has.
+    const states = description.modelExchange ? continuousStateKeys(description) : [];
+    const modelExchange = description.modelExchange ? {
+        continuousStates: states.map((state) => ({
+            key: state.key, name: state.name,
+            ...Object.fromEntries(['start', 'unit', 'description'].filter((name) => state[name] !== undefined).map((name) => [name, state[name]])),
+            ...(outputVariables.some((variable) => variable.valueReference === state.valueReference)
+                ? { outputKey: outputKeys.get(outputVariables.find((variable) => variable.valueReference === state.valueReference).name) } : {})
+        })),
+        numberOfEventIndicators: description.modelExchange.numberOfEventIndicators
+    } : null;
     return {
         name: description.modelName, fmiVersion: description.fmiVersion,
+        interfaces: fmuInterfaces(description),
+        ...(modelExchange ? { modelExchange } : {}),
         inputs: inputVariables.map((variable) => ({
             key: inputKeys.get(variable.name), name: variable.name, causality: variable.causality, type: variable.type, variability: variable.variability,
             ...variableExtras(variable)
@@ -540,7 +702,9 @@ export async function resolveInstalledFmus(content, { fmuDirectory } = {}, { own
         if (!fmuRoot.startsWith(`${fmusRoot}${sep}`)) continue;
         const xmlText = await readFile(resolve(fmuRoot, 'modelDescription.xml'), 'utf8').catch(() => null);
         const description = xmlText ? parseModelDescription(xmlText) : null;
-        if (description?.coSimulation?.canBeInstantiatedOnlyOncePerProcess) {
+        // Read from the element of the interface each node runs (an FMU may allow one copy in Model Exchange and many in Co-Simulation).
+        const flags = (node) => description?.[chosenFmuInterface(description, node.implementation.interface)];
+        if (description && nodes.some((node) => flags(node)?.canBeInstantiatedOnlyOncePerProcess)) {
             throw new FmiResolutionError('fmiResolver.oncePerProcess', {
                 name: description.modelName, count: String(nodes.length), nodes: nodes.map((node) => `'${node.name ?? node.id}'`).join(', ')
             }, 'FMU_ONCE_PER_PROCESS');

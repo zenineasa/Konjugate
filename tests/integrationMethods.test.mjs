@@ -234,3 +234,11 @@ test('a checkpoint that keeps no state for a program of its own in the older for
     assert.deepEqual(nodesWithoutCheckpointState(document, { providerStates: [1, 2, 3, 7].map((nodeId) => ({ nodeId, payload: '' })) }), []);
     assert.deepEqual(nodesWithoutCheckpointState(document, null), []);
 });
+
+test('an FMU integrated by Konjugate (Model Exchange) takes every stage; one in Co-Simulation is stepped and listed for Use Model Exchange', async () => {
+    const { stageParticipation } = await import('../src/integrationMethods.mjs');
+    const fmu = (id, name, extra = {}) => ({ id, name, states: [], implementation: { kind: 'fmi', fmuId: 'g', fmuVersion: '1', bindings: [], outputs: [], ...extra } });
+    const participation = stageParticipation({ nodes: [fmu(1, 'Stepped'), fmu(2, 'Integrated', { interface: 'modelExchange', states: [] })], edges: [] });
+    assert.deepEqual(participation.stepped, ['Stepped']);
+    assert.deepEqual(participation.fmuNodes, [{ name: 'Stepped', nodeId: 1 }]);
+});

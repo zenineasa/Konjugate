@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace konjugate {
@@ -121,6 +122,14 @@ private:
     };
     std::unordered_map<std::string, ProgramBackend*> programBackends_;
     std::unordered_map<EntityId, ProgramEntry> programOwners_;
+    // Nodes with events (docs/proposals/modelExchange.md): their programs' keys, declared pure, and each node's program and outputs.
+    struct EventNodeEntry {
+        ProviderBackend* backend = nullptr;
+        std::uint64_t instanceId = 0;
+        std::vector<NodeProviderOutputBinding> outputs;
+    };
+    std::unordered_set<std::string> eventKeys_;
+    std::unordered_map<EntityId, EventNodeEntry> eventNodes_;
     std::vector<EntityId> programOrder_;
     std::uint64_t nextInstanceId_ = 1;
     bool initialized_ = false;

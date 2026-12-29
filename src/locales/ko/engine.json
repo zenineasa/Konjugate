@@ -4,6 +4,8 @@
     "engine.failure.fittedInputOutOfRange.node": "노드 {part}의 피팅 버전에서 입력 ‘{input}’의 값이 t = {time} s에 {value}이며, 피팅한 범위인 {minimum}~{maximum} 밖에 있습니다.",
     "engine.failure.fittedInputOutOfRange.part": "노드 {part}의 자체 부분의 피팅 버전에서 입력 ‘{input}’의 값이 t = {time} s에 {value}이며, 피팅한 범위인 {minimum}~{maximum} 밖에 있습니다.",
     "engine.failure.fittedInputOutOfRange.relationship": "관계 {part}의 피팅 버전에서 입력 ‘{input}’의 값이 t = {time} s에 {value}이며, 피팅한 범위인 {minimum}~{maximum} 밖에 있습니다.",
+    "engine.failure.modelExchangeRing": "{nodes}의 출력이 서로의 입력에 즉시 의존합니다. Konjugate는 아직 이 루프를 풀 수 없습니다. 그중 하나를 Co-Simulation으로 실행하거나 상태를 통해 연결하세요.",
+    "engine.failure.modelExchangeStateTerm": "{node}의 상태는 Konjugate가 적분하는(Model Exchange) 해당 FMU가 계산합니다. 어떤 관계나 항도 이를 바꿀 수 없습니다. 항을 제거하거나 FMU를 Co-Simulation으로 실행하세요.",
     "engine.failure.nodeProgramCouldNotStart": "{node}의 프로그램을 시작할 수 없습니다: {reason}",
     "engine.failure.nodeProgramFailed": "{node}의 프로그램이 실패했습니다: {reason}",
     "engine.failure.nodeProgramNoCheckpoints": "체크포인트에서 시뮬레이션을 이어갈 수 없습니다: {node}의 프로그램은 체크포인트에 상태를 저장하지 않습니다. 처음부터 다시 실행하세요.",

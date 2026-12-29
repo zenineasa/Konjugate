@@ -17913,6 +17913,72 @@ class Heater(Node):
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
 
+    // FMI Model Exchange import (docs/proposals/modelExchange.md, stage 1): the Reference FMU Dahlquist runs in Co-Simulation by default; the
+    // Run dialog, under Runge–Kutta 4, names it among the nodes stepped on their own with Use Model Exchange, which integrates it with the
+    // model (its x a Rate state, the file requiring fmiModelExchange); it then runs at Runge–Kutta 4's accuracy, and the card's Integration
+    // takes it back to Co-Simulation.
+    await run('an FMU offering Model Exchange is integrated by Konjugate with Use Model Exchange, and its card takes it back to Co-Simulation', async () => {
+        const { referenceFmuArchive } = await import('./engine/fixtures/referenceFmuFidelity.mjs');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugate-interaction-fmu-'));
+        const fmuPath = join(folder, 'Dahlquist.fmu');
+        await writeFile(fmuPath, await referenceFmuArchive('3.0', 'Dahlquist'));
+        let guid = null;
+        let version = null;
+        try {
+            const added = await evaluate(window, `window.extensions.addFmu(${pageLiteral(fmuPath)})`);
+            assert.ok(added && !added.error, `The FMU was not put in the library: ${JSON.stringify(added)}`);
+            ({ guid, version } = added);
+            const project = {
+                format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], edges: [],
+                runConfigurations: [{ id: 900, globalTimeStep: 0.1, outputInterval: 0.1 }], activeRunConfigurationId: 900,
+                nodes: [{
+                    id: 1, name: 'Dahlquist', position: [0, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#888888' },
+                    states: [{ id: 2, name: 'x', symbol: 'x', initialValue: 1, unit: '' }, { id: 3, name: 'Gain', symbol: 'gain', initialValue: 1, unit: '' }],
+                    sourceTerms: [],
+                    implementation: { kind: 'fmi', fmuId: guid, fmuVersion: version, bindings: [{ key: 'k', kind: 'state', stateId: 3 }], outputs: [{ key: 'x', stateId: 2, setsValue: true }] }
+                }]
+            };
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'Dahlquist.kjt')`);
+            await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The FMU project did not load.');
+            // The card learns the FMU's ports (its interfaces among them) when it opens.
+            await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Dahlquist')).click()`);
+            await waitFor(window, `!document.querySelector('#nodeProgramFmuInterfaceField').hidden`, 'The card does not offer the FMU\'s two interfaces.', 20000);
+            assert.equal(await evaluate(window, `document.querySelector('#editNodeProgramFmuInterface').value`), 'coSimulation', 'Co-Simulation is the default.');
+            await openRunDialog(window);
+            await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '1'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+            await evaluate(window, `(() => { const method = document.querySelector('#runMethod'); method.value = 'rungeKutta4'; method.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await waitFor(window, `document.querySelector('#runMethodParticipation .runUseModelExchange')?.textContent === ${trIn('run.participation.useModelExchange')}`, 'Use Model Exchange is not offered beside the stepped node.');
+            await evaluate(window, `document.querySelector('#runMethodParticipation .runUseModelExchange').click()`);
+            await waitFor(window, `window.__debugProject.serialize().nodes[0].implementation.interface === 'modelExchange'`, 'Use Model Exchange did not switch the node.');
+            const saved = await evaluate(window, `window.__debugProject.serialize()`);
+            assert.deepEqual(saved.nodes[0].implementation.states, [{ key: 'x', stateId: 2 }], 'x is the FMU\'s continuous state, integrated by Konjugate.');
+            assert.ok(saved.requires.includes('fmiModelExchange'), 'The file requires fmiModelExchange.');
+            await waitFor(window, `!document.querySelector('#runMethodParticipation .runUseModelExchange')`, 'The node is still named among the stepped ones.');
+            await evaluate(window, `document.querySelector('#startRun').click()`);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU in Model Exchange did not run.', 180000);
+            const last = await evaluate(window, `window.__debugSteering.result().samples.at(-1).states.find((state) => state.stateId === 2).value`);
+            assert.ok(Math.abs(last - Math.exp(-1)) < 1e-6, `x(1) is ${last} under Runge–Kutta 4 with the FMU in Model Exchange, not e^-1 to its order.`);
+            await evaluate(window, `(() => {
+                document.querySelector('#closeResults').click();
+                document.querySelector('#closeResultsDialog[open] #confirmCloseResults')?.click();
+            })()`);
+            await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+            await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Dahlquist')).click()`);
+            await waitFor(window, `document.querySelector('#editNodeProgramFmuInterface').value === 'modelExchange' && document.querySelector('#nodeProgramFmuInterfaceHint').textContent === ${trIn('cards.node.fmuInterface.modelExchangeHint')}`, 'The card does not say the FMU is integrated by Konjugate.', 20000);
+            await evaluate(window, `(() => { const select = document.querySelector('#editNodeProgramFmuInterface'); select.value = 'coSimulation'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await waitFor(window, `window.__debugProject.serialize().nodes[0].implementation.interface === undefined`, 'The card did not take the node back to Co-Simulation.');
+            const back = await evaluate(window, `window.__debugProject.serialize()`);
+            assert.equal(back.nodes[0].implementation.states, undefined);
+            assert.equal((back.requires ?? []).includes('fmiModelExchange'), false, 'Back in Co-Simulation, the file requires nothing new.');
+            // Model Exchange added no state (Dahlquist's x is its output), so going back removes none: the person's Gain stays.
+            assert.deepEqual(back.nodes[0].states.map((state) => state.id), [2, 3], 'Back in Co-Simulation, the node keeps its own states.');
+        } finally {
+            await leaveCleanProject();
+            if (guid) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
+            await rm(folder, { recursive: true, force: true });
+        }
+    }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
+
     // The node an FMU becomes (docs/proposals/fmuImportWorkflow.md, stage 3): Add › Node, Program › Installed FMU, and the node
     // is the FMU, named after it, a state per output set by the FMU, every parameter at the FMU's own value, ready to run with no
     // wiring at all, and plotted; the numbers are FMPy's, bit for bit.

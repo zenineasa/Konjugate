@@ -60,6 +60,13 @@ export function termsReachingStates(nodes, edges, { includeDisabled = false } = 
         for (const output of node.implementation?.outputs ?? []) {
             add(output.stateId, { type: 'program', nodeId: node.id, outputKey: output.key, setsValue: output.setsValue === true || node.implementation.kind === 'fmi' });
         }
+        // An FMU integrated by Konjugate (Model Exchange): each continuous state that is no output is worked out by the FMU too.
+        if (node.implementation?.kind === 'fmi') {
+            const outputStates = new Set((node.implementation.outputs ?? []).map((output) => output.stateId));
+            for (const entry of node.implementation.states ?? []) {
+                if (!outputStates.has(entry.stateId)) add(entry.stateId, { type: 'program', nodeId: node.id, outputKey: entry.key, setsValue: true });
+            }
+        }
     }
     for (const edge of edges) {
         if (!counts(edge)) continue;

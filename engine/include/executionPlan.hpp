@@ -292,6 +292,13 @@ struct NodeProviderOutputBinding {
     // A version 2 node program's output into an Update state (setsValue, or a state whose kind is "update") is read at the update
     // instant instead: evaluate() at the step's end, with the memory advance() just wrote (applyProgramUpdates), never in a substep.
     bool setsValue = false;
+    // A node with events' output that is not a state of its own (an FMU in Model Exchange: docs/proposals/modelExchange.md, Q1): worked
+    // out at every stage, from the stage's states, before the nodes reading it are evaluated, and written into its state at the end of
+    // every accepted step; never integrated. `dependsOn`, when `declaresDependencies`, lists the inputs (by key) it depends on at the same
+    // instant, which order such outputs and refuse a ring of them (stageValueOrder).
+    bool stageValue = false;
+    bool declaresDependencies = false;
+    std::vector<std::string> dependsOn;
     // The state's unit, and the state in words, for a version 2 program's output.
     std::string unit;
     std::string label;
@@ -328,6 +335,11 @@ struct NodeProviderTask {
     // False for a program that gives only rates, whatever it says: it has nothing to settle. The memory of one that settles advances
     // once a global step (or at its clock's ticks), from the settled values, after which they settle again (Simulation::afterGlobalStep).
     bool settles = false;
+    // implementation.withEvents: the program is a node with events (konjugate::sdk::v1::NodeWithEvents, docs/proposals/modelExchange.md),
+    // an FMU integrated by Konjugate: pure, so it takes part in every stage of a whole-model method; its rate outputs are its own states'
+    // derivatives, its stageValue outputs values worked out at the stages, and it is told of every accepted step as a version 2 program
+    // with memory advances (advanceNodePrograms, advancePlanPrograms).
+    bool withEvents = false;
     std::string programOwner;
     std::uint64_t programSeed = 0;
     // Each output key and the first of `outputs` bound to it, built once with the plan (indexNodeProviderOutputs), so the outputs a
@@ -858,6 +870,9 @@ struct ExecutionPlan {
     std::shared_ptr<const NodeResets> relationshipResets;
     // The fitted parts in use with a range to check, each read as its equations (docs/proposals/fittedParts.md).
     std::vector<CompiledFittedRange> fittedRanges;
+    // The nodes with events that work values out at the stages (NodeProviderOutputBinding::stageValue), in the order they are evaluated
+    // (stageValueOrder); empty for a model with none, which then runs exactly as it did.
+    std::vector<std::size_t> stageValueNodes;
     // The values fitted node programs in the current format set at the start of a fresh run, each an equation reading the plan's states.
     std::vector<ContributionTask> fittedStartTasks;
     std::vector<RelationshipArrayInfo> relationshipArrays;
@@ -1247,6 +1262,14 @@ bool planHasProgramUpdates(const ExecutionPlan& plan);
 // them. True when any was written.
 bool applyInitialNodeOutputs(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                              const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator);
+
+// Nodes with events' outputs worked out at the stages (docs/proposals/modelExchange.md, Q1): the nodes giving them in an order in which
+// every such output is worked out after the ones it reads at the same instant (through the inputs it depends on), a node again for
+// each of its outputs that must wait. Throws CodedError "modelExchangeRing" naming the nodes when the outputs form a ring.
+std::vector<std::size_t> stageValueOrder(const ExecutionPlan& plan);
+// Works out every such output at `time` from `states`, in the plan's order (ExecutionPlan::stageValueNodes), writing each into `states`.
+void applyStageValues(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
+                      const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator);
 
 void settleAlgebraicStates(const ExecutionPlan& plan, StateValues& states, const EntityValues& liveParameterValues,
                            double time, double stepSize, ProviderEvaluator* providerEvaluator = nullptr,

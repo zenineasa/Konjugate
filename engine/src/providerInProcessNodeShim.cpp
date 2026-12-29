@@ -52,6 +52,8 @@ struct ShimState {
     std::string settings = "{}";
     // The ports as JSON (konjugate_in_process_node_ports_v1), made when first asked.
     std::string portsJson;
+    // Whether the program is a node with events (konjugate::sdk::v1::NodeWithEvents), read from the probe in create().
+    bool withEvents = false;
 };
 
 // Sets programSettings() for the duration of a createNodeProvider() call, and puts back what was there.
@@ -80,6 +82,7 @@ void* createFor(const char* settingsJson) {
             return nullptr;
         }
         shimState->description = probe->describe();
+        shimState->withEvents = dynamic_cast<konjugate::sdk::v1::NodeWithEvents*>(probe.get()) != nullptr;
         shimState->inputKeys.reserve(shimState->description.inputs.size());
         for (const auto& input : shimState->description.inputs) shimState->inputKeys.push_back(input.key);
         shimState->scratchValues.assign(shimState->description.inputs.size(), 0.0);
@@ -377,4 +380,40 @@ extern "C" KONJUGATE_IN_PROCESS_EXPORT const char* konjugate_in_process_node_por
         shimState.portsJson = std::move(json);
     }
     return shimState.portsJson.c_str();
+}
+
+namespace {
+
+std::int32_t nodeWithEvents(void* self) { return state(self).withEvents ? 1 : 0; }
+
+bool nodeAcceptedStep(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCountArg, std::int32_t* outcome) {
+    auto& shimState = state(self);
+    try {
+        auto& binding = bindInputs(shimState, instanceId, inputs, inputCountArg, static_cast<std::uint32_t>(shimState.description.outputs.size()));
+        auto* events = dynamic_cast<konjugate::sdk::v1::NodeWithEvents*>(binding.provider.get());
+        if (!events) throw std::runtime_error("This node program is not a node with events.");
+        const auto answer = events->acceptedStep({time, 0.0, {shimState.scratchValues, shimState.inputKeys}});
+        *outcome = (answer.eventNeeded ? 1 : 0) | (answer.terminate ? 2 : 0);
+        return true;
+    } catch (const std::exception& error) {
+        shimState.lastError = error.what();
+        return false;
+    } catch (...) {
+        shimState.lastError = "acceptedStep threw a non-standard exception.";
+        return false;
+    }
+}
+
+constexpr KonjugateInProcessNodeEventsV1 kEventsTable{
+    sizeof(KonjugateInProcessNodeEventsV1),
+    kKonjugateInProcessNodeEventsAbiVersion,
+    &nodeWithEvents,
+    &nodeAcceptedStep,
+};
+
+} // anonymous namespace
+
+// A node with events (konjugate::sdk::v1::NodeWithEvents), through the optional entry point beside the vtable (providerInProcessAbi.hpp).
+extern "C" KONJUGATE_IN_PROCESS_EXPORT const KonjugateInProcessNodeEventsV1* konjugate_in_process_node_events_v1() {
+    return &kEventsTable;
 }

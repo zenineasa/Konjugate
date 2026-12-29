@@ -429,3 +429,85 @@ test('a template may name a plugin\'s program, which the place it is put needs, 
     assert.deepEqual(fragmentTemplateProblems(fragment({ kind: 'plugin', ...reference, settings: { processes: 2 }, bindings: [], outputs: [] })), []);
     assert.equal(fragmentTemplateProblems(fragment({ kind: 'plugin', pluginId: 'example.solver' })).length, 1);
 });
+
+// ---- Model Exchange (docs/proposals/modelExchange.md, stage 1) --------------------------------------------------------------------------
+test('an FMU node built for Model Exchange gets a Rate state per continuous state, sharing an output\'s state when that output is the state, and requires fmiModelExchange', async () => {
+    const { fmiNodeFromPorts, fmiModelExchangeRequirement, fmuInterfaceFor, fmuRunsModelExchange, documentRequires } = await import('../src/nodeProgram.mjs');
+    const ports = {
+        name: 'Lag', interfaces: ['coSimulation', 'modelExchange'],
+        inputs: [{ key: 'u', name: 'u', causality: 'input', type: 'Real', start: 0 }],
+        outputs: [{ key: 'x', name: 'x', type: 'Real', start: 1 }, { key: 'y', name: 'y', type: 'Real' }],
+        modelExchange: { continuousStates: [{ key: 'x', name: 'x', start: 1, outputKey: 'x' }, { key: 'v', name: 'v', start: 2, unit: 'm/s' }], numberOfEventIndicators: 0 }
+    };
+    let next = 1;
+    const newId = () => next++;
+    // Co-Simulation stays the default for an FMU offering both, and a node built so saves exactly as before.
+    assert.equal(fmuInterfaceFor(ports), 'coSimulation');
+    assert.equal(fmuInterfaceFor({ ...ports, interfaces: ['modelExchange'] }), 'modelExchange');
+    const cs = fmiNodeFromPorts({ title: 'New node', states: [] }, { guid: 'g', version: '1', ports, newId });
+    assert.equal(cs.implementation.interface, undefined);
+    assert.equal(cs.implementation.states, undefined);
+    assert.ok(cs.implementation.outputs.every((output) => output.setsValue === true));
+    assert.deepEqual(documentRequires([], [{ implementation: cs.implementation }]).includes(fmiModelExchangeRequirement), false);
+    // Model Exchange on the same node: x's output state becomes its Rate state, v a state of its own, y still set by the FMU.
+    const me = fmiNodeFromPorts({ title: 'Lag', states: cs.states, implementation: cs.implementation }, { guid: 'g', version: '1', ports, newId, fmuInterface: 'modelExchange' });
+    assert.equal(fmuRunsModelExchange(me.implementation), true);
+    const xState = cs.implementation.outputs.find((output) => output.key === 'x').stateId;
+    assert.deepEqual(me.implementation.outputs.find((output) => output.key === 'x'), { key: 'x', stateId: xState });
+    assert.equal(me.implementation.outputs.find((output) => output.key === 'y').setsValue, true);
+    assert.equal(me.implementation.states[0].stateId, xState);
+    const v = me.states.find((state) => state.id === me.implementation.states[1].stateId);
+    assert.deepEqual([v.symbol, v.initialValue, v.unit], ['v', 2, 'm/s']);
+    assert.ok(documentRequires([], [{ implementation: me.implementation }]).includes(fmiModelExchangeRequirement));
+    // Built again (the card drawn again), it keeps its interface and its states.
+    const again = fmiNodeFromPorts({ title: 'Lag', states: me.states, implementation: me.implementation }, { guid: 'g', version: '1', ports, newId });
+    assert.deepEqual(again.implementation.states, me.implementation.states);
+    assert.equal(again.implementation.interface, 'modelExchange');
+});
+
+test('taking an FMU node back to Co-Simulation removes the states Model Exchange added, keeping one the model uses and every state the person made', async () => {
+    const { fmiNodeFromPorts } = await import('../src/nodeProgram.mjs');
+    const ports = {
+        name: 'Lag', interfaces: ['coSimulation', 'modelExchange'],
+        inputs: [],
+        outputs: [{ key: 'x', name: 'x', type: 'Real', start: 1 }],
+        modelExchange: {
+            continuousStates: [
+                { key: 'x', name: 'x', start: 1, outputKey: 'x' }, { key: 'v', name: 'v', start: 2 }, { key: 'w', name: 'w', start: 3 }, { key: 'own', name: 'own', start: 4 }
+            ],
+            numberOfEventIndicators: 0
+        }
+    };
+    let next = 100;
+    const newId = () => next++;
+    // The person's own state of symbol `own` is taken for that continuous state, not added.
+    const mine = { id: 7, name: 'mine', symbol: 'own', initialValue: 0, unit: '' };
+    const cs = fmiNodeFromPorts({ title: 'Lag', states: [mine] }, { guid: 'g', version: '1', ports, newId });
+    const me = fmiNodeFromPorts({ title: 'Lag', states: cs.states, implementation: cs.implementation }, { guid: 'g', version: '1', ports, newId, fmuInterface: 'modelExchange' });
+    const entry = (key) => me.implementation.states.find((item) => item.key === key);
+    assert.equal(entry('x').added, undefined, 'an output\'s state is not added by Model Exchange');
+    assert.equal(entry('own').added, undefined, 'a state the node had already is the person\'s');
+    assert.equal(entry('own').stateId, 7);
+    assert.equal(entry('v').added, true);
+    assert.equal(entry('w').added, true);
+    // Built again in Model Exchange (the card drawn again), the marks stay.
+    const again = fmiNodeFromPorts({ title: 'Lag', states: me.states, implementation: me.implementation }, { guid: 'g', version: '1', ports, newId });
+    assert.deepEqual(again.implementation.states, me.implementation.states);
+    assert.deepEqual([again.removedStates, again.keptStates], [[], []]);
+    // Back to Co-Simulation with w still used (a relationship reads it): v goes, w stays and is named, x and the person's state stay.
+    const back = fmiNodeFromPorts({ title: 'Lag', states: me.states, implementation: me.implementation }, {
+        guid: 'g', version: '1', ports, newId, fmuInterface: 'coSimulation', usedStateIds: [entry('w').stateId]
+    });
+    assert.equal(back.implementation.interface, undefined);
+    assert.equal(back.implementation.states, undefined);
+    assert.deepEqual(back.removedStates.map((state) => state.symbol), ['v']);
+    assert.deepEqual(back.keptStates.map((state) => state.symbol), ['w']);
+    assert.deepEqual(back.states.map((state) => state.symbol).sort(), ['own', 'w', 'x']);
+    assert.deepEqual(back.implementation.outputs, [{ key: 'x', stateId: entry('x').stateId, setsValue: true }]);
+    // Nothing used: both added states go. A Co-Simulation node built again removes nothing.
+    const clean = fmiNodeFromPorts({ title: 'Lag', states: me.states, implementation: me.implementation }, { guid: 'g', version: '1', ports, newId, fmuInterface: 'coSimulation' });
+    assert.deepEqual(clean.removedStates.map((state) => state.symbol).sort(), ['v', 'w']);
+    assert.deepEqual(clean.states.map((state) => state.symbol).sort(), ['own', 'x']);
+    const csAgain = fmiNodeFromPorts({ title: 'Lag', states: clean.states, implementation: clean.implementation }, { guid: 'g', version: '1', ports, newId });
+    assert.deepEqual([csAgain.removedStates, csAgain.keptStates, csAgain.states], [[], [], clean.states]);
+});

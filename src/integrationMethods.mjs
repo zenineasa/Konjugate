@@ -352,19 +352,24 @@ export function withStateAbsoluteTolerance(state, value) {
 // stages): a node that is a program of its own in the older program format (an imported FMU among them) is stepped on its own, and a term
 // written as a program in the older format is held, evaluated once per global step; a version 1 program cannot be known to be pure, and a
 // version 2 program takes every stage (docs/proposals/programSdkV2.md). Each with the name to show; `older` lists every program in the
-// older format with where it is, for "Convert to version 2 ›".
+// older format with where it is, for "Convert to version 2 ›"; `fmuNodes`, the stepped nodes running an FMU in Co-Simulation ({ name, nodeId }).
 export function stageParticipation(document) {
     const nodes = (document?.nodes ?? []).filter((node) => node.enabled !== false);
     const nodeName = new Map(nodes.map((node) => [node.id, node.name || `Node ${node.id}`]));
     const older = (implementation) => (implementation?.kind === 'cpp' || implementation?.kind === 'python')
         && programSourceVersion(implementation.kind, implementation.source) === 1;
     const stepped = [];
+    const fmuNodes = [];
     const programs = [];
     const olderPrograms = [];
     for (const node of nodes) {
         // A plugin's node program is in the older format too, and stepped; it is not the person's to convert.
-        if (node.implementation && (node.implementation.kind === 'fmi' || node.implementation.kind === 'plugin' || older(node.implementation))) {
+        // An FMU integrated by Konjugate (Model Exchange, docs/proposals/modelExchange.md) takes every stage; one in Co-Simulation is stepped,
+        // and listed in `fmuNodes` too, for "Use Model Exchange" where its FMU offers it.
+        const exchange = node.implementation?.kind === 'fmi' && node.implementation.interface === 'modelExchange';
+        if (node.implementation && !exchange && (node.implementation.kind === 'fmi' || node.implementation.kind === 'plugin' || older(node.implementation))) {
             stepped.push(nodeName.get(node.id));
+            if (node.implementation.kind === 'fmi') fmuNodes.push({ name: nodeName.get(node.id), nodeId: node.id });
             if (older(node.implementation)) olderPrograms.push({ name: `${nodeName.get(node.id)}'s program`, target: { type: 'node', nodeId: node.id } });
         }
         for (const term of node.sourceTerms ?? []) {
@@ -389,7 +394,7 @@ export function stageParticipation(document) {
         programs.push(name);
         olderPrograms.push({ name, target: { type: 'array', arrayId: record.id } });
     }
-    return { stepped, programs, older: olderPrograms };
+    return { stepped, fmuNodes, programs, older: olderPrograms };
 }
 
 // The nodes a run cannot go on from `checkpoint` without (docs/proposals/solverPlugins.md, recommendation 4): each enabled node that is a

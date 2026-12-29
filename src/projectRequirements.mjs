@@ -18,7 +18,8 @@ export const knownProjectRequirements = Object.freeze([
     'relationshipArrays', // src/relationshipArrays.mjs
     'chunkedModel', // src/projectFileForms.mjs
     'equalityTolerance', // src/equalityTolerance.mjs
-    'fittedParts' // src/fittedParts.mjs
+    'fittedParts', // src/fittedParts.mjs
+    'fmiModelExchange' // src/nodeProgram.mjs
 ]);
 
 const known = new Set(knownProjectRequirements);

@@ -1,8 +1,8 @@
 ---
 type: Proposal
 title: Algebraic constraints
-description: Implicit constraints on the graph -- Kirchhoff's laws at a junction, a rigid joint, incompressible continuity, a fixed sum of fractions -- written as a third kind of state whose equation is 0 = the sum of its parts, solved at every instant the Rate states are evaluated, so a model's constraints are as accurate as its method; which needs they meet that Updates and settling do not; semi-explicit index 1 first, with structural matching, blocks and the index found along the graph, higher index refused by name and later reduced by differentiation and projection; consistent initialisation; Newton per stage for Euler and Runge-Kutta, a mass matrix for Rodas4; partitions, determinism, programs, FMUs, export and the web; diagnostics in plain words; a file that changes only where a constraint is used; benchmarks; and a staged plan.
-tags: [proposals, engine, numerics, solvers, constraints, dae, equations, editors]
+description: "Conditions that must hold at every instant -- Kirchhoff's current law at a junction, a diode's exponential current, a rigid rod, a fixed sum of fractions -- and instant loops between Model Exchange FMU outputs, solved by one per-stage Newton machinery that generalises the outputs Konjugate already works out at every stage: the instant system (structure from the graph, blocks in dependency order, explicit values evaluated as today, loops and constraints solved by Newton), loops between Model Exchange FMUs first, lifting today's refusal, then a third kind of state whose equation is 0 = the sum of its parts; every method in state-space form with the Stiff Jacobian by the implicit function theorem, events and resets with consistent reinitialisation, checkpoints, sensitivities, stability, the web, code, FMU and SSP export, settling rings solved by Newton on request, higher index refused by name and later reduced; the editor's 0 = left side and plain-word messages; a file marked by requires and a sentinel; tests against OpenModelica, OMSimulator, FMPy and Julia with round trips; a staged plan and open questions with recommendations. Revised 29 December 2026 against master at fbcb1039."
+tags: [proposals, engine, numerics, solvers, constraints, dae, fmi, equations, editors]
 status: draft
 implementation: none
 ---
@@ -11,38 +11,51 @@ implementation: none
 
 # Algebraic constraints
 
-**Status: proposed 23 November 2026, design only; nothing here is built. It builds on [Rates and updates](ratesAndUpdates.md) (two kinds of state), [Integrators](integrators.md) (whole-model stages, Rodas4, Jacobian structure from the graph, Konjugate's own LU) and [One editor for nodes and relationships](unifiedEntityEditors.md) (one equation per state), and it takes up two things those proposals left out: "DAE solvers" in Integrators' table of methods left out, and "Solving stiff rings that settling does not converge on (Newton over the ring)" in Rates and updates. The [open questions](#open-questions) each carry a recommendation.**
+**Status: proposed 23 November 2026 (`7c32d017`) and set aside before any recommendation was accepted; revised 29 December 2026 against master at `fbcb1039`. All nine [open questions](#open-questions) were decided on 29 December 2026 as recommended, and a [performance](#performance) section was added the same day: models without constraints must run as fast as before, and a measured checkpoint in stage 2 decides the Stiff form and parallel block evaluation. Design only; nothing here is built. The first version was written the morning Rodas4 landed, before Dormand–Prince, Tsit5, Rodas5P, BDF, exact Jacobians, event location, resets, tuning gradients, version 2 programs under every method, the editor's left-side control and FMI Model Exchange existed; this revision keeps what still holds, corrects what does not (two index claims among them), and adds the part the Model Exchange work left open: instant loops between FMU outputs, which today are refused by name. It builds on [Integrators](integrators.md), [Rates and updates](ratesAndUpdates.md), [Update timing](updateTiming.md), [Resets at events](resetAtEvent.md), [Tuning gradients](tuningGradients.md), [Program SDK version 2](programSdkV2.md), [FMI Model Exchange](modelExchange.md) and [One editor for nodes and relationships](unifiedEntityEditors.md). The [open questions](#open-questions) each carry a recommendation.**
+
+## What changed since the first version
+
+Read against master now:
+
+- **Every method the first version planned is built**, and more: Euler node by node (explicit, semi-implicit, Verlet), Runge–Kutta 4, Adaptive (Dormand–Prince 5(4), Tsit5), Stiff (Rodas4, Rodas5P, BDF), chosen in `engine/src/wholeModelIntegration.cpp` (`nodeByNode`, `rungeKutta4`, `dormandPrince54`, `tsit5`, `rodas4`, `rodas5p`, `bdf`). Their headers in `engine/include/konjugate/integrators/` are pasted byte for byte into C++ export. BDF is no longer "planned".
+- **Konjugate's own linear algebra exists**: `engine/include/konjugate/integrators/linearSolve.hpp` (`colourColumns`, `DenseLu`, `minimumDegreeOrder`, `SparseLu`) and `stiffSystem.hpp` (`makeStiffSystem`, dense up to `stiffDenseLimit = 200` states, sparse above). The Newton solve below reuses them as they are.
+- **Exact Jacobians exist**: every equation is differentiated symbolically once (`differentiateExpression`, `engine/include/jacobianAssembly.hpp`, mirrored operation for operation by `src/expressionDerivative.mjs` for export), with coloured differences for the rest and `jacobian: "check"`. The first version made higher index wait for this; it no longer has to.
+- **Outputs worked out at every stage exist.** Model Exchange import built the explicit half of what this proposal needs: an FMU output that is not a state is a *stage value* (`NodeProviderOutputBinding::stageValue`, `engine/include/executionPlan.hpp`), never integrated, worked out before the nodes reading it at every stage, every interpolated point event location asks for (`Simulation::withStageValues`, `switchingValues` in `engine/src/simulationRunner.cpp`) and at every global step's end (`Simulation::afterGlobalStep`), in an order from the FMUs' declared dependencies (`stageValueOrder`, `applyStageValues`, `engine/src/executionPlan.cpp`). A ring of them is refused at compile: `CodedError("modelExchangeRing", "The outputs of 'PlantA' and 'PlantB' depend instantly on each other's inputs, a loop Konjugate cannot solve yet; run one of them in Co-Simulation, or connect them through a state.")`, said in the app as `engine.failure.modelExchangeRing`. [FMI Model Exchange](modelExchange.md) decision 10 refused it because this proposal was deferred.
+- **The Stiff Jacobian follows stage values** (`StageValueChain`, `StageValueLink`, `compileJacobianPlan`), with an FMU's directional derivatives (`ProviderEvaluator::nodeJacobian`; the driver's `jacobian()` in `engine/include/konjugate/fmiModelExchangeNode.hpp` gives the derivative of every output, the outputs that are not states included, by every continuous input) or central differences (`nodeDerivativesAt`), and the automatic fallback when they disagree (`checkFmuDerivatives` → `compareNodeDerivatives`, `modelExchangeDerivativesDiffer`). A per-stage memo in the driver (keyed by time and the inputs' bits) lets the stage values and the executor ask the FMU once.
+- **Resets and FMU events are one instant**, in rounds (`Simulation::applyInstant`, `instantHook`, `ExchangeEvents`; `engine/include/konjugate/integrators/resets.hpp`, `events.hpp`'s `resetAtEvent`): this is where consistent reinitialisation after a jump goes.
+- **Tuning gradients are forward sensitivities under every method** (`engine/src/sensitivities.cpp`, discretise then differentiate), refused in words where not followed (`GradientLimitation`: `updateRing` for a settling ring, `programUnderStiff`, `modelExchangeEvents` and others). A constraint needs one more rule, the implicit function theorem.
+- **Settling grew**: settling node programs (`requires: ["settlingNodePrograms"]`), subsystems that settle, the Previous step component that cuts a ring, the validator's `updatesRing` and the run's `ringDidNotSettle` finding (`UnsettledRing`, `SettleGroup` in `executionPlan.hpp`). A ring of settling Updates is still swept, up to its limit (1000 by default), and carries on with the last sweep's values when it does not settle.
+- **The editor's left side exists**: `stateOrderControl` in `src/renderer/renderer.mjs` offers $x =$ ("its value, set each step"), $\frac{dx}{dt} =$ ("how fast it changes") and a greyed $\frac{d^2x}{dt^2} =$ (`cards.node.kind.*`). The constraint is one more line in that control.
+- **`requires` and sentinels exist**: names in `src/projectRequirements.mjs` (`knownProjectRequirements`), checked by the engine (`checkRequiredFeatures`, `engine/src/wholeModelIntegration.cpp`), each with a row in `tests/releasedVersions.test.mjs` saying what v1.4.15 and v2.3.5 do with it; `sentinelEdge` makes every released app refuse a file at open, as relationship arrays and chunked models do. The first version's "accept that 1.4 integrates the residual as a rate" is no longer necessary.
+- **Model Exchange export exists** (`src/fmiModelExchangeCodeGen.mjs`, `engine/include/konjugate/modelExchangeModel.hpp`, `engine/src/fmi2ModelExchangeGlue.cpp`, `fmi3ModelExchangeGlue.cpp`), so constraints must say what they do in an exported ME FMU, and [SSP](ssp.md) export writes ME components as such.
+- **Stiff already serves part of the old motivation.** A realistic (stiff) capacitance or spring now runs under Rodas4 or Rodas5P without Euler's step limit. Measured in this revision on the four-bar linkage (`examples/fourBarLinkage.kjt`, 5 s): the rod-length error is the penalty model's, not the method's, 2.60 % and 2.33 % under Runge–Kutta 4, Rodas4 and Rodas5P alike (2.66 % and 2.40 % under Euler). With the rods 100 times stiffer it is 0.27 % and 0.24 %, and 10,000 times stiffer 0.027 % and 0.024 %, at 32,661 Rodas4 steps (4,535 for Rodas5P) where the shipped rods take 2,540. Stiffer springs shrink the error; they never remove it, and stiffness and damping stay knobs with no physical meaning.
+- **Two index claims were wrong.** Incompressible continuity among pipes *with inertia* (the pump suction line) is index 2, not 1: the flows are Rate states and the junction pressure appears in no constraint, only in the flows' equations, as a cut set of inductors does in a circuit. And a four-bar whose crank is driven is index 1 *in its positions*: the coupler pin's position is found from the two rod lengths at every instant, with no forces needed. Both are corrected below, and the second means the four-bar's rods can be exact before any index reduction is built.
 
 ## The problem
 
-A Konjugate state is a **Rate**, $\frac{dx}{dt} = \sum$, integrated over the step, or an **Update**, $x^{+} = \sum$, replaced at its end ([Rates and updates](ratesAndUpdates.md)). Both are *explicit*: each state's equation says what the state is, or how fast it changes, from things already known. A great deal of engineering is not written that way. It is written as **conditions that must hold at every instant**, with no state on the left:
+A Konjugate state is a **Rate**, $\frac{dx}{dt} = \sum$, or an **Update**, $x^{+} = \sum$ ([Rates and updates](ratesAndUpdates.md)); an FMU in Model Exchange adds outputs worked out from the stage's values. All three are *explicit*: each says what a value is from things already known. Much of engineering is written instead as **conditions that hold at every instant**, with an unknown that has no equation of its own:
 
-- the currents into a junction of a circuit sum to zero (Kirchhoff's current law), and the junction's voltage is whatever makes them do so;
-- the two ends of a rigid rod stay a fixed distance apart, and the force in the rod is whatever keeps them there;
-- the flows into a junction of incompressible pipework sum to zero, and its pressure is whatever makes them do so;
-- the fractions of a mixture sum to one.
+- the currents into a circuit's junction sum to zero, and the junction's voltage is whatever makes them;
+- a diode's current is $I_s(e^{V/V_T} - 1)$, so the junction voltage beside it cannot be put on the left of anything;
+- a rod keeps two points a fixed distance apart, and a driven linkage's free pin is wherever both its rods allow;
+- the fractions of a mixture sum to one;
+- two FMUs each pass part of their input straight to their output, connected in a ring, and their outputs are whatever agrees with both.
 
-Each is an equation $0 = g(x, z)$ together with an unknown $z$ -- a voltage, a force, a pressure -- that has no equation of its own and is found from the condition. Together with the Rate states, $\dot x = f(x, z, t)$, that is a **differential-algebraic equation (DAE)**. Modelica tools (Dymola, OpenModelica) are built around them: they analyse the structure of the equations, reduce the ones that cannot be solved directly (index reduction), find consistent starting values, and integrate with a DAE solver.
-
-Konjugate has none of this, and its bundled examples show the cost of doing without:
-
-- **The four-bar linkage** ([example](../../examples/fourBarLinkage.md)) holds its rods by "nothing but stiff spring-dampers approximating rigid rods" because "it has no constraint solver to lean on": the rod lengths stay within 2 to 3 % of their nominal values, a visible error, and the stiffness and damping are tuning knobs with no physical meaning.
-- **The pump suction line** ([example](../../examples/pumpSuctionHydraulics.md)) gives every junction an artificial capacitance (Chorin's artificial compressibility) because incompressible continuity cannot be written, and then needs added damping to keep explicit Euler stable; its own investigation found that damping to be about ten times the real pipe friction and the dominant source of head loss. Making the capacitance realistic needed proportionally more substeps, until a 3 s run took over a minute. It also avoids the implicit Colebrook–White friction equation for the same reason.
-
-Updates and settling cannot stand in for constraints, for two reasons set out [below](#what-updates-and-settling-already-serve-and-what-they-cannot): a ring of Updates is settled by sweeping it, which only converges when the ring is a contraction, and an Update is held through a whole-model method's stages, so even an explicit value worked out from the Rate states couples to them at first order.
+Each is $0 = g(x, z, t)$ with unknowns $z$ beside the Rate states' $\dot x = f(x, z, t)$: a **differential-algebraic equation (DAE)**. Modelica tools are built around them, and the audience comparing Konjugate with OpenModelica will notice their absence. Konjugate's examples and benchmarks show the cost today: the four-bar's rods drift 2 to 3 %; the pump suction line gives every junction an artificial capacitance and damping that its own investigation found about ten times the real pipe friction; the [Modelica Standard Library benchmark](../../benchmarks/modelica/standardLibrary/benchmark.json) says "Konjugate has no acausal network solver or index reduction", the Cauer filter's capacitance matrix inverted and the drive train's ideal gear removed by hand; and two Model Exchange FMUs with direct feedthrough in a ring do not run at all.
 
 ## Decisions in brief
 
-These are the recommendations; each open choice among them is listed in [Open questions](#open-questions).
+These are the recommendations; the choices among them that matter are listed in [Open questions](#open-questions).
 
-1. **A third kind of state, "algebraic"**, whose equation is $0 = \sum$: everything that reaches it (its node's own part, each relationship's part, a program's output) is summed into a **residual** that is kept at zero, and the state is one of the unknowns found so that it is. One equation per state stays true, so the system is square by construction: as many residuals as unknowns. A bidirectional relationship's part, added at one end and subtracted at the other, is Kirchhoff's current law and every other conservation law at a junction, with no new mechanism.
-2. **Algebraic states are found wherever Rate states are evaluated**: at every stage of a whole-model method, at every substep for a block inside one node, and again after Updates change at the end of a global step. They read Updates as Rate states do, held from the start of the step.
-3. **Semi-explicit index 1 first**: $\dot x = f(x, z, t)$, $0 = g(x, z, t)$ with $\partial g/\partial z$ non-singular. It covers circuits, incompressible networks, quasi-steady thermal nodes, chemical equilibria and fractions, and every method can solve it.
-4. **Structure from the graph**: the compiled plan already knows which states every part reads; a maximum matching of residuals to algebraic states decides whether the system can be solved at an instant, and its strongly connected components split it into **blocks** solved in order. A constraint that cannot reach its unknowns at the instant has **index above 1**; how many times it must be differentiated to reach them, through the Rate states' equations, is its index, and it is found along the graph.
-5. **Higher index is refused by name first, and reduced later** by Pantelides' algorithm, differentiation of the constraints that need it (symbolic, from MathJSON), and **projection** back onto every original and hidden constraint after each accepted step. Dummy derivatives with dynamic state selection are kept for later, if a benchmark needs them.
-6. **Every method can solve index 1**: Euler node by node and Runge–Kutta 4 (and Dormand–Prince) solve the algebraic block by Newton's method at every stage, which is Runge–Kutta applied to the underlying ordinary differential equation, so their order is kept; Rodas4 takes the DAE directly in mass-matrix form. No method is refused; a model whose constraints make it stiff is told so and offered Stiff.
-7. **Consistent initialisation** is a solve at the start: algebraic states' start values are guesses; Rate states' are fixed unless a person marks one "starts near"; values that cannot be met are refused by name, never quietly changed.
-8. **The file changes only where a constraint is used**: a state says `kind: "algebraic"`, which every engine that reads kinds already refuses by name if it does not know it; no other field is written unless set.
+1. **One instant system.** Every value found at an instant from the Rate states -- the stage values Model Exchange already has, and the new algebraic states -- is one structure: residuals, unknowns, a matching, and blocks in dependency order (Tarjan's strongly connected components). A block of one explicit value is evaluated exactly as `applyStageValues` evaluates it today, so every model that runs today runs to the bit; a block that is a ring, or holds an implicit residual, is solved by Newton's method.
+2. **Loops between Model Exchange FMUs first** (stage 1). The ring `stageValueOrder` refuses is a block of explicit outputs; solving it needs no new kind, no file change and no editor work, lifts a refusal people meet now, and proves the Newton core against OMSimulator and an exact solution before anything is written in a file.
+3. **A third kind of state, "algebraic"**, whose equation is $0 = \sum$ (stage 2): every part reaching it summed into a residual kept at zero. One equation per state keeps the system square by construction, and a two-way relationship's part, added at one end and subtracted at the other, is Kirchhoff's current law with no new mechanism.
+4. **Every method, in state-space form.** Wherever a method evaluates the Rate states' derivatives, the instant system is solved first at the same time and Rate states, so every method integrates $\dot x = f(x, z(x, t), t)$ and keeps its order. The integrators' headers are not touched. Under Stiff the Jacobian of that system is assembled by the implicit function theorem, $J = f_x - f_z\, g_z^{-1} g_x$, from the residuals' derivatives, never by differencing through a solve. A mass-matrix form inside Rodas and BDF is kept for later, if measured.
+5. **Euler node by node takes part**: blocks are solved where stage values are today, at each global step's end and held through the next step, and a block within one node also at that node's substeps.
+6. **Semi-explicit index 1 first; higher index refused by name**, then reduced by differentiation (the symbolic differentiation now exists) and projection after each accepted step. Linear constraints on Rate states (cut sets of inductors, incompressible continuity among inertial pipes, rigid gears) come first within that stage.
+7. **Consistent at every instant**: at the start, after every jump (resets, FMU events, Updates replaced, a live parameter set, a twin's states replaced), the instant system is solved again from the values just before. Rate states' start values are fixed; an algebraic state's start value is a guess.
+8. **Settling rings may be solved by Newton**, on request, keeping their once-a-step timing (stage 6); swept rings stay the default, so no saved file changes.
+9. **The file changes only where a constraint is used**: `kind: "algebraic"` on the state, `requires: ["algebraicStates"]`, and a sentinel relationship so 1.x and 2.x refuse the file at open rather than integrate a residual as a rate.
 
 ## What needs implicit constraints
 
@@ -50,386 +63,452 @@ These are the recommendations; each open choice among them is listed in [Open qu
 
 | Domain | Example | Constraint | Unknown it finds | Index |
 | --- | --- | --- | --- | --- |
-| Electrical | A resistor network between capacitors and inductors; an RLC filter drawn as its schematic (MSL `Modelica.Electrical.Analog`) | Kirchhoff's current law at each junction | the junction's voltage | 1 |
-| Electrical | A diode, transistor or other nonlinear element across a junction | Current balance with $i = I_s(e^{v/V_T} - 1)$ | the junction's voltage, implicitly | 1 |
-| Electrical | Two capacitors in parallel, or a capacitor across a voltage source; inductors in series with a current source | Voltages (currents) around a loop (cut set) of storage elements | none at the instant: their states are not independent | 2 |
-| Hydraulic | Incompressible pipework with junctions and parallel branches (the pump suction line without artificial capacitance; a water distribution network, the Hardy Cross problem) | Continuity at each junction | the junction's pressure | 1 |
-| Hydraulic | Colebrook–White friction factor | $\frac{1}{\sqrt{f}} = -2\log_{10}(\frac{\varepsilon}{3.7D} + \frac{2.51}{Re\sqrt{f}})$ | the friction factor | 1 |
-| Thermal | A wall's surface, or a thin plate, with negligible heat capacity | The heat flows into it sum to zero | its temperature | 1 |
-| Chemical | Fast equilibria and quasi-steady intermediates; Robertson's kinetics with $y_3 = 1 - y_1 - y_2$ | Equilibrium relations; mass conservation | the fast species' concentrations | 1 |
-| Chemical | Electrolyte solutions | Charge neutrality | the hydrogen ion concentration (pH) | 1 |
-| Process | A flash drum; a mixture's fractions | Vapour–liquid equilibrium; $\sum_i x_i = 1$ | the temperature or a fraction | 1 |
-| Power | Generators on a grid (the classic transient-stability model) | Power flow at each bus | bus voltages and angles | 1 |
-| Mechanical | A pendulum in Cartesian coordinates; a rigid rod; a closed linkage (the four-bar, a slider-crank, a parallel robot; MSL `MultiBody.Examples.Loops`) | Fixed distances and coincident points | the constraint forces (Lagrange multipliers) | 3 |
-| Mechanical | Two inertias joined rigidly or through an ideal gear (MSL `Mechanics.Rotational`) | Equal (or proportional) angles | the torque between them | 2 (angle-level) |
-| Logistics | A cross-dock with no storage | What goes in goes out at each instant | the outflow split | 1 |
+| Electrical | A resistor network between capacitors and inductors; an RLC filter drawn as its schematic | Kirchhoff's current law at each junction | the junction's voltage | 1 |
+| Electrical | A diode across a junction (the diode clamp below) | Current balance with $I_s(e^{V/V_T} - 1)$ | the junction's voltage, implicitly | 1 |
+| Electrical | Capacitors joined through junctions (the MSL Cauer filter, whose capacitance matrix the benchmark inverts by hand) | $C\,\dot u$ coupled across capacitors: an implicit ODE | the capacitors' rates, as algebraic states | 1 |
+| Electrical | Two capacitors in parallel, a capacitor across a voltage source; inductors in series with a current source or meeting at a junction | A loop of capacitors, a cut set of inductors | none at the instant | 2 |
+| Hydraulic | Resistive pipework (no inertia) between tanks; Hardy Cross networks; Colebrook–White friction | Continuity at each junction; the friction factor's implicit law | the junction's pressure; the friction factor | 1 |
+| Hydraulic | Incompressible pipes *with* inertia (the pump suction line without artificial capacitance) | Continuity on the pipes' flows, which are Rate states | the junction's pressure, a multiplier | 2 |
+| Thermal | A wall surface with negligible heat capacity | The heat flows into it sum to zero | its temperature | 1 |
+| Chemical | Robertson's kinetics with $y_3 = 1 - y_1 - y_2$; charge neutrality (pH); fast equilibria | Mass conservation; equilibrium relations | the fast species | 1 |
+| Process | A flash drum; a mixture's fractions | Vapour–liquid equilibrium; $\sum_i x_i = 1$ | a temperature or a fraction | 1 |
+| Mechanical | A four-bar or slider-crank whose crank is driven (kinematics) | Rod lengths, from the driven pin to the free one | the free pin's position | 1 |
+| Mechanical | A pendulum in Cartesian coordinates; a linkage whose motion comes from forces (the four-bar's dynamics, MSL `MultiBody.Examples.Loops`) | Fixed distances | the rods' forces (multipliers) | 3 |
+| Mechanical | Two inertias joined rigidly or by an ideal gear (MSL `Rotational.Examples.First`) | Proportional angles or speeds | the torque between them | 2 or 3 |
+| Co-simulation | Two Model Exchange FMUs with direct feedthrough in a ring; a plant and a controller each passing its input to its output | Each output equals what its FMU makes of the other's | the FMUs' outputs | 1 |
 
-Index 2 and 3 cases are listed because they are what people meet next, and because a tool that accepted them without reducing them would give wrong numbers or none.
+### What Updates, settling, stage values and Stiff already serve, and what they cannot
 
-### What Updates and settling already serve, and what they cannot
-
-**Already served, and staying as they are:**
-
-- **Derived quantities read by no Rate within the step**: a battery's terminal voltage from its charge, a sensor's reading, a port's waiting time. An Update reads the Rate states at $t + h$ and is exact at every sample.
-- **Causal chains** settled within a step: the Robotics Toolbox's articulated-body method, which is the explicit solution of an open chain's joint constraints, worked out joint by joint. An open chain has a known order, and settling finds it.
-- **Rings that are contractions**: settling sweeps a ring to its fixed point when it converges ([Rates and updates](ratesAndUpdates.md#settling-within-a-step)).
-- **Discrete-time logic**: counters, sample-and-hold, a digital controller's output, which mean "once per step" and should stay so.
-- **Compliance written on purpose**: a real spring, a real tank. A physically stiff element is a Rate and belongs to Rodas4, not to a constraint.
+**Already served, staying as they are:** derived quantities read by no Rate within the step (an Update reading the Rate states at $t + h$ is exact at every sample); causal chains settled within a step (the Robotics Toolbox's articulated-body method); rings that are contractions (settling sweeps them to their fixed point); discrete-time logic that means "once a step"; FMU outputs without a ring (stage values, at every stage); and compliance written on purpose, now under Stiff when it is stiff.
 
 **Not served:**
 
-- **Rings that do not settle.** Settling is a fixed-point (Jacobi) iteration. A resistor network with a voltage source, or pipework whose junctions have no capacitance, is a linear system that Jacobi sweeps converge on slowly or not at all, and a nonlinear one (a diode, quadratic pipe losses) may diverge; Rates and updates leaves such rings to "Newton over the ring", which is what this proposal is.
-- **An unknown that cannot be put on the left.** The diode's junction voltage, Colebrook's friction factor and a flash drum's temperature appear inside nonlinear functions; there is no Update $x = \dots$ to write.
-- **No natural direction.** A resistor should be one component whether its current is decided by its left end or its right. Modelica's acausal connectors exist for this, and an Update must pick a direction.
-- **Accuracy under a whole-model method.** An Update is held through every stage of Runge–Kutta 4, Dormand–Prince and Rodas4 ([Integrators, Updates and settling](integrators.md#updates-and-settling)). A Rate that reads even an exact derived quantity, $y_3 = 1 - y_1 - y_2$, reads it at its start-of-step value through all four stages: the coupling is first order, whatever the method. An algebraic state is a stage quantity, found from the stage's Rate states, and keeps the method's order. So a quantity defined at the instant and read by a Rate belongs here even when it could be written explicitly.
-- **Constraints on positions.** A rigid rod fixes positions that only forces change, and only through speeds. No Update can make it hold, and the penalty spring the four-bar example uses is an approximation with its own stiffness.
+- **Rings that do not settle.** Sweeping is a fixed-point iteration; a resistor network with a source, or a nonlinear ring (a diode, quadratic losses), may converge slowly, not at all, or diverge. Today the run carries on with the last sweep's values and says `ringDidNotSettle`.
+- **Unknowns that cannot be put on the left**: the diode's junction voltage, Colebrook's friction factor, a flash drum's temperature.
+- **Accuracy under a whole-model method.** An Update is held through every stage ([Integrators, Updates and settling](integrators.md#updates-and-settling)), so a Rate reading even an exact derived value, $y_3 = 1 - y_1 - y_2$, couples at first order whatever the method. An algebraic state is found at each stage from the stage's Rate states and keeps the method's order.
+- **No natural direction.** A resistor is one component whichever end decides its current; an Update must pick a direction.
+- **Positions held by rods**: no Update makes a rod's length hold, and the penalty spring, even under Stiff, leaves an error that shrinks only as fast as the stiffness grows (measured above).
+- **FMU rings**: refused.
 
-## The DAE Konjugate would solve
+## One instant system
 
-**Semi-explicit form.** With Rate states $x$ and algebraic states $z$:
+### What exists, and what it becomes
 
-$$\dot x = f(x, z, t), \qquad 0 = g(x, z, t)$$
+Today a Model Exchange FMU's output that is not a state is worked out by `applyStageValues` at the time and states of every evaluation, in `stageValueOrder`'s topological order, before the nodes reading it; it is never integrated (`buildWholeModelPlan` leaves it out of `WholeModelPlan::integrated`) and is written into its state at every accepted step's end. That is a **block lower triangular** solve of an instant system whose every block has one explicit unknown.
 
-Updates $u$ are constants within a step to both, as they are to Rates today. This is the form Konjugate's graph already has: every Rate state's derivative is the explicit sum of its parts, so $f$ is known, and every algebraic state contributes one residual to $g$.
+This proposal makes it general. The **instant system** of a compiled plan holds:
 
-**Index 1** means $\partial g / \partial z$ is non-singular: at any instant, given $x$, the constraints determine $z$ (the implicit function theorem), so the DAE is an ordinary differential equation $\dot x = f(x, z(x, t), t)$ in disguise. Its index is 1 because one differentiation of $g$ gives $\dot z$.
+- **unknowns**: every stage-value output, and every algebraic state;
+- **equations**: for a stage-value output $y$, $y - h(\text{inputs})$, with $h$ its FMU's evaluation (explicit: it can be evaluated on its own); for an algebraic state, its residual, the sum of every part reaching it (implicit).
 
-**Why index 1 first.** It is most of what the table above needs outside mechanics. Every method can solve it with no change to what a step is. Its consistent initialisation is a single solve for $z$ with $x$ given. And it needs no symbolic differentiation, which Konjugate does not have yet ([Integrators, Jacobians](integrators.md#jacobians-for-rodas4) plans it as stage 4). Higher index needs all of that, plus decisions (which states stay states, how drift is removed) that index 1 does not.
+It is compiled once, beside `stageValueOrder` (a new `engine/src/instantSystem.cpp` with `engine/include/instantSystem.hpp`, called from `compileExecutionPlan`):
 
-**Implicit ODEs are covered too.** A body with a configuration-dependent mass matrix, $M(x)\,\ddot q = F$, is written with an algebraic state $a$ for the acceleration: $\dot v = a$ as a Rate, and $0 = M(x)\,a - F$ on $a$. It is index 1 whenever $M$ is non-singular.
+1. **Incidence.** A row per equation, a column per unknown, an entry where the equation reads that unknown at the instant: through a binding of an equation part (the compiled bindings already list them), a version 2 program's declared dependencies (without them, every input), or an FMU output's `dependsOn` (FMI 2.0 `<Outputs>` dependencies, FMI 3.0 `<Output dependencies>`; none declared means every input). Reads through another unknown are not expanded: they are entries.
+2. **Matching.** A maximum matching of equations to unknowns (augmenting paths, in state order, so it is the same every time). An explicit output is matched to itself. A perfect matching means the system is structurally non-singular: index 1.
+3. **Blocks.** The strongly connected components of the matched graph (Tarjan's algorithm), in dependency order. A block of one explicit output is evaluated as today, by the same `evaluateNode` call in the same order, so **a model without a ring or an algebraic state gets exactly today's plan and bits**; the new code is not reached. Every other block is a **Newton block**.
+4. **Tearing**, for blocks of explicit outputs only: the fewest outputs (in state order, greedily) whose removal leaves the rest in an order; Newton iterates on those, the others evaluated in order inside each residual, as OpenModelica tears its loops. Blocks with implicit residuals are not torn in the first stages.
+
+`applyStageValues` becomes `applyInstantSystem` (the old name kept as its path for explicit blocks), called everywhere `applyStageValues` is called today: `withStageValues`, `switchingValues`, `afterGlobalStep`, `applyInstant`'s `stagedOf`, the sensitivity tracker's `stageValuesMoved`, `evaluateExactJacobian`'s callers. Nothing else in a step changes.
+
+### Newton blocks
+
+- **Residual**: for a torn explicit block, $r = y_t - h_t(y_t)$ over the tear outputs, the others evaluated in order; for an implicit block, the residuals' sum of parts, each part evaluated as the stage executor evaluates it (an equation by its compiled program, a version 2 program by `evaluate()`, an FMU by its driver).
+- **Jacobian of the block**, $\partial r / \partial z$: exact where every part reading a column gives derivatives (an equation by `differentiateExpression`, a version 2 program by its `jacobian()`, an FMU by its directional derivatives of outputs by inputs, taken through each binding's transform as `StageValueLink` does), else central differences of the part alone (`nodeDerivativesAt`'s rule, step $\sqrt[3]{\varepsilon}\max(|v|, 1)$). An FMU whose derivatives `compareNodeDerivatives` found wrong at the run's start (`distrustNodeJacobian`) is differenced here too.
+- **Linear solve**: `DenseLu` up to `stiffDenseLimit` unknowns, `SparseLu` with `minimumDegreeOrder` above, worked out once per block at compile; a pivot that is zero or not finite is a singular block, said by name.
+- **Guess and Jacobian kept from the last accepted point.** Each solve starts from the block's values at the last accepted step (at a global step, the values in the state vector, which a checkpoint holds) and uses the block's Jacobian factorised there, refreshed only through the accepted-step hook (`acceptedStep` in `events.hpp`), which only accepted steps reach. So every solve is a pure function of its time, its Rate states and the last accepted point: the extra evaluations a run with sensitivities, `jacobian: "check"`, the stability pass or event location's bisection makes cannot change what any other evaluation gives, and a run with sensitivities keeps the bits of one without, as [Tuning gradients](tuningGradients.md) requires. If Newton contracts too slowly with the kept Jacobian (a ratio above 0.5 between successive corrections), the Jacobian is refreshed at the iterate for that solve only, and not kept.
+- **Converged** when the correction's weighted root-mean-square norm, each unknown scaled by its absolute tolerance plus the relative tolerance times its size, is below 0.01 under Adaptive and Stiff (so the solve's error stays two orders under the step's), or with relative $10^{-10}$ and each state's own absolute tolerance (else $10^{-10}\max(1, |z|)$) under Euler and Runge–Kutta 4; a run configuration may set `constraints: { tolerance, iterationLimit }`.
+- **The last evaluation is at the accepted iterate**, so the values written are the parts' values at that point, and the FMU driver's memo, which keeps the last point it was asked at, holds it: the executor's evaluation of the FMU's rates at the same inputs asks the FMU nothing more.
+- **Limits**: 50 iterations a solve, 200 at a start or after a jump, with a backtracking line search at a start and after a jump.
+- **Failure**: under Adaptive and Stiff a solve that fails throws `StageRejected` (`rodas4.hpp`), and the method rejects the step and tries a smaller one, as for a program's `OutOfDomain`; at a step's start, or under a fixed-step method, the run stops, keeping the samples it has, with a failure naming the block. A run never carries on with an unmet constraint.
+
+### Determinism and backends
+
+Blocks are solved on the calling thread before the stage's executor runs, exactly where `applyStageValues` runs now, with every sum in a fixed order; so the serial, thread-pool and partitioned backends at every worker count give the same bits, as they do for stage values. FMU calls keep the rule Model Exchange import set (one call at a time per loaded library). Evaluating a large block's residual parts on the executor's workers is left for later, if a large network shows the serial solve dominating.
+
+## Loops between Model Exchange FMUs
+
+### What is solved
+
+The ring `stageValueOrder` refuses today is a Newton block of explicit outputs. With the instant system:
+
+- **Matching and tearing** as above: a plant with feedthrough and a proportional controller with feedthrough, in a ring, is one block torn at one output (the plant's, the first in state order), the controller's output evaluated from it inside the residual.
+- **The block's Jacobian** is $I - \partial h / \partial y$ through the tear, from each FMU's directional derivatives of outputs by inputs (the driver's `jacobian()` already gives these rows), else differences of each FMU's evaluation. FMI allows an importer to set continuous inputs and read outputs as often as it likes in continuous-time mode and in event mode, so every iterate is a permitted call.
+- **The Stiff Jacobian** extends `StageValueChain`: a chain whose output lies in a block gets its columns from the block, $\partial y / \partial x = (I - h_y)^{-1} h_x$, solved with the block's factorisation, exact when every FMU in the block gives derivatives.
+- **Discrete outputs** (variability discrete) change only in event mode; between events they are constants and add no entry, so a loop through one is solved only at events (below).
+- **Under Euler node by node**, a ring is solved where its outputs are worked out today: at each global step's end in `afterGlobalStep`, held through the next step.
+
+Lifting the refusal changes no file's numbers: no saved model with such a ring has ever run.
+
+### Events, initialisation and checkpoints
+
+- **At an instant** (`applyInstant`), each round first solves the instant system at the round's states, so every FMU's update loop reads inputs that agree with the others' outputs; an FMU whose update changes a discrete output or a state makes the next round solve again, under the existing rounds and cascade limit (`modelExchangeEventsEndless`). This is [FMI Model Exchange](modelExchange.md) question 2's one-round rule, with the loop solved at the start of each round.
+- **At the start**, an FMU is in event mode right after `exitInitializationMode`, so the ring is solved there, by the start's damped Newton, before the first indicators are read. Solving it inside initialization mode, which some FMUs do not answer well, is not attempted.
+- **Checkpoints** hold the outputs as states, as now; the guess and the factorisation are rebuilt from the restored point, so a continued run gives the uninterrupted run's bits. Nothing joins `solver_state`.
+
+### What stays as it is
+
+A Co-Simulation FMU or a version 1 program can only be stepped or held ([Integrators, Nodes that cannot take stages](integrators.md#nodes-that-cannot-take-stages-fmus-and-stateful-node-providers)): its outputs are constants within a step, so a loop through one is closed once a step (Jacobi), as today, and is never a Newton block. Where such a part is the only route from a constraint to its unknown, the model is refused by name (`constraintThroughHeldPart`, below), offering **Use Model Exchange** for an FMU that offers it and **Convert to version 2** for a program.
+
+### Messages
+
+| Code | When | What it says (example) |
+| --- | --- | --- |
+| `modelExchangeLoop` (run summary line) | a model has a loop of FMU outputs | "The outputs of 'Plant' and 'Controller' depend instantly on each other; Konjugate solves them together at every stage (1.4 tries each on average)." |
+| `modelExchangeLoopDidNotConverge` (run failure) | Newton did not solve a loop within its limit | "At t = 1.20 s the outputs of 'Plant' and 'Controller' could not be made to agree: 'Plant'.y was still 0.003 off after 50 tries. The FMUs may have no consistent outputs here; try smaller steps, or run one of them in Co-Simulation." |
+| `modelExchangeLoopSingular` (run failure) | the loop's matrix cannot be factorised | "The outputs of 'A' and 'B' pass each other's values straight through, so nothing decides them (at t = 0 s). Put a gain, a state or another FMU in the loop, or run one of them in Co-Simulation." |
+
+`engine.failure.modelExchangeRing` is retired with its message, kept in the locale files for older results.
 
 ## Writing a constraint on the graph
 
 ### The choices, weighed
 
-| | A third kind of state, $0 = \sum$ (recommended) | A constraint relationship | A free-standing equation, $0 = \dots$, as an entity or a node of its own |
+| | A third kind of state, $0 = \sum$ (recommended) | A constraint relationship | A free-standing equation |
 | --- | --- | --- | --- |
-| Where the unknown lives | it is the state the equation is written on | nowhere: a multiplier must be added somewhere | nowhere: unknowns must be named separately |
-| Square system | by construction: one residual per algebraic state | only if unknowns are counted against relationships | only by a global count, so "too many equations" and "too few unknowns" become new errors |
-| Conservation at a junction | the bidirectional rule already gives it | needs a new summing rule | needs the sum written out by hand at every junction |
-| Constraints among more than two nodes (a fraction sum, a junction of five pipes) | yes | no: a relationship has two ends | yes |
-| Fits one equation per state ([One editor](unifiedEntityEditors.md)) | yes: a new left side | no: an equation with no state | no: an equation with no state |
-| Engine and file | one new value of `kind` | a new relationship kind with its own rules | a new top-level entity, a new binding scheme |
+| Where the unknown lives | it is the state the equation is written on | nowhere: a multiplier must be added | nowhere: unknowns named separately |
+| Square system | by construction | only by counting | only by a global count, with "too many equations" as a new error |
+| Conservation at a junction | the two-way rule already gives it | a new summing rule | the sum written out at every junction |
+| More than two nodes | yes | no: a relationship has two ends | yes |
+| One equation per state | yes: a new left side | no | no |
+| Engine and file | one new value of `kind` | a new relationship kind | a new top-level entity |
 
-**Recommendation: a third kind of state.** Everything else in Konjugate is "a state, and the sum of what reaches it"; an algebraic state keeps that shape and changes only what the sum means.
+**Recommendation: a third kind of state.** Everything in Konjugate is "a state, and the sum of what reaches it"; an algebraic state keeps that shape and changes only what the sum means.
 
 ### A third kind of state
 
-A state with `kind: "algebraic"` is an unknown. Its equation is written
+A state with `kind: "algebraic"` is an unknown; its equation is $0 = \sum_j f_{ij} + s_i$, every part reaching it (its node's own part, each relationship's part with its sign at either end of a two-way relationship, a version 2 program's output, an FMU output bound to it) summed into its residual. **The state an equation is written on is bookkeeping, not causality**: a capacitor's current $i_C$ may carry $0 = v_p - v_n - u_C$, which does not contain $i_C$; the matching decides which unknown each residual determines. Writing each residual on a state guarantees the counts agree and gives every residual a home on the canvas, a name in a message and a column in the results. **The residual's unit is its parts' unit**: a junction's voltage (V) carries a residual in amperes; the validator says so where parts disagree.
 
-$$0 = \sum_j f_{ij} + s_i$$
+### The diode clamp
 
-with every part that reaches it -- its node's own part, each relationship's part (with its sign at either end of one running both ways), a program's output -- summed into its residual. At every instant at which it is needed, every algebraic state in a block is found together, so that every residual in the block is zero.
+A source $V_s = A\sin(2\pi f t)$ through $R_1$ into a junction $V$, a diode from the junction to ground, and $R_2$ from the junction to a capacitor $u_C$:
 
-**The state an equation is written on is bookkeeping, not causality.** The equation on $z_i$ need not contain $z_i$: a capacitor's current $i_C$ carries the equation $0 = v_p - v_n - u_C$, which does not contain $i_C$; the junction balance next to it does. The structural analysis decides which unknown each equation determines (the matching, below); writing each residual on a state only guarantees that the counts agree and gives every residual a home on the canvas, a name in a message and a place in the results.
+| Node | State | Kind | Equation |
+| --- | --- | --- | --- |
+| Junction | $V$ | algebraic | $0 = \frac{V_s - V}{R_1} - I_s\left(e^{V/V_T} - 1\right) - \frac{V - u_C}{R_2}$ |
+| Capacitor | $u_C$ | Rate | $\frac{du_C}{dt} = \frac{V - u_C}{R_2 C}$ |
 
-**The parts' units are the residual's.** A junction's voltage (V) carries a residual in amperes, a rod's force (N) a residual in square metres. The residual's unit is the parts' common unit, shown on the state's line, and the validator says so where parts disagree, as it already checks units elsewhere.
+The junction's own part is the first two terms (the source branch and the diode); the third is $R_2$'s relationship, running both ways between Junction and Capacitor, subtracted at the junction and added, divided by $C$ through its second part, at the capacitor. One residual, one unknown, a block of one with a nonlinear residual: Newton at every stage, usually one or two iterations from the last accepted $V$. OpenModelica 1.28 reports exactly this structure for the same model ("torn nonlinear Equationsystem", one residual variable, $V$), checked in this revision.
 
 ### Kirchhoff on the graph
 
-A source $V(t)$ driving a resistor $R$ and a capacitor $C$ in series, drawn as its schematic:
+A source $V(t)$ driving a resistor and a capacitor in series, drawn as its schematic: Junction 1 and 2 carry voltages $v_1$, $v_2$ (algebraic, balances of the currents reaching them); Ground carries $v_0$ and $i_0$ ($0 = v_0$ and its balance); the Source carries $i_S$ with $0 = v_1 - v_0 - V(t)$; the Capacitor carries $u_C$ (Rate) and $i_C$ with $0 = v_2 - v_0 - u_C$. The resistor is one two-way relationship whose part $\frac{v_1 - v_2}{R}$ enters Junction 2's balance and leaves Junction 1's. A pin is a relationship with two parts ([Rates and updates, Terms](ratesAndUpdates.md#terms)): the component's current into the junction's balance, the junction's voltage into the component's equation; it is Modelica's `connect()` drawn as an edge. Six residuals, six unknowns, a perfect matching: index 1. The library's Ground, Voltage source, Resistor, Capacitor and Inductor templates hide this bookkeeping.
 
-| Node | State | Kind | Equation | Parts from |
-| --- | --- | --- | --- | --- |
-| Junction 1 | $v_1$ | algebraic | $0 = i_S - \frac{v_1 - v_2}{R}$ | Source's pin; Resistor |
-| Junction 2 | $v_2$ | algebraic | $0 = \frac{v_1 - v_2}{R} - i_C$ | Resistor; Capacitor's pin |
-| Ground | $v_0$ | algebraic | $0 = i_C - i_S + i_0$ | Capacitor's and Source's pins; its own $i_0$ |
-| Ground | $i_0$ | algebraic | $0 = v_0$ | its own |
-| Source | $i_S$ | algebraic | $0 = v_1 - v_0 - V(t)$ | its own; its pins |
-| Capacitor | $u_C$ | Rate | $\frac{du_C}{dt} = \frac{i_C}{C}$ | its own |
-| Capacitor | $i_C$ | algebraic | $0 = v_2 - v_0 - u_C$ | its own; its pins |
+### A driven linkage, rigid
 
-- **The resistor is one relationship running both ways** between Junction 1 and Junction 2. Its part, $\frac{v_1 - v_2}{R}$, is added to Junction 2's balance and subtracted from Junction 1's, which is the current leaving one and entering the other. Nothing new is needed: this is how a bidirectional relationship already works.
-- **A pin is a relationship with two parts** ([Rates and updates, Terms](ratesAndUpdates.md#terms): "a relationship may carry several terms, each into a state at either end"): it carries the component's current into the junction's balance and the junction's voltage into the component's equation. It is Modelica's `connect()`, an across variable and a flow variable, drawn as an edge.
-- **Six residuals, six unknowns, one Rate state.** The matching pairs $0 = v_0$ with $v_0$, $0 = v_1 - v_0 - V$ with $v_1$, $0 = v_2 - v_0 - u_C$ with $v_2$, and the three balances with $i_S$, $i_C$ and $i_0$; it exists, so the circuit is index 1.
-- **The library hides the bookkeeping.** "Ground", "Voltage source", "Resistor", "Capacitor" and "Inductor" are templates ([Component library](componentLibrary.md)); a person places them and draws the wires. The pin relationships are what "connect" makes between a component and a junction.
+The four-bar with its crank driven: the crank pin $B$ moves on its circle (Rate states, as now), the coupler-rocker pin $C$ carries $x_C$, $y_C$ as algebraic states, with residuals $(x_C - x_B)^2 + (y_C - y_B)^2 - L_{BC}^2$ and $(x_C - x_D)^2 + (y_C - y_D)^2 - L_{DC}^2$. Two residuals, two unknowns, non-singular away from the linkage's dead points (a crank-rocker driven by its crank has none): index 1. The rods then hold to the solve's tolerance, where they drift 2.6 % today. Newton keeps to the assembly branch the start values choose (the example's start is on its branch to $10^{-4}$). What this does not give is the rods' forces or a pin with mass moved by them; that is the index-3 dynamics, after reduction.
 
-### A rigid rod
+### A fixed sum of fractions, and implicit rates
 
-A pendulum in Cartesian coordinates: a bob with Rate states $x, y, v_x, v_y$ and an algebraic state $\lambda$, the rod's tension per unit length.
+A mixture with Rate states $x_1$, $x_2$ and an algebraic $x_3$ whose own part is $1 - x_1 - x_2 - x_3$: index 1, found at each stage, so a reaction reading $x_3$ keeps the method's order where an Update would hold it. A body with a configuration-dependent mass matrix, or capacitors coupled through junctions (the Cauer filter), is written with an algebraic state $a$ for each rate: $\dot v = a$ as a Rate, $0 = M(x)\,a - F$ on $a$, index 1 while $M$ is non-singular; this replaces the benchmark's hand-inverted capacitance matrix.
 
-$$\dot v_x = -\frac{\lambda x}{m}, \quad \dot v_y = -\frac{\lambda y}{m} - g, \qquad 0 = x^2 + y^2 - L^2 \ \text{(on } \lambda\text{)}$$
+## In the app
 
-The residual on $\lambda$ does not contain $\lambda$, nor do its first derivative ($2(x v_x + y v_y)$); the second does. It is index 3. The structural analysis finds this from the bindings alone, and in the first stage the validator refuses it by name ([Diagnostics](#validation-structural-analysis-and-diagnostics-in-plain-words)); in the reduction stage it is differentiated twice and kept on both constraints by projection. A rigid joint between two bodies is a small joint node carrying the multiplier, with relationships to both bodies; the library's "Rigid rod" and "Revolute joint" templates make it.
+### The editor
 
-### A fixed sum of fractions
+`stateOrderControl` gains one line, between the Rate and the greyed second derivative:
 
-A mixture node with Rate states $x_1$, $x_2$ (driven by reactions) and an algebraic $x_3$ with the node's own part $1 - x_1 - x_2 - x_3$: index 1, found at every stage, so a reaction rate that reads $x_3$ keeps the method's order. Written as an Update, $x_3 = 1 - x_1 - x_2$, it gives the same samples, but Rates read it held through the step.
-
-### In the editors
-
-[One editor for nodes and relationships](unifiedEntityEditors.md) makes a state's left side its kind, chosen from a control that lists the left sides as math. The list gains one line:
-
-- $x =$ "its value, set each step" (an Update)
-- $\frac{dx}{dt} =$ "how fast it changes" (a Rate)
-- $0 =$ "found at every instant so that this equation holds" (algebraic)
+- $x =$ "its value, set each step"
+- $\frac{dx}{dt} =$ "how fast it changes"
+- $0 =$ "found at every instant so that this holds"
 - $\frac{d^2x}{dt^2} =$, greyed until the engine has it
 
-The equation reads $0 = \frac{v_1 - v_2}{R} \;\boxed{-\,i_C}$ with its own part typed in and every other part a chip, exactly as for the other kinds. The state's line reads "Voltage · v · found at every instant, starts near 0 V", and under the equation one line says which unknowns it is found with: "solved with 5 others ›", opening the block's view (below). A state whose residual must be differentiated says so in the same place once reduction exists ("differentiated twice to find λ ›"). A relationship's card shows its parts in the balances they land on, read-only on the left side as for every kind. Choosing $0 =$ in a file that says no kinds makes it say every state's kind, in one undoable step, as choosing either kind does today.
-
-The node's Numerics tab, under the substeps and the Updates setting, shows nothing new for a node with algebraic states; the run's settings hold the solve's tolerance ([Solving](#which-methods-solve-them)).
+Choosing it makes the state's equation read $0 = \frac{V_s - V}{R_1} - I_s(e^{V/V_T} - 1) \;\boxed{-\,R_2}$, the own part typed in and every other part a chip, as for the other kinds. The closed state line reads "Voltage · V · found at every instant, starts near 0.6 V"; under the equation one line names its block when it has others: "solved together with 3 others ›", which highlights the block on the canvas. Choosing $0 =$ in a file that says no kinds makes it say every state's kind, in one undoable step, as choosing either kind does now, and adds `requires` and the sentinel in the same step; removing the last algebraic state takes both out. A state set by a program or an FMU shows its "set by program ›" line as now; a program's output may land on an algebraic state's residual as a part (a chip), never set it.
 
 ### On the canvas
 
-- **A junction is drawn as a junction.** A node whose states are all algebraic and that has no Rate state of its own -- a circuit's junction, a pipe tee -- is drawn by the library's templates as a small dot rather than a box; it is still a node, opened and edited like any other. A hand-made node keeps its shape.
-- **Algebraic states are marked** on a node's state list on the canvas with "0 =", as Rates and Updates are by their left sides.
-- **Blocks are shown on request.** The block view (from "solved with 5 others ›", and from any finding about a block) highlights the nodes and relationships of the block and dims the rest, as a ring of settling Updates is highlighted today.
-- **Findings land on the canvas** like every other: on the node whose residual could not be met, the states it names highlighted.
+Algebraic states are marked "0 =" on a node's state list, as the other kinds are by their left sides. A library junction is drawn as a small dot; a hand-made node keeps its shape. A block is shown on request (from "solved together with ›" or a finding) by highlighting its nodes and relationships, as a settling ring is highlighted now.
 
 ### Entry points
 
-Following the rule that a feature is plainly named and reachable on a short path to a working result:
+- **The left side's $0 =$**, the one place a constraint is written by hand, in every node's Equations tab.
+- **The library** (stage 3): an "Acausal electrical" section (Ground, Junction, Resistor, Capacitor, Inductor, Voltage source, Current source, Diode) and a "Hydraulic network" section (Junction, Resistive pipe with Darcy–Weisbach and Colebrook–White, Tank, Pump curve); placing a Resistor between two junctions makes it, its pins and their parts in one undo step.
+- **Examples** (stage 3): "Diode clamp", the smallest model that needs a constraint, opening ready to run; and the four-bar linkage with rigid rods beside its spring version, its guide giving both rods' errors.
+- **A tutorial**, "A condition that holds at every instant", built on the diode clamp: write $0 =$, run, read the junction's voltage.
+- **Findings with an action**: `ringDidNotSettle` offers **Solve the ring at once** (stage 6, below); `constraintsMakeStiff` offers **Use Stiff**; `constraintIndexTooHigh` names the rewrite.
+- **FMU loops need no entry point**: they simply run, and the run's summary says so.
 
-- **The left side's control**, above: the one place a constraint is written by hand.
-- **The library**: an "Acausal electrical" section (Ground, Junction, Resistor, Capacitor, Inductor, Voltage source, Current source, Diode) and a "Hydraulic network" section (Junction, Pipe with Darcy–Weisbach and Colebrook–White, Tank, Pump curve), and, with reduction, "Rigid rod" and "Revolute joint". Placing a Resistor between two junctions makes it, its pins and their parts in one undo step.
-- **A finding's action**: a ring of Updates that did not settle (`ringDidNotSettle`) offers "Solve as constraints", which makes the ring's states algebraic with residuals $0 = \sum - x$, as one undoable step that the finding says changes the numbers (they become the instant's solution, read at every stage, rather than a step-late sweep).
-- **A tutorial**, "A circuit as you draw it", built on the acausal RLC benchmark model, once the tutorials list grows.
-- **Two examples**: the four-bar linkage with rigid rods beside its penalty version, and the pump suction line with incompressible junctions beside its artificial-compressibility version, each guide saying what changed and by how much.
+### The Run dialog and the run's summary
 
-## Validation, structural analysis and diagnostics in plain words
+Under Method, a model with algebraic states shows one line: "This model has conditions found at every instant. Every method meets them at each step; Stiff is usually fastest for circuits." The run's summary gains a Constraints line (`results.execution.constraints`): blocks, the largest, Newton iterations per solve, and refreshed Jacobians.
 
-### Structure from the bindings
+## Structural analysis and diagnostics in plain words
 
-The compiled plan knows, for every part, which states it reads ([Integrators](integrators.md#jacobians-for-rodas4)). So, at compile time and with no evaluation:
+At compile, with no evaluation, the instant system's incidence and matching (above) find, under the native validator (`engine/src/modelValidator.cpp`), on the flat graph after subsystems and components are expanded:
 
-1. **The incidence of the algebraic system**: a bipartite graph with a row per residual (per algebraic state) and a column per algebraic state, with an entry where a part reaching the row reads the column. A version 2 program's declared dependencies sharpen its rows ([Program SDK version 2, Jacobians](programSdkV2.md#jacobians-for-rodas4)); without them its output is taken to read every input.
-2. **A maximum matching** of rows to columns (augmenting paths, Duff's algorithm, in state order so it is the same every time). A **perfect matching** means the system is structurally non-singular: index 1, structurally.
-3. **Blocks**: the strongly connected components of the matched graph (Tarjan's algorithm), in dependency order (the block lower triangular form). Each block is solved on its own, the smallest first; a block of one equation linear in its unknown is solved in one Newton step, and most circuits split into small blocks.
-4. **If the matching is not perfect**, Pantelides' algorithm, specialised to the semi-explicit form: an unmatched residual is differentiated, which, because every Rate state's derivative is the explicit sum of its parts, means replacing each Rate state it reads by that state's parts. If the derivative reads an algebraic state the residual can be matched to, its index is 2; once more, 3. A residual that never reaches one, however often it is differentiated, is **redundant or inconsistent** (two voltage sources in parallel). Unknowns that no residual can reach are **undetermined** (a part of a circuit with no ground).
+- **an empty residual** (nothing reaches an algebraic state);
+- **undetermined unknowns** (no residual can reach them: a circuit without ground);
+- **redundant or inconsistent residuals** (no unknown left for them: two voltage sources in parallel);
+- **higher index**: an unmatched residual is differentiated structurally, each Rate state it reads replaced by what reaches that state (its equation is the explicit sum of its parts); if that reaches an unknown, index 2; once more, 3. This uses only the bindings.
 
-Structural non-singularity is necessary, not sufficient: a block can be singular at particular values (a linkage at a dead point). That is found at run time, when Newton's linear system cannot be factorised, and said by name.
-
-### What the validator and a run say
+Structural non-singularity is necessary, not sufficient: a block can be singular at particular values (a dead point), found at run time when the factorisation fails.
 
 | Code | When | What it says (example) |
 | --- | --- | --- |
-| `algebraicStateEmpty` | nothing reaches an algebraic state's equation | "Junction 3's voltage is found from its equation, but nothing is in it. Connect something to Junction 3, or give voltage a value or a rate." |
-| `constraintUndetermined` | algebraic states no residual can determine | "Nothing decides the voltages of Junction 3 and Junction 4: they are connected to the rest of the circuit only through each other. Is a ground missing?" |
-| `constraintRedundant` | residuals no unknown can satisfy, at any index | "Source A and Source B are connected in parallel: both fix the voltage between Junction 1 and Ground, so their equations can only both hold if they agree. Remove one, or put a resistance between them." |
-| `constraintIndexTooHigh` | index above 1, while reduction is not built | "Rod length fixes Bob's x and y, but only a force changes a position, and only through a speed: nothing at an instant can make this equation true. Write the pendulum in its angle, or make the rod a stiff spring (as the four-bar linkage example does)." |
-| `constraintDifferentiated` (information) | index above 1, reduced | "Rod length is met through its second derivative, which finds λ; Bob's positions and speeds are put back on the rod after every step." |
-| `constraintNotDifferentiable` | a residual that must be differentiated has a program's part | "Rod length must be differentiated to find λ, but Rod model's part is a program, which Konjugate cannot differentiate. Write it as an equation." |
-| `constraintThroughOlderProgram` | the only route from a residual to its unknown is an older (version 1) program | "Junction 2's balance reaches its voltage only through Pump (an older program), which is evaluated once a step and held: its output cannot follow the voltage within the step. Convert Pump to the current program format." |
-| `constraintThroughFmu` (information) | an imported FMU's input reads an algebraic state and its output lands on that state's block | "Valve.fmu reads Junction 2's pressure and adds to its balance; an imported FMU steps on its own, so this loop is closed once a step, not at every instant." |
+| `algebraicStateEmpty` | nothing reaches an algebraic state | "Junction 3's voltage is found from its equation, but nothing is in it. Connect something to Junction 3, or give voltage a value or a rate." |
+| `constraintUndetermined` | unknowns no residual decides | "Nothing decides the voltages of Junction 3 and Junction 4: they reach the rest of the circuit only through each other. Is a ground missing?" |
+| `constraintRedundant` | residuals no unknown is left for | "Source A and Source B both fix the voltage between Junction 1 and Ground, so their equations can only both hold if they agree. Remove one, or put a resistance between them." |
+| `constraintIndexTooHigh` | index above 1, until reduction is built | "Rod length fixes Bob's x and y, but only a force changes a position, and only through a speed: nothing at an instant can make this equation true. Write the pendulum in its angle, or drive the linkage so its positions are found from its rods." |
+| `constraintThroughHeldPart` | the only route from a residual to its unknown is a version 1 program or a Co-Simulation FMU | "Junction 2's balance reaches its voltage only through Pump.fmu, which steps on its own and is held through the step: its output cannot follow the voltage. Use Model Exchange for Pump.fmu." (or "Convert Pump to the current program format.") |
 | `constraintUnitsDiffer` | parts of one residual in different units | "Junction 2's balance adds amperes (Resistor) to volts (Capacitor's pin)." |
-| `constraintBlockLarge` (information) | a block of more than a few hundred unknowns | "Junctions 1 to 400 are solved together as one system of 400 equations; this is the run's largest cost." |
-| `constraintStartInconsistent` | fixed start values that cannot meet a constraint | "Rod length is 0.3 m² off at the start: x = 1 m and y = 0.5 m are not on a rod of 1 m. Change one of them, or let Konjugate adjust one (starts near)." |
-| `constraintStartAdjusted` (information) | starting values marked "starts near" were changed to meet the constraints | "To meet Rod length at the start, Bob's y was moved from −0.9 m to −0.866 m." |
-| `constraintDidNotConverge` (run finding) | Newton did not meet a block within its limit | "At t = 2.31 s Junctions 1–4 could not be found: Junction 3's balance was still 0.02 A off after 50 tries. The circuit may have no solution here, or it may need smaller steps." |
-| `constraintSingular` (run finding) | a block's linear system could not be factorised | "At t = 0.84 s the linkage's equations stopped determining Joint C's force: the linkage is at a position where it can move without anything moving it (a dead point)." |
-| `constraintsMakeStiff` (run finding) | an explicit method's steps are limited by the constraints' fast dynamics | "This model is stiff where its constraints meet its capacitors: Runge–Kutta 4 needs very small steps here. Use Stiff." with "Use Stiff" |
+| `resetOnAlgebraicState` | a reset sets an algebraic state | "Junction 3's voltage is found at every instant, so a reset cannot set it. Reset a state it depends on instead." |
+| `algebraicStartTuned` | tuning lists an algebraic state's start | "Junction 3's voltage is found at every instant; its start value is only where the search begins. Tune what it depends on instead." |
+| `constraintBlockLarge` (information) | a block of more than a few hundred unknowns | "Junctions 1 to 400 are solved together as one system of 400 equations at every stage; this is the run's largest cost." |
+| `constraintStartFailed` (run failure) | the start's solve did not converge | "Konjugate could not find Junctions 1–4's voltages at the start: Junction 3's balance was still 0.02 A off after 200 tries. Check the start values, which are where the search begins." |
+| `constraintDidNotConverge` (run failure, or a rejected step under Adaptive and Stiff) | Newton did not meet a block | "At t = 2.31 s Junctions 1–4 could not be found: Junction 3's balance was still 0.02 A off after 50 tries. The circuit may have no solution here, or it may need smaller steps." |
+| `constraintSingular` (run failure) | a block's matrix could not be factorised | "At t = 0.84 s the linkage's equations stopped deciding Pin C's position: the linkage is at a point where it can move without anything moving it (a dead point)." |
+| `constraintsMakeStiff` (run finding) | an explicit method's steps are limited by what the constraints leave | "This model is stiff where its constraints meet its capacitors: Runge–Kutta 4 needs very small steps here." with **Use Stiff** |
 
-Each finding names states, nodes and relationships by their names and short names, never by ids, highlights them on the canvas, and opens the block's view. The checks are the native validator's (`engine/src/modelValidator.cpp`), on the flat graph, so subsystems and components are checked after expansion as everything else is.
+Each finding names states, nodes and relationships by their names, never ids, highlights them, and shows the block. Every code has a locale key with its values as arguments, as the existing findings do, drafted in the nine languages and marked unreviewed.
 
-## Higher index: refuse first, then reduce
-
-### Why refuse first
-
-A higher-index model handed to a solver that expects index 1 does not fail cleanly: Newton's matrix is singular, or a method loses its order, or a constraint drifts slowly away. A refusal that says why, and what to write instead, is better than any of those. The refusal also costs nothing that reduction needs, so it can ship with index 1.
-
-### How to reduce
-
-**Pantelides' algorithm** finds which constraints to differentiate and how many times (above). Two ways then exist to integrate what results.
-
-| | Differentiate and project (recommended first) | Dummy derivatives (Mattsson and Söderlind, 1993) |
-| --- | --- | --- |
-| Idea | integrate the index-1 system formed by the most-differentiated constraints (the pendulum at acceleration level: $\lambda$ found from $\ddot g = 0$); after each accepted step, move the states the least distance, weighted by their tolerances, back onto every original and intermediate constraint ($g = 0$, $\dot g = 0$) | keep every constraint and its derivatives as equations; demote as many differentiated states to algebraic ("dummy") as there are extra equations, so the system is index 1 and square with no drift |
-| What must be chosen | nothing | which states to demote; for the pendulum $x$ or $y$, and the right choice changes as the pendulum swings (dynamic state selection) |
-| Where it acts | at step boundaries, like an Update; deterministic | inside the step; switching the selection is an event with re-initialisation |
-| Drift | removed at every accepted step; within a step $O(h^{p+1})$ | none |
-| Order | kept (Hairer, Lubich and Roche; Ascher and Petzold, coordinate projection) | kept |
-| Cost | one small Gauss–Newton solve per accepted step per reduced block | a larger algebraic block at every stage, plus the switching |
-| What Modelica tools do | used in multibody codes | what Dymola and OpenModelica do, with tool-specific switching rules |
-
-**Recommendation: differentiate and project first.** It needs no state selection and no switching, which is where Modelica tools differ most and fail most visibly; it acts at the step boundary, where Konjugate already changes states (Updates, live control, a twin's replaced states), so determinism, checkpoints and the live session follow; and its order is a known result. Dummy derivatives are kept for later, if the MSL comparisons find a model that projection handles badly (a long run where per-step projection costs too much, or a model whose constraints must hold exactly within steps). **Baumgarte stabilisation** is not proposed: its feedback gains are tuning knobs and make the system stiff, the very things the penalty spring has today.
-
-Reduction needs **symbolic differentiation** of the residuals, which [Integrators](integrators.md#jacobians-for-rodas4) plans as its stage 4 (analytic Jacobians from MathJSON). So reduction comes after that, and a constraint with a program's part that must be differentiated is refused by name (`constraintNotDifferentiable`).
-
-## Consistent initialisation
-
-**Index 1.** Before the first step, with every Rate state at its start value and every Update at its, each block is solved for its algebraic states, using their stored `initialValue` as Newton's first guess. The stored value of an algebraic state is a guess, as a settling Update's stored initial value is a placeholder today. Initialisation uses damped Newton with a larger iteration limit than a step, since the guess may be far off. If it fails, the run does not start, and `constraintDidNotConverge` says which block and how far off it was.
-
-**Fixed and guessed start values.** A Rate state's start value is fixed: it is what the person said. A person may mark it **starts near** (a toggle on the state's opened line, beside ◎), and it becomes a guess the initialisation may move. Needed for index 1 only when a person wants a constraint to choose a Rate state's start; needed often after reduction, where hidden constraints restrict Rate states too ($x v_x + y v_y = 0$ for the pendulum). Fixed values that cannot meet the constraints are refused (`constraintStartInconsistent`), never quietly moved; values marked "starts near" are moved the least distance that meets them, and the run says so (`constraintStartAdjusted`). Over- and under-determined starts (more fixed values than the constraints allow; fewer than they need) are found by the same matching, at the derivative level, and said by naming the states to free or to fix.
-
-**Several solutions.** A quadratic constraint can be met in more than one way (a four-bar assembled in either of its two modes, a circuit with a tunnel diode). Newton finds the solution nearest its guess, and keeps following it from step to step; the help says so, and a person chooses the branch by the start values.
-
-**When values jump.** Algebraic states are found again, from the values just before as guesses:
-
-- **after the Updates are replaced** at the end of every global step (the update phase is a jump in the constants the constraints read);
-- **after a live parameter set** or a scheduled parameter lands, before the next step;
-- **after a checkpoint is restored**: the stored algebraic values are the guesses, and since they were consistent the solve returns them to the bit (it checks the residual and takes no Newton step when it is already met);
-- **after a live twin's rewind with states replaced** ([Live engine session](liveEngineSession.md)): measured states are fixed, and, after reduction, unmeasured Rate states in a reduced block are projected;
-- **for every member of the state estimator** ([State estimator](stateEstimator.md)) after its correction: algebraic states are not filter states (they are functions of the Rate states), so they are never corrected directly, only found again.
-
-## Which methods solve them
+## Methods
 
 ### The rule
 
-**Algebraic states are found wherever Rate states are evaluated.** Whatever the method, every evaluation of $f$ is preceded by the solve of $g = 0$ for $z$ at the same Rate state values, so every Rate reads algebraic states consistent with what it reads of the Rate states. For a whole-model method this is every stage; for Euler node by node, every substep of a block that lies within one node, and the step's start for one that spans nodes (held through the step, as other nodes' states are).
+**The instant system is solved wherever the Rate states' derivatives are evaluated**, at the same time and Rate states, so every Rate reads unknowns consistent with what it reads of the Rate states. Updates are held through the step to both, as they are to Rates now. Within a global step from $t$ to $t + h$: every state is read at $t$, the unknowns consistent there; the Rate states are integrated, the system solved at every stage; at $t + h$ it is solved from the Rate states reached; the Updates are replaced, reading Rate states and unknowns at $t + h$; and the system is solved once more with the new Updates (as `afterGlobalStep` works out stage values again after the Updates, `restage`). These values are sampled, checkpointed and read by the next step.
 
-Within a global step, from $t$ to $t + h$:
+### Per method
 
-1. every state is read at $t$; the algebraic states are consistent there (from the end of the previous step);
-2. Rate states are integrated, the algebraic states found at every stage (or substep, above), Updates held at $t$;
-3. the algebraic states are found at $t + h$ from the Rate states reached and the Updates at $t$ (for a stiffly accurate method, the last stage gives them);
-4. Updates are replaced, reading Rate and algebraic states at $t + h$, as Rates and updates says;
-5. the algebraic states are found once more, with the new Updates; these are the values sampled, checkpointed and read by the next step. After reduction, projection runs here too.
-
-An Update that reads an algebraic state whose residual reads that Update is a ring that goes round once per step, as every ring through an Update does; validation names it (`updatesRing` gains algebraic states in what it lists).
-
-### Methods
-
-| Method | How it solves index 1 | Cost | Order |
+| Method | How it takes constraints | Order | Built in |
 | --- | --- | --- | --- |
-| **Euler, node by node** (default) | Newton at each substep for a block within one node; at the step's start for a block spanning nodes, held through the step | one block solve per substep (local) or per global step (spanning) | first order, as today; coupling through a spanning block first order in $H$ |
-| **Semi-implicit node** | as above, solved once at each substep's start; the node's states then updated in order | as above | first order; a constrained mechanism loses the symplectic property (RATTLE is left out) |
-| **Runge–Kutta 4** | Newton at every stage (the state-space form: RK4 applied to $\dot x = f(x, z(x), t)$) | four block solves a step, each warm-started from the previous stage | 4, provided Newton's tolerance is below the step's error; the solve's tolerance is set from it |
-| **Dormand–Prince 5(4)** | Newton at every stage; error estimated on Rate states only (algebraic states are functions of them); a solve that fails rejects the step | six or seven block solves a step | 5 |
-| **Rodas4** | the DAE directly, in mass-matrix form, $M\dot y = F(y)$ with $M = \mathrm{diag}(I, 0)$: algebraic rows enter the factorised matrix $M/(h\gamma) - J$; no Newton iteration within the step | one Jacobian (now including the algebraic rows and columns) and one factorisation a step | 4 for index 1 (RODAS was built to keep it); stiffly accurate, so the step's end meets $g = 0$ to the method's error |
-| **BDF** (planned) | the DAE directly, as DASSL does | Newton on the corrector, Jacobian reused | variable; index 1, and index 2 with care |
+| **Euler, node by node** (explicit, semi-implicit, Verlet) | blocks solved at each global step's end and held through the next step, as stage values are; a block whose unknowns and readers all lie in one node also at that node's substeps; Verlet and semi-implicit apply to the node's Rate states only, an algebraic state being no position or speed | first, as today | stage 1 (FMU loops), stage 2 |
+| **Runge–Kutta 4** | solved at every stage: RK4 applied to $\dot x = f(x, z(x, t), t)$ | 4, with the solve's tolerance below the step's error | stages 1, 2 |
+| **Dormand–Prince 5(4), Tsit5** | solved at every stage; the error estimated on Rate states only (unknowns are functions of them); a failed solve rejects the step; the last stage's solve at $t + h$ is reused by the next step (first same as last) | 5 | stages 1, 2 |
+| **Rodas4, Rodas5P** | state-space form: the method sees an ODE whose Jacobian is $f_x - f_z g_z^{-1} g_x$, assembled by the implicit function theorem from exact or differenced parts, and $f_t - f_z g_z^{-1} g_t$ for its time derivative where `exactTime` holds; the pattern (`makeStiffSystem`'s reads) expanded through blocks, as `stageReads` already expands through stage values | 4, 5 (Rosenbrock methods keep their order on an ODE with an exact Jacobian; the solve's tolerance two orders under the step's) | stages 1, 2 |
+| **BDF** | state-space form, its Newton on the Rate states with the same reduced Jacobian, kept across steps as now while it converges | variable, 1 to 5 | stages 1, 2 |
 
-**So no method is refused for index 1.** What is unsuitable is a mismatch of method and model, not of method and constraint: an index-1 model often comes from removing a fast time constant (a junction's capacitance) and the fast dynamics that remain make it stiff, and an explicit method then takes tiny steps or fails to converge at a stage. That is said with `constraintsMakeStiff` and "Use Stiff", and the Run dialog, when a model has algebraic states, says under Method: "This model has constraints. Every method meets them at each step; Stiff is usually fastest for circuits and networks."
+**No method is refused for index 1.** What can be unsuitable is method and model: removing a fast time constant often leaves a stiff model, and an explicit method then takes tiny steps; `constraintsMakeStiff` says so with **Use Stiff**.
 
-**Higher index, once reduced**, is index 1 plus projection, and every method takes it the same way; projection runs after every accepted step, and for Euler node by node after every global step. No method is ever given an unreduced index 2 or 3 system.
+### State-space form or mass matrix
 
-### Newton's method, in detail
+| | State-space form (recommended first) | Mass-matrix form in Rodas and BDF |
+| --- | --- | --- |
+| Idea | Newton for $z$ inside every evaluation; every method sees an ODE | algebraic rows enter the factorised matrix $M/(h\gamma) - J$ with $M = \mathrm{diag}(I, 0)$; no inner Newton |
+| Integrators | untouched, so exported headers and every number they give stay as they are | Rodas4, Rodas5P and BDF changed, with their exported C++ and Python ports |
+| Cost | an inner Newton at every stage (usually 1 or 2 iterations from the last accepted point, one for a linear block) | one larger factorisation a step, none inside stages |
+| Every method alike | yes | Stiff only; explicit methods still need the inner solve |
+| Robustness | a stage whose inner solve fails rejects the step | Rodas was designed for index 1 in this form; no inner failure |
+| What other tools do | Modelica tools' exported ME FMUs (solved inside the FMU) | DASSL, IDA, Julia's Rodas with a mass matrix |
 
-- **Per block, in block order**, warm-started from the block's last values (the previous stage, substep or step).
-- **The Jacobian** of the block's residuals with respect to its unknowns: coloured finite differences from the graph's structure ([Integrators](integrators.md#jacobians-for-rodas4)), analytic once MathJSON differentiation exists. It is recomputed at the start of every global step and reused within it (simplified Newton) while Newton contracts fast enough, recomputed when it does not; the rule is fixed and depends only on computed numbers, so it is deterministic and leaves no hidden state in a checkpoint.
-- **The linear solve** is Konjugate's own dense LU with partial pivoting, and sparse LU with a fill-reducing ordering for large blocks, the same code Rodas4 uses, run on one worker, with the ordering computed once.
-- **Converged** when the weighted norm of the Newton correction, scaled by each state's tolerance, is below a fraction of the step's error tolerance (for adaptive methods), or below a fixed tolerance (relative $10^{-10}$, absolute from the state's scale) for fixed-step methods; a run configuration may set `constraints.tolerance`.
-- **A limit on iterations** (default 50 a solve, 200 at initialisation; `constraints.iterationLimit`), with damping (a backtracking line search) at initialisation and after a jump.
-- **Failure**: under an adaptive method the step is rejected and shortened, as for `OutOfDomain` ([Program SDK version 2](programSdkV2.md#exceptions-and-non-finite-values)); under a fixed-step method the run stops, keeping the samples it has, with `constraintDidNotConverge`. A run never carries on with a constraint it could not meet, because the numbers after it would be wrong with nothing to say so.
+**Recommendation (accepted): state-space form for every method**, with the mass-matrix form decided by the measured checkpoint in stage 2 ([Performance](#performance)), not left open. It keeps one rule for every method, leaves the integrators and their exported copies byte for byte, and makes the bit-identity of existing models a matter of not reaching new code. Julia's Rodas5P with a singular mass matrix serves as an independent check of the numbers (below).
 
-## The graph architecture
+## Events and resets
 
-### Determinism
+- **Switching conditions reading an unknown** are evaluated with the instant system solved at the point event location asks for (the step's interpolant gives the Rate states; `switchingValues` solves in its own copy, as it works stage values out now). Unknowns are never interpolated.
+- **Resets may read unknowns** and may not set them (`resetOnAlgebraicState`).
+- **Consistent reinitialisation after a jump.** In `applyInstant`, each round's resets read the states and the unknowns just before it; after the round's resets and FMU updates are applied, the instant system is solved from the new Rate states, with the values just before as the guess and the start's damped Newton; the next round, and the indicators read again after the instant, see consistent values. At index 1 there is no choice to make: $z$ is a function of $x$, so a jump of $x$ moves $z$. Under Euler, node by node, the same at a substep's end for a block within the node, and at the global step for the others.
+- **Rounds and cascades**: an unknown that changes in a round counts as a change of what conditions read, under the existing limit.
+- **Crossings** ($x \nearrow 1$) on an unknown fire along the flow only, as on any value; a jump of an unknown caused by a reset is a jump, not a crossing, as for a Rate state.
+- **After reduction** (stage 7), a reset that jumps a constrained Rate state (a pendulum's speed) is followed by projection onto the hidden constraints, which is what an impact does.
+- **Structure that changes at events** (ideal diodes and switches) stays out.
 
-The rule that makes backends agree -- every evaluation reads an immutable snapshot, every reduction has a stable order, every node writes only its own states -- holds for the solve. The residual parts are evaluated in parallel, each entry written by one evaluation; the residual's norm and the Newton correction's are reduced in node order, as Dormand–Prince's error norm is; the factorisation and solve run on one worker with an ordering fixed at compile time; the Jacobian reuse rule depends only on those numbers. So every backend at every worker count does the same Newton iterations and gives the same bits. Across platforms, numbers differ by rounding, and rarely a rounding difference may change an iteration count; the benchmark compares platforms within tolerance.
+## Consistent initialisation
 
-### Partitions and parallel execution
+**Index 1.** Before the first step, with every Rate state at its start value, every Update at its, and every FMU in event mode after initialization, the instant system is solved block by block with damped Newton, each algebraic state's stored `initialValue` its first guess. An algebraic state's start value is a guess, as a settling Update's stored value is now. If the solve fails, the run does not start (`constraintStartFailed`). Rate states' start values are fixed; no constraint moves them at index 1.
 
-**A block is one unit of work.** The communication-aware partitioner keeps each block's nodes in one partition where it can, its weight the block's evaluations times its expected iterations. A block that must span partitions (a large network) is solved by the partition holding its first node in state order: each Newton iteration, the others evaluate their parts of its residuals and send them, and receive the new values; one exchange per iteration, deterministic, and reported in the execution summary so a model where it dominates is visible. Blocks in different partitions with no dependency between them are solved concurrently.
+**Several solutions.** A quadratic constraint can be met in more than one way (the four-bar's two assembly modes, a tunnel diode). Newton finds the one nearest its guess and follows it; the help says so, and the start values choose the branch.
 
-### Multi-rate
+**After reduction** (stage 7), hidden constraints restrict Rate states too ($x v_x + y v_y = 0$ for the pendulum), so a Rate state may be marked **starts near** (`initialValueFixed: false`, written only when false) and moved the least distance that meets them, the run saying how far (`constraintStartAdjusted`); fixed values that cannot meet them are refused (`constraintStartInconsistent`), never quietly moved.
 
-Under Euler node by node, a block within one node is solved at the node's substeps; a block spanning nodes with different substeps is solved at the global step and held, and validation says so in a line of information ("Junction 1 to Junction 4 link nodes stepping at different rates; their constraints are met at each global step"). Under a whole-model method there are no per-node substeps, as now.
+## Checkpoints, continue, the live session and the twin
 
-### Programs
+- **Checkpoints**: unknowns are states, so `ResultCheckpoint` holds them; the guess and factorisation are rebuilt from the restored point, nothing joins `solver_state`, and a run continued from a checkpoint gives the uninterrupted run's bits (`tests/engine/checkpointBudget.mjs`'s rule). A restore without state overrides solves nothing: the stored values are the uninterrupted run's.
+- **A live parameter set or a schedule's corner** lands at a global step, after which the system is solved again; a change that leaves it unsolvable stops the run naming the parameter.
+- **A twin's restore with states replaced** (`Restore { time, stateOverrides }`, `applyRestoreEvent`) is a jump: the system is solved again, measured Rate states fixed. An override of an algebraic state is refused by name: it is found, not set.
+- **The state estimator** corrects Rate states only; unknowns are found again after each correction.
 
-- **A version 2 program** ([Program SDK version 2](programSdkV2.md)) is pure in `evaluate()`, so it may be called at every Newton iteration and differenced for the Jacobian; its memory is constant within the step and changes in `advance()` after the step is accepted (after step 5 above). Its declared dependencies sharpen the matching; an analytic Jacobian, when it provides one, is used.
-- **A version 1 program** is evaluated once a step, as now (held under a whole-model method, once per substep node by node), and its output is a constant within every solve: calling it at every Newton iteration would advance whatever memory it keeps. It therefore adds nothing to the incidence, and where it is the only route from a residual to its unknown the model is refused (`constraintThroughOlderProgram`), pointing at the converter.
-- **A node program** cannot set an algebraic state ("set by program" belongs to Updates and Rates); its outputs may add parts to a residual, under the rules above.
-- **A program's output landing on a residual** is a part of it like an equation's, shown as a chip.
+## Sensitivities and tuning gradients
 
-### Imported FMUs
+For a solved block, the implicit function theorem gives the unknowns' sensitivities from the Rate states': $S_z = -g_z^{-1}(g_x S_x + g_p)$, one solve with the block's factorisation per tuned parameter at each stage. The rates' tangent then reads $f_x S_x + f_z S_z + f_p$, which is what [Tuning gradients](tuningGradients.md) differentiates under each method. The gradient is exact for the solution the solve converged to, within its tolerance.
 
-A Co-Simulation FMU is stepped once a global step and held ([Integrators](integrators.md#nodes-that-cannot-take-stages-fmus-and-stateful-node-providers)). Its outputs are constants within every solve, and its inputs read the algebraic states at the step's start. A loop through an FMU with direct feedthrough cannot be solved at the instant (the FMU cannot be asked again for the same instant); it is closed once a step, and validation says so (`constraintThroughFmu`). Importing Model Exchange, which could take part in the solve, stays outside this proposal as it is outside Integrators.
+| Method | Built in | Meanwhile |
+| --- | --- | --- |
+| Euler node by node, Runge–Kutta 4, Dormand–Prince 5(4), Tsit5, BDF | stage 4 (FMU loops and algebraic states alike) | `sensitivitiesUnsupported` gives the new reason `constraints` ("Some values are found at every instant, which the gradient does not follow yet"), or `modelExchangeLoop` for an FMU loop, and the fit differences those parameters, as today for a settling ring (`updateRing`) |
+| Rodas4, Rodas5P | not before a model needs it | a Rosenbrock step's tangent needs the Jacobian's own derivative, here through $z(x)$ the second derivatives of every residual; left to differences with the reason `constraintsUnderStiff`, as `programUnderStiff` leaves an FMU under Rosenbrock today |
 
-### Live control, the twin and stability analysis
+A parameter reaching a block through an FMU follows the FMU rules that exist (`nodeProgramRule`: events, discrete outputs, start). A jump at an instant re-solves the system; the tangent across it follows the reset rules already built, with the unknowns' tangent found again from the new $S_x$.
 
-- **Live control and schedules** land at global steps, after which the algebraic states are found again ([Consistent initialisation](#consistent-initialisation)); a parameter change that makes the constraints unmeetable stops the run with a finding naming the parameter.
-- **Pacing and the twin's speed budget** measure the solve with everything else.
-- **Stability analysis** uses the underlying ODE's Jacobian, $f_x - f_z\, g_z^{-1} g_x$, per block (the Schur complement), so its eigenvalues and step limits are those of the dynamics the constraints leave; it reports the constraints' contribution when they are what makes the model stiff.
-- **Parameter tuning** runs the model as it is run; a candidate whose constraints cannot be met at the start fails with its reason and is skipped, as a failed run is today.
+## Stability analysis
 
-### Code export, FMU export and the web
+The whole-model pass (`assessWholeModelStability`, and `assessStabilityWithFmus` at a run's start with FMUs) takes the reduced Jacobian from the same assembly the stiff methods use, so its eigenvalues are those of the dynamics the constraints leave, and it reports when the constraints are what makes the model stiff (`constraintsMakeStiff` before a run). The node-by-node pass reduces each node's local Jacobian by the blocks within the node; a block spanning nodes is held, as other nodes' states are. Built with the Jacobian: stage 1 for FMU loops, stage 2 for algebraic states.
 
-**Code export** reproduces the engine's arithmetic exactly or refuses by name. The solve is written as the engine computes it: the block order, the coloured Jacobian, the reuse rule, the LU and the stopping rule, from the same headers the integrators use (`engine/include/konjugate/integrators/`), pasted in as plain C++ with no dependency; the Python export carries a line-for-line port. Each method's export gains the solve in the stage that builds it, and refuses a model with algebraic states, by name, until then. The OpenMP, `std::thread` and MPI modes solve a block on one thread and synchronise as the engine does.
+## Programs and FMUs
 
-**FMU export** runs the same solve inside `fmi2DoStep`; algebraic states may be outputs of the FMU (a junction's voltage, a rod's force); `fmi2SetReal` of a parameter makes the next `fmi2DoStep` find them again first; `fmi2GetFMUstate` and serialisation hold them like every state (they are the next solve's guess). Model Exchange export stays not offered.
+- **A version 2 program** is pure in `evaluate()`, so it may be called at every Newton iteration and differenced; its memory changes only in `advance()` after an accepted step. Its declared dependencies sharpen the incidence; its `jacobian()`, when given, is used.
+- **A version 1 program** is held under the whole-model methods and evaluated once a substep node by node; it is a constant within every solve and adds nothing to the incidence (`constraintThroughHeldPart` where it is the only route).
+- **A Co-Simulation FMU** likewise; **a Model Exchange FMU** takes part fully, as above.
+- **A node program cannot set an algebraic state**; its outputs may add parts to a residual.
+- **A fitted part in use as its equations** is equations, and takes part as any.
 
-**The web edition** gains no dependency: matching, blocks, Newton and LU are Konjugate's own code under Emscripten. The threaded web build solves blocks as the native thread pool does.
+## The web edition
+
+The web engine is the same C++ built with Emscripten (`out/engineWeb/konjugateEngine.js`, `src/webEngineAdapter.mjs`), so the instant system, Newton and the LU need nothing new there; algebraic states run on the web from stage 2. FMUs are desktop-only, so FMU loops do not arise on the web; a model with one is refused there as any FMU node is.
+
+## Code export, FMU export and SSP export
+
+**C++ and Python export** reproduce the engine's arithmetic or refuse by name. The Newton block becomes a plain C++ header beside the integrators, `engine/include/konjugate/integrators/instantSolve.hpp` (block order, residual callbacks, the kept-Jacobian rule, the stopping rule), pasted in with `linearSolve.hpp` as the stiff methods paste theirs, with a line-for-line Python port; the residuals are written from the same compiled parts (`cppStageLambdas` gains the solve before the rates). Until stage 5, a model with algebraic states is refused by name (`codeExport.constraints`: "This model has values found at every instant (Junction 1's voltage); exporting them as code comes in a later version."). The existing `codeExport.algebraicCycle` message, which means setsValue terms, is reworded to say Updates, so "algebraic" means one thing to a reader. FMU nodes stay refused in exported code (`refuseFmuNodes`), so FMU loops never reach export.
+
+**Co-Simulation FMU export** runs the same solve inside `fmi2DoStep` / `fmi3DoStep`; algebraic states may be outputs (a junction's voltage, a linkage pin's position); a changed parameter makes the next step solve first; the FMU state holds the unknowns, which are the next solve's guess. Refused by name until stage 5 (`fmiExport.constraints`).
+
+**Model Exchange FMU export** (`generateFmiModelExchangeModel`) keeps the continuous states the integrated Rate states; the unknowns are solved inside the generated model before every derivative, indicator and output it gives, which is what an exported Modelica FMU does with its loops. Its directional derivatives use the reduced Jacobian through the implicit function theorem, `providesDirectionalDerivative` only when every column is exact; event updates solve the system again after their resets. Refused by name until stage 5.
+
+**SSP export** (`src/sspExport.mjs`) has two forms. With the Konjugate project inside, nothing changes. With each component its own FMU: a block lying within one component is solved inside that FMU; a block spanning components would leave an algebraic loop between FMUs for the host to solve, which OMSimulator can and most hosts cannot, so in stage 5 it is refused by name (`sspExport.constraintAcrossComponents`, naming the block and the components), and the project-inside form offered. A ring of Model Exchange components (stage 1) is written as it is, since that is the system's meaning, with a report line: "The outputs of 'Plant' and 'Controller' depend instantly on each other: a tool running this system must solve that loop (OMSimulator does)."
+
+## Higher index: refuse first, then reduce
+
+**Refuse first.** A higher-index model given to an index-1 solve does not fail cleanly: the block is singular, or the method loses its order, or a constraint drifts. `constraintIndexTooHigh`, saying why and what to write instead, ships with index 1.
+
+**Reduce later (stage 7).** Pantelides' algorithm, specialised to the semi-explicit form, finds which residuals to differentiate and how often. The total time derivative of a residual, $\dot g = g_x \dot x + g_t$, is built from `differentiateExpression`'s partial derivatives and the Rate states' equations, so it needs no new differentiation code, only expression composition; a residual whose part is a program, or reaches the unknown only through an FMU, cannot be differentiated and is refused (`constraintNotDifferentiable`). Two ways to integrate what results:
+
+| | Differentiate and project (recommended) | Dummy derivatives (Mattsson and Söderlind) |
+| --- | --- | --- |
+| Idea | integrate the index-1 system of the most-differentiated residuals; after each accepted step, move the Rate states the least distance, weighted by their tolerances, back onto every original and intermediate constraint | keep every constraint and derivative; demote as many states to algebraic as there are extra equations, chosen dynamically |
+| Choices | none | which states to demote, changing as the system moves (an event with reinitialisation) |
+| Where it acts | at accepted steps, through the accepted-step hook; deterministic | inside every step |
+| Drift | removed at every accepted step | none |
+| Order | kept (coordinate projection; Hairer, Lubich and Roche; Ascher and Petzold) | kept |
+
+**Recommendation: differentiate and project**, with dummy derivatives only if the MSL comparisons find a model projection handles badly. Baumgarte stabilisation is not proposed: its gains are knobs and make the system stiff, the faults of the penalty spring.
+
+**Linear constraints on Rate states come first within stage 7**: a cut set of inductors, a loop of capacitors, incompressible continuity among inertial pipes, a rigid gear at the speed level. Their derivative is linear and exact, and every Runge–Kutta and Rosenbrock method preserves linear invariants to rounding, so projection is only a safeguard there. This covers the incompressible pump suction line and the MSL drive train's gear before the nonlinear mechanics of the Cartesian pendulum and a linkage driven by forces.
+
+## Settled Updates solved by Newton
+
+A ring of settling Updates is the instant system of the update phase: $u = F(u)$, solved once a global step. Sweeping it is the default and stays so, since changing it would change the numbers of every saved model with a ring. On request, a node or subsystem that settles may **solve its rings at once**: the ring (`SettleGroup` with `ring`) becomes a Newton block on $u - F(u) = 0$ in `applyUpdates`, with the same machinery, timing unchanged (once a step, at the update instant). The Numerics tab's "Settle within the step" gains "Solve rings at once (finds them together where sweeping may never settle)"; the file says `numerics.settleRings: "solve"` only when chosen, with `requires: ["solvedSettlingRings"]` (v2.3.5 refuses at run; 1.x sweeps, which the released-versions table records). `ringDidNotSettle` offers it as **Solve the ring at once**, one undoable step that says the numbers change. A ring through a version 1 program or a Co-Simulation FMU cannot be solved so, and the option says why. Its gradient follows by the implicit function theorem too (lifting `updateRing` for such rings, stage 6).
+
+This is deliberately not "make them constraints": an Update means once a step, and a ring of discrete-time values that does not settle wants its fixed point at the instant, not a value found at every stage. A person who wants the latter chooses $0 =$.
 
 ## File format and backwards compatibility
 
-The hard rule: every file a released version wrote opens and gives the same numbers to the bit; a file this version writes without the new features is byte for byte what the version before wrote; new fields are written only when used. A model with no algebraic state never reaches the new code: the structural analysis finds no algebraic state and the plan compiles as today.
+The hard rule: every file a released version wrote opens and gives the same numbers to the bit; a file this version writes without the new features is byte for byte what the version before wrote; new fields are written only when used. A model with no algebraic state and no FMU loop compiles to today's plan: the instant system has only explicit blocks and takes today's path.
 
-### Project document
+| Change | Written when | Older files here | This version's files in v2.3.5 | In v1.4.15 |
+| --- | --- | --- | --- | --- |
+| A state's `kind: "algebraic"` | only on an algebraic state | absent | refused at open by the sentinel (and by `stateKindInvalid` and `requires`) | refused at open by the sentinel |
+| `requires: ["algebraicStates"]` and a sentinel relationship first in `edges` (`sentinelEdge`) | while any algebraic state is in the model | absent | refusedAtOpen | refusedAtOpen |
+| A Rate state's `initialValueFixed: false` (stage 7) | only when false | absent: fixed | covered by the sentinel | covered by the sentinel |
+| A run configuration's `constraints: { tolerance, iterationLimit }` | only when set | absent: defaults | ignored | ignored |
+| A node's or subsystem's `numerics.settleRings: "solve"` (stage 6) | only when chosen | absent: swept | refused at run (`requires: ["solvedSettlingRings"]`) | runs swept, as recorded |
+| An FMU loop | nothing is written | refused before | refused at run (`modelExchangeRing`) | no Model Exchange |
 
-| Change | Written when | Older files in this version | This version's files in older versions |
-| --- | --- | --- | --- |
-| A state's `kind: "algebraic"` | only on an algebraic state | absent: rate or update, as today | refused by name by every engine that reads kinds (`stateKindInvalid`); engines that predate kinds (the released 1.4 series) do not read `kind` and would integrate the residual as a rate, below |
-| An algebraic state's `initialValue` | as today | -- | read as a start value |
-| A Rate state's `initialValueFixed: false` ("starts near") | only when false | absent: fixed, as today | kept by the codec's pass-through, ignored |
-| A run configuration's `constraints: { tolerance, iterationLimit }` | only when set and not default | absent: defaults | ignored |
-| `requires` | not written: the unknown `kind` already makes every engine that reads kinds refuse | -- | -- |
+**Why a sentinel.** Without it, v1.4.15, which reads no `requires` and no `kind`, would integrate a residual as a rate and give wrong numbers silently; arrays and chunked models already use the sentinel for the same reason. Each new name gets its row in `tests/releasedVersions.test.mjs` and `knownProjectRequirements`, and the engine's `knownRequirements`.
 
-**Older engines.** An engine that reads kinds and does not know `algebraic` refuses the file with `stateKindInvalid`, naming the state; that engine's message cannot be improved after the fact, but it is a refusal, not a wrong answer. The 1.4 series predates kinds and would read the state as a Rate and integrate its residual: wrong numbers, silently. Rates and updates already accepted the same exposure for `kind: "update"`, and Integrators for `method` (its decision 2). This proposal accepts it on the same terms, and recommends that the first release with algebraic states be one in which kinds have already shipped (2.0.0 or later), so the gap is only the released 1.4 series. No marker on every node is written to make 1.4 refuse.
+**Pasting and components**: content with algebraic states pasted into a file adds the kinds, `requires` and the sentinel in the same undoable step.
 
-**A file that says no kinds** is unchanged: it cannot contain an algebraic state, since saying one makes the file say every kind (above).
+**Results**: algebraic states are recorded as states; older versions open such a result and play it, and a continued run is refused by the model's sentinel. The execution summary's constraints and the new findings are skipped as unknown fields.
 
-**Pasting and components**: content with algebraic states put into a file that says no kinds makes that file say its kinds in the same undoable step, as content saying any kind does today ([Project schema](../projectSchema.md)).
+## Performance
 
-### Results and checkpoints
+The engine has to stay fast. Three rules follow, each a gate every stage passes before it is committed.
 
-| Change | Older results in this version | This version's results in older versions |
-| --- | --- | --- |
-| Algebraic states recorded as states | -- | open and play as states; continuing a checkpoint is refused by the model's `kind` as above |
-| Checkpoint | algebraic states are states, so `ResultCheckpoint` holds them already; no new field. The Jacobian is recomputed at every global step, so `solver_state` gains nothing | unchanged |
-| The execution summary's blocks, reductions and solve cost | absent | skipped as unknown fields |
-| New findings (`constraintDidNotConverge`, `constraintSingular`, `constraintsMakeStiff`) | absent | skipped |
+### Models without constraints: no slower, to the bit
+
+Nearly every model today has no constraint and no FMU loop; for them the instant system must cost nothing measurable. Structurally it does not: the incidence, matching, blocks and tearing are compiled once per run in `compileExecutionPlan`, and at run time a plan whose blocks are all single explicit values calls exactly today's `applyStageValues` path, with one branch on a flag the plan sets at compile. Because "should" is not enough, it is measured: **every stage times the engine's own benchmarks before and after** (`benchmarks/performance.mjs` and the large-model set in `benchmarks/largeModels`), at least one whole-model model and one node-by-node model, with ABBA ordering so a warm or throttled machine does not decide the result, and identical-binary controls to bound the session's noise. A difference beyond that noise is a regression and the stage is not committed until it is gone. The digests keep the bits.
+
+### Models with constraints: cost per evaluation, and steps saved
+
+Each evaluation of a model with a block solves that block first. With the kept Jacobian and the last accepted point as the guess, a block typically takes one to three residual evaluations and no new factorisation, so an evaluation costs roughly two to three times what it did; the run's summary counts the iterations per solve, so this is visible in every run, not assumed. Against that, the workarounds constraints replace are slow: the four-bar's penalty rods made 10,000 times stiffer still drift 0.027 % and take 13 times Rodas4's steps (measured above), while a constraint lets the step follow the motion. Gradients reuse the block's factorisation (the implicit function theorem needs the same matrix), so they add little. The equations' interpreter cost (about 14 ns a term, measured in the grid profile) is paid once more per Newton iteration, which is why the exact symbolic Jacobians, not differences, are the default for every part that has them.
+
+### The nested solve under Stiff, and the measured checkpoint
+
+State-space form puts a Newton solve inside every evaluation. Rodas4 and Rodas5P have no Newton iteration of their own, so they pay one inner solve per stage. BDF does have its own Newton, so under BDF the inner solve runs inside each of BDF's iterations, and on a large stiff circuit that nesting multiplies the cost; DASSL, IDA and Julia's Rodas with a mass matrix avoid it by solving states and constraints in one factorised system. OpenModelica's default (DASSL, with algebraic loops torn and solved inside each function evaluation) uses the nested form this proposal starts with, so the start is on a par with the tool this audience compares against, but it is not the fastest design for very large stiff models.
+
+That is decided by measurement in **stage 2**, not left open:
+
+- **Benchmarks**, added to the benchmark suite with their references: the diode clamp, the rigid four-bar, the FMU plant–controller loop (stage 1), and a **large stiff circuit** of several hundred to a few thousand junctions (a resistor–capacitor–diode ladder generated by `benchmarks/generateModels.mjs`, with its OpenModelica model), each timed in Konjugate (Rodas5P and BDF), in OpenModelica 1.28 (DASSL) and in Julia (Rodas5P with a singular mass matrix, and FBDF), at matched accuracy against a tight reference.
+- **The trigger**: if on the large circuit the inner solves take more than a third of Konjugate's run time, or Konjugate's best Stiff method is more than twice as slow as the faster of OpenModelica and Julia at the same accuracy, the mass-matrix form in Rodas4, Rodas5P and BDF becomes a committed stage, built right after stage 2, with its exported C++ and Python ports and the integrators' bit-identity for models without constraints kept.
+- **Parallel blocks**: blocks are solved on the calling thread so every backend gives the same bits. If the same benchmark under the partitioned backend shows the serial block solve taking more than a third of the run, evaluating a large block's residual parts on the executor's workers (in a fixed summation order, so the bits stay the same at every worker count) becomes a committed stage too.
+
+The measured numbers and the decision are written into this proposal's status when stage 2 ends.
 
 ## Verification
 
-The [benchmark suite](../../benchmarks/README.md) is the proof, with its rules unchanged: committed models, exact or independent references, thresholds in each `benchmark.json`.
+Every check runs against the [benchmark suite](../../benchmarks/README.md)'s rules (committed models, exact or independent references, thresholds in each `benchmark.json`), and each stage adds its tests to `scripts/engineTestScripts.mjs` (`npm run test:modelExchangeLoops`, `npm run test:algebraicConstraints`) and the release checks.
 
-**The default, to the bit.** Every bundled example's digest unchanged, and the Logistics and Robotics Toolboxes' engine runs replayed before and after each stage; `benchmark:accuracy` unchanged with no threshold moved; a file saved without algebraic states byte-identical to the previous version's.
+### Unchanged, to the bit
 
-**Structural analysis**, as unit tests with known answers: a circuit without a ground (undetermined), two sources in parallel (redundant), a capacitor across a voltage source and two capacitors in parallel (index 2), the Cartesian pendulum (index 3), a slider-crank (index 3), a resistor ladder (index 1, blocks of one), a mesh (one block); each message's text checked.
+Every bundled example's digest and every benchmark threshold; the Logistics and Robotics Toolboxes' engine runs recorded and hashed before and after each stage; every Model Exchange test (`fmiModelExchangeImport`, `fmiModelExchangeEvents`, `fmiModelExchangeJacobians`, `fmiModelExchangeExport`, `sspModelExchange`); a file saved without the features byte-identical to the previous version's; a run with sensitivities equal to one without.
 
-**Index 1.**
+### Against other tools
 
-- **Robertson as a DAE**, $y_3$ algebraic with $0 = y_1 + y_2 + y_3 - 1$, Hairer and Wanner's standard index-1 form: concentrations against the published reference at the standard checkpoints to $t = 10^{11}$ under Rodas4, the constraint to rounding, and its numbers equal to the ODE form's within tolerance.
-- **The acausal RLC circuits**: `benchmarks/electrical/rlcCircuits`' series and coupled circuits drawn as schematics (junctions, resistor relationships, capacitor and inductor nodes, a source and a ground) give the causal models' numbers within tolerance, every balance below tolerance at every sample, and the method's order in the convergence study (Runge–Kutta 4 between 3.9 and 4.1), showing the solve costs no order.
-- **A resistor network** with an exact solution (a ladder driven by a step): exact to rounding, every block solved in one Newton step.
-- **The pump suction line, incompressible**: the junctions' pressures algebraic, no artificial capacitance or damping, against a reference computed independently (the underlying ODE in SciPy's Radau at tight tolerance, `benchmarks/reference/generateReferences.py`), and beside the example's present numbers, the difference reported.
-- **The transistor amplifier and the Akzo Nobel problem** (index 1, from the IVP Test Set, Mazzia and Magherini) against their published references.
-- **Updates against algebraic states**: the fraction sum as an Update and as an algebraic state under Runge–Kutta 4; the Update's coupling has order 1 and the algebraic state's order 4, which is the reason this proposal gives for stage quantities.
+- **The ME FMU loop** (stage 1): a plant with feedthrough, $\dot x = -x + u$, $y = x + \tfrac12 u$, and a proportional controller with feedthrough, $u = 2(r - y)$, each built as a Model Exchange FMU (FMI 2.0 and 3.0) by native OpenModelica (`KONJUGATE_OPENMODELICA_HOME`), connected in a ring. Its exact solution is $y = (x + r)/2$, $\dot x = r - 2x$, $x = \tfrac r2(1 - e^{-2t})$. Konjugate under every method against the exact solution, with Runge–Kutta 4's order measured at 4; against OpenModelica simulating the same equations as one model (which tears the loop); against OMSimulator running the two FMUs as an SSP with its loop solver (`--algLoopSolver=kinsol`, `KONJUGATE_OMSIMULATOR_PYTHON`); and the singular ring (two Reference FMU Feedthroughs, $y = u$) refused by `modelExchangeLoopSingular`. FMPy, which does not solve loops, checks each FMU's outputs alone. A mixed loop (stage 2) closes the ring through a native gain written as an algebraic state.
+- **The diode clamp** (stage 2): against OpenModelica 1.28 at tolerance $10^{-12}$ with IDA (a first reference made in this revision with DASSL at $10^{-10}$: $u_C(0.1\,\text{s}) = -2.0258465876658$ V, OpenModelica solving $V$ as a torn nonlinear system of size 1); against Julia (`~/.konjugate-benchmarks/julia-1.13.4`, `benchmarks/comparisons/julia`) running Rodas5P with a singular mass matrix, an independent check that the state-space form gives the mass-matrix numbers; and the method's order observed (Runge–Kutta 4 between 3.9 and 4.1).
+- **The rigid four-bar, kinematic** (stage 2): pin C against the closed form (the intersection of two circles), the rod lengths at every sample within the solve's tolerance against the spring version's 2.60 % and 2.33 %, and against OpenModelica on the same planar equations.
+- **Robertson as a DAE** ($y_3$ algebraic): against `benchmarks/chemistry/robertson`'s reference to $t = 10^{11}$ under Rodas4, Rodas5P and BDF, equal to the ODE form within tolerance.
+- **The acausal RLC and Cauer circuits** (stages 2 and 3): `benchmarks/electrical/rlcCircuits` drawn as schematics, equal to the causal models within tolerance with every balance below tolerance at every sample; the MSL Cauer filter with algebraic rates in place of the hand-inverted matrix, against the Modelica Association's published reference the benchmark already holds.
+- **Updates against algebraic states**: the fraction sum as an Update and as an algebraic state under Runge–Kutta 4, the Update's coupling of order 1 and the algebraic state's order 4.
+- **Higher index** (stage 7): the pendulum in Cartesian coordinates against `benchmarks/mechanical/pendulum`'s reference and against OpenModelica's own index reduction of the same Cartesian model, with $x^2 + y^2 - L^2$ and $x v_x + y v_y$ below tolerance at every sample; the incompressible pump suction line against a SciPy Radau reference of its index-1 form (`benchmarks/reference/generateReferences.py`) and OpenModelica; the MSL drive train with its ideal gear against the published reference; Andrews' squeezing mechanism (IVP Test Set) as the stress case.
 
-**Higher index, once reduced.**
+### Round trips
 
-- **The pendulum in Cartesian coordinates**, index 3 reduced to 1: its angle $\mathrm{atan2}(x, -y)$ against `benchmarks/mechanical/pendulum`'s reference, $x^2 + y^2 - L^2$ and $x v_x + y v_y$ below tolerance at every sample, energy drift bounded over the benchmark's horizon, the method's order observed; and, before reduction is built, the refusal and its text.
-- **The four-bar linkage with rigid rods**: with the crank's angle commanded, the linkage's positions are known in closed form; rod lengths exact to tolerance, against the penalty version's 2–3 %.
-- **Two inertias joined by an ideal gear** (index 2) equal to the single equivalent inertia; **a capacitor loop** (index 2) equal to its equivalent capacitor.
-- **Andrews' squeezing mechanism** (index 3, IVP Test Set) against its reference, as the stress case for projection.
+- **The file**: a model with algebraic states saved, reopened and saved again, byte-identical, running to the same bits; v1.4.15 and v2.3.5 refusing it at open (`tests/releasedVersions.test.mjs`); removing the last algebraic state taking `requires` and the sentinel out, the file then byte-identical to one never given them.
+- **Checkpoints**: a run to $T$ equal to a run to $T/2$ continued, across an event with a re-solve, under every method, with an FMU loop and with algebraic states.
+- **Code export** (stage 5): C++ and Python export of the diode clamp, the acausal RLC and the rigid four-bar reproducing the engine's samples to the bit, under every method, as `test:multiplyAddRounding` and the fidelity checks already require.
+- **FMU export and back** (stage 5): the diode clamp exported as a Co-Simulation FMU, added back and run, equal to the engine's run (`test:fmiRoundTrip`'s rule); exported as a Model Exchange FMU, validated and simulated by FMPy (`KONJUGATE_FMPY_PYTHON`, CVODE) and by OMSimulator, and imported back for Model Exchange, equal to the engine's run of the original to the bit under Runge–Kutta 4, Tsit5 and Rodas4 with the absolute tolerance equal to the relative, as the Model Exchange round trip does now; its directional derivatives against the engine's reduced Jacobian through `rateProbe`.
+- **SSP and back**: the FMU loop as an SSP opened by OMSimulator and by Konjugate, both equal to the engine within tolerance and Konjugate's to the bit; an SSP export refusing a block across components by name.
+- **The web**: the diode clamp and the rigid four-bar in the web engine against native, as the web edition's existing checks compare runs.
 
-**Modelica Standard Library comparisons.** The benchmark suite's MSL phase (in progress) first records, for each MSL example compared, whether it can be written in Konjugate without constraints, with constraints of index 1, or only with reduction: that tally decides how soon reduction is needed. The candidates for accuracy comparisons, against OpenModelica at tight tolerance with the same parameters, are `Modelica.Electrical.Analog.Examples.ChuaCircuit` (index 1, nonlinear), `CauerLowPassAnalog` (capacitor loops, index 2), `Modelica.Mechanics.Rotational.Examples.First` (rigidly connected inertias and a gear), `Modelica.Mechanics.MultiBody.Examples.Elementary.Pendulum` and `MultiBody.Examples.Loops.Fourbar1` (closed loop, index 3); examples with ideal switches and diodes (structure that changes at events) are outside this proposal and recorded as such.
+### Determinism, the editor and messages
 
-**Determinism and restart.** Bits identical across serial, thread pool and partitioned at several worker counts on the acausal RLC, a block deliberately split across partitions, and the reduced pendulum; a run to $T$ equals a run to $T/2$ continued from its checkpoint; a live parameter set re-initialises identically on replay; WebAssembly within rounding of native.
+Bits identical across serial, thread-pool and partitioned backends at several worker counts with an FMU loop and the acausal RLC; each structural case as a unit test with its message text (no ground, two sources in parallel, a capacitor across a source and the Cartesian pendulum refused by index, a resistor ladder of blocks of one, a mesh as one block); interaction scenarios for choosing $0 =$ in the Equations tab, the block shown from "solved together with ›", the diode clamp example running, "Use Stiff" from the finding, and (stage 6) "Solve the ring at once" from `ringDidNotSettle`, each checked from the user's seat by screenshot.
 
-**Export.** C++ and Python export reproduce the engine's samples to the bit on the acausal RLC and, once reduced, the pendulum; `test:fmiExportFidelity` and `test:fmiRoundTrip` run with algebraic states, including `fmi2GetFMUstate` across a step.
+## Staged plan
 
-**The editors and canvas**: interaction tests for choosing $0 =$, the block view, "Solve as constraints" from a ring that did not settle, and each finding landing on its nodes.
+Each stage ships on its own with its tests, its entry point, every existing digest unchanged, and the [performance](#performance) gate passed: models without constraints no slower, measured with ABBA timing.
 
-## Order of work
+1. **The instant system and FMU loops.** `engine/src/instantSystem.cpp` (incidence, matching, blocks, tearing), Newton blocks with the kept-Jacobian rule, `applyInstantSystem` in every place `applyStageValues` is called, the block-aware `StageValueChain` for Stiff and the stability pass, loops solved in each round of an instant and after initialization, Euler at global steps; `modelExchangeRing` lifted, the loop messages, the run summary line, SSP export's report line. Gradients through a loop left to differences (`modelExchangeLoop`). Tests: the plant–controller loop against its exact solution, OpenModelica and OMSimulator; the singular ring; checkpoints across events with a loop.
+2. **Algebraic states, index 1, every method, and the performance checkpoint.** `kind: "algebraic"` in the codec, the validator and the engine, `requires` and the sentinel; residuals as Newton blocks with equation and program parts; the structural findings, `constraintIndexTooHigh` included; the start's solve; re-solves after jumps, Updates, live sets and restores; the reduced Jacobian for Rodas4, Rodas5P and BDF and the stability pass; the web; the editor's $0 =$, the state line, "solved together with ›", canvas marks, the Run dialog's line and summary; every export refused by name; gradients left to differences (`constraints`). Tests: the diode clamp, the rigid four-bar (kinematic), Robertson, the acausal RLC, the fraction-sum order study, the mixed FMU loop, the file round trip.
+3. **The way in.** The acausal electrical and hydraulic library sections, junctions as dots, the Diode clamp example and the four-bar's rigid version with their guides, the tutorial, `constraintsMakeStiff` with **Use Stiff**, the acausal Cauer filter in the MSL benchmark.
+4. **Gradients.** The implicit function theorem in the sensitivities of Euler, Runge–Kutta 4, Dormand–Prince 5(4), Tsit5 and BDF, for FMU loops and algebraic states; `constraintsUnderStiff` under Rosenbrock. Tests: tuning gradients against whole-run differences on the diode clamp and the FMU loop, and a fit round trip.
+5. **Export.** The pasted Newton header and its Python port; C++, Python, Co-Simulation and Model Exchange FMU export; SSP export's rule for blocks across components. Tests: the export and FMU round trips above, FMPy and OMSimulator on the exported FMUs.
+6. **Settling rings solved by Newton.** `numerics.settleRings: "solve"`, its Numerics line, `ringDidNotSettle`'s action, its gradient.
+7. **Higher index.** Structural differentiation into reduced residuals, projection at accepted steps, starts near, projection after jumps; linear constraints on Rate states first (the incompressible pump suction example beside its artificial-compressibility version, the MSL gear), then the Cartesian pendulum, a linkage driven by forces with its rods' forces, "Rigid rod" and "Revolute joint" templates, Andrews' squeezing.
+8. **Decided by stage 2's measurement** ([Performance](#performance)): the mass-matrix form in Rodas and BDF and residual parts of large blocks evaluated on the executor's workers, each built right after stage 2 if its trigger is met. **Only if measured later**: tearing of implicit blocks; gradients under Rosenbrock; dummy derivatives.
 
-0. **Measure the need.** The MSL comparison's tally, above, and the two examples' present errors, recorded before anything is built.
-1. **Index 1 under the methods built so far.** `kind: "algebraic"` in the codec and the engine; the structural analysis (incidence, matching, blocks, Pantelides' index detection) and its messages in the validator; higher index refused by name; consistent initialisation with "starts near"; Newton per block with Konjugate's own dense LU (shared with Rodas4, built here if Rodas4 has not yet); solving under Euler node by node and Runge–Kutta 4; the re-solve after Updates, live control and restore; determinism on every backend; the editors' $0 =$ and state line, the block view, canvas markings; export refused by name. Benchmarks: Robertson as a DAE, the acausal RLC, the resistor network, the transistor amplifier, the Update-against-algebraic comparison. Nothing ships until every digest is unchanged.
-2. **With Rodas4 and Dormand–Prince** ([Integrators](integrators.md) stages 2 and 3): Rodas4 in mass-matrix form, Dormand–Prince with Newton per stage and rejection on failure, `constraintsMakeStiff` with "Use Stiff". The incompressible pump suction line and Akzo Nobel in the benchmark.
-3. **The library and the way in**: the acausal electrical and hydraulic sections, junctions drawn as dots, "Solve as constraints" on a ring that did not settle, the incompressible pump suction example, and the tutorial.
-4. **Export**: C++, Python and FMU export of the solve, per method.
-5. **Higher index**, after analytic Jacobians from MathJSON ([Integrators](integrators.md) stage 4): differentiation of residuals, reduction to index 1, projection after each accepted step, initialisation on hidden constraints; "Rigid rod" and "Revolute joint"; the Cartesian pendulum, the rigid four-bar (as a second version of the example), the gear and capacitor-loop cases, Andrews' squeezing, and the MSL mechanics comparisons.
-6. **Only if measured**: dummy derivatives with dynamic state selection; sparse LU tuned for very large networks; concurrent block solves across partitions; BDF ([Integrators](integrators.md#left-out-and-why)) if a large stiff DAE shows Rodas4's factorisation a step dominating.
+### What is built when, and refused by name meanwhile
+
+| Area | FMU loops | Algebraic states | Meanwhile |
+| --- | --- | --- | --- |
+| Euler, Runge–Kutta 4, Adaptive, Stiff | 1 | 2 | `modelExchangeRing` until 1 |
+| Events, resets, reinitialisation | 1 | 2 | -- |
+| Checkpoints, continue, live, twin | 1 | 2 | -- |
+| Stability analysis | 1 | 2 | -- |
+| Sensitivities, tuning gradients | 4 | 4 | reasons `modelExchangeLoop`, `constraints` (differences); `constraintsUnderStiff` under Rosenbrock until measured |
+| Web edition | no FMUs on the web | 2 | -- |
+| C++ and Python export | FMU nodes not exported | 5 | `codeExport.constraints` |
+| Co-Simulation and Model Exchange FMU export | FMU nodes not exported | 5 | `fmiExport.constraints` |
+| SSP export | 1 (written, with a report line) | 5 (within a component; across components refused) | `sspExport.constraints` until 5, then `sspExport.constraintAcrossComponents` |
+| Settling rings by Newton | -- | 6 | rings swept, `ringDidNotSettle` |
+| Higher index | -- | 7 | `constraintIndexTooHigh` |
+| Version 1 programs, Co-Simulation FMUs as the only route | held | held | `constraintThroughHeldPart`, for good |
+
+## Risks and costs
+
+- **Inner Newton at every stage costs** evaluations, FMU calls above all. The kept Jacobian and the last accepted point as the guess keep most solves to one or two iterations; the summary counts them, and stage 2's measured checkpoint decides the mass-matrix form ([Performance](#performance)).
+- **FMUs vary.** Some misbehave when their inputs are set many times at one time point, which the standard allows; their errors come back in their own words through the run-failure path, and the Reference FMUs and OpenModelica FMUs cover the common cases.
+- **Branches and dead points.** Newton follows the nearest solution, and a linkage at a dead point is singular; both are said by name, and the start values choose.
+- **A larger plan.** The instant system touches compile, every place stage values are worked out, the Jacobian assembly and later the sensitivities; the rule that explicit blocks take today's path, and the digests, keep it from moving any existing number.
+- **Higher index is a large stage**, and the MSL mechanics and the pump suction line wait for it; the kinematic linkage, the circuits and the FMU loops do not.
+- **Cost**, roughly: stage 1 medium (the structure and Newton, on the Model Exchange machinery), 2 the largest (the kind across codec, validator, engine and editor), 3 small to medium, 4 medium, 5 medium, 6 small, 7 large.
 
 ## Not in this proposal
 
-- **Structure that changes at events**: ideal diodes and switches, clutches that lock and slip, contact that opens and closes. They need event location (planned with dense output) and re-initialisation at the event, on top of this.
-- **Fully implicit DAEs** $F(\dot y, y, t) = 0$ with no Rate/algebraic split; the semi-explicit form covers them through an algebraic state for each implicit derivative (above).
-- **Optimisation constraints** (inequalities, bounds on a design), which belong to [Toolbox mechanisms and design optimisation](toolboxMechanismsAndDesignOptimisation.md), not to simulation.
-- **Symplectic constrained integrators** (SHAKE, RATTLE), the natural follow-up to semi-implicit Euler for constrained mechanics.
+- **Structure that changes at events**: ideal diodes and switches, clutches, contact; they need reinitialisation of a changed system on top of this.
+- **Fully implicit DAEs** $F(\dot y, y, t) = 0$; the semi-explicit form covers them through an algebraic state per implicit rate.
+- **Loops through Co-Simulation FMUs or version 1 programs** solved at the instant: they can only be stepped or held.
+- **Optimisation constraints** (inequalities on a design), which belong to [Toolbox mechanisms and design optimisation](toolboxMechanismsAndDesignOptimisation.md).
+- **Symplectic constrained integrators** (SHAKE, RATTLE).
+- **Multipliers owned by relationships** (a rod's force on the rod): nodes only, with templates making the small joint node; to be reconsidered with relationships of more than two nodes.
 
 ## Open questions
 
-1. **How a constraint is written.** A third kind of state (an unknown carrying $0 = \sum$), a constraint relationship, or a free-standing equation. *Recommendation: the third kind of state*, for the square system, the bidirectional rule giving conservation at junctions, and one equation per state.
-2. **Words.** The left side $0 =$ with "found at every instant so that this equation holds" in the editor; "algebraic" in the file (`kind: "algebraic"`), in the help and in messages only where needed ("constraint" in messages a person reads). *Recommendation: as written*; "constraint" was considered for the file, but the state is the unknown, not the constraint.
-3. **Euler node by node with constraints.** Allow it, solving blocks within a node at substeps and spanning blocks at the global step, or require a whole-model method for any model with algebraic states. *Recommendation: allow it*, since it is the default and first order either way, and offer Stiff through the finding when the constraints make the model stiff.
-4. **Higher index.** Refuse by name first, then reduce by differentiation and projection; dummy derivatives only if measured. *Recommendation: as written*, with the MSL tally (order of work 0) deciding how soon stage 5 comes.
-5. **Where a multiplier lives.** Relationships could own algebraic states (a rigid rod's force on the rod itself) instead of a small joint node. *Recommendation: nodes only for now*: one place for states, one editor, and templates that make the joint node; reconsider with [Subsystem components](subsystemComponents.md) and the relationships-with-states question that proposal raises.
-6. **Start values.** Fixed by default with a "starts near" toggle, and inconsistent fixed values refused; or adjusting them silently by least squares. *Recommendation: refuse and say*, with "starts near" one click away from the message, since silently moved start values make a result that does not match what the file says.
-7. **Older programs on a residual.** Held and refused only where they are the sole route to an unknown, or refused on residuals outright. *Recommendation: held, refused only where needed*, so a load modelled by an older program still works in a circuit.
-8. **A fixed-step solve that fails.** Stop the run, or carry on with the last values and a warning. *Recommendation: stop*, keeping the samples so far, since every number after an unmet constraint is wrong.
-9. **The solve's tolerance.** Tied to the adaptive methods' tolerance, and fixed (relative $10^{-10}$) for fixed-step methods, with `constraints.tolerance` to override. *Recommendation: as written.*
-10. **Drawing junctions.** Library junctions as dots, hand-made nodes unchanged, or every node with only algebraic states drawn as a dot. *Recommendation: library only*, so a person's own drawing never changes shape under them.
-11. **"Solve as constraints" on a ring that did not settle.** Offer it, saying the numbers change, or leave the conversion to the editor. *Recommendation: offer it*: it is the shortest path from the problem a person meets today to the feature that solves it.
-12. **The released 1.4 series** reading `kind: "algebraic"` as a Rate. Accept it, as `kind: "update"` and `method` already are, or write a marker that 1.4 refuses. *Recommendation: accept*, and ship algebraic states no earlier than a release in which kinds have already shipped.
+All nine were accepted as recommended on 29 December 2026; question 2's fallback is now decided by the measured checkpoint in [Performance](#performance).
+
+1. **What to build first.** Loops between Model Exchange FMUs as stage 1, before algebraic states, or algebraic states first with the loops after. *Recommendation: FMU loops first*, because they need no file or editor change, lift a refusal people already meet, and prove the Newton core against an exact solution and OMSimulator before anything is written in a file.
+2. **How Stiff takes constraints.** Newton inside every evaluation for every method (state-space form), or a mass matrix inside Rodas and BDF. *Recommendation: state-space form first*, because the integrators and their exported copies stay untouched and every method follows one rule; the mass matrix only if a large circuit shows the inner solve dominating.
+3. **Marking new files.** `requires: ["algebraicStates"]` plus a sentinel relationship that makes 1.x and 2.x refuse at open, or `requires` alone. *Recommendation: both*, because 1.x would otherwise integrate a residual as a rate and give wrong numbers without a word.
+4. **Words.** `kind: "algebraic"` in the file, "found at every instant" and "constraint" on screen, and the engine's internal names that use "algebraic" for Updates renamed. *Recommendation: as written*, because "algebraic" is the term Modelica users know, while people reading the app see plain words.
+5. **Euler node by node.** Allow constraints, solved at each global step and held (as FMU outputs are now), or require a whole-model method. *Recommendation: allow*, since Euler is the default and first order either way; the stiffness finding offers Stiff when it helps.
+6. **Settling rings that do not settle.** Add an opt-in "Solve rings at once" (Newton, once a step) offered from `ringDidNotSettle`, or point people to $0 =$ instead. *Recommendation: add the opt-in*, because it keeps what an Update means and fixes exactly the problem the finding reports; constraints stay one click away in the editor.
+7. **A fixed-step solve that fails.** Stop the run keeping its samples, or carry on with the last values and a warning. *Recommendation: stop*, since every number after an unmet constraint is wrong with nothing to show it.
+8. **Higher index.** Refuse by name with index 1, then reduce by differentiation and projection, linear constraints first; dummy derivatives only if measured. *Recommendation: as written*, because the rigid four-bar (kinematic), circuits and FMU loops need only index 1, and projection needs no state selection, where Modelica tools differ most.
+9. **Start values.** Rate states' start values fixed and an algebraic state's a guess, with "starts near" only when reduction needs it. *Recommendation: as written*, so a result always starts where the file says.

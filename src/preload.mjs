@@ -290,7 +290,7 @@ contextBridge.exposeInMainWorld('extensions', {
     offerSspToken: (token) => ipcRenderer.invoke('packageOfferSspToken', { token }),
     onSspDropAsked: (callback) => ipcRenderer.on('sspDropAsked', (_event, detail) => callback(detail)),
     // An installed FMU built from its sources on this computer (docs/proposals/sourceFmuImport.md): { status, message?, log?, record? }.
-    buildFmu: (guid, version, { force = false, prefer = false } = {}) => ipcRenderer.invoke('packageBuildFmu', { guid, version, force, prefer }),
+    buildFmu: (guid, version, { force = false, prefer = false, fmuInterface = null } = {}) => ipcRenderer.invoke('packageBuildFmu', { guid, version, force, prefer, fmuInterface }),
     useOwnFmuBinary: (archiveSha256) => ipcRenderer.invoke('packageUseOwnFmuBinary', { archiveSha256 }),
     saveFmuWithBinary: (guid, version) => ipcRenderer.invoke('packageSaveFmuWithBinary', { guid, version }),
     fmuBuildsKept: () => ipcRenderer.invoke('packageFmuBuildsKept'),

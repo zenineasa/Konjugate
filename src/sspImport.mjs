@@ -37,13 +37,14 @@
 // Not in stage 3, and refused for good by name: FMI 1.0 FMUs, an FMU that cannot run here, a source that is absolute or climbs out of
 // the package, a missing file, a missing signal dictionary or entry, an unresolved enumeration type or item name, a cyclic nested
 // reference, String, Binary and Clock connectors and arrays, two connections into one input or dictionary entry, an unknown or
-// incompatible unit conversion. Abstract components, Modelica components, and Model Exchange / Scheduled Execution FMUs become
-// placeholder components with their connectors as ports (out ports held at their start value, 0 if none) and Replace with its FMU,
-// and are listed in the report with their reason.
+// incompatible unit conversion. Abstract components, Modelica components, Scheduled Execution FMUs and a component asking for Model
+// Exchange of an FMU that does not offer it become placeholder components with their connectors as ports (out ports held at their start
+// value, 0 if none) and Replace with its FMU, and are listed in the report with their reason. A component asking for Model Exchange, or
+// whose FMU offers only Model Exchange, is an FMU node Konjugate integrates (docs/proposals/modelExchange.md, stage 3).
 
 import { declareRootPort, placeComponent, portNameLimit, pruneRootPorts, setInstanceParameter } from './components.mjs';
 import { distinctPartName, fmuInputBinding, settingRelationship } from './boxPorts.mjs';
-import { documentRequires, fmiNodeFromPorts, implementationForFile } from './nodeProgram.mjs';
+import { documentRequires, fmiNodeFromPorts, fmuRunsModelExchange, implementationForFile } from './nodeProgram.mjs';
 import { portNodeDocument, portSymbolFromName } from './rootPortTerminals.mjs';
 import { sayKindsAlike } from './ratesAndUpdates.mjs';
 import { fmuStepCheck } from './fmuSteps.mjs';
@@ -165,7 +166,7 @@ export function sspFmuComponents(ssd) {
     const components = [];
     for (const element of ssd.system.elements ?? []) {
         if (element.kind !== 'component' || !isFmuType(element.type) || element.source === undefined || element.source === '') continue;
-        if (['ModelExchange', 'ScheduledExecution'].includes(element.implementation)) continue;
+        if (element.implementation === 'ScheduledExecution') continue;
         const resolved = packagePath(element.source);
         if (resolved.refused || resolved.fragment !== null) continue;
         components.push({ element: element.name, source: element.source, path: resolved.path });
@@ -317,7 +318,8 @@ function collectFmuUnits(fmus, nestedSystems) {
     return collected;
 }
 
-// Builds a placeholder component document for an abstract, Modelica, Model Exchange only, or ME/SE-requested component
+// Builds a placeholder component document for an abstract, Modelica, or SE-requested component, one asking for Model Exchange its FMU
+// does not offer, or one whose FMU offers only Model Exchange where the caller still refuses it (modelExchangeOnly)
 // (docs/proposals/ssp.md, stage 3). Its connectors become ports (output ports held at their start value, 0 if none), ready for
 // Replace with its FMU (src/fmuReplacement.mjs), with `sspOrigin` keeping what export needs to write it back.
 function buildPlaceholderComponent({ element, reason, startValues = {}, counter, report }) {
@@ -629,7 +631,8 @@ function sspProjectDocumentCore({
             continue;
         }
         if (!isFmuType(type)) { report('refused', 'component', name, 'componentType', { detail: type }); continue; }
-        if (['ModelExchange', 'ScheduledExecution'].includes(element.implementation)) {
+        // ScheduledExecution is out of scope; Model Exchange runs, integrated by Konjugate (docs/proposals/modelExchange.md, stage 3).
+        if (element.implementation === 'ScheduledExecution') {
             report('placeholder', 'component', name, 'implementation', { detail: element.implementation });
             const built = buildPlaceholderComponent({ element, reason: 'implementation', counter, report });
             const subName = distinctPartName(name, takenNames);
@@ -644,7 +647,19 @@ function sspProjectDocumentCore({
         if (resolved.fragment !== null) { report('refused', 'component', name, 'componentType', { detail: element.source }); continue; }
         const fmu = fmus.get(name);
         if (!fmu) { report('refused', 'component', name, 'missingFile', { detail: element.source }); continue; }
+        // Asked for Model Exchange, which its FMU does not offer: a placeholder saying so, to be replaced by an FMU that does.
+        if (!fmu.refused && element.implementation === 'ModelExchange' && !(fmu.ports.interfaces ?? []).includes('modelExchange')) {
+            report('placeholder', 'component', name, 'noModelExchange', { detail: element.implementation });
+            const built = buildPlaceholderComponent({ element, reason: 'noModelExchange', counter, report });
+            const subName = distinctPartName(name, takenNames);
+            takenNames.push(subName);
+            nestedDocuments.push({ element, name, subName, ...built, isPlaceholder: true });
+            if (element.geometry?.iconSource !== undefined) report('notKept', 'icon', name, 'icon');
+            if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
+            continue;
+        }
         if (fmu.refused) {
+            // A caller that still makes an FMU offering only Model Exchange a placeholder (as SSP import did before stage 3).
             if (fmu.refused.reason === 'modelExchangeOnly') {
                 report('placeholder', 'component', name, 'modelExchangeOnly', fmu.refused.detail ? { detail: fmu.refused.detail } : {});
                 const built = buildPlaceholderComponent({ element, reason: 'modelExchangeOnly', startValues: fmu.refused.starts ?? {}, counter, report });
@@ -660,7 +675,13 @@ function sspProjectDocumentCore({
         }
 
         const id = newId();
-        const built = fmiNodeFromPorts({ id, name, states: [] }, { guid: fmu.guid, version: fmu.version, ports: fmu.ports, newId, takenNames: [] });
+        // The interface the component asks for (Co-Simulation by default for an FMU offering both, as before; Model Exchange for one offering
+        // only that), its continuous states Rate states of the node (src/nodeProgram.mjs fmiNodeFromPorts).
+        const fmuInterface = element.implementation === 'ModelExchange' ? 'modelExchange' : element.implementation === 'CoSimulation' ? 'coSimulation' : null;
+        // Asked for Co-Simulation, an FMU offering only Model Exchange runs in that rather than being a placeholder, said in the report (and an
+        // export writes it as ModelExchange).
+        if (fmuInterface === 'coSimulation' && !(fmu.ports.interfaces ?? ['coSimulation']).includes('coSimulation')) report('notice', 'component', name, 'coSimulationNotOffered');
+        const built = fmiNodeFromPorts({ id, name, states: [] }, { guid: fmu.guid, version: fmu.version, ports: fmu.ports, newId, takenNames: [], fmuInterface });
         const nodeName = distinctPartName(name, takenNames);
         if (nodeName !== name) renamed.push({ kind: 'node', id, original: name, name: nodeName });
         takenNames.push(nodeName);
@@ -693,7 +714,8 @@ function sspProjectDocumentCore({
         elementNodes.set(name, entry);
         fmuNodes.push(entry);
         allPortsOf.set(node.id, ports);
-        allStepNodes.push({ name: node.name, fmuName: ports.name, substeps: node.numerics.substepsPerGlobalStep, internalStep: ports.about?.coSimulation?.fixedInternalStepSize });
+        // A Model Exchange node is integrated by Konjugate: its Co-Simulation step, if it has one, is not the run's.
+        if (!fmuRunsModelExchange(node.implementation)) allStepNodes.push({ name: node.name, fmuName: ports.name, substeps: node.numerics.substepsPerGlobalStep, internalStep: ports.about?.coSimulation?.fixedInternalStepSize });
         if (element.geometry?.iconSource !== undefined) report('notKept', 'icon', name, 'icon');
         if (element.geometry?.rotation) report('notKept', 'rotation', name, 'rotation');
     }
@@ -1500,7 +1522,7 @@ async function prepareSystemContents(pkg, ssd, { prepareFmu, pkgKey, visited, pr
             }
             continue;
         }
-        if (!isFmuType(element.type) || ['ModelExchange', 'ScheduledExecution'].includes(element.implementation)) continue;
+        if (!isFmuType(element.type) || element.implementation === 'ScheduledExecution') continue;
         const resolved = packagePath(element.source);
         if (resolved.refused || resolved.fragment !== null) continue;
         const cacheKey = `${pkgKey}\0${resolved.path}`;

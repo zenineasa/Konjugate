@@ -128,6 +128,7 @@
     "dialogs.exportCode.sspFmus": "{count, plural, other {そのまま入る FMU # 個：{files}}}",
     "dialogs.exportCode.sspKonjugatePart": "モデルの残りの部分は、Konjugate がビルドする FMU（FMI {fmiVersion}）である {file} に入ります。",
     "dialogs.exportCode.sspLosses": "{count, plural, other {開いたときに戻らないものが # 個あります。結果に一覧が表示されます。}}",
+    "dialogs.exportCode.sspModelExchange": "{count, plural, other {システムを実行するツールが積分する Model Exchange コンポーネント # 個：{names}。そこでの数値は Konjugate の数値に近くなりますが、同じではありません。下のタイムステップで Konjugate と同じ数値になるのは、それ以外のものです。}}",
     "dialogs.exportCode.sspMore": "{count, plural, other {ほか # 個}}",
     "dialogs.exportCode.sspNoComponents": "FMU ノードを含まないコンポーネントがここにはないため、「コンポーネントを個別の FMU に」は何も変えません。",
     "dialogs.exportCode.sspNoKonjugatePart": "モデルのすべての部分が FMU なので、Konjugate は FMU をビルドしません。",

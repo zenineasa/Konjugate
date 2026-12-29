@@ -99,8 +99,7 @@ import { inspectFmuArchive, installOrReuseFmu, installProjectAttachments, listIn
 import { fmuLibraryRows, fmuRemovalRefusal } from './fmuLibrary.mjs';
 import { describeInstalledFmuPorts } from './fmiResolver.mjs';
 import { chooseFmuBinary } from './fmiBinary.mjs';
-import { parseOutputStartValues } from './fmiModelDescription.mjs';
-import { readArchiveText, readPackageSsd } from './sspPackage.mjs';
+import { readPackageSsd } from './sspPackage.mjs';
 import { createTokenStore, sspPackageAtPath } from './sspFiles.mjs';
 import { importSspSystem } from './sspImport.mjs';
 import { buildSspExport, checkSspExport } from './sspExportBuild.mjs';
@@ -2988,7 +2987,7 @@ async function confirmFmuBuild(window, summary) {
     }
 }
 
-async function buildFmuHere(event, { guid, version, force = false, prefer = false }) {
+async function buildFmuHere(event, { guid, version, force = false, prefer = false, fmuInterface = null }) {
     const window = getWindowFromEvent(event);
     const engineOptions = { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged };
     const engine = await resolveEnginePath(engineOptions);
@@ -3001,6 +3000,7 @@ async function buildFmuHere(event, { guid, version, force = false, prefer = fals
     try {
         return await buildInstalledFmu({
             fmuDirectory: join(app.getPath('userData'), 'packages'), guid, version, engine, sdkPath: cppProviderSdkPath(engineOptions), compiler, force, prefer,
+            fmuInterface: fmuInterface === 'modelExchange' || fmuInterface === 'coSimulation' ? fmuInterface : null,
             confirm: (summary) => confirmFmuBuild(window, summary),
             onProgress: (progress) => { if (!event.sender.isDestroyed()) event.sender.send('fmuBuildProgress', { guid, version, ...progress }); },
             signal: controller.signal
@@ -3012,7 +3012,7 @@ async function buildFmuHere(event, { guid, version, force = false, prefer = fals
     }
 }
 
-ipcMain.handle('packageBuildFmu', (event, { guid, version, force = false, prefer = false }) => buildFmuHere(event, { guid, version, force: Boolean(force), prefer: Boolean(prefer) }));
+ipcMain.handle('packageBuildFmu', (event, { guid, version, force = false, prefer = false, fmuInterface = null }) => buildFmuHere(event, { guid, version, force: Boolean(force), prefer: Boolean(prefer), fmuInterface }));
 // Stage 5: a build run in place of the FMU's own binary goes back to that binary; the FMU saved as a new .fmu with this computer's build
 // among its binaries, where the person chooses; and the builds kept, said and cleared from Settings.
 ipcMain.handle('packageUseOwnFmuBinary', async (_event, { archiveSha256 }) => setBuildPreferred(join(app.getPath('userData'), 'packages'), String(archiveSha256 ?? ''), false));
@@ -3223,23 +3223,13 @@ ipcMain.handle('projectImportSsp', async (event, { token, ssdName } = {}) => {
         ssdName,
         prepareFmu: async (bytes, { path: fmuPath }) => {
             try {
-                // An FMU offering only Model Exchange stays a placeholder in an SSP import, as before: a system's components are brought in
-                // as Co-Simulation until SSP import learns Model Exchange (docs/proposals/modelExchange.md, stage 3).
-                const { description } = inspectFmuArchive(bytes);
-                if (!description.coSimulation && description.modelExchange) throw new LocalizedError('fmiModelDescription.modelExchangeOnly');
+                // Made ready as Add › FMU… makes it, one offering only Model Exchange included: its node is integrated by Konjugate
+                // (docs/proposals/modelExchange.md, stage 3).
                 const prepared = await prepareFmuArchive(event, bytes, basename(fmuPath));
                 if (!prepared) { declined = true; return { refused: { reason: 'buildDeclined', detail: '' } }; } // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
                 if (prepared.error) return { refused: { reason: prepared.refusal ?? 'cannotRun', detail: prepared.error } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
                 return { guid: prepared.guid, version: prepared.version, ports: await describeInstalledFmuPorts(join(app.getPath('userData'), 'packages'), prepared.guid, prepared.version) };
             } catch (error) {
-                if (error?.key === 'fmiModelDescription.modelExchangeOnly') {
-                    let starts = {};
-                    try {
-                        const xml = readArchiveText(bytes, 'modelDescription.xml', basename(fmuPath));
-                        if (xml) starts = parseOutputStartValues(xml);
-                    } catch { /* placeholder holds 0 when unreadable */ }
-                    return { refused: { reason: 'modelExchangeOnly', detail: localizedMessage(error), starts } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
-                }
                 return { refused: { reason: 'unreadable', detail: localizedMessage(error) } }; // i18n-ignore: a reason code the report says in words (ssp.report.reason.*)
             }
         }
@@ -4309,7 +4299,10 @@ const sspExportSummary = (plan) => ({
     step: plan.runConfiguration?.globalTimeStep ?? null,
     componentFmus: plan.componentFmus === true,
     componentParts: (plan.componentParts ?? []).map((part) => ({ file: part.path.replace(/^resources\//, ''), name: part.definitionName, instances: part.instances })),
-    componentCuts: plan.componentCuts ?? 0
+    componentCuts: plan.componentCuts ?? 0,
+    // Components another tool integrates itself (docs/proposals/modelExchange.md, open question 3): the dialog says the promise of Konjugate's
+    // numbers does not cover them.
+    modelExchange: plan.modelExchange ?? []
 });
 ipcMain.handle('projectSspExportCheck', async (_event, { document, name = 'Model', fmiVersion = '2.0', stopTime = null, componentFmus = false }) => { // i18n-ignore: the SSP's file and model name when none is given, a name inside the package
     const plan = await checkSspExport(document, { fmuDirectory: join(app.getPath('userData'), 'packages'), name, sspVersion: '2.0', fmiVersion: fmiVersion === '3.0' ? '3.0' : '2.0', stopTime, componentFmus: componentFmus === true });

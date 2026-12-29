@@ -46,6 +46,7 @@ import { executionProjectDocument } from './subsystems.mjs';
 import { stripEdgeGroups } from './edgeGroups.mjs';
 import { parseUnit } from './units.mjs';
 import { stateKinds } from './ratesAndUpdates.mjs';
+import { fmuRunsModelExchange } from './nodeProgram.mjs';
 import { ssp1Problems, writeSsd, writeSsv, writeSsb, sspNamespaces } from './sspModel.mjs';
 import { packagePath, writeSspArchive } from './sspPackage.mjs';
 import { resolveUnitConversion } from './sspImport.mjs';
@@ -266,6 +267,8 @@ const konjugateAnnotation = (name, attributes) => ({
 // - `ssp1`: { fits, needs2: [{ key, values }] }: whether Save as SSP 1.0 is offered, and what needs 2.0.
 // - `dotted`: the names of systems, components and systems' connectors it writes with a dot, each once, as written (a warning, not a
 //   problem: some tools, OMSimulator for one, cannot run a system with such a name).
+// - `modelExchange`: the components written implementation="ModelExchange" (FMU nodes Konjugate integrates), by their path in the system,
+//   which another tool integrates with its own solver: the "same numbers" promise, which rests on Jacobi coupling, does not cover them.
 // - `componentFmus` (the option Components as their own FMUs): `componentParts`, [{ path, modelName, document, fmuInterface, instances,
 //   systemPath }], each component definition's FMU for the caller to build as it builds `konjugateParts`, and `componentCuts`, the number
 //   of connections at their ports (each a one-step delay Konjugate's own run does not have).
@@ -275,7 +278,7 @@ export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fm
         name: fileSafe(name), projectName: name, sspVersion, fmiVersion: sspVersion === '1.0' ? '2.0' : fmiVersion, fmuPorts, ownership,
         konjugateParts: [], fmuFiles: new Map(), files: {}, problems: [], unitsUsed: new Map(), unitsByName: new Set(), losses: [],
         needs2: [], keptUnits: [], keptEnumerations: [], enumerations: [], usedEnumerations: new Set(), usedPaths: pathSet(), dictionaryFiles: [],
-        componentFmus: componentFmus === true, componentParts: [], componentModelNames: new Set(), componentCuts: 0
+        componentFmus: componentFmus === true, componentParts: [], componentModelNames: new Set(), componentCuts: 0, modelExchange: []
     };
     const record = document.sspImport ?? null;
     const top = clone(document);
@@ -349,6 +352,7 @@ export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fm
     losses.push(...ctx.losses);
     return {
         ssd, files: ctx.files, konjugateParts: ctx.konjugateParts, componentParts: ctx.componentParts, componentFmus: ctx.componentFmus, componentCuts: ctx.componentCuts,
+        modelExchange: ctx.modelExchange,
         fmuFiles: [...ctx.fmuFiles.values()], problems: ctx.problems,
         unitsByName: [...ctx.unitsByName].sort(), losses, ssp1, dotted: dottedNames(ssd.system), sspVersion, fmiVersion: ctx.fmiVersion, name: projectName, fileName: ctx.name,
         runConfiguration: runConfiguration ? { globalTimeStep: runConfiguration.globalTimeStep, outputInterval: runConfiguration.outputInterval ?? runConfiguration.globalTimeStep, ...(Number.isFinite(target) && target > 0 ? { targetTime: target } : {}) } : null
@@ -409,6 +413,13 @@ export function sspReadme(plan, { project = false } = {}) {
             '',
             `Each component above is an FMU of its own, so each connection at one of its ports is a cut: ${cuts === 1 ? 'one connection, a one-step delay' : `${cuts} connections, each a one-step delay`}`,
             'that Konjugate\'s own run of the project does not have. Results differ from Konjugate\'s by differences of that order.'
+        ] : []),
+        ...((plan.modelExchange ?? []).length ? [
+            '',
+            'Model Exchange',
+            '',
+            ...plan.modelExchange.map((name) => `${name} is a Model Exchange component: the tool running this system integrates it with its own solver, so its numbers there are close to Konjugate's, not the same. Konjugate opening this package integrates it again and gives its own numbers.`),
+            'What follows about the step holds for the Co-Simulation components.'
         ] : []),
         '',
         'The step',
@@ -498,13 +509,18 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
             if (port) fmuOutputName.set(Number(output.stateId), { node, name: port.name, port });
         }
     }
+    const lostFmuState = (end, reader) => {
+        if (end.fmuState) ctx.losses.push({ key: 'sspExport.loss.fmuState', values: { name: where(`${end.fmuState.node.name}.${end.fmuState.state.name}`), reader } });
+    };
     const endpointOf = (nodeId, stateId) => {
         const node = nodesById.get(Number(nodeId));
         if (!node) return { kind: 'missing' };
         const state = (node.states ?? []).find((item) => Number(item.id) === Number(stateId));
         if (fmuNodeIds.has(node.id)) {
             const output = fmuOutputName.get(Number(stateId));
-            return output ? { kind: 'fmuOut', element: elementNameOfNode(node), connector: output.name, node, state, unit: output.port.unit ?? state?.unit ?? '', type: output.port.type } : { kind: 'missing' };
+            // A state of the node no output of its FMU sets (a Model Exchange node's continuous state that is not an output): the FMU offers
+            // no connector for it, so what reads it is said among the losses (lostFmuState), not written.
+            return output ? { kind: 'fmuOut', element: elementNameOfNode(node), connector: output.name, node, state, unit: output.port.unit ?? state?.unit ?? '', type: output.port.type } : { kind: 'missing', fmuState: state ? { node, state } : null };
         }
         const owner = ownerOf(node);
         if (owner && instanceKind.get(owner.id) !== 'konjugate') {
@@ -626,6 +642,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
                 }
             } else if (binding.kind === 'state') {
                 const end = endpointOf(binding.nodeId ?? node.id, binding.stateId);
+                if (end.kind === 'missing') lostFmuState(end, `${where(element)}.${port.name}`);
                 if (end.kind === 'missing' || end.kind === 'inner') continue;
                 const source = sourceFor(end, binding.transform ?? null);
                 if (source.problem) { ctx.problems.push({ key: 'sspExport.problem.twoTransforms', values: { name: `${where(element)}.${port.name}` } }); continue; }
@@ -657,6 +674,7 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         if (edge.deleted) continue;
         const from = endpointOf(endpointNodeId(edge.source), endpointStateId(edge.source));
         const to = endpointOf(endpointNodeId(edge.target), endpointStateId(edge.target));
+        if (from.kind === 'missing') lostFmuState(from, where(edge.name ?? ''));
         if (from.kind === 'missing' || to.kind === 'missing' || from.kind === 'bridge' || to.kind === 'bridge') continue;
         // Inside one nested system (or placeholder): its own.
         if (from.kind === 'inner' || to.kind === 'inner') {
@@ -914,8 +932,14 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
         const connectors = keptElement?.connectors?.length ? clone(keptElement.connectors) : fmuConnectors(ports, ctx);
         for (const connector of connectors) if (connector.type?.unit) ctx.unitsUsed.set(connector.type.unit, true);
         const substeps = Number(node.numerics?.substepsPerGlobalStep ?? 1);
+        // A node integrated by Konjugate is a Model Exchange component (docs/proposals/modelExchange.md, open question 3): the system says
+        // what the model does, and the export says its "same numbers" do not cover it. Otherwise as the import kept it, or Co-Simulation;
+        // one the import brought in as Model Exchange and taken back to Co-Simulation on its card is Co-Simulation.
+        const exchange = fmuRunsModelExchange(node.implementation);
+        if (exchange) ctx.modelExchange.push(where(name));
+        const implementation = exchange ? 'ModelExchange' : keptElement ? (keptElement.implementation === 'ModelExchange' ? 'CoSimulation' : keptElement.implementation) : 'CoSimulation';
         elements.push({
-            kind: 'component', name, type: keptElement?.type ?? 'application/x-fmu-sharedlibrary', source: file.path, implementation: keptElement ? keptElement.implementation : 'CoSimulation',
+            kind: 'component', name, type: keptElement?.type ?? 'application/x-fmu-sharedlibrary', source: file.path, implementation,
             ...(keptElement?.description ? { description: keptElement.description } : {}),
             connectors, geometry: geometryFor(local(node.position), keptElement, middle, scale), parameterBindings: [], metaData: [], signatures: [],
             annotations: substeps !== 1 ? [konjugateAnnotation('Node', { substepsPerGlobalStep: substeps })] : []

@@ -465,6 +465,31 @@ test('an FMU node built for Model Exchange gets a Rate state per continuous stat
     assert.equal(again.implementation.interface, 'modelExchange');
 });
 
+test('in a model that says its states\' kinds, Model Exchange makes the FMU\'s states and the outputs it works out at the stages Rates, as the engine reads them, and Co-Simulation makes its outputs Updates again (docs/proposals/modelExchange.md, stage 3)', async () => {
+    const { fmiNodeFromPorts } = await import('../src/nodeProgram.mjs');
+    const { stateKinds } = await import('../src/ratesAndUpdates.mjs');
+    const ports = {
+        name: 'Lag', interfaces: ['coSimulation', 'modelExchange'], inputs: [],
+        outputs: [{ key: 'x', name: 'x', type: 'Real', start: 1 }, { key: 'y', name: 'y', type: 'Real' }],
+        modelExchange: { continuousStates: [{ key: 'x', name: 'x', start: 1, outputKey: 'x' }, { key: 'v', name: 'v', start: 2 }], numberOfEventIndicators: 0 }
+    };
+    let next = 1;
+    const newId = () => next++;
+    // The states as a model saying its kinds has them: a Co-Simulation FMU's outputs are Updates.
+    const cs = fmiNodeFromPorts({ title: 'Lag', states: [] }, { guid: 'g', version: '1', ports, newId, makeState: (state) => ({ ...state, kind: 'update' }) });
+    assert.deepEqual(cs.states.map((state) => state.kind), ['update', 'update']);
+    const me = fmiNodeFromPorts({ title: 'Lag', states: cs.states, implementation: cs.implementation }, { guid: 'g', version: '1', ports, newId, fmuInterface: 'modelExchange', makeState: (state) => ({ ...state, kind: 'update' }) });
+    assert.deepEqual(me.states.map((state) => [state.symbol, state.kind]), [['x', 'rate'], ['y', 'rate'], ['v', 'rate']]);
+    // As the model reads them too (src/ratesAndUpdates.mjs), so a model made to say its kinds says the same.
+    const node = { id: 99, states: me.states.map(({ kind: _kind, ...state }) => state), implementation: me.implementation };
+    assert.deepEqual([...stateKinds([node], []).values()].map((entry) => entry.kind), ['rate', 'rate', 'rate']);
+    const back = fmiNodeFromPorts({ title: 'Lag', states: me.states, implementation: me.implementation }, { guid: 'g', version: '1', ports, newId, fmuInterface: 'coSimulation' });
+    assert.deepEqual(back.states.map((state) => [state.symbol, state.kind]), [['x', 'update'], ['y', 'update']]);
+    // A model that says no kinds keeps saying none.
+    const plain = fmiNodeFromPorts({ title: 'Lag', states: [] }, { guid: 'g', version: '1', ports, newId, fmuInterface: 'modelExchange' });
+    assert.ok(plain.states.every((state) => state.kind === undefined));
+});
+
 test('taking an FMU node back to Co-Simulation removes the states Model Exchange added, keeping one the model uses and every state the person made', async () => {
     const { fmiNodeFromPorts } = await import('../src/nodeProgram.mjs');
     const ports = {

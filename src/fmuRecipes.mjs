@@ -7,8 +7,8 @@ import { t } from './i18n.mjs';
 // FMU's own CMakeLists.txt is read as text for the one fact it records (whether it integrates with SUNDIALS' CVODE), never run.
 //
 // OpenModelica 1.2x, from its CMakeLists.txt template (the PID controller example, examples/pidController): it compiles every C file of
-// its runtime folders and the model's own files except <Model>_info.c (an #include-only fragment) and, without CVODE, cvode_solver.c and
-// sundials_error.c, with OMC_MINIMAL_RUNTIME=1, OMC_FMI_RUNTIME=1 and CMINPACK_NO_DLL defined, OM_HAVE_PTHREADS and pthreads where the
+// its runtime folders and the model's own files except <Model>_info.c (an #include-only fragment) and, without CVODE, cvode_solver.c,
+// sundials_error.c and sundials_util.c (OpenModelica 1.28's, which calls SUNDIALS too; 1.27 ships only its header), with OMC_MINIMAL_RUNTIME=1, OMC_FMI_RUNTIME=1 and CMINPACK_NO_DLL defined, OM_HAVE_PTHREADS and pthreads where the
 // platform has them, sources/ and sources/sundials as include folders, and libm. Its <SourceFiles> also lists ModelicaExternalC's
 // files, which that build does not compile.
 //
@@ -35,7 +35,7 @@ const openModelicaCompiles = [
     /^math-support\/pivot\.c$/,
     /^[^/]+\.c$/
 ];
-const openModelicaLeavesOut = [/^[^/]+_info\.c$/, /^simulation\/solver\/(sundials_error|cvode_solver)\.c$/];
+const openModelicaLeavesOut = [/^[^/]+_info\.c$/, /^simulation\/solver\/(sundials_error|sundials_util|cvode_solver)\.c$/];
 
 // The recipe for an FMU, from its build information's `exporter` (fmuBuildInformation) and its CMakeLists.txt as text: `{ recipe }`,
 // `{ problem }` (a phrase following "Konjugate cannot build it: "), or null when Konjugate keeps no recipe for its exporter.

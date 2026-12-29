@@ -18,6 +18,7 @@ import { footprint, importSspSystem, layoutScale, sspFmuComponents, sspProjectDo
 import { readLatex } from '../src/latexReader.mjs';
 import { rootPorts } from '../src/components.mjs';
 import { normalizeSspImport } from '../src/sspImportRecord.mjs';
+import { replaceInstanceWithFmu } from '../src/fmuReplacement.mjs';
 import { fixtures, filesUnder, libraryPreparer, omSimulatorPackage, root } from './sspFixtures.mjs';
 
 const cases = join(fixtures, 'cases');
@@ -40,7 +41,10 @@ function describedFmu(name, inputs, outputs, extra = {}) {
     };
     return {
         guid: `{${name}}`, version: '1.0.0',
-        ports: { name, fmiVersion: '3.0', inputs: inputs.map((entry) => port(entry, 'input')), outputs: outputs.map((entry) => port(entry, 'output')), notExposed: extra.notExposed ?? [], about: { archiveSha256: '0'.repeat(64), archiveBytes: 1000, ...(extra.about ?? {}) } }
+        ports: {
+            name, fmiVersion: '3.0', inputs: inputs.map((entry) => port(entry, 'input')), outputs: outputs.map((entry) => port(entry, 'output')), notExposed: extra.notExposed ?? [], about: { archiveSha256: '0'.repeat(64), archiveBytes: 1000, ...(extra.about ?? {}) },
+            ...(extra.interfaces ? { interfaces: extra.interfaces } : {}), ...(extra.modelExchange ? { modelExchange: extra.modelExchange } : {})
+        }
     };
 }
 
@@ -99,12 +103,13 @@ test('SSP 1.0 with the tutorial FMUs: FMU nodes, root ports, an exposed paramete
 
 test('Each kind of component: FMUs come in, the rest is refused or not yet supported, by name', async () => {
     const ssd = parseSsd(await readFile(join(cases, 'v2Components', 'SystemStructure.ssd'), 'utf8'));
-    assert.deepEqual(sspFmuComponents(ssd), [{ element: 'Fmu', source: 'resources/Fmu.fmu', path: 'resources/Fmu.fmu' }, { element: 'FmuCs', source: 'resources/Fmu.fmu', path: 'resources/Fmu.fmu' }]);
+    // A component asking for Model Exchange is an FMU the main process makes ready, as the others (docs/proposals/modelExchange.md, stage 3).
+    assert.deepEqual(sspFmuComponents(ssd), [{ element: 'Fmu', source: 'resources/Fmu.fmu', path: 'resources/Fmu.fmu' }, { element: 'FmuCs', source: 'resources/Fmu.fmu', path: 'resources/Fmu.fmu' }, { element: 'FmuMe', source: 'resources/Fmu.fmu', path: 'resources/Fmu.fmu' }]);
     const fmu = describedFmu('Plant', ['u'], ['y']);
-    const { document, report } = sspProjectDocument({ ssd, fmus: new Map([['Fmu', fmu], ['FmuCs', fmu]]) });
+    const { document, report } = sspProjectDocument({ ssd, fmus: new Map([['Fmu', fmu], ['FmuCs', fmu], ['FmuMe', fmu]]) });
     assert.deepEqual(document.nodes.map((node) => node.name).sort(), ['Fmu', 'FmuCs', 'Signals', 'u'].sort());
     assert.deepEqual(reasons(report, 'component'), [
-        'placeholder FmuMe: implementation', 'placeholder FmuSe: implementation', 'placeholder Abstract: abstract', 'placeholder EmptySource: abstract',
+        'placeholder FmuMe: noModelExchange', 'placeholder FmuSe: implementation', 'placeholder Abstract: abstract', 'placeholder EmptySource: abstract',
         'refused Definition: missingFile', 'refused Package: missingFile', 'refused PackageVariant: missingFile', 'placeholder Modelica: modelica', 'placeholder ModelicaFile: modelica',
         'refused Absolute: sourceAbsolute', 'refused Climbing: sourceClimbs', 'refused Remote: sourceAbsolute', 'refused Other: componentType'
     ]);
@@ -115,7 +120,8 @@ test('Each kind of component: FMUs come in, the rest is refused or not yet suppo
     assert.deepEqual(originOf('Abstract'), { kind: 'placeholder', reason: 'abstract', connectors: [{ name: 'u', kind: 'input', type: 'Float64' }] });
     assert.deepEqual(originOf('Modelica'), { kind: 'placeholder', reason: 'modelica', type: 'text/x-modelica', source: 'Modelica.Blocks.Continuous.PID' });
     assert.deepEqual(originOf('ModelicaFile'), { kind: 'placeholder', reason: 'modelica', type: 'text/x-modelica', source: 'resources/Pid.mo?path=Pid' });
-    assert.deepEqual(originOf('FmuMe'), { kind: 'placeholder', reason: 'implementation', source: 'resources/Fmu.fmu', implementation: 'ModelExchange' });
+    // Its FMU (Plant) offers Co-Simulation only: a placeholder saying so.
+    assert.deepEqual(originOf('FmuMe'), { kind: 'placeholder', reason: 'noModelExchange', source: 'resources/Fmu.fmu', implementation: 'ModelExchange' });
     assert.deepEqual(originOf('FmuSe'), { kind: 'placeholder', reason: 'implementation', source: 'resources/Fmu.fmu', implementation: 'ScheduledExecution' });
     assert.equal(nodeNamed(document, 'Signals').states[0].sspSignalDictionary, 'Signals');
     assert.equal(nodeNamed(document, 'Signals').states[0].sspSignalDictionaryEntry, 'speed');
@@ -849,6 +855,87 @@ test('Enumerations: FMU and SSD enumerations resolve EnumerationMappingTransform
     assert.ok(!report.notBroughtIn.some((item) => item.kind === 'notYet'), 'enumerations moved out of notYet');
 });
 
+test('Model Exchange components come in as FMU nodes Konjugate integrates: asked for, or an FMU offering only it (docs/proposals/modelExchange.md, stage 3)', async () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="Exchange">
+      <ssd:System name="Exchange">
+        <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+        <ssd:Elements>
+          <ssd:Component name="Asked" source="resources/Both.fmu" implementation="ModelExchange">
+            <ssd:Connectors><ssd:Connector name="x" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+          </ssd:Component>
+          <ssd:Component name="Only" source="resources/Only.fmu">
+            <ssd:Connectors><ssd:Connector name="u" kind="input"><ssc:Float64/></ssd:Connector><ssd:Connector name="x" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+          </ssd:Component>
+          <ssd:Component name="Stepped" source="resources/Both.fmu" implementation="CoSimulation"/>
+          <ssd:Component name="Plain" source="resources/Both.fmu"/>
+          <ssd:Component name="Insisted" source="resources/Only.fmu" implementation="CoSimulation"/>
+          <ssd:Component name="Scheduled" source="resources/Both.fmu" implementation="ScheduledExecution"/>
+        </ssd:Elements>
+        <ssd:Connections>
+          <ssd:Connection startElement="Asked" startConnector="x" endElement="Only" endConnector="u"/>
+          <ssd:Connection startElement="Only" startConnector="x" endConnector="y"/>
+        </ssd:Connections>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    assert.deepEqual(sspFmuComponents(ssd).map((entry) => entry.element), ['Asked', 'Only', 'Stepped', 'Plain', 'Insisted'], 'ScheduledExecution stays out of scope.');
+    const exchange = { continuousStates: [{ key: 'x', name: 'x', start: 1, outputKey: 'x' }], numberOfEventIndicators: 0 };
+    const both = describedFmu('Both', [], ['x'], { interfaces: ['coSimulation', 'modelExchange'], modelExchange: exchange, about: { coSimulation: { fixedInternalStepSize: 0.25 } } });
+    const only = describedFmu('Only', ['u'], ['x'], { interfaces: ['modelExchange'], modelExchange: exchange });
+    const { document, report } = sspProjectDocument({ ssd, fmus: new Map([['Asked', both], ['Only', only], ['Stepped', both], ['Plain', both], ['Insisted', only]]) });
+    const interfaceOf = (name) => nodeNamed(document, name).implementation.interface ?? 'coSimulation';
+    assert.deepEqual(['Asked', 'Only', 'Stepped', 'Plain', 'Insisted'].map(interfaceOf), ['modelExchange', 'modelExchange', 'coSimulation', 'coSimulation', 'modelExchange'],
+        'Model Exchange when asked for or the only one offered; Co-Simulation when asked for, and by default for an FMU offering both, as before; asked for Co-Simulation an FMU offering only Model Exchange runs in that.');
+    const asked = nodeNamed(document, 'Asked');
+    const askedX = asked.implementation.outputs.find((output) => output.key === 'x').stateId;
+    assert.deepEqual(asked.implementation.states, [{ key: 'x', stateId: askedX }], 'Its continuous state is its output x\'s state, integrated by Konjugate.');
+    assert.equal(asked.implementation.outputs.find((output) => output.key === 'x').setsValue, undefined);
+    assert.deepEqual(binding(nodeNamed(document, 'Only'), 'u'), { key: 'u', kind: 'state', nodeId: asked.id, stateId: askedX }, 'Connections bind as for Co-Simulation.');
+    assert.ok(document.requires.includes('fmiModelExchange'), 'The project says it needs Model Exchange.');
+    // Said in the report: it asked for Co-Simulation, its FMU offers only Model Exchange, so it runs in that, and an export writes that.
+    assert.deepEqual(reasons(report, 'component'), ['notice Insisted: coSimulationNotOffered', 'placeholder Scheduled: implementation']);
+    // The step: a Model Exchange node's fixed internal step (Co-Simulation's) is not the run's; Stepped's 0.25 s is.
+    assert.equal(document.runConfigurations[0].globalTimeStep, 0.25);
+    // The kept record writes each back as it came.
+    const kept = new Map(document.sspImport.kept.elements.map((element) => [element.name, element.implementation]));
+    assert.deepEqual(['Asked', 'Only', 'Stepped', 'Plain'].map((name) => kept.get(name)), ['ModelExchange', undefined, 'CoSimulation', undefined]);
+    // Only Model Exchange nodes: no fixed internal step to take, the default step.
+    const alone = sspProjectDocument({ ssd: { ...ssd, system: { ...ssd.system, elements: ssd.system.elements.filter((element) => element.name === 'Asked'), connections: [] } }, fmus: new Map([['Asked', both]]) }).document;
+    assert.equal(alone.runConfigurations[0].globalTimeStep, 0.01);
+});
+
+test('A placeholder for a Model Exchange component in a project from before is replaced by its FMU, which then runs in Model Exchange', () => {
+    const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="Old">
+      <ssd:System name="Old">
+        <ssd:Elements>
+          <ssd:Component name="Pump" source="resources/Pump.fmu" implementation="ScheduledExecution">
+            <ssd:Connectors><ssd:Connector name="x" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+          </ssd:Component>
+        </ssd:Elements>
+      </ssd:System>
+    </ssd:SystemStructureDescription>`);
+    const exchange = { continuousStates: [{ key: 'x', name: 'x', start: 1, outputKey: 'x' }], numberOfEventIndicators: 0 };
+    const both = describedFmu('Pump', [], ['x'], { interfaces: ['coSimulation', 'modelExchange'], modelExchange: exchange });
+    // A placeholder as a Konjugate from before made it for implementation="ModelExchange" (its origin as it was saved).
+    const old = (implementation, reason) => {
+        const { document } = sspProjectDocument({ ssd, fmus: new Map() });
+        const definition = document.subsystemDefinitions[0];
+        definition.sspOrigin = { ...definition.sspOrigin, reason, ...(implementation ? { implementation } : { implementation: undefined }) };
+        if (!implementation) delete definition.sspOrigin.implementation;
+        return document;
+    };
+    const asked = old('ModelExchange', 'implementation');
+    const replaced = replaceInstanceWithFmu(asked, asked.subsystems[0].id, { fmuPorts: both.ports, guid: both.guid, version: both.version });
+    assert.equal(replaced.document.nodes.find((node) => node.id === replaced.nodeId).implementation.interface, 'modelExchange', 'It asked for Model Exchange: its FMU runs so.');
+    const onlyOld = old(null, 'modelExchangeOnly');
+    const only = describedFmu('Pump', [], ['x'], { interfaces: ['modelExchange'], modelExchange: exchange });
+    const fromOnly = replaceInstanceWithFmu(onlyOld, onlyOld.subsystems[0].id, { fmuPorts: only.ports, guid: only.guid, version: only.version });
+    assert.equal(fromOnly.document.nodes.find((node) => node.id === fromOnly.nodeId).implementation.interface, 'modelExchange');
+    // A placeholder of another kind, replaced by an FMU offering both, runs it in Co-Simulation, as before.
+    const scheduled = old('ScheduledExecution', 'implementation');
+    const fromScheduled = replaceInstanceWithFmu(scheduled, scheduled.subsystems[0].id, { fmuPorts: both.ports, guid: both.guid, version: both.version });
+    assert.equal(fromScheduled.document.nodes.find((node) => node.id === fromScheduled.nodeId).implementation.interface, undefined);
+});
+
 test('Placeholder sspOrigin preserves full connector details in order and reports kind placeholder', () => {
     const ssd = parseSsd(`<?xml version="1.0"?><ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" version="2.0" name="PhMeta">
       <ssd:System name="PhMeta">
@@ -863,7 +950,7 @@ test('Placeholder sspOrigin preserves full connector details in order and report
             </ssd:Connectors>
           </ssd:Component>
           <ssd:Component name="ModComp" type="text/x-modelica" source="Modelica://Pkg.Mod"/>
-          <ssd:Component name="MeReq" source="resources/Pump.fmu" implementation="ModelExchange"/>
+          <ssd:Component name="MeReq" source="resources/Pump.fmu" implementation="ScheduledExecution"/>
         </ssd:Elements>
       </ssd:System>
     </ssd:SystemStructureDescription>`);

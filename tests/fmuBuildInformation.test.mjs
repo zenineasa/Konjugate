@@ -59,8 +59,41 @@ test('FMI 2.0\'s <SourceFiles> is read when there is no buildDescription.xml', a
     assert.equal(build.from, 'sourceFiles');
     assert.deepEqual(build.configuration.sourceFileSets.map((set) => [set.language, set.sourceFiles]), [['C', ['all.c']]]);
     assert.deepEqual(build.problems, []);
-    // Nothing to build from: neither a buildDescription.xml nor <SourceFiles>.
-    assert.equal(fmuBuildInformation({ description: { ...description, sourceFiles: undefined }, names }), null);
+    // Nothing to build from: neither a buildDescription.xml nor <SourceFiles> in either interface.
+    assert.equal(fmuBuildInformation({ description: { ...description, sourceFiles: undefined, modelExchange: { ...description.modelExchange, sourceFiles: undefined } }, names }), null);
+});
+
+test('FMI 2.0\'s <ModelExchange><SourceFiles> builds an FMU offering only Model Exchange, by its identifier (docs/proposals/modelExchange.md, stage 3)', async () => {
+    const { names } = await reference('2.0');
+    const xml = await readFile(join(here, '2.0', 'modelDescription.xml'), 'utf8');
+    // Model Exchange only: its <CoSimulation> taken out, so only <ModelExchange> lists the sources.
+    const meOnly = parseModelDescription(xml.replace(/<CoSimulation[\s\S]*?<\/CoSimulation>/, ''));
+    assert.equal(meOnly.coSimulation, undefined);
+    const build = fmuBuildInformation({ description: meOnly, names });
+    assert.equal(build.from, 'sourceFiles');
+    assert.equal(build.modelIdentifier, 'BouncingBall');
+    assert.equal(build.fmuInterface, 'modelExchange');
+    assert.deepEqual(build.configuration.sourceFileSets.map((set) => [set.language, set.sourceFiles]), [['C', ['all.c']]]);
+    assert.deepEqual(build.problems, []);
+    // Both interfaces under their own identifiers and sources: Co-Simulation's by default (as before), Model Exchange's when asked for, and
+    // Model Exchange's when only it lists sources.
+    const both = parseModelDescription(xml
+        .replace(/<ModelExchange([^>]*?)modelIdentifier="BouncingBall"/, '<ModelExchange$1modelIdentifier="BouncingBallMe"')
+        .replace(/(<ModelExchange[\s\S]*?<File name=")all\.c"/, '$1model.c"'));
+    const namesBoth = [...names, 'sources/model.c'];
+    const csBuild = fmuBuildInformation({ description: both, names: namesBoth });
+    assert.deepEqual([csBuild.fmuInterface, csBuild.modelIdentifier, csBuild.configuration.sourceFileSets[0].sourceFiles], ['coSimulation', 'BouncingBall', ['all.c']]);
+    const meBuild = fmuBuildInformation({ description: both, names: namesBoth, fmuInterface: 'modelExchange' });
+    assert.deepEqual([meBuild.fmuInterface, meBuild.modelIdentifier, meBuild.configuration.sourceFileSets[0].sourceFiles], ['modelExchange', 'BouncingBallMe', ['model.c']]);
+    const onlyMeSources = fmuBuildInformation({ description: { ...both, sourceFiles: undefined }, names: namesBoth });
+    assert.deepEqual([onlyMeSources.fmuInterface, onlyMeSources.modelIdentifier], ['modelExchange', 'BouncingBallMe']);
+    // FMI 3.0's build description: the configuration of the identifier of the interface built.
+    const descriptionXml = buildDescription('<BuildConfiguration modelIdentifier="BouncingBallMe"><SourceFileSet language="C99"><SourceFile name="model.c"/></SourceFileSet></BuildConfiguration>');
+    const fromDescription = fmuBuildInformation({ description: both, names: namesBoth, buildDescriptionXml: descriptionXml, fmuInterface: 'modelExchange' });
+    assert.deepEqual([fromDescription.from, fromDescription.modelIdentifier, fromDescription.problems], ['buildDescription', 'BouncingBallMe', []]);
+    // The default interface's identifier has no configuration and the other's has: the other's is built.
+    const fallback = fmuBuildInformation({ description: both, names: namesBoth, buildDescriptionXml: descriptionXml });
+    assert.deepEqual([fallback.fmuInterface, fallback.modelIdentifier, fallback.problems], ['modelExchange', 'BouncingBallMe', []]);
 });
 
 test('in an FMI 2.0.4 FMU a buildDescription.xml takes precedence over <SourceFiles>', async () => {
@@ -134,7 +167,7 @@ test('an FMU with sources and no binaries is accepted, installed, and About says
         const ports = await describeInstalledFmuPorts(directory, installed.guid, installed.version);
         assert.equal(ports.about.runsHere, false);
         const { recipe, ...summary } = ports.about.build;
-        assert.deepEqual(summary, { from: 'sourceFiles', modelIdentifier: 'PidController', platform: platformTuple(), sourceFileCount: 113, language: 'C', exporter: { id: 'openModelica', name: 'OpenModelica', version: '1.27.1' }, problems: [] });
+        assert.deepEqual(summary, { from: 'sourceFiles', fmuInterface: 'coSimulation', modelIdentifier: 'PidController', platform: platformTuple(), sourceFileCount: 113, language: 'C', exporter: { id: 'openModelica', name: 'OpenModelica', version: '1.27.1' }, problems: [] });
         assert.equal(recipe.name, 'OpenModelica', 'Built with OpenModelica\'s recipe (stage 4).');
         assert.ok(fmuAboutLines(ports.about).includes('Sources only: Konjugate can build it, 113 C files from its <SourceFiles> (exported by OpenModelica 1.27.1)'));
         // The same FMU with its binaries says it carries its sources as well.

@@ -128,6 +128,7 @@
     "dialogs.exportCode.sspFmus": "{count, plural, other {# 个保持原样的 FMU：{files}}}",
     "dialogs.exportCode.sspKonjugatePart": "模型的其余部分放入 {file}，这是 Konjugate 构建的 FMU（FMI {fmiVersion}）。",
     "dialogs.exportCode.sspLosses": "{count, plural, other {打开时将有 # 项内容无法恢复；结果中会列出它们。}}",
+    "dialogs.exportCode.sspModelExchange": "{count, plural, other {# 个 Model Exchange 组件，由运行该系统的工具积分：{names}。它们在那里的数值与 Konjugate 的接近，但不相同；下面的时间步为其他组件给出与 Konjugate 相同的数值。}}",
     "dialogs.exportCode.sspMore": "{count, plural, other {另外 # 项}}",
     "dialogs.exportCode.sspNoComponents": "这里没有不含 FMU 节点的组件，因此“将组件导出为各自的 FMU”不会改变任何内容。",
     "dialogs.exportCode.sspNoKonjugatePart": "模型的每个部分都是 FMU，因此 Konjugate 不构建 FMU。",

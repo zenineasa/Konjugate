@@ -64,8 +64,7 @@ const numericFmi2Types = new Set(['Real', 'Integer', 'Boolean', 'Enumeration']);
 const numericFmi3Types = new Set(['Float32', 'Float64', 'Int8', 'UInt8', 'Int16', 'UInt16', 'Int32', 'UInt32', 'Int64', 'UInt64', 'Boolean', 'Enumeration']);
 
 // An FMU with neither Co-Simulation nor Model Exchange cannot run. One with Model Exchange only is read (docs/proposals/modelExchange.md,
-// stage 1): Konjugate integrates its equations. The key fmiModelDescription.modelExchangeOnly stays for what still cannot run one (an SSP
-// component, until stage 3, and the web edition).
+// stage 1): Konjugate integrates its equations, an SSP's component included (stage 3).
 function refuseWithoutInterface(root) {
     if (!root.CoSimulation && !root.ModelExchange) throw new FmiModelDescriptionError('fmiModelDescription.noCoSimulation');
 }

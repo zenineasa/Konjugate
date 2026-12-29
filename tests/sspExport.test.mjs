@@ -301,6 +301,79 @@ test('FMU nodes, root ports, exposed parameters and the part Konjugate builds in
     await assertPlanValid(plan);
 });
 
+test('A Model Exchange node is written implementation="ModelExchange", said in the plan and the Readme; an import of it runs it so again (docs/proposals/modelExchange.md, stage 3)', async (t) => {
+    const plant = describedFmu('Plant', [], ['x'], { fmiVersion: '2.0' });
+    plant.ports.interfaces = ['coSimulation', 'modelExchange'];
+    plant.ports.modelExchange = { continuousStates: [{ key: 'x', name: 'x', start: 1, outputKey: 'x' }], numberOfEventIndicators: 0 };
+    const fmus = new Map([['Plant', plant]]);
+    const node = (id, name, exchange) => ({
+        id, name, position: [id * 4, 0, 0], sourceTerms: [], states: [{ id: id + 1, name: 'x', symbol: 'x', initialValue: 1, unit: '', ...(exchange ? { kind: 'rate' } : { kind: 'update' }) }],
+        implementation: {
+            kind: 'fmi', fmuId: plant.guid, fmuVersion: plant.version, fmuSha256: plant.ports.about.archiveSha256, bindings: [],
+            outputs: [{ key: 'x', stateId: id + 1, ...(exchange ? {} : { setsValue: true }) }], ...(exchange ? { interface: 'modelExchange', states: [{ key: 'x', stateId: id + 1 }] } : {})
+        }
+    });
+    const document = {
+        format: 'konjugate', version: 1, requires: ['fmiModelExchange'], metadata: { units: 'SI' },
+        runConfigurations: [{ id: 50, name: 'Run', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 1 }], activeRunConfigurationId: 50,
+        nodes: [node(1, 'Integrated', true), node(10, 'Stepped', false)], edges: []
+    };
+    const plan = planSspExport(document, { name: 'Exchange', fmuPorts: portsFrom(fmus) });
+    assert.deepEqual(plan.problems, []);
+    const ssd = ssdOf(plan);
+    const element = (name) => ssd.system.elements.find((item) => item.name === name);
+    assert.deepEqual([element('Integrated').implementation, element('Stepped').implementation], ['ModelExchange', 'CoSimulation']);
+    assert.deepEqual(plan.modelExchange, ['Integrated'], 'The plan names the components another tool integrates.');
+    assert.match(sspReadme(plan), /Integrated is a Model Exchange component: the tool running this system integrates it with its own solver, so its numbers there are close to Konjugate's, not the same/);
+    assert.doesNotMatch(sspReadme(planSspExport({ ...document, nodes: [node(10, 'Stepped', false)] }, { name: 'Stepped', fmuPorts: portsFrom(fmus) })), /Model Exchange/);
+    // Opened again: Integrated is a Model Exchange node, Stepped a Co-Simulation one, and the kept record writes them back as they came.
+    const reopened = sspProjectDocument({ ssd, fmus: new Map([['Integrated', plant], ['Stepped', plant]]) }).document;
+    const byName = (name) => reopened.nodes.find((item) => item.name === name);
+    assert.deepEqual([byName('Integrated').implementation.interface, byName('Stepped').implementation.interface], ['modelExchange', undefined]);
+    const again = ssdOf(planSspExport(reopened, { name: 'Exchange', fmuPorts: portsFrom(fmus) }));
+    assert.deepEqual(again.system.elements.filter((item) => item.kind === 'component').map((item) => [item.name, item.implementation]), [['Integrated', 'ModelExchange'], ['Stepped', 'CoSimulation']]);
+    // Taken back to Co-Simulation on its card, the component is written as Co-Simulation, whatever the import kept.
+    const back = structuredClone(reopened);
+    const integrated = back.nodes.find((item) => item.name === 'Integrated');
+    delete integrated.implementation.interface;
+    delete integrated.implementation.states;
+    assert.equal(ssdOf(planSspExport(back, { name: 'Exchange', fmuPorts: portsFrom(fmus) })).system.elements.find((item) => item.name === 'Integrated').implementation, 'CoSimulation');
+    // A component that asked for Co-Simulation of an FMU offering only Model Exchange (it came in running that, the report said so) is written
+    // as ModelExchange, whatever the import kept.
+    const insisted = structuredClone(reopened);
+    insisted.sspImport.kept.elements.find((item) => item.name === 'Integrated').implementation = 'CoSimulation';
+    assert.equal(ssdOf(planSspExport(insisted, { name: 'Exchange', fmuPorts: portsFrom(fmus) })).system.elements.find((item) => item.name === 'Integrated').implementation, 'ModelExchange');
+    if (schemaSkip) return t.skip(schemaSkip);
+    await assertPlanValid(plan);
+});
+
+test('A Model Exchange node\'s continuous state that is not an output of its FMU, read by the model, is said among what the export does not have', () => {
+    const plant = describedFmu('Plant', [], ['x'], { fmiVersion: '2.0' });
+    plant.ports.interfaces = ['coSimulation', 'modelExchange'];
+    plant.ports.modelExchange = { continuousStates: [{ key: 'x', name: 'x', start: 1, outputKey: 'x' }, { key: 'v', name: 'v', start: 0 }], numberOfEventIndicators: 0 };
+    const fmus = new Map([['Plant', plant]]);
+    const integrated = {
+        id: 1, name: 'Integrated', position: [0, 0, 0], sourceTerms: [],
+        states: [{ id: 2, name: 'x', symbol: 'x', initialValue: 1, unit: '' }, { id: 3, name: 'v', symbol: 'v', initialValue: 0, unit: '' }],
+        implementation: { kind: 'fmi', fmuId: plant.guid, fmuVersion: plant.version, fmuSha256: plant.ports.about.archiveSha256, bindings: [], outputs: [{ key: 'x', stateId: 2 }], interface: 'modelExchange', states: [{ key: 'x', stateId: 2 }, { key: 'v', stateId: 3, added: true }] }
+    };
+    const reader = { id: 20, name: 'Reader', position: [4, 0, 0], sourceTerms: [], states: [{ id: 21, name: 'z', symbol: 'z', initialValue: 0, unit: '' }] };
+    const reads = (id, stateId) => ({
+        id, name: `Reads ${id}`, source: { nodeId: 1, stateId }, target: { nodeId: 20, stateId: 21 }, directionality: 'directed', equation: 'y', parameters: [],
+        equationModel: { latex: 'y', output: { role: 'target', stateId: 21 }, mathJson: 'y', bindings: [{ kind: 'state', role: 'source', nodeId: 1, stateId, symbol: 'y' }] }
+    });
+    const document = {
+        format: 'konjugate', version: 1, requires: ['fmiModelExchange'], metadata: { units: 'SI' },
+        runConfigurations: [{ id: 50, name: 'Run', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 1 }], activeRunConfigurationId: 50,
+        nodes: [integrated, reader], edges: [reads(30, 3)]
+    };
+    const plan = planSspExport(document, { name: 'Inner', fmuPorts: portsFrom(fmus) });
+    assert.deepEqual(plan.losses.filter((loss) => loss.key === 'sspExport.loss.fmuState'), [{ key: 'sspExport.loss.fmuState', values: { name: 'Integrated.v', reader: 'Reads 30' } }]);
+    // Its output read the same way is a connection, not a loss.
+    const outputRead = planSspExport({ ...document, edges: [reads(31, 2)] }, { name: 'Inner', fmuPorts: portsFrom(fmus) });
+    assert.deepEqual(outputRead.losses.filter((loss) => loss.key === 'sspExport.loss.fmuState'), []);
+});
+
 test('Names with a dot are said once each, as written: the system, a component, a system\'s connector; not a component\'s connectors', () => {
     const fmus = new Map([['Plant', describedFmu('Plant', ['u'], ['y.out:m'])]]);
     const plant = fmus.get('Plant');

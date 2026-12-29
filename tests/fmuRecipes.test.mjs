@@ -38,7 +38,7 @@ test('the recipe compiles what OpenModelica\'s own build compiles', () => {
     for (const file of ['PidController.c', 'PidController_FMU.c', 'simulation/solver/model_help.c', 'util/omc_mmap.c', 'external_solvers/dlaswp.c', 'math-support/pivot.c', 'gc/memory_pool.c']) {
         assert.equal(recipeCompiles(recipe, file), true, file);
     }
-    for (const file of ['PidController_info.c', 'simulation/solver/cvode_solver.c', 'simulation/solver/sundials_error.c', 'ModelicaExternalC/ModelicaIO.c', 'math-support/other.c', 'simulation/solver/perform_simulation.c.inc']) {
+    for (const file of ['PidController_info.c', 'simulation/solver/cvode_solver.c', 'simulation/solver/sundials_error.c', 'simulation/solver/sundials_util.c', 'ModelicaExternalC/ModelicaIO.c', 'math-support/other.c', 'simulation/solver/perform_simulation.c.inc']) {
         assert.equal(recipeCompiles(recipe, file), false, file);
     }
     assert.equal(recipeCompiles(null, 'anything.c'), true, 'No recipe compiles every listed file.');

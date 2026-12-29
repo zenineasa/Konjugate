@@ -128,6 +128,7 @@
     "dialogs.exportCode.sspFmus": "{count, plural, one {# FMU unverändert: {files}} other {# FMUs unverändert: {files}}}",
     "dialogs.exportCode.sspKonjugatePart": "Der Rest des Modells kommt in {file}, eine FMU, die Konjugate erstellt (FMI {fmiVersion}).",
     "dialogs.exportCode.sspLosses": "{count, plural, one {# Element wird beim Öffnen fehlen; das Ergebnis nennt es.} other {# Elemente werden beim Öffnen fehlen; das Ergebnis nennt sie.}}",
+    "dialogs.exportCode.sspModelExchange": "{count, plural, one {# Model-Exchange-Komponente, integriert vom Werkzeug, das die Simulation des Systems ausführt: {names}. Ihre Zahlen dort liegen nahe bei denen von Konjugate, sind aber nicht dieselben; der Zeitschritt unten liefert Konjugates Zahlen für die anderen.} other {# Model-Exchange-Komponenten, integriert vom Werkzeug, das die Simulation des Systems ausführt: {names}. Ihre Zahlen dort liegen nahe bei denen von Konjugate, sind aber nicht dieselben; der Zeitschritt unten liefert Konjugates Zahlen für die anderen.}}",
     "dialogs.exportCode.sspMore": "{count, plural, one {# weiteres} other {# weitere}}",
     "dialogs.exportCode.sspNoComponents": "Hier gibt es keine Komponente ohne FMU-Knoten, daher ändert „Komponenten als eigene FMUs“ nichts.",
     "dialogs.exportCode.sspNoKonjugatePart": "Jeder Teil des Modells ist eine FMU, daher erstellt Konjugate keine.",

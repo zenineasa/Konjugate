@@ -2,7 +2,7 @@
 
 // What an FMU says about building it from its sources (docs/proposals/sourceFmuImport.md, stage 1): FMI 3.0's
 // sources/buildDescription.xml (FMI 3.0.2 §2.4.10), which also takes precedence in an FMI 2.0.4 FMU (FMI 2.0.4 §2.3), else FMI 2.0's
-// <CoSimulation><SourceFiles>. The build configuration for this computer is chosen as §2.4.10 says (the one whose platform tuple
+// <CoSimulation><SourceFiles> or <ModelExchange><SourceFiles>. The build configuration for this computer is chosen as §2.4.10 says (the one whose platform tuple
 // matches, else the single one without a platform), the exporter is recognised where Konjugate keeps a recipe for it (OpenModelica),
 // and everything that would stop a build is said, by name, before anything is compiled: a <Library> (refused at first, decision 7), a
 // path leaving sources/, a listed file the FMU does not carry, a language that is not C or C++. Nothing here reads a disk or runs
@@ -101,31 +101,52 @@ export function recogniseExporter(description, names) {
     return null;
 }
 
-// What the FMU says about building it, for this computer: `{ from, modelIdentifier, platform, configuration, sourceFileCount, language,
-// exporter, problems }`, or null when it says nothing (no buildDescription.xml and no <SourceFiles>). `from` is "buildDescription" or
-// "sourceFiles"; `configuration` the source file sets and libraries to build (a <SourceFiles> list is one C set, sources/ its include
+// The interfaces an FMU's build may be for, in the order tried: the one asked for (`fmuInterface`), else the one a node of it runs by
+// default (Co-Simulation when it offers it), then the other. Each with its modelIdentifier and FMI 2.0's <SourceFiles> list
+// (docs/proposals/modelExchange.md, stage 3: an FMU offering only Model Exchange lists them in <ModelExchange>).
+function interfacesToBuild(description, fmuInterface) {
+    const offered = [
+        ...(description?.coSimulation || !description?.modelExchange ? [{ fmuInterface: 'coSimulation', modelIdentifier: description?.modelIdentifier, sourceFiles: description?.sourceFiles }] : []),
+        ...(description?.modelExchange ? [{ fmuInterface: 'modelExchange', modelIdentifier: description.modelExchange.modelIdentifier ?? description.modelIdentifier, sourceFiles: description.modelExchange.sourceFiles }] : [])
+    ];
+    const asked = offered.findIndex((entry) => entry.fmuInterface === fmuInterface);
+    return asked > 0 ? [offered[asked], ...offered.filter((_, index) => index !== asked)] : offered;
+}
+
+// What the FMU says about building it, for this computer: `{ from, fmuInterface, modelIdentifier, platform, configuration, sourceFileCount,
+// language, exporter, problems }`, or null when it says nothing (no buildDescription.xml and no <SourceFiles>). `from` is
+// "buildDescription" or "sourceFiles"; `fmuInterface` the interface whose modelIdentifier the build is for ("coSimulation" or
+// "modelExchange": the one asked for, else Co-Simulation when the FMU offers it, else the other, taken instead when only the other says
+// how to build it); `configuration` the source file sets and libraries to build (a <SourceFiles> list is one C set, sources/ its include
 // directory); `problems` why it cannot be built, each a phrase that follows "Konjugate cannot build it: ".
 // `cmakeListsText` is the FMU's sources/CMakeLists.txt as text, read for the one fact an exporter's recipe needs from it (stage 4).
-export function fmuBuildInformation({ description, names, buildDescriptionXml = null, cmakeListsText = null, tuple = platformTuple() }) {
+export function fmuBuildInformation({ description, names, buildDescriptionXml = null, cmakeListsText = null, tuple = platformTuple(), fmuInterface = null }) {
     const inSources = new Set(names.filter((name) => name.startsWith('sources/')).map((name) => name.slice('sources/'.length)));
     const hasBuildDescription = buildDescriptionXml !== null && buildDescriptionXml !== undefined;
-    if (!hasBuildDescription && !description?.sourceFiles?.length) return null;
+    const candidates = interfacesToBuild(description, fmuInterface);
+    if (!hasBuildDescription && !candidates.some((entry) => entry.sourceFiles?.length)) return null;
     const problems = [];
-    const modelIdentifier = description.modelIdentifier;
+    let chosenInterface = candidates[0];
     let configuration = null;
     let from = 'sourceFiles';
     if (hasBuildDescription) {
         from = 'buildDescription';
         try {
-            const chosen = chooseBuildConfiguration(parseBuildDescription(buildDescriptionXml).configurations, modelIdentifier, tuple);
-            if (chosen.problem) problems.push(chosen.problem);
-            configuration = chosen.configuration ?? null;
+            const configurations = parseBuildDescription(buildDescriptionXml).configurations;
+            // The first interface the description has a configuration for; when none has, the first one's problem is said.
+            const tried = candidates.map((entry) => ({ entry, chosen: chooseBuildConfiguration(configurations, entry.modelIdentifier, tuple) }));
+            const fitting = tried.find((item) => item.chosen.configuration) ?? tried[0];
+            chosenInterface = fitting.entry;
+            if (fitting.chosen.problem) problems.push(fitting.chosen.problem);
+            configuration = fitting.chosen.configuration ?? null;
         } catch (error) {
             problems.push(t('fmuBuild.unreadable', { reason: error.message }));
         }
     } else {
-        configuration = { modelIdentifier, platform: null, sourceFileSets: [{ name: null, language: 'C', compiler: null, compilerOptions: null, sourceFiles: description.sourceFiles, definitions: [], includeDirectories: [] }], libraries: [] };
+        chosenInterface = candidates.find((entry) => entry.sourceFiles?.length);
+        configuration = { modelIdentifier: chosenInterface.modelIdentifier, platform: null, sourceFileSets: [{ name: null, language: 'C', compiler: null, compilerOptions: null, sourceFiles: chosenInterface.sourceFiles, definitions: [], includeDirectories: [] }], libraries: [] };
     }
+    const modelIdentifier = chosenInterface.modelIdentifier;
     if (configuration) {
         for (const library of configuration.libraries ?? []) {
             problems.push(t(library.external ? 'fmuBuild.externalLibrary' : 'fmuBuild.library', { name: library.name }));
@@ -150,7 +171,7 @@ export function fmuBuildInformation({ description, names, buildDescriptionXml = 
     const chosenRecipe = exporterRecipe(exporter, { cmakeListsText, platform: tuple.endsWith('-windows') ? 'win32' : tuple.endsWith('-darwin') ? 'darwin' : 'other' });
     if (chosenRecipe?.problem) problems.push(chosenRecipe.problem);
     return {
-        from, modelIdentifier, platform: tuple, configuration,
+        from, fmuInterface: chosenInterface.fmuInterface, modelIdentifier, platform: tuple, configuration,
         sourceFileCount: sets.reduce((total, set) => total + set.sourceFiles.length, 0),
         language: languages.size === 1 ? [...languages][0] : 'C and C++',
         exporter,

@@ -67,7 +67,7 @@ import { createHumanInput } from './humanInput.mjs';
 import { createSteering, deviceName, snapPlugHint } from './inputSteering.mjs';
 import { originalScheduleModes, parseScheduleText, scheduleError, scheduleSummary, scheduleText, scheduleValueAt, waveformPreview, waveformProblem, waveformShapes, waveformValue } from '../parameterSchedule.mjs';
 import {
-    documentRequires, droppedBoundPorts, fmiNodeFromPorts, fmuAboutLines, fmuRunsModelExchange, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue, pluginNodeFromPorts
+    documentRequires, droppedBoundPorts, fmiNodeFromPorts, fmuAboutLines, fmuRunsModelExchange, fmuInterfaceFor, fmuConnectionNotes, fmuInputRows, fmuKeepLimitBytes, fmuKeptInProject, fmuPortHint, fmuPortNotes, fmuPortRole, freeKey, isNewNodeName, newNodeName, nodeProgramErrors, nodeProgramInputCandidates, nodeProgramInputValue, pluginNodeFromPorts
 } from '../nodeProgram.mjs';
 import { isPathSetting, missingSettings, settingText } from '../nodeProgramSettings.mjs';
 import { describeRunFailure } from '../runFailure.mjs';
@@ -5715,7 +5715,7 @@ async function renderNodeProgramFmus(node) {
     $('#nodeProgramFmuSaveWithBinary').hidden = !about?.buildKept;
     fmuCardBuildTarget = buildable ? {
         guid: implementation.fmuId, version: implementation.fmuVersion, name: ports.name, archiveSha256: ports.about.archiveSha256,
-        rebuild: Boolean(about.built), prefer: Boolean(about.hasOwnBinary)
+        rebuild: Boolean(about.built), prefer: Boolean(about.hasOwnBinary), fmuInterface: fmuInterfaceFor(ports, implementation.interface ?? null)
     } : null;
     if (buildable && !about.built && !about.hasOwnBinary) $('#nodeProgramFmuAbout').open = true;
     $('#nodeProgramFmuAboutLines').replaceChildren(...aboutLines.map((line) => {
@@ -12649,6 +12649,10 @@ async function refreshSspExportCheck() {
     if (checked.fmuFiles.length) lines.push(t('dialogs.exportCode.sspFmus', { count: checked.fmuFiles.length, files: joinList(checked.fmuFiles) }));
     if (checked.systems.length) lines.push(t('dialogs.exportCode.sspSystems', { count: checked.systems.length, names: joinList(checked.systems) }));
     if (checked.placeholders.length) lines.push(t('dialogs.exportCode.sspPlaceholders', { count: checked.placeholders.length, names: joinList(checked.placeholders) }));
+    // Model Exchange components (docs/proposals/modelExchange.md, open question 3): another tool integrates them with its own solver, so the
+    // step below gives Konjugate's numbers for the others only.
+    const modelExchange = checked.modelExchange ?? [];
+    const modelExchangeAt = modelExchange.length ? lines.push(t('dialogs.exportCode.sspModelExchange', { count: modelExchange.length, names: joinList(modelExchange) })) - 1 : -1;
     // Components as their own FMUs: which FMUs, for which instances, and the cuts they add, each a one-step delay (docs/proposals/ssp.md,
     // Same numbers as Konjugate).
     const componentLines = [];
@@ -12663,6 +12667,7 @@ async function refreshSspExportCheck() {
     if (checked.unitsByName.length) lines.push(t('dialogs.exportCode.sspUnitsByName', { count: checked.unitsByName.length, units: joinList(checked.unitsByName) }));
     if (checked.losses.length) lines.push(t('dialogs.exportCode.sspLosses', { count: checked.losses.length }));
     const items = lines.map(listItem);
+    if (modelExchangeAt >= 0) items[modelExchangeAt].id = 'exportSspModelExchange';
     for (const [index, line] of componentLines.entries()) {
         const item = listItem(line);
         if (index === 1 && checked.componentFmus && checked.componentParts.length) item.id = 'exportSspCuts';
@@ -22393,9 +22398,9 @@ $('#closeFmuBuildNotice').addEventListener('click', () => { $('#fmuBuildNotice')
 
 // Builds an installed FMU here, asking first (in the main process), and says how it went. Its ports are read again, so the card and the
 // box know it runs, and the model is validated again.
-async function buildFmuFromSources({ guid, version, name }, { force = false, prefer = false } = {}) {
+async function buildFmuFromSources({ guid, version, name, fmuInterface = null }, { force = false, prefer = false } = {}) {
     fmuBuildNoticeStart(name);
-    const outcome = await window.extensions.buildFmu(guid, version, { force, prefer });
+    const outcome = await window.extensions.buildFmu(guid, version, { force, prefer, fmuInterface });
     if (outcome.status === 'built' || outcome.status === 'cached') {
         $('#fmuBuildNotice').hidden = true;
         rememberFmuPorts(`${guid}@${version}`, await window.extensions.fmuPorts(guid, version));
@@ -22417,16 +22422,20 @@ async function fmusNeedingBuild() {
     for (const node of model.nodes) {
         const implementation = node.deleted ? null : node.userData?.definition?.implementation ?? node.implementation;
         if (implementation?.kind !== 'fmi' || !implementation.fmuId) continue;
-        const key = fmuPortsKey(implementation);
-        if (found.has(key)) { found.get(key).nodeIds.push(node.id); continue; }
+        const portsKey = fmuPortsKey(implementation);
         let ports = fmuPortsFor(implementation);
         if (!ports) {
             ports = await window.extensions.fmuPorts(implementation.fmuId, implementation.fmuVersion).catch(() => null);
-            if (ports) rememberFmuPorts(key, ports);
+            if (ports) rememberFmuPorts(portsKey, ports);
         }
+        // Built for the interface the node runs it in: an FMU whose interfaces name different identifiers has a build for each.
+        const fmuInterface = fmuInterfaceFor(ports && !ports.error ? ports : null, implementation.interface ?? null);
+        const key = `${portsKey}:${fmuInterface}`;
+        if (found.has(key)) { found.get(key).nodeIds.push(node.id); continue; }
         const about = ports && !ports.error ? ports.about : null;
-        if (about?.runsHere === false && about.build && !about.build.problems?.length) {
-            found.set(key, { guid: implementation.fmuId, version: implementation.fmuVersion, name: ports.name, nodeIds: [node.id] });
+        const here = about?.byInterface?.[fmuInterface] ?? (about ? { runsHere: about.runsHere, buildable: Boolean(about.build && !about.build.problems?.length) } : null);
+        if (here?.runsHere === false && here.buildable) {
+            found.set(key, { guid: implementation.fmuId, version: implementation.fmuVersion, name: ports.name, fmuInterface, nodeIds: [node.id] });
         }
     }
     return [...found.values()];
@@ -32093,13 +32102,16 @@ function renderSubsystemEditor(id) {
     placeholderNotice.hidden = !isPlaceholder;
     if (isPlaceholder) {
         const reason = origin.reason;
+        // A placeholder an older Konjugate made for a Model Exchange component says how to bring it in now (docs/proposals/modelExchange.md,
+        // stage 3): open the SSP again, or Replace with its FMU, which runs it in Model Exchange.
         const detail = reason === 'implementation' ? (origin.implementation ?? '')
-            : reason === 'modelica' ? (origin.source ?? '')
+            : reason === 'modelica' || reason === 'modelExchangeOnly' ? (origin.source ?? '')
                 : '';
         const key = reason === 'modelica' ? 'cards.subsystem.placeholder.modelica'
             : reason === 'modelExchangeOnly' ? 'cards.subsystem.placeholder.modelExchangeOnly'
-                : reason === 'implementation' ? 'cards.subsystem.placeholder.implementation'
-                    : 'cards.subsystem.placeholder.abstract';
+                : reason === 'noModelExchange' ? 'cards.subsystem.placeholder.noModelExchange'
+                    : reason === 'implementation' ? 'cards.subsystem.placeholder.implementation'
+                        : 'cards.subsystem.placeholder.abstract';
         const linkedInside = isInsideLinkedComponent(subsystem);
         $('#subsystemPlaceholderText').textContent = linkedInside
             ? t('cards.subsystem.placeholder.linkedInside', { reason: t(key, { detail }) })

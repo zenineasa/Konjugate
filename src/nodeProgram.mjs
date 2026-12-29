@@ -451,6 +451,18 @@ export function fmiNodeFromPorts(definition, { guid, version, ports, newId, remo
         });
         implementation.interface = 'modelExchange';
     }
+    // In a model that says its states' kinds (src/ratesAndUpdates.mjs), the kinds the engine reads: in Model Exchange the FMU's continuous
+    // states and the outputs it works out at the stages are Rates (Konjugate integrates the first; the second are written at every stage,
+    // never integrated), as a model saying no kinds reads them; back in Co-Simulation its outputs are Updates again, set by its steps. A
+    // node whose states say no kind keeps saying none.
+    const declared = (state) => state.kind !== undefined;
+    if (chosenInterface === 'modelExchange') {
+        const ruled = new Set([...outputs.map((output) => output.stateId), ...implementation.states.map((entry) => entry.stateId)]);
+        states = states.map((state) => (declared(state) && ruled.has(state.id) && state.kind !== 'rate' ? { ...state, kind: 'rate' } : state));
+    } else if (fmuRunsModelExchange(previous)) {
+        const written = new Set(outputs.map((output) => output.stateId));
+        states = states.map((state) => (declared(state) && written.has(state.id) && state.kind !== 'update' ? { ...state, kind: 'update' } : state));
+    }
     return {
         states,
         implementation,

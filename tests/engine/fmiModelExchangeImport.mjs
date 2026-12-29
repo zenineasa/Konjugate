@@ -21,8 +21,9 @@
 //     tunable parameter changed (taken), a fixed one changed (refused in words); and no call the standard forbids in the FMU's state (after
 //     an error, in initialization mode, to an earlier state after noSetFMUStatePriorToCurrentPoint), which the FMU records.
 //   - With KONJUGATE_OPENMODELICA_HOME (an OpenModelica installation): a Model Exchange FMU built by OpenModelica from fixtures/modelExchange/
-//     Lag.mo (a state and an output depending on it and on the input), compared with FMPy and OMSimulator run here as above. Skipped, and said,
-//     without it. KONJUGATE_OMSIMULATOR_PYTHON names a Python 3.10 or later with lxml for OMSimulator's package (else python3).
+//     Lag.mo (a state and an output depending on it and on the input), compared with FMPy and OMSimulator run here as above; then the same
+//     FMU with its binaries taken out, built here from its sources (<ModelExchange><SourceFiles>) by its Model Exchange identifier with the
+//     OpenModelica recipe, against the same runs (to the bit on Apple Silicon, within 1e-12 elsewhere). Skipped, and said, without it. KONJUGATE_OMSIMULATOR_PYTHON names a Python 3.10 or later with lxml for OMSimulator's package (else python3).
 //
 // FMPy's and OMSimulator's runs of the Reference FMUs are committed (fixtures/modelExchange/*.json, made on Apple Silicon with FMPy 0.3.21
 // and OpenModelica 1.28's OMSimulator); the Euler comparison is to the bit only on the binaries they ran, so elsewhere FMPy's run is made
@@ -40,6 +41,10 @@ import { installFmuArchive } from '../../src/fmuPackage.mjs';
 import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
 import { runWithEngine, validateWithEngine } from '../../src/engineAdapter.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
+import { unzipSync, zipSync } from 'fflate';
+import { exporterRecipe } from '../../src/fmuRecipes.mjs';
+import { buildInstalledFmu } from '../../src/fmuBuilds.mjs';
+import { findCCompiler } from '../../src/fmuSourceBuild.mjs';
 import { engineOptionsFor, installReferenceFmu, referenceFmuArchive } from './fixtures/referenceFmuFidelity.mjs';
 import { installLagFmu } from './fixtures/modelExchange/lagFixture.mjs';
 
@@ -317,7 +322,8 @@ async function checkOpenModelica(home) {
     const directory = await mkdtemp(join(tmpdir(), 'konjugateOpenModelica-'));
     try {
         await cp(join(fixtures, 'Lag.mo'), join(directory, 'Lag.mo'));
-        await writeFile(join(directory, 'build.mos'), 'loadFile("Lag.mo"); getErrorString();\nbuildModelFMU(Lag, version="2.0", fmuType="me", platforms={"static"}); getErrorString();\n');
+        // With its sources too (--fmiSources), so the same FMU, its binaries taken out, is built here from them below.
+        await writeFile(join(directory, 'build.mos'), 'setCommandLineOptions("--fmiSources=true"); loadFile("Lag.mo"); getErrorString();\nbuildModelFMU(Lag, version="2.0", fmuType="me", platforms={"static"}); getErrorString();\n');
         const omc = join(home, 'bin', process.platform === 'win32' ? 'omc.exe' : 'omc');
         const built = spawnSync(omc, ['build.mos'], { cwd: directory, encoding: 'utf8' });
         const fmuPath = join(directory, 'Lag.fmu');
@@ -352,10 +358,55 @@ async function checkOpenModelica(home) {
                 assert.ok(Math.abs(valueAt(sample, stateId) - other) <= 2e-8 * Math.max(1, Math.abs(other)), `Lag Tsit5: ${name} at t = ${sample.time} is ${valueAt(sample, stateId)}, OMSimulator's CVODE ${other}.`);
             }
         });
-        return 'OpenModelica\'s Lag FMU (FMI 2.0 Model Exchange): Euler equals FMPy and OMSimulator to the bit for x and y at 17 points; Tsit5 within 2e-8 of OMSimulator\'s CVODE.';
+        const fromSources = await checkOpenModelicaSources(fmuPath, { fmpy: reference(fmpyRuns, 'Lag', 'euler'), oms: reference(omsRuns, 'Lag', 'euler') });
+        return `OpenModelica's Lag FMU (FMI 2.0 Model Exchange): Euler equals FMPy and OMSimulator to the bit for x and y at 17 points; Tsit5 within 2e-8 of OMSimulator's CVODE; ${fromSources}.`;
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
+}
+
+// The same Lag FMU with its binaries taken out, only its sources left (<ModelExchange><SourceFiles>, OpenModelica's runtime in sources/):
+// Konjugate builds it by its Model Exchange identifier with its OpenModelica recipe and runs it integrated, against FMPy's and
+// OMSimulator's Euler runs of OpenModelica's own binary. To the bit where the compiler makes the same arithmetic as the one OpenModelica
+// built with (both clang on Apple Silicon); elsewhere the gap is measured and must stay within 1e-12, a compiler's contraction or
+// library differing in the last bits.
+async function checkOpenModelicaSources(fmuPath, references) {
+    const recipe = exporterRecipe({ id: 'openModelica', version: '1.28' }).recipe;
+    const compiler = await findCCompiler({ flavors: recipe.compilerFlavors });
+    if (compiler.message) return `not built from its sources: ${compiler.message}`;
+    const files = unzipSync(new Uint8Array(await readFile(fmuPath)));
+    const description = Buffer.from(files['modelDescription.xml']).toString('utf8');
+    assert.match(description, /<ModelExchange[^>]*>[\s\S]*<SourceFiles>[\s\S]*<\/ModelExchange>/, 'OpenModelica lists the sources inside <ModelExchange>.');
+    assert.doesNotMatch(description, /<CoSimulation/, 'OpenModelica built Model Exchange only.');
+    const sourcesOnly = Buffer.from(zipSync(Object.fromEntries(Object.entries(files).filter(([name]) => !name.startsWith('binaries/')))));
+    // Installed beside OpenModelica's binary FMU as another version of it, so the run below can only take the build made here.
+    const sourcePackages = packages;
+    const installed = await installFmuArchive(sourcesOnly, { directory: sourcePackages, version: '2.0.0', overwrite: true });
+    const engine = join(import.meta.dirname, '..', '..', 'out', 'engine', process.platform === 'win32' ? 'konjugateEngine.exe' : 'konjugateEngine');
+    const outcome = await buildInstalledFmu({ fmuDirectory: sourcePackages, guid: installed.guid, version: installed.version, engine, sdkPath: join(import.meta.dirname, '..', '..', 'engine'), compiler });
+    assert.equal(outcome.status, 'built', `Lag from its sources: ${outcome.message ?? outcome.status}\n${outcome.log ?? ''}`);
+    assert.deepEqual([outcome.record.recipe, outcome.record.modelIdentifier], [{ name: 'OpenModelica', version: 1 }, 'Lag']);
+    const ports = await describeInstalledFmuPorts(sourcePackages, installed.guid, installed.version);
+    assert.deepEqual(ports.interfaces, ['modelExchange']);
+    assert.match(ports.binary, /build of its sources/, `Lag runs the build made here (${ports.binary}).`);
+    const input = { id: 2, name: 'Input', states: [{ id: 21, name: 'u', symbol: 'u', initialValue: 0, unit: '' }], sourceTerms: [] };
+    const lag = fmuNode(1, 'Lag', { installed, ports }, 'modelExchange', { u: { stateId: 21 } });
+    const euler = await samplesOf(project([lag, input]), timing);
+    let compared = 0;
+    let largest = 0;
+    for (const [tool, expected] of [['FMPy', references.fmpy], ['OMSimulator', references.oms]]) {
+        euler.samples.forEach((sample, index) => {
+            for (const name of ['x', 'y']) {
+                const value = valueAt(sample, stateOf(lag, name));
+                const other = expected.values[name][index];
+                compared += 1;
+                largest = Math.max(largest, Math.abs(value - other));
+                if (appleSilicon) assert.ok(Object.is(value, other), `Lag built from its sources (${compiler.banner}) Euler: ${name} at t = ${sample.time} is ${value}, ${other} in ${tool}'s run of OpenModelica's binary.`);
+                else assert.ok(Math.abs(value - other) <= 1e-12 * Math.max(1, Math.abs(other)), `Lag built from its sources (${compiler.banner}) Euler: ${name} at t = ${sample.time} is ${value}, ${other} in ${tool}'s.`);
+            }
+        });
+    }
+    return `the same FMU with only its sources built here by its Model Exchange identifier with the OpenModelica recipe (${compiler.banner}) ran ${largest === 0 ? 'equal to FMPy\'s and OMSimulator\'s Euler of OpenModelica\'s binary to the bit' : `within ${largest.toExponential(1)} of FMPy's and OMSimulator's Euler of OpenModelica's binary`} (${compared} values)`;
 }
 
 // ---- The hand-authored Lag FMU (fixtures/fmi2LagModelExchangeFixture.cpp, built by fixtures/modelExchange/lagFixture.mjs) ----------------

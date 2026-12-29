@@ -238,6 +238,8 @@ try {
     console.log('✓ Enumeration parameter (Option 2 → 2) and EnumerationMappingTransformation (Option 2 → Option 1 → 1) ran with exact values.');
 
     // ---- 8. ME-only FMU placeholder holding its modelDescription.xml output start value (2.75) ----------------------------
+    // The app no longer refuses an FMU offering only Model Exchange (it comes in integrated, tests/engine/sspModelExchange.mjs); a caller
+    // refusing one with its start values, as the app did before, still gets a placeholder holding them, as older projects have.
     const meFmuBytes = zipSync({ 'modelDescription.xml': strToU8(meModelDesc) });
     const mePkg = readSspArchive(writeSspArchive({ 'SystemStructure.ssd': meSsd, 'resources/MeOnly.fmu': meFmuBytes }), { fileName: 'meOnly.ssp' });
     const meImported = await importSspSystem(mePkg, {

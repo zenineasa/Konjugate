@@ -19083,7 +19083,7 @@ class Heater(Node):
 
     // Replace with its FMU on an imported SSP placeholder (docs/proposals/ssp.md, stage 3): opens an SSP containing an abstract
     // placeholder component between Feedthrough (Driver) and an out port, checks the placeholder report group, verifies y holds 0
-    // before replacement, verifies ME/SE & Modelica placeholder text, replaces Stage with Feedthrough.fmu, verifies tag & banner
+    // before replacement, verifies SE & Modelica placeholder text, replaces Stage with Feedthrough.fmu, verifies tag & banner
     // are gone, runs to completion checking y = 3.5, undoes to restore Stage, and also replaces a placeholder inside a nested system.
     await run('Replace with its FMU on an imported SSP placeholder keeps its connections and runs', async () => {
         const { writeSspArchive } = await import('../src/sspPackage.mjs');
@@ -19112,7 +19112,7 @@ class Heater(Node):
         </ssd:Connectors>
         <ssd:ElementGeometry x1="15" y1="-10" x2="45" y2="10"/>
       </ssd:Component>
-      <ssd:Component name="Pump" source="resources/Pump.fmu" implementation="ModelExchange">
+      <ssd:Component name="Pump" source="resources/Pump.fmu" implementation="ScheduledExecution">
         <ssd:Connectors><ssd:Connector name="q" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
         <ssd:ElementGeometry x1="15" y1="25" x2="45" y2="45"/>
       </ssd:Component>
@@ -19193,18 +19193,18 @@ class Heater(Node):
             const groups = await evaluate(window, `Object.fromEntries([...document.querySelectorAll('#sspReportGroups ul')].map((list) => [list.dataset.kind, [...list.children].map((item) => item.textContent)]))`);
             assert.equal(groups.refused, undefined, 'placeholders are not reported under refused');
             assert.ok(groups.placeholder?.some((line) => line.includes('Stage') && line.includes(tr('ssp.report.reason.abstract'))), `report lists Stage under placeholder group: ${JSON.stringify(groups)}`);
-            assert.ok(groups.placeholder?.some((line) => line.includes('Pump') && line.includes('ModelExchange')), `report lists Pump under placeholder group: ${JSON.stringify(groups)}`);
+            assert.ok(groups.placeholder?.some((line) => line.includes('Pump') && line.includes('ScheduledExecution')), `report lists Pump under placeholder group: ${JSON.stringify(groups)}`);
             assert.equal(groups.notYet, undefined, 'no notYet group for abstract placeholder');
             await evaluate(window, `document.querySelector('#sspReportClose').click()`);
             await waitFor(window, `!document.querySelector('#sspReportDialog').open`, 'The report did not close.');
 
-            // Verify ME/SE placeholder card reads "ModelExchange", NOT "resources/Pump.fmu".
+            // Verify the SE placeholder card reads "ScheduledExecution", NOT "resources/Pump.fmu" (a Model Exchange component comes in).
             const pumpLabel = `[...document.querySelectorAll('.subsystemLabel')].find((item) => item.querySelector('strong').textContent === 'Pump')`;
             await waitFor(window, `Boolean(${pumpLabel})`, 'Pump placeholder box is not drawn.');
             await clickElement(window, `${pumpLabel}.querySelector('strong')`);
             await waitFor(window, `!document.querySelector('#subsystemPlaceholderNotice').hidden`, 'Pump placeholder notice did not appear.');
             const pumpText = await evaluate(window, `document.querySelector('#subsystemPlaceholderText').textContent`);
-            assert.equal(pumpText, tr('cards.subsystem.placeholder.implementation', { detail: 'ModelExchange' }), `Pump placeholder text should name ModelExchange, got: ${pumpText}`);
+            assert.equal(pumpText, tr('cards.subsystem.placeholder.implementation', { detail: 'ScheduledExecution' }), `Pump placeholder text should name ScheduledExecution, got: ${pumpText}`);
             assert.ok(!pumpText.includes('resources/Pump.fmu'), 'Pump placeholder text must not show resources/Pump.fmu');
 
             // Before replacement, y holds 0 throughout the run.
@@ -19291,6 +19291,75 @@ class Heater(Node):
         } finally {
             await evaluate(window, `document.querySelector('#sspReportDialog').open && document.querySelector('#sspReportClose').click()`).catch(() => {});
             await evaluate(window, `document.querySelector('#replaceFmuDialog').open && document.querySelector('#replaceFmuCancel').click()`).catch(() => {});
+            await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
+            for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
+            await rm(folder, { recursive: true, force: true });
+        }
+    }, { skip: !driver.capabilities.fmuExport && 'SSPs open in the desktop app', buildsFmusWhenAsked: true });
+
+    // An SSP component asking for Model Exchange (docs/proposals/modelExchange.md, stage 3): File › Open… brings it in as a Model Exchange
+    // node, not a placeholder, the project requires fmiModelExchange and runs; File › Export › SSP… names it as one another tool integrates.
+    await run('File › Open… brings in an SSP\'s Model Exchange component, runs it, and File › Export › SSP… names it', async () => {
+        await putAwayLeftovers();
+        const { writeSspArchive } = await import('../src/sspPackage.mjs');
+        const { referenceFmuArchive } = await import('./engine/fixtures/referenceFmuFidelity.mjs');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugateSspModelExchange-'));
+        const ssdXml = `<?xml version="1.0" encoding="UTF-8"?>
+<ssd:SystemStructureDescription xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" version="2.0" name="Decay">
+  <ssd:System name="Decay">
+    <ssd:Connectors><ssd:Connector name="y" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+    <ssd:Elements>
+      <ssd:Component name="Source" type="application/x-fmu-sharedlibrary" source="resources/Dahlquist.fmu" implementation="ModelExchange">
+        <ssd:Connectors><ssd:Connector name="x" kind="output"><ssc:Float64/></ssd:Connector></ssd:Connectors>
+        <ssd:ElementGeometry x1="-15" y1="-10" x2="15" y2="10"/>
+      </ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections><ssd:Connection startElement="Source" startConnector="x" endConnector="y"/></ssd:Connections>
+  </ssd:System>
+  <ssd:DefaultExperiment startTime="0.0" stopTime="1"/>
+</ssd:SystemStructureDescription>`;
+        const sspPath = join(folder, 'decay.ssp');
+        await writeFile(sspPath, writeSspArchive({ 'SystemStructure.ssd': ssdXml, 'resources/Dahlquist.fmu': await referenceFmuArchive('3.0', 'Dahlquist') }));
+        const installedFmus = () => evaluate(window, `window.extensions.list().then((entries) => entries.filter((entry) => entry.packageType === 'fmu').map((entry) => ({ guid: entry.packageId, version: entry.version })))`);
+        try {
+            await evaluate(window, `window.__debugProject.load(${pageLiteral({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, sharedParameters: [], nodes: [], edges: [] })}, 'empty.kjt')`);
+            for (const fmu of await installedFmus()) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`);
+            await driver.answerDialog({ filePaths: [sspPath] }, () => evaluate(window, `document.querySelector('#loadButton').click()`));
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${pageLiteral(tr('ssp.open.opened', { name: 'Decay', file: 'decay.ssp' }))} || document.querySelector('#sspReportDialog').open`, 'Opening the SSP said nothing.', fmuBuildTimeout);
+            await evaluate(window, `document.querySelector('#sspReportDialog').open && document.querySelector('#sspReportClose').click()`);
+            const project = await evaluate(window, `window.__debugProject.serialize()`);
+            const source = project.nodes.find((node) => node.name === 'Source');
+            assert.equal(source?.implementation?.kind, 'fmi', `Source is an FMU node, not a placeholder: ${JSON.stringify(project.nodes.map((node) => node.name))}`);
+            assert.equal(source.implementation.interface, 'modelExchange', 'Source runs in Model Exchange, as the SSP asks.');
+            assert.ok(!(project.subsystems ?? []).some((sub) => sub.sspOrigin?.kind === 'placeholder'), 'Nothing is a placeholder.');
+            const saved = JSON.parse(await evaluate(window, `window.__debugProject.fileContent()`));
+            assert.ok((saved.requires ?? []).includes('fmiModelExchange'), 'The file requires fmiModelExchange.');
+            await openRunDialog(window);
+            await evaluate(window, `document.querySelector('#startRun').click()`);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The SSP did not run.', 180000);
+            const samples = await evaluate(window, `window.__debugSteering.result().samples`);
+            const yId = project.nodes.find((node) => node.name === 'y').states[0].id;
+            const last = samples.at(-1).states.find((state) => state.stateId === yId)?.value;
+            // About e^-1: the default method at the run step 0.01 has an error of about 0.002 by t = 1.
+            assert.ok(Math.abs(last - Math.exp(-1)) < 5e-3, `y ends at ${last}, about e^-1.`);
+            await evaluate(window, `document.querySelector('#closeResults').click()`);
+            await waitFor(window, `document.querySelector('#closeResultsDialog').open`, 'Closing did not ask.');
+            await evaluate(window, `document.querySelector('#confirmCloseResults').click()`);
+            await waitFor(window, `document.querySelector('#resultTransport').hidden`, 'The results did not close.');
+            await evaluate(window, `document.querySelector('#closeExecutionSummary')?.click()`);
+            // File › Export › SSP… names the component another tool integrates with its own solver.
+            await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+            await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'The export dialog did not open.');
+            await evaluate(window, `(() => { const format = document.querySelector('#exportCodeFormat'); format.value = 'ssp'; format.dispatchEvent(new Event('change')); })()`);
+            await waitFor(window, `Boolean(document.querySelector('#exportSspModelExchange'))`,
+                `The dialog did not name the Model Exchange component: ${await evaluate(window, `document.querySelector('#exportSspSummary').textContent + ' ' + document.querySelector('#exportCodeError').textContent`)}`, 30000);
+            assert.equal(await evaluate(window, `document.querySelector('#exportSspModelExchange').textContent`), tr('dialogs.exportCode.sspModelExchange', { count: 1, names: 'Source' }));
+            // Above the step line it points to ("the step below").
+            assert.ok(await evaluate(window, `(() => { const items = [...document.querySelector('#exportSspModelExchange').parentElement.children]; const step = items.findIndex((item) => item.textContent.startsWith(${pageLiteral(tr('dialogs.exportCode.sspStep', { step: 0.01 }).slice(0, 4))})); return step < 0 || items.indexOf(document.querySelector('#exportSspModelExchange')) < step; })()`), 'The Model Exchange line comes before the step line.');
+            assert.equal(await evaluate(window, `document.querySelector('#exportCodeSubmit').disabled`), false, 'The export is offered.');
+        } finally {
+            await evaluate(window, `document.querySelector('#exportCodeDialog').open && document.querySelector('#exportCodeDialog').close()`).catch(() => {});
+            await evaluate(window, `document.querySelector('#sspReportDialog').open && document.querySelector('#sspReportClose').click()`).catch(() => {});
             await evaluate(window, `window.__debugProject.load({ format: 'konjugate', version: 1, metadata: { units: 'SI' }, nodes: [], edges: [], subsystems: [], edgeGroups: [] }, 'empty.kjt')`).catch(() => {});
             for (const fmu of await installedFmus().catch(() => [])) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(fmu.guid)}, ${pageLiteral(fmu.version)})`).catch(() => {});
             await rm(folder, { recursive: true, force: true });

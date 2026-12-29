@@ -336,7 +336,12 @@ export function replaceInstanceWithFmu(document_, subsystemId, { fmuPorts, guid,
     const { record, members, inputBindings, parameterBindings, outputMoves, removedEdgeIds, insideNodeIds, insideEdgeIds } = outcome.plan;
     const next = clone(document);
     const allocate = newId ?? idAllocator(next);
-    const built = fmiNodeFromPorts({ name: record.name, states: [] }, { guid, version, ports: fmuPorts, newId: allocate });
+    // A placeholder for a component that asked for Model Exchange runs its FMU so (docs/proposals/modelExchange.md, stage 3); an FMU
+    // offering only Model Exchange runs it anyway; anything else as a new FMU node does.
+    const instance = (document.subsystems ?? []).find((subsystem) => subsystem.id === subsystemId);
+    const origin = (document.subsystemDefinitions ?? []).find((definition) => definition.id === instance?.definitionId)?.sspOrigin;
+    const fmuInterface = origin?.kind === 'placeholder' && origin.implementation === 'ModelExchange' ? 'modelExchange' : null;
+    const built = fmiNodeFromPorts({ name: record.name, states: [] }, { guid, version, ports: fmuPorts, newId: allocate, fmuInterface });
     const nodeId = allocate();
     // Its rows in the FMU's own order, each reading what the instance's connection or parameter gave it; the rest read nothing (the
     // FMU's own start), which the file leaves out.

@@ -4,8 +4,10 @@
 // A build lives in `fmuBuilds/<key>/` beside the installed FMUs (`<packages>/fmuBuilds`, next to `<packages>/fmus`): the library,
 // `build.json` (what was built, with which compiler and arguments, when, and the library's SHA-256) and `build.log`. The key is a SHA-256
 // over the FMU archive's SHA-256, the compiler and its version banner, the platform tuple, the full argument lists, the recipe and the
-// FMI headers' own SHA-256, so any change builds again. `byArchive/<archive SHA-256>.json` points at an archive's latest build, which
-// the resolver runs (src/fmiResolver.mjs) when the FMU has no binary for this computer; it is checked against its SHA-256 first. The
+// FMI headers' own SHA-256, so any change builds again. `byArchive/<archive SHA-256>.json` points at an archive's latest build (`key`)
+// and at the latest build for each modelIdentifier (`byIdentifier`: an FMU whose Co-Simulation and Model Exchange interfaces name
+// different identifiers keeps one build for each), which the resolver runs (src/fmiResolver.mjs) when the FMU has no binary for this
+// computer; it is checked against its SHA-256 first. The
 // project keeps the FMU as it came: nothing here writes into the installed FMU or the project. Konjugate asks before the first build of
 // an archive on this computer (decision 3); `confirmed.json` keeps the archives it may build.
 
@@ -56,25 +58,26 @@ export function buildsDirectoryOf(fmuDirectory) {
     return resolve(fmuDirectory, 'fmuBuilds');
 }
 
-// What an installed FMU (`fmuRoot`) says about building it: fmuBuildInformation over its folder's sources.
-export async function installedBuildInformation(fmuRoot, description) {
+// What an installed FMU (`fmuRoot`) says about building it: fmuBuildInformation over its folder's sources, for the interface a node runs
+// it in (`fmuInterface`, "coSimulation" or "modelExchange"; null for the FMU's default).
+export async function installedBuildInformation(fmuRoot, description, fmuInterface = null) {
     const sources = resolve(fmuRoot, 'sources');
     const entries = await readdir(sources, { recursive: true, withFileTypes: true }).catch(() => []);
     const names = entries.filter((entry) => entry.isFile())
         .map((entry) => `sources/${relative(sources, resolve(entry.parentPath ?? entry.path, entry.name)).split(sep).join('/')}`);
     const buildDescriptionXml = await readFile(resolve(sources, 'buildDescription.xml'), 'utf8').catch(() => null);
     const cmakeListsText = await readFile(resolve(sources, 'CMakeLists.txt'), 'utf8').catch(() => null);
-    return fmuBuildInformation({ description, names, buildDescriptionXml, cmakeListsText });
+    return fmuBuildInformation({ description, names, buildDescriptionXml, cmakeListsText, fmuInterface });
 }
 
-async function installedFmu(fmuDirectory, guid, version) {
+async function installedFmu(fmuDirectory, guid, version, fmuInterface = null) {
     const fmusRoot = resolve(fmuDirectory, 'fmus');
     const fmuRoot = resolve(fmusRoot, guid, version);
     if (!fmuRoot.startsWith(`${fmusRoot}${sep}`)) throw new LocalizedError('fmuBuild.unsafeReference');
     const description = parseModelDescription(await readFile(resolve(fmuRoot, 'modelDescription.xml'), 'utf8'));
     const meta = JSON.parse(await readFile(resolve(fmuRoot, 'fmuMeta.json'), 'utf8').catch(() => '{}'));
     const archiveSha256 = meta.archiveSha256 ?? sha256(await readFile(resolve(fmuRoot, 'archive.fmu')));
-    return { fmuRoot, description, meta, archiveSha256, build: await installedBuildInformation(fmuRoot, description) };
+    return { fmuRoot, description, meta, archiveSha256, build: await installedBuildInformation(fmuRoot, description, fmuInterface) };
 }
 
 // The SHA-256 of the FMI headers a build compiles against: a change to them builds again.
@@ -116,19 +119,27 @@ export async function cachedBuild(buildsDirectory, key) {
 
 // The build the resolver runs for an archive on this computer: the latest one built, checked, for this platform.
 // `preferredOnly` (an FMU that has a binary of its own for this computer): only a build the person chose to run in its place (stage 5,
-// Build from its sources on request), until Use its own binary.
-export async function currentBuildFor(fmuDirectory, archiveSha256, tuple = platformTuple(), { preferredOnly = false } = {}) {
+// Build from its sources on request), until Use its own binary. `modelIdentifier`: only a build named by it, the one the node's interface
+// is built as (an archive built before builds were kept per identifier has only `key`, taken when its record names that identifier).
+export async function currentBuildFor(fmuDirectory, archiveSha256, tuple = platformTuple(), { preferredOnly = false, modelIdentifier = null } = {}) {
     const builds = buildsDirectoryOf(fmuDirectory);
     const pointer = await readPointer(builds, archiveSha256);
     if (!pointer || (preferredOnly && !pointer.preferred)) return null;
-    const cached = await cachedBuild(builds, pointer.key);
-    return cached && cached.record.tuple === tuple && cached.record.archiveSha256 === archiveSha256 ? { ...cached, preferred: Boolean(pointer.preferred) } : null;
+    const key = modelIdentifier === null ? pointer.key : pointer.byIdentifier?.[modelIdentifier] ?? pointer.key;
+    const cached = await cachedBuild(builds, key);
+    if (!cached || cached.record.tuple !== tuple || cached.record.archiveSha256 !== archiveSha256) return null;
+    if (modelIdentifier !== null && cached.record.modelIdentifier !== modelIdentifier) return null;
+    return { ...cached, preferred: Boolean(pointer.preferred) };
 }
 
 async function readPointer(builds, archiveSha256) {
     if (!/^[0-9a-f]{64}$/.test(String(archiveSha256))) return null;
     const pointer = JSON.parse(await readFile(resolve(builds, 'byArchive', `${archiveSha256}.json`), 'utf8').catch(() => 'null'));
-    return pointer?.key && /^[0-9a-f]{64}$/.test(pointer.key) ? pointer : null;
+    if (!pointer?.key || !/^[0-9a-f]{64}$/.test(pointer.key)) return null;
+    // Only keys are followed: an entry that is not one is dropped.
+    const byIdentifier = Object.fromEntries(Object.entries(pointer.byIdentifier && typeof pointer.byIdentifier === 'object' ? pointer.byIdentifier : {})
+        .filter(([, key]) => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)));
+    return { key: pointer.key, ...(pointer.preferred ? { preferred: true } : {}), ...(Object.keys(byIdentifier).length ? { byIdentifier } : {}) };
 }
 
 // Whether an FMU's kept build runs in place of its own binary (Build from its sources) or not (Use its own binary).
@@ -138,7 +149,7 @@ export async function setBuildPreferred(fmuDirectory, archiveSha256, preferred) 
     return inTurn(path, async () => {
         const pointer = await readPointer(builds, archiveSha256);
         if (!pointer) return false;
-        await writeJsonWhole(path, { key: pointer.key, ...(preferred ? { preferred: true } : {}) });
+        await writeJsonWhole(path, { key: pointer.key, ...(preferred ? { preferred: true } : {}), ...(pointer.byIdentifier ? { byIdentifier: pointer.byIdentifier } : {}) });
         return true;
     });
 }
@@ -239,13 +250,15 @@ function runBuild(engine, args, { onProgress, signal }) {
 // engine's SDK folder (its include/fmiStandard holds the FMI headers), `compiler` findCCompiler's answer. `confirm(summary)` is asked
 // before the first build of an archive (it resolves true to build); `onProgress({ step, count, what })` follows the build; `signal`
 // cancels it (the file being compiled finishes first). `force` builds again even when a build is kept (Rebuild).
+// `fmuInterface` ("coSimulation" or "modelExchange", null for the FMU's default) is the interface a node runs it in: the build is for that
+// interface's sources and named by its modelIdentifier, kept beside a build for the other.
 // Returns `{ status, ... }`: "cached" or "built" with `record` and `libraryPath`; "declined"; "cancelled"; "refused" with `message`
 // (why it cannot be built); "failed" with `message` (the compiler's first error) and `log`.
 export async function buildInstalledFmu({
     fmuDirectory, guid, version, engine, sdkPath, compiler, recipe = null, force = false, confirm = async () => true,
-    onProgress = null, signal = null, timeoutSeconds = 300, tuple = platformTuple(), prefer = false, findCompiler = findCCompiler
+    onProgress = null, signal = null, timeoutSeconds = 300, tuple = platformTuple(), prefer = false, findCompiler = findCCompiler, fmuInterface = null
 }) {
-    const fmu = await installedFmu(fmuDirectory, guid, version);
+    const fmu = await installedFmu(fmuDirectory, guid, version, fmuInterface);
     const name = fmu.description.modelName;
     if (!fmu.build) return { status: 'refused', name, message: t('fmuBuild.noInformation', { name }) };
     if (fmu.build.problems.length) return { status: 'refused', name, message: t('fmuBuild.cannotBuild', { name, problem: fmu.build.problems[0] }) };
@@ -266,7 +279,8 @@ export async function buildInstalledFmu({
     try {
         await cp(resolve(fmu.fmuRoot, 'sources'), join(folder, 'sources'), { recursive: true });
         const headersDirectory = fmiStandardHeadersDirectory(sdkPath);
-        const libraryName = `${fmu.description.modelIdentifier}${libraryExtension()}`;
+        // Named by the identifier of the interface it is built for (Model Exchange's, for an FMU whose sources only it lists).
+        const libraryName = `${fmu.build.modelIdentifier ?? fmu.description.modelIdentifier}${libraryExtension()}`;
         const { plan, problems, notes } = fmuSourceBuildPlan(fmu.build, {
             fmiVersion: fmu.description.fmiVersion, sourceRoot: join(folder, 'sources'), headersDirectory, objectDirectory: join(folder, 'objects'),
             output: join(folder, libraryName), compilerFamily: compiler.flavor, recipe, timeoutSeconds
@@ -283,9 +297,11 @@ export async function buildInstalledFmu({
         const pointTo = async () => {
             const path = resolve(builds, 'byArchive', `${fmu.archiveSha256}.json`);
             await inTurn(path, async () => {
-                const preferred = prefer || Boolean((await readPointer(builds, fmu.archiveSha256))?.preferred);
+                const before = await readPointer(builds, fmu.archiveSha256);
+                const preferred = prefer || Boolean(before?.preferred);
+                const byIdentifier = { ...(before?.byIdentifier ?? {}), [fmu.build.modelIdentifier ?? fmu.description.modelIdentifier]: key };
                 await mkdir(resolve(builds, 'byArchive'), { recursive: true });
-                await writeJsonWhole(path, { key, ...(preferred ? { preferred: true } : {}) });
+                await writeJsonWhole(path, { key, ...(preferred ? { preferred: true } : {}), byIdentifier });
             });
         };
         if (!force) {
@@ -298,7 +314,7 @@ export async function buildInstalledFmu({
         const confirmed = await confirmedArchives(builds);
         if (!confirmed.has(fmu.archiveSha256)) {
             const summary = {
-                name, modelIdentifier: fmu.description.modelIdentifier, fmiVersion: fmu.description.fmiVersion, tuple,
+                name, modelIdentifier: fmu.build.modelIdentifier ?? fmu.description.modelIdentifier, fmiVersion: fmu.description.fmiVersion, tuple,
                 sourceFileCount: fmu.build.sourceFileCount, language: fmu.build.language, from: fmu.build.from, exporter: fmu.build.exporter,
                 compiler: compiler.compiler, banner: compiler.banner, notes,
                 files: plan.sets.flatMap((set) => set.files), definitions: [...new Set(plan.sets.flatMap((set) => set.definitions))], recipe: recipe?.name ?? null,
@@ -317,14 +333,14 @@ export async function buildInstalledFmu({
                 await pointTo();
                 return { status: 'cached', name, record: kept.record, libraryPath: kept.libraryPath, notes };
             }
-            return buildInstalledFmu({ fmuDirectory, guid, version, engine, sdkPath, compiler, recipe, force, confirm, onProgress, signal, timeoutSeconds, tuple, prefer, findCompiler });
+            return buildInstalledFmu({ fmuDirectory, guid, version, engine, sdkPath, compiler, recipe, force, confirm, onProgress, signal, timeoutSeconds, tuple, prefer, findCompiler, fmuInterface });
         }
         const outcome = await runBuild(engine, ['buildFmuSources', join(folder, 'plan.json'), '--compiler', compiler.compiler, ...cxx, '--progress'], { onProgress: onProgress && ((progress) => onProgress({ ...progress, name })), signal });
         if (outcome.cancelled) return { status: 'cancelled', name };
         if (outcome.code !== 0) return { status: 'failed', name, message: firstError(outcome.stderr), log: outcome.stderr.trim() };
         const library = await readFile(join(folder, libraryName));
         const record = {
-            key, archiveSha256: fmu.archiveSha256, name, modelIdentifier: fmu.description.modelIdentifier, fmiVersion: fmu.description.fmiVersion,
+            key, archiveSha256: fmu.archiveSha256, name, modelIdentifier: fmu.build.modelIdentifier ?? fmu.description.modelIdentifier, fmiVersion: fmu.description.fmiVersion,
             tuple, compiler: compiler.compiler, banner: compiler.banner, recipe: recipe ? { name: recipe.name, version: recipe.version } : null,
             from: fmu.build.from, sourceFileCount: fmu.build.sourceFileCount, steps, library: libraryName, librarySha256: sha256(library),
             builtAt: new Date().toISOString()

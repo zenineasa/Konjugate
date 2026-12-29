@@ -383,19 +383,23 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
 
     let chosen = await chooseInstalledFmuBinary(fmuRoot, description, { modelIdentifier: interfaceModelIdentifier(description, fmuInterface) });
     let platformBinaryPath = chosen.error ? null : resolve(fmuRoot, ...chosen.relativePath.split('/'));
+    // A build here is the node's interface's: named by the identifier its sources are built as (that interface's, or the other's when only
+    // the other lists sources), so a build for the other interface under another identifier is not run in its place.
+    const buildInformation = await installedBuildInformation(fmuRoot, description, fmuInterface);
+    const builtAs = { modelIdentifier: buildInformation?.modelIdentifier ?? interfaceModelIdentifier(description, fmuInterface) };
     // Built from its sources on request, it runs in place of its own binary until Use its own binary (stage 5).
-    const preferred = chosen.error ? null : await currentBuildFor(fmuDirectory, await installedArchiveSha256(fmuRoot), undefined, { preferredOnly: true });
+    const preferred = chosen.error ? null : await currentBuildFor(fmuDirectory, await installedArchiveSha256(fmuRoot), undefined, { preferredOnly: true, ...builtAs });
     if (preferred) {
         chosen = { relativePath: `fmuBuilds/${preferred.record.key}/${preferred.record.library}`, bytes: preferred.library };
         platformBinaryPath = preferred.libraryPath;
     } else if (chosen.error) {
         // Built here from its sources (docs/proposals/sourceFmuImport.md, stage 3): the build kept on this computer for its archive,
         // checked against its SHA-256. The project and the installed FMU stay as they came.
-        const built = await currentBuildFor(fmuDirectory, await installedArchiveSha256(fmuRoot));
+        const built = await currentBuildFor(fmuDirectory, await installedArchiveSha256(fmuRoot), undefined, builtAs);
         if (built) {
             chosen = { relativePath: `fmuBuilds/${built.record.key}/${built.record.library}`, bytes: built.library };
             platformBinaryPath = built.libraryPath;
-        } else if (await installedBuildInformation(fmuRoot, description)) {
+        } else if (buildInformation) {
             throw new FmiResolutionError('fmiResolver.needsBuild', { name: description.modelName, problem: chosen.problem ?? chosen.error }, 'FMU_NEEDS_BUILD');
         } else {
             throw new FmiResolutionError('fmiResolver.platformMissing', { name: description.modelName, guid, problem: chosen.problem ?? chosen.error }, 'FMU_PLATFORM_MISSING');
@@ -574,6 +578,21 @@ async function installedBuildSummary(fmuRoot, description) {
     return summary;
 }
 
+// For each interface the FMU offers, whether a node running it in that interface runs here (a binary of its own named by that
+// interface's identifier, or a build here named as that interface's sources build) and, when not, whether Konjugate can build it: an
+// FMU whose interfaces name different identifiers may run here in one and need building in the other.
+async function runsHereByInterface(fmuDirectory, fmuRoot, description, archiveSha256) {
+    const entries = [];
+    for (const fmuInterface of fmuInterfaces(description)) {
+        const own = await chooseInstalledFmuBinary(fmuRoot, description, { modelIdentifier: interfaceModelIdentifier(description, fmuInterface) });
+        const build = await installedBuildInformation(fmuRoot, description, fmuInterface);
+        const modelIdentifier = build?.modelIdentifier ?? interfaceModelIdentifier(description, fmuInterface);
+        const runsHere = !own.error || Boolean(await currentBuildFor(fmuDirectory, archiveSha256, undefined, { modelIdentifier }));
+        entries.push([fmuInterface, { runsHere, buildable: Boolean(build && !build.problems.length) }]);
+    }
+    return Object.fromEntries(entries);
+}
+
 // The card's "About this FMU" (docs/proposals/fmuImportWorkflow.md, stage 3): what the FMU says of itself and how it runs here.
 function fmuAbout(description, platforms, chosen, build = null, built = null) {
     return Object.fromEntries(Object.entries({
@@ -660,6 +679,7 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
         about: {
             ...fmuAbout(description, await installedPlatforms(fmuRoot), chosen, await installedBuildSummary(fmuRoot, description), built),
             ...(kept ? { buildKept: true } : {}),
+            byInterface: await runsHereByInterface(fmuDirectory, fmuRoot, description, archiveSha256),
             ...await archiveFacts(fmuDirectory, guid, version)
         }
     };

@@ -35,8 +35,7 @@
 //   - Co-Simulation import (the side fix this stage carries): a run continued from a checkpoint takes a changed tunable parameter and stops,
 //     naming it and both values, at a changed fixed one, as Model Exchange import does; continued with one binding fewer, it restores.
 //   - A model with an ME node with events: FMU export refuses it by the node's name (as for a Co-Simulation node); SSP export writes it,
-//     and the package opened again (the component in Co-Simulation until stage 3) gives the original's numbers with the node in
-//     Co-Simulation.
+//     implementation="ModelExchange", and the package opened again (the component in Model Exchange) gives the original's numbers.
 //   - With KONJUGATE_OPENMODELICA_HOME: a bouncing ball and a model with time events and a when-clause, built by OpenModelica as Model
 //     Exchange FMUs (fixtures/modelExchange/BouncingBallOM.mo, Sampler.mo), compared with FMPy's Euler to the bit and with OMSimulator's
 //     CVODE within its tolerance (1e-6 for the ball, whose bounces CVODE finds to its tolerance; 1e-9 for the exact ramp). Skipped, and
@@ -580,11 +579,10 @@ try {
 
 // ---- A model with an ME node with events, exported and imported again ----------------------------------------------------------------
 // FMU export (C++, Python, an FMU) refuses a model with an FMU node by its name, either interface, as it did (codeExport.fmuNode). SSP
-// export writes the FMU as a component of its own beside the FMU Konjugate builds for the rest (here z' = h); until SSP's Model Exchange
-// components run (stage 3, which writes implementation="ModelExchange"), the component comes back in Co-Simulation, so the opened
-// package is compared with the original run with BouncingBall in Co-Simulation: the ball to the bit, z to the rounding of the exported
-// part's own integration (1e-12). Notes for stage 5 (ME export): the same document is the round trip's fixture once Konjugate exports
-// Model Exchange; the ball's samples here are its Co-Simulation reference.
+// export writes the FMU as a component of its own beside the FMU Konjugate builds for the rest (here z' = h), with implementation=
+// "ModelExchange" since stage 3, so the component comes back integrated by Konjugate and the opened package is compared with the original
+// run with BouncingBall in Model Exchange: the ball to the bit, z to the rounding of the exported part's own integration (1e-12). Notes for
+// stage 5 (ME export): the same document is the round trip's fixture once Konjugate exports Model Exchange.
 async function checkExportRoundTrip(ball) {
     const engineOptions = { applicationPath: join(import.meta.dirname, '..', '..'), resourcesPath: '', packaged: false };
     const modelOf = (fmuInterface) => {
@@ -609,24 +607,24 @@ async function checkExportRoundTrip(ball) {
         return done;
     };
     const back = await samplesOf(flat(opened.document), settings);
-    const cosimulation = modelOf('coSimulation');
-    const reference = await samplesOf(cosimulation, settings);
+    assert.equal(flat(opened.document).nodes.find((node) => node.name === 'Ball').implementation.interface, 'modelExchange', 'The ball comes back in Model Exchange.');
+    const reference = await samplesOf(exchange, settings);
     const named = (result, document) => {
         const names = new Map();
         for (const node of flat(document).nodes) for (const state of node.states ?? []) names.set(state.id, `${state.name}`);
         return result.samples.map((sample) => Object.fromEntries(sample.states.map((state) => [names.get(state.stateId), state.value])));
     };
-    const [backValues, referenceValues] = [named(back, opened.document), named(reference, cosimulation)];
+    const [backValues, referenceValues] = [named(back, opened.document), named(reference, exchange)];
     assert.equal(backValues.length, referenceValues.length);
     let largest = 0;
     backValues.forEach((sample, index) => {
         for (const key of ['h', 'v']) {
-            assert.ok(Object.is(sample[key], referenceValues[index][key]), `The opened package's ${key} at sample ${index} is ${sample[key]}, the original's (Co-Simulation) ${referenceValues[index][key]}.`);
+            assert.ok(Object.is(sample[key], referenceValues[index][key]), `The opened package's ${key} at sample ${index} is ${sample[key]}, the original's (Model Exchange) ${referenceValues[index][key]}.`);
         }
         largest = Math.max(largest, Math.abs(sample['Integral.z'] - referenceValues[index].z));
     });
     assert.ok(largest <= 1e-12, `z in the opened package differs from the original's by ${largest}.`);
-    return [`A model with BouncingBall in Model Exchange exports as SSP and opens again (the component in Co-Simulation until stage 3): the ball to the bit against the original in Co-Simulation, z within ${largest.toExponential(1)}; FMU export refuses it by the node's name, as for Co-Simulation.`];
+    return [`A model with BouncingBall in Model Exchange exports as SSP and opens again, the component in Model Exchange: the ball to the bit against the original, z within ${largest.toExponential(1)}; FMU export refuses it by the node's name, as for Co-Simulation.`];
 }
 // ---- FMUs with events built by OpenModelica ----------------------------------------------------------------------------------------
 // BouncingBallOM (fixtures/modelExchange/BouncingBallOM.mo: when h <= 0, reinit(v, -e pre(v))) and Sampler (Sampler.mo: a ramp held at

@@ -450,6 +450,7 @@
     "dialogs.exportCode.sspFmus": "{count, plural, one {# FMU as it is: {files}} other {# FMUs as they are: {files}}}",
     "dialogs.exportCode.sspSystems": "{count, plural, one {# nested system: {names}} other {# nested systems: {names}}}",
     "dialogs.exportCode.sspPlaceholders": "{count, plural, one {# placeholder without an FMU: {names}} other {# placeholders without an FMU: {names}}}",
+    "dialogs.exportCode.sspModelExchange": "{count, plural, one {# Model Exchange component, integrated by the tool that runs the system: {names}. Its numbers there are close to Konjugate's, not the same; the step below gives Konjugate's numbers for the others.} other {# Model Exchange components, integrated by the tool that runs the system: {names}. Their numbers there are close to Konjugate's, not the same; the step below gives Konjugate's numbers for the others.}}",
     "dialogs.exportCode.sspStep": "Step: {step} s",
     "dialogs.exportCode.sspUnitsByName": "{count, plural, one {# unit written by its name only: {units}} other {# units written by their names only: {units}}}",
     "dialogs.exportCode.sspLosses": "{count, plural, one {# thing will not come back when it is opened; the result lists it.} other {# things will not come back when it is opened; the result lists them.}}",

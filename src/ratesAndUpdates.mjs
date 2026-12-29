@@ -57,14 +57,17 @@ export function termsReachingStates(nodes, edges, { includeDisabled = false } = 
         for (const term of node.sourceTerms ?? []) {
             add(sourceTermStateId(node, term), { type: 'sourceTerm', nodeId: node.id, termId: term.id, setsValue: term.setsValue === true });
         }
+        // An FMU integrated by Konjugate (Model Exchange, docs/proposals/modelExchange.md): its continuous states take the rates it gives,
+        // and the outputs it works out at the stages are written at every stage, never integrated, which the engine reads as a program
+        // output adding no value after the step: neither sets a value, so a model made to say its kinds says Rate for both.
+        const exchange = node.implementation?.kind === 'fmi' && node.implementation.interface === 'modelExchange';
         for (const output of node.implementation?.outputs ?? []) {
-            add(output.stateId, { type: 'program', nodeId: node.id, outputKey: output.key, setsValue: output.setsValue === true || node.implementation.kind === 'fmi' });
+            add(output.stateId, { type: 'program', nodeId: node.id, outputKey: output.key, setsValue: !exchange && (output.setsValue === true || node.implementation.kind === 'fmi') });
         }
-        // An FMU integrated by Konjugate (Model Exchange): each continuous state that is no output is worked out by the FMU too.
-        if (node.implementation?.kind === 'fmi') {
+        if (exchange) {
             const outputStates = new Set((node.implementation.outputs ?? []).map((output) => output.stateId));
             for (const entry of node.implementation.states ?? []) {
-                if (!outputStates.has(entry.stateId)) add(entry.stateId, { type: 'program', nodeId: node.id, outputKey: entry.key, setsValue: true });
+                if (!outputStates.has(entry.stateId)) add(entry.stateId, { type: 'program', nodeId: node.id, outputKey: entry.key, setsValue: false });
             }
         }
     }

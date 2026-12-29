@@ -23,5 +23,19 @@ test('an FMI 2.0 export says its fixed step, read as FMI 3.0\'s is, and the Run 
 
 test('another tool\'s vendor annotations do not give a step', () => {
     const xml = describeFmu(withStep, 'Stepped').xml.replace('<Tool name="Konjugate">', '<Tool name="SomeoneElse">');
+    assert.match(xml, /<Tool name="SomeoneElse">/);
     assert.equal(parseModelDescription(xml).coSimulation.fixedInternalStepSize, undefined);
+});
+
+// VDMCheck 2 reads a <CoSimulation> inside <Tool> as the standard's own element and fails the FMU ("Field not found:
+// CoSimulation.fixedInternalStepSize"): the annotation is an element named for Konjugate, and an FMU of a released version, which wrote
+// <CoSimulation>, still gives its step.
+test('the vendor annotation is <Konjugate fixedInternalStepSize>, and the one released versions wrote is still read', () => {
+    const xml = describeFmu(withStep, 'Stepped').xml;
+    assert.match(xml, /<VendorAnnotations>\s*<Tool name="Konjugate">\s*<Konjugate fixedInternalStepSize="0.01"\/>\s*<\/Tool>\s*<\/VendorAnnotations>/);
+    assert.doesNotMatch(xml, /<Tool name="Konjugate">\s*<CoSimulation/);
+    const released = xml.replace('<Konjugate fixedInternalStepSize="0.01"/>', '<CoSimulation fixedInternalStepSize="0.01"/>');
+    assert.notEqual(released, xml);
+    assert.equal(parseModelDescription(released).coSimulation.fixedInternalStepSize, 0.01);
+    assert.doesNotMatch(describeFmu(withStep, 'Stepped', { fmiVersion: '3.0' }).xml, /VendorAnnotations/, 'FMI 3.0 says its step as the standard\'s attribute.');
 });

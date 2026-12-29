@@ -166,11 +166,12 @@ function parseUnitDefinitions(root) {
     }).filter(Boolean);
 }
 
-// The fixed step an FMI 2.0 FMU exported by Konjugate says in its vendor annotation (<Tool name="Konjugate"><CoSimulation
-// fixedInternalStepSize="…"/>), or undefined: another tool's annotations are not read.
+// The fixed step an FMI 2.0 FMU exported by Konjugate says in its vendor annotation (<Tool name="Konjugate"><Konjugate
+// fixedInternalStepSize="…"/>, or <CoSimulation …/> as released versions wrote it), or undefined: another tool's annotations are not read.
 function konjugateFixedStep(root) {
     const tool = asArray(root.VendorAnnotations?.Tool).find((item) => item?.['@_name'] === 'Konjugate');
-    return numberAttribute(asArray(tool?.CoSimulation)[0]?.['@_fixedInternalStepSize']);
+    return numberAttribute(asArray(tool?.Konjugate)[0]?.['@_fixedInternalStepSize'])
+        ?? numberAttribute(asArray(tool?.CoSimulation)[0]?.['@_fixedInternalStepSize']);
 }
 
 

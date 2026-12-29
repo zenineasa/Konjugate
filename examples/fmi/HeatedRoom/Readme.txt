@@ -9,7 +9,7 @@ controller's samples (the heater power); six tunable real parameters (the contro
 state (the integral, the held command, the random stream) carried in fmi2GetFMUstate/fmi2SetFMUstate
 (canGetAndSetFMUstate="true"); fmi2DoStep over a communication step of 100 internal steps.
 
-Files: HeatedRoom.fmu (FMI 2.0 Co-Simulation, binaries for darwin64 (aarch64) only; no source code FMU, which Konjugate
+Files: HeatedRoom.fmu (FMI 2.0 Co-Simulation, binaries for aarch64-darwin (aarch64), darwin64 (aarch64) only; no source code FMU, which Konjugate
 does not export), HeatedRoom_ref.csv (the Konjugate engine's own run of the same project), HeatedRoom_ref.opt.
 Simulate it from 0.0 s to 60.0 s with a communication step of 0.5 s, or another whole multiple of
 its internal step of 0.005 s: a step that is not one is refused (fmi2Error). The FMU has no inputs.

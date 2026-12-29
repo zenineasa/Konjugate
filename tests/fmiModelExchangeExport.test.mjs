@@ -56,9 +56,11 @@ test('a Model Exchange description: continuous states with derivatives, event in
     assert.match(fmi2.xml, /<Derivatives>\s*<Unknown index="5" dependencies="2"\/>\s*<Unknown index="6" dependencies="1 2"\/>/);
     assert.match(fmi2.xml, /<InitialUnknowns>\s*<Unknown index="5"\/>\s*<Unknown index="6"\/>/);
     assert.match(fmi2.xml, /providesDirectionalDerivative="true"/);
-    assert.match(fmi2.xml, /<ModelExchange globalTimeStep="0.01"\/>/, 'The global step said in a vendor annotation.');
+    assert.match(fmi2.xml, /<Tool name="Konjugate">\s*<Konjugate globalTimeStep="0.01"\/>\s*<\/Tool>/, 'The global step said in a vendor annotation, in an element named for Konjugate (VDMCheck 2 reads <ModelExchange> there as the standard\'s).');
+    assert.doesNotMatch(fmi2.xml, /<ModelExchange globalTimeStep/);
     const fmi3 = describeFmu(ball(), 'Ball', { fmiVersion: '3.0', modelExchange: true });
     assert.match(fmi3.xml, /<ModelExchange modelIdentifier="Ball" needsCompletedIntegratorStep="false"/);
+    assert.doesNotMatch(fmi3.xml, /VendorAnnotations/, 'FMI 3.0 Model Exchange writes no vendor annotation.');
     assert.match(fmi3.xml, /<Float64 name="time" valueReference="4" causality="independent"/);
     assert.match(fmi3.xml, /<Float64 name="der\(Ball.Velocity\)" valueReference="6" causality="local" variability="continuous" unit="m\/s\/s" derivative="1"\/>/);
     assert.equal((fmi3.xml.match(/<EventIndicator valueReference="(7|8|9)"\/>/g) ?? []).length, 3);

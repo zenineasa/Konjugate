@@ -51,6 +51,9 @@ public:
     virtual void setTime(double time) = 0;
     virtual double time() const = 0;
     virtual void setContinuousStates(const double* states) = 0;
+    // One continuous state set by its value reference (FMI 3.0's fmi3SetFloat64 on a continuous-time state, FMI 3.0.2 §3.2.1 and §2.3.5),
+    // taking effect as setContinuousStates does: false when the value reference is no continuous state.
+    virtual bool setContinuousState(int valueReference, double value) { (void)valueReference; (void)value; return false; }
     virtual void getContinuousStates(double* states) const = 0;
     virtual void getNominals(double* nominals) const = 0;
     virtual void getDerivatives(double* derivatives) = 0;

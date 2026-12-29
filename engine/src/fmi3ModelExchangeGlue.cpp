@@ -187,7 +187,10 @@ FMI3_Export fmi3Status fmi3SetFloat64(fmi3Instance instance, const fmi3ValueRefe
         for (size_t index = 0; index < nValueReferences; ++index) {
             const fmi3ValueReference valueReference = valueReferences[index];
             if (valueReference == fmi3TimeValueReference) return fail(&fmu, "fmi3SetFloat64: time is the independent variable; it cannot be set (fmi3SetTime sets it).");
-            if (valueReference < fmi3OutputCount) return fail(&fmu, "fmi3SetFloat64: value reference " + std::to_string(valueReference) + " is an output, which cannot be set.");
+            // A continuous-time state: FMI 3.0.2 allows it in Continuous-Time Mode (§3.2.1) and, its reinit being false (none is declared),
+            // in Event Mode (§2.3.5); a host such as fmusim sets the states so for its Jacobian and event checks. As fmi3SetContinuousStates.
+            if (fmu.model->setContinuousState(static_cast<int>(valueReference), values[index])) continue;
+            if (valueReference < fmi3OutputCount) return fail(&fmu, "fmi3SetFloat64: value reference " + std::to_string(valueReference) + " is an output that is not a continuous-time state, which cannot be set.");
             fmu.model->setInput(static_cast<int>(valueReference), values[index]);
         }
         return fmi3OK;

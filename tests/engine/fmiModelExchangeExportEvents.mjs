@@ -16,6 +16,7 @@
 //   7. The FMU state serialized and deserialized continues to the bit; another model's state, or one not as this FMU wrote it, is refused
 //      and leaves the FMU as it was.
 //   8. The engine's run of the model, the FMU added back under Runge–Kutta 4 to the bit, and FMPy's Euler with the same counts.
+//   9. A continuous-time state set by fmi3SetFloat64 (FMI 3.0.2 §3.2.1, §2.3.5) takes effect as fmi3SetContinuousStates; FMI 2.0 refuses it.
 //
 //   node tests/engine/fmiModelExchangeExportEvents.mjs
 
@@ -164,6 +165,26 @@ try {
         assert.ok(longer[3]?.error, `${label}: this FMU's state with a number more is refused (${JSON.stringify(longer[3])}).`);
         assert.deepEqual(longer[4], [0.125], `${label}: and leaves the FMU as it was (${longer[4]}).`);
 
+        // ---- 9. A continuous-time state set by fmi3SetFloat64 -------------------------------------------------------------------------
+        // FMI 3.0.2 allows it in Continuous-Time Mode (§3.2.1) and, for states with reinit = false (the export declares no reinit), in Event
+        // Mode (§2.3.5): fmusim sets the states so when it builds CVODE's Jacobian and checks for events. It takes effect as
+        // fmi3SetContinuousStates does. FMI 2.0.4 allows fmi2SetReal only on inputs and tunable parameters there (§3.2.3), so 2.0 refuses it.
+        // A discrete state (an Update) is still refused in both.
+        const settingStates = (setX) => [
+            { op: 'start' }, { op: 'time', value: 0.3 }, setX(0.95), { op: 'get', names: ['Events.X'] }, { op: 'derivatives' }, { op: 'indicators' },
+            { op: 'enterEvent' }, setX(0.4), { op: 'eventLoop' }, { op: 'continuous' }, { op: 'get', names }, { op: 'indicators' },
+            { op: 'set', name: 'Events.Gate', value: 5 }
+        ];
+        const bySet = await script(fmu, settingStates((value) => ({ op: 'set', name: 'Events.X', value })));
+        const byStates = await script(fmu, settingStates((value) => ({ op: 'states', values: [value] })));
+        assert.ok(byStates.at(-1)?.error && bySet.at(-1)?.error, `${label}: a discrete state is not set by the host (${JSON.stringify(bySet.at(-1))}).`);
+        if (fmiVersion === '3.0') {
+            assert.deepEqual(bySet.slice(0, -1), byStates.slice(0, -1), `${label}: x set by fmi3SetFloat64 takes effect as by fmi3SetContinuousStates, in Continuous-Time and Event Mode.`);
+            assert.deepEqual(bySet[3], [0.95], `${label}: x reads back as set.`);
+        } else {
+            assert.ok(bySet[2]?.error, `${label}: fmi2SetReal refuses a continuous state, as FMI 2.0.4 asks (${JSON.stringify(bySet[2])}).`);
+        }
+
         // ---- 8. The engine, the FMU added back, FMPy's Euler -----------------------------------------------------------------------------
         const configuration = { targetTime: 1, globalTimeStep: 0.25, outputInterval: 0.25, method: 'rungeKutta4' };
         const original = await run(document, configuration);
@@ -194,6 +215,7 @@ try {
     }
     lines.push('events: a crossing on a step\'s end fires with the step, before its Updates; once for repeated updates; not for an input\'s jump; indicators on zero say whether their conditions hold; Initialization Mode reads the conditions; FMI 2.0 and 3.0 through FMPy');
     lines.push('start time: an Update reading t and a clocked program counted from a start other than 0, Model Exchange and Co-Simulation');
+    lines.push('continuous-time states: set by fmi3SetFloat64 as by fmi3SetContinuousStates in Continuous-Time and Event Mode, refused by fmi2SetReal; a discrete state refused in both');
     lines.push('FMU state: serialized and deserialized to the bit; another model\'s state and a longer one refused, the FMU unchanged; the model added back to the bit and FMPy\'s Euler counting as the engine');
     console.log(`✓ Model Exchange export events: ${lines.join('; ')}.`);
 } finally {

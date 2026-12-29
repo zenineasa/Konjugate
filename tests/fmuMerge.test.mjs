@@ -9,8 +9,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { unzipSync, zipSync } from 'fflate';
-import { mergeFmuPackages, platformDirectory } from '../src/fmiExport.mjs';
-import { binaryArchitectures } from '../src/fmiBinary.mjs';
+import { mergeFmuPackages, platformDirectories, platformDirectory } from '../src/fmiExport.mjs';
+import { binaryArchitectures, chooseFmuBinary } from '../src/fmiBinary.mjs';
 
 const encoder = new TextEncoder();
 // A thin Mach-O: its magic, CPU type and subtype, then a body that tells the stand-ins apart.
@@ -85,6 +85,29 @@ test('an FMI 2.0 export on ARM Linux or Windows files its binary under its platf
     assert.equal(platformDirectory('2.0', { platform: 'win32', arch: 'x64' }), 'win64');
     assert.equal(platformDirectory('2.0', { platform: 'darwin', arch: 'arm64' }), 'darwin64');
     assert.equal(platformDirectory('2.0', { platform: 'darwin', arch: 'x64' }), 'darwin64');
+});
+
+test('an FMI 2.0 export on Apple Silicon also files its binary under aarch64-darwin, where fmusim looks; FMPy and Konjugate read darwin64', async () => {
+    assert.deepEqual(platformDirectories('2.0', { platform: 'darwin', arch: 'arm64' }), ['darwin64', 'aarch64-darwin']);
+    assert.deepEqual(platformDirectories('2.0', { platform: 'darwin', arch: 'x64' }), ['darwin64']);
+    assert.deepEqual(platformDirectories('2.0', { platform: 'linux', arch: 'arm64' }), ['aarch64-linux']);
+    assert.deepEqual(platformDirectories('2.0', { platform: 'win32', arch: 'x64' }), ['win64']);
+    assert.deepEqual(platformDirectories('3.0', { platform: 'darwin', arch: 'arm64' }), ['aarch64-darwin']);
+    // Konjugate's importer takes darwin64 first, as before, from an FMU holding both.
+    const both = { fmiVersion: '2.0', modelIdentifier: 'M' };
+    const files = { 'binaries/darwin64/M.dylib': arm64Mac, 'binaries/aarch64-darwin/M.dylib': arm64Mac };
+    const chosen = await chooseFmuBinary(both, async (path) => files[path] ?? null, { platform: 'darwin', arch: 'arm64' });
+    assert.equal(chosen.relativePath, 'binaries/darwin64/M.dylib');
+    assert.equal(chosen.standardName, true);
+    // Merged with an Intel export: one universal darwin64, and the Apple Silicon binary kept under aarch64-darwin.
+    const merged = merge(fmu({ 'darwin64/M.dylib': arm64Mac, 'aarch64-darwin/M.dylib': arm64Mac }), fmu({ 'darwin64/M.dylib': intelMac }));
+    assert.deepEqual(Object.keys(merged).filter((path) => path.startsWith('binaries/')).sort(), ['binaries/aarch64-darwin/M.dylib', 'binaries/darwin64/M.dylib']);
+    assert.deepEqual(binaryArchitectures(merged['binaries/darwin64/M.dylib']).sort(), ['aarch64', 'x86_64']);
+    assert.deepEqual([...merged['binaries/aarch64-darwin/M.dylib']], [...arm64Mac]);
+    // And with an Apple Silicon export from a released version, darwin64 only: the same.
+    const withOld = merge(fmu({ 'darwin64/M.dylib': arm64Mac, 'aarch64-darwin/M.dylib': arm64Mac }), fmu({ 'darwin64/M.dylib': arm64Mac }));
+    assert.deepEqual([...withOld['binaries/darwin64/M.dylib']], [...arm64Mac]);
+    assert.deepEqual([...withOld['binaries/aarch64-darwin/M.dylib']], [...arm64Mac]);
 });
 
 test('the merge keeps documentation and licences: the first copy of a path, and a file only another export has (a Windows binary\'s notices)', () => {

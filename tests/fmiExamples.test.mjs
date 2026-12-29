@@ -59,8 +59,12 @@ for (const fmiVersion of fmiVersions) for (const example of fmiExamples) {
             `${example.name}.fmu was not made by today's exporter (its modelDescription.xml differs): regenerate the examples with node scripts/generateFmiExamples.mjs.`);
         const binaries = Object.keys(fmu).filter((path) => path.startsWith('binaries/'));
         assert.ok(binaries.length > 0, 'The FMU carries a binary.');
-        // FMI 2.0 names a platform darwin64, linux64, win64...; FMI 3.0 a tuple, aarch64-darwin, x86_64-linux...
-        const platform = fmiVersion === '3.0' ? '[a-z0-9_]+-(darwin|linux|windows)' : '(darwin|linux|win)(32|64)';
+        // FMI 2.0 names a platform darwin64, linux64, win64...; FMI 3.0 a tuple, aarch64-darwin, x86_64-linux... An FMI 2.0 export on
+        // Apple Silicon also carries its binary under aarch64-darwin (for fmusim), beside darwin64.
+        const platform = fmiVersion === '3.0' ? '[a-z0-9_]+-(darwin|linux|windows)' : '((darwin|linux|win)(32|64)|aarch64-darwin)';
+        if (fmiVersion === '2.0' && binaries.some((path) => path.startsWith('binaries/aarch64-darwin/'))) {
+            assert.ok(binaries.includes(`binaries/darwin64/${modelIdentifier}.dylib`), 'aarch64-darwin only beside darwin64.');
+        }
         for (const path of binaries) assert.match(path, new RegExp(`^binaries/${platform}/${modelIdentifier}\\.(dylib|so|dll)$`));
 
         assert.equal(await readFile(join(folder, 'Readme.txt'), 'utf8'), readmeText(example, fmuPlatforms(fmu), fmiVersion));

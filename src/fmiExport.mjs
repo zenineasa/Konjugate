@@ -71,6 +71,15 @@ export function platformDirectory(fmiVersion = '2.0', { platform = process.platf
     return platform === 'win32' ? `win${bitness}` : `linux${bitness}`;
 }
 
+// Every binaries/ folder an export of this platform puts its binary in: platformDirectory's, and on an Apple Silicon Mac an FMI 2.0 export's
+// binary under aarch64-darwin too, the FMI 3.0 tuple, where fmusim (fmi-rs) looks on an arm64 Mac while FMPy and others read darwin64.
+// Konjugate's importer (src/fmiBinary.mjs) takes darwin64 first, and a merge keeps aarch64-darwin beside a universal darwin64.
+export function platformDirectories(fmiVersion = '2.0', { platform = process.platform, arch = process.arch } = {}) {
+    const directory = platformDirectory(fmiVersion, { platform, arch });
+    return fmiVersion !== '3.0' && platform === 'darwin' && fmiArchitecture(arch) === 'aarch64'
+        ? [directory, binaryDirectoryCandidates('3.0', { platform, arch })[0]] : [directory];
+}
+
 export function libraryExtension(platform = process.platform) {
     if (platform === 'win32') return '.dll';
     if (platform === 'darwin') return '.dylib';
@@ -122,7 +131,9 @@ function defaultExperimentXml(defaultExperiment) {
 
 // `globalTimeStep`, when given, is said in a Konjugate vendor annotation (FMI 2.0.4 §2.2.6, <VendorAnnotations>): FMI 2.0 has no
 // fixedInternalStepSize, and the export refuses a communication step that is not a whole number of it, so a host (Konjugate's Run
-// dialog) can warn before a run, as FMI 3.0's attribute lets it (FMI review #4).
+// dialog) can warn before a run, as FMI 3.0's attribute lets it (FMI review #4). The element inside <Tool> is named <Konjugate>: released
+// versions wrote <CoSimulation>, which VDMCheck 2 reads as the standard's own element and fails ("Field not found"); src/fmiModelDescription.mjs
+// reads both.
 // `sourceFiles`, when the FMU carries its sources (fmuSourceEntries): the files to compile, listed in <CoSimulation><SourceFiles> (FMI 2.0.4
 // §4.3.1), relative to sources/.
 export function modelDescriptionXml({ modelName, guid, modelIdentifier, stateVariables, parameterVariables, supportsStateCapture, ownership = null, defaultExperiment = null, globalTimeStep = null, sourceFiles = null }) {
@@ -139,7 +150,7 @@ ${sourceFiles.map((file) => `            <File name="${escapeXml(file)}"/>`).joi
     </CoSimulation>` : '/>'}
 ${defaultExperimentXml(defaultExperiment)}${Number.isFinite(globalTimeStep) ? `    <VendorAnnotations>
         <Tool name="Konjugate">
-            <CoSimulation fixedInternalStepSize="${globalTimeStep}"/>
+            <Konjugate fixedInternalStepSize="${globalTimeStep}"/>
         </Tool>
     </VendorAnnotations>
 ` : ''}    <ModelVariables>
@@ -208,11 +219,12 @@ ${variables.filter((variable) => variable.causality === 'output').map((variable)
 // integrated states continuous (each with its derivative variable, after the parameters, and after "time" in FMI 3.0), every other state
 // discrete, the event indicators counted (FMI 2.0) or declared (FMI 3.0), each derivative's dependencies from the Jacobian's structure,
 // directional derivatives declared only when every column is exact. The host integrates, so no fixed step is declared: the global step's
-// Updates are time events, said in FMI 2.0 in a vendor annotation as the Co-Simulation export says its step.
+// Updates are time events, said in FMI 2.0 in a vendor annotation as the Co-Simulation export says its step (<Konjugate globalTimeStep>,
+// named for Konjugate as the Co-Simulation one is, for VDMCheck 2).
 function modelExchangeVendorXml(globalTimeStep) {
     return Number.isFinite(globalTimeStep) ? `    <VendorAnnotations>
         <Tool name="Konjugate">
-            <ModelExchange globalTimeStep="${globalTimeStep}"/>
+            <Konjugate globalTimeStep="${globalTimeStep}"/>
         </Tool>
     </VendorAnnotations>
 ` : '';
@@ -538,9 +550,10 @@ export async function generateFmuPackage(document, { modelName, engineOptions, f
                 ...(zigTarget ? ['--target', zigTarget] : [])
             ], {}, signal);
             if (execution.code !== 0) throw execution.diagnostics ? new Error(execution.diagnostics) : new LocalizedError('engine.process.exitedBuildingFmu', { code: String(execution.code) });
+            const binary = new Uint8Array(await readFile(artifactPath));
             return zipSync({
                 'modelDescription.xml': new TextEncoder().encode(xml),
-                [`binaries/${platformDirectory(fmiVersion, { platform, arch })}/${modelIdentifier}${libraryExtension(platform)}`]: new Uint8Array(await readFile(artifactPath)),
+                ...Object.fromEntries(platformDirectories(fmiVersion, { platform, arch }).map((folder) => [`binaries/${folder}/${modelIdentifier}${libraryExtension(platform)}`, binary])),
                 ...(isZig(builder) ? await zigLicenceEntries(licencesDirectory, platform) : {}),
                 ...sources
             }, { level: 6 });

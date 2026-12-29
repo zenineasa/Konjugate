@@ -2,6 +2,7 @@
 
 #include "konjugate/providerSharedMemoryChannel.hpp"
 #include "konjugate/relationshipProvider.hpp"
+#include "childProcess.hpp"
 #include "executionPlan.hpp"
 #include "modelValidator.hpp"
 #include "providerRuntime.hpp"
@@ -9,7 +10,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <boost/property_tree/json_parser.hpp>
 #include <span>
 #include <sstream>
@@ -17,6 +21,11 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #ifdef _WIN32
 #include <stdlib.h>
@@ -277,6 +286,51 @@ void providerRuntimeExecutesPythonWorkerEndToEnd() {
 
     runtime.shutdown();
 }
+
+#ifndef _WIN32
+// ChildProcess prepares everything before fork() and the child only calls execve() (no allocation between fork and exec). What it starts
+// must stay as before: the first command that can be found, found through the child's own PATH, with the caller's variables and
+// KONJUGATE_OWN_PROCESS_GROUP=1 set, and a command found nowhere said by name.
+void childProcessStartsTheFirstCommandFoundWithItsEnvironment() {
+    const std::string printFrames =
+        "for v in \"$KJ_CHILD_TEST\" \"$KONJUGATE_OWN_PROCESS_GROUP\"; do printf '\\000\\000\\000'; printf \"\\\\$(printf '%03o' ${#v})\"; printf '%s' \"$v\"; done; cat >/dev/null";
+    {
+        konjugate::ChildProcess child({{"konjugate-no-such-program"}, {"sh", "-c", printFrames}}, {{"KJ_CHILD_TEST", "from the caller"}});
+        std::string first, second;
+        require(child.readFrame(first, std::chrono::seconds(10)) && child.readFrame(second, std::chrono::seconds(10)),
+            "The child started after a command that could not be found wrote nothing.");
+        require(first == "from the caller", "The caller's variable did not reach the child: " + first);
+        require(second == "1", "KONJUGATE_OWN_PROCESS_GROUP was not set for the child: " + second);
+    }
+    {
+        char directory[] = "/tmp/konjugateChildProcessXXXXXX";
+        require(::mkdtemp(directory) != nullptr, "Could not make a directory for the PATH test.");
+        const std::string program = std::string(directory) + "/konjugate-path-test";
+        {
+            std::ofstream script(program);
+            script << "#!/bin/sh\nprintf '\\000\\000\\000\\004path'\ncat >/dev/null\n";
+        }
+        ::chmod(program.c_str(), 0755);
+        {
+            // The child's PATH, set by the caller, is the one searched.
+            konjugate::ChildProcess child({{"konjugate-path-test"}}, {{"PATH", std::string("/no/such/dir::") + directory}});
+            std::string frame;
+            require(child.readFrame(frame, std::chrono::seconds(10)) && frame == "path",
+                "A program on the PATH given for the child was not found through it: " + frame);
+        }
+        std::remove(program.c_str());
+        ::rmdir(directory);
+    }
+    std::string message;
+    try {
+        konjugate::ChildProcess child({{"konjugate-no-such-program"}, {"/no/such/dir/program"}}, {});
+    } catch (const std::exception& error) {
+        message = error.what();
+    }
+    require(message.find("konjugate-no-such-program") != std::string::npos && message.find("/no/such/dir/program") != std::string::npos,
+        "Commands found nowhere were not named: " + message);
+}
+#endif
 
 // A provider started through ChildProcess, as an objective program is: one that ends during an evaluation is reported by name, with
 // what it last wrote to its stderr, and an interpreter that cannot be found is said plainly rather than as a failed handshake.
@@ -1477,6 +1531,9 @@ int main() {
     executionDelegatesResolvedScalarsWithoutChangingCadence();
     providerRuntimeExecutesPythonWorkerEndToEnd();
     providerRuntimeReportsAProviderThatEndsAndOneThatCannotStart();
+#ifndef _WIN32
+    childProcessStartsTheFirstCommandFoundWithItsEnvironment();
+#endif
     providerRuntimeCompilesAndExecutesAnInlineCppProviderEndToEnd();
     providerRuntimeCompilesAndExecutesAnInlineCppProviderOverSharedMemory();
     providerRuntimeBatchesMultipleCppInstancesOverSharedMemoryInOneRoundTrip();

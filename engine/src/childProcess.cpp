@@ -21,6 +21,11 @@
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#else
+extern char** environ;
+#endif
 #endif
 
 namespace konjugate {
@@ -56,6 +61,79 @@ void forgetGroup(pid_t group) {
         pid_t kept = group;
         if (slot.compare_exchange_strong(kept, 0)) return;
     }
+}
+
+char** currentEnvironment() {
+#ifdef __APPLE__
+    return *_NSGetEnviron();
+#else
+    return environ;
+#endif
+}
+
+// Everything a child needs to run a command, made in the parent before fork(). Between fork() and exec the child of a process with
+// threads may only make async-signal-safe calls: no allocation (another thread may have held malloc's lock at the fork, which would never
+// be released) and so no setenv() and no execvp() (which allocates while it searches PATH on some C libraries). So the arguments, both
+// environments and every place the program could be are laid out here, and the child only picks among them and calls execve().
+struct PreparedCommand {
+    std::vector<std::string> argumentText;
+    std::vector<char*> arguments;
+    // The environment with KONJUGATE_OWN_PROCESS_GROUP=1, used when the child leads its own group, and the one without, as inherited.
+    std::vector<std::string> ownGroupText, inheritedText;
+    std::vector<char*> ownGroupEnvironment, inheritedEnvironment;
+    std::vector<std::string> candidates;
+};
+
+void setVariable(std::vector<std::string>& variables, const std::string& name, const std::string& value) {
+    const auto prefix = name + "=";
+    std::erase_if(variables, [&](const std::string& entry) { return entry.compare(0, prefix.size(), prefix) == 0; });
+    variables.push_back(prefix + value);
+}
+
+std::vector<char*> pointersTo(std::vector<std::string>& texts) {
+    std::vector<char*> pointers;
+    pointers.reserve(texts.size() + 1);
+    for (auto& text : texts) pointers.push_back(text.data());
+    pointers.push_back(nullptr);
+    return pointers;
+}
+
+PreparedCommand prepareCommand(const std::vector<std::string>& command, const std::vector<std::pair<std::string, std::string>>& environment) {
+    PreparedCommand prepared;
+    prepared.argumentText = command;
+    prepared.arguments = pointersTo(prepared.argumentText);
+    std::vector<std::string> inherited;
+    for (char** entry = currentEnvironment(); entry && *entry; ++entry) inherited.emplace_back(*entry);
+    // In the order the child used to set them: its group's variable first, then the caller's, which win.
+    prepared.inheritedText = inherited;
+    prepared.ownGroupText = inherited;
+    setVariable(prepared.ownGroupText, "KONJUGATE_OWN_PROCESS_GROUP", "1");
+    for (const auto& [name, value] : environment) {
+        setVariable(prepared.inheritedText, name, value);
+        setVariable(prepared.ownGroupText, name, value);
+    }
+    prepared.inheritedEnvironment = pointersTo(prepared.inheritedText);
+    prepared.ownGroupEnvironment = pointersTo(prepared.ownGroupText);
+    // As execvp() searches: a name with a slash is used as it is; otherwise each directory of the child's PATH in turn (an empty one is the
+    // working directory), or the system's default path when PATH is unset.
+    const auto& program = command.front();
+    if (program.find('/') != std::string::npos) {
+        prepared.candidates.push_back(program);
+        return prepared;
+    }
+    std::string path = "/usr/bin:/bin";
+    for (const auto& entry : prepared.inheritedText) {
+        if (entry.compare(0, 5, "PATH=") == 0) path = entry.substr(5);
+    }
+    std::size_t start = 0;
+    while (true) {
+        const auto end = path.find(':', start);
+        const auto directory = path.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        prepared.candidates.push_back((directory.empty() ? std::string(".") : directory) + "/" + program);
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    return prepared;
 }
 #endif
 
@@ -105,24 +183,31 @@ ChildProcess::ChildProcess(const std::vector<std::vector<std::string>>& commands
     std::string tried;
     for (const auto& command : commands) {
         if (command.empty()) continue;
+        const auto prepared = prepareCommand(command, environment);
         int inPipe[2], outPipe[2], errPipe[2], execPipe[2];
         if (::pipe(inPipe) || ::pipe(outPipe) || ::pipe(errPipe) || ::pipe(execPipe)) throw std::runtime_error("Could not make the pipes to start a program.");
         ::fcntl(execPipe[1], F_SETFD, FD_CLOEXEC);
         const pid_t pid = ::fork();
         if (pid < 0) throw std::runtime_error("Could not start a program.");
         if (pid == 0) {
-            // Its own process group, which the worker's SDK reads from this variable to end what it started when it leaves.
-            if (::setpgid(0, 0) == 0) ::setenv("KONJUGATE_OWN_PROCESS_GROUP", "1", 1);
+            // Only async-signal-safe calls from here to exec: everything was prepared before fork() (see PreparedCommand).
+            // Its own process group, which the worker's SDK reads from KONJUGATE_OWN_PROCESS_GROUP to end what it started when it leaves.
+            char* const* childEnvironment = ::setpgid(0, 0) == 0 ? prepared.ownGroupEnvironment.data() : prepared.inheritedEnvironment.data();
             ::dup2(inPipe[0], STDIN_FILENO);
             ::dup2(outPipe[1], STDOUT_FILENO);
             ::dup2(errPipe[1], STDERR_FILENO);
             for (int fd : {inPipe[0], inPipe[1], outPipe[0], outPipe[1], errPipe[0], errPipe[1], execPipe[0]}) ::close(fd);
-            for (const auto& [name, value] : environment) ::setenv(name.c_str(), value.c_str(), 1);
-            std::vector<char*> arguments;
-            for (const auto& argument : command) arguments.push_back(const_cast<char*>(argument.c_str()));
-            arguments.push_back(nullptr);
-            ::execvp(arguments[0], arguments.data());
-            const int failure = errno;
+            // As execvp(): go on past a place where it is not (or cannot be reached), report EACCES if some place refused it, and stop
+            // at any other failure.
+            int failure = ENOENT;
+            bool refused = false;
+            for (const auto& candidate : prepared.candidates) {
+                ::execve(candidate.c_str(), prepared.arguments.data(), childEnvironment);
+                failure = errno;
+                if (failure == EACCES) refused = true;
+                if (failure != ENOENT && failure != ENOTDIR && failure != EACCES && failure != ELOOP && failure != ENAMETOOLONG) break;
+            }
+            if (refused && (failure == ENOENT || failure == ENOTDIR || failure == ELOOP || failure == ENAMETOOLONG)) failure = EACCES;
             [[maybe_unused]] const auto written = ::write(execPipe[1], &failure, sizeof(failure));
             ::_exit(127);
         }

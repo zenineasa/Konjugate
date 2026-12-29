@@ -70,6 +70,8 @@
     "results.execution.executionSummary": "실행 요약",
     "results.execution.executionSummaryCard": "실행 요약",
     "results.execution.executionSummaryTitle": "자동",
+    "results.execution.fmuEvents": "Konjugate가 적분하는 FMU의 이벤트 {count, plural, other {#개}}를 각각 발생한 순간에 처리했습니다.",
+    "results.execution.fmuEventsAtSubsteps": "Konjugate가 적분하는 FMU의 이벤트 {count, plural, other {#개}}를 처리했습니다. 시간 스텝 안에서 일어난 것은 서브스텝 끝에 처리하며 최대 {late} 늦습니다. Runge–Kutta 4, 적응형, 강성에서는 정확한 순간에 찾아냅니다.",
     "results.execution.held": "이전 프로그램 형식의 프로그램 {count, plural, other {#개}}는 스텝마다 한 번 평가되어 유지되며 1차로 결합됩니다: {names}. 코드 편집기에서 프로그램을 버전 2로 변환하면 모든 단계에 참여합니다.",
     "results.execution.jacobian.differenced": "작은 변화로(각각 평가 {evaluations, plural, other {#회}})",
     "results.execution.jacobian.exact": "정확, 방정식에서",

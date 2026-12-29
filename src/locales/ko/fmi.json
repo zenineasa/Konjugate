@@ -41,7 +41,6 @@
     "fmiResolver.directoryMissing": "FMI 가져오기에는 설치된 FMU 디렉터리가 필요합니다.",
     "fmiResolver.keyCollisionInput": "FMU 입력/파라미터 “{name}”과(와) “{other}”가 모두 할당 키 “{key}”로 변환되어 Konjugate가 구별할 수 없습니다.",
     "fmiResolver.keyCollisionOutput": "FMU 출력 “{name}”과(와) “{other}”가 모두 할당 키 “{key}”로 변환되어 Konjugate가 구별할 수 없습니다.",
-    "fmiResolver.modelExchangeEvents": "FMU {name}에는 {count, plural, other {이벤트 표시기가 #개}} 있으며, Konjugate가 FMU를 적분할 때는 아직 이를 따라갈 수 없습니다. Co-Simulation으로 실행하세요(카드의 'FMU가 적분').",
     "fmiResolver.needsBuild": "FMU {name}은(는) 이 컴퓨터에서 소스로부터 빌드해야 합니다: {problem}. 모델을 실행하면 묻는 창이 나타나며, 카드에서 소스로부터 빌드를 눌러도 됩니다.",
     "fmiResolver.needsTool": "FMU {name}은(는) 내보낸 원래 도구가 설치되어 옆에서 실행 중이어야 하는데(needsExecutionTool), Konjugate는 그 도구를 시작할 수 없습니다. 그 도구에서 독립 실행형 FMU로 내보내십시오.",
     "fmiResolver.noModelExchange": "FMU {name}은(는) 해당 노드가 요구하는 Model Exchange를 제공하지 않습니다. 카드에서 'FMU가 적분(Co-Simulation)'을 선택하세요.",

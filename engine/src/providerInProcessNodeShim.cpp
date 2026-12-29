@@ -52,8 +52,10 @@ struct ShimState {
     std::string settings = "{}";
     // The ports as JSON (konjugate_in_process_node_ports_v1), made when first asked.
     std::string portsJson;
-    // Whether the program is a node with events (konjugate::sdk::v1::NodeWithEvents), read from the probe in create().
+    // Whether the program is a node with events (konjugate::sdk::v1::NodeWithEvents), and how many event indicators it has, read from
+    // the probe in create().
     bool withEvents = false;
+    std::uint32_t indicatorCount = 0;
 };
 
 // Sets programSettings() for the duration of a createNodeProvider() call, and puts back what was there.
@@ -82,7 +84,9 @@ void* createFor(const char* settingsJson) {
             return nullptr;
         }
         shimState->description = probe->describe();
-        shimState->withEvents = dynamic_cast<konjugate::sdk::v1::NodeWithEvents*>(probe.get()) != nullptr;
+        const auto* events = dynamic_cast<konjugate::sdk::v1::NodeWithEvents*>(probe.get());
+        shimState->withEvents = events != nullptr;
+        if (events) shimState->indicatorCount = static_cast<std::uint32_t>(events->eventIndicatorCount());
         shimState->inputKeys.reserve(shimState->description.inputs.size());
         for (const auto& input : shimState->description.inputs) shimState->inputKeys.push_back(input.key);
         shimState->scratchValues.assign(shimState->description.inputs.size(), 0.0);
@@ -404,11 +408,104 @@ bool nodeAcceptedStep(void* self, std::uint64_t instanceId, double time, const d
     }
 }
 
+konjugate::sdk::v1::NodeWithEvents& eventsOf(InstanceBinding& binding) {
+    auto* events = dynamic_cast<konjugate::sdk::v1::NodeWithEvents*>(binding.provider.get());
+    if (!events) throw std::runtime_error("This node program is not a node with events.");
+    return *events;
+}
+
+std::uint32_t nodeIndicatorCount(void* self) { return state(self).indicatorCount; }
+
+bool nodeIndicators(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCountArg, double* values, std::uint32_t count) {
+    auto& shimState = state(self);
+    try {
+        auto& binding = bindInputs(shimState, instanceId, inputs, inputCountArg, static_cast<std::uint32_t>(shimState.description.outputs.size()));
+        if (count != shimState.indicatorCount) throw std::runtime_error("In-process node event indicators were asked for with a mismatched count.");
+        std::fill(values, values + count, 0.0);
+        eventsOf(binding).eventIndicators({time, 0.0, {shimState.scratchValues, shimState.inputKeys}}, values);
+        return true;
+    } catch (const std::exception& error) {
+        shimState.lastError = error.what();
+        return false;
+    } catch (...) {
+        shimState.lastError = "eventIndicators threw a non-standard exception.";
+        return false;
+    }
+}
+
+std::int32_t outcomeBits(const konjugate::sdk::v1::EventUpdateOutcome& outcome) {
+    return (outcome.took ? 1 : 0) | (outcome.statesChanged ? 2 : 0) | (outcome.terminate ? 4 : 0);
+}
+
+bool nodeEventUpdate(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCountArg, std::int32_t kind,
+                     std::int32_t* outcome, double* outValues, std::uint32_t outValueCount) {
+    auto& shimState = state(self);
+    try {
+        auto& binding = bindInputs(shimState, instanceId, inputs, inputCountArg, outValueCount);
+        konjugate::sdk::v1::NodeOutputCollector output;
+        const auto answer = eventsOf(binding).eventUpdate({time, 0.0, {shimState.scratchValues, shimState.inputKeys}},
+            static_cast<konjugate::sdk::v1::EventUpdateKind>(kind), output);
+        *outcome = outcomeBits(answer);
+        placeOutputs(shimState, output, outValues, outValueCount);
+        return true;
+    } catch (const std::exception& error) {
+        shimState.lastError = error.what();
+        return false;
+    } catch (...) {
+        shimState.lastError = "eventUpdate threw a non-standard exception.";
+        return false;
+    }
+}
+
+bool nodeSubstepEnd(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCountArg, std::int32_t* outcome,
+                    double* outValues, std::uint32_t outValueCount) {
+    auto& shimState = state(self);
+    try {
+        auto& binding = bindInputs(shimState, instanceId, inputs, inputCountArg, outValueCount);
+        konjugate::sdk::v1::NodeOutputCollector output;
+        const auto answer = eventsOf(binding).substepEnd({time, 0.0, {shimState.scratchValues, shimState.inputKeys}}, output);
+        *outcome = outcomeBits(answer);
+        placeOutputs(shimState, output, outValues, outValueCount);
+        return true;
+    } catch (const std::exception& error) {
+        shimState.lastError = error.what();
+        return false;
+    } catch (...) {
+        shimState.lastError = "substepEnd threw a non-standard exception.";
+        return false;
+    }
+}
+
+bool nodeNextEventTime(void* self, std::uint64_t instanceId, double* time, std::int32_t* defined) {
+    auto& shimState = state(self);
+    try {
+        const auto found = shimState.instanceBindings.find(instanceId);
+        if (found == shimState.instanceBindings.end()) throw std::runtime_error("In-process node event times reference an uninitialized instance.");
+        auto& events = eventsOf(found->second);
+        double next = 0.0;
+        const bool has = events.nextEventTime(next);
+        *time = next;
+        *defined = (has ? 1 : 0) | (events.stepEventPending() ? 2 : 0);
+        return true;
+    } catch (const std::exception& error) {
+        shimState.lastError = error.what();
+        return false;
+    } catch (...) {
+        shimState.lastError = "nextEventTime threw a non-standard exception.";
+        return false;
+    }
+}
+
 constexpr KonjugateInProcessNodeEventsV1 kEventsTable{
     sizeof(KonjugateInProcessNodeEventsV1),
     kKonjugateInProcessNodeEventsAbiVersion,
     &nodeWithEvents,
     &nodeAcceptedStep,
+    &nodeIndicatorCount,
+    &nodeIndicators,
+    &nodeEventUpdate,
+    &nodeSubstepEnd,
+    &nodeNextEventTime,
 };
 
 } // anonymous namespace

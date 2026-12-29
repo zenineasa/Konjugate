@@ -66,6 +66,7 @@
         "test:fmi3ImportFidelity": "npm run build:engine && node tests/engine/fmi3ImportFidelity.mjs",
         "test:fmiStartValues": "npm run build:engine && node tests/engine/fmiStartValues.mjs",
         "test:fmiModelExchangeImport": "npm run build:engine && node tests/engine/fmiModelExchangeImport.mjs",
+        "test:fmiModelExchangeEvents": "npm run build:engine && node tests/engine/fmiModelExchangeEvents.mjs",
         "test:foldersOutsideAscii": "npm run build:engine && node tests/engine/foldersOutsideAscii.mjs",
         "test:fmiExamples": "npm run build:engine && node tests/engine/fmiExamples.mjs",
         "test:sspImport": "npm run build:engine && node tests/engine/sspImport.mjs",

@@ -173,6 +173,68 @@ struct ResettingEvents {
     bool reset(double time, std::vector<double>& states) { return onReset(time, states); }
 };
 
+// The events a whole-model step is given when the model has nodes with events (an FMU integrated by Konjugate, docs/proposals/modelExchange.md,
+// stage 2): the switching conditions' (each FMU's event indicators among them, g = z, located as every condition is); an FMU's event of its
+// own put at the instant it happens -- a step event pending, or a time event already due, at the step's very start; its next time event,
+// exactly at its time, unless a condition changes before it -- and at every event the instant (`instant`): the FMUs' event updates and the
+// resets that fire there, in rounds (Simulation::applyInstant). Where each event was located, on the step's interpolant, is kept in
+// `located` (`locatedAt` its time) for an FMU whose indicator the step retaken to land there leaves a rounding on the side it left.
+// Once the conditions chatter (`chattering`), an internal step's start reads them as they stand there: an FMU indicator (from
+// `firstIndicator` on) that has changed side by then is an event there, put in `chatterFlips` for the instant, not a change the FMU never sees.
+template <typename Inner, typename Timed, typename Instant>
+struct ExchangeEvents {
+    Inner& inner;
+    Timed timed;
+    Instant instant;
+    std::vector<double>& located;
+    double& locatedAt;
+    const bool& chattering;
+    std::vector<std::size_t>& chatterFlips;
+    std::size_t firstIndicator;
+    const std::vector<double>& latches = inner.latches;
+    std::vector<double> before{};
+    bool active() const { return true; }
+    void beginStep(double time, const std::vector<double>& states) {
+        if (!chattering || firstIndicator >= latches.size()) {
+            inner.beginStep(time, states);
+            return;
+        }
+        before.assign(latches.begin() + static_cast<std::ptrdiff_t>(firstIndicator), latches.end());
+        inner.beginStep(time, states);
+        for (std::size_t index = firstIndicator; index < latches.size(); ++index) {
+            if (latches[index] != before[index - firstIndicator]) chatterFlips.push_back(index);
+        }
+    }
+    template <typename At>
+    bool locate(double from, double to, At&& at, double& when) {
+        if (!chatterFlips.empty()) {
+            inner.flipping.clear();
+            when = from;
+            return true;
+        }
+        double own = 0.0;
+        const bool hasOwn = timed(from, to, own);
+        if (hasOwn && !(own > from)) {
+            inner.flipping.clear();
+            when = from;
+            return true;
+        }
+        const double until = hasOwn ? own : to;
+        if (inner.active() && inner.locate(from, until, at, when)) {
+            located.clear();
+            at(when, located);
+            locatedAt = when;
+            return true;
+        }
+        if (!hasOwn) return false;
+        inner.flipping.clear();
+        when = own;
+        return true;
+    }
+    void fire(double time) { inner.fire(time); }
+    bool reset(double time, std::vector<double>& states) { return instant(time, states); }
+};
+
 // The events a step is given when the run works out its sensitivities (sensitivities.hpp): the switching conditions' (or none), forwarded
 // as they are, and around them what the sensitivities need to see -- each event fired with the latches before it, each accepted step
 // (and a stiff step's stages) -- none of which changes what the step does: accepted() says nothing changed, as having no hook does.
@@ -1669,6 +1731,53 @@ private:
     }
     bool chatteringReported = false;
     std::vector<std::pair<EntityId, EntityId>> unlocated;
+    // Nodes with events (an FMU integrated by Konjugate, docs/proposals/modelExchange.md, stage 2): the plan's indexes of the nodes, the
+    // first switching function of each one's event indicators (after the event plan's own functions, `planFunctions`) and how many it has
+    // (`fmuIndicators` in all). `exchangeEvents` under a whole-model method that locates events: the method is then given ExchangeEvents.
+    // Where the last event was located on its step's interpolant (`locatedPoint`, at `locatedTime`). The FMU events taken at instants (a
+    // located indicator, a time or step event, an input that changed), how many and the first thousand as (time, node); whether an instant
+    // at a global step's start changed a state (BDF then starts its table again). `instantHook`, while an instant's rounds run: what each
+    // round of resets is followed by, before the conditions are read again (the FMUs' new states written, the next round's updates run).
+    std::vector<std::size_t> eventNodes;
+    std::vector<std::size_t> eventNodeFunctions;
+    std::vector<std::size_t> eventNodeIndicators;
+    std::size_t planFunctions = 0;
+    std::size_t fmuIndicators = 0;
+    bool exchangeEvents = false;
+    Values locatedPoint;
+    double locatedTime = std::numeric_limits<double>::quiet_NaN();
+    std::size_t fmuEventsTaken = 0;
+    std::vector<std::pair<double, EntityId>> fmuEventList;
+    bool exchangeJumped = false;
+    // While the conditions chatter: the FMU indicators an internal step's start found changed (ExchangeEvents), for the instant there,
+    // whether any has been taken so, and the global step it first was in, for the finding said once a run.
+    std::vector<std::size_t> fmuChatterFlips;
+    bool fmuChatterTaken = false;
+    bool fmuChatterReported = false;
+    std::function<void(double, Values&)> instantHook;
+    // The re-arming record follows the method's own in a checkpoint for a model with resets or FMU indicators.
+    bool armingRecorded() const { return hasAnyWholeResets() || fmuIndicators > 0; }
+    // A node with events' program inputs, from `values` (stage values applied) at `time`, in its binding order.
+    std::vector<double> nodeEventInputs(std::size_t node, const Values& values, double time) const;
+    // Every FMU's event indicators at (time, values) after the event plan's functions in `out`.
+    void evaluateFmuIndicators(double time, const Values& values, std::vector<double>& out);
+    // An FMU's own event in a step from `from` to `to`: true with `when` = `from` for a step event pending or a time event already due,
+    // or with the earliest time event in (from, to].
+    bool fmuEventIn(double from, double to, double& when);
+    // The instant at `time` (docs/proposals/modelExchange.md, Events; docs/proposals/resetAtEvent.md, The instant): every FMU's event update
+    // and every reset that fires read the values just before it and are applied together, what they change taken in the next round, until
+    // none takes an event and no reset fires. `atEvent` at an event a step landed on (FMUs whose indicators flipped there take an event);
+    // otherwise a global step's start (each FMU takes one for an input that jumped there, or one of its own that is due). `withResets` false
+    // at a run's start, when the resets' conditions are read without firing. Whether a state changed.
+    bool applyInstant(double time, Values& values, bool atEvent, bool withResets = true);
+    // Under Euler, node by node, at a global step's start: each FMU's events of its own that are due, and its discrete inputs and
+    // parameters that changed there.
+    void applyEulerFmuInstant(double time, Values& values);
+    // A live session's restore with states replaced: an external event for every FMU, which takes the new states there.
+    void applyRestoreEvent(double time);
+    void writeFmuEventResult(std::size_t eventNode, const NodeEventResult& result, double time, Values& values);
+    // Each FMU's next time event strictly between `from` and `to` added to a method's breakpoints, which stay sorted.
+    void addFmuBreakpoints(std::vector<double>& breakpoints, double from, double to);
     // Resets (docs/proposals/resetAtEvent.md), for a model with any. Every reset of the plan, node by node in plan order, as (node, its place
     // among the node's resets). Under a whole-model method, `wholeResets` applies them at located events and at global steps' instants, each
     // condition holding as its switching functions' latches say. Under Euler, node by node, each node applies its own at its substeps' ends,
@@ -1821,7 +1930,7 @@ private:
     // With resets under a whole-model method, the record continues with what re-arms their conditions (docs/proposals/resetAtEvent.md,
     // Checkpoints and restart): each switching function's overshoot at its last event, and the instant and point a change was put at a
     // step's start from, little-endian doubles. Written only for a model with resets, so every other record keeps its layout.
-    std::size_t resetArmingSize() const { return hasAnyWholeResets() ? 8 * (eventPlan.functionCount() + 2) : 0; }
+    std::size_t resetArmingSize() const { return armingRecorded() ? 8 * (switching->comparisons.size() + 2) : 0; }
     std::string resetArmingRecord() const {
         std::string tail;
         const auto append = [&](double value) {
@@ -1850,7 +1959,7 @@ private:
     static constexpr std::size_t eulerHeldRunsAbove = 4096;
     std::string solverState() const {
         auto record = methodSolverState();
-        if (hasAnyWholeResets() && !record.empty()) record += resetArmingRecord();
+        if (armingRecorded() && switching && !record.empty()) record += resetArmingRecord();
         return record;
     }
     std::string methodSolverState() const {
@@ -1908,11 +2017,11 @@ private:
         // A model with resets: the conditions' re-arming after the method's own record.
         std::string record = whole;
         std::string arming;
-        if (hasAnyWholeResets() && record.size() > resetArmingSize()) {
+        if (armingRecorded() && switching && record.size() > resetArmingSize()) {
             arming = record.substr(record.size() - resetArmingSize());
             record.resize(record.size() - resetArmingSize());
         }
-        if (hasAnyWholeResets()) {
+        if (armingRecorded() && switching) {
             std::fill(switching->overshoots.begin(), switching->overshoots.end(), 0.0);
             switching->floorStart = switching->floorTime = std::numeric_limits<double>::quiet_NaN();
         }
@@ -1928,10 +2037,8 @@ private:
                     switching ? &switching->latches : nullptr, switching ? &switching->armed : nullptr) && switching) {
                 switching->established = true;
                 // Each reset's condition holds as its latches say, as it did when the checkpoint was taken.
-                if (hasAnyWholeResets()) {
-                    establishWholeResets();
-                    if (!arming.empty()) readResetArming(arming);
-                }
+                if (hasAnyWholeResets()) establishWholeResets();
+                if (armingRecorded() && !arming.empty()) readResetArming(arming);
             }
             bdfLatches = switching ? switching->latches : std::vector<double>{};
             return;
@@ -1943,10 +2050,8 @@ private:
             double previousStep = 0;
             if (decodeEventSolverState(record, proposed, previousError, previousStep, switching->latches, switching->armed)) {
                 switching->established = true;
-                if (hasAnyWholeResets()) {
-                    establishWholeResets();
-                    if (!arming.empty()) readResetArming(arming);
-                }
+                if (hasAnyWholeResets()) establishWholeResets();
+                if (armingRecorded() && !arming.empty()) readResetArming(arming);
                 if (proposed > 0 && isStiff(integration)) {
                     stiffController.proposedStep = proposed;
                     stiffController.previousError = previousError;
@@ -2157,6 +2262,10 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
     }
     dependencyGraph = buildDependencyGraph(executionPlan);
     executionSettings = executionSettingsFromTree(configuration, executionPlan);
+    for (std::size_t index = 0; index < executionPlan.nodes.size(); ++index) {
+        const auto& node = executionPlan.nodes[index];
+        if (node.nodeProvider && node.nodeProvider->withEvents) eventNodes.push_back(index);
+    }
     if (integration.method != IntegrationMethod::nodeByNode) {
         wholeModel = buildWholeModelPlan(executionPlan, providerRuntime.get());
         heldValues.resize(executionPlan.nodes.size());
@@ -2183,11 +2292,23 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         // off, which is for measuring the method's order): their stage terms then read them latched.
         if (integration.method == IntegrationMethod::rungeKutta4 || isAdaptive(integration) || isStiff(integration) || integration.method == IntegrationMethod::bdf) {
             eventPlan = compileEventPlan(executionPlan, wholeModel);
-            if (eventPlan.functionCount()) {
+            planFunctions = eventPlan.functionCount();
+            // Nodes with events (an FMU in Model Exchange): their indicators switching functions after the plan's, g = z > 0.
+            for (const auto index : eventNodes) {
+                eventNodeFunctions.push_back(planFunctions + fmuIndicators);
+                const auto count = providerRuntime->nodeEventIndicatorCount(executionPlan.nodes[index].nodeId);
+                eventNodeIndicators.push_back(count);
+                fmuIndicators += count;
+            }
+            exchangeEvents = !eventNodes.empty();
+            if (planFunctions || exchangeEvents) {
                 std::vector<unsigned char> comparisons;
-                for (std::size_t index = 0; index < eventPlan.functionCount(); ++index) comparisons.push_back(eventPlan.functionComparison(index));
+                for (std::size_t index = 0; index < planFunctions; ++index) comparisons.push_back(eventPlan.functionComparison(index));
+                comparisons.insert(comparisons.end(), fmuIndicators, integrators::switchingGreater);
                 switching.emplace([this](double time, const Values& values, std::vector<double>& out) {
-                    evaluateSwitchingFunctions(executionPlan, eventPlan, switchingValues(values, time), runControl.parameterValues, runControl.activeSchedules, time, out);
+                    const auto& at = switchingValues(values, time);
+                    evaluateSwitchingFunctions(executionPlan, eventPlan, at, runControl.parameterValues, runControl.activeSchedules, time, out);
+                    if (fmuIndicators) evaluateFmuIndicators(time, at, out);
                 }, std::move(comparisons));
             }
         }
@@ -2273,8 +2394,8 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
                 throw CodedError("resetsUnlocated", "Resets need the instants their conditions become true: run this model with Euler, Runge–Kutta 4, "
                     "or Adaptive or Stiff with their error control on.");
             }
-            switching->resetArming.assign(eventPlan.functionCount(), 0);
-            switching->overshoots.assign(eventPlan.functionCount(), 0.0);
+            switching->resetArming.assign(switching->comparisons.size(), 0);
+            switching->overshoots.assign(switching->comparisons.size(), 0.0);
             for (std::size_t index = 0; index < eventPlan.functionCount(); ++index) if (eventPlan.functionIsReset(index)) switching->resetArming[index] = 1;
             crossingZero.assign(eventPlan.functionCount(), 0);
             if (hasArrays) {
@@ -2369,6 +2490,15 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
                     std::move(resetStates), std::move(resetCrosses), std::move(resetAdds), std::move(resetCrossing));
             }
         }
+    }
+    // An FMU's indicator is armed again, after its event, once clear of zero by twice what it was past zero there, as a reset's condition is:
+    // a ball's bounce lower than a part of its first height is still seen (docs/proposals/resetAtEvent.md).
+    if (switching && fmuIndicators) {
+        if (switching->resetArming.empty()) {
+            switching->resetArming.assign(switching->comparisons.size(), 0);
+            switching->overshoots.assign(switching->comparisons.size(), 0.0);
+        }
+        for (std::size_t index = planFunctions; index < planFunctions + fmuIndicators; ++index) switching->resetArming[index] = 1;
     }
     const auto requestedPartitions = configuration.get<std::size_t>("execution.partitionCount", executionSettings.workerThreads);
     if (!requestedPartitions || requestedPartitions > 256) {
@@ -3199,7 +3329,7 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
         // Event location: how many switching conditions were watched, how many instants located, and the first thousand events, each
         // the term whose condition changed and whether the condition holds after it. Only for a model with switching conditions.
         if (switching) {
-            json << ",\"switchingConditions\":" << eventPlan.flatFunctionCount() << ",\"events\":" << eventInstants;
+            json << ",\"switchingConditions\":" << eventPlan.flatFunctionCount() + fmuIndicators << ",\"events\":" << eventInstants;
             // With resets: how many fired, and each in the list, in time order among the conditions' changes (a change before the resets it
             // fires at the same instant), as its reset, its state, its round and the state's value before and after.
             if (hasAnyWholeResets()) json << ",\"resets\":" << resetsFired;
@@ -3210,6 +3340,15 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
                 const auto& [time, condition] = eventList[index];
                 while (next < resetEventList.size() && resetEventList[next].time < time && written < 1000) writeResetEvent(json, resetEventList[next++], written++);
                 if (written >= 1000) break;
+                // An FMU's event indicator (after the plan's own functions): its node, and no state.
+                if (condition >= eventPlan.flatFunctionCount()) {
+                    const auto indicator = condition - eventPlan.flatFunctionCount() + planFunctions;
+                    std::size_t position = 0;
+                    while (position + 1 < eventNodes.size() && eventNodeFunctions[position + 1] <= indicator) ++position;
+                    json << (written++ ? "," : "") << "{\"time\":" << time << ",\"sourceId\":" << executionPlan.nodes[eventNodes[position]].nodeId
+                         << ",\"stateId\":0,\"indicator\":" << indicator - eventNodeFunctions[position] << '}';
+                    continue;
+                }
                 json << (written++ ? "," : "") << "{\"time\":" << time << ",\"sourceId\":" << eventPlan.flatFunctionSourceId(condition, executionPlan)
                      << ",\"stateId\":" << eventPlan.flatFunctionStateId(condition, executionPlan) << '}';
             }
@@ -3261,6 +3400,32 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
         const auto& reset = resetAt(kicksPlace);
         json << ",\"resetKicks\":{\"instants\":" << kickInstants << ",\"time\":" << kicksTime << ",\"stateId\":" << reset.stateId
              << ",\"count\":" << kicksCount << '}';
+    }
+    // FMUs integrated by Konjugate (docs/proposals/modelExchange.md, stage 2): the events they took at instants (an indicator located, a time
+    // or step event, an input that changed), how many and the first thousand, each its time and node; under Euler, node by node, those at
+    // substeps' ends too, with the longest such substep (how late one may be), for the summary's line. Written only when there are some.
+    if (!eventNodes.empty()) {
+        const auto atSubsteps = providerRuntime ? providerRuntime->substepEvents() : 0;
+        if (fmuEventsTaken || atSubsteps) {
+            json << ",\"modelExchangeEvents\":{\"taken\":" << fmuEventsTaken + atSubsteps;
+            if (integration.method == IntegrationMethod::nodeByNode) {
+                double latest = 0;
+                for (const auto node : eventNodes) latest = std::max(latest, globalTimeStep / static_cast<double>(executionPlan.nodes[node].substeps));
+                json << ",\"atSubsteps\":" << atSubsteps << ",\"latestSubstep\":" << latest;
+            }
+            auto events = fmuEventList;
+            if (providerRuntime) {
+                const auto substeps = providerRuntime->substepEventList();
+                events.insert(events.end(), substeps.begin(), substeps.end());
+                std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+                if (events.size() > 1000) events.resize(1000);
+            }
+            json << ",\"eventList\":[";
+            for (std::size_t index = 0; index < events.size(); ++index) {
+                json << (index ? "," : "") << "{\"time\":" << events[index].first << ",\"nodeId\":" << events[index].second << '}';
+            }
+            json << "]}";
+        }
     }
     // The older program format's hazards that change no number (docs/proposals/programSdkV2.md, decision 8): written only
     // when there are some, so a result without them says what it always said. Ids only; the app names them.
@@ -4079,6 +4244,7 @@ bool Simulation::applyWholeArrayResets(double time, Values& values, bool atEvent
         if (round >= 100) throwResetsCascade(resetAt(firingList.front()), time, 100);
         evaluateFiringResetValues(time, values, firingList, firingValues);
         if (applyFiringResets(time, round, values, firingList, firingValues)) changed = true;
+        if (instantHook) instantHook(time, values);
         markFired();
         switching->relatch(time, values, true);
     }
@@ -4106,6 +4272,8 @@ bool Simulation::applyWholeResets(double time, Values& values, bool atEvent) {
         }
     }
     const bool changed = resets.apply(time, values, [this](double when, Values& reached) {
+        // At an instant with FMUs integrated by Konjugate: their updates of this round written beside the resets', the next round's run.
+        if (instantHook) instantHook(when, reached);
         markFired();
         switching->relatch(when, reached, true);
     });
@@ -4125,6 +4293,274 @@ bool Simulation::applyWholeResets(double time, Values& values, bool atEvent) {
     // stops the run, rather than carrying on unlocated and skipping them.
     if (switching->chattering && resetsThisGlobalStep) throwZeno(mostFiredResetThisStep(), time);
     return changed;
+}
+
+std::vector<double> Simulation::nodeEventInputs(std::size_t node, const Values& values, double time) const {
+    const auto& compiled = executionPlan.nodes[node];
+    const auto& task = *compiled.nodeProvider;
+    Values local(compiled.stateIndexes.size());
+    for (std::size_t index = 0; index < local.size(); ++index) local[index] = values[compiled.stateIndexes[index]];
+    return programInputs(task.bindings, local, values, resolveTaskParameterValues(task.parameters, runControl.parameterValues, runControl.activeSchedules, time), time);
+}
+
+void Simulation::evaluateFmuIndicators(double time, const Values& values, std::vector<double>& out) {
+    out.resize(planFunctions + fmuIndicators, 0.0);
+    for (std::size_t position = 0; position < eventNodes.size(); ++position) {
+        if (!eventNodeIndicators[position]) continue;
+        const auto node = eventNodes[position];
+        const auto inputs = nodeEventInputs(node, values, time);
+        providerRuntime->nodeEventIndicators(executionPlan.nodes[node].nodeId, inputs, time, out.data() + eventNodeFunctions[position]);
+        for (std::size_t index = 0; index < eventNodeIndicators[position]; ++index) {
+            if (!std::isfinite(out[eventNodeFunctions[position] + index])) {
+                throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
+                    MessageArguments().entity("node", "node", std::to_string(executionPlan.nodes[node].nodeId), "").text("output", "event indicator"));
+            }
+        }
+    }
+}
+
+// How far apart two times may be and still be one instant: the rounding of a time built from steps (k h), as an FMU integrated by Konjugate
+// takes its time events (fmiModelExchangeNode.hpp, roundingOf). A time event a rounding past a step's start is taken at it, and one a rounding
+// short of a step's end at the end, so no method is left a step shorter than it can take.
+static double instantRounding(double time) { return 1e3 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(time)); }
+
+bool Simulation::fmuEventIn(double from, double to, double& when) {
+    bool found = false;
+    double earliest = std::numeric_limits<double>::infinity();
+    for (const auto node : eventNodes) {
+        double next = 0.0;
+        bool pending = false;
+        const bool defined = providerRuntime->nodeNextEventTime(executionPlan.nodes[node].nodeId, next, pending);
+        if (pending || (defined && !(next - from > instantRounding(from)))) {
+            when = from;
+            return true;
+        }
+        if (defined && next <= to && to - next <= instantRounding(to)) next = to;
+        if (defined && next <= to && next < earliest) {
+            earliest = next;
+            found = true;
+        }
+    }
+    if (found) when = earliest;
+    return found;
+}
+
+void Simulation::addFmuBreakpoints(std::vector<double>& breakpoints, double from, double to) {
+    bool added = false;
+    for (const auto node : eventNodes) {
+        double next = 0.0;
+        bool pending = false;
+        if (providerRuntime->nodeNextEventTime(executionPlan.nodes[node].nodeId, next, pending) && next - from > instantRounding(from) &&
+            to - next > instantRounding(to)) {
+            breakpoints.push_back(next);
+            added = true;
+        }
+    }
+    if (!added) return;
+    std::sort(breakpoints.begin(), breakpoints.end());
+    breakpoints.erase(std::unique(breakpoints.begin(), breakpoints.end()), breakpoints.end());
+}
+
+void Simulation::writeFmuEventResult(std::size_t eventNode, const NodeEventResult& result, double time, Values& values) {
+    const auto& node = executionPlan.nodes[eventNodes[eventNode]];
+    ++fmuEventsTaken;
+    if (fmuEventList.size() < 1000) fmuEventList.emplace_back(time, node.nodeId);
+    writeNodeEventStates(*node.nodeProvider, result, [&](std::size_t local, double value) { values[node.stateIndexes.at(local)] = value; });
+}
+
+bool Simulation::applyInstant(double time, Values& values, bool atEvent, bool withResets) {
+    const bool resets = withResets && hasAnyWholeResets();
+    if (eventNodes.empty()) return resets ? applyWholeResets(time, values, atEvent) : false;
+    if (atEvent && switching) switching->landed(time, values);
+    // Each FMU's event in the next round: an event for one whose indicator changed side, else one for an input that jumped (under the
+    // whole-model methods, where an input reading a Rate state is continuous across an instant) or one of its own that is due.
+    // konjugate::sdk::v1::EventUpdateKind: 0 due, 1 jumped, 2 event.
+    const int jumped = integration.method == IntegrationMethod::nodeByNode ? 0 : 1;
+    const int event = 2;
+    std::vector<int> kinds(eventNodes.size(), jumped);
+    const auto nodeOfFunction = [&](std::size_t function) {
+        std::size_t position = 0;
+        while (position + 1 < eventNodes.size() && eventNodeFunctions[position + 1] <= function) ++position;
+        return position;
+    };
+    // The FMUs that took an event in the round just settled: their own indicators changing side through their own jump (a ball put back
+    // above the floor) is the end of their update, which their loop already ran to its fixed point, not a new event.
+    std::vector<char> justTook(eventNodes.size(), 0);
+    std::vector<char> tookHere(eventNodes.size(), 0);
+    std::vector<char> movedHere(eventNodes.size(), 0);
+    // The FMU indicators the conditions' reading at `time` changed, since the `from`th change it recorded.
+    const auto markFlips = [&](std::size_t from) {
+        if (!switching) return;
+        for (std::size_t at = from; at < switching->fired.size(); ++at) {
+            const auto& [when, function] = switching->fired[at];
+            if (when != time || function < planFunctions) continue;
+            const auto position = nodeOfFunction(function);
+            if (!justTook[position]) kinds[position] = event;
+        }
+    };
+    if (atEvent && switching && switching->lastFired == time) {
+        for (const auto function : switching->lastFlipped) if (function >= planFunctions) kinds[nodeOfFunction(function)] = event;
+    }
+    if (!fmuChatterFlips.empty()) {
+        for (const auto function : fmuChatterFlips) kinds[nodeOfFunction(function)] = event;
+        fmuChatterFlips.clear();
+        fmuChatterTaken = true;
+    }
+    if (!atEvent) markFlips(0);
+    // The values the FMUs read: the stages' outputs worked out from the states as they are.
+    Values staged;
+    const auto stagedOf = [&](const Values& at) -> const Values& {
+        if (executionPlan.stageValueNodes.empty()) return at;
+        staged = at;
+        applyStageValues(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+        return staged;
+    };
+    // An FMU whose indicator flipped at the event, which the step retaken to land there leaves a rounding on the side it left (a ball a hair
+    // above the floor it is to bounce on, which the FMU's own update would not bounce): its states as the event was located, on the step's
+    // interpolant, where the indicator has changed side, as an integrator with root finding (CVODE) hands them to it.
+    if (atEvent && switching && locatedTime == time && locatedPoint.size() == values.size()) {
+        std::vector<double> indicators(planFunctions + fmuIndicators, 0.0);
+        bool read = false;
+        for (std::size_t position = 0; position < eventNodes.size(); ++position) {
+            if (kinds[position] != event || !eventNodeIndicators[position]) continue;
+            if (!read) {
+                evaluateFmuIndicators(time, stagedOf(values), indicators);
+                read = true;
+            }
+            bool short_ = false;
+            for (std::size_t index = eventNodeFunctions[position]; index < eventNodeFunctions[position] + eventNodeIndicators[position]; ++index) {
+                const bool flipped = std::find(switching->lastFlipped.begin(), switching->lastFlipped.end(), index) != switching->lastFlipped.end();
+                if (flipped && switching->disagrees(index, indicators[index])) short_ = true;
+            }
+            if (!short_) continue;
+            const auto& node = executionPlan.nodes[eventNodes[position]];
+            for (const auto& output : node.nodeProvider->outputs) {
+                if (output.stageValue || output.setsValue) continue;
+                const auto state = node.stateIndexes.at(output.stateIndex);
+                values[state] = locatedPoint[state];
+            }
+        }
+    }
+    std::vector<std::pair<std::size_t, NodeEventResult>> pending;
+    const auto run = [&](const Values& at) {
+        pending.clear();
+        const auto& read = stagedOf(at);
+        for (std::size_t position = 0; position < eventNodes.size(); ++position) {
+            const auto node = eventNodes[position];
+            auto result = providerRuntime->nodeEventUpdate(executionPlan.nodes[node].nodeId, nodeEventInputs(node, read, time), time, kinds[position]);
+            kinds[position] = jumped;
+            if (result.took) pending.emplace_back(position, std::move(result));
+        }
+    };
+    bool changed = false;
+    const auto settle = [&](Values& at) {
+        if (pending.empty()) return false;
+        for (const auto& [position, result] : pending) {
+            writeFmuEventResult(position, result, time, at);
+            justTook[position] = 1;
+            tookHere[position] = 1;
+            if (result.statesChanged) changed = true, movedHere[position] = 1;
+        }
+        pending.clear();
+        if (!executionPlan.stageValueNodes.empty()) {
+            applyStageValues(executionPlan, at, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+        }
+        return true;
+    };
+    const auto reread = [&](Values& at) {
+        if (!switching) return;
+        const auto mark = switching->fired.size();
+        markFired();
+        switching->relatch(time, at, true);
+        markFlips(mark);
+        std::fill(justTook.begin(), justTook.end(), 0);
+    };
+    run(values);
+    for (std::size_t pass = 0;; ++pass) {
+        if (pass == 100) {
+            std::ostringstream message;
+            message << std::setprecision(17) << "The FMUs integrated by Konjugate kept taking events at t = " << time
+                    << " s for 100 rounds, each changing what the next reads, so the run stops.";
+            throw CodedError("modelExchangeEventsEndless", message.str(), MessageArguments().number("time", time).number("rounds", 100));
+        }
+        bool fired = false;
+        if (resets) {
+            // Each round of resets is followed by the FMU updates read from the same values, written beside them; the conditions read again; and
+            // the next round's FMU updates, from the values that round left.
+            instantHook = [&](double, Values& reached) {
+                settle(reached);
+                reread(reached);
+                run(reached);
+            };
+            try {
+                fired = applyWholeResets(time, values, atEvent && pass == 0);
+            } catch (...) {
+                instantHook = {};
+                throw;
+            }
+            instantHook = {};
+        }
+        if (fired) changed = true;
+        if (pending.empty()) break;
+        settle(values);
+        reread(values);
+        run(values);
+        if (!resets && pending.empty()) break;
+    }
+    if (changed && !resets) resyncCrossings(time, values);
+    // The indicators of every FMU that took an event here latched as they read now and armed: the next sign change from these is its next
+    // event (a ball put back above the floor is not an event of its own when it rises). But one still at zero, to rounding, of an FMU whose
+    // update did not move its states (a condition only crossing) keeps the latch its event gave it and waits to move away, as every
+    // condition does: read a rounding on the side it left, where its event was put at a step's start, it would be taken again and again.
+    if (switching && std::find(tookHere.begin(), tookHere.end(), 1) != tookHere.end()) {
+        std::vector<double> indicators(planFunctions + fmuIndicators, 0.0);
+        evaluateFmuIndicators(time, stagedOf(values), indicators);
+        for (std::size_t position = 0; position < eventNodes.size(); ++position) {
+            if (!tookHere[position]) continue;
+            for (std::size_t index = eventNodeFunctions[position]; index < eventNodeFunctions[position] + eventNodeIndicators[position]; ++index) {
+                if (!movedHere[position] && std::abs(indicators[index]) <= 1e-10 * switching->scales[index]) continue;
+                switching->latches[index] = integrators::switchingHolds(switching->comparisons[index], indicators[index]) ? 1.0 : 0.0;
+                switching->armed[index] = 1;
+            }
+        }
+    }
+    return changed;
+}
+
+void Simulation::applyEulerFmuInstant(double time, Values& values) {
+    Values staged = values;
+    if (!executionPlan.stageValueNodes.empty()) {
+        applyStageValues(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+    }
+    bool any = false;
+    for (std::size_t position = 0; position < eventNodes.size(); ++position) {
+        const auto node = eventNodes[position];
+        const auto result = providerRuntime->nodeEventUpdate(executionPlan.nodes[node].nodeId, nodeEventInputs(node, staged, time), time,
+            0);
+        if (!result.took) continue;
+        writeFmuEventResult(position, result, time, values);
+        any = true;
+    }
+    if (any && !executionPlan.stageValueNodes.empty()) {
+        applyStageValues(executionPlan, values, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+    }
+}
+
+void Simulation::applyRestoreEvent(double time) {
+    if (eventNodes.empty()) return;
+    Values staged = states;
+    if (!executionPlan.stageValueNodes.empty()) {
+        applyStageValues(executionPlan, staged, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+    }
+    for (std::size_t position = 0; position < eventNodes.size(); ++position) {
+        const auto node = eventNodes[position];
+        const auto result = providerRuntime->nodeEventUpdate(executionPlan.nodes[node].nodeId, nodeEventInputs(node, staged, time), time,
+            2);
+        if (result.took) writeFmuEventResult(position, result, time, states);
+    }
+    if (!executionPlan.stageValueNodes.empty()) {
+        applyStageValues(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+    }
 }
 
 void Simulation::applyEulerBoundaryResets(double time, Values& values) {
@@ -4550,6 +4986,8 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         if (executionPlan.relationshipResets) applyEulerGlobalResets(currentTime, states);
         else applyEulerBoundaryResets(currentTime, states);
     }
+    // FMUs integrated by Konjugate: their events of their own that are due here, and the discrete inputs and parameters that changed.
+    if (!eventNodes.empty()) applyEulerFmuInstant(currentTime, states);
     // The step's start, which every node reads, kept from one step to the next so a step allocates nothing for it; the nodes' results are
     // written into `states` itself, which until then holds the same values.
     stepSnapshot = states;
@@ -4738,10 +5176,17 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             if (first) {
                 establishWholeResets();
                 resyncCrossings(currentTime, reached);
-            } else {
+            } else if (!exchangeEvents) {
                 applyWholeResets(currentTime, reached);
             }
         }
+        // FMUs integrated by Konjugate: their events at this instant (an input that jumped, a time or step event due), in the same rounds as
+        // the resets that fire here (none at a run's start, where their conditions are read without firing).
+        if (exchangeEvents && applyInstant(currentTime, reached, false, !first)) exchangeJumped = true;
+    } else if (!eventNodes.empty()) {
+        // Dormand–Prince or Rodas4 with the error control off (for measuring the method's order) locates no events: an FMU's are taken at the
+        // global steps' instants.
+        if (applyInstant(currentTime, reached, false, false)) exchangeJumped = true;
     }
     // At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.
     const auto resetHook = [this](double time, Values& values) {
@@ -4750,8 +5195,25 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     };
     // The switching conditions as the method is given them: with the resets applied at the events located when the model has any, and as
     // they are otherwise, so a model without resets steps exactly as it did.
+    // With FMUs integrated by Konjugate: their own events put at their instants, every event's instant their updates and the resets together.
+    const auto fmuTimed = [this](double from, double to, double& when) { return fmuEventIn(from, to, when); };
+    const auto fmuInstant = [this](double time, Values& values) { return applyInstant(time, values, true); };
     const auto withSwitching = [&](auto&& body) {
         using Inner = std::remove_reference_t<decltype(*switching)>;
+        if (exchangeEvents) {
+            fmuChatterFlips.clear();
+            if (eventPlan.shared) {
+                FlatOrderEvents<Inner> flat{*switching, firedSegments};
+                ExchangeEvents<FlatOrderEvents<Inner>, decltype(fmuTimed), decltype(fmuInstant)> exchange{flat, fmuTimed, fmuInstant, locatedPoint, locatedTime,
+                    switching->chattering, fmuChatterFlips, planFunctions};
+                body(exchange);
+            } else {
+                ExchangeEvents<Inner, decltype(fmuTimed), decltype(fmuInstant)> exchange{*switching, fmuTimed, fmuInstant, locatedPoint, locatedTime,
+                    switching->chattering, fmuChatterFlips, planFunctions};
+                body(exchange);
+            }
+            return;
+        }
         if (eventPlan.shared) {
             FlatOrderEvents<Inner> flat{*switching, firedSegments};
             if (hasAnyWholeResets()) {
@@ -4771,8 +5233,9 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         // Every step lands on the global step's end and on every corner of a schedule within it; the controller's memory carries
         // from one global step to the next (and into checkpoints). The held programs are evaluated at the first evaluation, the
         // global step's start.
-        const auto breakpoints = isAdaptive(integration)
+        auto breakpoints = isAdaptive(integration)
             ? scheduleBreakpoints(executionPlan, runControl.activeSchedules, currentTime, elapsed) : std::vector<double>{};
+        if (isAdaptive(integration)) addFmuBreakpoints(breakpoints, currentTime, elapsed);
         const auto acceptedBefore = adaptiveStatistics.acceptedSteps;
         integrators::DormandPrince54Tolerance tolerance{integration.relativeTolerance, absoluteToleranceByState};
         // Samples stay on global steps, where Updates are set too: the dense output is not used for them (it is kept for event
@@ -4850,8 +5313,9 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         // As Adaptive: landing on the global step's end and every corner of a schedule within it, the controller's memory carried on,
         // the held programs evaluated at the first evaluation. df/dt is worked out when a stage may read the time, a recorded
         // intervention included. Rodas4 and Rodas5P share everything here but the step itself.
-        const auto breakpoints = isStiff(integration)
+        auto breakpoints = isStiff(integration)
             ? scheduleBreakpoints(executionPlan, runControl.activeSchedules, currentTime, elapsed) : std::vector<double>{};
+        if (isStiff(integration)) addFmuBreakpoints(breakpoints, currentTime, elapsed);
         const auto acceptedBefore = stiffStatistics.acceptedSteps;
         integrators::Rodas4Tolerance tolerance{integration.relativeTolerance, absoluteToleranceByState};
         const auto evaluateRodas = [&](std::size_t evaluation, double time, const Values& stageStates, Values& derivatives) {
@@ -4913,13 +5377,24 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         // As Stiff: landing on the global step's end and every corner of a schedule within it, the held programs evaluated at the first
         // evaluation. Its table carries on from the last global step unless the controls changed there: a live parameter set, a new
         // intervention, or a schedule turning a corner at this very instant.
-        const auto breakpoints = scheduleBreakpoints(executionPlan, runControl.activeSchedules, currentTime, elapsed);
+        auto breakpoints = scheduleBreakpoints(executionPlan, runControl.activeSchedules, currentTime, elapsed);
+        addFmuBreakpoints(breakpoints, currentTime, elapsed);
+        if (exchangeEvents && stiffSystem->integratedStates.empty()) {
+            // With no state to integrate BDF takes no step; the FMUs' time events within the global step are taken at their instants all the
+            // same (docs/proposals/modelExchange.md, stage 2).
+            for (double from = currentTime;;) {
+                double when = 0.0;
+                if (!fmuEventIn(from, elapsed, when) || !(when > from)) break;
+                if (applyInstant(when, reached, false, true)) exchangeJumped = true;
+                from = when;
+            }
+        }
         const auto around = scheduleBreakpoints(executionPlan, runControl.activeSchedules, currentTime - globalTimeStep, currentTime + globalTimeStep);
         const bool cornerHere = std::any_of(around.begin(), around.end(), [&](double time) {
             return std::abs(time - currentTime) <= std::max(1e-9 * globalTimeStep, 1e3 * std::numeric_limits<double>::epsilon() * std::abs(currentTime));
         });
         const bool restart = cornerHere || runControl.parameterValues != bdfParameterValues || runControl.activeSchedules.size() != bdfSchedules
-            || (switching && switching->latches != bdfLatches) || programMemoryTicked;
+            || (switching && switching->latches != bdfLatches) || programMemoryTicked || exchangeJumped;
         programMemoryTicked = false;
         const auto acceptedBefore = bdfStatistics.acceptedSteps;
         integrators::BdfTolerance tolerance{integration.relativeTolerance, absoluteToleranceByState};
@@ -5032,6 +5507,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         }
     }
     callContext = {};
+    exchangeJumped = false;
     trackSensitivities([&](SensitivityTracker& tracker) { tracker.endWholeModelStep(elapsed, reached); });
     // The events located this global step: each instant counted once, however many conditions changed at it; the first thousand kept
     // for the result, each with its condition. A global step that reached the limit is said once, as a finding.
@@ -5055,7 +5531,11 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 for (auto at = bounds[bound]; at < bounds[bound + 1] && eventList.size() < 1000;) {
                     auto stop = at;
                     flat.clear();
-                    while (stop < bounds[bound + 1] && fired[stop].first == fired[at].first) eventPlan.appendFlatFunctions(fired[stop++].second, flat);
+                    while (stop < bounds[bound + 1] && fired[stop].first == fired[at].first) {
+                        const auto function = fired[stop++].second;
+                        if (function >= planFunctions) flat.push_back(eventPlan.flatFunctionCount() + function - planFunctions);
+                        else eventPlan.appendFlatFunctions(function, flat);
+                    }
                     std::sort(flat.begin(), flat.end());
                     for (std::size_t index = 0; index < flat.size() && eventList.size() < 1000; ++index) eventList.emplace_back(fired[at].first, flat[index]);
                     at = stop;
@@ -5078,6 +5558,19 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                     << " s, so the rest of that step read them as they stood at each internal step's start instead of locating each change. "
                     << "A condition that switches back and forth this fast (a diode or friction at zero, a threshold without hysteresis) "
                     << "makes the result depend on the step; a band between switching on and off, or a smooth transition, avoids it.";
+            finding.message = message.str();
+            stabilityFindings.push_back(std::move(finding));
+        }
+        if (fmuChatterTaken && !fmuChatterReported) {
+            fmuChatterReported = true;
+            DuringRunStabilityFinding finding;
+            finding.code = "modelExchangeEventsChattering";
+            finding.globalTime = currentTime;
+            finding.arguments.number("time", currentTime);
+            std::ostringstream message;
+            message << "In the step starting at " << currentTime << " s, while the switching conditions chattered, FMUs integrated by Konjugate "
+                    << "whose event indicators had changed sign took their events at the start of the internal step that found the change, "
+                    << "not where it happened, so those events are late by up to an internal step.";
             finding.message = message.str();
             stabilityFindings.push_back(std::move(finding));
         }
@@ -5391,6 +5884,8 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
     }
     // Back at a checkpoint as it was, the controller carries on as it did; with states replaced it starts afresh (Hairer's initial step).
     resetSolverState(overrides.empty() ? checkpoint.solverState : std::string());
+    // States replaced are an external event for every FMU integrated by Konjugate: it takes them in event mode (docs/proposals/modelExchange.md).
+    if (!overrides.empty()) applyRestoreEvent(checkpoint.time);
     currentTime = checkpoint.time;
     baseTime = checkpoint.time;
     stepsSinceBase = 0;

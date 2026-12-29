@@ -497,12 +497,14 @@ test('a node running its FMU in Model Exchange resolves to a node with events: i
     });
 });
 
-test('Model Exchange refusals are said by name: a missing state, event indicators, and Model Exchange asked of an FMU without it', async () => {
+test('Model Exchange refusals are said by name: a missing state and Model Exchange asked of an FMU without it; event indicators are carried (stage 2)', async () => {
     await withLagFmu(async (directory, installed) => {
         await assert.rejects(resolveFmiSource(lagImplementation(installed, { states: [] }), directory), /continuous state ''?x''? has no state of its node/);
     });
     await withLagFmu(async (directory, installed) => {
-        await assert.rejects(resolveFmiSource(lagImplementation(installed), directory), /has 2 event indicators, which Konjugate cannot follow yet/);
+        const resolved = await resolveFmiSource(lagImplementation(installed), directory);
+        assert.equal(resolved.withEvents, true);
+        assert.match(resolved.source, /, 2u\n/, 'The driver is told the FMU\'s two event indicators.');
     }, { indicators: 2 });
     await withInstalledFmu(async (directory, installed) => {
         await assert.rejects(resolveFmiSource({ kind: 'fmi', fmuId: installed.guid, fmuVersion: installed.version, interface: 'modelExchange', bindings: [], outputs: [{ key: 'decayLevel', stateId: 12 }] }, directory),

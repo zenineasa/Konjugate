@@ -41,7 +41,6 @@
     "fmiResolver.directoryMissing": "FMI 导入需要已安装的 FMU 目录。",
     "fmiResolver.keyCollisionInput": "FMU 的输入/参数“{name}”和“{other}”规范化后都成为绑定键“{key}”——Konjugate 无法区分它们。",
     "fmiResolver.keyCollisionOutput": "FMU 的输出“{name}”和“{other}”规范化后都成为绑定键“{key}”——Konjugate 无法区分它们。",
-    "fmiResolver.modelExchangeEvents": "FMU {name} 有 {count, plural, other {# 个事件指示器}}，Konjugate 在积分 FMU 时尚无法跟踪它们：请以 Co-Simulation 方式运行它（其卡片上的“由 FMU 积分”）。",
     "fmiResolver.needsBuild": "FMU {name} 需要在本机上从源代码构建：{problem}。运行模型时会询问您，或点击其卡片上的“从源代码构建”。",
     "fmiResolver.needsTool": "FMU {name} 需要导出它的工具已安装并在旁边运行（needsExecutionTool），而 Konjugate 无法启动该工具；请从该工具将其导出为独立的 FMU。",
     "fmiResolver.noModelExchange": "FMU {name} 不提供其节点所要求的 Model Exchange：请在其卡片上选择“由 FMU 积分（Co-Simulation）”。",

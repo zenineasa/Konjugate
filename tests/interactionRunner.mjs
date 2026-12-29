@@ -17979,6 +17979,59 @@ class Heater(Node):
         }
     }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
 
+    // FMI Model Exchange import with events (docs/proposals/modelExchange.md, stage 2): BouncingBall integrated by Konjugate; under Euler the
+    // Run dialog says its events are taken at substep ends with Use Runge–Kutta 4 beside it, which locates them; the run bounces at the
+    // exact instant and its summary counts the FMU's events.
+    await run('an FMU with events integrated by Konjugate is offered Runge–Kutta 4 under Euler, and its bounces are located and counted', async () => {
+        const { referenceFmuArchive } = await import('./engine/fixtures/referenceFmuFidelity.mjs');
+        const folder = await mkdtemp(join(tmpdir(), 'konjugate-interaction-fmu-'));
+        const fmuPath = join(folder, 'BouncingBall.fmu');
+        await writeFile(fmuPath, await referenceFmuArchive('3.0', 'BouncingBall'));
+        let guid = null;
+        let version = null;
+        try {
+            const added = await evaluate(window, `window.extensions.addFmu(${pageLiteral(fmuPath)})`);
+            assert.ok(added && !added.error, `The FMU was not put in the library: ${JSON.stringify(added)}`);
+            ({ guid, version } = added);
+            const project = {
+                format: 'konjugate', version: 1, requires: ['fmiModelExchange'], metadata: { units: 'SI' }, sharedParameters: [], edges: [],
+                runConfigurations: [{ id: 900, globalTimeStep: 0.01, outputInterval: 0.01 }], activeRunConfigurationId: 900,
+                nodes: [{
+                    id: 1, name: 'Ball', position: [0, 0, 0], appearance: { type: 'primitive', shape: 'box', color: '#888888' },
+                    states: [{ id: 2, name: 'h', symbol: 'h', initialValue: 1, unit: 'm' }, { id: 3, name: 'v', symbol: 'v', initialValue: 0, unit: 'm/s' }],
+                    sourceTerms: [],
+                    implementation: { kind: 'fmi', fmuId: guid, fmuVersion: version, interface: 'modelExchange', states: [{ key: 'h', stateId: 2 }, { key: 'v', stateId: 3 }],
+                        bindings: [], outputs: [{ key: 'h', stateId: 2 }, { key: 'v', stateId: 3 }] }
+                }]
+            };
+            await evaluate(window, `window.__debugProject.load(${pageLiteral(project)}, 'BouncingBall.kjt')`);
+            await waitFor(window, `document.querySelectorAll('.node-label-container').length === 1`, 'The FMU project did not load.');
+            // The card learns the FMU's ports (its event indicator among them) when it opens.
+            await evaluate(window, `[...document.querySelectorAll('.objectLabel')].find((label) => label.textContent.includes('Ball')).click()`);
+            await waitFor(window, `document.querySelector('#editNodeProgramFmuInterface')?.value === 'modelExchange'`, 'The card does not show the FMU integrated by Konjugate.', 20000);
+            await openRunDialog(window);
+            await evaluate(window, `(() => { const field = document.querySelector('#runTargetTime'); field.value = '1'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+            await evaluate(window, `(() => { const method = document.querySelector('#runMethod'); method.value = 'nodeByNode'; method.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+            await waitFor(window, `document.querySelector('#runMethodParticipation').textContent.includes(${trIn('run.participation.fmuEventsAtSubsteps', { count: 1 })})`, 'Euler does not say the FMU\'s events are taken at substep ends.');
+            await waitFor(window, `document.querySelector('#runMethodParticipation .runUseRungeKutta4')?.textContent === ${trIn('run.participation.useRungeKutta4')}`, 'Use Runge–Kutta 4 is not offered beside it.');
+            await evaluate(window, `document.querySelector('#runMethodParticipation .runUseRungeKutta4').click()`);
+            await waitFor(window, `document.querySelector('#runMethod').value === 'rungeKutta4'`, 'Use Runge–Kutta 4 did not switch the method.');
+            await waitFor(window, `!document.querySelector('#runMethodParticipation').textContent.includes(${trIn('run.participation.fmuEventsAtSubsteps', { count: 1 })})`, 'The line about substep ends stays under Runge–Kutta 4.');
+            await evaluate(window, `document.querySelector('#startRun').click()`);
+            await waitFor(window, `document.querySelector('#statusText').textContent === ${trIn('run.complete')}`, 'The FMU with events did not run.', 180000);
+            // One bounce before t = 1, at sqrt(2 / 9.81) s; after it the ball rises at 0.7 of its impact speed.
+            const samples = await evaluate(window, `window.__debugSteering.result().samples.map((sample) => [sample.time, sample.states.find((state) => state.stateId === 3).value])`);
+            const first = Math.sqrt(2 / 9.81);
+            const [time, v] = samples.find(([at]) => at > first + 1e-9);
+            assert.ok(Math.abs(v - (0.7 * 9.81 * first - 9.81 * (time - first))) < 1e-9, `v just after the first bounce is ${v} at t = ${time}, not the exact bounce's.`);
+            await waitFor(window, `document.querySelector('#executionSummaryMethod').textContent.includes(${trIn('results.execution.fmuEvents', { count: 1 })})`, 'The run\'s summary does not count the FMU\'s event.', 20000);
+        } finally {
+            await leaveCleanProject();
+            if (guid) await evaluate(window, `window.extensions.uninstall('fmu', ${pageLiteral(guid)}, ${pageLiteral(version)})`).catch(() => {});
+            await rm(folder, { recursive: true, force: true });
+        }
+    }, { skip: driver.kind === 'playwright' && 'FMUs run in the desktop app only' });
+
     // The node an FMU becomes (docs/proposals/fmuImportWorkflow.md, stage 3): Add › Node, Program › Installed FMU, and the node
     // is the FMU, named after it, a state per output set by the FMU, every parameter at the FMU's own value, ready to run with no
     // wiring at all, and plotted; the numbers are FMPy's, bit for bit.

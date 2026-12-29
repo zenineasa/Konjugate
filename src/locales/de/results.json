@@ -70,6 +70,8 @@
     "results.execution.executionSummary": "Zusammenfassung der Ausführung",
     "results.execution.executionSummaryCard": "Zusammenfassung der Ausführung",
     "results.execution.executionSummaryTitle": "Automatisch",
+    "results.execution.fmuEvents": "{count, plural, one {# Ereignis} other {# Ereignisse}} von FMUs, die Konjugate integriert, verarbeitet, jedes zu seinem Zeitpunkt.",
+    "results.execution.fmuEventsAtSubsteps": "{count, plural, one {# Ereignis} other {# Ereignisse}} von FMUs, die Konjugate integriert, verarbeitet; Ereignisse innerhalb eines Zeitschritts am Ende von Teilschritten, bis zu {late} zu spät; mit Runge–Kutta 4, Adaptiv oder Steif werden sie genau bestimmt.",
     "results.execution.held": "{count, plural, one {# Programm} other {# Programme}} im älteren Programmformat einmal pro Schritt ausgewertet und gehalten, in erster Ordnung gekoppelt: {names}. Ein Programm in Version 2 umzuwandeln, aus seinem Code-Editor, lässt es an jeder Stufe teilnehmen.",
     "results.execution.jacobian.differenced": "durch kleine Änderungen (je {evaluations, plural, one {# Auswertung} other {# Auswertungen}})",
     "results.execution.jacobian.exact": "exakt, aus den Gleichungen",

@@ -41,7 +41,6 @@
     "fmiResolver.directoryMissing": "Der FMI-Import braucht einen Ordner installierter FMUs.",
     "fmiResolver.keyCollisionInput": "Die FMU-Eingänge/-Parameter „{name}“ und „{other}“ ergeben beide den Bindungsschlüssel „{key}“ – Konjugate kann sie nicht auseinanderhalten.",
     "fmiResolver.keyCollisionOutput": "Die FMU-Ausgänge „{name}“ und „{other}“ ergeben beide den Bindungsschlüssel „{key}“ – Konjugate kann sie nicht auseinanderhalten.",
-    "fmiResolver.modelExchangeEvents": "Die FMU {name} hat {count, plural, one {einen Ereignisindikator} other {# Ereignisindikatoren}}, denen Konjugate noch nicht folgen kann, wenn es eine FMU integriert: Führen Sie sie in Co-Simulation aus („Von der FMU integriert“ auf ihrer Karte).",
     "fmiResolver.needsBuild": "Die FMU {name} muss auf diesem Computer aus ihren Quellen erstellt werden: {problem}. Starten Sie das Modell, um gefragt zu werden, oder drücken Sie auf ihrer Karte „Aus ihren Quellen erstellen“.",
     "fmiResolver.needsTool": "Die FMU {name} braucht das Werkzeug, aus dem sie exportiert wurde, installiert und daneben laufend (needsExecutionTool), und das kann Konjugate nicht starten; exportieren Sie sie aus diesem Werkzeug als eigenständige FMU.",
     "fmiResolver.noModelExchange": "Die FMU {name} bietet kein Model Exchange, das ihr Knoten verlangt: Wählen Sie auf ihrer Karte „Von der FMU integriert (Co-Simulation)“.",

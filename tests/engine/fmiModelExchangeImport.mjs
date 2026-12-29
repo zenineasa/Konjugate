@@ -14,7 +14,7 @@
 //     in Model Exchange and at order 1 with it in Co-Simulation (x held over each step), measured from steps of 0.4, 0.2 and 0.1.
 //   - The same FMU (offering both) run in Co-Simulation and in Model Exchange, compared; a checkpoint continued to the bit; two instances.
 //   - Outputs worked out at the stages (Feedthrough's output reading Dahlquist's state), in the order of their instant dependencies whatever
-//     the file's order; a ring of them refused by name; event indicators, a time event and a term on an owned state refused in words.
+//     the file's order; a ring of them refused by name; a term on an owned state refused in words. Events: tests/engine/fmiModelExchangeEvents.mjs.
 //   - A hand-authored FMI 2.0 Model Exchange FMU (fixtures/fmi2LagModelExchangeFixture.cpp, compiled here): y = c x + u worked out from
 //     its own state, read by a Konjugate state under every Stiff method (Rodas4, Rodas5P, BDF, each Jacobian's pattern holding dz'/dx through
 //     y) and by a switching condition, located inside the step; memory of its own a checkpoint must restore; a checkpoint continued with a
@@ -31,19 +31,17 @@
 //   node tests/engine/fmiModelExchangeImport.mjs
 
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { zipSync } from 'fflate';
 import { installFmuArchive } from '../../src/fmuPackage.mjs';
-import { binaryDirectoryCandidates } from '../../src/fmiBinary.mjs';
-import { libraryExtension } from '../../src/fmiExport.mjs';
 import { describeInstalledFmuPorts } from '../../src/fmiResolver.mjs';
 import { runWithEngine, validateWithEngine } from '../../src/engineAdapter.mjs';
 import { fmiNodeFromPorts } from '../../src/nodeProgram.mjs';
 import { engineOptionsFor, installReferenceFmu, referenceFmuArchive } from './fixtures/referenceFmuFidelity.mjs';
+import { installLagFmu } from './fixtures/modelExchange/lagFixture.mjs';
 
 const fixtures = join(import.meta.dirname, 'fixtures', 'modelExchange');
 const appleSilicon = process.platform === 'darwin' && process.arch === 'arm64';
@@ -51,38 +49,6 @@ const STEP = 2 ** -10;
 const INTERVAL = 0.125;
 const STOP = 2;
 const lines = [];
-
-const lagToken = '{konjugate-lag-model-exchange-fixture}';
-const lagIdentifier = 'fmi2LagModelExchangeFixture';
-const lagDescription = `<?xml version="1.0" encoding="UTF-8"?>
-<fmiModelDescription fmiVersion="2.0" modelName="Lag" guid="${lagToken}" numberOfEventIndicators="0">
-  <ModelExchange modelIdentifier="${lagIdentifier}" canGetAndSetFMUstate="true" canSerializeFMUstate="true"/>
-  <ModelVariables>
-    <ScalarVariable name="x" valueReference="0" causality="output" variability="continuous" initial="exact"><Real start="1"/></ScalarVariable>
-    <ScalarVariable name="der(x)" valueReference="1" causality="local" variability="continuous"><Real derivative="1"/></ScalarVariable>
-    <ScalarVariable name="y" valueReference="2" causality="output" variability="continuous"><Real/></ScalarVariable>
-    <ScalarVariable name="u" valueReference="3" causality="input" variability="continuous"><Real start="0"/></ScalarVariable>
-    <ScalarVariable name="k" valueReference="4" causality="parameter" variability="tunable"><Real start="1"/></ScalarVariable>
-    <ScalarVariable name="c" valueReference="5" causality="parameter" variability="fixed"><Real start="3"/></ScalarVariable>
-    <ScalarVariable name="steps" valueReference="6" causality="output" variability="continuous"><Real/></ScalarVariable>
-    <ScalarVariable name="failAfter" valueReference="7" causality="parameter" variability="fixed"><Real start="1e300"/></ScalarVariable>
-    <ScalarVariable name="n" valueReference="8" causality="parameter" variability="fixed"><Integer start="0"/></ScalarVariable>
-  </ModelVariables>
-  <ModelStructure>
-    <Outputs>
-      <Unknown index="1"/>
-      <Unknown index="3" dependencies="1 4" dependenciesKind="fixed fixed"/>
-      <Unknown index="7" dependencies=""/>
-    </Outputs>
-    <Derivatives><Unknown index="2" dependencies="1 4" dependenciesKind="fixed fixed"/></Derivatives>
-    <InitialUnknowns>
-      <Unknown index="2"/>
-      <Unknown index="3"/>
-      <Unknown index="7"/>
-    </InitialUnknowns>
-  </ModelStructure>
-</fmiModelDescription>
-`;
 
 const drivenBy = (id, sourceNodeId, sourceStateId, targetNodeId, targetStateId, mathJson) => ({
     id, name: 'Reads', source: { nodeId: sourceNodeId, stateId: sourceStateId }, target: { nodeId: targetNodeId, stateId: targetStateId }, directionality: 'directed', equation: 'y', parameters: [],
@@ -321,19 +287,13 @@ try {
 
     // ---- Refusals in words ----------------------------------------------------------------------------------------------------------------
     {
-        const ball = await installReferenceFmu('3.0', 'BouncingBall', packages);
-        const refused = await run(project([fmuNode(1, 'Ball', ball, 'modelExchange')]), { targetTime: 0.1, globalTimeStep: 0.01, outputInterval: 0.01 });
-        assert.match(refused.error ?? '', /event indicator/, `An FMU with event indicators is refused in words: ${refused.error}`);
-        const stair = await installReferenceFmu('3.0', 'Stair', packages);
-        const stopped = await run(project([fmuNode(1, 'Stair', stair, 'modelExchange')]), { targetTime: 3, globalTimeStep: 0.1, outputInterval: 0.1 });
-        assert.match(stopped.error ?? '', /time event|event at t =/, `A time event stops the run in words: ${stopped.error}`);
         const plant = fmuNode(1, 'Dahlquist', dahlquist, 'modelExchange');
         plant.sourceTerms = [{ id: 50, state: 'x', expression: '1', expressionModel: { latex: '1', bindings: [], output: { stateId: stateOf(plant, 'x') }, mathJson: 1 }, parameters: [] }];
         const term = await run(project([plant]), { targetTime: 0.1, globalTimeStep: 0.1, outputInterval: 0.1 });
         assert.match(term.error ?? '', /The states of 'Dahlquist' are worked out by its FMU|The states of Dahlquist are worked out by its FMU/, `A term on an owned state is refused: ${term.error}`);
         const unknown = await run({ ...project([fmuNode(1, 'Dahlquist', dahlquist, 'modelExchange')]), requires: ['fmiModelExchange', 'somethingNewer'] }, { targetTime: 0.1, globalTimeStep: 0.1, outputInterval: 0.1 });
         assert.match(unknown.error ?? '', /somethingNewer/);
-        lines.push('Event indicators, a time event and a term on an owned state are refused in words.');
+        lines.push('A term on an owned state and an unknown requirement are refused in words.');
     }
 
     lines.push(...await checkLagFixture());
@@ -398,19 +358,7 @@ async function checkOpenModelica(home) {
     }
 }
 
-// ---- The hand-authored Lag FMU (fixtures/fmi2LagModelExchangeFixture.cpp) ------------------------------------------------------------------
-function compileLag(outputPath) {
-    const source = join(import.meta.dirname, 'fixtures', 'fmi2LagModelExchangeFixture.cpp');
-    const include = `-I${join(import.meta.dirname, '..', '..', 'engine', 'include', 'fmiStandard')}`;
-    if (process.platform === 'win32') {
-        execFileSync('cl.exe', ['/std:c++20', '/EHsc', '/nologo', include, '/LD', source, `/Fe${outputPath}`], { stdio: 'inherit' });
-        return;
-    }
-    const args = ['-std=c++20', '-O1', '-fPIC', include, '-shared', source, '-o', outputPath];
-    if (process.platform === 'darwin') args.push('-mmacosx-version-min=11.0');
-    execFileSync('c++', args, { stdio: 'inherit' });
-}
-
+// ---- The hand-authored Lag FMU (fixtures/fmi2LagModelExchangeFixture.cpp, built by fixtures/modelExchange/lagFixture.mjs) ----------------
 // A relationship giving the target state's rate from the source's state: `mathJson` in the source's symbol y.
 async function checkLagFixture() {
     const done = [];
@@ -419,15 +367,7 @@ async function checkLagFixture() {
     const previousLog = process.env.KONJUGATE_FMU_FIXTURE_LOG;
     process.env.KONJUGATE_FMU_FIXTURE_LOG = log;
     try {
-        const libraryPath = join(directory, `${lagIdentifier}${libraryExtension()}`);
-        compileLag(libraryPath);
-        const archive = zipSync({
-            'modelDescription.xml': new TextEncoder().encode(lagDescription),
-            [`binaries/${binaryDirectoryCandidates('2.0')[0]}/${lagIdentifier}${libraryExtension()}`]: new Uint8Array(await readFile(libraryPath))
-        }, { level: 0 });
-        const installed = await installFmuArchive(Buffer.from(archive), { directory: packages, version: '1.0.0', overwrite: true });
-        const ports = await describeInstalledFmuPorts(packages, installed.guid, installed.version);
-        const fmu = { installed, ports };
+        const fmu = await installLagFmu(packages, directory);
         const forbidden = async () => (existsSync(log) ? (await readFile(log, 'utf8')).trim() : '');
 
         // y = 3x (u = 0, k = 1), read by z' = y: z = 3 (1 - e^-t). Every Stiff method's Jacobian needs dz'/dx, which only y carries.

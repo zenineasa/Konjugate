@@ -10243,6 +10243,14 @@ function renderExecutionSummary() {
         const atGlobalSteps = Number(atSubsteps.relationshipResets) > 0 || (atSubsteps.resets ?? []).some((reset) => reset.relationshipId !== undefined);
         methodLines.push(t(atGlobalSteps ? 'results.execution.resetsAtGlobalSteps' : 'results.execution.resetsAtSubsteps', { count: atSubsteps.fired ?? 0, late: formatResultTime(late) }));
     }
+    // Events of FMUs integrated by Konjugate (docs/proposals/modelExchange.md, stage 2): how many, each at its instant; under Euler, node by
+    // node, those at substep ends up to a substep late, said as resets' are.
+    const exchangeEvents = activeResult.modelExchangeEvents;
+    if (exchangeEvents) {
+        methodLines.push(exchangeEvents.atSubsteps
+            ? t('results.execution.fmuEventsAtSubsteps', { count: exchangeEvents.taken ?? 0, late: formatResultTime(Number(exchangeEvents.latestSubstep) || 0) })
+            : t('results.execution.fmuEvents', { count: exchangeEvents.taken ?? 0 }));
+    }
     const omittedArrays = activeResult.omittedArrayParts ?? [];
     if (omittedArrays.length) {
         methodLines.push(t('results.execution.arrayPartsOmitted', {
@@ -13432,6 +13440,11 @@ function updateRunMethodFields() {
         + heldRelationships().arrays.reduce((total, record) => total + (record.definition.enabled === false ? 0 : (record.definition.resets?.length ?? 0) * heldRelationships().table(record).table.size), 0) : 0;
     if (resetCount) lines.push(t('run.participation.resetsAtSubsteps', { count: resetCount }));
     if (relationshipResetCount) lines.push(t('run.participation.relationshipResetsAtGlobalSteps', { count: relationshipResetCount }));
+    // FMUs integrated by Konjugate with event indicators take their events at substep ends under Euler, up to a substep late
+    // (docs/proposals/modelExchange.md, stage 2): said here, with Runge–Kutta 4 one click away, as for resets.
+    const fmuEventCount = method.id === 'nodeByNode' ? model.nodes.filter((node) => !node.deleted && node.implementation?.kind === 'fmi' && fmuRunsModelExchange(node.implementation)
+        && Number(fmuPortsFor(node.implementation)?.modelExchange?.numberOfEventIndicators) > 0).length : 0;
+    if (fmuEventCount) lines.push(t('run.participation.fmuEventsAtSubsteps', { count: fmuEventCount }));
     // An FMU stepped on its own that offers Model Exchange: Use Model Exchange integrates it with the model instead (docs/proposals/modelExchange.md).
     const exchangeable = (participation.fmuNodes ?? []).filter(({ nodeId }) => {
         const implementation = nodeById(nodeId)?.implementation;
@@ -13451,7 +13464,7 @@ function updateRunMethodFields() {
         });
         links.push(use);
     }
-    if (resetCount || relationshipResetCount) {
+    if (resetCount || relationshipResetCount || fmuEventCount) {
         const use = document.createElement('button');
         use.type = 'button';
         use.className = 'linkButton runUseRungeKutta4';

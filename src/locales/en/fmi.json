@@ -43,7 +43,6 @@
     "fmiResolver.needsBuild": "FMU {name} needs to be built from its sources on this computer: {problem}. Run the model to be asked, or press Build from its sources on its card.",
     "fmiResolver.needsTool": "FMU {name} needs the tool it was exported from installed and running beside it (needsExecutionTool), which Konjugate cannot start; export it from that tool as a standalone FMU.",
     "fmiResolver.noModelExchange": "FMU {name} does not offer Model Exchange, which its node asks for: choose \"Integrated by the FMU (Co-Simulation)\" on its card.",
-    "fmiResolver.modelExchangeEvents": "FMU {name} has {count, plural, one {an event indicator} other {# event indicators}}, which Konjugate cannot follow yet when it integrates an FMU: run it in Co-Simulation (\"Integrated by the FMU\" on its card).",
     "fmiResolver.stateMissing": "FMU {name}'s continuous state ''{variable}'' has no state of its node (key ''{key}''): choose the FMU again on the node's card to make one.",
     "fmiResolver.notInstalled": "FMU {guid} version {version} is not installed.",
     "fmiResolver.oncePerProcess": "FMU {name} can run only once at a time (canBeInstantiatedOnlyOncePerProcess), but {count} nodes use it: {nodes}. Keep one of them.",

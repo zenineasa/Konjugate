@@ -70,6 +70,8 @@
     "results.execution.executionSummary": "実行の概要",
     "results.execution.executionSummaryCard": "実行の概要",
     "results.execution.executionSummaryTitle": "自動",
+    "results.execution.fmuEvents": "Konjugate が積分する FMU のイベント {count, plural, other {# 件}}を、それぞれの発生時刻で処理しました。",
+    "results.execution.fmuEventsAtSubsteps": "Konjugate が積分する FMU のイベント {count, plural, other {# 件}}を処理しました。タイムステップの途中のものはサブステップの終わりに処理し、最大 {late} の遅れです。Runge–Kutta 4、適応型、スティッフでは正確な時刻に特定されます。",
     "results.execution.held": "古いプログラム形式の{count, plural, other {プログラム # 個}}は、ステップごとに 1 回評価されて保持され、1 次で結合されます：{names}。コードエディターでプログラムをバージョン 2 に変換すると、すべての段に参加できます。",
     "results.execution.jacobian.differenced": "小さな変化から（それぞれ評価 {evaluations, plural, other {# 回}}）",
     "results.execution.jacobian.exact": "厳密、式から",

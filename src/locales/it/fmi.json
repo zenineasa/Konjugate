@@ -41,7 +41,6 @@
     "fmiResolver.directoryMissing": "L’importazione FMI richiede una cartella di FMU installata.",
     "fmiResolver.keyCollisionInput": "L’ingresso/parametro FMU «{name}» e «{other}» si riducono entrambi alla chiave di associazione «{key}» -- Konjugate non può distinguerli.",
     "fmiResolver.keyCollisionOutput": "L’uscita FMU «{name}» e «{other}» si riducono entrambe alla chiave di associazione «{key}» -- Konjugate non può distinguerle.",
-    "fmiResolver.modelExchangeEvents": "La FMU {name} ha {count, plural, one {un indicatore di evento} many {# indicatori di evento} other {# indicatori di evento}}, che Konjugate non è ancora in grado di seguire quando integra una FMU: eseguirla in Co-Simulation («Integrato dalla FMU» nella sua scheda).",
     "fmiResolver.needsBuild": "La FMU {name} deve essere compilata dai suoi sorgenti su questo computer: {problem}. Eseguire il modello per ricevere la domanda, o premere «Compila dai sorgenti» sulla sua scheda.",
     "fmiResolver.needsTool": "La FMU {name} richiede che lo strumento da cui è stata esportata sia installato e in esecuzione accanto a essa (needsExecutionTool), cosa che Konjugate non può avviare; esportarla da quello strumento come FMU autonoma.",
     "fmiResolver.noModelExchange": "La FMU {name} non offre Model Exchange, richiesto dal suo nodo: scegliere «Integrato dalla FMU (Co-Simulation)» nella sua scheda.",

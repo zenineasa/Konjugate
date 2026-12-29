@@ -70,6 +70,8 @@
     "results.execution.executionSummary": "执行摘要",
     "results.execution.executionSummaryCard": "执行摘要",
     "results.execution.executionSummaryTitle": "自动",
+    "results.execution.fmuEvents": "已处理由 Konjugate 积分的 FMU 的 {count, plural, other {# 个事件}}，每个都在其发生时刻处理。",
+    "results.execution.fmuEventsAtSubsteps": "已处理由 Konjugate 积分的 FMU 的 {count, plural, other {# 个事件}}，时间步内部发生的事件在子步结束时处理，最多晚 {late}；在 Runge–Kutta 4、自适应或刚性方法下，它们被精确定位。",
     "results.execution.held": "{count, plural, other {# 个使用旧程序格式的程序}}每步求值一次并保持，以一阶方式耦合：{names}。在其代码编辑器中将程序转换为版本 2，即可让它参与每个阶段。",
     "results.execution.jacobian.differenced": "通过微小变化（每个 {evaluations, plural, other {# 次求值}}）",
     "results.execution.jacobian.exact": "精确，由方程求得",

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <limits>
@@ -381,6 +382,16 @@ struct ProgramAdvanceCall {
     std::vector<double> inputs;
 };
 
+// What a node with events' event update did (konjugate::sdk::v1::EventUpdateOutcome, docs/proposals/modelExchange.md, stage 2): whether it
+// took an event, whether its states jumped and whether it asked to end the simulation; and its outputs by key (each rate output's key with
+// its state's value after the update, each stage value's with its value).
+struct NodeEventResult {
+    bool took = false;
+    bool statesChanged = false;
+    bool terminate = false;
+    std::vector<std::pair<std::string, double>> outputs;
+};
+
 // One field of a version 2 program's memory, as a checkpoint keeps it: its name, its type (0 a real, 1 an integer, 2 a flag, 3 an array
 // of reals, 4 a random stream) and its 8-byte slots as they are (a real's or an integer's bits, a flag's 0 or 1, an array's reals, a
 // stream's seed and counter).
@@ -483,6 +494,40 @@ public:
         static_cast<void>(simulationTime);
         static_cast<void>(stepSize);
         static_cast<void>(derivatives);
+        return false;
+    }
+    // Nodes with events' events (docs/proposals/modelExchange.md, stage 2), by node id, with the node program's inputs in binding order:
+    // how many event indicators it has and their values; its event update (`kind` a konjugate::sdk::v1::EventUpdateKind) and, under Euler,
+    // node by node, what it does at a substep's end; its next time event (false for none) and whether a step event is pending. The defaults
+    // answer for an evaluator with no node with events.
+    virtual std::size_t nodeEventIndicatorCount(EntityId owner) const {
+        static_cast<void>(owner);
+        return 0;
+    }
+    virtual void nodeEventIndicators(EntityId owner, std::span<const double> inputs, double time, double* values) {
+        static_cast<void>(owner);
+        static_cast<void>(inputs);
+        static_cast<void>(time);
+        static_cast<void>(values);
+        throw std::runtime_error("This provider evaluator does not support nodes with events.");
+    }
+    virtual NodeEventResult nodeEventUpdate(EntityId owner, std::span<const double> inputs, double time, int kind) {
+        static_cast<void>(owner);
+        static_cast<void>(inputs);
+        static_cast<void>(time);
+        static_cast<void>(kind);
+        return {};
+    }
+    virtual NodeEventResult nodeSubstepEnd(EntityId owner, std::span<const double> inputs, double time) {
+        static_cast<void>(owner);
+        static_cast<void>(inputs);
+        static_cast<void>(time);
+        return {};
+    }
+    virtual bool nodeNextEventTime(EntityId owner, double& time, bool& stepEventPending) {
+        static_cast<void>(owner);
+        static_cast<void>(time);
+        stepEventPending = false;
         return false;
     }
     // Every version 2 program's memory now, and a restore of it (fields matched by name; what was added or dropped since is said in
@@ -1137,6 +1182,14 @@ void resolveParameterValuesInto(const std::vector<ContributionTask>& tasks, cons
 void applyAlgebraicTasks(const std::vector<ContributionTask>& algebraicTasks, StateValues& localStates,
                          const NodeParameterValues& parameterValues, double evaluationTime, double stepSize,
                          ProviderEvaluator* providerEvaluator);
+
+// A node with events' event update's new states (NodeEventResult, when its states changed), each passed to `write` as (the node's local
+// state index, value); whether there were any.
+bool writeNodeEventStates(const NodeProviderTask& task, const NodeEventResult& result, const std::function<void(std::size_t, double)>& write);
+// Under Euler, node by node, a node with events at the end of a substep (konjugate::sdk::v1::NodeWithEvents::substepEnd), its inputs read
+// from `localStates` and the snapshot; its states set anew in `localStates` when the event changed them. Whether it did.
+bool nodeEventsAtSubstepEnd(const NodeExecutionPlan& node, StateValues& localStates, const StateValues& snapshot, const EntityValues& liveParameterValues,
+                            const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator);
 
 struct NodeIntegrationResult {
     StateValues states;

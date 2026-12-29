@@ -285,7 +285,7 @@ ${rows.join(',\n')}
 ${stateRows.join(',\n')}
         },
         {${discrete.join(', ')}},
-        ${savesModelExchangeState(description) ? 'true' : 'false'}, ${description.modelExchange.needsCompletedIntegratorStep ? 'true' : 'false'}
+        ${savesModelExchangeState(description) ? 'true' : 'false'}, ${description.modelExchange.needsCompletedIntegratorStep ? 'true' : 'false'}${description.modelExchange.numberOfEventIndicators > 0 ? `, ${description.modelExchange.numberOfEventIndicators}u` : ''}
     })`;
     const hasTransform = boundTransforms.some(Boolean);
     const body = hasTransform ? generateTransformWrapper(inner, boundInputs, boundTransforms, description.modelName, true) : `    return ${inner};`;
@@ -379,10 +379,6 @@ export async function resolveFmiSource(implementation, fmuDirectory) {
     const modelExchange = fmuInterface === 'modelExchange';
     if ((modelExchange ? description.modelExchange : description.coSimulation)?.needsExecutionTool) {
         throw new FmiResolutionError('fmiResolver.needsTool', { name: description.modelName }, 'FMU_NEEDS_TOOL');
-    }
-    // Events are stage 2 of the plan: until then an FMU whose equations switch is refused, by name, rather than run without its events.
-    if (modelExchange && description.modelExchange.numberOfEventIndicators > 0) {
-        throw new FmiResolutionError('fmiResolver.modelExchangeEvents', { name: description.modelName, count: String(description.modelExchange.numberOfEventIndicators) }, 'FMU_MODEL_EXCHANGE_EVENTS');
     }
 
     let chosen = await chooseInstalledFmuBinary(fmuRoot, description, { modelIdentifier: interfaceModelIdentifier(description, fmuInterface) });

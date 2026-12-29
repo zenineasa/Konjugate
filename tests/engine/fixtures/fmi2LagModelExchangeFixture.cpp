@@ -8,15 +8,24 @@
 //     the whole run only if the FMU's own state was restored;
 //   - a tunable parameter k and fixed parameters c, n (an Integer) and failAfter (getDerivatives refuses after that time), so a
 //     checkpoint continued with another k, a fixed parameter changed, and an FMU in its error state can be checked;
+//   - a fixed parameter stopAt (never, by default): the FMU asks for a time event there and ends the simulation at it (terminateSimulation);
+//   - a fixed parameter staleEventAt (never, by default): the FMU reports that time as its next event, and keeps reporting it once
+//     taken and past, as a careless FMU might;
+//   - a fixed parameter stepEventAt (never, by default): the first completed integrator step at or after it asks for a step event, at which
+//     x is halved (a jump);
+//   - installed with one event indicator (lagFixture.mjs, { chatter: true }): sin(2 pi chatterFrequency t), and an output eventsSeen counting
+//     the event updates, so an indicator that changes faster than the event location's limit can be checked;
 //   - a record of calls the standard forbids in the state the FMU is in (fmi2Terminate in initialization mode or after an error, any call
 //     after an error but fmi2FreeInstance, fmi2SetFMUstate to an earlier point after noSetFMUStatePriorToCurrentPoint), appended to the
 //     file KONJUGATE_FMU_FIXTURE_LOG names, which the test reads.
 //
 // Value references: 0 x (state, output), 1 der(x), 2 y (output), 3 u (input), 4 k (tunable), 5 c (fixed), 6 steps (output),
-// 7 failAfter (fixed), 8 n (fixed Integer). Compiled by the test with a plain compiler invocation, as fmi3DecayFixture.cpp is.
+// 7 failAfter (fixed), 8 n (fixed Integer), 9 stopAt (fixed), 10 staleEventAt (fixed), 11 stepEventAt (fixed),
+// 12 chatterFrequency (fixed), 13 eventsSeen (output). Compiled by the test with a plain compiler invocation, as fmi3DecayFixture.cpp is.
 
 #include "fmi2/fmi2Functions.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -35,6 +44,13 @@ struct LagInstance {
     double steps = 0.0;
     double failAfter = 1e300;
     int n = 0;
+    double stopAt = 1e300;
+    double staleEventAt = 1e300;
+    double stepEventAt = 1e300;
+    double halving = 0;
+    double halved = 0;
+    double chatterFrequency = 0;
+    double eventsSeen = 0;
     Mode mode = Mode::instantiated;
     bool noSetPrior = false;
     double latestCompleted = -1e300;
@@ -44,6 +60,7 @@ struct LagInstance {
 struct LagState {
     double time, x, u, k, c, steps, failAfter;
     int n;
+    double stopAt, staleEventAt, stepEventAt, halving, halved, chatterFrequency, eventsSeen;
 };
 
 void violation(const char* what) {
@@ -80,6 +97,11 @@ double* real(LagInstance* self, fmi2ValueReference reference) {
     case 5: return &self->c;
     case 6: return &self->steps;
     case 7: return &self->failAfter;
+    case 9: return &self->stopAt;
+    case 10: return &self->staleEventAt;
+    case 11: return &self->stepEventAt;
+    case 12: return &self->chatterFrequency;
+    case 13: return &self->eventsSeen;
     default: return nullptr;
     }
 }
@@ -167,7 +189,7 @@ FMI2_Export fmi2Status fmi2SetReal(fmi2Component component, const fmi2ValueRefer
     for (size_t index = 0; index < count; ++index) {
         const auto reference = references[index];
         const bool initializing = self->mode == Mode::instantiated || self->mode == Mode::initialization;
-        if (reference == 5 || reference == 7) {
+        if (reference == 5 || reference == 7 || reference == 9 || reference == 10 || reference == 11 || reference == 12) {
             if (!initializing) return refuse(self, "A fixed parameter is set only before initialization ends.");
         } else if (reference == 4) {
             if (!initializing && self->mode != Mode::event) return refuse(self, "The tunable parameter k is set only in initialization or event mode.");
@@ -198,7 +220,7 @@ FMI2_Export fmi2Status fmi2SetString(fmi2Component component, const fmi2ValueRef
 
 FMI2_Export fmi2Status fmi2GetFMUstate(fmi2Component component, fmi2FMUstate* state) {
     auto* self = lag(component, "fmi2GetFMUstate");
-    auto* copy = new (std::nothrow) LagState{self->time, self->x, self->u, self->k, self->c, self->steps, self->failAfter, self->n};
+    auto* copy = new (std::nothrow) LagState{self->time, self->x, self->u, self->k, self->c, self->steps, self->failAfter, self->n, self->stopAt, self->staleEventAt, self->stepEventAt, self->halving, self->halved, self->chatterFrequency, self->eventsSeen};
     if (!copy) return refuse(self, "Out of memory.");
     if (*state) delete static_cast<LagState*>(*state);
     *state = copy;
@@ -217,6 +239,13 @@ FMI2_Export fmi2Status fmi2SetFMUstate(fmi2Component component, fmi2FMUstate sta
     self->steps = copy->steps;
     self->failAfter = copy->failAfter;
     self->n = copy->n;
+    self->stopAt = copy->stopAt;
+    self->staleEventAt = copy->staleEventAt;
+    self->stepEventAt = copy->stepEventAt;
+    self->halving = copy->halving;
+    self->halved = copy->halved;
+    self->chatterFrequency = copy->chatterFrequency;
+    self->eventsSeen = copy->eventsSeen;
     return fmi2OK;
 }
 
@@ -257,13 +286,25 @@ FMI2_Export fmi2Status fmi2EnterEventMode(fmi2Component component) {
 }
 
 FMI2_Export fmi2Status fmi2NewDiscreteStates(fmi2Component component, fmi2EventInfo* info) {
-    lag(component, "fmi2NewDiscreteStates");
+    auto* self = lag(component, "fmi2NewDiscreteStates");
+    const bool stopping = self->stopAt < 1e300;
+    self->eventsSeen += 1;
     info->newDiscreteStatesNeeded = fmi2False;
-    info->terminateSimulation = fmi2False;
+    info->terminateSimulation = stopping && self->time >= self->stopAt ? fmi2True : fmi2False;
     info->nominalsOfContinuousStatesChanged = fmi2False;
     info->valuesOfContinuousStatesChanged = fmi2False;
-    info->nextEventTimeDefined = fmi2False;
-    info->nextEventTime = 0;
+    info->nextEventTimeDefined = stopping && self->time < self->stopAt ? fmi2True : fmi2False;
+    info->nextEventTime = stopping ? self->stopAt : 0;
+    if (self->staleEventAt < 1e300) {
+        info->nextEventTimeDefined = fmi2True;
+        info->nextEventTime = self->staleEventAt;
+    }
+    if (self->halving != 0) {
+        self->x *= 0.5;
+        self->halving = 0;
+        self->halved = 1;
+        info->valuesOfContinuousStatesChanged = fmi2True;
+    }
     return fmi2OK;
 }
 
@@ -279,6 +320,10 @@ FMI2_Export fmi2Status fmi2CompletedIntegratorStep(fmi2Component component, fmi2
     if (noSetFMUStatePriorToCurrentPoint) self->noSetPrior = true;
     *enterEventMode = fmi2False;
     *terminateSimulation = fmi2False;
+    if (self->halved == 0 && self->halving == 0 && self->time >= self->stepEventAt) {
+        self->halving = 1;
+        *enterEventMode = fmi2True;
+    }
     return fmi2OK;
 }
 
@@ -302,8 +347,11 @@ FMI2_Export fmi2Status fmi2GetDerivatives(fmi2Component component, fmi2Real deri
     return fmi2OK;
 }
 
-FMI2_Export fmi2Status fmi2GetEventIndicators(fmi2Component component, fmi2Real[], size_t count) {
-    return count ? refuse(lag(component, "fmi2GetEventIndicators"), "No event indicators.") : fmi2OK;
+FMI2_Export fmi2Status fmi2GetEventIndicators(fmi2Component component, fmi2Real indicators[], size_t count) {
+    auto* self = lag(component, "fmi2GetEventIndicators");
+    if (count > 1) return refuse(self, "At most one event indicator.");
+    if (count == 1) indicators[0] = self->chatterFrequency > 0 ? std::sin(2.0 * 3.14159265358979323846 * self->chatterFrequency * self->time) : 1.0;
+    return fmi2OK;
 }
 
 FMI2_Export fmi2Status fmi2GetContinuousStates(fmi2Component component, fmi2Real states[], size_t count) {

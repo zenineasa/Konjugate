@@ -41,7 +41,6 @@
     "fmiResolver.directoryMissing": "FMI のインポートにはインストール済みの FMU ディレクトリが必要です。",
     "fmiResolver.keyCollisionInput": "FMU の入力/パラメーター「{name}」と「{other}」は、正規化するとどちらも割り当てキー「{key}」になり、Konjugate では区別できません。",
     "fmiResolver.keyCollisionOutput": "FMU の出力「{name}」と「{other}」は、正規化するとどちらも割り当てキー「{key}」になり、Konjugate では区別できません。",
-    "fmiResolver.modelExchangeEvents": "FMU {name} には{count, plural, other {イベントインジケーターが # 個}}ありますが、Konjugate が FMU を積分する場合、まだこれを追跡できません。Co-Simulation で実行してください（カードの「FMU が積分」）。",
     "fmiResolver.needsBuild": "FMU {name} はこのコンピューターでソースからビルドする必要があります：{problem}。モデルを実行すると確認されます。またはカードの「ソースからビルド」を押してください。",
     "fmiResolver.needsTool": "FMU {name} には、エクスポート元のツールがインストールされ、並行して実行されている必要があります（needsExecutionTool）が、Konjugate はそのツールを起動できません。そのツールからスタンドアロンの FMU としてエクスポートしてください。",
     "fmiResolver.noModelExchange": "FMU {name} は、ノードが要求する Model Exchange に対応していません。カードで「FMU が積分（Co-Simulation）」を選択してください。",

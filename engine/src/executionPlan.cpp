@@ -4705,8 +4705,37 @@ void integrateNodeInto(const NodeExecutionPlan& node,
         advanceNodePrograms(node, localStates, synchronizationSnapshot, liveParameterValues, activeSchedules,
             simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, nodeTimeStep, providerEvaluator);
         if (node.resets) resetAfter(simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, localStates);
+        // A node with events (an FMU in Model Exchange): its events at the substep's end, after completedIntegratorStep, as resets are
+        // applied there (docs/proposals/modelExchange.md, Per method).
+        if (node.nodeProvider && node.nodeProvider->withEvents && providerEvaluator) {
+            nodeEventsAtSubstepEnd(node, localStates, synchronizationSnapshot, liveParameterValues, activeSchedules,
+                simulationTime + static_cast<double>(substep + 1) * nodeTimeStep, providerEvaluator);
+        }
     }
     result.computeNanoseconds = elapsedSince();
+}
+
+bool writeNodeEventStates(const NodeProviderTask& task, const NodeEventResult& result, const std::function<void(std::size_t, double)>& write) {
+    if (!result.statesChanged) return false;
+    for (std::size_t position = 0; position < result.outputs.size(); ++position) {
+        const auto& [key, value] = result.outputs[position];
+        const auto slot = nodeProviderOutputSlot(task, key, position);
+        if (slot == task.outputs.size() || task.outputs[slot].stageValue || task.outputs[slot].setsValue) continue;
+        if (!std::isfinite(value)) {
+            throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
+                MessageArguments().entity("node", "node", std::to_string(task.nodeId), "").text("output", key));
+        }
+        write(task.outputs[slot].stateIndex, value);
+    }
+    return true;
+}
+
+bool nodeEventsAtSubstepEnd(const NodeExecutionPlan& node, StateValues& localStates, const StateValues& snapshot, const EntityValues& liveParameterValues,
+                            const std::vector<ParameterSchedule>& activeSchedules, double time, ProviderEvaluator* providerEvaluator) {
+    const auto& task = *node.nodeProvider;
+    const auto inputs = programInputs(task.bindings, localStates, snapshot, resolveTaskParameterValues(task.parameters, liveParameterValues, activeSchedules, time), time);
+    const auto result = providerEvaluator->nodeSubstepEnd(task.nodeId, inputs, time);
+    return writeNodeEventStates(task, result, [&](std::size_t local, double value) { localStates.at(local) = value; });
 }
 
 namespace {

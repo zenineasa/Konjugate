@@ -169,18 +169,59 @@ public:
 //    dependencies give; readers see it at the stage, with no delay.
 //  - initialOutputs() gives, under each rate output's key, the value its state starts at (the program's own start), and each stageValue
 //    output's value at the start.
-//  - acceptedStep() is called once a step is accepted (each substep under Euler), with the inputs at its end: the one call that may move the
-//    program on. Its answer says whether the program asks for an event there or to end the simulation.
-// Until events are built (stage 2), a program asking for either stops the run, in its own words.
+//  - acceptedStep() is called once a step is accepted (each substep under Euler), with the inputs at its end: the one call besides an
+//    event update that may move the program on. Its answer says whether the program asks for an event there (a step event) or to end the
+//    simulation; the program keeps the step event pending until its next event update takes it.
+// Events (stage 2): the program's event indicators are switching functions of the event plan, g = z with the comparison g > 0, located by
+// the whole-model methods; its next time event is a breakpoint; at an instant (a located event, a time event, a step event, an input that
+// changed at a global step, a restore with states replaced) eventUpdate() runs its update there and may set its own states anew, which the
+// engine writes into the states with the resets that fire at that instant (docs/proposals/resetAtEvent.md, one round). Under Euler, node by
+// node, substepEnd() reads the indicators at each substep's end and takes any event there.
 struct AcceptedStepOutcome {
     bool eventNeeded = false;
     bool terminate = false;
 };
 
+// What an event update did: whether the program took an event (entered its event mode), whether its states jumped (their new values then
+// under each rate output's key in the collector), and whether it asked to end the simulation (it is then frozen: its rates zero, its outputs
+// held, from then on).
+struct EventUpdateOutcome {
+    bool took = false;
+    bool statesChanged = false;
+    bool terminate = false;
+};
+
+// When eventUpdate() takes an event: `due`, only for one of its own that is due (a time event reached, a step event pending) or an input or
+// parameter that may change only at an event and has changed; `jumped`, also for an input that differs from what it was at the last
+// accepted step or event (a jump at a global step or a reset's, under the whole-model methods); `event`, always (an indicator flipped, a
+// restore with states replaced).
+enum class EventUpdateKind : int { due = 0, jumped = 1, event = 2 };
+
 class NodeWithEvents {
 public:
     virtual ~NodeWithEvents() = default;
     virtual AcceptedStepOutcome acceptedStep(const EvaluationContext& context) = 0;
+    // How many event indicators the program has, and their values at the time, inputs and states given (pure, as evaluate()).
+    virtual std::size_t eventIndicatorCount() const { return 0; }
+    virtual void eventIndicators(const EvaluationContext& context, double* values) { static_cast<void>(context); static_cast<void>(values); }
+    // The event update at the instant, inputs and states given (see EventUpdateKind). Writes under each rate output's key its state's value
+    // after the update, and under each stage-value output's key its value.
+    virtual EventUpdateOutcome eventUpdate(const EvaluationContext& context, EventUpdateKind kind, NodeOutputCollector& outputs) {
+        static_cast<void>(context);
+        static_cast<void>(kind);
+        static_cast<void>(outputs);
+        return {};
+    }
+    // The next time event, when the program has one; whether a step event is pending.
+    virtual bool nextEventTime(double& time) const { static_cast<void>(time); return false; }
+    virtual bool stepEventPending() const { return false; }
+    // Under Euler, node by node, at a substep's end (after acceptedStep): an indicator whose side changed since it was last read, a time
+    // event reached or a step event pending is taken there, as eventUpdate() takes it.
+    virtual EventUpdateOutcome substepEnd(const EvaluationContext& context, NodeOutputCollector& outputs) {
+        static_cast<void>(context);
+        static_cast<void>(outputs);
+        return {};
+    }
 };
 
 } // namespace konjugate::sdk::v1

@@ -14,7 +14,8 @@
 //    every parameter and input is set inside initialization mode, the one place a fixed parameter may be set.
 //  - Between steps each input is set before every step; a tunable parameter only when its value has changed; a fixed
 //    parameter never again -- if the value it is bound to changes during the run, the run stops and says so, since
-//    the FMU would otherwise go on with the old value unnoticed.
+//    the FMU would otherwise go on with the old value unnoticed. A checkpoint keeps what each parameter was set to, so a
+//    run continued from it does the same: a changed tunable parameter is set, a changed fixed one stops the run.
 //  - Integer, Boolean and enumeration variables are read as numbers; set from a number, which an integer or
 //    enumeration takes rounded to the nearest whole number (refused, naming the variable, when outside its type's
 //    range) and a Boolean takes as true for anything other than 0.
@@ -117,7 +118,21 @@ public:
             std::memcpy(bytes.data() + sizeof endedMarker, heldOutputs_.data(), heldOutputs_.size() * sizeof(double));
             return bytes;
         }
-        return captureState();
+        // What each parameter was last set to, before the FMU's own state, so a run continued from here takes a tunable parameter that changed
+        // and refuses a fixed one that did, as the run itself does (and as Model Exchange import does).
+        const auto state = captureState();
+        const std::uint64_t count = lastSet_.size();
+        std::vector<std::byte> bytes(sizeof settingsMarker + sizeof count + count + count * sizeof(double) + state.size());
+        auto* at = bytes.data();
+        std::memcpy(at, settingsMarker, sizeof settingsMarker);
+        at += sizeof settingsMarker;
+        std::memcpy(at, &count, sizeof count);
+        at += sizeof count;
+        for (std::size_t port = 0; port < count; ++port) *at++ = static_cast<std::byte>(known_[port] ? 1 : 0);
+        std::memcpy(at, lastSet_.data(), count * sizeof(double));
+        at += count * sizeof(double);
+        if (!state.empty()) std::memcpy(at, state.data(), state.size());
+        return bytes;
     }
 
     void restore(std::span<const std::byte> payload) override {
@@ -137,6 +152,25 @@ public:
             started_ = true;
         }
         std::fill(known_.begin(), known_.end(), false);
+        // A checkpoint with the parameters' settings (from this version on); one without them (older) is the FMU's state alone, after which
+        // the first step records what the parameters are bound to. Settings written for another number of bindings (the node's bindings
+        // changed since) are passed over, by the count written, and the first step records the bindings as that one does.
+        const std::uint64_t count = lastSet_.size();
+        std::uint64_t written = 0;
+        if (payload.size() >= sizeof settingsMarker + sizeof written && std::memcmp(payload.data(), settingsMarker, sizeof settingsMarker) == 0) {
+            std::memcpy(&written, payload.data() + sizeof settingsMarker, sizeof written);
+            const std::size_t room = payload.size() - sizeof settingsMarker - sizeof written;
+            if (written <= room / (1 + sizeof(double))) {
+                const std::size_t header = sizeof settingsMarker + sizeof written + written + written * sizeof(double);
+                if (written == count) {
+                    const auto* at = payload.data() + sizeof settingsMarker + sizeof written;
+                    for (std::size_t port = 0; port < count; ++port) known_[port] = *at++ != std::byte{0};
+                    std::memcpy(lastSet_.data(), at, count * sizeof(double));
+                }
+                restoreState(payload.subspan(header));
+                return;
+            }
+        }
         restoreState(payload);
     }
 
@@ -217,6 +251,7 @@ private:
     std::vector<bool> known_;
     std::vector<double> heldOutputs_;
     static constexpr char endedMarker[16] = "konjugateFmuEnd";
+    static constexpr char settingsMarker[8] = {'K', 'J', 'C', 'S', 'S', 'E', 'T', '1'};
 };
 
 class ImportedFmu2 final : public ImportedFmuBase {

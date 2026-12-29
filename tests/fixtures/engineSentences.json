@@ -2341,6 +2341,16 @@
    ]
   },
   {
+   "code": "modelExchangeEventsChattering",
+   "message": "In the step starting at 0.5 s, while the switching conditions chattered, FMUs integrated by Konjugate whose event indicators had changed sign took their events at the start of the internal step that found the change, not where it happened, so those events are late by up to an internal step.",
+   "arguments": [
+    {
+     "name": "time",
+     "number": 0.5
+    }
+   ]
+  },
+  {
    "code": "duringRunVerletCouplingGrowth",
    "message": "Verlet keeps the energy of a node on its own, but this node and the nodes it is coupled to read each other one step late, and their energy has grown about 2 times since the run began. Runge–Kutta 4 takes the nodes together and keeps the energy: use Runge–Kutta 4 for the run.",
    "arguments": [

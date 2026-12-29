@@ -70,6 +70,8 @@
     "results.execution.executionSummary": "Resumen de ejecución",
     "results.execution.executionSummaryCard": "Resumen de ejecución",
     "results.execution.executionSummaryTitle": "Automático",
+    "results.execution.fmuEvents": "{count, plural, one {# evento atendido} many {# eventos atendidos} other {# eventos atendidos}} de FMU integradas por Konjugate, cada uno en su instante.",
+    "results.execution.fmuEventsAtSubsteps": "{count, plural, one {# evento atendido} many {# eventos atendidos} other {# eventos atendidos}} de FMU integradas por Konjugate, los que caen dentro de un paso de tiempo al final de los subpasos, con hasta {late} de retraso; con Runge–Kutta 4, Adaptativo o Rígido se localizan exactamente.",
     "results.execution.held": "{count, plural, one {# programa} many {# programas} other {# programas}} en el formato de programa antiguo evaluados una vez por paso y mantenidos, acoplados en primer orden: {names}. Convertir un programa a la versión 2, desde su editor de código, le permite participar en cada etapa.",
     "results.execution.jacobian.differenced": "con pequeños cambios ({evaluations, plural, one {# evaluación} many {# evaluaciones} other {# evaluaciones}} cada uno)",
     "results.execution.jacobian.exact": "exacto, a partir de las ecuaciones",

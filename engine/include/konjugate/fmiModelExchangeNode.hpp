@@ -8,17 +8,21 @@
 //
 //  - Its continuous states are Rate states of the node. Each is an input of the program (bound to the node's own state, so it is read at
 //    the stage's values) and its derivative an output (the whole rate of that state). Its start comes from the FMU once initialized.
-//  - evaluate() sets the time, the inputs and the continuous states and reads the derivatives and the outputs that are not states, as
-//    often as the method asks (every stage, retaken and rejected steps) without moving the FMU on: the standard lets an importer do so in
-//    continuous-time mode, the FMU only caching in between.
+//  - evaluate() sets the time, the continuous inputs and the continuous states and reads the derivatives and the outputs that are not
+//    states, as often as the method asks (every stage, retaken and rejected steps) without moving the FMU on: the standard lets an importer
+//    do so in continuous-time mode, the FMU only caching in between. eventIndicators() reads its event indicators the same way.
 //  - acceptedStep() sets the step's end and calls completedIntegratorStep, once a step is accepted (each substep under Euler), unless the
-//    FMU says it needs no such call.
-//  - Checkpoints are the FMU's own state, as Co-Simulation import keeps it; Konjugate's states, which are authoritative, are set again at
-//    the next evaluation.
-//
-// Events are stage 2 of the plan: until then an FMU with event indicators is refused before the run (src/fmiResolver.mjs), and an FMU
-// that asks for an event (a time event, a step event, a discrete input or parameter changed during the run) or to end the simulation
-// stops the run, saying so.
+//    FMU says it needs no such call; a step event it asks for stays pending until the next event update.
+//  - eventUpdate() is the instant (docs/proposals/resetAtEvent.md): the point set in continuous-time mode, then event mode, the discrete
+//    inputs and tunable parameters that changed set there, the update loop until the FMU needs no more (100 at most), its new continuous
+//    states read when it says they changed, and continuous-time mode again. Discrete inputs and parameters are set only there, as the
+//    standard allows; a fixed parameter whose value changes stops the run, naming it and both values. Under Euler, node by node,
+//    substepEnd() reads the indicators at each substep's end and takes an event there when one changed side, as FMPy's fixed-step Euler.
+//  - An FMU that asks to end the simulation is terminated there and frozen: its rates are zero and its outputs keep their last values,
+//    which the engine's log says.
+//  - Checkpoints are the FMU's own state with what the driver knows besides (what each input was set to, the indicators' sides under
+//    Euler, a pending step event, the next time event), so a run continued from one goes on as the whole run did; Konjugate's states, which
+//    are authoritative, are set again at the next evaluation.
 //
 // It is written over the standard's full FMI headers (engine/include/fmiStandard), which declare Model Exchange; the Co-Simulation driver
 // is written over a subset of them whose typedefs are shaped otherwise, so the two drivers are never in one translation unit. What they
@@ -34,6 +38,8 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstring>
+#include <iostream>
+#include <limits>
 #include <memory>
 #include <span>
 
@@ -63,6 +69,8 @@ struct ImportedModelExchangeSpec {
     std::vector<unsigned char> discrete;
     bool savesState = true;
     bool needsCompletedIntegratorStep = true;
+    // How many event indicators the FMU has (FMI 2.0 numberOfEventIndicators, FMI 3.0 its <EventIndicator> elements).
+    std::size_t eventIndicators = 0;
 };
 
 class ImportedModelExchangeBase : public konjugate::sdk::v1::NodeProvider, public konjugate::sdk::v1::NodeWithEvents {
@@ -74,8 +82,12 @@ public:
         spec_.discrete.resize(spec_.variables.size(), 0);
         lastSet_.assign(inputIndexes_.size(), 0.0);
         known_.assign(inputIndexes_.size(), false);
+        eventInputs_.assign(inputIndexes_.size(), 0.0);
         states_.assign(spec_.states.size(), 0.0);
         derivatives_.assign(spec_.states.size(), 0.0);
+        heldOutputs_.assign(outputIndexes_.size(), 0.0);
+        indicators_.assign(spec_.eventIndicators, 0.0);
+        sides_.assign(spec_.eventIndicators, 0);
     }
 
     konjugate::sdk::v1::NodeProviderDescription describe() const override {
@@ -90,9 +102,15 @@ public:
 
     void initialize(const konjugate::sdk::v1::InitializationContext&) override { instantiate(); }
 
-    // The derivatives at the time, inputs and states given, and the outputs that are not states. Changes nothing the next call sees.
+    // The derivatives at the time, inputs and states given, and the outputs that are not states. Changes nothing the next call sees. Once
+    // the FMU has ended the simulation, its rates are zero and its outputs hold.
     void evaluate(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::NodeOutputCollector& outputs) override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " was evaluated before it was instantiated.");
+        if (terminated_) {
+            for (const auto& state : spec_.states) outputs.addGradient(state.derivativeKey, 0.0);
+            for (std::size_t position = 0; position < outputIndexes_.size(); ++position) outputs.addGradient(spec_.variables[outputIndexes_[position]].key, heldOutputs_[position]);
+            return;
+        }
         if (!started_) start(context);
         setPoint(context);
         getDerivatives(derivatives_.data(), derivatives_.size(), context.simulationTime);
@@ -104,7 +122,7 @@ public:
     // a node with events gives it, and the outputs it then has.
     bool initialOutputs(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::NodeOutputCollector& outputs) override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " was started before it was instantiated.");
-        if (started_) return false;
+        if (started_ || terminated_) return false;
         start(context);
         getContinuousStates(states_.data(), states_.size(), context.simulationTime);
         for (std::size_t index = 0; index < spec_.states.size(); ++index) outputs.addGradient(spec_.states[index].derivativeKey, states_[index]);
@@ -114,68 +132,232 @@ public:
 
     konjugate::sdk::v1::AcceptedStepOutcome acceptedStep(const konjugate::sdk::v1::EvaluationContext& context) override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " finished a step before it was instantiated.");
+        if (terminated_) return {};
         if (!started_) start(context);
         setPoint(context);
         konjugate::sdk::v1::AcceptedStepOutcome outcome;
         if (spec_.needsCompletedIntegratorStep) outcome = completedIntegratorStep(context.simulationTime);
-        if (outcome.eventNeeded) {
-            throw std::runtime_error(fmuName() + " asked for an event at t = " + numberText(context.simulationTime) +
-                " (a step event, after completedIntegratorStep). Konjugate does not handle the events of an FMU imported for Model Exchange yet: "
-                "run it in Co-Simulation (Integrated by the FMU) instead.");
-        }
+        recordEventInputs(context);
         if (outcome.terminate) {
-            throw std::runtime_error(fmuName() + " asked to end the simulation at t = " + numberText(context.simulationTime) +
-                ". Konjugate does not handle the end of an FMU imported for Model Exchange yet: run it in Co-Simulation (Integrated by the FMU) instead.");
+            freeze(context.simulationTime, "after completedIntegratorStep");
+        } else if (outcome.eventNeeded) {
+            stepEventPending_ = true;
         }
-        if (nextEventTimeDefined_ && context.simulationTime >= nextEventTime_) refuseTimeEvent();
         return outcome;
     }
 
-    // A checkpoint: what each input and parameter was set to (so a run continued from it knows what changed), then the FMU's state.
+    std::size_t eventIndicatorCount() const override { return spec_.eventIndicators; }
+
+    void eventIndicators(const konjugate::sdk::v1::EvaluationContext& context, double* values) override {
+        if (!instantiated()) throw std::runtime_error(fmuName() + " was evaluated before it was instantiated.");
+        if (terminated_) {
+            std::copy(indicators_.begin(), indicators_.end(), values);
+            return;
+        }
+        if (!started_) start(context);
+        setPoint(context);
+        getEventIndicators(values, spec_.eventIndicators, context.simulationTime);
+    }
+
+    konjugate::sdk::v1::EventUpdateOutcome eventUpdate(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::EventUpdateKind kind,
+                                                       konjugate::sdk::v1::NodeOutputCollector& outputs) override {
+        if (!instantiated()) throw std::runtime_error(fmuName() + " took an event before it was instantiated.");
+        if (terminated_) return {};
+        if (!started_) start(context);
+        setPoint(context);
+        const auto outcome = updateAt(context, kind, outputs);
+        if (outcome.took && !terminated_ && spec_.eventIndicators) {
+            // What the indicators read now, the event taken: Euler compares the next substep's end with these.
+            getEventIndicators(indicators_.data(), indicators_.size(), context.simulationTime);
+            latch();
+        }
+        return outcome;
+    }
+
+    // An FMU's next time event, unless it is no later than the event it last took, to rounding (an FMU that keeps reporting a time already
+    // taken or past, which FMI does not allow): that is no event at all, rather than one the run would stand still at.
+    bool nextEventTime(double& time) const override {
+        if (terminated_ || !nextEventTimeDefined_ || takenAlready(nextEventTime_)) return false;
+        time = nextEventTime_;
+        return true;
+    }
+
+    // How far apart two times may be and still be one instant: the rounding of a time built from steps (k h).
+    static double roundingOf(double time) { return 1e3 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(time)); }
+    // Whether a next event time is the event last taken, or before it.
+    bool takenAlready(double next) const { return next - eventTakenAt_ <= roundingOf(eventTakenAt_); }
+
+    bool stepEventPending() const override { return stepEventPending_ && !terminated_; }
+
+    konjugate::sdk::v1::EventUpdateOutcome substepEnd(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::NodeOutputCollector& outputs) override {
+        if (!instantiated()) throw std::runtime_error(fmuName() + " finished a substep before it was instantiated.");
+        if (terminated_) return {};
+        if (!started_) start(context);
+        setPoint(context);
+        bool changedSide = false;
+        if (spec_.eventIndicators) {
+            getEventIndicators(indicators_.data(), indicators_.size(), context.simulationTime);
+            if (sidesKnown_) {
+                for (std::size_t index = 0; index < indicators_.size(); ++index) changedSide = changedSide || side(indicators_[index]) != sides_[index];
+            }
+            latch();
+        }
+        const auto outcome = updateAt(context, changedSide ? konjugate::sdk::v1::EventUpdateKind::event : konjugate::sdk::v1::EventUpdateKind::due, outputs);
+        if (outcome.took && !terminated_ && spec_.eventIndicators) {
+            getEventIndicators(indicators_.data(), indicators_.size(), context.simulationTime);
+            latch();
+        }
+        return outcome;
+    }
+
+    // A checkpoint: what each input and parameter was set to (so a run continued from it knows what changed), what the driver knows of the
+    // FMU's events, then the FMU's state; once it has ended the simulation, only its held outputs.
     std::vector<std::byte> checkpoint() const override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " was checkpointed before it was instantiated.");
-        const auto state = captureState();
+        std::vector<std::byte> bytes;
+        const auto put = [&](const void* data, std::size_t size) {
+            const auto* from = static_cast<const std::byte*>(data);
+            bytes.insert(bytes.end(), from, from + size);
+        };
+        const auto putByte = [&](bool value) { bytes.push_back(std::byte{static_cast<unsigned char>(value ? 1 : 0)}); };
         const std::uint64_t count = lastSet_.size();
-        std::vector<std::byte> bytes(sizeof checkpointMagic + sizeof count + count * (sizeof(double) + 1));
-        std::byte* at = bytes.data();
-        std::memcpy(at, checkpointMagic, sizeof checkpointMagic);
-        at += sizeof checkpointMagic;
-        std::memcpy(at, &count, sizeof count);
-        at += sizeof count;
-        if (count) std::memcpy(at, lastSet_.data(), count * sizeof(double));
-        at += count * sizeof(double);
-        for (std::size_t port = 0; port < count; ++port) *at++ = std::byte{static_cast<unsigned char>(known_[port] ? 1 : 0)};
+        put(terminated_ ? endedMagic : checkpointMagic, sizeof checkpointMagic);
+        put(&count, sizeof count);
+        if (count) put(lastSet_.data(), count * sizeof(double));
+        for (std::size_t port = 0; port < count; ++port) putByte(known_[port]);
+        if (count) put(eventInputs_.data(), count * sizeof(double));
+        putByte(eventInputsKnown_);
+        const std::uint64_t indicators = indicators_.size();
+        put(&indicators, sizeof indicators);
+        if (indicators) put(indicators_.data(), indicators * sizeof(double));
+        for (const auto value : sides_) putByte(value != 0);
+        putByte(sidesKnown_);
+        putByte(stepEventPending_);
+        putByte(nextEventTimeDefined_);
+        put(&nextEventTime_, sizeof nextEventTime_);
+        put(&eventTakenAt_, sizeof eventTakenAt_);
+        if (terminated_) {
+            const std::uint64_t outputs = heldOutputs_.size();
+            put(&outputs, sizeof outputs);
+            if (outputs) put(heldOutputs_.data(), outputs * sizeof(double));
+            return bytes;
+        }
+        const auto state = captureState();
         bytes.insert(bytes.end(), state.begin(), state.end());
         return bytes;
     }
 
     void restore(std::span<const std::byte> payload) override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " was restored before it was instantiated.");
+        std::size_t at = 0;
+        const auto take = [&](void* data, std::size_t size) {
+            if (payload.size() - at < size) return false;
+            std::memcpy(data, payload.data() + at, size);
+            at += size;
+            return true;
+        };
+        const auto takeByte = [&](bool& value) {
+            if (at >= payload.size()) return false;
+            value = payload[at++] != std::byte{0};
+            return true;
+        };
+        char magic[sizeof checkpointMagic] = {};
+        std::uint64_t count = 0;
+        const bool tagged = take(magic, sizeof magic) && take(&count, sizeof count) && count == lastSet_.size();
+        const bool ended = tagged && std::memcmp(magic, endedMagic, sizeof magic) == 0;
+        const bool current = tagged && (ended || std::memcmp(magic, checkpointMagic, sizeof magic) == 0);
+        const bool stageOne = tagged && std::memcmp(magic, stageOneMagic, sizeof magic) == 0;
+        std::vector<double> lastSet(lastSet_.size(), 0.0);
+        std::vector<bool> known(known_.size(), false);
+        bool parsed = false;
+        if (current || stageOne) {
+            parsed = !count || take(lastSet.data(), count * sizeof(double));
+            for (std::size_t port = 0; parsed && port < count; ++port) {
+                bool flag = false;
+                parsed = takeByte(flag);
+                known[port] = flag;
+            }
+        }
+        // What the driver knew of the FMU's events, read aside: a fresh instance's initialization below answers for t = 0 and must not leave
+        // its answer (a next event time long past) in place of the checkpoint's.
+        auto eventInputs = eventInputs_;
+        bool eventInputsKnown = false;
+        auto indicatorValues = indicators_;
+        auto sides = sides_;
+        bool sidesKnown = false;
+        bool stepEventPending = false;
+        bool nextEventTimeDefined = false;
+        double nextEventTime = 0.0;
+        double eventTakenAt = std::numeric_limits<double>::quiet_NaN();
+        if (parsed && current) {
+            std::uint64_t indicators = 0;
+            bool flag = false;
+            parsed = (!count || take(eventInputs.data(), count * sizeof(double))) && takeByte(eventInputsKnown) && take(&indicators, sizeof indicators) &&
+                indicators == indicatorValues.size() && (!indicators || take(indicatorValues.data(), indicators * sizeof(double)));
+            for (std::size_t index = 0; parsed && index < sides.size(); ++index) {
+                parsed = takeByte(flag);
+                sides[index] = flag ? 1 : 0;
+            }
+            parsed = parsed && takeByte(sidesKnown) && takeByte(stepEventPending) && takeByte(nextEventTimeDefined) && take(&nextEventTime, sizeof nextEventTime) &&
+                take(&eventTakenAt, sizeof eventTakenAt);
+            if (parsed && ended) {
+                std::uint64_t outputs = 0;
+                parsed = take(&outputs, sizeof outputs) && outputs == heldOutputs_.size() && (!outputs || take(heldOutputs_.data(), outputs * sizeof(double)));
+                if (!parsed) throw std::runtime_error(fmuName() + " cannot be restored: the checkpoint is not one Konjugate wrote for it.");
+                std::copy(lastSet.begin(), lastSet.end(), lastSet_.begin());
+                known_ = known;
+                terminated_ = true;
+                return;
+            }
+        }
+        if (current && !parsed) throw std::runtime_error(fmuName() + " cannot be restored: the checkpoint is not one Konjugate wrote for it.");
+        if (terminated_) {
+            // It ended the simulation in this process (a live session going back to before that): a terminated FMU takes no state, so it is
+            // instantiated afresh and initialized below before the snapshot is set.
+            release();
+            instantiate();
+            terminated_ = false;
+            started_ = false;
+            simulating_ = false;
+            eventTakenAt_ = std::numeric_limits<double>::quiet_NaN();
+        }
         if (!started_) {
             // Initialized with its own start values and brought to continuous-time mode, then set to the snapshot, which was taken there.
             // Parameters are taken as the snapshot has them: the first evaluation records what they are bound to rather than setting them.
             enterInitializationMode(0.0);
             exitInitializationMode(0.0);
             simulating_ = true;
-            eventIteration(0.0);
+            eventIteration(0.0, true);
             enterContinuousTimeMode(0.0);
             started_ = true;
         }
         std::fill(known_.begin(), known_.end(), false);
         auto state = payload;
-        const std::uint64_t count = lastSet_.size();
-        const std::size_t header = sizeof checkpointMagic + sizeof count + count * (sizeof(double) + 1);
-        std::uint64_t written = 0;
-        if (payload.size() >= sizeof checkpointMagic + sizeof count && std::memcmp(payload.data(), checkpointMagic, sizeof checkpointMagic) == 0) {
-            std::memcpy(&written, payload.data() + sizeof checkpointMagic, sizeof written);
-        }
-        if (written == count && payload.size() >= header && std::memcmp(payload.data(), checkpointMagic, sizeof checkpointMagic) == 0) {
-            const std::byte* at = payload.data() + sizeof checkpointMagic + sizeof count;
-            if (count) std::memcpy(lastSet_.data(), at, count * sizeof(double));
-            at += count * sizeof(double);
-            for (std::size_t port = 0; port < count; ++port) known_[port] = *at++ != std::byte{0};
-            state = payload.subspan(header);
+        if (parsed) {
+            std::copy(lastSet.begin(), lastSet.end(), lastSet_.begin());
+            known_ = known;
+            state = payload.subspan(at);
             restored_ = true;
+            if (current) {
+                eventInputs_ = eventInputs;
+                eventInputsKnown_ = eventInputsKnown;
+                indicators_ = indicatorValues;
+                sides_ = sides;
+                sidesKnown_ = sidesKnown;
+                stepEventPending_ = stepEventPending;
+                nextEventTimeDefined_ = nextEventTimeDefined;
+                nextEventTime_ = nextEventTime;
+                eventTakenAt_ = eventTakenAt;
+            }
+            // A checkpoint from before events (stage 1) knows nothing of them: the indicators are read again without firing.
+            if (stageOne) {
+                sidesKnown_ = false;
+                eventInputsKnown_ = false;
+                stepEventPending_ = false;
+            }
+        } else {
+            sidesKnown_ = false;
+            eventInputsKnown_ = false;
         }
         restoreState(state);
     }
@@ -226,6 +408,7 @@ protected:
         bool terminate = false;
         bool nextEventTimeDefined = false;
         double nextEventTime = 0;
+        bool valuesChanged = false;
     };
 
     ImportedModelExchangeSpec spec_;
@@ -242,6 +425,7 @@ protected:
     virtual void setContinuousStates(const double* values, std::size_t count, double time) = 0;
     virtual void getContinuousStates(double* values, std::size_t count, double time) = 0;
     virtual void getDerivatives(double* values, std::size_t count, double time) = 0;
+    virtual void getEventIndicators(double* values, std::size_t count, double time) = 0;
     virtual konjugate::sdk::v1::AcceptedStepOutcome completedIntegratorStep(double time) = 0;
     virtual void set(const ImportedVariable& variable, double value, double time) = 0;
     virtual double get(const ImportedVariable& variable, double time) = 0;
@@ -259,63 +443,161 @@ protected:
     bool mayFree() const { return !fatal_; }
 
 private:
-    static constexpr char checkpointMagic[8] = {'K', 'J', 'M', 'E', 'S', 'E', 'T', '1'};
+    // KJMESET2: written since events (stage 2). KJMESET1, stage 1's, is still read. KJMEEND2: an FMU that has ended the simulation.
+    static constexpr char checkpointMagic[8] = {'K', 'J', 'M', 'E', 'S', 'E', 'T', '2'};
+    static constexpr char stageOneMagic[8] = {'K', 'J', 'M', 'E', 'S', 'E', 'T', '1'};
+    static constexpr char endedMagic[8] = {'K', 'J', 'M', 'E', 'E', 'N', 'D', '2'};
+
+    static unsigned char side(double indicator) { return indicator > 0.0 ? 1 : 0; }
+    void latch() {
+        for (std::size_t index = 0; index < indicators_.size(); ++index) sides_[index] = side(indicators_[index]);
+        sidesKnown_ = true;
+    }
+
+    bool continuousPort(std::size_t port) const {
+        const auto& variable = spec_.variables[inputIndexes_[port]];
+        return variable.role == Role::input && !spec_.discrete[inputIndexes_[port]];
+    }
 
     // Initialization as the standard orders it: every input and parameter set inside initialization mode, then the event update until
-    // the FMU needs no more, then continuous-time mode.
+    // the FMU needs no more, then continuous-time mode; the indicators read there, the side each starts on.
     void start(const konjugate::sdk::v1::EvaluationContext& context) {
         enterInitializationMode(context.simulationTime);
         for (std::size_t port = 0; port < inputIndexes_.size(); ++port) setInput(port, context.inputs.at(port), context.simulationTime);
         exitInitializationMode(context.simulationTime);
         simulating_ = true;
-        eventIteration(context.simulationTime);
+        eventIteration(context.simulationTime, true);
         enterContinuousTimeMode(context.simulationTime);
         started_ = true;
+        recordEventInputs(context);
+        if (spec_.eventIndicators) {
+            getEventIndicators(indicators_.data(), indicators_.size(), context.simulationTime);
+            latch();
+        }
     }
 
-    void eventIteration(double time) {
+    struct Iterated {
+        bool valuesChanged = false;
+        bool terminate = false;
+    };
+
+    // The update loop at one instant, until the FMU needs no more; at initialization an FMU asking to end the simulation stops the run.
+    Iterated eventIteration(double time, bool initializing) {
+        Iterated iterated;
         for (int round = 0;; ++round) {
             if (round == 100) {
                 throw std::runtime_error(fmuName() + " still asked for another event update after 100 at t = " + numberText(time) + ", so the run stops.");
             }
             const auto update = updateDiscreteStates(time);
+            iterated.valuesChanged = iterated.valuesChanged || update.valuesChanged;
             if (update.terminate) {
-                throw std::runtime_error(fmuName() + " asked to end the simulation as it was initialized at t = " + numberText(time) + ".");
+                if (initializing) throw std::runtime_error(fmuName() + " asked to end the simulation as it was initialized at t = " + numberText(time) + ".");
+                iterated.terminate = true;
+                return iterated;
             }
             nextEventTimeDefined_ = update.nextEventTimeDefined;
             nextEventTime_ = update.nextEventTime;
             if (!update.needed) break;
         }
+        return iterated;
     }
 
-    [[noreturn]] void refuseTimeEvent() const {
-        throw std::runtime_error(fmuName() + " has a time event at t = " + numberText(nextEventTime_) +
-            ". Konjugate does not handle the events of an FMU imported for Model Exchange yet: run it in Co-Simulation (Integrated by the FMU) instead.");
+    // The FMU ended the simulation: its outputs read once more and held, its rates zero from now on, the FMU terminated; said in the log.
+    void freeze(double time, const char* where) {
+        for (std::size_t position = 0; position < outputIndexes_.size(); ++position) heldOutputs_[position] = get(spec_.variables[outputIndexes_[position]], time);
+        terminated_ = true;
+        stepEventPending_ = false;
+        terminate();
+        std::cerr << fmuName() << " asked to end the simulation at t = " << numberText(time) << " (" << where
+                  << "); its states and outputs keep their last values from then on.\n";
     }
 
-    // The time, the inputs and the continuous states of one evaluation, from the inputs the engine gives (the FMU's own inputs and
-    // parameters first, then its states).
+    void recordEventInputs(const konjugate::sdk::v1::EvaluationContext& context) {
+        for (std::size_t port = 0; port < inputIndexes_.size(); ++port) eventInputs_[port] = context.inputs.at(port);
+        eventInputsKnown_ = true;
+    }
+
+    // The instant, the point already set: whether an event is taken (see konjugate::sdk::v1::EventUpdateKind), and if so the update.
+    konjugate::sdk::v1::EventUpdateOutcome updateAt(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::EventUpdateKind kind,
+                                                    konjugate::sdk::v1::NodeOutputCollector& outputs) {
+        const double time = context.simulationTime;
+        std::vector<std::size_t> changed;
+        bool jumped = false;
+        for (std::size_t port = 0; port < inputIndexes_.size(); ++port) {
+            const auto& variable = spec_.variables[inputIndexes_[port]];
+            if (variable.given) continue;
+            const double value = context.inputs.at(port);
+            if (continuousPort(port)) {
+                if (kind != konjugate::sdk::v1::EventUpdateKind::due && eventInputsKnown_ && value != eventInputs_[port]) jumped = true;
+                continue;
+            }
+            if (!known_[port]) {
+                lastSet_[port] = value;
+                known_[port] = true;
+            } else if (value != lastSet_[port]) {
+                if (variable.role == Role::fixedParameter) {
+                    throw std::runtime_error("The fixed parameter '" + variable.name + "' of the FMU '" + spec_.modelName + "' was set to " + numberText(lastSet_[port]) +
+                        " when the run started, and what it is bound to is now " + numberText(value) + " (at t = " + numberText(time) +
+                        "). A fixed parameter is set only as a run starts: bind it to something that stays constant, or run from the start.");
+                }
+                changed.push_back(port);
+            }
+        }
+        // A time event is due once its time is reached, to rounding (a global step's end a rounding short of it: the Reference FMUs too take
+        // their time events a rounding early), and once per instant: an FMU whose update at this instant left its next event time where it
+        // was (one reached late, which it does not recognize) is not asked again, round after round.
+        const bool timeDue = nextEventTimeDefined_ && nextEventTime_ - time <= roundingOf(time) && !(time == eventTakenAt_) && !takenAlready(nextEventTime_);
+        const bool due = kind == konjugate::sdk::v1::EventUpdateKind::event || stepEventPending_ || timeDue;
+        if (!due && changed.empty() && !jumped) {
+            recordEventInputs(context);
+            return {};
+        }
+        enterEventMode(time);
+        for (const auto port : changed) setInput(port, context.inputs.at(port), time);
+        eventTakenAt_ = time;
+        const auto iterated = eventIteration(time, false);
+        stepEventPending_ = false;
+        konjugate::sdk::v1::EventUpdateOutcome outcome;
+        outcome.took = true;
+        // The states read back after every event, not only when the FMU says it changed them: some exporters (OpenModelica's reinit) change
+        // them without setting valuesOfContinuousStatesChanged, and FMPy reads them back at every step, so a jump is never missed.
+        if (!states_.empty()) {
+            const auto before = states_;
+            getContinuousStates(states_.data(), states_.size(), time);
+            outcome.statesChanged = iterated.valuesChanged || states_ != before;
+        }
+        if (iterated.terminate) {
+            outcome.terminate = true;
+            freeze(time, "in its event update");
+        } else {
+            enterContinuousTimeMode(time);
+        }
+        for (std::size_t index = 0; index < spec_.states.size(); ++index) outputs.addGradient(spec_.states[index].derivativeKey, states_[index]);
+        for (std::size_t position = 0; position < outputIndexes_.size(); ++position) {
+            const auto index = outputIndexes_[position];
+            outputs.addGradient(spec_.variables[index].key, terminated_ ? heldOutputs_[position] : get(spec_.variables[index], time));
+        }
+        recordEventInputs(context);
+        return outcome;
+    }
+
+    // The time, the continuous inputs and the continuous states of one evaluation, from the inputs the engine gives (the FMU's own inputs
+    // and parameters first, then its states). A discrete input or a parameter is set only at an event (updateAt); here what it is bound to
+    // is only recorded after a restore.
     void setPoint(const konjugate::sdk::v1::EvaluationContext& context) {
         const double time = context.simulationTime;
-        if (nextEventTimeDefined_ && time > nextEventTime_) refuseTimeEvent();
         setTime(time);
         if (restored_) takeChangesSinceCheckpoint(context);
         for (std::size_t port = 0; port < inputIndexes_.size(); ++port) {
             const auto& variable = spec_.variables[inputIndexes_[port]];
             if (variable.given) continue;
             const double value = context.inputs.at(port);
-            const bool continuous = variable.role == Role::input && !spec_.discrete[inputIndexes_[port]];
-            if (continuous) {
+            if (continuousPort(port)) {
                 setInput(port, value, time);
             } else if (!known_[port]) {
                 // After a restore: what the snapshot holds is kept, and what the input is bound to is recorded.
                 lastSet_[port] = value;
                 known_[port] = true;
-            } else if (value != lastSet_[port]) {
-                const std::string what = variable.role == Role::input ? "discrete input" : variable.role == Role::fixedParameter ? "fixed parameter" : "tunable parameter";
-                throw std::runtime_error("The " + what + " '" + variable.name + "' of the FMU '" + spec_.modelName + "' was set to " + numberText(lastSet_[port]) +
-                    " and what it is bound to is now " + numberText(value) + " (at t = " + numberText(time) + "). An FMU imported for Model Exchange takes such a change "
-                    "only at an event, which Konjugate does not handle yet: bind it to something that stays constant, or run the FMU in Co-Simulation (Integrated by the FMU).");
             }
         }
         for (std::size_t index = 0; index < spec_.states.size(); ++index) states_[index] = context.inputs.at(inputIndexes_.size() + index);
@@ -339,8 +621,7 @@ private:
             const auto& variable = spec_.variables[inputIndexes_[port]];
             const double value = context.inputs.at(port);
             if (!known_[port] || value == lastSet_[port]) continue;
-            const bool continuous = variable.role == Role::input && !spec_.discrete[inputIndexes_[port]];
-            if (continuous) continue;
+            if (continuousPort(port)) continue;
             if (variable.role == Role::fixedParameter) {
                 throw std::runtime_error("The fixed parameter '" + variable.name + "' of the FMU '" + spec_.modelName + "' was " + numberText(lastSet_[port]) +
                     " in the checkpoint the run continues from, and what it is bound to is now " + numberText(value) +
@@ -350,13 +631,16 @@ private:
         }
         for (std::size_t port = 0; port < inputIndexes_.size(); ++port) {
             const auto& variable = spec_.variables[inputIndexes_[port]];
-            const bool continuous = variable.role == Role::input && !spec_.discrete[inputIndexes_[port]];
-            if (continuous && variable.given && known_[port] && context.inputs.at(port) != lastSet_[port]) setInput(port, context.inputs.at(port), time);
+            if (continuousPort(port) && variable.given && known_[port] && context.inputs.at(port) != lastSet_[port]) setInput(port, context.inputs.at(port), time);
         }
         if (!changed.empty()) {
             enterEventMode(time);
             for (const auto port : changed) setInput(port, context.inputs.at(port), time);
-            eventIteration(time);
+            const auto iterated = eventIteration(time, false);
+            if (iterated.terminate) {
+                freeze(time, "in its event update");
+                return;
+            }
             enterContinuousTimeMode(time);
         }
     }
@@ -365,10 +649,22 @@ private:
     std::vector<std::size_t> outputIndexes_;
     std::vector<double> lastSet_;
     std::vector<bool> known_;
+    // The inputs at the last accepted step or event, against which an input that jumped is found (EventUpdateKind::jumped).
+    std::vector<double> eventInputs_;
+    bool eventInputsKnown_ = false;
     std::vector<double> states_;
     std::vector<double> derivatives_;
+    std::vector<double> heldOutputs_;
+    // The indicators last read at a substep's end or after an event, and the side of zero each was on (1 above), for Euler.
+    std::vector<double> indicators_;
+    std::vector<unsigned char> sides_;
+    bool sidesKnown_ = false;
+    bool stepEventPending_ = false;
+    bool terminated_ = false;
     bool nextEventTimeDefined_ = false;
     double nextEventTime_ = 0;
+    // The instant of the latest event taken, for a time event's once per instant.
+    double eventTakenAt_ = std::numeric_limits<double>::quiet_NaN();
     bool restored_ = false;
 };
 
@@ -385,6 +681,7 @@ struct Fmi2ModelExchangeApi {
     fmi2SetContinuousStatesTYPE* setContinuousStates;
     fmi2GetContinuousStatesTYPE* getContinuousStates;
     fmi2GetDerivativesTYPE* getDerivatives;
+    fmi2GetEventIndicatorsTYPE* getEventIndicators;
     fmi2CompletedIntegratorStepTYPE* completedIntegratorStep;
     fmi2GetRealTYPE* getReal;
     fmi2SetRealTYPE* setReal;
@@ -413,6 +710,7 @@ struct Fmi2ModelExchangeApi {
           setContinuousStates(library.resolve<fmi2SetContinuousStatesTYPE*>("fmi2SetContinuousStates")),
           getContinuousStates(library.resolve<fmi2GetContinuousStatesTYPE*>("fmi2GetContinuousStates")),
           getDerivatives(library.resolve<fmi2GetDerivativesTYPE*>("fmi2GetDerivatives")),
+          getEventIndicators(library.resolve<fmi2GetEventIndicatorsTYPE*>("fmi2GetEventIndicators")),
           completedIntegratorStep(library.resolve<fmi2CompletedIntegratorStepTYPE*>("fmi2CompletedIntegratorStep")),
           getReal(library.resolve<fmi2GetRealTYPE*>("fmi2GetReal")),
           setReal(library.resolve<fmi2SetRealTYPE*>("fmi2SetReal")),
@@ -477,7 +775,8 @@ private:
     DiscreteUpdate updateDiscreteStates(double time) override {
         fmi2EventInfo info{};
         check(api_.newDiscreteStates(component_, &info), "fmi2NewDiscreteStates", "", time);
-        return {info.newDiscreteStatesNeeded != fmi2False, info.terminateSimulation != fmi2False, info.nextEventTimeDefined != fmi2False, info.nextEventTime};
+        return {info.newDiscreteStatesNeeded != fmi2False, info.terminateSimulation != fmi2False, info.nextEventTimeDefined != fmi2False, info.nextEventTime,
+            info.valuesOfContinuousStatesChanged != fmi2False};
     }
 
     void enterContinuousTimeMode(double time) override {
@@ -498,6 +797,10 @@ private:
 
     void getDerivatives(double* values, std::size_t count, double time) override {
         if (count) check(api_.getDerivatives(component_, values, count), "fmi2GetDerivatives", "", time);
+    }
+
+    void getEventIndicators(double* values, std::size_t count, double time) override {
+        if (count) check(api_.getEventIndicators(component_, values, count), "fmi2GetEventIndicators", "", time);
     }
 
     konjugate::sdk::v1::AcceptedStepOutcome completedIntegratorStep(double time) override {
@@ -605,6 +908,7 @@ struct Fmi3ModelExchangeApi {
     fmi3SetContinuousStatesTYPE* setContinuousStates;
     fmi3GetContinuousStatesTYPE* getContinuousStates;
     fmi3GetContinuousStateDerivativesTYPE* getContinuousStateDerivatives;
+    fmi3GetEventIndicatorsTYPE* getEventIndicators;
     fmi3CompletedIntegratorStepTYPE* completedIntegratorStep;
     fmi3TerminateTYPE* terminate;
     fmi3GetFMUStateTYPE* getFMUState;
@@ -648,6 +952,7 @@ struct Fmi3ModelExchangeApi {
           setContinuousStates(library.resolve<fmi3SetContinuousStatesTYPE*>("fmi3SetContinuousStates")),
           getContinuousStates(library.resolve<fmi3GetContinuousStatesTYPE*>("fmi3GetContinuousStates")),
           getContinuousStateDerivatives(library.resolve<fmi3GetContinuousStateDerivativesTYPE*>("fmi3GetContinuousStateDerivatives")),
+          getEventIndicators(library.resolve<fmi3GetEventIndicatorsTYPE*>("fmi3GetEventIndicators")),
           completedIntegratorStep(library.resolve<fmi3CompletedIntegratorStepTYPE*>("fmi3CompletedIntegratorStep")),
           terminate(library.resolve<fmi3TerminateTYPE*>("fmi3Terminate")),
           getFMUState(library.resolve<fmi3GetFMUStateTYPE*>("fmi3GetFMUState")),
@@ -721,7 +1026,7 @@ private:
         fmi3Float64 next = 0;
         check(api_.updateDiscreteStates(instance_, &needed, &terminateSimulation, &nominalsChanged, &valuesChanged, &defined, &next),
             "fmi3UpdateDiscreteStates", "", time);
-        return {needed != fmi3False, terminateSimulation != fmi3False, defined != fmi3False, next};
+        return {needed != fmi3False, terminateSimulation != fmi3False, defined != fmi3False, next, valuesChanged != fmi3False};
     }
 
     void enterContinuousTimeMode(double time) override {
@@ -742,6 +1047,10 @@ private:
 
     void getDerivatives(double* values, std::size_t count, double time) override {
         if (count) check(api_.getContinuousStateDerivatives(instance_, values, count), "fmi3GetContinuousStateDerivatives", "", time);
+    }
+
+    void getEventIndicators(double* values, std::size_t count, double time) override {
+        if (count) check(api_.getEventIndicators(instance_, values, count), "fmi3GetEventIndicators", "", time);
     }
 
     konjugate::sdk::v1::AcceptedStepOutcome completedIntegratorStep(double time) override {

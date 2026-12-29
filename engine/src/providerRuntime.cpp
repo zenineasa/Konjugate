@@ -279,6 +279,20 @@ public:
         static_cast<void>(inputs);
         throw std::runtime_error("This provider transport does not support nodes with events.");
     }
+    // Its events (stage 2): the indicators, the event update, the substep's end under Euler, the next time event.
+    virtual std::size_t nodeIndicatorCount() const { return 0; }
+    virtual void nodeIndicators(std::uint64_t, double, std::span<const double>, double*) {
+        throw std::runtime_error("This provider transport does not support nodes with events.");
+    }
+    virtual NodeEventResult nodeEventUpdate(std::uint64_t, double, std::span<const double>, int) {
+        throw std::runtime_error("This provider transport does not support nodes with events.");
+    }
+    virtual NodeEventResult nodeSubstepEnd(std::uint64_t, double, std::span<const double>) {
+        throw std::runtime_error("This provider transport does not support nodes with events.");
+    }
+    virtual bool nodeNextEventTime(std::uint64_t, double&, bool&) { return false; }
+    // Whether the program was built against the events table of stage 2, with the calls above.
+    virtual bool nodeEventsComplete() const { return false; }
 };
 
 // Owns one provider process's control channel: the start (a ChildProcess, the same class that starts a person's objective program),
@@ -1103,8 +1117,49 @@ public:
         if (!events_->acceptedStep(instance_, instanceId, time, inputs.data(), static_cast<std::uint32_t>(inputs.size()), &outcome)) {
             throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
         }
-        // The program says in words what an event or the end of the simulation means until events are handled (modelExchange.md, stage 2).
-        if (outcome != 0) throw nodeProgramError("nodeProgramFailed", "A node program failed: ", "it asked for an event, which this version cannot handle yet.");
+        // A step event stays pending in the program until its next event update; the end of the simulation freezes it there.
+    }
+
+    bool nodeEventsComplete() const override {
+        return events_ && events_->size >= sizeof(KonjugateInProcessNodeEventsV1);
+    }
+
+    std::size_t nodeIndicatorCount() const override { return nodeEventsComplete() ? events_->indicatorCount(instance_) : 0; }
+
+    void nodeIndicators(std::uint64_t instanceId, double time, std::span<const double> inputs, double* values) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        requireEvents();
+        if (!events_->indicators(instance_, instanceId, time, inputs.data(), static_cast<std::uint32_t>(inputs.size()), values,
+                                 events_->indicatorCount(instance_))) {
+            throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
+        }
+    }
+
+    NodeEventResult nodeEventUpdate(std::uint64_t instanceId, double time, std::span<const double> inputs, int kind) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        requireEvents();
+        return eventResult([&](std::int32_t* outcome, double* values, std::uint32_t count) {
+            return events_->eventUpdate(instance_, instanceId, time, inputs.data(), static_cast<std::uint32_t>(inputs.size()), kind, outcome, values, count);
+        });
+    }
+
+    NodeEventResult nodeSubstepEnd(std::uint64_t instanceId, double time, std::span<const double> inputs) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        requireEvents();
+        return eventResult([&](std::int32_t* outcome, double* values, std::uint32_t count) {
+            return events_->substepEnd(instance_, instanceId, time, inputs.data(), static_cast<std::uint32_t>(inputs.size()), outcome, values, count);
+        });
+    }
+
+    bool nodeNextEventTime(std::uint64_t instanceId, double& time, bool& stepEventPending) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        requireEvents();
+        std::int32_t defined = 0;
+        if (!events_->nextEventTime(instance_, instanceId, &time, &defined)) {
+            throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
+        }
+        stepEventPending = (defined & 2) != 0;
+        return (defined & 1) != 0;
     }
 
     void shutdown() noexcept override {
@@ -1186,6 +1241,24 @@ private:
     KonjugateInProcessNodeCreateWithSettingsV1Fn createWithSettings_ = nullptr;
     KonjugateInProcessNodePortsV1Fn ports_ = nullptr;
     const KonjugateInProcessNodeEventsV1* events_ = nullptr;
+    void requireEvents() const {
+        if (!nodeEventsComplete()) throw std::runtime_error("This node program was built before Konjugate handled the events of a node integrated by it: build it again.");
+    }
+    template <typename Call>
+    NodeEventResult eventResult(Call&& call) {
+        if (outputKeys_.empty()) cacheOutputKeys();
+        std::vector<double> outValues(outputKeys_.size(), 0.0);
+        std::int32_t outcome = 0;
+        if (!call(&outcome, outValues.data(), static_cast<std::uint32_t>(outValues.size()))) {
+            throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
+        }
+        NodeEventResult result{(outcome & 1) != 0, (outcome & 2) != 0, (outcome & 4) != 0, {}};
+        if (result.took) {
+            result.outputs.reserve(outputKeys_.size());
+            for (std::size_t index = 0; index < outputKeys_.size(); ++index) result.outputs.emplace_back(outputKeys_[index], outValues[index]);
+        }
+        return result;
+    }
     void* instance_ = nullptr;
 #ifdef _WIN32
     HMODULE handle_ = nullptr;
@@ -3079,11 +3152,11 @@ void ProviderRuntime::initialize(const ExecutionPlan& plan) {
             nodesByProcess_[key].push_back(task.nodeId);
             // A node with events (an FMU in Model Exchange): its program must be one, as the file says it is.
             if (task.withEvents) {
-                if (!proc->nodeWithEvents()) {
+                if (!proc->nodeWithEvents() || !proc->nodeEventsComplete()) {
                     throw std::runtime_error("The program of a node integrated by Konjugate (Model Exchange) does not take part in the stages; build it again.");
                 }
                 eventKeys_.insert(key);
-                eventNodes_[task.nodeId] = {proc.get(), instanceId, task.outputs};
+                eventNodes_[task.nodeId] = {proc.get(), instanceId, task.outputs, proc->nodeIndicatorCount()};
             }
         }
     }
@@ -3289,6 +3362,59 @@ void ProviderRuntime::advancePrograms(const std::vector<ProgramAdvanceCall>& cal
         batch->second.emplace_back(found->second.instanceId, std::span<const double>(call.inputs));
     }
     for (const auto& [backend, batch] : batches) backend->advance(batch, time, size);
+}
+
+const ProviderRuntime::EventNodeEntry& ProviderRuntime::eventNode(EntityId owner) const {
+    const auto found = eventNodes_.find(owner);
+    if (found == eventNodes_.end()) throw std::runtime_error("A node's events were asked for, but it is not a node with events.");
+    return found->second;
+}
+
+std::size_t ProviderRuntime::nodeEventIndicatorCount(EntityId owner) const {
+    const auto found = eventNodes_.find(owner);
+    return found == eventNodes_.end() ? 0 : found->second.indicators;
+}
+
+void ProviderRuntime::nodeEventIndicators(EntityId owner, std::span<const double> inputs, double time, double* values) {
+    const auto& entry = eventNode(owner);
+    try {
+        entry.backend->nodeIndicators(entry.instanceId, time, inputs, values);
+    } catch (const CodedError& error) {
+        throw withNode(error, std::to_string(owner));
+    }
+}
+
+NodeEventResult ProviderRuntime::nodeEventUpdate(EntityId owner, std::span<const double> inputs, double time, int kind) {
+    const auto& entry = eventNode(owner);
+    try {
+        return entry.backend->nodeEventUpdate(entry.instanceId, time, inputs, kind);
+    } catch (const CodedError& error) {
+        throw withNode(error, std::to_string(owner));
+    }
+}
+
+NodeEventResult ProviderRuntime::nodeSubstepEnd(EntityId owner, std::span<const double> inputs, double time) {
+    const auto& entry = eventNode(owner);
+    try {
+        auto result = entry.backend->nodeSubstepEnd(entry.instanceId, time, inputs);
+        if (result.took) {
+            ++substepEvents_;
+            std::lock_guard lock(substepEventsMutex_);
+            if (substepEventList_.size() < 1000) substepEventList_.emplace_back(time, owner);
+        }
+        return result;
+    } catch (const CodedError& error) {
+        throw withNode(error, std::to_string(owner));
+    }
+}
+
+bool ProviderRuntime::nodeNextEventTime(EntityId owner, double& time, bool& stepEventPending) {
+    const auto& entry = eventNode(owner);
+    try {
+        return entry.backend->nodeNextEventTime(entry.instanceId, time, stepEventPending);
+    } catch (const CodedError& error) {
+        throw withNode(error, std::to_string(owner));
+    }
 }
 
 std::optional<std::vector<std::string>> ProviderRuntime::programOutputDependencies(EntityId owner, const std::string& outputKey) const {

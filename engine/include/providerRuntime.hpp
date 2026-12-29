@@ -4,6 +4,9 @@
 
 #include "executionPlan.hpp"
 #include <memory>
+#include <atomic>
+#include <mutex>
+#include <utility>
 #include <filesystem>
 #include <string>
 #include <unordered_map>
@@ -83,6 +86,19 @@ public:
     bool suppliesJacobian(const ContributionTask& task) const override;
     bool evaluateJacobianBatch(const std::vector<const ContributionTask*>& tasks, const std::vector<std::span<const double>>& inputs,
                                double simulationTime, double stepSize, std::vector<std::vector<double>>& derivatives) override;
+    // Nodes with events' events (docs/proposals/modelExchange.md, stage 2).
+    std::size_t nodeEventIndicatorCount(EntityId owner) const override;
+    void nodeEventIndicators(EntityId owner, std::span<const double> inputs, double time, double* values) override;
+    NodeEventResult nodeEventUpdate(EntityId owner, std::span<const double> inputs, double time, int kind) override;
+    NodeEventResult nodeSubstepEnd(EntityId owner, std::span<const double> inputs, double time) override;
+    bool nodeNextEventTime(EntityId owner, double& time, bool& stepEventPending) override;
+    // How many events nodes with events took at substeps' ends under Euler, node by node, since the run started.
+    std::size_t substepEvents() const noexcept { return substepEvents_.load(); }
+    // The first thousand of them, each its time and node, in the order they were taken.
+    std::vector<std::pair<double, EntityId>> substepEventList() const {
+        std::lock_guard lock(substepEventsMutex_);
+        return substepEventList_;
+    }
     std::vector<ProgramMemoryState> programMemory() const override;
     void restoreProgramMemory(const std::vector<ProgramMemoryState>& memory, std::vector<std::string>* notes) override;
     // Every program with a clock: what it belongs to and its period, in the model's order.
@@ -127,8 +143,13 @@ private:
         ProviderBackend* backend = nullptr;
         std::uint64_t instanceId = 0;
         std::vector<NodeProviderOutputBinding> outputs;
+        std::size_t indicators = 0;
     };
+    const EventNodeEntry& eventNode(EntityId owner) const;
     std::unordered_set<std::string> eventKeys_;
+    std::atomic<std::size_t> substepEvents_{0};
+    mutable std::mutex substepEventsMutex_;
+    std::vector<std::pair<double, EntityId>> substepEventList_;
     std::unordered_map<EntityId, EventNodeEntry> eventNodes_;
     std::vector<EntityId> programOrder_;
     std::uint64_t nextInstanceId_ = 1;

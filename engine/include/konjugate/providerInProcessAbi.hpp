@@ -114,11 +114,24 @@ using KonjugateInProcessNodePortsV1Fn = const char* (*)(void* self);
 // other program exports the table and answers 0). `acceptedStep`: NodeWithEvents::acceptedStep for one instance, with its inputs at the
 // step's end in its binding order; *outcome gets bit 0 for an event asked for, bit 1 for the end of the simulation. Returns false and sets
 // lastError() on failure.
+// Appended for events (stage 2; an engine checks `size` before reading them, and refuses an FMU with events built against a smaller table):
+// `indicatorCount`, NodeWithEvents::eventIndicatorCount; `indicators`, the indicators at the time and inputs given into `values` (`count`
+// of them); `eventUpdate`, NodeWithEvents::eventUpdate with `kind` an EventUpdateKind, its outputs in the declared order into `outValues`
+// (`outValueCount`, as evaluateInstance) and *outcome bit 0 for an event taken, bit 1 for states changed, bit 2 for the end of the
+// simulation; `substepEnd`, NodeWithEvents::substepEnd, the same way; `nextEventTime`, *defined 1 with *time the next time event, bit 1 of
+// *defined for a step event pending.
 struct KonjugateInProcessNodeEventsV1 {
     std::uint32_t size;
     std::uint32_t abiVersion;
     std::int32_t (*withEvents)(void* self);
     bool (*acceptedStep)(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCount, std::int32_t* outcome);
+    std::uint32_t (*indicatorCount)(void* self);
+    bool (*indicators)(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCount, double* values, std::uint32_t count);
+    bool (*eventUpdate)(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCount, std::int32_t kind,
+                        std::int32_t* outcome, double* outValues, std::uint32_t outValueCount);
+    bool (*substepEnd)(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCount, std::int32_t* outcome,
+                       double* outValues, std::uint32_t outValueCount);
+    bool (*nextEventTime)(void* self, std::uint64_t instanceId, double* time, std::int32_t* defined);
 };
 
 using KonjugateInProcessNodeEventsV1Fn = const KonjugateInProcessNodeEventsV1* (*)();

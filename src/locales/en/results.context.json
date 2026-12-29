@@ -4,6 +4,8 @@
     "results.execution.pluginHash": "Beneath a plugin's program in the run's execution summary: the SHA-256 hash of the program's file as the run ran it, 64 hexadecimal digits in {hash}. SHA-256 is the name of the hash and stays as it is.",
     "results.execution.resets": "In the run's summary, beside the method. A reset gives a state a new value at the instant a condition becomes true.",
     "results.execution.resetsAtSubsteps": "In the run's summary under Euler, node by node. {late} is a time with its unit, 10 ms.",
+    "results.execution.fmuEventsAtSubsteps": "In the run's summary under Euler, node by node, when FMUs run in Model Exchange (integrated by Konjugate) took events (a ball's bounce, a time the FMU asked for, an input that changed). {late} is a time with its unit, 10 ms. Runge–Kutta 4, Adaptive and Stiff are method names.",
+    "results.execution.fmuEvents": "In the run's summary under Runge–Kutta 4, Adaptive or Stiff, when FMUs run in Model Exchange (integrated by Konjugate) took events (a ball's bounce, a time the FMU asked for, an input that changed), each located at the instant it happened.",
     "results.execution.kicksSummed": "In the run's summary: several kicks (resets that add, x⁺ = x + Δ) of one state at one instant were added together. {count} is how many, {state} a node and state name such as Firefly 4 · Phase, {time} a time with its unit; {instants} how many times it happened in the run.",
     "results.execution.resetsAtGlobalSteps": "In the run's summary under Euler, node by node, when relationships have resets. {late} is a time with its unit, 10 ms. Runge–Kutta 4, Adaptive and Stiff are method names.",
     "results.extent": "Each value is a simulation time with its unit, such as 2 s.",

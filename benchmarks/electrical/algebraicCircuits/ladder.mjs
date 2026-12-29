@@ -19,7 +19,9 @@ export const ladder = Object.freeze({
     largestCapacitance: 1e-5, smallestCapacitance: 1e-9
 });
 
-export const ladderCapacitance = (k, size) => ladder.largestCapacitance * (ladder.smallestCapacitance / ladder.largestCapacitance) ** (size > 1 ? (k - 1) / (size - 1) : 0);
+// Rounded to 12 significant digits: a fractional power differs in its last bit between platforms (macOS and Linux CI), and the committed
+// DiodeLadder500.mo, Konjugate's model and Julia's must hold the same numbers everywhere.
+export const ladderCapacitance = (k, size) => Number((ladder.largestCapacitance * (ladder.smallestCapacitance / ladder.largestCapacitance) ** (size > 1 ? (k - 1) / (size - 1) : 0)).toPrecision(12));
 
 export function buildLadder(size, { name = `Diode ladder, ${size} junctions` } = {}) {
     const model = createModel(name);

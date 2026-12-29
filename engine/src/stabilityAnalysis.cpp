@@ -2,6 +2,7 @@
 
 #include "stabilityAnalysis.hpp"
 #include "jacobianAssembly.hpp"
+#include "instantSystem.hpp"
 #include "konjugate/integrators/dormandPrince54.hpp"
 #include "konjugate/integrators/tsit5.hpp"
 #include "konjugate/integrators/rodas4.hpp"
@@ -551,7 +552,51 @@ std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
         if (binding.source == BindingSource::synchronizationSnapshot) return binding.valueIndex;
         return std::numeric_limits<std::size_t>::max();
     };
-    if (providers) {
+    if (providers && plan.instantSystem) {
+        // A ring of them (docs/proposals/algebraicConstraints.md): block by block, each member's row through what it reads outside the
+        // block, then the block's rows solved together, dy/dx = (I - h_y)^-1 h_x.
+        const auto& system = *plan.instantSystem;
+        for (const auto& block : system.blocks) {
+            const auto m = block.entries.size();
+            const auto memberOf = [&](std::size_t state) {
+                if (state == std::numeric_limits<std::size_t>::max() || state >= system.entryOfState.size()) return std::numeric_limits<std::size_t>::max();
+                const auto entry = system.entryOfState[state];
+                const auto found = std::find(block.entries.begin(), block.entries.end(), entry);
+                return found == block.entries.end() ? std::numeric_limits<std::size_t>::max() : static_cast<std::size_t>(found - block.entries.begin());
+            };
+            std::vector<double> direct(m * integrated.size(), 0.0);
+            std::vector<double> within(m * m, 0.0);
+            bool every = true;
+            for (std::size_t row = 0; row < m; ++row) {
+                const auto& entry = system.entries[block.entries[row]];
+                const auto& node = plan.nodes[entry.node];
+                if (!withEvents(node)) { every = false; continue; }
+                const auto& provider = *node.nodeProvider;
+                const auto& entries = derivativesOf(entry.node);
+                const auto columns = provider.bindings.size();
+                for (std::size_t binding = 0; binding < columns; ++binding) {
+                    const double derivative = entries[entry.output * columns + binding];
+                    const auto state = boundIndex(node, provider.bindings[binding]);
+                    if (derivative == 0.0 || state == std::numeric_limits<std::size_t>::max()) continue;
+                    if (const auto member = memberOf(state); member != std::numeric_limits<std::size_t>::max()) {
+                        within[row * m + member] += derivative;
+                    } else if (const auto at = integratedPosition.find(state); at != integratedPosition.end()) {
+                        direct[row * integrated.size() + at->second] += derivative;
+                    } else if (const auto chained = through.find(state); chained != through.end()) {
+                        for (std::size_t column = 0; column < integrated.size(); ++column) direct[row * integrated.size() + column] += derivative * chained->second[column];
+                    }
+                }
+            }
+            if (!every) continue;
+            if (block.newton && !solveBlockDerivatives(m, within, direct, integrated.size())) {
+                throw std::runtime_error("A loop of FMUs' outputs cannot be solved at the run's start.");
+            }
+            for (std::size_t row = 0; row < m; ++row) {
+                through[system.entries[block.entries[row]].state] = std::vector<double>(direct.begin() + static_cast<std::ptrdiff_t>(row * integrated.size()),
+                    direct.begin() + static_cast<std::ptrdiff_t>((row + 1) * integrated.size()));
+            }
+        }
+    } else if (providers) {
         for (const auto index : plan.stageValueNodes) {
             const auto& node = plan.nodes[index];
             if (!withEvents(node)) continue;

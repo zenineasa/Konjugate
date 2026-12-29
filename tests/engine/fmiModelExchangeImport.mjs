@@ -14,7 +14,7 @@
 //     in Model Exchange and at order 1 with it in Co-Simulation (x held over each step), measured from steps of 0.4, 0.2 and 0.1.
 //   - The same FMU (offering both) run in Co-Simulation and in Model Exchange, compared; a checkpoint continued to the bit; two instances.
 //   - Outputs worked out at the stages (Feedthrough's output reading Dahlquist's state), in the order of their instant dependencies whatever
-//     the file's order; a ring of them refused by name; a term on an owned state refused in words. Events: tests/engine/fmiModelExchangeEvents.mjs.
+//     the file's order; a singular ring of them (two Feedthroughs) refused by name (rings that decide their values: modelExchangeLoops.mjs); a term on an owned state refused in words. Events: tests/engine/fmiModelExchangeEvents.mjs.
 //   - A hand-authored FMI 2.0 Model Exchange FMU (fixtures/fmi2LagModelExchangeFixture.cpp, compiled here): y = c x + u worked out from
 //     its own state, read by a Konjugate state under every Stiff method (Rodas4, Rodas5P, BDF, each Jacobian's pattern holding dz'/dx through
 //     y) and by a switching condition, located inside the step; memory of its own a checkpoint must restore; a checkpoint continued with a
@@ -285,9 +285,11 @@ try {
         const b = fmuNode(2, 'PlantB', feedthrough, 'modelExchange');
         a.implementation.bindings = [{ key: 'float64ContinuousInput', kind: 'state', stateId: stateOf(b, 'float64ContinuousOutput') }];
         b.implementation.bindings = [{ key: 'float64ContinuousInput', kind: 'state', stateId: stateOf(a, 'float64ContinuousOutput') }];
+        // Each passing the other's value straight through (y = u twice): a ring the instant system solves (docs/proposals/
+        // algebraicConstraints.md, stage 1), but this one decides nothing, so its matrix I - H is singular and the run says so, naming both.
         const ring = await run(project([a, b]), { targetTime: 0.1, globalTimeStep: 0.1, outputInterval: 0.1 });
-        assert.match(ring.error ?? '', /The outputs of 'PlantA' and 'PlantB' depend instantly on each other's inputs, a loop Konjugate cannot solve yet; run one of them in Co-Simulation, or connect them through a state\./);
-        lines.push('A ring of instant outputs is refused, naming both nodes.');
+        assert.match(ring.error ?? '', /The outputs of 'PlantA' and 'PlantB' pass each other's values straight through, so nothing decides them \(at t = 0 s\)\. Put a gain, a state or another FMU in the loop, or run one of them in Co-Simulation\./);
+        lines.push('A ring of instant outputs that pass each other\'s values straight through is refused as singular, naming both nodes.');
     }
 
     // ---- Refusals in words ----------------------------------------------------------------------------------------------------------------

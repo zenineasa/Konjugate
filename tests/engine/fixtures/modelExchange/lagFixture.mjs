@@ -6,8 +6,9 @@
 // past, as its next event; stepEventAt asks for a step event at the first completed step from then and halves x there. With
 // { directional: true } (installed as version 1.0.2) its description says it gives directional derivatives (stage 4); its parameters
 // xNominal (the state's nominal), nominalAfterEvent (the nominal from the step event on, saying it changed) and derivativeError (added to
-// d der(x)/dx, a wrong derivative), speedUpAt (a time event, x' = -2 k x + u from then) and nanAbove (x' not a number above it) are in every
-// variant.
+// d der(x)/dx, a wrong derivative), speedUpAt (a time event, x' = -2 k x + u from then), nanAbove (x' not a number above it), g (the input's
+// gain in y = c x + g u, for loops: tests/engine/modelExchangeLoops.mjs), gAfterEvent (g from the step event on), outputDerivativeError (added
+// to dy/du in the directional derivatives) and gv (the gain of the second input v, y = c x + g u + gv v) are in every variant.
 
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -20,7 +21,9 @@ import { installFmuArchive } from '../../../../src/fmuPackage.mjs';
 
 const lagToken = '{konjugate-lag-model-exchange-fixture}';
 const lagIdentifier = 'fmi2LagModelExchangeFixture';
-const lagDescriptionWith = ({ chatter = false, directional = false, discrete = false } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
+// The index of v among the variables (held's is the next when v is described, else v's).
+const vIndex = (chatter) => (chatter ? 24 : 22);
+const lagDescriptionWith = ({ chatter = false, directional = false, discrete = false, second = false } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
 <fmiModelDescription fmiVersion="2.0" modelName="Lag" guid="${lagToken}" numberOfEventIndicators="${chatter ? 1 : 0}">
   <ModelExchange modelIdentifier="${lagIdentifier}" canGetAndSetFMUstate="true" canSerializeFMUstate="true"${directional ? ' providesDirectionalDerivative="true"' : ''}/>
   <ModelVariables>
@@ -42,16 +45,21 @@ const lagDescriptionWith = ({ chatter = false, directional = false, discrete = f
     <ScalarVariable name="nominalAfterEvent" valueReference="15" causality="parameter" variability="fixed"><Real start="0"/></ScalarVariable>
     <ScalarVariable name="derivativeError" valueReference="16" causality="parameter" variability="fixed"><Real start="0"/></ScalarVariable>
     <ScalarVariable name="speedUpAt" valueReference="17" causality="parameter" variability="fixed"><Real start="1e300"/></ScalarVariable>
-    <ScalarVariable name="nanAbove" valueReference="19" causality="parameter" variability="fixed"><Real start="1e300"/></ScalarVariable>${discrete ? `
+    <ScalarVariable name="nanAbove" valueReference="19" causality="parameter" variability="fixed"><Real start="1e300"/></ScalarVariable>
+    <ScalarVariable name="g" valueReference="20" causality="parameter" variability="fixed"><Real start="1"/></ScalarVariable>
+    <ScalarVariable name="outputDerivativeError" valueReference="21" causality="parameter" variability="fixed"><Real start="0"/></ScalarVariable>
+    <ScalarVariable name="gAfterEvent" valueReference="22" causality="parameter" variability="fixed"><Real start="1e300"/></ScalarVariable>
+    <ScalarVariable name="gv" valueReference="24" causality="parameter" variability="fixed"><Real start="1"/></ScalarVariable>${second ? `
+    <ScalarVariable name="v" valueReference="23" causality="input" variability="continuous"><Real start="0"/></ScalarVariable>` : ''}${discrete ? `
     <ScalarVariable name="held" valueReference="18" causality="output" variability="discrete"><Real/></ScalarVariable>` : ''}
   </ModelVariables>
   <ModelStructure>
     <Outputs>
       <Unknown index="1"/>
-      <Unknown index="3" dependencies="1 4" dependenciesKind="fixed fixed"/>
+      <Unknown index="3" dependencies="1 4${second ? ` ${vIndex(chatter)}` : ''}" dependenciesKind="fixed fixed${second ? ' fixed' : ''}"/>
       <Unknown index="7" dependencies=""/>${chatter ? `
       <Unknown index="14" dependencies=""/>` : ''}${discrete ? `
-      <Unknown index="${chatter ? 20 : 18}" dependencies=""/>` : ''}
+      <Unknown index="${vIndex(chatter) + (second ? 1 : 0)}" dependencies=""/>` : ''}
     </Outputs>
     <Derivatives><Unknown index="2" dependencies="1 4" dependenciesKind="fixed fixed"/></Derivatives>
     <InitialUnknowns>
@@ -59,7 +67,7 @@ const lagDescriptionWith = ({ chatter = false, directional = false, discrete = f
       <Unknown index="3"/>
       <Unknown index="7"/>${chatter ? `
       <Unknown index="14"/>` : ''}${discrete ? `
-      <Unknown index="${chatter ? 20 : 18}" dependencies="1" dependenciesKind="fixed"/>` : ''}
+      <Unknown index="${vIndex(chatter) + (second ? 1 : 0)}" dependencies="1" dependenciesKind="fixed"/>` : ''}
     </InitialUnknowns>
   </ModelStructure>
 </fmiModelDescription>
@@ -79,15 +87,16 @@ function compileLag(outputPath) {
 
 // Compiles Lag into `directory` and installs it into `packages`: { installed, ports }, as the card's fmuNode helper takes it. With
 // { chatter: true }, the description gives it its event indicator, chatterFrequency and eventsSeen, installed as version 1.0.1; with
-// { discrete: true }, its discrete output held (x at its last event), installed as version 1.0.3.
-export async function installLagFmu(packages, directory, { chatter = false, directional = false, discrete = false } = {}) {
+// { discrete: true }, its discrete output held (x at its last event), installed as version 1.0.3; with { second: true }, its second input v,
+// installed as version 1.0.4 (1.0.5 with { directional: true } too).
+export async function installLagFmu(packages, directory, { chatter = false, directional = false, discrete = false, second = false } = {}) {
     const libraryPath = join(directory, `${lagIdentifier}${libraryExtension()}`);
     compileLag(libraryPath);
     const archive = zipSync({
-        'modelDescription.xml': new TextEncoder().encode(lagDescriptionWith({ chatter, directional, discrete })),
+        'modelDescription.xml': new TextEncoder().encode(lagDescriptionWith({ chatter, directional, discrete, second })),
         [`binaries/${binaryDirectoryCandidates('2.0')[0]}/${lagIdentifier}${libraryExtension()}`]: new Uint8Array(await readFile(libraryPath))
     }, { level: 0 });
-    const installed = await installFmuArchive(Buffer.from(archive), { directory: packages, version: discrete ? '1.0.3' : directional ? '1.0.2' : chatter ? '1.0.1' : '1.0.0', overwrite: true });
+    const installed = await installFmuArchive(Buffer.from(archive), { directory: packages, version: second ? (directional ? '1.0.5' : '1.0.4') : discrete ? '1.0.3' : directional ? '1.0.2' : chatter ? '1.0.1' : '1.0.0', overwrite: true });
     const ports = await describeInstalledFmuPorts(packages, installed.guid, installed.version);
     return { installed, ports };
 }

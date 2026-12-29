@@ -89,6 +89,8 @@
     "results.execution.methods.tsit5": "Adattivo: Tsit5 (Tsitouras 5(4), sette stadi, quinto ordine, con una stima dell’errore di quarto ordine)",
     "results.execution.metisFailed": "Pianificazione METIS non riuscita",
     "results.execution.metisUnavailable": "METIS non disponibile",
+    "results.execution.modelExchangeLoop": "Le uscite di {names} dipendono istantaneamente l’una dall’altra; Konjugate le risolve insieme a ogni stadio (in media {tries} tentativi per soluzione).",
+    "results.execution.modelExchangeLoopAtSteps": "Le uscite di {names} dipendono istantaneamente l’una dall’altra; Konjugate le risolve insieme alla fine di ogni passo globale (in media {tries} tentativi per soluzione).",
     "results.execution.node": "Nodo {id}",
     "results.execution.nodeComputation": "Calcolo dei nodi",
     "results.execution.partitionWaiting": "Attesa delle partizioni",

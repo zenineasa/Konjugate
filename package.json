@@ -70,6 +70,7 @@
         "test:fmiModelExchangeJacobians": "npm run build:engine && node tests/engine/fmiModelExchangeJacobians.mjs",
         "test:fmiModelExchangeExport": "npm run build:engine && node tests/engine/fmiModelExchangeExport.mjs",
         "test:fmiModelExchangeExportEvents": "npm run build:engine && node tests/engine/fmiModelExchangeExportEvents.mjs",
+        "test:modelExchangeLoops": "npm run build:engine && node tests/engine/modelExchangeLoops.mjs",
         "test:foldersOutsideAscii": "npm run build:engine && node tests/engine/foldersOutsideAscii.mjs",
         "test:fmiExamples": "npm run build:engine && node tests/engine/fmiExamples.mjs",
         "test:sspImport": "npm run build:engine && node tests/engine/sspImport.mjs",

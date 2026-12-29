@@ -154,6 +154,7 @@ add_library(konjugateCore STATIC
     src/wholeModelIntegration.cpp
     src/eventLocation.cpp
     src/jacobianAssembly.cpp
+    src/instantSystem.cpp
     src/causalInference.cpp
     src/causalInferenceReport.cpp
     src/finiteDifferenceGradient.cpp
@@ -324,6 +325,13 @@ if(BUILD_TESTING)
         target_link_libraries(executionPlanTests PRIVATE ${KONJUGATE_METIS_LINK_LIBRARY})
     endif()
     add_test(NAME executionPlanTests COMMAND executionPlanTests)
+
+    add_executable(instantSystemTests
+        tests/instantSystemTests.cpp
+    )
+    target_include_directories(instantSystemTests PRIVATE include ${BOOST_INCLUDE_DIR})
+    target_link_libraries(instantSystemTests PRIVATE konjugateCore)
+    add_test(NAME instantSystemTests COMMAND instantSystemTests)
 
     add_executable(relationshipProviderTests
         tests/relationshipProviderTests.cpp
@@ -526,6 +534,7 @@ if(MSVC)
     target_compile_options(konjugateCore PRIVATE /W4 /permissive- /MP)
     if(BUILD_TESTING)
         target_compile_options(executionPlanTests PRIVATE /W4 /permissive- /MP)
+        target_compile_options(instantSystemTests PRIVATE /W4 /permissive- /MP)
         target_compile_options(relationshipProviderTests PRIVATE /W4 /permissive- /MP)
         target_compile_options(nodeProviderRuntimeTests PRIVATE /W4 /permissive- /MP)
         target_compile_options(causalInferenceTests PRIVATE /W4 /permissive- /MP)
@@ -536,6 +545,7 @@ else()
     target_compile_options(konjugateCore PRIVATE -Wall -Wextra -Wpedantic)
     if(BUILD_TESTING)
         target_compile_options(executionPlanTests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(instantSystemTests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(relationshipProviderTests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(nodeProviderRuntimeTests PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(causalInferenceTests PRIVATE -Wall -Wextra -Wpedantic)
@@ -549,6 +559,7 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(konjugateProviderWorker PRIVATE -Wno-nullability-extension -Wno-gcc-compat)
     if(BUILD_TESTING)
         target_compile_options(executionPlanTests PRIVATE -Wno-nullability-extension -Wno-gcc-compat)
+        target_compile_options(instantSystemTests PRIVATE -Wno-nullability-extension -Wno-gcc-compat)
         target_compile_options(relationshipProviderTests PRIVATE -Wno-nullability-extension -Wno-gcc-compat)
         target_compile_options(nodeProviderRuntimeTests PRIVATE -Wno-nullability-extension -Wno-gcc-compat)
         target_compile_options(causalInferenceTests PRIVATE -Wno-nullability-extension -Wno-gcc-compat)

@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "executionPlan.hpp"
+#include "instantSystem.hpp"
 #include "fittedParts.hpp"
 #include <cstdio>
 #include "computeClock.hpp"
@@ -2665,7 +2666,8 @@ void refuseTermsOnEventNodeStates(const ExecutionPlan& plan) {
 
 }
 
-std::vector<std::size_t> stageValueOrder(const ExecutionPlan& plan) {
+std::vector<std::size_t> stageValueOrder(const ExecutionPlan& plan, bool* ring) {
+    if (ring) *ring = false;
     struct Entry {
         std::size_t node = 0;
         std::size_t output = 0;
@@ -2714,20 +2716,10 @@ std::vector<std::size_t> stageValueOrder(const ExecutionPlan& plan) {
         for (const auto next : after[entry]) if (--waiting[next] == 0) ready.push_back(next);
     }
     if (std::find(placed.begin(), placed.end(), 0) != placed.end()) {
-        std::vector<std::string> names;
-        for (std::size_t entry = 0; entry < entries.size(); ++entry) {
-            if (placed[entry]) continue;
-            const auto name = "'" + eventNodeName(*plan.nodes[entries[entry].node].nodeProvider) + "'";
-            if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
-        }
-        std::string joined;
-        for (std::size_t index = 0; index < names.size(); ++index) {
-            joined += index == 0 ? "" : index + 1 == names.size() ? " and " : ", ";
-            joined += names[index];
-        }
-        throw CodedError("modelExchangeRing", "The outputs of " + joined + " depend instantly on each other's inputs, a loop Konjugate cannot solve yet; "
-            "run one of them in Co-Simulation, or connect them through a state.",
-            MessageArguments().text("nodes", joined).number("nodesCount", static_cast<double>(names.size())));
+        // A ring: solved at every stage by the instant system (docs/proposals/algebraicConstraints.md), in its order.
+        if (ring) *ring = true;
+        const auto system = compileInstantSystem(plan);
+        return system ? system->nodeOrder : order;
     }
     return order;
 }
@@ -3199,7 +3191,20 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
             binding.valueIndex = found->second;
         }
     }
-    plan.stageValueNodes = stageValueOrder(plan);
+    bool stageValueRing = false;
+    plan.stageValueNodes = stageValueOrder(plan, &stageValueRing);
+    // A ring of them (docs/proposals/algebraicConstraints.md, stage 1): the instant system, solved by Newton at every stage; its nodes'
+    // gradients left to differences. A model without one keeps no instant system and today's path.
+    if (stageValueRing) {
+        plan.instantSystem = compileInstantSystem(plan);
+        if (plan.instantSystem) {
+            plan.stageValueNodes = plan.instantSystem->nodeOrder;
+            for (const auto& block : plan.instantSystem->blocks) {
+                if (!block.newton) continue;
+                for (const auto node : block.nodes) plan.nodes[node].nodeProvider->inLoop = true;
+            }
+        }
+    }
 
     std::shared_ptr<NodeResets> relationshipResets;
     // An array member's resets, while one is compiled for its array (below), rather than the plan's.

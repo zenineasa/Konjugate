@@ -33,6 +33,8 @@
     "engine.failure.resetStateInvalid.program": "A node whose program or FMU owns its states cannot have resets.",
     "engine.failure.resetStateInvalid.programEnd": "A relationship's reset cannot set a state of a node whose program or FMU owns its states.",
     "engine.failure.resetStateInvalid.relationshipMissing": "A reset of relationship {node} sets a state its end does not have.",
+    "engine.failure.modelExchangeLoopDidNotConverge": "At t = {time} s the outputs of {nodes} could not be made to agree: {output} was still {residual} off after {tries, plural, one {# try} other {# tries}}. The FMUs may have no consistent outputs here; try smaller steps, or run one of them in Co-Simulation.",
+    "engine.failure.modelExchangeLoopSingular": "The outputs of {nodes} pass each other's values straight through, so nothing decides them (at t = {time} s). Put a gain, a state or another FMU in the loop, or run one of them in Co-Simulation.",
     "engine.failure.modelExchangeRing": "The outputs of {nodes} depend instantly on each other's inputs, a loop Konjugate cannot solve yet; run one of them in Co-Simulation, or connect them through a state.",
     "engine.failure.modelExchangeStateTerm": "The states of {node} are worked out by its FMU, integrated by Konjugate (Model Exchange): no relationship or term may change them. Remove the term, or run the FMU in Co-Simulation.",
     "engine.failure.modelExchangeEventsEndless": "The FMUs integrated by Konjugate kept taking events at {time} s for {rounds} rounds, each changing what the next reads, so the run stopped. Look at what their inputs read there: a reset or another FMU that changes it at every event keeps the instant going.",

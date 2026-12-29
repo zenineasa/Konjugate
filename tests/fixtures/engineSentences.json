@@ -3384,6 +3384,62 @@
      "number": 2.123456789
     }
    ]
+  },
+  {
+   "code": "modelExchangeLoopSingular",
+   "message": "The outputs of 'Plant' and 'Gain' pass each other's values straight through, so nothing decides them (at t = 0 s). Put a gain, a state or another FMU in the loop, or run one of them in Co-Simulation.",
+   "arguments": [
+    {
+     "name": "nodes",
+     "text": "'Plant'"
+    },
+    {
+     "name": "nodes",
+     "text": "'Gain'"
+    },
+    {
+     "name": "nodesCount",
+     "number": 2
+    },
+    {
+     "name": "time",
+     "number": 0
+    }
+   ]
+  },
+  {
+   "code": "modelExchangeLoopDidNotConverge",
+   "message": "At t = 0.015625 s the outputs of 'Plant' and 'Gain' could not be made to agree: 'Plant'.y was still 0.03125 off after 1 try. The FMUs may have no consistent outputs here; try smaller steps, or run one of them in Co-Simulation.",
+   "arguments": [
+    {
+     "name": "nodes",
+     "text": "'Plant'"
+    },
+    {
+     "name": "nodes",
+     "text": "'Gain'"
+    },
+    {
+     "name": "nodesCount",
+     "number": 2
+    },
+    {
+     "name": "time",
+     "number": 0.015625
+    },
+    {
+     "name": "output",
+     "text": "'Plant'.y"
+    },
+    {
+     "name": "residual",
+     "number": 0.03125
+    },
+    {
+     "name": "tries",
+     "number": 1
+    }
+   ]
   }
  ]
 }

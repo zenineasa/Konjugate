@@ -127,6 +127,7 @@
     "tuning.gradientReason.methodNotDifferentiated": "o modelo usa {method}, cujos passos ainda não são derivados",
     "tuning.gradientReason.modelExchangeDiscrete": "uma saída discreta de uma FMU muda em seus eventos, cujos saltos ainda não são derivados",
     "tuning.gradientReason.modelExchangeEvents": "uma FMU tem indicadores de evento, cujos instantes de evento ainda não são derivados",
+    "tuning.gradientReason.modelExchangeLoop": "as saídas de FMUs dependem instantaneamente umas das outras, um laço que o gradiente ainda não acompanha",
     "tuning.gradientReason.modelExchangeStart": "uma FMU calcula seus estados no início a partir de seus próprios valores e de suas entradas, o que não é derivado",
     "tuning.gradientReason.nodeProgram": "um nó é um programa ou uma FMU, que não dá derivadas",
     "tuning.gradientReason.notDifferentiable": "uma equação usa uma operação que não pode ser derivada",

@@ -127,6 +127,7 @@
     "tuning.gradientReason.methodNotDifferentiated": "模型使用 {method}，其步尚未求导",
     "tuning.gradientReason.modelExchangeDiscrete": "某个 FMU 的离散输出在其事件处改变，其跳变尚未求导",
     "tuning.gradientReason.modelExchangeEvents": "某个 FMU 有事件指示函数，其事件时刻尚未求导",
+    "tuning.gradientReason.modelExchangeLoop": "FMU 的输出瞬时相互依赖，形成梯度尚未跟随的回路",
     "tuning.gradientReason.modelExchangeStart": "某个 FMU 在开始时由其自身的值和输入求出其状态，这一步不求导",
     "tuning.gradientReason.nodeProgram": "某个节点是程序或 FMU，不给出导数",
     "tuning.gradientReason.notDifferentiable": "某个方程使用了无法求导的运算",

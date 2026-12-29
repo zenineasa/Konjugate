@@ -7,6 +7,8 @@
 #   - "euler": OMSimulator's explicit Euler, fixed step `step`;
 #   - "cvode": CVODE at relative tolerance 1e-5, OMSimulator's step settings otherwise (its CVODE fails at once, flag -3, at 1e-6 or tighter on
 #     these FMUs, whatever the step settings).
+# A case may also say "relativeTolerance" (CVODE's, instead of 1e-5) and "algLoopSolver" ("kinsol" or "fixedpoint": how OMSimulator
+# solves an algebraic loop between components, given as its --algLoopSolver option; tests/engine/modelExchangeLoops.mjs).
 # Each run records the named variables (paths of names inside the system: component, variable) at every `interval` from 0 to `stop`, read
 # with getValue after stepUntil, so the doubles are OMSimulator's own, not a result file's printed digits.
 #
@@ -23,19 +25,21 @@ import os
 import sys
 import traceback
 
-from OMSimulator import SSP, CRef
+from OMSimulator import SSP, CRef, Capi
 
 
 def run(case):
     temp = os.path.join(case['work'], case['name'] + '-' + case['solver'])
     os.makedirs(temp, exist_ok=True)
+    if case.get('algLoopSolver'):
+        Capi.setCommandLineOption('--algLoopSolver=' + case['algLoopSolver'])
     model = SSP(case['ssp'], temp_dir=temp)
     system = str(model.activeVariant.system.name)
     solver = {'name': 'konjugateCheck', 'method': case['solver']}
     if case['solver'] == 'euler':
         solver['fixedStepSize'] = case['step']
     else:
-        solver.update({'relativeTolerance': 1e-5})
+        solver.update({'relativeTolerance': case.get('relativeTolerance', 1e-5)})
     model.newSolver(solver)
     for component in case['exchange']:
         model.setSolver(CRef(system, component), 'konjugateCheck')

@@ -857,6 +857,41 @@ std::vector<std::vector<std::size_t>> stageReads(const ExecutionPlan& plan, cons
             const auto& node = plan.nodes[index];
             for (const auto& output : node.nodeProvider->outputs) if (output.stageValue) stageValue[node.stateIndexes.at(output.stateIndex)] = 1;
         }
+        // A ring of them (docs/proposals/algebraicConstraints.md): each one reads, through the ring, every state any of its members reads, so
+        // the states each reads are gathered by a walk through the outputs it reaches, each once.
+        if (plan.instantSystem) {
+            std::vector<std::vector<std::size_t>> through(reads.size());
+            std::vector<unsigned char> walked(reads.size(), 0);
+            std::vector<std::size_t> stack;
+            for (std::size_t state = 0; state < reads.size(); ++state) {
+                if (!stageValue[state]) continue;
+                std::fill(walked.begin(), walked.end(), 0);
+                stack.assign(1, state);
+                walked[state] = 1;
+                while (!stack.empty()) {
+                    const auto at = stack.back();
+                    stack.pop_back();
+                    for (const auto read : reads[at]) {
+                        if (!stageValue[read]) {
+                            through[state].push_back(read);
+                        } else if (!walked[read]) {
+                            walked[read] = 1;
+                            stack.push_back(read);
+                        }
+                    }
+                }
+            }
+            for (std::size_t state = 0; state < reads.size(); ++state) {
+                if (stageValue[state]) continue;
+                std::vector<std::size_t> result;
+                for (const auto read : reads[state]) {
+                    if (!stageValue[read]) result.push_back(read);
+                    else result.insert(result.end(), through[read].begin(), through[read].end());
+                }
+                reads[state] = std::move(result);
+            }
+            for (std::size_t state = 0; state < reads.size(); ++state) if (stageValue[state]) reads[state] = std::move(through[state]);
+        }
         std::vector<unsigned char> expanded(reads.size(), 0);
         const auto expand = [&](auto&& self, std::size_t state) -> void {
             if (expanded[state]) return;

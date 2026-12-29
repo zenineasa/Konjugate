@@ -145,6 +145,7 @@ test('the result says what searched and with which gradient: the automatic choic
     assert.equal(gradientReasonText('modelExchangeEvents'), "an FMU has event indicators, whose events' instants are not differentiated yet");
     assert.equal(gradientReasonText('modelExchangeStart'), 'an FMU works out its states at the start, from its own values and its inputs, which is not differentiated');
     assert.equal(gradientReasonText('modelExchangeDiscrete'), "an FMU's discrete output changes at its events, whose jumps are not differentiated yet");
+    assert.equal(gradientReasonText('modelExchangeLoop'), "FMUs' outputs depend instantly on each other, a loop the gradient does not follow yet");
     // A search that takes no gradient, chosen by the person, says nothing more; an unknown reason is said generally.
     assert.equal(gradientText({ backend: 'nlopt-bobyqa', gradient: 'none' }, name), '');
     assert.equal(gradientReasonText('somethingNew'), 'the model does not allow exact ones');

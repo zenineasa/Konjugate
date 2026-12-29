@@ -127,6 +127,7 @@
     "tuning.gradientReason.methodNotDifferentiated": "das Modell mit {method} rechnet, dessen Schritte noch nicht abgeleitet werden",
     "tuning.gradientReason.modelExchangeDiscrete": "ein diskreter Ausgang einer FMU sich bei ihren Ereignissen ändert, deren Sprünge noch nicht abgeleitet werden",
     "tuning.gradientReason.modelExchangeEvents": "eine FMU Ereignisindikatoren hat, deren Ereigniszeitpunkte noch nicht abgeleitet werden",
+    "tuning.gradientReason.modelExchangeLoop": "die Ausgänge von FMUs unmittelbar voneinander abhängen, eine Schleife, der der Gradient noch nicht folgt",
     "tuning.gradientReason.modelExchangeStart": "eine FMU ihre Zustände beim Start aus ihren eigenen Werten und ihren Eingängen bestimmt, was nicht abgeleitet wird",
     "tuning.gradientReason.nodeProgram": "ein Knoten ein Programm oder eine FMU ist, die keine Ableitungen liefert",
     "tuning.gradientReason.notDifferentiable": "eine Gleichung eine Operation verwendet, die sich nicht ableiten lässt",

@@ -480,7 +480,7 @@ test('a node running its FMU in Model Exchange resolves to a node with events: i
     await withLagFmu(async (directory, installed) => {
         const ports = await describeInstalledFmuPorts(directory, installed.guid, installed.version);
         assert.deepEqual(ports.interfaces, ['coSimulation', 'modelExchange']);
-        assert.deepEqual(ports.modelExchange, { continuousStates: [{ key: 'x', name: 'x', start: 1, outputKey: 'x' }], numberOfEventIndicators: 0 });
+        assert.deepEqual(ports.modelExchange, { continuousStates: [{ key: 'x', name: 'x', start: 1, outputKey: 'x' }], numberOfEventIndicators: 0, instantInputs: { y: ['u'] } });
         const resolved = await resolveFmiSource(lagImplementation(installed), directory);
         assert.equal(resolved.kind, 'cpp');
         assert.equal(resolved.withEvents, true);

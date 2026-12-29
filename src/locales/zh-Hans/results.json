@@ -89,6 +89,8 @@
     "results.execution.methods.tsit5": "自适应：Tsit5（Tsitouras 5(4)，七个阶段，五阶，带四阶误差估计）",
     "results.execution.metisFailed": "METIS 规划失败",
     "results.execution.metisUnavailable": "METIS 不可用",
+    "results.execution.modelExchangeLoop": "{names} 的输出瞬时相互依赖；Konjugate 在每个阶段将它们一起求解（平均每次求解迭代 {tries} 次）。",
+    "results.execution.modelExchangeLoopAtSteps": "{names} 的输出瞬时相互依赖；Konjugate 在每个全局时间步结束时将它们一起求解（平均每次求解迭代 {tries} 次）。",
     "results.execution.node": "节点 {id}",
     "results.execution.nodeComputation": "节点计算",
     "results.execution.partitionWaiting": "分区等待",

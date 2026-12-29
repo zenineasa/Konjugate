@@ -4302,7 +4302,10 @@ const sspExportSummary = (plan) => ({
     componentCuts: plan.componentCuts ?? 0,
     // Components another tool integrates itself (docs/proposals/modelExchange.md, open question 3): the dialog says the promise of Konjugate's
     // numbers does not cover them.
-    modelExchange: plan.modelExchange ?? []
+    modelExchange: plan.modelExchange ?? [],
+    // Rings of those components whose outputs depend instantly on each other (docs/proposals/algebraicConstraints.md, stage 1): a tool
+    // running the system must solve each as a loop.
+    modelExchangeLoops: plan.modelExchangeLoops ?? []
 });
 ipcMain.handle('projectSspExportCheck', async (_event, { document, name = 'Model', fmiVersion = '2.0', stopTime = null, componentFmus = false }) => { // i18n-ignore: the SSP's file and model name when none is given, a name inside the package
     const plan = await checkSspExport(document, { fmuDirectory: join(app.getPath('userData'), 'packages'), name, sspVersion: '2.0', fmiVersion: fmiVersion === '3.0' ? '3.0' : '2.0', stopTime, componentFmus: componentFmus === true });

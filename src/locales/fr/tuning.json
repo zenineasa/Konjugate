@@ -127,6 +127,7 @@
     "tuning.gradientReason.methodNotDifferentiated": "le modèle utilise {method}, dont les pas ne sont pas encore dérivés",
     "tuning.gradientReason.modelExchangeDiscrete": "une sortie discrète d’une FMU change à ses événements, dont les sauts ne sont pas encore dérivés",
     "tuning.gradientReason.modelExchangeEvents": "une FMU a des indicateurs d’événements, dont les instants des événements ne sont pas encore dérivés",
+    "tuning.gradientReason.modelExchangeLoop": "les sorties de FMU dépendent instantanément les unes des autres, une boucle que le gradient ne suit pas encore",
     "tuning.gradientReason.modelExchangeStart": "une FMU calcule ses états au départ à partir de ses propres valeurs et de ses entrées, ce qui n’est pas dérivé",
     "tuning.gradientReason.nodeProgram": "un nœud est un programme ou une FMU, qui ne donne pas de dérivées",
     "tuning.gradientReason.notDifferentiable": "une équation emploie une opération qui ne se dérive pas",

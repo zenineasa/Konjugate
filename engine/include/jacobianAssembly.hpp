@@ -67,6 +67,22 @@ struct StageValueLink {
     std::vector<std::size_t> into;
 };
 
+// A ring of such outputs (an instant system's Newton block, docs/proposals/algebraicConstraints.md): its chains (`size` from `firstChain`,
+// sharing their columns) take their links from outside it first, then are solved together, dy/dx = (I - h_y)^-1 h_x, before link
+// `afterLink`; `within` lists its derivatives by its own members, each the chain's node's derivative by binding `binding` reading member
+// `column`, added into (row, column) of h_y.
+struct StageValueBlockSolve {
+    struct Within {
+        std::size_t row = 0;
+        std::size_t column = 0;
+        std::size_t binding = 0;
+    };
+    std::size_t firstChain = 0;
+    std::size_t size = 0;
+    std::size_t afterLink = 0;
+    std::vector<Within> within;
+};
+
 // What is worked out exactly, compiled once from the stage terms (after event location has made their conditions read latches).
 struct JacobianPlan {
     // Per position: whether its column is exact.
@@ -86,6 +102,7 @@ struct JacobianPlan {
     std::vector<StageValueChain> chains;
     std::vector<StageValueLink> links;
     std::vector<std::size_t> chainOfState;
+    std::vector<StageValueBlockSolve> blockSolves;
     std::size_t nodeSuppliedTerms = 0;
 };
 

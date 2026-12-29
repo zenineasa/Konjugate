@@ -5,6 +5,8 @@
     "engine.failure.fittedInputOutOfRange.part": "节点 {part} 的自身部分的拟合版本的输入“{input}”在 t = {time} s 时为 {value}，超出了拟合所用的范围 {minimum} 到 {maximum}。",
     "engine.failure.fittedInputOutOfRange.relationship": "关系 {part} 的拟合版本的输入“{input}”在 t = {time} s 时为 {value}，超出了拟合所用的范围 {minimum} 到 {maximum}。",
     "engine.failure.modelExchangeEventsEndless": "由 Konjugate 积分的 FMU 在 {time} s 处连续 {rounds} 轮不断触发事件，每一轮都改变下一轮读取的值，因此仿真已停止。请查看它们的输入在该时刻读取了什么：如果某个重置或另一个 FMU 在每次事件时都改变该值，这一时刻就永远无法结束。",
+    "engine.failure.modelExchangeLoopDidNotConverge": "在 t = {time} s 时无法使 {nodes} 的输出彼此一致：尝试 {tries, plural, other {# 次}}后，{output} 仍相差 {residual}。这些 FMU 在此处可能没有相容的输出；请尝试更小的时间步，或以 Co-Simulation 方式运行其中一个。",
+    "engine.failure.modelExchangeLoopSingular": "{nodes} 的输出原样传递彼此的值，因此没有任何东西决定它们（t = {time} s）。请在回路中加入一个增益、一个状态或另一个 FMU，或以 Co-Simulation 方式运行其中一个。",
     "engine.failure.modelExchangeRing": "{nodes} 的输出瞬时依赖于彼此的输入，Konjugate 尚无法求解这种回路；请以 Co-Simulation 方式运行其中一个，或通过一个状态连接它们。",
     "engine.failure.modelExchangeStateTerm": "{node} 的状态由其 FMU 计算，并由 Konjugate 积分（Model Exchange）：任何关系或项都不能改变它们。请删除该项，或以 Co-Simulation 方式运行该 FMU。",
     "engine.failure.nodeProgramCouldNotStart": "{node} 的程序无法启动：{reason}",

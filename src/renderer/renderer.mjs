@@ -10252,6 +10252,14 @@ function renderExecutionSummary() {
             ? t('results.execution.fmuEventsAtSubsteps', { count: exchangeEvents.taken ?? 0, late: formatResultTime(Number(exchangeEvents.latestSubstep) || 0) })
             : t('results.execution.fmuEvents', { count: exchangeEvents.taken ?? 0 }));
     }
+    // Rings of FMU outputs solved together (docs/proposals/algebraicConstraints.md, stage 1): whose, and how many Newton tries a solve took
+    // on average; under Euler, node by node, solved at each global step's end.
+    const exchangeLoops = activeResult.modelExchangeLoops;
+    if (exchangeLoops?.loops?.length) {
+        const names = [...new Set(exchangeLoops.loops.flatMap((loop) => loop.nodeIds ?? []))].map(nodeName);
+        const tries = localizedNumber(Number(exchangeLoops.solves) > 0 ? Number(exchangeLoops.iterations) / Number(exchangeLoops.solves) : 0, { maximumFractionDigits: 1 });
+        methodLines.push(t(exchangeLoops.atGlobalSteps ? 'results.execution.modelExchangeLoopAtSteps' : 'results.execution.modelExchangeLoop', { names: shownNames(names), tries }));
+    }
     const omittedArrays = activeResult.omittedArrayParts ?? [];
     if (omittedArrays.length) {
         methodLines.push(t('results.execution.arrayPartsOmitted', {
@@ -12668,6 +12676,9 @@ async function refreshSspExportCheck() {
     // step below gives Konjugate's numbers for the others only.
     const modelExchange = checked.modelExchange ?? [];
     const modelExchangeAt = modelExchange.length ? lines.push(t('dialogs.exportCode.sspModelExchange', { count: modelExchange.length, names: joinList(modelExchange) })) - 1 : -1;
+    // Rings of them whose outputs depend instantly on each other (docs/proposals/algebraicConstraints.md, stage 1): written as they are,
+    // the system's meaning, and the tool running it must solve each loop.
+    for (const names of checked.modelExchangeLoops ?? []) lines.push(t('dialogs.exportCode.sspModelExchangeLoop', { names: formatList(names.map((name) => t('common.quoted', { text: name }))) }));
     // Components as their own FMUs: which FMUs, for which instances, and the cuts they add, each a one-step delay (docs/proposals/ssp.md,
     // Same numbers as Konjugate).
     const componentLines = [];

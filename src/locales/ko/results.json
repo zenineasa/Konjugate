@@ -89,6 +89,8 @@
     "results.execution.methods.tsit5": "적응형: Tsit5(Tsitouras 5(4), 7단계, 5차, 4차 오차 추정)",
     "results.execution.metisFailed": "METIS 계획 실패",
     "results.execution.metisUnavailable": "METIS 사용 불가",
+    "results.execution.modelExchangeLoop": "{names}의 출력이 서로에 즉시 의존합니다. Konjugate는 이를 매 단계마다 함께 풉니다(풀이 한 번에 평균 {tries}회 반복).",
+    "results.execution.modelExchangeLoopAtSteps": "{names}의 출력이 서로에 즉시 의존합니다. Konjugate는 이를 각 전역 시간 스텝이 끝날 때마다 함께 풉니다(풀이 한 번에 평균 {tries}회 반복).",
     "results.execution.node": "노드 {id}",
     "results.execution.nodeComputation": "노드 계산",
     "results.execution.partitionWaiting": "파티션 대기",

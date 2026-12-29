@@ -19,7 +19,7 @@ import { readSspArchive } from '../src/sspPackage.mjs';
 import { importSspSystem, sspProjectDocument } from '../src/sspImport.mjs';
 import { normalizeSspImport, normalizeSspKept } from '../src/sspImportRecord.mjs';
 import { settingRelationship } from '../src/boxPorts.mjs';
-import { assembleSspPackage, dottedNames, partNameOf, planSspExport, settingTransformOf, sspReadme, sspUnitOf, transformationFor } from '../src/sspExport.mjs';
+import { assembleSspPackage, dottedNames, modelExchangeRings, partNameOf, planSspExport, settingTransformOf, sspReadme, sspUnitOf, transformationFor } from '../src/sspExport.mjs';
 import { compareSspRuns, sspStateAliases, sspStateNames } from '../src/fmuComparison.mjs';
 import { includedProjectPath, includedRecordPath, packageFmuAttachments, readIncludedProject } from '../src/sspIncludedProject.mjs';
 import { instancePorts } from '../src/components.mjs';
@@ -297,6 +297,53 @@ test('FMU nodes, root ports, exposed parameters and the part Konjugate builds in
     assert.deepEqual(planSspExport(document, { fmuPorts: portsFrom(fmus), sspVersion: '1.0' }).problems.map((problem) => problem.key), ['sspExport.problem.needs2']);
     // An FMU the library does not have is said by name.
     assert.deepEqual(planSspExport(document, { fmuPorts: () => null }).problems, [{ key: 'sspExport.problem.fmuMissing', values: { name: 'Plant' } }]);
+    if (schemaSkip) return t.skip(schemaSkip);
+    await assertPlanValid(plan);
+});
+
+test('A ring of Model Exchange components whose outputs depend instantly on each other is written as it is, the plan and the Readme saying a tool must solve the loop (docs/proposals/algebraicConstraints.md, stage 1)', async (t) => {
+    // A plant x' = -x + u, y = x + u / 2 (y depends on u at the same instant) and a controller u = k (r - y) (u depends on r and y).
+    const plant = describedFmu('LoopPlant', ['u'], ['y'], { fmiVersion: '2.0' });
+    plant.ports.interfaces = ['modelExchange'];
+    plant.ports.modelExchange = { continuousStates: [{ key: 'x', name: 'x', start: 0 }], numberOfEventIndicators: 0, instantInputs: { y: ['u'] } };
+    const controller = describedFmu('LoopController', ['r', 'y'], ['u'], { fmiVersion: '2.0' });
+    controller.ports.interfaces = ['modelExchange'];
+    controller.ports.modelExchange = { continuousStates: [], numberOfEventIndicators: 0, instantInputs: { u: ['r', 'y'] } };
+    const fmus = new Map([['LoopPlant', plant], ['LoopController', controller]]);
+    const node = (id, name, fmu, states, outputs, bindings) => ({
+        id, name, position: [id * 4, 0, 0], sourceTerms: [], states: states.map(([stateId, symbol, kind]) => ({ id: stateId, name: symbol, symbol, initialValue: 0, unit: '', kind })),
+        implementation: { kind: 'fmi', fmuId: fmu.guid, fmuVersion: fmu.version, fmuSha256: fmu.ports.about.archiveSha256, interface: 'modelExchange', bindings, outputs,
+            states: fmu === plant ? [{ key: 'x', stateId: 2 }] : [] }
+    });
+    const documentWith = (plantBindings) => ({
+        format: 'konjugate', version: 1, requires: ['fmiModelExchange'], metadata: { units: 'SI' },
+        runConfigurations: [{ id: 50, name: 'Run', globalTimeStep: 0.01, outputInterval: 0.01, targetTime: 1 }], activeRunConfigurationId: 50,
+        nodes: [
+            node(1, 'Plant', plant, [[2, 'x', 'rate'], [3, 'y', 'update']], [{ key: 'y', stateId: 3 }], plantBindings),
+            node(10, 'Controller', controller, [[11, 'u', 'update']], [{ key: 'u', stateId: 11 }], [{ key: 'r', kind: 'value', value: 1 }, { key: 'y', kind: 'state', nodeId: 1, stateId: 3 }])
+        ],
+        edges: []
+    });
+    const ring = documentWith([{ key: 'u', kind: 'state', nodeId: 10, stateId: 11 }]);
+    const plan = planSspExport(ring, { name: 'Loop', fmuPorts: portsFrom(fmus) });
+    assert.deepEqual(plan.problems, []);
+    assert.deepEqual(plan.modelExchangeLoops, [['Plant', 'Controller']], 'The plan names the ring.');
+    assert.deepEqual(ssdOf(plan).system.connections.map((connection) => [connection.startElement, connection.startConnector, connection.endElement, connection.endConnector]).sort(),
+        [['Controller', 'u', 'Plant', 'u'], ['Plant', 'y', 'Controller', 'y']], 'Both connections are written, the loop as it is.');
+    assert.match(sspReadme(plan), /The outputs of 'Plant' and 'Controller' depend instantly on each other: a tool running this system must solve that loop \(OMSimulator does\)\./);
+    // The plant's u read from nothing: no ring, nothing said.
+    const open = planSspExport(documentWith([]), { name: 'Loop', fmuPorts: portsFrom(fmus) });
+    assert.deepEqual(open.modelExchangeLoops, []);
+    assert.doesNotMatch(sspReadme(open), /depend instantly/);
+    // A ring through an output that does not depend on the input reading it is no loop: y depending on x alone.
+    const throughState = new Map([['LoopPlant', { ...plant, ports: { ...plant.ports, modelExchange: { ...plant.ports.modelExchange, instantInputs: { y: [] } } } }], ['LoopController', controller]]);
+    assert.deepEqual(modelExchangeRings(ring.nodes, portsFrom(throughState)), []);
+    // Three in a ring, and a self loop, named in the nodes' order.
+    const portsOf = (instant) => () => ({ modelExchange: { instantInputs: instant } });
+    const three = [1, 2, 3].map((id) => ({ id, implementation: { outputs: [{ key: 'y', stateId: id * 10 }], bindings: [{ key: 'u', kind: 'state', stateId: (id % 3 + 1) * 10 }] } }));
+    assert.deepEqual(modelExchangeRings(three, portsOf({ y: ['u'] })).map((nodes) => nodes.map((entry) => entry.id)), [[1, 2, 3]]);
+    const self = [{ id: 7, implementation: { outputs: [{ key: 'y', stateId: 70 }], bindings: [{ key: 'u', kind: 'state', stateId: 70 }] } }];
+    assert.deepEqual(modelExchangeRings(self, portsOf({ y: ['u'] })).map((nodes) => nodes.map((entry) => entry.id)), [[7]]);
     if (schemaSkip) return t.skip(schemaSkip);
     await assertPlanValid(plan);
 });

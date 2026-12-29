@@ -45,7 +45,10 @@ const special = {
     // A fitted part's input out of its range stops a run in the numbers of the finding it gives otherwise: six significant digits.
     'engine.failure.fittedInputOutOfRange': { digits: 6 },
     // An FMU's derivatives against its finite differences (Model Exchange, stage 4): how far apart, and how many times their bound, to two.
-    'engine.finding.modelExchangeDerivativesDiffer': { digits: 2 }
+    'engine.finding.modelExchangeDerivativesDiffer': { digits: 2 },
+    // A loop of FMU outputs (docs/proposals/algebraicConstraints.md, stage 1): its time and residual to six, as the engine writes them.
+    'engine.failure.modelExchangeLoopDidNotConverge': { digits: 6 },
+    'engine.failure.modelExchangeLoopSingular': { digits: 6 }
 };
 // For every run failure: a program's owner taken apart, its inputs listed as they are, numbers to ten significant digits, as the
 // engine writes a run's.

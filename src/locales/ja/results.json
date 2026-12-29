@@ -89,6 +89,8 @@
     "results.execution.methods.tsit5": "適応型：Tsit5（Tsitouras 5(4)、7 段、5 次、4 次の誤差推定付き）",
     "results.execution.metisFailed": "METIS による計画に失敗",
     "results.execution.metisUnavailable": "METIS を利用できません",
+    "results.execution.modelExchangeLoop": "{names} の出力は互いに瞬時に依存しています。Konjugate はそれらを各段でまとめて解きます（1 回の求解あたり平均 {tries} 回の反復）。",
+    "results.execution.modelExchangeLoopAtSteps": "{names} の出力は互いに瞬時に依存しています。Konjugate はそれらを各グローバルタイムステップの終わりにまとめて解きます（1 回の求解あたり平均 {tries} 回の反復）。",
     "results.execution.node": "ノード {id}",
     "results.execution.nodeComputation": "ノードの計算",
     "results.execution.partitionWaiting": "パーティションの待ち",

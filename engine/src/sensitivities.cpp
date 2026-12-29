@@ -1,6 +1,7 @@
 /* Copyright © 2026 Zenin Easa Panthakkalakath */
 
 #include "sensitivities.hpp"
+#include "instantSystem.hpp"
 #include "jacobianAssembly.hpp"
 #include "konjugate/integrators/bdf.hpp"
 #include "konjugate/integrators/rodas4.hpp"
@@ -91,6 +92,11 @@ ProgramTermRule programTermRule(const IntegrationSettings& integration, const Pr
 NodeProgramRule nodeProgramRule(const ProviderEvaluator* providers) {
     return [providers](const NodeExecutionPlan& node) -> std::optional<GradientLimitation> {
         if (!node.nodeProvider || !node.nodeProvider->withEvents) return GradientLimitation{"nodeProgram", "a node is a program or an FMU, which gives no derivatives", {}};
+        // A ring of FMU outputs solved at every stage (docs/proposals/algebraicConstraints.md): its derivatives need the implicit function
+        // theorem, built in stage 4.
+        if (node.nodeProvider->inLoop) {
+            return GradientLimitation{"modelExchangeLoop", "FMUs' outputs depend instantly on each other, a loop the gradient does not follow yet", {}};
+        }
         if (providers && providers->nodeEventIndicatorCount(node.nodeId) > 0) {
             return GradientLimitation{"modelExchangeEvents", "an FMU has event indicators, whose events' instants are not differentiated yet", {}};
         }
@@ -734,7 +740,7 @@ void SensitivityTracker::stageTangent(double time, const StateValues& givenState
 bool SensitivityTracker::staged(double time, const StateValues& states, StateValues& staged) const {
     if (plan_.stageValueNodes.empty() || !providers_ || !liveParameterValues_ || !activeSchedules_) return false;
     staged = states;
-    applyStageValues(plan_, staged, *liveParameterValues_, *activeSchedules_, time, providers_);
+    applyInstantSystem(plan_, staged, *liveParameterValues_, *activeSchedules_, time, providers_);
     return true;
 }
 

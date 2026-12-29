@@ -133,6 +133,7 @@
     "dialogs.exportCode.sspKonjugatePart": "모델의 나머지는 Konjugate가 빌드하는 FMU(FMI {fmiVersion})인 {file}에 들어갑니다.",
     "dialogs.exportCode.sspLosses": "{count, plural, other {열 때 돌아오지 않는 항목이 #개 있습니다. 결과에 목록이 표시됩니다.}}",
     "dialogs.exportCode.sspModelExchange": "{count, plural, other {시스템을 실행하는 도구가 적분하는 Model Exchange 컴포넌트 #개: {names}. 그 도구에서의 수치는 Konjugate의 수치에 가깝지만 같지는 않습니다. 아래의 시간 스텝은 나머지에 대해 Konjugate의 수치를 냅니다.}}",
+    "dialogs.exportCode.sspModelExchangeLoop": "{names}의 출력이 서로에 즉시 의존합니다. 이 시스템을 실행하는 도구는 그 루프를 풀어야 합니다(OMSimulator는 풉니다).",
     "dialogs.exportCode.sspMore": "{count, plural, other {외 #개}}",
     "dialogs.exportCode.sspNoComponents": "여기에는 FMU 노드가 없는 컴포넌트가 없으므로 '컴포넌트를 개별 FMU로'는 아무것도 바꾸지 않습니다.",
     "dialogs.exportCode.sspNoKonjugatePart": "모델의 모든 부분이 FMU이므로 Konjugate는 FMU를 빌드하지 않습니다.",

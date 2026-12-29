@@ -269,6 +269,8 @@ const konjugateAnnotation = (name, attributes) => ({
 //   problem: some tools, OMSimulator for one, cannot run a system with such a name).
 // - `modelExchange`: the components written implementation="ModelExchange" (FMU nodes Konjugate integrates), by their path in the system,
 //   which another tool integrates with its own solver: the "same numbers" promise, which rests on Jacobi coupling, does not cover them.
+// - `modelExchangeLoops`: [[path, ...]], each a ring of those components whose outputs depend instantly on each other (modelExchangeRings),
+//   which a tool running the system must solve as a loop, as Konjugate does (docs/proposals/algebraicConstraints.md, stage 1).
 // - `componentFmus` (the option Components as their own FMUs): `componentParts`, [{ path, modelName, document, fmuInterface, instances,
 //   systemPath }], each component definition's FMU for the caller to build as it builds `konjugateParts`, and `componentCuts`, the number
 //   of connections at their ports (each a one-step delay Konjugate's own run does not have).
@@ -278,7 +280,7 @@ export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fm
         name: fileSafe(name), projectName: name, sspVersion, fmiVersion: sspVersion === '1.0' ? '2.0' : fmiVersion, fmuPorts, ownership,
         konjugateParts: [], fmuFiles: new Map(), files: {}, problems: [], unitsUsed: new Map(), unitsByName: new Set(), losses: [],
         needs2: [], keptUnits: [], keptEnumerations: [], enumerations: [], usedEnumerations: new Set(), usedPaths: pathSet(), dictionaryFiles: [],
-        componentFmus: componentFmus === true, componentParts: [], componentModelNames: new Set(), componentCuts: 0, modelExchange: []
+        componentFmus: componentFmus === true, componentParts: [], componentModelNames: new Set(), componentCuts: 0, modelExchange: [], modelExchangeLoops: []
     };
     const record = document.sspImport ?? null;
     const top = clone(document);
@@ -352,7 +354,7 @@ export function planSspExport(document, { name = 'Model', sspVersion = '2.0', fm
     losses.push(...ctx.losses);
     return {
         ssd, files: ctx.files, konjugateParts: ctx.konjugateParts, componentParts: ctx.componentParts, componentFmus: ctx.componentFmus, componentCuts: ctx.componentCuts,
-        modelExchange: ctx.modelExchange,
+        modelExchange: ctx.modelExchange, modelExchangeLoops: ctx.modelExchangeLoops,
         fmuFiles: [...ctx.fmuFiles.values()], problems: ctx.problems,
         unitsByName: [...ctx.unitsByName].sort(), losses, ssp1, dotted: dottedNames(ssd.system), sspVersion, fmiVersion: ctx.fmiVersion, name: projectName, fileName: ctx.name,
         runConfiguration: runConfiguration ? { globalTimeStep: runConfiguration.globalTimeStep, outputInterval: runConfiguration.outputInterval ?? runConfiguration.globalTimeStep, ...(Number.isFinite(target) && target > 0 ? { targetTime: target } : {}) } : null
@@ -419,6 +421,7 @@ export function sspReadme(plan, { project = false } = {}) {
             'Model Exchange',
             '',
             ...plan.modelExchange.map((name) => `${name} is a Model Exchange component: the tool running this system integrates it with its own solver, so its numbers there are close to Konjugate's, not the same. Konjugate opening this package integrates it again and gives its own numbers.`),
+            ...(plan.modelExchangeLoops ?? []).map((names) => `The outputs of ${quotedList(names)} depend instantly on each other: a tool running this system must solve that loop (OMSimulator does).`),
             'What follows about the step holds for the Co-Simulation components.'
         ] : []),
         '',
@@ -433,6 +436,82 @@ export function sspReadme(plan, { project = false } = {}) {
         ''
     ];
     return lines.join('\n'); // i18n-ignore: a file inside the SSP, for whoever opens it, in English as the FMUs' Readmes are
+}
+
+// Names in quotation marks, joined with commas and "and", for the Readme (in English, as the FMUs' Readmes are).
+const quotedList = (names) => {
+    const quoted = names.map((name) => `'${name}'`);
+    return quoted.length <= 2 ? quoted.join(' and ') : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;
+};
+
+// Rings of Model Exchange FMU nodes whose outputs depend instantly on each other (docs/proposals/algebraicConstraints.md, stage 1): an
+// output reads, at the same instant, the inputs its FMU declares it depends on (ports.modelExchange.instantInputs), and an input bound to
+// another such output reads that output. Each ring (a cycle among those outputs, one output reading itself included) as its nodes, in the
+// order of `nodes`; `portsOf(node)` gives a node's ports (describeInstalledFmuPorts).
+export function modelExchangeRings(nodes, portsOf) {
+    const outputAt = new Map(); // stateId → vertex of an output worked out at the instant
+    const vertices = [];
+    for (const node of nodes) {
+        const instant = portsOf(node)?.modelExchange?.instantInputs ?? {};
+        for (const output of node.implementation?.outputs ?? []) {
+            if (!Object.hasOwn(instant, output.key)) continue;
+            const vertex = { node, inputs: instant[output.key], index: vertices.length, next: [] };
+            vertices.push(vertex);
+            outputAt.set(Number(output.stateId), vertex);
+        }
+    }
+    // An edge from an output to each output of the node reading it through an input that output depends on.
+    for (const vertex of vertices) {
+        for (const binding of vertex.node.implementation?.bindings ?? []) {
+            if (binding.kind !== 'state' || !vertex.inputs.includes(binding.key)) continue;
+            const source = outputAt.get(Number(binding.stateId));
+            if (source) source.next.push(vertex);
+        }
+    }
+    // Tarjan's strongly connected components, iteratively.
+    const order = new Array(vertices.length).fill(-1);
+    const low = new Array(vertices.length).fill(0);
+    const onStack = new Array(vertices.length).fill(false);
+    const stack = [];
+    const rings = [];
+    let counter = 0;
+    for (const root of vertices) {
+        if (order[root.index] >= 0) continue;
+        const work = [[root, 0]];
+        order[root.index] = low[root.index] = counter++;
+        stack.push(root);
+        onStack[root.index] = true;
+        while (work.length) {
+            const frame = work.at(-1);
+            const [vertex, at] = frame;
+            if (at < vertex.next.length) {
+                frame[1] += 1;
+                const next = vertex.next[at];
+                if (order[next.index] < 0) {
+                    order[next.index] = low[next.index] = counter++;
+                    stack.push(next);
+                    onStack[next.index] = true;
+                    work.push([next, 0]);
+                } else if (onStack[next.index]) low[vertex.index] = Math.min(low[vertex.index], order[next.index]);
+                continue;
+            }
+            work.pop();
+            if (work.length) low[work.at(-1)[0].index] = Math.min(low[work.at(-1)[0].index], low[vertex.index]);
+            if (low[vertex.index] !== order[vertex.index]) continue;
+            const component = [];
+            let member;
+            do {
+                member = stack.pop();
+                onStack[member.index] = false;
+                component.push(member);
+            } while (member !== vertex);
+            if (component.length > 1 || vertex.next.includes(vertex)) {
+                const inRing = new Set(component.map((entry) => entry.node));
+                rings.push(nodes.filter((node) => inRing.has(node)));
+            }
+        }
+    }
+    return rings;
 }
 
 // ---- One system ------------------------------------------------------------------------------------------------------------
@@ -944,6 +1023,9 @@ function exportSystem(doc, ctx, { path, systemName, kept, renamed = [], isTop = 
             connectors, geometry: geometryFor(local(node.position), keptElement, middle, scale), parameterBindings: [], metaData: [], signatures: [],
             annotations: substeps !== 1 ? [konjugateAnnotation('Node', { substepsPerGlobalStep: substeps })] : []
         });
+    }
+    for (const ring of modelExchangeRings(fmuNodes.filter((node) => fmuPortsByNode.has(node.id) && fmuRunsModelExchange(node.implementation)), (node) => fmuPortsByNode.get(node.id))) {
+        ctx.modelExchangeLoops.push(ring.map((node) => where(elementNameOfNode(node))));
     }
     for (const instance of structuralInstances) {
         const definition = definitionOf(instance);

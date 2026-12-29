@@ -89,6 +89,8 @@
     "results.execution.methods.tsit5": "Adaptiv: Tsit5 (Tsitouras 5(4), sieben Stufen, fünfte Ordnung, mit einer Fehlerschätzung vierter Ordnung)",
     "results.execution.metisFailed": "METIS-Planung fehlgeschlagen",
     "results.execution.metisUnavailable": "METIS nicht verfügbar",
+    "results.execution.modelExchangeLoop": "Die Ausgänge von {names} hängen unmittelbar voneinander ab; Konjugate löst sie in jeder Stufe gemeinsam (im Mittel {tries} Versuche je Lösung).",
+    "results.execution.modelExchangeLoopAtSteps": "Die Ausgänge von {names} hängen unmittelbar voneinander ab; Konjugate löst sie am Ende jedes globalen Zeitschritts gemeinsam (im Mittel {tries} Versuche je Lösung).",
     "results.execution.node": "Knoten {id}",
     "results.execution.nodeComputation": "Berechnung der Knoten",
     "results.execution.partitionWaiting": "Warten der Partitionen",

@@ -5,6 +5,8 @@
     "engine.failure.fittedInputOutOfRange.part": "노드 {part}의 자체 부분의 피팅 버전에서 입력 ‘{input}’의 값이 t = {time} s에 {value}이며, 피팅한 범위인 {minimum}~{maximum} 밖에 있습니다.",
     "engine.failure.fittedInputOutOfRange.relationship": "관계 {part}의 피팅 버전에서 입력 ‘{input}’의 값이 t = {time} s에 {value}이며, 피팅한 범위인 {minimum}~{maximum} 밖에 있습니다.",
     "engine.failure.modelExchangeEventsEndless": "Konjugate가 적분하는 FMU들이 {time} s에서 {rounds}회에 걸쳐 계속 이벤트를 일으켰고, 매번 다음 회차가 읽는 값이 바뀌어 시뮬레이션이 중지되었습니다. 그 시점에 입력이 무엇을 읽는지 확인하세요. 이벤트마다 그 값을 바꾸는 리셋이나 다른 FMU가 있으면 그 순간이 끝나지 않습니다.",
+    "engine.failure.modelExchangeLoopDidNotConverge": "t = {time} s에서 {nodes}의 출력을 서로 맞출 수 없었습니다. {tries, plural, other {#번}} 시도한 뒤에도 {output}이(가) 여전히 {residual}만큼 어긋나 있었습니다. 이 지점에서는 FMU에 서로 맞는 출력이 없을 수 있습니다. 시간 스텝을 줄이거나 그중 하나를 Co-Simulation으로 실행하세요.",
+    "engine.failure.modelExchangeLoopSingular": "{nodes}의 출력이 서로의 값을 그대로 전달하므로 아무것도 그 값을 정하지 않습니다(t = {time} s). 루프에 이득, 상태 또는 다른 FMU를 넣거나 그중 하나를 Co-Simulation으로 실행하세요.",
     "engine.failure.modelExchangeRing": "{nodes}의 출력이 서로의 입력에 즉시 의존합니다. Konjugate는 아직 이 루프를 풀 수 없습니다. 그중 하나를 Co-Simulation으로 실행하거나 상태를 통해 연결하세요.",
     "engine.failure.modelExchangeStateTerm": "{node}의 상태는 Konjugate가 적분하는(Model Exchange) 해당 FMU가 계산합니다. 어떤 관계나 항도 이를 바꿀 수 없습니다. 항을 제거하거나 FMU를 Co-Simulation으로 실행하세요.",
     "engine.failure.nodeProgramCouldNotStart": "{node}의 프로그램을 시작할 수 없습니다: {reason}",

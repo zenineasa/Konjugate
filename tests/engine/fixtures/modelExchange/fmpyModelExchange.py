@@ -6,7 +6,10 @@
 #   - "cvode": FMPy's CVODE (where FMPy has SUNDIALS for this computer; FMPy 0.3.21 has none for Apple Silicon) at relative tolerance 1e-10 and absolute tolerance 1e-10 times each state's nominal (FMPy's own rule).
 # Each run records every continuous state at every 0.125 s from 0 to its stop time.
 #
-#   python3 -E fmpyModelExchange.py <output json> <name>=<fmu path> [<name>=<fmu path> ...]
+#   python3 -E fmpyModelExchange.py <output json> <name>=<fmu path>[|<variable>=<value>,...] [<name>=<fmu path>... ...]
+#
+# Values after a bar are start values (an input held at it through the run: tests/engine/modelExchangeLoops.mjs runs each FMU of a loop
+# alone so).
 #
 # Run with FMPy 0.3.21 on Apple Silicon for the committed file (the Reference FMUs 0.0.42 Dahlquist and VanDerPol, FMI 2.0 and 3.0),
 # which the check uses there; elsewhere the check runs this script itself, so FMPy runs the very binary Konjugate runs. As in
@@ -35,6 +38,8 @@ results = {'fmpy': fmpy.__version__, 'step': STEP, 'interval': INTERVAL, 'stop':
 
 for argument in sys.argv[2:]:
     name, fmu = argument.split('=', 1)
+    fmu, _, given = fmu.partition('|')
+    start_values = {key: float(value) for key, value in (item.split('=', 1) for item in given.split(',') if item)}
     path = Path(tempfile.mkdtemp()) / Path(fmu).stem
     with zipfile.ZipFile(fmu) as archive:
         archive.extractall(path)
@@ -50,7 +55,7 @@ for argument in sys.argv[2:]:
     record = list(dict.fromkeys(states + outputs))
     for solver, options in [('euler', {'solver': 'Euler', 'step_size': STEP}), ('cvode', {'solver': 'CVode', 'relative_tolerance': 1e-10})]:
         try:
-            result = simulate_fmu(str(path), fmi_type='ModelExchange', stop_time=STOP, output_interval=INTERVAL, output=record, **options)
+            result = simulate_fmu(str(path), fmi_type='ModelExchange', stop_time=STOP, output_interval=INTERVAL, output=record, start_values=start_values, **options)
         except OSError as error:
             # FMPy 0.3.21 carries no SUNDIALS for Apple Silicon (its CVODE loads only x86_64 libraries): said in the file, and the check
             # then compares with OMSimulator's CVODE alone.

@@ -684,7 +684,7 @@ function fmuAbout(description, platforms, chosen, build = null, built = null) {
 // inputs: [{ key, name, causality, type, variability }], outputs: [{ key, name, type }], notExposed: [{ name, causality,
 // type }], binary } -- binary the sentence describeChosenBinary gives (which file runs, or why none can); interfaces ['coSimulation',
 // 'modelExchange'] as offered; and for an FMU offering Model Exchange, modelExchange: { continuousStates: [{ key, name, start?, unit?,
-// description?, outputKey? }], numberOfEventIndicators }.
+// description?, outputKey? }], numberOfEventIndicators, instantInputs: { output key: [input keys] } }.
 export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
     if (!fmuDirectory) throw new FmiResolutionError('fmiResolver.directoryMissing', {}, 'FMU_DIRECTORY_MISSING');
     if (typeof guid !== 'string' || !guid || typeof version !== 'string' || !versionPattern.test(version)) {
@@ -719,7 +719,16 @@ export async function describeInstalledFmuPorts(fmuDirectory, guid, version) {
             ...(outputVariables.some((variable) => variable.valueReference === state.valueReference)
                 ? { outputKey: outputKeys.get(outputVariables.find((variable) => variable.valueReference === state.valueReference).name) } : {})
         })),
-        numberOfEventIndicators: description.modelExchange.numberOfEventIndicators
+        numberOfEventIndicators: description.modelExchange.numberOfEventIndicators,
+        // Each output that is not a continuous state, by its key: the inputs it depends on at the same instant, by their keys (every input
+        // when the FMU declares none), as the engine orders and solves them; a ring of them across nodes is a loop (SSP export says so).
+        instantInputs: Object.fromEntries(outputVariables
+            .filter((variable) => !states.some((state) => state.valueReference === variable.valueReference))
+            .map((variable) => {
+                const declared = description.modelExchange.outputDependencies?.[variable.name];
+                const inputs = inputVariables.filter((input) => input.causality === 'input' && (declared === null || declared === undefined || declared.includes(input.name)));
+                return [outputKeys.get(variable.name), inputs.map((input) => inputKeys.get(input.name))];
+            }))
     } : null;
     return {
         name: description.modelName, fmiVersion: description.fmiVersion,

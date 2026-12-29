@@ -5,6 +5,8 @@
     "engine.failure.fittedInputOutOfRange.part": "ノード {part} の自身の部分のフィット版の入力「{input}」は t = {time} s で {value} となり、フィットに使った範囲 {minimum} ～ {maximum} の外にあります。",
     "engine.failure.fittedInputOutOfRange.relationship": "関係 {part} のフィット版の入力「{input}」は t = {time} s で {value} となり、フィットに使った範囲 {minimum} ～ {maximum} の外にあります。",
     "engine.failure.modelExchangeEventsEndless": "Konjugate が積分する FMU が {time} s で {rounds} 回にわたってイベントを発生し続け、そのたびに次の回の読み取り値が変わるため、シミュレーションを停止しました。その時刻に入力が何を読み取っているかを確認してください。イベントのたびにそれを変えるリセットや別の FMU があると、この時刻の処理が終わりません。",
+    "engine.failure.modelExchangeLoopDidNotConverge": "t = {time} s で {nodes} の出力を一致させられませんでした。{tries, plural, other {# 回}}試しても {output} はまだ {residual} ずれていました。ここでは FMU に整合する出力がないのかもしれません。タイムステップを小さくするか、いずれかを Co-Simulation で実行してください。",
+    "engine.failure.modelExchangeLoopSingular": "{nodes} の出力は互いの値をそのまま受け渡しているため、何も値を決めません（t = {time} s）。ループにゲイン、状態、または別の FMU を入れるか、いずれかを Co-Simulation で実行してください。",
     "engine.failure.modelExchangeRing": "{nodes} の出力は互いの入力に瞬時に依存しており、このループは Konjugate ではまだ解けません。いずれかを Co-Simulation で実行するか、状態を介して接続してください。",
     "engine.failure.modelExchangeStateTerm": "{node} の状態は、Konjugate が積分する（Model Exchange）その FMU が計算します。関係や項はそれらを変更できません。項を削除するか、FMU を Co-Simulation で実行してください。",
     "engine.failure.nodeProgramCouldNotStart": "{node} のプログラムを開始できませんでした：{reason}",

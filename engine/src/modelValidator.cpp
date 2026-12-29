@@ -256,22 +256,20 @@ void checkProgramVersion(ValidationResult& result, const boost::property_tree::p
     }
 }
 
-void addWholeModelStability(ValidationResult& result, const boost::property_tree::ptree& core, const ExecutionPlan& plan,
-                            const std::unordered_map<EntityId, std::string>& stateSymbolsById,
-                            double globalTimeStep, const IntegrationSettings& integration) {
-    const auto assessment = assessWholeModelStability(plan, plan.initialStates, globalTimeStep, integration.stepsPerGlobalStep, 400,
-        integration.method);
-    if (!assessment) return;
-    const auto configurationId = core.get<std::string>("activeRunConfigurationId", "");
-    const auto symbol = stateSymbol(stateSymbolsById, assessment->dominantStateId);
+// What the stability pass says of a whole-model run (assessWholeModelStability): each finding's code, sentence and values, handed to
+// `sink`, which gives the arguments to fill. The validator's issues, and a run's findings for a model it could not judge beforehand (one
+// with a node with events, docs/proposals/modelExchange.md, stage 4), say the same.
+void describeStability(const WholeModelStabilityAssessment& assessed, const std::string& symbol, const IntegrationSettings& integration,
+                       const WholeModelStabilitySink& sink) {
+    const auto* assessment = &assessed;
     const auto judged = assessment->perNode
         ? " (Judged node by node, each node's neighbours held: the model has " + std::to_string(assessment->stateCount) +
           " integrated states, more than the whole-model check takes.)" : std::string();
     // What every one of these sentences may hold: the state that moves fastest, and whether it was judged node by node.
-    const auto common = [&](ValidationIssue& issue) -> MessageArguments& {
-        issue.arguments.flag("named", !symbol.empty()).text("symbol", symbol).flag("judged", assessment->perNode)
+    const auto common = [&](MessageArguments& arguments) -> MessageArguments& {
+        arguments.flag("named", !symbol.empty()).text("symbol", symbol).flag("judged", assessment->perNode)
             .number("stateCount", static_cast<double>(assessment->stateCount));
-        return issue.arguments;
+        return arguments;
     };
     // How fast the model itself grows, said and given with every growth no step holds (docs/proposals/intendedGrowth.md).
     const auto growthRate = roundedGrowthRate(assessment->growthRate);
@@ -292,7 +290,7 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
         // mode that grows whatever the step is worth saying.
         if (assessment->unconditionallyUnstable) {
             message << growthSentence("The model", growthRate, symbol, "", "");
-            rated(common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+            rated(common(sink("numericsPotentiallyUnstable", message.str() + judged))
                 .variant("growsWhateverStep"));
         } else if (integration.method == IntegrationMethod::bdf && assessment->largestDecayingAngleDegrees > 51.0) {
             // BDF's orders 3 to 5 are stable only for modes within 80, 66 and 51 degrees of the negative real axis: a model that
@@ -301,7 +299,7 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
                     << "the negative real axis" << (symbol.empty() ? "" : ", '" + symbol + "' moving fastest") << "): BDF's higher orders are "
                     << "not stable for such modes, so it will keep to low orders or small steps there. The Rosenbrock solver (Rodas4) is "
                     << "stable for every mode that decays.";
-            common(add(result, "numericsBdfOscillatoryModes", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+            common(sink("numericsBdfOscillatoryModes", message.str() + judged))
                 .number("angle", static_cast<double>(std::lround(assessment->largestDecayingAngleDegrees)));
         }
         return;
@@ -311,7 +309,7 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
         // stability, not its accuracy, will set the steps.
         if (assessment->unconditionallyUnstable) {
             message << growthSentence("The model", growthRate, symbol, "", "");
-            rated(common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+            rated(common(sink("numericsPotentiallyUnstable", message.str() + judged))
                 .variant("growsWhateverStep"));
         } else if (assessment->stiffnessRatio && *assessment->stiffnessRatio > 1000) {
             message << "The model is stiff (fastest/slowest rate ratio " << *assessment->stiffnessRatio << "): Adaptive stays stable only with "
@@ -319,7 +317,7 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
             if (assessment->largestStableStep) message << *assessment->largestStableStep;
             message << " s" << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)") << ", whatever its tolerance, so it will take "
                     << "many small steps where its slowest parts need few.";
-            auto& arguments = common(add(result, "numericsStiffModel", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+            auto& arguments = common(sink("numericsStiffModel", message.str() + judged))
                 .variant("adaptive").number("ratio", *assessment->stiffnessRatio);
             if (assessment->largestStableStep) arguments.number("largestStep", *assessment->largestStableStep);
         }
@@ -342,7 +340,7 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
                     << "global step), or a global timestep of at most " << *assessment->largestStableStep * static_cast<double>(assessment->stepsPerGlobalStep)
                     << " s" << (symbol.empty() ? "" : " ('" + symbol + "' moves fastest)") << ".";
         }
-        auto& arguments = common(add(result, "numericsPotentiallyUnstable", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+        auto& arguments = common(sink("numericsPotentiallyUnstable", message.str() + judged))
             .variant(shape).text("method", methodId).number("step", assessment->stepSize).number("amplification", assessment->maxAmplificationFactor);
         if (shape == "fixedGrowsWhateverStep") rated(arguments);
         if (shape == "fixedSteps") {
@@ -352,9 +350,22 @@ void addWholeModelStability(ValidationResult& result, const boost::property_tree
     } else if (assessment->stiffnessRatio && *assessment->stiffnessRatio > 1000) {
         message << "The model is stable with " << methodName << " but stiff (fastest/slowest rate ratio " << *assessment->stiffnessRatio
                 << ") -- its fastest dynamics set the step, much smaller than its slowest need.";
-        common(add(result, "numericsStiffModel", "warning", message.str() + judged, "runConfiguration", configurationId, "numerics"))
+        common(sink("numericsStiffModel", message.str() + judged))
             .variant("fixed").text("method", methodId).number("ratio", *assessment->stiffnessRatio);
     }
+}
+
+void addWholeModelStability(ValidationResult& result, const boost::property_tree::ptree& core, const ExecutionPlan& plan,
+                            const std::unordered_map<EntityId, std::string>& stateSymbolsById,
+                            double globalTimeStep, const IntegrationSettings& integration) {
+    const auto assessment = assessWholeModelStability(plan, plan.initialStates, globalTimeStep, integration.stepsPerGlobalStep, 400,
+        integration.method);
+    if (!assessment) return;
+    const auto configurationId = core.get<std::string>("activeRunConfigurationId", "");
+    const auto symbol = stateSymbol(stateSymbolsById, assessment->dominantStateId);
+    describeStability(*assessment, symbol, integration, [&](const std::string& code, const std::string& message) -> MessageArguments& {
+        return add(result, code, "warning", message, "runConfiguration", configurationId, "numerics").arguments;
+    });
 }
 
 void validateProviderOutput(ValidationResult& result,
@@ -2838,6 +2849,11 @@ bool isLowerCamelSymbol(const std::string& text) {
 bool isDefinitionSymbol(const std::string& text) {
     if (text.empty() || !isAsciiLetter(text[0])) return false;
     return std::all_of(text.begin(), text.end(), [](char c) { return isAsciiLetter(c) || isAsciiDigit(c) || c == '_'; });
+}
+
+void describeWholeModelStability(const WholeModelStabilityAssessment& assessment, const std::string& symbol, const IntegrationSettings& integration,
+                                 const WholeModelStabilitySink& sink) {
+    describeStability(assessment, symbol, integration, sink);
 }
 
 }

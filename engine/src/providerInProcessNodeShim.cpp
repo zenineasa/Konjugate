@@ -56,6 +56,8 @@ struct ShimState {
     // the probe in create().
     bool withEvents = false;
     std::uint32_t indicatorCount = 0;
+    // Whether it gives its derivatives (NodeWithEvents::providesJacobian), read from the probe too.
+    bool providesJacobian = false;
 };
 
 // Sets programSettings() for the duration of a createNodeProvider() call, and puts back what was there.
@@ -87,6 +89,7 @@ void* createFor(const char* settingsJson) {
         const auto* events = dynamic_cast<konjugate::sdk::v1::NodeWithEvents*>(probe.get());
         shimState->withEvents = events != nullptr;
         if (events) shimState->indicatorCount = static_cast<std::uint32_t>(events->eventIndicatorCount());
+        if (events) shimState->providesJacobian = events->providesJacobian();
         shimState->inputKeys.reserve(shimState->description.inputs.size());
         for (const auto& input : shimState->description.inputs) shimState->inputKeys.push_back(input.key);
         shimState->scratchValues.assign(shimState->description.inputs.size(), 0.0);
@@ -437,6 +440,10 @@ std::int32_t outcomeBits(const konjugate::sdk::v1::EventUpdateOutcome& outcome) 
     return (outcome.took ? 1 : 0) | (outcome.statesChanged ? 2 : 0) | (outcome.terminate ? 4 : 0);
 }
 
+std::int32_t outcomeBitsWithNominals(const konjugate::sdk::v1::EventUpdateOutcome& outcome) {
+    return outcomeBits(outcome) | (outcome.nominalsChanged ? 8 : 0);
+}
+
 bool nodeEventUpdate(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCountArg, std::int32_t kind,
                      std::int32_t* outcome, double* outValues, std::uint32_t outValueCount) {
     auto& shimState = state(self);
@@ -445,7 +452,7 @@ bool nodeEventUpdate(void* self, std::uint64_t instanceId, double time, const do
         konjugate::sdk::v1::NodeOutputCollector output;
         const auto answer = eventsOf(binding).eventUpdate({time, 0.0, {shimState.scratchValues, shimState.inputKeys}},
             static_cast<konjugate::sdk::v1::EventUpdateKind>(kind), output);
-        *outcome = outcomeBits(answer);
+        *outcome = outcomeBitsWithNominals(answer);
         placeOutputs(shimState, output, outValues, outValueCount);
         return true;
     } catch (const std::exception& error) {
@@ -464,7 +471,7 @@ bool nodeSubstepEnd(void* self, std::uint64_t instanceId, double time, const dou
         auto& binding = bindInputs(shimState, instanceId, inputs, inputCountArg, outValueCount);
         konjugate::sdk::v1::NodeOutputCollector output;
         const auto answer = eventsOf(binding).substepEnd({time, 0.0, {shimState.scratchValues, shimState.inputKeys}}, output);
-        *outcome = outcomeBits(answer);
+        *outcome = outcomeBitsWithNominals(answer);
         placeOutputs(shimState, output, outValues, outValueCount);
         return true;
     } catch (const std::exception& error) {
@@ -496,6 +503,51 @@ bool nodeNextEventTime(void* self, std::uint64_t instanceId, double* time, std::
     }
 }
 
+std::int32_t nodeProvidesJacobian(void* self) { return state(self).providesJacobian ? 1 : 0; }
+
+// The program's Jacobian (declared outputs by declared inputs) with its columns taken back to the engine's binding order.
+bool nodeJacobian(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCountArg, double* entries, std::uint32_t entryCount) {
+    auto& shimState = state(self);
+    try {
+        const auto outputCount = shimState.description.outputs.size();
+        auto& binding = bindInputs(shimState, instanceId, inputs, inputCountArg, static_cast<std::uint32_t>(outputCount));
+        if (entryCount != outputCount * inputCountArg) throw std::runtime_error("In-process node derivatives were asked for with a mismatched count.");
+        const auto declaredCount = shimState.description.inputs.size();
+        std::vector<double> declared(outputCount * declaredCount, 0.0);
+        eventsOf(binding).jacobian({time, 0.0, {shimState.scratchValues, shimState.inputKeys}}, declared.data());
+        for (std::size_t row = 0; row < outputCount; ++row) {
+            for (std::uint32_t column = 0; column < inputCountArg; ++column) {
+                entries[row * inputCountArg + column] = column < binding.keyIndexes.size() ? declared[row * declaredCount + binding.keyIndexes[column]] : 0.0;
+            }
+        }
+        return true;
+    } catch (const std::exception& error) {
+        shimState.lastError = error.what();
+        return false;
+    } catch (...) {
+        shimState.lastError = "jacobian threw a non-standard exception.";
+        return false;
+    }
+}
+
+bool nodeStateNominals(void* self, std::uint64_t instanceId, double* values, std::uint32_t count, std::int32_t* given) {
+    auto& shimState = state(self);
+    try {
+        const auto found = shimState.instanceBindings.find(instanceId);
+        if (found == shimState.instanceBindings.end()) throw std::runtime_error("In-process node nominals reference an uninitialized instance.");
+        if (count != shimState.description.outputs.size()) throw std::runtime_error("In-process node nominals were asked for with a mismatched count.");
+        std::fill(values, values + count, 1.0);
+        *given = eventsOf(found->second).stateNominals(values) ? 1 : 0;
+        return true;
+    } catch (const std::exception& error) {
+        shimState.lastError = error.what();
+        return false;
+    } catch (...) {
+        shimState.lastError = "stateNominals threw a non-standard exception.";
+        return false;
+    }
+}
+
 constexpr KonjugateInProcessNodeEventsV1 kEventsTable{
     sizeof(KonjugateInProcessNodeEventsV1),
     kKonjugateInProcessNodeEventsAbiVersion,
@@ -506,6 +558,9 @@ constexpr KonjugateInProcessNodeEventsV1 kEventsTable{
     &nodeEventUpdate,
     &nodeSubstepEnd,
     &nodeNextEventTime,
+    &nodeProvidesJacobian,
+    &nodeJacobian,
+    &nodeStateNominals,
 };
 
 } // anonymous namespace

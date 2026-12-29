@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 // Internal engine <-> in-process-provider-library ABI, not part of the public
@@ -119,7 +120,11 @@ using KonjugateInProcessNodePortsV1Fn = const char* (*)(void* self);
 // of them); `eventUpdate`, NodeWithEvents::eventUpdate with `kind` an EventUpdateKind, its outputs in the declared order into `outValues`
 // (`outValueCount`, as evaluateInstance) and *outcome bit 0 for an event taken, bit 1 for states changed, bit 2 for the end of the
 // simulation; `substepEnd`, NodeWithEvents::substepEnd, the same way; `nextEventTime`, *defined 1 with *time the next time event, bit 1 of
-// *defined for a step event pending.
+// *defined for a step event pending. The event update's and substep end's *outcome bit 3 (stage 4): the states' nominals changed.
+// Appended for derivatives and nominals (stage 4; read only when `size` covers them, so an older library is used without them):
+// `providesJacobian`, NodeWithEvents::providesJacobian; `jacobian`, NodeWithEvents::jacobian at the time and inputs given, into `entries`
+// (`entryCount` = outputs x inputs) row by output in the declared order and column by input in the engine's binding order (as `inputs`);
+// `stateNominals`, NodeWithEvents::stateNominals, one value per declared output into `values` (`count`), *given 0 when it has none yet.
 struct KonjugateInProcessNodeEventsV1 {
     std::uint32_t size;
     std::uint32_t abiVersion;
@@ -132,7 +137,12 @@ struct KonjugateInProcessNodeEventsV1 {
     bool (*substepEnd)(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCount, std::int32_t* outcome,
                        double* outValues, std::uint32_t outValueCount);
     bool (*nextEventTime)(void* self, std::uint64_t instanceId, double* time, std::int32_t* defined);
+    std::int32_t (*providesJacobian)(void* self);
+    bool (*jacobian)(void* self, std::uint64_t instanceId, double time, const double* inputs, std::uint32_t inputCount, double* entries, std::uint32_t entryCount);
+    bool (*stateNominals)(void* self, std::uint64_t instanceId, double* values, std::uint32_t count, std::int32_t* given);
 };
+// The size of the table before stage 4's calls were appended: a library built against it has events but no derivatives or nominals.
+inline constexpr std::uint32_t kKonjugateInProcessNodeEventsStageTwoSize = static_cast<std::uint32_t>(offsetof(KonjugateInProcessNodeEventsV1, providesJacobian));
 
 using KonjugateInProcessNodeEventsV1Fn = const KonjugateInProcessNodeEventsV1* (*)();
 

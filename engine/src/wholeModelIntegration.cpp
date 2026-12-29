@@ -175,6 +175,26 @@ std::vector<double> absoluteTolerances(const boost::property_tree::ptree& docume
     return tolerances;
 }
 
+std::vector<unsigned char> statesWithOwnAbsoluteTolerance(const boost::property_tree::ptree& document, const ExecutionPlan& plan) {
+    std::vector<unsigned char> own(plan.initialStates.size(), 0);
+    const auto mark = [&](EntityId stateId) {
+        const auto index = plan.stateIndexes.find(stateId);
+        if (index != plan.stateIndexes.end()) own[index->second] = 1;
+    };
+    if (plan.hasCompiledAbsoluteTolerances) {
+        for (const auto& [stateId, text] : plan.stateAbsoluteToleranceTexts) mark(stateId);
+        return own;
+    }
+    const auto nodes = document.get_child_optional("nodes");
+    if (!nodes) return own;
+    for (const auto& node : *nodes) {
+        const auto states = node.second.get_child_optional("states");
+        if (!states) continue;
+        for (const auto& state : *states) if (state.second.get_optional<std::string>("numerics.absoluteTolerance")) mark(state.second.get<EntityId>("id", 0));
+    }
+    return own;
+}
+
 namespace {
 
 void addScheduleCorners(const ParameterSchedule& schedule, double from, double to, std::vector<double>& times) {

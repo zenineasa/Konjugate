@@ -291,6 +291,13 @@ public:
         throw std::runtime_error("This provider transport does not support nodes with events.");
     }
     virtual bool nodeNextEventTime(std::uint64_t, double&, bool&) { return false; }
+    // Stage 4: whether it gives its derivatives; its Jacobian (each declared output, in `outputKeys`' order, by each binding); its nominals
+    // (one per key of `outputKeys`), false when it has none.
+    virtual bool nodeProvidesJacobian() const { return false; }
+    virtual void nodeJacobian(std::uint64_t, double, std::span<const double>, const std::vector<std::string>&, std::vector<double>&) {
+        throw std::runtime_error("This provider transport does not support nodes with events.");
+    }
+    virtual bool nodeStateNominals(std::uint64_t, const std::vector<std::string>&, std::vector<double>&) { return false; }
     // Whether the program was built against the events table of stage 2, with the calls above.
     virtual bool nodeEventsComplete() const { return false; }
 };
@@ -1107,7 +1114,7 @@ public:
     }
 
     bool nodeWithEvents() const override {
-        return events_ && events_->size >= sizeof(KonjugateInProcessNodeEventsV1) && events_->withEvents(instance_) != 0;
+        return events_ && events_->size >= kKonjugateInProcessNodeEventsStageTwoSize && events_->withEvents(instance_) != 0;
     }
 
     void nodeAcceptedStep(std::uint64_t instanceId, double time, std::span<const double> inputs) override {
@@ -1121,7 +1128,7 @@ public:
     }
 
     bool nodeEventsComplete() const override {
-        return events_ && events_->size >= sizeof(KonjugateInProcessNodeEventsV1);
+        return events_ && events_->size >= kKonjugateInProcessNodeEventsStageTwoSize;
     }
 
     std::size_t nodeIndicatorCount() const override { return nodeEventsComplete() ? events_->indicatorCount(instance_) : 0; }
@@ -1149,6 +1156,49 @@ public:
         return eventResult([&](std::int32_t* outcome, double* values, std::uint32_t count) {
             return events_->substepEnd(instance_, instanceId, time, inputs.data(), static_cast<std::uint32_t>(inputs.size()), outcome, values, count);
         });
+    }
+
+    // Stage 4's calls, read only when the library's table has them (one built against stage 2's table gives neither).
+    bool nodeDerivativesAvailable() const { return events_ && events_->size >= sizeof(KonjugateInProcessNodeEventsV1); }
+
+    bool nodeProvidesJacobian() const override { return nodeDerivativesAvailable() && events_->providesJacobian(instance_) != 0; }
+
+    void nodeJacobian(std::uint64_t instanceId, double time, std::span<const double> inputs, const std::vector<std::string>& keys,
+                      std::vector<double>& entries) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!nodeDerivativesAvailable()) throw std::runtime_error("This node program was built before Konjugate took a node's derivatives: build it again.");
+        if (outputKeys_.empty()) cacheOutputKeys();
+        const auto columns = inputs.size();
+        std::vector<double> declared(outputKeys_.size() * columns, 0.0);
+        if (!events_->jacobian(instance_, instanceId, time, inputs.data(), static_cast<std::uint32_t>(columns), declared.data(),
+                               static_cast<std::uint32_t>(declared.size()))) {
+            throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
+        }
+        entries.assign(keys.size() * columns, 0.0);
+        for (std::size_t row = 0; row < keys.size(); ++row) {
+            const auto found = std::find(outputKeys_.begin(), outputKeys_.end(), keys[row]);
+            if (found == outputKeys_.end()) continue;
+            const auto from = static_cast<std::size_t>(found - outputKeys_.begin());
+            std::copy_n(declared.begin() + static_cast<std::ptrdiff_t>(from * columns), columns, entries.begin() + static_cast<std::ptrdiff_t>(row * columns));
+        }
+    }
+
+    bool nodeStateNominals(std::uint64_t instanceId, const std::vector<std::string>& keys, std::vector<double>& nominals) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!nodeDerivativesAvailable()) return false;
+        if (outputKeys_.empty()) cacheOutputKeys();
+        std::vector<double> declared(outputKeys_.size(), 1.0);
+        std::int32_t given = 0;
+        if (!events_->stateNominals(instance_, instanceId, declared.data(), static_cast<std::uint32_t>(declared.size()), &given)) {
+            throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
+        }
+        if (!given) return false;
+        nominals.assign(keys.size(), 1.0);
+        for (std::size_t row = 0; row < keys.size(); ++row) {
+            const auto found = std::find(outputKeys_.begin(), outputKeys_.end(), keys[row]);
+            if (found != outputKeys_.end()) nominals[row] = declared[static_cast<std::size_t>(found - outputKeys_.begin())];
+        }
+        return true;
     }
 
     bool nodeNextEventTime(std::uint64_t instanceId, double& time, bool& stepEventPending) override {
@@ -1252,7 +1302,7 @@ private:
         if (!call(&outcome, outValues.data(), static_cast<std::uint32_t>(outValues.size()))) {
             throw nodeProgramError("nodeProgramFailed", "A node program failed: ", vtable_->lastError(instance_));
         }
-        NodeEventResult result{(outcome & 1) != 0, (outcome & 2) != 0, (outcome & 4) != 0, {}};
+        NodeEventResult result{(outcome & 1) != 0, (outcome & 2) != 0, (outcome & 4) != 0, {}, (outcome & 8) != 0};
         if (result.took) {
             result.outputs.reserve(outputKeys_.size());
             for (std::size_t index = 0; index < outputKeys_.size(); ++index) result.outputs.emplace_back(outputKeys_[index], outValues[index]);
@@ -3156,7 +3206,7 @@ void ProviderRuntime::initialize(const ExecutionPlan& plan) {
                     throw std::runtime_error("The program of a node integrated by Konjugate (Model Exchange) does not take part in the stages; build it again.");
                 }
                 eventKeys_.insert(key);
-                eventNodes_[task.nodeId] = {proc.get(), instanceId, task.outputs, proc->nodeIndicatorCount()};
+                eventNodes_[task.nodeId] = {proc.get(), instanceId, task.outputs, proc->nodeIndicatorCount(), proc->nodeProvidesJacobian()};
             }
         }
     }
@@ -3417,12 +3467,47 @@ bool ProviderRuntime::nodeNextEventTime(EntityId owner, double& time, bool& step
     }
 }
 
+bool ProviderRuntime::nodeSuppliesJacobian(EntityId owner) const {
+    const auto found = eventNodes_.find(owner);
+    return found != eventNodes_.end() && found->second.suppliesJacobian;
+}
+
+void ProviderRuntime::distrustNodeJacobian(EntityId owner) {
+    const auto found = eventNodes_.find(owner);
+    if (found != eventNodes_.end()) found->second.suppliesJacobian = false;
+}
+
+void ProviderRuntime::nodeJacobian(EntityId owner, std::span<const double> inputs, double time, std::vector<double>& entries) {
+    const auto& entry = eventNode(owner);
+    std::vector<std::string> keys;
+    keys.reserve(entry.outputs.size());
+    for (const auto& output : entry.outputs) keys.push_back(output.key);
+    try {
+        entry.backend->nodeJacobian(entry.instanceId, time, inputs, keys, entries);
+    } catch (const CodedError& error) {
+        throw withNode(error, std::to_string(owner));
+    }
+}
+
+bool ProviderRuntime::nodeStateNominals(EntityId owner, std::vector<double>& nominals) {
+    const auto& entry = eventNode(owner);
+    std::vector<std::string> keys;
+    keys.reserve(entry.outputs.size());
+    for (const auto& output : entry.outputs) keys.push_back(output.key);
+    try {
+        return entry.backend->nodeStateNominals(entry.instanceId, keys, nominals);
+    } catch (const CodedError& error) {
+        throw withNode(error, std::to_string(owner));
+    }
+}
+
 std::optional<std::vector<std::string>> ProviderRuntime::programOutputDependencies(EntityId owner, const std::string& outputKey) const {
-    // A node with events: an output worked out at the stages declares the inputs it depends on in the file (dependsOn, from the FMU's
-    // model structure); its rates depend on every input.
+    // A node with events: each output declares the inputs it depends on in the file (dependsOn, from the FMU's model structure: an output
+    // worked out at the stages its <Outputs> entry, a rate its <Derivatives> entry, since stage 4); one that declares none depends on every
+    // input.
     if (const auto event = eventNodes_.find(owner); event != eventNodes_.end()) {
         for (const auto& output : event->second.outputs) {
-            if (output.key == outputKey && output.stageValue && output.declaresDependencies) return output.dependsOn;
+            if (output.key == outputKey && output.declaresDependencies) return output.dependsOn;
         }
         return std::nullopt;
     }

@@ -177,9 +177,14 @@ struct WholeModelStabilityAssessment {
     EntityId dominantNodeId = 0;
 };
 
+// With `providers` (in a run: docs/proposals/modelExchange.md, stage 4), a node with events (an FMU in Model Exchange) takes part too: its
+// rates' derivatives its own (directional derivatives) or central differences of its evaluation (nodeDerivativesAt), and its outputs
+// worked out at the stages followed into the terms that read them, at `states` (holding those outputs as of `time`) with the parameters
+// `liveParameterValues`.
 std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
     const ExecutionPlan& plan, const StateValues& states, double globalTimeStep, std::size_t stepsPerGlobalStep,
-    std::size_t denseLimit = 400, IntegrationMethod method = IntegrationMethod::rungeKutta4);
+    std::size_t denseLimit = 400, IntegrationMethod method = IntegrationMethod::rungeKutta4, ProviderEvaluator* providers = nullptr,
+    const EntityValues* liveParameterValues = nullptr, double time = 0);
 
 std::optional<NodeStabilityAssessment> assessNodeStability(
     const NodeExecutionPlan& node,

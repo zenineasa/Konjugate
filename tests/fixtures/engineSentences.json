@@ -2351,6 +2351,38 @@
    ]
   },
   {
+   "code": "modelExchangeDerivativesDiffer",
+   "message": "The FMU of node Roberts gives derivatives that differ from its finite differences by a relative 1 at the run's start, 17000000 times what the differences can err by, so this run works its derivatives out by finite differences instead of using its own.",
+   "arguments": [
+    {
+     "name": "node",
+     "text": "Roberts",
+     "entityKind": "node",
+     "entityId": "1"
+    },
+    {
+     "name": "mismatch",
+     "number": 1
+    },
+    {
+     "name": "ratio",
+     "number": 16695050.198538318
+    }
+   ]
+  },
+  {
+   "code": "modelExchangeDerivativesUnchecked",
+   "message": "The FMU of node Lag could not be compared with its finite differences at the run's start (an evaluation failed or was not a number), so this run works its derivatives out by finite differences instead of using its own.",
+   "arguments": [
+    {
+     "name": "node",
+     "text": "Lag",
+     "entityKind": "node",
+     "entityId": "1"
+    }
+   ]
+  },
+  {
    "code": "duringRunVerletCouplingGrowth",
    "message": "Verlet keeps the energy of a node on its own, but this node and the nodes it is coupled to read each other one step late, and their energy has grown about 2 times since the run began. Runge–Kutta 4 takes the nodes together and keeps the energy: use Runge–Kutta 4 for the run.",
    "arguments": [
@@ -2465,6 +2497,86 @@
     {
      "name": "maximum",
      "number": 1.5
+    }
+   ]
+  },
+  {
+   "code": "numericsStiffModel",
+   "message": "The model is stiff (fastest/slowest rate ratio 89998): Adaptive stays stable only with steps of at most about 0.0116896 s ('x0' moves fastest), whatever its tolerance, so it will take many small steps where its slowest parts need few.",
+   "arguments": [
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "x0"
+    },
+    {
+     "name": "judged",
+     "text": "false"
+    },
+    {
+     "name": "stateCount",
+     "number": 2
+    },
+    {
+     "name": "variant",
+     "text": "adaptive"
+    },
+    {
+     "name": "ratio",
+     "number": 89997.99998888864
+    },
+    {
+     "name": "largestStep",
+     "number": 0.011689619865460042
+    }
+   ]
+  },
+  {
+   "code": "numericsPotentiallyUnstable",
+   "message": "The model may be unstable with Runge–Kutta 4 at its step of 0.1 s (amplification factor 29669.6 > 1 per step) -- take at least 11 steps per global step (Run settings, Steps per global step), or a global timestep of at most 0.00928442 s ('x1' moves fastest).",
+   "arguments": [
+    {
+     "name": "named",
+     "text": "true"
+    },
+    {
+     "name": "symbol",
+     "text": "x1"
+    },
+    {
+     "name": "judged",
+     "text": "false"
+    },
+    {
+     "name": "stateCount",
+     "number": 2
+    },
+    {
+     "name": "variant",
+     "text": "fixedSteps"
+    },
+    {
+     "name": "method",
+     "text": "rungeKutta4"
+    },
+    {
+     "name": "step",
+     "number": 0.1
+    },
+    {
+     "name": "amplification",
+     "number": 29669.640341614846
+    },
+    {
+     "name": "requiredSteps",
+     "number": 11
+    },
+    {
+     "name": "largestStep",
+     "number": 0.009284415039333168
     }
    ]
   }

@@ -189,6 +189,8 @@ struct EventUpdateOutcome {
     bool took = false;
     bool statesChanged = false;
     bool terminate = false;
+    // Whether the nominals of its states changed (stage 4: the engine reads them again, stateNominals()).
+    bool nominalsChanged = false;
 };
 
 // When eventUpdate() takes an event: `due`, only for one of its own that is due (a time event reached, a step event pending) or an input or
@@ -221,6 +223,22 @@ public:
         static_cast<void>(context);
         static_cast<void>(outputs);
         return {};
+    }
+    // Derivatives and nominals (stage 4, docs/proposals/modelExchange.md, Jacobians for Stiff). providesJacobian(): whether jacobian() gives
+    // the program's derivatives (an FMU's directional derivatives); jacobian() writes, at the time, inputs and states given (pure, as
+    // evaluate()), the derivative of each output (rows, in describe()'s order) by each input (columns, in describe()'s order), row by row,
+    // zero where an output does not depend on an input or an input is not continuous (a discrete input, a parameter). stateNominals() writes
+    // one value per output: for each rate output its state's nominal (what the integrator scales that state's error and differences by), 1
+    // for any other; false when the program has none to give yet.
+    virtual bool providesJacobian() const { return false; }
+    virtual void jacobian(const EvaluationContext& context, double* entries) {
+        static_cast<void>(context);
+        static_cast<void>(entries);
+        throw std::runtime_error("This node gives no Jacobian.");
+    }
+    virtual bool stateNominals(double* values) {
+        static_cast<void>(values);
+        return false;
     }
 };
 

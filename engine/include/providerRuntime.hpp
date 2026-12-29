@@ -92,6 +92,13 @@ public:
     NodeEventResult nodeEventUpdate(EntityId owner, std::span<const double> inputs, double time, int kind) override;
     NodeEventResult nodeSubstepEnd(EntityId owner, std::span<const double> inputs, double time) override;
     bool nodeNextEventTime(EntityId owner, double& time, bool& stepEventPending) override;
+    // Stage 4: derivatives and nominals of nodes with events.
+    bool nodeSuppliesJacobian(EntityId owner) const override;
+    // The node's own derivatives disagree with its finite differences (compareNodeDerivatives): from now on it is taken as giving none, so
+    // every caller differences its evaluation instead.
+    void distrustNodeJacobian(EntityId owner);
+    void nodeJacobian(EntityId owner, std::span<const double> inputs, double time, std::vector<double>& entries) override;
+    bool nodeStateNominals(EntityId owner, std::vector<double>& nominals) override;
     // How many events nodes with events took at substeps' ends under Euler, node by node, since the run started.
     std::size_t substepEvents() const noexcept { return substepEvents_.load(); }
     // The first thousand of them, each its time and node, in the order they were taken.
@@ -144,6 +151,7 @@ private:
         std::uint64_t instanceId = 0;
         std::vector<NodeProviderOutputBinding> outputs;
         std::size_t indicators = 0;
+        bool suppliesJacobian = false;
     };
     const EventNodeEntry& eventNode(EntityId owner) const;
     std::unordered_set<std::string> eventKeys_;

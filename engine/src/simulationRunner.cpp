@@ -18,6 +18,8 @@
 #include "wholeModelIntegration.hpp"
 #include "eventLocation.hpp"
 #include "jacobianAssembly.hpp"
+#include "modelValidator.hpp"
+#include "stabilityAnalysis.hpp"
 #include "konjugate/integrators/dormandPrince54.hpp"
 #include "konjugate/integrators/tsit5.hpp"
 #include "konjugate/integrators/events.hpp"
@@ -192,6 +194,8 @@ struct ExchangeEvents {
     std::vector<std::size_t>& chatterFlips;
     std::size_t firstIndicator;
     const std::vector<double>& latches = inner.latches;
+    // The conditions changing at the event located, for the events around these (SensitivityStepEvents): none at an FMU's own event.
+    std::vector<std::size_t>& flipping = inner.flipping;
     std::vector<double> before{};
     bool active() const { return true; }
     void beginStep(double time, const std::vector<double>& states) {
@@ -268,6 +272,8 @@ struct SensitivityStepEvents {
                             const std::vector<const std::vector<double>*>& k) {
         onStages(time, step, endStage, states, k);
     }
+    // The inner events' instant, when they have one (ExchangeEvents: the FMUs' event updates); false, as having none is, otherwise.
+    bool reset(double time, std::vector<double>& states) { return integrators::resetAtEvent(inner, time, states); }
 };
 
 // BDF's: the inner events forwarded, as SensitivityStepEvents does, and what BDF does to its table, for the sensitivities' own
@@ -297,6 +303,10 @@ struct BdfSensitivityEvents {
     void bdfStepAccepted(double evaluation, double end, double step, std::size_t order, const std::vector<double>& states, bool predicted) {
         table.accepted(evaluation, end, step, order, states, predicted);
     }
+    // Nodes with events completing their integrator step after each accepted one (ProgramStepEvents' part), when the model has them.
+    std::function<bool(double, double, const std::vector<double>&)> advance;
+    bool accepted(double time, double step, const std::vector<double>& states) { return advance ? advance(time, step, states) : false; }
+    bool reset(double time, std::vector<double>& states) { return integrators::resetAtEvent(inner, time, states); }
 };
 
 // A version 2 program's memory in a result's checkpoint (protocol ProgramMemory), and back: reals as doubles, integers and flags as
@@ -1573,6 +1583,9 @@ private:
     // Under a whole-model method: whether a version 2 program in a node taking part in the stages advances after every accepted step,
     // and which nodes take part (the others are stepped on their own, and advance their programs in their substeps).
     bool programsAdvanceAtSteps = false;
+    // The same without the nodes with events: an FMU in Model Exchange completes its integrator step there (fmi2CompletedIntegratorStep),
+    // which changes its continuous dynamics only through an event it then asks for, so its derivatives stay those of its stages.
+    bool memoryAdvancesAtSteps = false;
     std::vector<unsigned char> stageNodeMask;
     // A clock's tick changed some program's memory at the last global step's end: BDF's table, carried across global steps, starts again.
     bool programMemoryTicked = false;
@@ -1681,6 +1694,39 @@ private:
     // Dormand–Prince 5(4) and Tsit5: every state's absolute tolerance, the controller's memory (kept in checkpoints), the stiffness test and the
     // work done, for the result's summary.
     std::vector<double> absoluteToleranceByState;
+    // Stage 4 (docs/proposals/modelExchange.md, Jacobians for Stiff): the states given an absolute tolerance of their own (an FMU's state so
+    // given keeps it); each other state of an FMU integrated by Konjugate takes rtol times its nominal, read once its FMU has started and
+    // again when an event says the nominals changed; the tolerance of the global step in progress, kept with them; how many times they changed.
+    std::vector<unsigned char> ownAbsoluteTolerance;
+    std::vector<double>* liveAbsoluteTolerance = nullptr;
+    bool fmuNominalsRead = false;
+    std::size_t fmuNominalChanges = 0;
+    bool readFmuNominals(std::size_t eventNode);
+    // The whole-model stability pass with the FMUs' derivatives, at a fresh run's start (stage 4): its findings as the validator words them.
+    void assessStabilityWithFmus(const boost::property_tree::ptree& document, double time);
+    void compileStiffJacobian();
+    // At the run's start, each node with events that gives its own derivatives (an FMU's directional derivatives) compared with its finite
+    // differences (compareNodeDerivatives): one that clearly disagrees, or cannot be compared, is differenced for the whole run (the stiff
+    // methods' Jacobian, the sensitivities and the stability pass), said in a finding (docs/proposals/modelExchange.md, stage 4).
+    void checkFmuDerivatives(const boost::property_tree::ptree& document, double time);
+    struct FmuDerivativeCheck {
+        EntityId nodeId = 0;
+        NodeDerivativeComparison comparison;
+    };
+    std::vector<FmuDerivativeCheck> fmuDerivativeChecks;
+    void prepareFmuNominals() {
+        if (fmuNominalsRead || eventNodes.empty() || absoluteToleranceByState.empty() || !providerRuntime) return;
+        bool all = true;
+        for (std::size_t position = 0; position < eventNodes.size(); ++position) all = readFmuNominals(position) && all;
+        fmuNominalsRead = all;
+    }
+    struct LiveTolerance {
+        std::vector<double>*& slot;
+        LiveTolerance(std::vector<double>*& into, std::vector<double>& tolerance) : slot(into) { slot = &tolerance; }
+        ~LiveTolerance() { slot = nullptr; }
+        LiveTolerance(const LiveTolerance&) = delete;
+        LiveTolerance& operator=(const LiveTolerance&) = delete;
+    };
     integrators::DormandPrince54Controller adaptiveController;
     integrators::DormandPrince54Stiffness adaptiveStiffness;
     integrators::DormandPrince54Statistics adaptiveStatistics;
@@ -1708,8 +1754,13 @@ private:
         if (integration.jacobian == JacobianMethod::check) {
             json << ",\"jacobianCheck\":{\"checks\":" << jacobianChecks << ",\"largestDifference\":" << jacobianCheckLargest;
             if (jacobianCheckLargest > 0) {
-                json << ",\"time\":" << jacobianCheckTime << ",\"rowStateId\":" << executionPlan.stateIds.at(jacobianCheckRow)
-                     << ",\"columnStateId\":" << executionPlan.stateIds.at(jacobianCheckColumn);
+                // The states by their index in the run (plan.stateIds is sorted by id, not in that order).
+                const auto idOf = [&](std::size_t index) {
+                    for (const auto& [stateId, at] : executionPlan.stateIndexes) if (at == index) return stateId;
+                    return EntityId{};
+                };
+                json << ",\"time\":" << jacobianCheckTime << ",\"rowStateId\":" << idOf(jacobianCheckRow)
+                     << ",\"columnStateId\":" << idOf(jacobianCheckColumn);
             }
             json << '}';
         }
@@ -2287,6 +2338,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         }
         if (hasTolerance(integration.method)) {
             absoluteToleranceByState = absoluteTolerances(document, executionPlan, integration.absoluteTolerance);
+            if (!eventNodes.empty()) ownAbsoluteTolerance = statesWithOwnAbsoluteTolerance(document, executionPlan);
         }
         // Switching conditions are located under Runge–Kutta 4, Adaptive and Stiff (not Dormand–Prince or Rodas4 with the error control
         // off, which is for measuring the method's order): their stage terms then read them latched.
@@ -2316,54 +2368,7 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         compileStageKernels(executionPlan, wholeModel);
         // The stiff methods' Jacobian: each column whose every term is an equation (or a program supplying its derivatives) from the
         // equations' derivatives, compiled here once the stage terms read their conditions latched; the rest by finite differences.
-        if (stiffSystem && integration.jacobian != JacobianMethod::finiteDifference) {
-            jacobianPlan = compileJacobianPlan(executionPlan, wholeModel, *stiffSystem, providerRuntime.get());
-            if (std::any_of(jacobianPlan.exactColumn.begin(), jacobianPlan.exactColumn.end(), [](unsigned char exact) { return exact != 0; })) {
-                integrators::useExactColumns(*stiffSystem, jacobianPlan.exactColumn);
-                stiffSystem->exact = [this](double time, const Values& states, std::vector<double>& jacobian, std::vector<double>* dT) {
-                    evaluateExactJacobian(executionPlan, wholeModel, jacobianPlan, time, states, runControl.parameterValues,
-                        runControl.activeSchedules, switching ? &switching->latches : nullptr, jacobian, dT, providerRuntime.get());
-                };
-            }
-            if (integration.jacobian == JacobianMethod::check) {
-                stiffSystem->check = [this](double time, const std::vector<double>& states, const std::vector<double>& exact,
-                                            const std::vector<double>& differences) {
-                    // Each entry as the error control sees it, J_ij s_j / s_i with s = absolute + relative |y|, and the largest difference
-                    // relative to the largest such entry: a check of the step's linear algebra, not of entries too small to matter.
-                    ++jacobianChecks;
-                    const auto& system = *stiffSystem;
-                    const auto scaleOf = [&](std::size_t position) {
-                        const auto index = system.integratedStates[position];
-                        return absoluteToleranceByState[index] + integration.relativeTolerance * std::abs(states[index]);
-                    };
-                    double largestEntry = 0;
-                    double largestDifference = 0;
-                    std::size_t row = 0, column = 0;
-                    for (std::size_t position = 0; position < system.integratedStates.size(); ++position) {
-                        const double rowScale = scaleOf(position);
-                        for (std::size_t entry = system.rowStart[position]; entry < system.rowStart[position + 1]; ++entry) {
-                            const auto other = system.rows[position][entry - system.rowStart[position]];
-                            const double weight = scaleOf(other) / rowScale;
-                            largestEntry = std::max(largestEntry, std::abs(exact[entry]) * weight);
-                            const double difference = std::abs(exact[entry] - differences[entry]) * weight;
-                            if (difference > largestDifference) {
-                                largestDifference = difference;
-                                row = position;
-                                column = other;
-                            }
-                        }
-                    }
-                    if (!(largestEntry > 0)) return;
-                    const double relative = largestDifference / largestEntry;
-                    if (relative > jacobianCheckLargest) {
-                        jacobianCheckLargest = relative;
-                        jacobianCheckTime = time;
-                        jacobianCheckRow = system.integratedStates[row];
-                        jacobianCheckColumn = system.integratedStates[column];
-                    }
-                };
-            }
-        }
+        compileStiffJacobian();
     } else {
         unlocated = unlocatedConditions(executionPlan);
     }
@@ -2637,6 +2642,18 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
         // initial outputs were written node by node, so one reading another node's output may have read it before it was written.
         applyStageValues(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, startTime, providerRuntime.get());
         stepExecutor->restore(states);
+    }
+    // Each FMU's own derivatives checked against its finite differences before anything uses them (at every run's start, a continued one's
+    // too, so each run decides from where it starts).
+    if (providerRuntime && std::any_of(executionPlan.nodes.begin(), executionPlan.nodes.end(), [](const auto& node) { return node.nodeProvider && node.nodeProvider->withEvents; })) {
+        checkFmuDerivatives(document, startTime);
+    }
+    // The whole-model stability pass the validator could not make for a model with a node with events (an FMU in Model Exchange, whose
+    // derivatives are known only once it runs: docs/proposals/modelExchange.md, stage 4): made here, at a fresh run's start, with the FMUs'
+    // derivatives, and said as the validator says it, as findings of the run.
+    if (!configuration.get_child_optional("startCheckpoint") && providerRuntime && integration.method != IntegrationMethod::nodeByNode &&
+        std::any_of(executionPlan.nodes.begin(), executionPlan.nodes.end(), [](const auto& node) { return node.nodeProvider && node.nodeProvider->withEvents; })) {
+        assessStabilityWithFmus(document, startTime);
     }
     const auto continued = configuration.get_optional<std::string>("continuesResult");
     if (continued && !sessionMode) {
@@ -3130,7 +3147,7 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
     }
     // Under a whole-model method a program advanced after every accepted step changes what the stages read within the global step, along
     // a path the sensitivities' steps do not see.
-    if (wholeModelMethod && programsAdvanceAtSteps) {
+    if (wholeModelMethod && memoryAdvancesAtSteps) {
         request.unavailable = "a program keeps memory, which its derivatives do not follow";
         return;
     }
@@ -3144,7 +3161,9 @@ void Simulation::startSensitivities(SensitivityRequest& request) {
     if (switching) sensitivityTracker->setEvents(&eventPlan, &switching->latches);
     // The Updates as the run settled them before its first step.
     try {
+        sensitivityTracker->stageValuesMoved(currentTime, states, runControl.parameterValues, runControl.activeSchedules);
         sensitivityTracker->afterUpdates(states, states, currentTime, false, runControl.parameterValues, runControl.activeSchedules);
+        sensitivityTracker->stageValuesMoved(currentTime, states, runControl.parameterValues, runControl.activeSchedules);
     } catch (const std::exception& error) {
         sensitivityTracker.reset();
         request.unavailable = error.what();
@@ -3408,6 +3427,7 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
         const auto atSubsteps = providerRuntime ? providerRuntime->substepEvents() : 0;
         if (fmuEventsTaken || atSubsteps) {
             json << ",\"modelExchangeEvents\":{\"taken\":" << fmuEventsTaken + atSubsteps;
+            if (fmuNominalChanges) json << ",\"nominalsChanged\":" << fmuNominalChanges;
             if (integration.method == IntegrationMethod::nodeByNode) {
                 double latest = 0;
                 for (const auto node : eventNodes) latest = std::max(latest, globalTimeStep / static_cast<double>(executionPlan.nodes[node].substeps));
@@ -3426,6 +3446,20 @@ protocol::ResultFile Simulation::resultHeader(const std::string& lifecycle, doub
             }
             json << "]}";
         }
+    }
+    // Each FMU's own derivatives against its finite differences at the run's start (stage 4): the entry furthest past its bound, and whether
+    // the run differenced it instead.
+    if (!fmuDerivativeChecks.empty()) {
+        const auto finite = [](double value) { return std::isfinite(value) ? value : std::numeric_limits<double>::max(); };
+        json << ",\"modelExchangeDerivatives\":[";
+        for (std::size_t index = 0; index < fmuDerivativeChecks.size(); ++index) {
+            const auto& [nodeId, comparison] = fmuDerivativeChecks[index];
+            json << (index ? "," : "") << "{\"nodeId\":" << nodeId << ",\"differenced\":" << (comparison.differs ? "true" : "false")
+                 << ",\"failed\":" << (comparison.failed ? "true" : "false") << ",\"ratio\":" << finite(comparison.ratio)
+                 << ",\"mismatch\":" << finite(comparison.mismatch) << ",\"bound\":" << finite(comparison.bound) << ",\"exact\":" << finite(comparison.exact)
+                 << ",\"differences\":" << finite(comparison.differences) << ",\"row\":" << comparison.row << ",\"column\":" << comparison.column << '}';
+        }
+        json << ']';
     }
     // The older program format's hazards that change no number (docs/proposals/programSdkV2.md, decision 8): written only
     // when there are some, so a result without them says what it always said. Ids only; the app names them.
@@ -3739,10 +3773,15 @@ void Simulation::checkProgramClocks() {
             if (wholeModel.nodes[index].stepped || !node.hasVersion2Programs) continue;
             stageNodeMask[index] = 1;
             for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
-                for (const auto& task : *tasks) if (task.programVersion == 2 && providerRuntime->programAdvancesEachStep(task.sourceId)) programsAdvanceAtSteps = true;
+                for (const auto& task : *tasks) {
+                    if (task.programVersion == 2 && providerRuntime->programAdvancesEachStep(task.sourceId)) programsAdvanceAtSteps = memoryAdvancesAtSteps = true;
+                }
             }
             if (node.nodeProvider && (node.nodeProvider->programVersion == 2 || node.nodeProvider->withEvents) && !node.nodeProvider->settles &&
-                providerRuntime->programAdvancesEachStep(node.nodeId)) programsAdvanceAtSteps = true;
+                providerRuntime->programAdvancesEachStep(node.nodeId)) {
+                programsAdvanceAtSteps = true;
+                if (!node.nodeProvider->withEvents) memoryAdvancesAtSteps = true;
+            }
         }
     }
     for (const auto& node : executionPlan.nodes) {
@@ -3786,6 +3825,7 @@ void Simulation::afterGlobalStep(double time, double stepSize) {
     // The nodes with events' outputs worked out at the stages, at the step's end from the states it reached, before anything reads them.
     if (!executionPlan.stageValueNodes.empty()) {
         applyStageValues(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+        trackSensitivities([&](SensitivityTracker& tracker) { tracker.stageValuesMoved(time, states, runControl.parameterValues, runControl.activeSchedules); });
     }
     if (programClocksPresent) {
         advanceNotingMemory([&] {
@@ -3796,6 +3836,7 @@ void Simulation::afterGlobalStep(double time, double stepSize) {
     const auto restage = [&] {
         if (!executionPlan.stageValueNodes.empty()) {
             applyStageValues(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get());
+            trackSensitivities([&](SensitivityTracker& tracker) { tracker.stageValuesMoved(time, states, runControl.parameterValues, runControl.activeSchedules); });
         }
     };
     if (!programUpdatesPresent) {
@@ -4365,7 +4406,216 @@ void Simulation::writeFmuEventResult(std::size_t eventNode, const NodeEventResul
     const auto& node = executionPlan.nodes[eventNodes[eventNode]];
     ++fmuEventsTaken;
     if (fmuEventList.size() < 1000) fmuEventList.emplace_back(time, node.nodeId);
-    writeNodeEventStates(*node.nodeProvider, result, [&](std::size_t local, double value) { values[node.stateIndexes.at(local)] = value; });
+    bool jumped = false;
+    // Whether a parameter followed moves the node: one of its states, or a state it reads (its new value may be worked out from them).
+    std::optional<bool> reached;
+    const auto nodeReached = [&]() {
+        if (!reached) {
+            reached = std::any_of(node.stateIndexes.begin(), node.stateIndexes.end(), [&](std::size_t state) { return sensitivityTracker->moves(state); });
+            for (const auto& bound : node.nodeProvider->bindings) {
+                if (*reached) break;
+                if (bound.source == BindingSource::localState) reached = sensitivityTracker->moves(node.stateIndexes.at(bound.valueIndex));
+                else if (bound.source == BindingSource::synchronizationSnapshot) reached = sensitivityTracker->moves(bound.valueIndex);
+            }
+        }
+        return *reached;
+    };
+    writeNodeEventStates(*node.nodeProvider, result, [&](std::size_t local, double value) {
+        const auto state = node.stateIndexes.at(local);
+        // A state jumped at the FMU's event, where a parameter followed moves the node: the jump is not differentiated (sensitivities.hpp),
+        // whether the state moved before it or is set from what moves.
+        const auto& outputs = node.nodeProvider->outputs;
+        const bool atStages = std::any_of(outputs.begin(), outputs.end(), [&](const auto& output) { return output.stageValue && output.stateIndex == local; });
+        if (sensitivityTracker && !atStages && !(values[state] == value) && nodeReached()) jumped = true;
+        values[state] = value;
+    });
+    if (jumped) dropSensitivities("an FMU's event jumped a state, whose jump is not differentiated yet");
+    if (result.nominalsChanged) {
+        ++fmuNominalChanges;
+        if (!absoluteToleranceByState.empty()) readFmuNominals(eventNode);
+    }
+}
+
+// The stiff methods' Jacobian: each column whose every term is an equation (or a program supplying its derivatives) from the equations'
+// derivatives; the rest by finite differences. Compiled once the stage terms read their conditions latched, and again when a node's own
+// derivatives are found to disagree with its finite differences at the run's start (checkFmuDerivatives).
+void Simulation::compileStiffJacobian() {
+    if (stiffSystem && stiffSystem->exactColumns > 0) {
+        // Again: every column differenced first, as the system began (its first colouring), the exact columns then chosen anew.
+        stiffSystem->colourColumns = stiffSystem->allColourColumns;
+        integrators::useExactColumns(*stiffSystem, std::vector<unsigned char>(stiffSystem->integratedStates.size(), 0));
+        stiffSystem->exact = {};
+    }
+    if (stiffSystem && integration.jacobian != JacobianMethod::finiteDifference) {
+        jacobianPlan = compileJacobianPlan(executionPlan, wholeModel, *stiffSystem, providerRuntime.get());
+        if (std::any_of(jacobianPlan.exactColumn.begin(), jacobianPlan.exactColumn.end(), [](unsigned char exact) { return exact != 0; })) {
+            integrators::useExactColumns(*stiffSystem, jacobianPlan.exactColumn);
+            stiffSystem->exact = [this](double time, const Values& states, std::vector<double>& jacobian, std::vector<double>* dT) {
+                // With nodes with events' outputs worked out at the stages, those outputs as of this point first (the evaluation just
+                // made at it is not asked of the FMU again: it keeps its last evaluation).
+                evaluateExactJacobian(executionPlan, wholeModel, jacobianPlan, time, withStageValues(states, time), runControl.parameterValues,
+                    runControl.activeSchedules, switching ? &switching->latches : nullptr, jacobian, dT, providerRuntime.get());
+            };
+        }
+        if (integration.jacobian == JacobianMethod::check) {
+            stiffSystem->check = [this](double time, const std::vector<double>& states, const std::vector<double>& exact,
+                                        const std::vector<double>& differences) {
+                // Each entry as the error control sees it, J_ij s_j / s_i with s = absolute + relative |y|, and the largest difference
+                // relative to the largest such entry: a check of the step's linear algebra, not of entries too small to matter.
+                ++jacobianChecks;
+                const auto& system = *stiffSystem;
+                const auto scaleOf = [&](std::size_t position) {
+                    const auto index = system.integratedStates[position];
+                    return absoluteToleranceByState[index] + integration.relativeTolerance * std::abs(states[index]);
+                };
+                double largestEntry = 0;
+                double largestDifference = 0;
+                std::size_t row = 0, column = 0;
+                for (std::size_t position = 0; position < system.integratedStates.size(); ++position) {
+                    const double rowScale = scaleOf(position);
+                    for (std::size_t entry = system.rowStart[position]; entry < system.rowStart[position + 1]; ++entry) {
+                        const auto other = system.rows[position][entry - system.rowStart[position]];
+                        const double weight = scaleOf(other) / rowScale;
+                        largestEntry = std::max(largestEntry, std::abs(exact[entry]) * weight);
+                        const double difference = std::abs(exact[entry] - differences[entry]) * weight;
+                        if (difference > largestDifference) {
+                            largestDifference = difference;
+                            row = position;
+                            column = other;
+                        }
+                    }
+                }
+                if (!(largestEntry > 0)) return;
+                const double relative = largestDifference / largestEntry;
+                if (relative > jacobianCheckLargest) {
+                    jacobianCheckLargest = relative;
+                    jacobianCheckTime = time;
+                    jacobianCheckRow = system.integratedStates[row];
+                    jacobianCheckColumn = system.integratedStates[column];
+                }
+            };
+        }
+    }
+}
+
+namespace {
+
+// A number to `digits` significant digits, written out without an exponent, as the app writes such a message's numbers
+// (engineMessages.mjs, digits): 17000000, 0.0005, 1.
+std::string significantDigitsText(double value, int digits) {
+    std::ostringstream text;
+    if (value == 0.0 || !std::isfinite(value)) {
+        text << value;
+        return text.str();
+    }
+    const int exponent = static_cast<int>(std::floor(std::log10(std::abs(value))));
+    const double scale = std::pow(10.0, exponent - digits + 1);
+    text << std::fixed << std::setprecision(std::max(0, digits - 1 - exponent)) << std::round(value / scale) * scale;
+    auto written = text.str();
+    if (written.find('.') != std::string::npos) {
+        while (written.back() == '0') written.pop_back();
+        if (written.back() == '.') written.pop_back();
+    }
+    return written;
+}
+
+}
+
+void Simulation::checkFmuDerivatives(const boost::property_tree::ptree& document, double time) {
+    // A mismatch more than ten times what the differences, and an FMU working its own out by forward differences, may err by (the bound
+    // is an estimate, from Richardson's extrapolation and the evaluations' sizes, good to a factor of a few; an FMU's wrong derivatives miss
+    // by orders of magnitude more: docs/proposals/modelExchange.md, stage 4).
+    constexpr double safety = 10.0;
+    const auto& at = withStageValues(states, time);
+    bool distrusted = false;
+    for (const auto& node : executionPlan.nodes) {
+        if (!node.nodeProvider || !node.nodeProvider->withEvents || !providerRuntime->nodeSuppliesJacobian(node.nodeId)) continue;
+        const auto& provider = *node.nodeProvider;
+        StateValues local(node.stateIndexes.size());
+        for (std::size_t state = 0; state < local.size(); ++state) local[state] = at.at(node.stateIndexes[state]);
+        const auto inputs = programInputs(provider.bindings, local, at, resolveTaskParameterValues(provider.parameters, runControl.parameterValues, runControl.activeSchedules, time), time);
+        auto comparison = compareNodeDerivatives(node, inputs, time, *providerRuntime, safety);
+        fmuDerivativeChecks.push_back({node.nodeId, comparison});
+        if (!comparison.differs) continue;
+        providerRuntime->distrustNodeJacobian(node.nodeId);
+        distrusted = true;
+        std::string name;
+        if (const auto nodes = document.get_child_optional("nodes")) {
+            for (const auto& entry : *nodes) if (entry.second.get<EntityId>("id", 0) == node.nodeId) name = entry.second.get<std::string>("name", "");
+        }
+        DuringRunStabilityFinding finding;
+        finding.nodeId = node.nodeId;
+        finding.globalTime = time;
+        finding.arguments.entity("node", "node", std::to_string(node.nodeId), name);
+        std::ostringstream message;
+        if (comparison.failed) {
+            finding.code = "modelExchangeDerivativesUnchecked";
+            message << "The FMU of node " << name << " could not be compared with its finite differences at the run's start (an evaluation failed or "
+                    << "was not a number), so this run works its derivatives out by finite differences instead of using its own.";
+        } else {
+            finding.code = "modelExchangeDerivativesDiffer";
+            finding.arguments.number("mismatch", comparison.mismatch).number("ratio", comparison.ratio);
+            message << "The FMU of node " << name << " gives derivatives that differ from its finite differences by a relative "
+                    << significantDigitsText(comparison.mismatch, 2) << " at the run's start, " << significantDigitsText(comparison.ratio, 2)
+                    << " times what the differences can err by, so this run works its derivatives out by finite differences instead of using its own.";
+        }
+        finding.message = message.str();
+        stabilityFindings.push_back(std::move(finding));
+    }
+    if (distrusted) compileStiffJacobian();
+}
+
+void Simulation::assessStabilityWithFmus(const boost::property_tree::ptree& document, double time) {
+    // Advice only: it never fails a run. An FMU without directional derivatives is differentiated by evaluating it at points beside the
+    // run's, which the Stiff methods and BDF do anyway; under the others the run would never ask it there (an FMU may fail, or give what is
+    // not a number, at such a point, and an FMU that has failed cannot go on), so then nothing is assessed.
+    const bool differencedAnyway = isRosenbrock(integration.method) || integration.method == IntegrationMethod::bdf;
+    for (const auto& node : executionPlan.nodes) {
+        if (node.nodeProvider && node.nodeProvider->withEvents && !differencedAnyway && !providerRuntime->nodeSuppliesJacobian(node.nodeId)) return;
+    }
+    std::optional<WholeModelStabilityAssessment> assessment;
+    try {
+        assessment = assessWholeModelStability(executionPlan, withStageValues(states, time), globalTimeStep, integration.stepsPerGlobalStep, 400,
+            integration.method, providerRuntime.get(), &runControl.parameterValues, time);
+    } catch (const std::exception&) {
+        return;
+    }
+    if (!assessment) return;
+    std::string symbol;
+    if (const auto nodes = document.get_child_optional("nodes")) {
+        for (const auto& node : *nodes) {
+            if (const auto states = node.second.get_child_optional("states")) {
+                for (const auto& state : *states) {
+                    if (state.second.get<EntityId>("id", 0) == assessment->dominantStateId) symbol = state.second.get<std::string>("symbol", "");
+                }
+            }
+        }
+    }
+    describeWholeModelStability(*assessment, symbol, integration, [&](const std::string& code, const std::string& message) -> MessageArguments& {
+        DuringRunStabilityFinding finding;
+        finding.nodeId = assessment->dominantNodeId;
+        finding.code = code;
+        finding.message = message;
+        finding.globalTime = time;
+        stabilityFindings.push_back(std::move(finding));
+        return stabilityFindings.back().arguments;
+    });
+}
+
+bool Simulation::readFmuNominals(std::size_t eventNode) {
+    const auto& node = executionPlan.nodes[eventNodes[eventNode]];
+    std::vector<double> nominals;
+    if (!providerRuntime->nodeStateNominals(node.nodeId, nominals)) return false;
+    const auto& outputs = node.nodeProvider->outputs;
+    for (std::size_t output = 0; output < outputs.size() && output < nominals.size(); ++output) {
+        if (outputs[output].stageValue || outputs[output].setsValue) continue;
+        const auto state = node.stateIndexes.at(outputs[output].stateIndex);
+        if (state < ownAbsoluteTolerance.size() && ownAbsoluteTolerance[state]) continue;
+        const double tolerance = integration.relativeTolerance * nominals[output];
+        absoluteToleranceByState[state] = tolerance;
+        if (liveAbsoluteTolerance) (*liveAbsoluteTolerance)[state] = tolerance;
+    }
+    return true;
 }
 
 bool Simulation::applyInstant(double time, Values& values, bool atEvent, bool withResets) {
@@ -4992,6 +5242,8 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
     // written into `states` itself, which until then holds the same values.
     stepSnapshot = states;
     const auto& snapshot = stepSnapshot;
+    // FMUs' events at substeps' ends (Euler, node by node) are not differentiated: one taken in this step ends the sensitivities.
+    const auto substepEventsBefore = sensitivityTracker && providerRuntime && !eventNodes.empty() ? providerRuntime->substepEvents() : 0;
     // A relationship array's one-ended terms that hold through the step, each worked out once for every node reading it (recommendation 20):
     // while no schedule is active, which could move a parameter they read within the step.
     auto& stepShared = stepSharedScratch;
@@ -5031,6 +5283,9 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
     if (!stepExecutor->timesItsNodes()) {
         stepExecutor->shareStepTime(stepNanoseconds, stepTimeShares);
         for (std::size_t index = 0; index < stepTimeShares.size(); ++index) nodeMetrics[index].computeNanoseconds += stepTimeShares[index];
+    }
+    if (sensitivityTracker && providerRuntime && !eventNodes.empty() && providerRuntime->substepEvents() != substepEventsBefore) {
+        dropSensitivities("an FMU took an event inside a step, whose jump is not differentiated yet");
     }
     trackSensitivities([&](SensitivityTracker& tracker) {
         tracker.afterNodeByNodeStep(snapshot, currentTime, synchronizationStep, runControl.parameterValues, runControl.activeSchedules);
@@ -5237,7 +5492,9 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             ? scheduleBreakpoints(executionPlan, runControl.activeSchedules, currentTime, elapsed) : std::vector<double>{};
         if (isAdaptive(integration)) addFmuBreakpoints(breakpoints, currentTime, elapsed);
         const auto acceptedBefore = adaptiveStatistics.acceptedSteps;
+        prepareFmuNominals();
         integrators::DormandPrince54Tolerance tolerance{integration.relativeTolerance, absoluteToleranceByState};
+        const LiveTolerance live(liveAbsoluteTolerance, tolerance.absolute);
         // Samples stay on global steps, where Updates are set too: the dense output is not used for them (it is kept for event
         // location), so no sample shows a Rate state between global steps beside an Update still at its value from the step's start.
         const auto evaluateDormandPrince = [&](std::size_t evaluation, double time, const Values& stageStates, Values& derivatives) {
@@ -5257,7 +5514,7 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             }
         };
         integrators::DormandPrince54NoEvents none;
-        if (programsAdvanceAtSteps) {
+        if (programsAdvanceAtSteps && !sensitivityTracker) {
             const auto advance = [&](double time, double step, const Values& accepted) { return advanceProgramsAfter(time, step, accepted); };
             if (switching) {
                 withSwitching([&](auto& inner) {
@@ -5279,12 +5536,21 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                             integrators::DormandPrince54Tableau::b, 7);
                     }
                 });
+                // Nodes with events complete their integrator step (the only programs advanced at steps a followed run has).
+                if (programsAdvanceAtSteps) advanceProgramsAfter(time, step, accepted);
             };
             const auto fired = [&](double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before) {
                 trackSensitivities([&](SensitivityTracker& tracker) { tracker.eventFired(time, flipping, before); });
             };
             const auto noStages = [](double, double, double, const Values&, const std::vector<const Values*>&) {};
-            if (switching) {
+            if (switching && exchangeEvents) {
+                // The FMUs' own events at their instants and their updates there, as a run without sensitivities takes them.
+                withSwitching([&](auto& inner) {
+                    SensitivityStepEvents<std::remove_reference_t<decltype(inner)>, decltype(fired), decltype(differentiate), decltype(noStages)>
+                        events{inner, fired, differentiate, noStages};
+                    globalStepWith(events);
+                });
+            } else if (switching) {
                 SensitivityStepEvents<std::remove_reference_t<decltype(*switching)>, decltype(fired), decltype(differentiate), decltype(noStages)>
                     events{*switching, fired, differentiate, noStages};
                 globalStepWith(events);
@@ -5317,7 +5583,9 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             ? scheduleBreakpoints(executionPlan, runControl.activeSchedules, currentTime, elapsed) : std::vector<double>{};
         if (isStiff(integration)) addFmuBreakpoints(breakpoints, currentTime, elapsed);
         const auto acceptedBefore = stiffStatistics.acceptedSteps;
+        prepareFmuNominals();
         integrators::Rodas4Tolerance tolerance{integration.relativeTolerance, absoluteToleranceByState};
+        const LiveTolerance live(liveAbsoluteTolerance, tolerance.absolute);
         const auto evaluateRodas = [&](std::size_t evaluation, double time, const Values& stageStates, Values& derivatives) {
             evaluateAt(evaluation == 0, time, stageStates, derivatives);
         };
@@ -5397,11 +5665,13 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
             || (switching && switching->latches != bdfLatches) || programMemoryTicked || exchangeJumped;
         programMemoryTicked = false;
         const auto acceptedBefore = bdfStatistics.acceptedSteps;
+        prepareFmuNominals();
         integrators::BdfTolerance tolerance{integration.relativeTolerance, absoluteToleranceByState};
+        const LiveTolerance live(liveAbsoluteTolerance, tolerance.absolute);
         const auto evaluateBdf = [&](std::size_t evaluation, double time, const Values& stageStates, Values& derivatives) {
             evaluateAt(evaluation == 0, time, stageStates, derivatives);
         };
-        if (programsAdvanceAtSteps) {
+        if (programsAdvanceAtSteps && !sensitivityTracker) {
             integrators::BdfNoEvents none;
             const auto advance = [&](double time, double step, const Values& accepted) { return advanceProgramsAfter(time, step, accepted); };
             if (switching) {
@@ -5435,13 +5705,24 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 }
             };
             Table table{*this};
-            if (switching) {
+            std::function<bool(double, double, const std::vector<double>&)> advance;
+            if (programsAdvanceAtSteps) advance = [&](double time, double step, const Values& accepted) { return advanceProgramsAfter(time, step, accepted); };
+            if (switching && exchangeEvents) {
+                withSwitching([&](auto& inner) {
+                    BdfSensitivityEvents<std::remove_reference_t<decltype(inner)>, decltype(fired), Table> events{inner, fired, table};
+                    events.advance = advance;
+                    integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
+                        bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
+                });
+            } else if (switching) {
                 BdfSensitivityEvents<std::remove_reference_t<decltype(*switching)>, decltype(fired), Table> events{*switching, fired, table};
+                events.advance = advance;
                 integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
                     bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
             } else {
                 integrators::BdfNoEvents none;
                 BdfSensitivityEvents<integrators::BdfNoEvents, decltype(fired), Table> events{none, fired, table};
+                events.advance = advance;
                 integrators::bdfGlobalStepWithEvents(currentTime, elapsed, reached, *stiffSystem, tolerance, breakpoints, {}, restart, bdfHistory,
                     bdfStatistics, events, evaluateBdf, [](double, const Values&) {});
             }
@@ -5494,7 +5775,32 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
                 const auto evaluateStep = [&](std::size_t, std::size_t stage, double time, const Values& stageStates, Values& derivatives) {
                     evaluateRungeKutta(step, stage, time, stageStates, derivatives);
                 };
-                if (switching) {
+                if (switching && sensitivityTracker) {
+                    // Each event's jump, as without programs (nodes with events are the only programs a followed run advances here).
+                    const auto fired = [&](double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before) {
+                        trackSensitivities([&](SensitivityTracker& tracker) { tracker.eventFired(time, flipping, before); });
+                    };
+                    const auto nothing = [](double, double, const Values&) {};
+                    const auto noStages = [](double, double, double, const Values&, const std::vector<const Values*>&) {};
+                    if (exchangeEvents) {
+                        // The try that ended on the event differentiated before the instant changes the FMUs (their event updates).
+                        const auto firedBeforeInstant = [&](double time, const std::vector<std::size_t>& flipping, const std::vector<double>& before) {
+                            trackSensitivities([&](SensitivityTracker& tracker) {
+                                tracker.eventFired(time, flipping, before);
+                                tracker.rungeKutta4EventAt(time);
+                            });
+                        };
+                        withSwitching([&](auto& inner) {
+                            SensitivityStepEvents<std::remove_reference_t<decltype(inner)>, decltype(firedBeforeInstant), decltype(nothing), decltype(noStages)>
+                                events{inner, firedBeforeInstant, nothing, noStages};
+                            integrators::rungeKutta4GlobalStepWithEvents(start, internal, 1, reached, wholeModel.integrated, events, evaluateStep);
+                        });
+                    } else {
+                        SensitivityStepEvents<std::remove_reference_t<decltype(*switching)>, decltype(fired), decltype(nothing), decltype(noStages)>
+                            events{*switching, fired, nothing, noStages};
+                        integrators::rungeKutta4GlobalStepWithEvents(start, internal, 1, reached, wholeModel.integrated, events, evaluateStep);
+                    }
+                } else if (switching) {
                     withSwitching([&](auto& events) {
                         integrators::rungeKutta4GlobalStepWithEvents(start, internal, 1, reached, wholeModel.integrated, events, evaluateStep);
                     });
@@ -5754,6 +6060,8 @@ void Simulation::restoreProviderStates(const std::vector<std::pair<EntityId, std
         }
         providerRuntime->requestNodeRestore(*node->nodeProvider, payload);
     }
+    // The FMUs' nominals as of the state restored are read again before the next step (stage 4).
+    if (!providerStates.empty()) fmuNominalsRead = false;
 }
 
 // Steps to `time` and holds there: a whole number of steps after the time the session was last restored to, counted from that

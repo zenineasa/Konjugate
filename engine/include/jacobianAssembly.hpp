@@ -37,6 +37,34 @@ struct JacobianTerm {
     bool negate = false;
     bool supplied = false;
     std::size_t binding = 0;
+    // A node with events' derivative (stage 4: an FMU's directional derivatives, ProviderEvaluator::nodeJacobian): of its program's output
+    // `output` (a rate) by binding `binding`.
+    bool nodeSupplied = false;
+    std::size_t output = 0;
+    // A binding reading a node with events' output worked out at the stages (JacobianPlan::chains): the derivative is carried through
+    // that output's derivatives by the integrated states, into `targets`, one entry per column of the chain (none for a column not exact).
+    std::size_t chain = static_cast<std::size_t>(-1);
+    std::vector<std::size_t> targets;
+};
+
+// A node with events' output worked out at the stages, as the Jacobian follows it (stage 4, docs/proposals/modelExchange.md): the columns
+// (integrated positions) it depends on through its declared dependencies, at once or through other such outputs it reads, and whether its
+// derivatives by them are known exactly (its node gives its derivatives, and so does every such output it reads).
+struct StageValueChain {
+    std::size_t state = 0;
+    std::size_t node = 0;
+    std::size_t output = 0;
+    std::vector<std::size_t> columns;
+    bool exact = false;
+};
+
+// One step of a chain's derivatives: its node's derivative of the output by binding `binding`, times what the binding reads (an
+// integrated state, one column; or another chain, each of its columns), added into the chain's columns at `into`.
+struct StageValueLink {
+    std::size_t chain = 0;
+    std::size_t binding = 0;
+    std::size_t sourceChain = static_cast<std::size_t>(-1);
+    std::vector<std::size_t> into;
 };
 
 // What is worked out exactly, compiled once from the stage terms (after event location has made their conditions read latches).
@@ -53,20 +81,65 @@ struct JacobianPlan {
     // The equations differentiated, and the derivatives they gave; the programs that supplied their own.
     std::size_t differentiatedTerms = 0;
     std::size_t suppliedTerms = 0;
+    // Stage 4: nodes with events' outputs worked out at the stages, in the order they are evaluated, with how each one's derivatives are
+    // built (links, in chain order); per state, its chain or none; and the derivatives nodes with events gave (rate entries).
+    std::vector<StageValueChain> chains;
+    std::vector<StageValueLink> links;
+    std::vector<std::size_t> chainOfState;
+    std::size_t nodeSuppliedTerms = 0;
 };
 
 // `providers`, as for stageReads: a version 2 program's declared dependencies narrow the columns it makes finite differences, and a
 // program that supplies its own Jacobian (ProviderEvaluator::suppliesJacobian) leaves its columns exact, its derivatives terms beside the
-// equations'.
+// equations'. A node with events (an FMU in Model Exchange) narrows them by its declared dependencies too; one that gives its derivatives
+// (ProviderEvaluator::nodeSuppliesJacobian) leaves its columns exact, and its outputs worked out at the stages carry exact derivatives to
+// the terms reading them; one that does not makes finite differences of the columns its rates, and the outputs read by others, depend on.
 JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan& whole, const integrators::StiffSystem& system,
                                  const ProviderEvaluator* providers = nullptr);
 
 // Writes every exact column's entries of `jacobian` at (time, states), and with `dT`, df/dt at every position, from the stage terms'
-// derivatives, with the parameters as the stage terms resolve them and the conditions' latches.
+// derivatives, with the parameters as the stage terms resolve them and the conditions' latches. With nodes with events' outputs worked out
+// at the stages, `states` holds them as of (time, states) (applyStageValues).
 void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whole, const JacobianPlan& jacobianPlan, double time,
                            const std::vector<double>& states, const EntityValues& liveParameterValues,
                            const std::vector<ParameterSchedule>& activeSchedules, const std::vector<double>* latches,
                            std::vector<double>& jacobian, std::vector<double>* dT, ProviderEvaluator* providers = nullptr);
+
+// A node with events' derivatives at `inputs` (its program's inputs in binding order) at `time`: `entries` gets one row per output of its
+// task (task.outputs' order), one column per binding, row-major. Its own (ProviderEvaluator::nodeJacobian) when it gives them; otherwise
+// central differences of its evaluation by each binding that reads a state (step cbrt(eps) max(|v|, 1), good to about ten digits), the
+// columns of parameters and the time left zero. For the sensitivities and the stability analysis (stage 4).
+void nodeDerivativesAt(const NodeExecutionPlan& node, const std::vector<double>& inputs, double time, ProviderEvaluator& providers,
+                       std::vector<double>& entries);
+
+// A node with events' own derivatives (an FMU's directional derivatives) against central differences of its evaluation, at `inputs` and
+// `time` (docs/proposals/modelExchange.md, stage 4, the automatic fallback). Each entry's mismatch |exact - D(h)| is measured against what
+// the differences and an honest FMU may err by, worked out from the evaluations themselves:
+//   - D(h)'s truncation, from Richardson's estimate |D(2h) - D(h)| / 3 (D(h) = f' + c h^2 + ..., so D(2h) - D(h) = 3 c h^2);
+//   - D(h)'s rounding, 4 eps F / h, each evaluation good to about two roundings of F, the size of what the row adds up: the larger of its
+//     values and the sum of its parts sum_j |df/dx_j| s_j (x' = -x + u at x = u is 0, from terms of size 1), and the evaluations' own
+//     noise beyond that (Float32 ports round what goes in and out), their fourth difference f(x+2h) - 4 f(x+h) + 6 f(x) - 4 f(x-h) +
+//     f(x-2h), h^4 f'''' for a smooth function, over h;
+//   - an FMU that works its own derivatives out by forward differences (FMI 2.0 section 2.1.9 allows it): truncation |f''| h_f / 2 with
+//     f'' from (f(x+h) - 2 f(x) + f(x-h)) / h^2 and rounding 2 eps F / h_f, at its usual step h_f = sqrt(eps) s;
+// with h = cbrt(eps) s and s = max(|x|, the state's nominal, 1) for each column (a state's nominal from the FMU, 1 for an input). An entry
+// differs when its mismatch is more than `safety` times that bound.
+struct NodeDerivativeComparison {
+    // Clearly disagreeing (or not comparable: an evaluation failed or gave what is not a number, `failed`).
+    bool differs = false;
+    bool failed = false;
+    // The entry with the largest mismatch over its bound: its row (task output) and column (binding), both values and the bound; `ratio` the
+    // mismatch over the bound, `mismatch` the mismatch relative to the larger of the two values (for words).
+    std::size_t row = 0;
+    std::size_t column = 0;
+    double exact = 0;
+    double differences = 0;
+    double bound = 0;
+    double ratio = 0;
+    double mismatch = 0;
+};
+NodeDerivativeComparison compareNodeDerivatives(const NodeExecutionPlan& node, const std::vector<double>& inputs, double time, ProviderEvaluator& providers,
+                                                double safety);
 
 // For the stability analysis: every equation term of `tasks` differentiated exactly at its symbols, `valueOf` giving each binding's
 // value (parameters from `parameters`, the time `time`), and each derivative with respect to a binding `stateOf` maps to a state

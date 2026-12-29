@@ -10,7 +10,13 @@
 //    the stage's values) and its derivative an output (the whole rate of that state). Its start comes from the FMU once initialized.
 //  - evaluate() sets the time, the continuous inputs and the continuous states and reads the derivatives and the outputs that are not
 //    states, as often as the method asks (every stage, retaken and rejected steps) without moving the FMU on: the standard lets an importer
-//    do so in continuous-time mode, the FMU only caching in between. eventIndicators() reads its event indicators the same way.
+//    do so in continuous-time mode, the FMU only caching in between. eventIndicators() reads its event indicators the same way. What it
+//    gave is kept for the same point (time and inputs, to the bit), so the stage's outputs worked out first and the executor's evaluation
+//    after them ask the FMU once (stage 4); every call that may move the FMU on forgets it.
+//  - jacobian() (stage 4), for an FMU that gives directional derivatives: one fmi2/fmi3GetDirectionalDerivative call per continuous known
+//    (an input or a state) some unknown depends on, by the model structure's dependencies, the unknowns the states' derivatives and the
+//    outputs that are not states. stateNominals() reads the states' nominals (1 for one the FMU gives as zero, negative or not a number),
+//    and an event update says when the FMU changed them (nominalsOfContinuousStatesChanged).
 //  - acceptedStep() sets the step's end and calls completedIntegratorStep, once a step is accepted (each substep under Euler), unless the
 //    FMU says it needs no such call; a step event it asks for stays pending until the next event update.
 //  - eventUpdate() is the instant (docs/proposals/resetAtEvent.md): the point set in continuous-time mode, then event mode, the discrete
@@ -71,6 +77,13 @@ struct ImportedModelExchangeSpec {
     bool needsCompletedIntegratorStep = true;
     // How many event indicators the FMU has (FMI 2.0 numberOfEventIndicators, FMI 3.0 its <EventIndicator> elements).
     std::size_t eventIndicators = 0;
+    // Stage 4: whether the FMU gives directional derivatives (FMI 2.0 providesDirectionalDerivative, FMI 3.0 providesDirectionalDerivatives),
+    // and the model structure's dependencies of each unknown (each state's derivative, then each output that is not a state, in describe()'s
+    // order) on the knowns, as positions among describe()'s inputs (the FMU's inputs and parameters, then its states). `dependsOnAll` marks an
+    // unknown that declares none (the standard's "depends on every known"); empty lists, every unknown so.
+    bool providesDirectionalDerivatives = false;
+    std::vector<std::vector<std::uint32_t>> dependencies;
+    std::vector<unsigned char> dependsOnAll;
 };
 
 class ImportedModelExchangeBase : public konjugate::sdk::v1::NodeProvider, public konjugate::sdk::v1::NodeWithEvents {
@@ -112,10 +125,83 @@ public:
             return;
         }
         if (!started_) start(context);
+        // The same point as the last evaluation (the stage's outputs worked out before the nodes reading them, then the node's rates in the
+        // executor): what the FMU gave then, without asking it again. Nothing between moved it on (memo_ is cleared by every call that may).
+        if (memo_.matches(context)) {
+            memo_.emit(spec_, outputIndexes_, outputs);
+            return;
+        }
         setPoint(context);
         getDerivatives(derivatives_.data(), derivatives_.size(), context.simulationTime);
         for (std::size_t index = 0; index < spec_.states.size(); ++index) outputs.addGradient(spec_.states[index].derivativeKey, derivatives_[index]);
-        for (const auto index : outputIndexes_) outputs.addGradient(spec_.variables[index].key, get(spec_.variables[index], context.simulationTime));
+        memo_.outputs.resize(outputIndexes_.size());
+        for (std::size_t position = 0; position < outputIndexes_.size(); ++position) {
+            const auto index = outputIndexes_[position];
+            memo_.outputs[position] = get(spec_.variables[index], context.simulationTime);
+            outputs.addGradient(spec_.variables[index].key, memo_.outputs[position]);
+        }
+        memo_.keep(context, derivatives_);
+    }
+
+    bool providesJacobian() const override { return spec_.providesDirectionalDerivatives; }
+
+    static bool floatingPoint(ValueType type) { return type == ValueType::float64 || type == ValueType::float32; }
+
+    // The FMU's directional derivatives at the point given (stage 4): one call per continuous known that some unknown depends on, seeded with
+    // 1, asking only the unknowns the model structure says depend on it. Discrete inputs, parameters and values given are no known of the
+    // standard's: their columns stay zero. Float32 knowns and unknowns are taken as Float64 ones are (fmi3GetDirectionalDerivative's seeds and
+    // sensitivities are Float64 whatever the variables' type). Once the FMU has ended the simulation, every entry is zero (its rates are zero, its outputs held).
+    void jacobian(const konjugate::sdk::v1::EvaluationContext& context, double* entries) override {
+        if (!instantiated()) throw std::runtime_error(fmuName() + " was differentiated before it was instantiated.");
+        if (!spec_.providesDirectionalDerivatives) throw std::runtime_error(fmuName() + " gives no directional derivatives.");
+        const std::size_t rows = spec_.states.size() + outputIndexes_.size();
+        const std::size_t columns = inputIndexes_.size() + spec_.states.size();
+        std::fill(entries, entries + rows * columns, 0.0);
+        if (terminated_) return;
+        if (!started_) start(context);
+        setPoint(context);
+        std::vector<std::uint32_t> unknowns;
+        std::vector<std::size_t> unknownRows;
+        std::vector<double> values;
+        for (std::size_t column = 0; column < columns; ++column) {
+            std::uint32_t known = 0;
+            if (column < inputIndexes_.size()) {
+                const auto& variable = spec_.variables[inputIndexes_[column]];
+                if (!continuousPort(column) || variable.given || !floatingPoint(variable.type)) continue;
+                known = variable.valueReference;
+            } else {
+                known = spec_.states[column - inputIndexes_.size()].valueReference;
+            }
+            unknowns.clear();
+            unknownRows.clear();
+            for (std::size_t row = 0; row < rows; ++row) {
+                if (!dependsOn(row, column)) continue;
+                if (row >= spec_.states.size() && !floatingPoint(spec_.variables[outputIndexes_[row - spec_.states.size()]].type)) continue;
+                unknowns.push_back(row < spec_.states.size() ? spec_.states[row].derivativeValueReference
+                    : spec_.variables[outputIndexes_[row - spec_.states.size()]].valueReference);
+                unknownRows.push_back(row);
+            }
+            if (unknowns.empty()) continue;
+            values.assign(unknowns.size(), 0.0);
+            directionalDerivative(unknowns, known, values.data(), context.simulationTime);
+            for (std::size_t at = 0; at < unknownRows.size(); ++at) entries[unknownRows[at] * columns + column] = values[at];
+        }
+    }
+
+    // The nominals of the FMU's states (fmi2GetNominalsOfContinuousStates / fmi3GetNominalsOfContinuousStates), under their rate outputs, 1
+    // under every other output; a nominal that is not a positive finite number is taken as 1, the standard's default.
+    bool stateNominals(double* values) override {
+        if (!instantiated() || !started_) return false;
+        const std::size_t rows = spec_.states.size() + outputIndexes_.size();
+        std::fill(values, values + rows, 1.0);
+        if (spec_.states.empty()) return true;
+        if (!terminated_) {
+            nominals_.assign(spec_.states.size(), 1.0);
+            if (!getNominals(nominals_.data(), nominals_.size(), std::nan(""))) nominals_.assign(spec_.states.size(), 1.0);
+            for (auto& nominal : nominals_) if (!std::isfinite(nominal) || !(std::abs(nominal) > 0)) nominal = 1.0; else nominal = std::abs(nominal);
+        }
+        for (std::size_t index = 0; index < nominals_.size() && index < spec_.states.size(); ++index) values[index] = nominals_[index];
+        return true;
     }
 
     // A fresh run's start: the FMU initialized at the start time with its inputs there; each state's start under its derivative's key, as
@@ -123,6 +209,7 @@ public:
     bool initialOutputs(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::NodeOutputCollector& outputs) override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " was started before it was instantiated.");
         if (started_ || terminated_) return false;
+        memo_.clear();
         start(context);
         getContinuousStates(states_.data(), states_.size(), context.simulationTime);
         for (std::size_t index = 0; index < spec_.states.size(); ++index) outputs.addGradient(spec_.states[index].derivativeKey, states_[index]);
@@ -133,6 +220,7 @@ public:
     konjugate::sdk::v1::AcceptedStepOutcome acceptedStep(const konjugate::sdk::v1::EvaluationContext& context) override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " finished a step before it was instantiated.");
         if (terminated_) return {};
+        memo_.clear();
         if (!started_) start(context);
         setPoint(context);
         konjugate::sdk::v1::AcceptedStepOutcome outcome;
@@ -163,6 +251,7 @@ public:
                                                        konjugate::sdk::v1::NodeOutputCollector& outputs) override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " took an event before it was instantiated.");
         if (terminated_) return {};
+        memo_.clear();
         if (!started_) start(context);
         setPoint(context);
         const auto outcome = updateAt(context, kind, outputs);
@@ -192,6 +281,7 @@ public:
     konjugate::sdk::v1::EventUpdateOutcome substepEnd(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::NodeOutputCollector& outputs) override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " finished a substep before it was instantiated.");
         if (terminated_) return {};
+        memo_.clear();
         if (!started_) start(context);
         setPoint(context);
         bool changedSide = false;
@@ -249,6 +339,7 @@ public:
 
     void restore(std::span<const std::byte> payload) override {
         if (!instantiated()) throw std::runtime_error(fmuName() + " was restored before it was instantiated.");
+        memo_.clear();
         std::size_t at = 0;
         const auto take = [&](void* data, std::size_t size) {
             if (payload.size() - at < size) return false;
@@ -409,6 +500,7 @@ protected:
         bool nextEventTimeDefined = false;
         double nextEventTime = 0;
         bool valuesChanged = false;
+        bool nominalsChanged = false;
     };
 
     ImportedModelExchangeSpec spec_;
@@ -426,6 +518,10 @@ protected:
     virtual void getContinuousStates(double* values, std::size_t count, double time) = 0;
     virtual void getDerivatives(double* values, std::size_t count, double time) = 0;
     virtual void getEventIndicators(double* values, std::size_t count, double time) = 0;
+    // Stage 4: the directional derivatives of `unknowns` by one known seeded with 1, into `values`; the states' nominals (false when the FMU
+    // does not export the function).
+    virtual void directionalDerivative(const std::vector<std::uint32_t>& unknowns, std::uint32_t known, double* values, double time) = 0;
+    virtual bool getNominals(double* values, std::size_t count, double time) = 0;
     virtual konjugate::sdk::v1::AcceptedStepOutcome completedIntegratorStep(double time) = 0;
     virtual void set(const ImportedVariable& variable, double value, double time) = 0;
     virtual double get(const ImportedVariable& variable, double time) = 0;
@@ -462,6 +558,7 @@ private:
     // Initialization as the standard orders it: every input and parameter set inside initialization mode, then the event update until
     // the FMU needs no more, then continuous-time mode; the indicators read there, the side each starts on.
     void start(const konjugate::sdk::v1::EvaluationContext& context) {
+        memo_.clear();
         enterInitializationMode(context.simulationTime);
         for (std::size_t port = 0; port < inputIndexes_.size(); ++port) setInput(port, context.inputs.at(port), context.simulationTime);
         exitInitializationMode(context.simulationTime);
@@ -479,6 +576,7 @@ private:
     struct Iterated {
         bool valuesChanged = false;
         bool terminate = false;
+        bool nominalsChanged = false;
     };
 
     // The update loop at one instant, until the FMU needs no more; at initialization an FMU asking to end the simulation stops the run.
@@ -490,6 +588,7 @@ private:
             }
             const auto update = updateDiscreteStates(time);
             iterated.valuesChanged = iterated.valuesChanged || update.valuesChanged;
+            iterated.nominalsChanged = iterated.nominalsChanged || update.nominalsChanged;
             if (update.terminate) {
                 if (initializing) throw std::runtime_error(fmuName() + " asked to end the simulation as it was initialized at t = " + numberText(time) + ".");
                 iterated.terminate = true;
@@ -559,6 +658,7 @@ private:
         stepEventPending_ = false;
         konjugate::sdk::v1::EventUpdateOutcome outcome;
         outcome.took = true;
+        outcome.nominalsChanged = iterated.nominalsChanged;
         // The states read back after every event, not only when the FMU says it changed them: some exporters (OpenModelica's reinit) change
         // them without setting valuesOfContinuousStatesChanged, and FMPy reads them back at every step, so a jump is never missed.
         if (!states_.empty()) {
@@ -666,6 +766,45 @@ private:
     // The instant of the latest event taken, for a time event's once per instant.
     double eventTakenAt_ = std::numeric_limits<double>::quiet_NaN();
     bool restored_ = false;
+    // The states' nominals last read (stateNominals), kept for an FMU that has ended the simulation.
+    std::vector<double> nominals_;
+
+    // Whether unknown `row` depends on known `column` (spec_.dependencies; every known when it declares none).
+    bool dependsOn(std::size_t row, std::size_t column) const {
+        if (spec_.dependencies.empty() || row >= spec_.dependencies.size() || (row < spec_.dependsOnAll.size() && spec_.dependsOnAll[row])) return true;
+        const auto& list = spec_.dependencies[row];
+        return std::find(list.begin(), list.end(), static_cast<std::uint32_t>(column)) != list.end();
+    }
+
+    // The last evaluation: its time, inputs (states included) and what the FMU gave, valid until a call that may move the FMU on.
+    struct Memo {
+        bool valid = false;
+        double time = 0;
+        std::vector<double> inputs;
+        std::vector<double> derivatives;
+        std::vector<double> outputs;
+        void clear() { valid = false; }
+        bool matches(const konjugate::sdk::v1::EvaluationContext& context) const {
+            if (!valid || !(context.simulationTime == time) || context.inputs.size() != inputs.size()) return false;
+            for (std::size_t index = 0; index < inputs.size(); ++index) {
+                const double value = context.inputs.at(index);
+                if (!(value == inputs[index]) || std::signbit(value) != std::signbit(inputs[index])) return false;
+            }
+            return true;
+        }
+        void keep(const konjugate::sdk::v1::EvaluationContext& context, const std::vector<double>& given) {
+            time = context.simulationTime;
+            inputs.resize(context.inputs.size());
+            for (std::size_t index = 0; index < inputs.size(); ++index) inputs[index] = context.inputs.at(index);
+            derivatives = given;
+            valid = true;
+        }
+        void emit(const ImportedModelExchangeSpec& spec, const std::vector<std::size_t>& outputIndexes, konjugate::sdk::v1::NodeOutputCollector& collector) const {
+            for (std::size_t index = 0; index < spec.states.size(); ++index) collector.addGradient(spec.states[index].derivativeKey, derivatives[index]);
+            for (std::size_t position = 0; position < outputIndexes.size(); ++position) collector.addGradient(spec.variables[outputIndexes[position]].key, outputs[position]);
+        }
+    };
+    Memo memo_;
 };
 
 // The FMI 2.0 Model Exchange functions the driver calls; the typed getters and setters only if exported, as the Co-Simulation driver's.
@@ -697,6 +836,8 @@ struct Fmi2ModelExchangeApi {
     fmi2SetIntegerTYPE* setInteger;
     fmi2GetBooleanTYPE* getBoolean;
     fmi2SetBooleanTYPE* setBoolean;
+    fmi2GetDirectionalDerivativeTYPE* getDirectionalDerivative;
+    fmi2GetNominalsOfContinuousStatesTYPE* getNominalsOfContinuousStates;
 
     explicit Fmi2ModelExchangeApi(const LoadedLibrary& library)
         : instantiate(library.resolve<fmi2InstantiateTYPE*>("fmi2Instantiate")),
@@ -725,7 +866,9 @@ struct Fmi2ModelExchangeApi {
           getInteger(library.resolveOptional<fmi2GetIntegerTYPE*>("fmi2GetInteger")),
           setInteger(library.resolveOptional<fmi2SetIntegerTYPE*>("fmi2SetInteger")),
           getBoolean(library.resolveOptional<fmi2GetBooleanTYPE*>("fmi2GetBoolean")),
-          setBoolean(library.resolveOptional<fmi2SetBooleanTYPE*>("fmi2SetBoolean")) {}
+          setBoolean(library.resolveOptional<fmi2SetBooleanTYPE*>("fmi2SetBoolean")),
+          getDirectionalDerivative(library.resolveOptional<fmi2GetDirectionalDerivativeTYPE*>("fmi2GetDirectionalDerivative")),
+          getNominalsOfContinuousStates(library.resolveOptional<fmi2GetNominalsOfContinuousStatesTYPE*>("fmi2GetNominalsOfContinuousStates")) {}
 };
 
 class ImportedModelExchange2 final : public ImportedModelExchangeBase {
@@ -776,7 +919,20 @@ private:
         fmi2EventInfo info{};
         check(api_.newDiscreteStates(component_, &info), "fmi2NewDiscreteStates", "", time);
         return {info.newDiscreteStatesNeeded != fmi2False, info.terminateSimulation != fmi2False, info.nextEventTimeDefined != fmi2False, info.nextEventTime,
-            info.valuesOfContinuousStatesChanged != fmi2False};
+            info.valuesOfContinuousStatesChanged != fmi2False, info.nominalsOfContinuousStatesChanged != fmi2False};
+    }
+
+    void directionalDerivative(const std::vector<std::uint32_t>& unknowns, std::uint32_t known, double* values, double time) override {
+        if (!api_.getDirectionalDerivative) throw std::runtime_error(fmuName() + " says it gives directional derivatives but has no fmi2GetDirectionalDerivative.");
+        const fmi2ValueReference knowns[1] = {known};
+        const fmi2Real seed[1] = {1.0};
+        check(api_.getDirectionalDerivative(component_, unknowns.data(), unknowns.size(), knowns, 1, seed, values), "fmi2GetDirectionalDerivative", "", time);
+    }
+
+    bool getNominals(double* values, std::size_t count, double time) override {
+        if (!api_.getNominalsOfContinuousStates) return false;
+        if (count) check(api_.getNominalsOfContinuousStates(component_, values, count), "fmi2GetNominalsOfContinuousStates", "", time);
+        return true;
     }
 
     void enterContinuousTimeMode(double time) override {
@@ -939,6 +1095,8 @@ struct Fmi3ModelExchangeApi {
     fmi3SetUInt64TYPE* setUInt64;
     fmi3GetBooleanTYPE* getBoolean;
     fmi3SetBooleanTYPE* setBoolean;
+    fmi3GetDirectionalDerivativeTYPE* getDirectionalDerivative;
+    fmi3GetNominalsOfContinuousStatesTYPE* getNominalsOfContinuousStates;
 
     explicit Fmi3ModelExchangeApi(const LoadedLibrary& library)
         : instantiateModelExchange(library.resolve<fmi3InstantiateModelExchangeTYPE*>("fmi3InstantiateModelExchange")),
@@ -982,7 +1140,9 @@ struct Fmi3ModelExchangeApi {
           getUInt64(library.resolveOptional<fmi3GetUInt64TYPE*>("fmi3GetUInt64")),
           setUInt64(library.resolveOptional<fmi3SetUInt64TYPE*>("fmi3SetUInt64")),
           getBoolean(library.resolveOptional<fmi3GetBooleanTYPE*>("fmi3GetBoolean")),
-          setBoolean(library.resolveOptional<fmi3SetBooleanTYPE*>("fmi3SetBoolean")) {}
+          setBoolean(library.resolveOptional<fmi3SetBooleanTYPE*>("fmi3SetBoolean")),
+          getDirectionalDerivative(library.resolveOptional<fmi3GetDirectionalDerivativeTYPE*>("fmi3GetDirectionalDerivative")),
+          getNominalsOfContinuousStates(library.resolveOptional<fmi3GetNominalsOfContinuousStatesTYPE*>("fmi3GetNominalsOfContinuousStates")) {}
 };
 
 class ImportedModelExchange3 final : public ImportedModelExchangeBase {
@@ -1026,7 +1186,21 @@ private:
         fmi3Float64 next = 0;
         check(api_.updateDiscreteStates(instance_, &needed, &terminateSimulation, &nominalsChanged, &valuesChanged, &defined, &next),
             "fmi3UpdateDiscreteStates", "", time);
-        return {needed != fmi3False, terminateSimulation != fmi3False, defined != fmi3False, next, valuesChanged != fmi3False};
+        return {needed != fmi3False, terminateSimulation != fmi3False, defined != fmi3False, next, valuesChanged != fmi3False, nominalsChanged != fmi3False};
+    }
+
+    void directionalDerivative(const std::vector<std::uint32_t>& unknowns, std::uint32_t known, double* values, double time) override {
+        if (!api_.getDirectionalDerivative) throw std::runtime_error(fmuName() + " says it gives directional derivatives but has no fmi3GetDirectionalDerivative.");
+        const fmi3ValueReference knowns[1] = {known};
+        const fmi3Float64 seed[1] = {1.0};
+        check(api_.getDirectionalDerivative(instance_, unknowns.data(), unknowns.size(), knowns, 1, seed, 1, values, unknowns.size()),
+            "fmi3GetDirectionalDerivative", "", time);
+    }
+
+    bool getNominals(double* values, std::size_t count, double time) override {
+        if (!api_.getNominalsOfContinuousStates) return false;
+        if (count) check(api_.getNominalsOfContinuousStates(instance_, values, count), "fmi3GetNominalsOfContinuousStates", "", time);
+        return true;
     }
 
     void enterContinuousTimeMode(double time) override {

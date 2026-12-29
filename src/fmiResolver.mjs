@@ -191,10 +191,44 @@ function generateTransformWrapper(innerExpr, boundInputs, boundTransforms, model
     // An FMU imported for Model Exchange is a node with events (konjugate::sdk::v1::NodeWithEvents): the wrapper is one too, and passes its
     // accepted steps on with the same inputs transformed.
     const bases = withEvents ? 'public konjugate::sdk::v1::NodeProvider, public konjugate::sdk::v1::NodeWithEvents' : 'public konjugate::sdk::v1::NodeProvider';
+    // Every call of a node with events is passed on (its events since stage 2, its derivatives and nominals since stage 4), the inputs
+    // transformed; the derivatives by a linearly transformed input are the FMU's by its own input times the factor (a mapped input is
+    // discrete, with no derivative).
+    const columnScales = boundInputs.map((_, port) => {
+        const transform = boundTransforms[port];
+        if (!transform) return null;
+        return transform.kind === 'linear' ? cppDouble(transform.factor) : '0.0';
+    });
+    const scaleLines = columnScales.map((scale, port) => (scale === null ? null : `                for (std::size_t row = 0; row < rows; ++row) entries[row * columns + ${port}] *= ${scale};`)).filter(Boolean);
     const forwardEvents = withEvents ? `
         konjugate::sdk::v1::AcceptedStepOutcome acceptedStep(const konjugate::sdk::v1::EvaluationContext& context) override {
-            return dynamic_cast<konjugate::sdk::v1::NodeWithEvents&>(*inner_).acceptedStep(transformed(context));
-        }` : '';
+            return events().acceptedStep(transformed(context));
+        }
+        std::size_t eventIndicatorCount() const override { return events().eventIndicatorCount(); }
+        void eventIndicators(const konjugate::sdk::v1::EvaluationContext& context, double* values) override {
+            events().eventIndicators(transformed(context), values);
+        }
+        konjugate::sdk::v1::EventUpdateOutcome eventUpdate(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::EventUpdateKind kind,
+                                                           konjugate::sdk::v1::NodeOutputCollector& outputs) override {
+            return events().eventUpdate(transformed(context), kind, outputs);
+        }
+        bool nextEventTime(double& time) const override { return events().nextEventTime(time); }
+        bool stepEventPending() const override { return events().stepEventPending(); }
+        konjugate::sdk::v1::EventUpdateOutcome substepEnd(const konjugate::sdk::v1::EvaluationContext& context, konjugate::sdk::v1::NodeOutputCollector& outputs) override {
+            return events().substepEnd(transformed(context), outputs);
+        }
+        bool providesJacobian() const override { return events().providesJacobian(); }
+        void jacobian(const konjugate::sdk::v1::EvaluationContext& context, double* entries) override {
+            events().jacobian(transformed(context), entries);
+            const auto description = inner_->describe();
+            const std::size_t rows = description.outputs.size();
+            const std::size_t columns = description.inputs.size();
+            static_cast<void>(rows);
+            static_cast<void>(columns);
+${scaleLines.join('\n')}
+        }
+        bool stateNominals(double* values) override { return events().stateNominals(values); }
+        konjugate::sdk::v1::NodeWithEvents& events() const { return dynamic_cast<konjugate::sdk::v1::NodeWithEvents&>(*inner_); }` : '';
     return `    class TransformedFmuProvider final : ${bases} {
     public:
         explicit TransformedFmuProvider(std::unique_ptr<konjugate::sdk::v1::NodeProvider> inner) : inner_(std::move(inner)) {
@@ -263,7 +297,7 @@ const discreteVariable = (variable) => !['Real', 'Float64', 'Float32'].includes(
 
 // The generated source of an FMU imported for Model Exchange (docs/proposals/modelExchange.md): its variable table, its continuous states
 // and which variables are discrete, handed to makeImportedModelExchange2 or 3 (engine/include/konjugate/fmiModelExchangeNode.hpp).
-function generateModelExchangeGlue({ description, binaryPath, binaryRelativePath, resources, guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms = [], givenVariables, stageOutputs, states }) {
+function generateModelExchangeGlue({ description, binaryPath, binaryRelativePath, resources, guid, version, contentHash, inputKeys, outputKeys, boundInputs, boundTransforms = [], givenVariables, stageOutputs, states, stageDependencies = [] }) {
     const fmi3 = description.fmiVersion.startsWith('3.');
     const variable = (entry, key, given = false) => `{${cppStringLiteral(key)}, ${cppStringLiteral(entry.name)}, ${entry.valueReference}u, ValueType::${cppValueTypes[entry.type] ?? 'float64'}, Role::${variableRole(entry)}${given ? ', true' : ''}}`;
     const table = [
@@ -274,6 +308,18 @@ function generateModelExchangeGlue({ description, binaryPath, binaryRelativePath
     const rows = table.map(({ entry, key, given }) => `        ${variable(entry, key, given)}`);
     const stateRows = states.map((state) => `        {${cppStringLiteral(modelExchangeStateInputKey(state.key))}, ${cppStringLiteral(modelExchangeRateKey(state.key))}, ${cppStringLiteral(state.name)}, ${state.valueReference}u, ${state.derivativeValueReference}u}`);
     const discrete = table.map(({ entry }) => (entry.causality !== 'output' && discreteVariable(entry) ? '1' : '0'));
+    // Stage 4: directional derivatives, and each unknown's dependencies as positions among the program's inputs (the table's inputs and
+    // parameters, then the states), so only the entries the model structure has are asked for. Written only for an FMU that gives them, so
+    // every other FMU's program is as it was.
+    const knownNames = [...table.filter(({ entry }) => entry.causality !== 'output').map(({ entry }) => entry.name), ...states.map((state) => state.name)];
+    const positionsOf = (declared) => declared.map((name) => knownNames.indexOf(name)).filter((position) => position >= 0);
+    const unknownDependencies = [...states.map((state) => (Array.isArray(state.dependencies) ? state.dependencies : null)), ...stageDependencies];
+    const directional = description.modelExchange.providesDirectionalDerivatives === true;
+    const derivativeFields = directional
+        ? `, ${description.modelExchange.numberOfEventIndicators}u, true,
+        {${unknownDependencies.map((declared) => `{${declared === null ? '' : positionsOf(declared).map((position) => `${position}u`).join(', ')}}`).join(', ')}},
+        {${unknownDependencies.map((declared) => (declared === null ? '1' : '0')).join(', ')}}`
+        : (description.modelExchange.numberOfEventIndicators > 0 ? `, ${description.modelExchange.numberOfEventIndicators}u` : '');
     const inner = `konjugate::fmi::${fmi3 ? 'makeImportedModelExchange3' : 'makeImportedModelExchange2'}({
         ${cppStringLiteral(`fmi.${guid}.modelExchange`)}, ${cppStringLiteral(description.modelName)}, ${cppStringLiteral(guid)},
         ${cppStringLiteral(binaryPath)},
@@ -285,7 +331,7 @@ ${rows.join(',\n')}
 ${stateRows.join(',\n')}
         },
         {${discrete.join(', ')}},
-        ${savesModelExchangeState(description) ? 'true' : 'false'}, ${description.modelExchange.needsCompletedIntegratorStep ? 'true' : 'false'}${description.modelExchange.numberOfEventIndicators > 0 ? `, ${description.modelExchange.numberOfEventIndicators}u` : ''}
+        ${savesModelExchangeState(description) ? 'true' : 'false'}, ${description.modelExchange.needsCompletedIntegratorStep ? 'true' : 'false'}${derivativeFields}
     })`;
     const hasTransform = boundTransforms.some(Boolean);
     const body = hasTransform ? generateTransformWrapper(inner, boundInputs, boundTransforms, description.modelName, true) : `    return ${inner};`;
@@ -512,7 +558,17 @@ async function resolveModelExchange({ implementation, description, fmuDirectory,
     const dependencies = description.modelExchange.outputDependencies ?? {};
     const inputNames = new Set(boundInputs.filter((variable) => variable.causality === 'input').map((variable) => variable.name));
     const stageOutputs = [];
-    const engineOutputs = states.map((state) => ({ key: modelExchangeRateKey(state.key), stateId: fileStates.get(state.key).stateId }));
+    // Each rate's dependencies (stage 4), from its <Derivatives> / <ContinuousStateDerivative> entry: the inputs and the FMU's own states it
+    // depends on, by which the Stiff methods' Jacobian pattern and the FMU's directional derivatives are narrowed; none declared, every one.
+    const declaredKeys = (declared) => [
+        ...declared.filter((name) => inputNames.has(name)).map((name) => inputKeys.get(name)),
+        ...states.filter((state) => declared.includes(state.name)).map((state) => modelExchangeStateInputKey(state.key))
+    ];
+    const engineOutputs = states.map((state) => ({
+        key: modelExchangeRateKey(state.key), stateId: fileStates.get(state.key).stateId,
+        ...(Array.isArray(state.dependencies) ? { dependsOn: declaredKeys(state.dependencies) } : {})
+    }));
+    const stageDependencies = [];
     for (const output of outputs) {
         const variable = outputVariables.find((entry) => outputKeys.get(entry.name) === output.key);
         // An output that is a continuous state, written to that state: the state itself, read by others at the stage's values.
@@ -525,12 +581,14 @@ async function resolveModelExchange({ implementation, description, fmuDirectory,
             ...states.filter((state) => declared === null || declared === undefined || declared.includes(state.name)).map((state) => modelExchangeStateInputKey(state.key))
         ];
         stageOutputs.push(variable);
-        engineOutputs.push({ key: output.key, stateId: output.stateId, stageValue: true, dependsOn });
+        stageDependencies.push(declared === null || declared === undefined ? null : declared);
+        // A discrete output changes only at the FMU's events, which the exact gradient does not differentiate (stage 4).
+        engineOutputs.push({ key: output.key, stateId: output.stateId, stageValue: true, dependsOn, ...(variable.variability === 'discrete' ? { discrete: true } : {}) });
     }
     const source = generateModelExchangeGlue({
         description, binaryPath: packagesRelative(fmuDirectory, platformBinaryPath), binaryRelativePath: chosen.relativePath,
         resources: await resourceLocation(fmuDirectory, fmuRoot, description.fmiVersion), guid, version, contentHash, inputKeys, outputKeys,
-        boundInputs, boundTransforms, givenVariables, stageOutputs, states
+        boundInputs, boundTransforms, givenVariables, stageOutputs, states, stageDependencies
     });
     const { states: _fileStates, interface: _interface, ...rest } = implementation;
     return {

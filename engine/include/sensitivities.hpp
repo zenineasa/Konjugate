@@ -77,6 +77,14 @@ std::optional<GradientLimitation> sensitivitiesUnsupported(const ExecutionPlan& 
 using ProgramTermRule = std::function<std::optional<GradientLimitation>(const ContributionTask&)>;
 ProgramTermRule programTermRule(const IntegrationSettings& integration, const ProviderEvaluator* providers = nullptr);
 
+// How the sensitivities treat a node run by a program (docs/proposals/modelExchange.md, stage 4): a node with events (an FMU in Model
+// Exchange) is followed through its derivatives by what it reads (its directional derivatives, or central differences of its evaluation),
+// its rates' and its outputs' worked out at the stages, under every method that differentiates programs' parts (sensitivitiesUnsupported
+// refuses Rosenbrock with one); with `providers` (in a run), one with event indicators is not (an event's instant moving with a parameter is
+// not differentiated). Any other node program is not followed (nodeProgram).
+using NodeProgramRule = std::function<std::optional<GradientLimitation>(const NodeExecutionPlan&)>;
+NodeProgramRule nodeProgramRule(const ProviderEvaluator* providers = nullptr);
+
 // Per tuned parameter, in order: why its sensitivity cannot be followed through the run, or none when it can. A parameter's influence
 // is followed from the equations that read it (or the state whose initial value it is) through every equation reading a state it moves;
 // once it reaches anything a program or an FMU reads (a term's or a node's program, a node an FMU owns, a node stepped on its own, a
@@ -86,7 +94,7 @@ ProgramTermRule programTermRule(const IntegrationSettings& integration, const Pr
 // it) is followed through like an equation.
 std::vector<std::optional<GradientLimitation>> parametersReachingPrograms(const ExecutionPlan& plan, const std::vector<SensitivityParameter>& parameters,
                                                                           const WholeModelPlan* whole = nullptr, const EventPlan* events = nullptr,
-                                                                          const ProgramTermRule& programs = {});
+                                                                          const ProgramTermRule& programs = {}, const NodeProgramRule& nodes = {});
 
 // The sensitivities of one run, stepped beside it. Reads the run's states; changes nothing the run reads.
 class SensitivityTracker {
@@ -123,6 +131,9 @@ public:
     // 7 a try after an event, 8 the end's derivative for locating) at `time` from `stageStates`. A try is differentiated once it is known to
     // be kept: the next try starts at its end, an event fires at its end, or the global step ends (endWholeModelStep).
     void rungeKutta4Stage(std::size_t stage, double time, const StateValues& stageStates);
+    // An event fired at `time`, before the instant runs (an FMU's event update, which may change what its derivatives are): the try that
+    // ended there is differentiated now, with the derivatives its stages had (docs/proposals/modelExchange.md, stage 4).
+    void rungeKutta4EventAt(double time);
     // The integrator has finished the global step at `states`: a try still waiting is differentiated, and a jump still waiting applied.
     void endWholeModelStep(double time, const StateValues& states);
     // Located events (docs/proposals/tuningGradients.md, Events): the run's switching functions and their latches, when it locates them.
@@ -161,6 +172,12 @@ public:
     void bdfTableRescaled(std::size_t order, double factor);
     void bdfStepAccepted(double evaluation, double end, double step, std::size_t order, const StateValues& states, bool predicted,
                          const std::vector<std::size_t>& integratedStates);
+    // The nodes with events' outputs worked out at the stages, as the run worked them out at `time` from `states` (which hold them):
+    // their sensitivities from what they read (stage 4), so a sample, an Update and the next step read them as they are.
+    void stageValuesMoved(double time, const StateValues& states, const EntityValues& liveParameterValues,
+                          const std::vector<ParameterSchedule>& activeSchedules);
+    // Whether any parameter followed moves the state (plan index): an FMU's event that jumps it ends the sensitivities.
+    bool moves(std::size_t state) const;
 
 private:
     struct DerivativeTerm;
@@ -207,6 +224,15 @@ private:
     // `sign`, to `rate` (one entry per parameter), each input moved by `moved(binding)` (its dx/dp row, or none for one no parameter moves).
     void programTangent(const ContributionTask& task, const std::vector<double>& symbols, double time, double step, double sign,
                         const std::function<const double*(std::size_t)>& moved, double* rate);
+    // Nodes with events followed (nodeProgramRule): `states` with their outputs worked out at the stages at `time` (applyStageValues) into
+    // `staged`, true when the model has such outputs (`staged` untouched otherwise); and those outputs' sensitivities into `moved`, from what
+    // they read, in the order they are worked out.
+    bool staged(double time, const StateValues& states, StateValues& staged) const;
+    void stageValueSensitivities(double time, const StateValues& states, std::vector<double>& moved) const;
+    // A followed node with events' derivatives (outputs x bindings, nodeDerivativesAt) at (time, states).
+    void exchangeDerivatives(std::size_t nodeIndex, double time, const StateValues& states, std::vector<double>& entries) const;
+    // A followed node with events' global step under Euler, node by node, from `snapshot` with the sensitivities `atStart`.
+    void exchangeNodeByNodeStep(std::size_t nodeIndex, const StateValues& snapshot, const std::vector<double>& atStart, double time, double step);
     // The Runge–Kutta 4 try waiting, differentiated.
     void keepRungeKutta4Try();
     void applyJumps(const StateValues& states);
@@ -228,6 +254,9 @@ private:
     // the run, and why.
     ProviderEvaluator* providers_ = nullptr;
     ProgramTermRule programRule_;
+    NodeProgramRule nodeRule_;
+    // Per node: a node with events followed through its derivatives (stage 4).
+    std::vector<unsigned char> exchangeNodes_;
     double stageStepSize_ = 0.0;
     std::vector<unsigned char> differencedInRun_;
     std::optional<GradientLimitation> differencedInRunReason_;

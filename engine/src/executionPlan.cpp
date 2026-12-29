@@ -3104,6 +3104,7 @@ ExecutionPlan compileExecutionPlan(const ModelSource& original) {
                 output.stateIndex = localStateIndexes.at(output.stateId);
                 output.setsValue = value(outputEntry, "setsValue") == "true";
                 output.stageValue = value(outputEntry, "stageValue") == "true";
+                output.discrete = value(outputEntry, "discrete") == "true";
                 if (const auto depends = outputEntry.get_child_optional("dependsOn")) {
                     output.declaresDependencies = true;
                     for (const auto& item : *depends) output.dependsOn.push_back(item.second.get_value<std::string>());

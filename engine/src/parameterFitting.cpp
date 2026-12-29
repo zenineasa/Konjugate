@@ -549,7 +549,7 @@ std::vector<std::optional<GradientLimitation>> gradientLimitations(const Fitting
         const auto parameters = sensitivityParameters(problem);
         if (integration.method == IntegrationMethod::nodeByNode) {
             if (const auto unsupported = sensitivitiesUnsupported(plan, integration)) return all(*unsupported);
-            return parametersReachingPrograms(plan, parameters, nullptr, nullptr, programTermRule(integration));
+            return parametersReachingPrograms(plan, parameters, nullptr, nullptr, programTermRule(integration), nodeProgramRule());
         }
         // As the run decides: the whole-model plan, and whether its switching conditions are located (simulationRunner.cpp). With no
         // programs known to be pure here, every program is held or stepped, which reaches at least as far as the run's own plan does.
@@ -559,7 +559,7 @@ std::vector<std::optional<GradientLimitation>> gradientLimitations(const Fitting
         const auto events = locates ? compileEventPlan(plan, whole) : EventPlan{};
         const bool switching = events.functionCount() > 0;
         if (const auto unsupported = sensitivitiesUnsupported(plan, integration, &whole, switching)) return all(*unsupported);
-        return parametersReachingPrograms(plan, parameters, &whole, switching ? &events : nullptr, programTermRule(integration));
+        return parametersReachingPrograms(plan, parameters, &whole, switching ? &events : nullptr, programTermRule(integration), nodeProgramRule());
     } catch (const std::exception& error) {
         return all(GradientLimitation{"other", error.what(), {}});
     }

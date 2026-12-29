@@ -298,6 +298,9 @@ struct NodeProviderOutputBinding {
     // every accepted step; never integrated. `dependsOn`, when `declaresDependencies`, lists the inputs (by key) it depends on at the same
     // instant, which order such outputs and refuse a ring of them (stageValueOrder).
     bool stageValue = false;
+    // A node with events' discrete output (an FMU's, variability discrete): worked out at the stages, it changes only at the FMU's events,
+    // whose jumps the sensitivities do not follow (sensitivities.cpp, modelExchangeDiscrete).
+    bool discrete = false;
     bool declaresDependencies = false;
     std::vector<std::string> dependsOn;
     // The state's unit, and the state in words, for a version 2 program's output.
@@ -390,6 +393,8 @@ struct NodeEventResult {
     bool statesChanged = false;
     bool terminate = false;
     std::vector<std::pair<std::string, double>> outputs;
+    // Stage 4: the nominals of its states changed at this event (read them again, nodeStateNominals).
+    bool nominalsChanged = false;
 };
 
 // One field of a version 2 program's memory, as a checkpoint keeps it: its name, its type (0 a real, 1 an integer, 2 a flag, 3 an array
@@ -517,6 +522,26 @@ public:
         static_cast<void>(time);
         static_cast<void>(kind);
         return {};
+    }
+    // Stage 4 (docs/proposals/modelExchange.md, Jacobians for Stiff): whether a node with events gives its derivatives (an FMU's directional
+    // derivatives); those derivatives at the inputs given (binding order), into `entries`, one row per output of the node's program
+    // (NodeProviderTask::outputs' order) and one column per binding, row by row; and its states' nominals, one per output (1 for an output
+    // that is not a rate), false when it has none to give. The defaults answer for an evaluator with no node with events.
+    virtual bool nodeSuppliesJacobian(EntityId owner) const {
+        static_cast<void>(owner);
+        return false;
+    }
+    virtual void nodeJacobian(EntityId owner, std::span<const double> inputs, double time, std::vector<double>& entries) {
+        static_cast<void>(owner);
+        static_cast<void>(inputs);
+        static_cast<void>(time);
+        static_cast<void>(entries);
+        throw std::runtime_error("This provider evaluator does not support nodes with events.");
+    }
+    virtual bool nodeStateNominals(EntityId owner, std::vector<double>& nominals) {
+        static_cast<void>(owner);
+        static_cast<void>(nominals);
+        return false;
     }
     virtual NodeEventResult nodeSubstepEnd(EntityId owner, std::span<const double> inputs, double time) {
         static_cast<void>(owner);

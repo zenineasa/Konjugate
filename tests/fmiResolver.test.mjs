@@ -488,8 +488,9 @@ test('a node running its FMU in Model Exchange resolves to a node with events: i
         assert.equal(resolved.states, undefined);
         assert.ok(resolved.source.includes('konjugate::fmi::makeImportedModelExchange2({'));
         assert.deepEqual(resolved.bindings, [{ key: 'u', kind: 'state', stateId: 31 }, { key: 'stateX', kind: 'state', stateId: 21 }]);
-        // x is the state itself (its output dropped); y depends on u at the same instant.
-        assert.deepEqual(resolved.outputs, [{ key: 'rateX', stateId: 21 }, { key: 'y', stateId: 22, stageValue: true, dependsOn: ['u', 'stateX'] }]);
+        // x is the state itself (its output dropped); y depends on u at the same instant; x's derivative on what its model description
+        // declares (stage 4: the Jacobian and the sensitivities read only those entries).
+        assert.deepEqual(resolved.outputs, [{ key: 'rateX', stateId: 21, dependsOn: ['u', 'stateX'] }, { key: 'y', stateId: 22, stageValue: true, dependsOn: ['u', 'stateX'] }]);
         // The same node in Co-Simulation resolves as it always has.
         const { interface: _interface, states: _states, ...cs } = lagImplementation(installed);
         const steps = await resolveFmiSource(cs, directory);

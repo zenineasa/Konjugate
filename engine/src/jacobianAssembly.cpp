@@ -3,6 +3,7 @@
 #include "jacobianAssembly.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 
@@ -270,15 +271,100 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
     for (std::size_t index = 0; index < count; ++index) position[system.integratedStates[index]] = index;
     result.exactColumn.assign(count, 1);
     bool opaque = false;
+    // A node with events' output (an FMU in Model Exchange) is narrowed to the inputs it declares it depends on, as stageReads narrows it.
+    const auto declaredOf = [&](const NodeExecutionPlan& node, const NodeProviderTask& provider, const std::string& key) -> std::optional<std::vector<std::string>> {
+        if (!providers || (provider.programVersion != 2 && !provider.withEvents)) return std::nullopt;
+        return providers->programOutputDependencies(node.nodeId, key);
+    };
+    const auto declares = [](const std::optional<std::vector<std::string>>& declared, const std::string& symbol) {
+        return !declared || std::find(declared->begin(), declared->end(), symbol) != declared->end();
+    };
+    const auto nodeSupplies = [&](const NodeExecutionPlan& node) {
+        return providers && node.nodeProvider && node.nodeProvider->withEvents && providers->nodeSuppliesJacobian(node.nodeId);
+    };
+    // Nodes with events' outputs worked out at the stages (stage 4): each one's columns, through the states and such outputs it reads.
+    if (!plan.stageValueNodes.empty()) {
+        result.chainOfState.assign(plan.initialStates.size(), none);
+        for (const auto index : plan.stageValueNodes) {
+            const auto& node = plan.nodes[index];
+            const auto& provider = *node.nodeProvider;
+            const bool supplies = nodeSupplies(node);
+            for (std::size_t output = 0; output < provider.outputs.size(); ++output) {
+                if (!provider.outputs[output].stageValue) continue;
+                StageValueChain chain;
+                chain.state = node.stateIndexes.at(provider.outputs[output].stateIndex);
+                chain.node = index;
+                chain.output = output;
+                chain.exact = supplies;
+                const auto declared = declaredOf(node, provider, provider.outputs[output].key);
+                for (const auto& binding : provider.bindings) {
+                    if (!declares(declared, binding.symbol)) continue;
+                    const auto state = boundState(node, binding);
+                    if (state == none) continue;
+                    if (position[state] != none) {
+                        chain.columns.push_back(position[state]);
+                    } else if (result.chainOfState[state] != none) {
+                        const auto& read = result.chains[result.chainOfState[state]];
+                        chain.columns.insert(chain.columns.end(), read.columns.begin(), read.columns.end());
+                        chain.exact = chain.exact && read.exact;
+                    }
+                }
+                std::sort(chain.columns.begin(), chain.columns.end());
+                chain.columns.erase(std::unique(chain.columns.begin(), chain.columns.end()), chain.columns.end());
+                result.chainOfState[chain.state] = result.chains.size();
+                result.chains.push_back(std::move(chain));
+            }
+        }
+        // How each exact chain's derivatives are built, link by link.
+        for (std::size_t index = 0; index < result.chains.size(); ++index) {
+            const auto& chain = result.chains[index];
+            if (!chain.exact) continue;
+            const auto& node = plan.nodes[chain.node];
+            const auto& provider = *node.nodeProvider;
+            const auto declared = declaredOf(node, provider, provider.outputs[chain.output].key);
+            const auto at = [&](std::size_t column) {
+                return static_cast<std::size_t>(std::lower_bound(chain.columns.begin(), chain.columns.end(), column) - chain.columns.begin());
+            };
+            for (std::size_t binding = 0; binding < provider.bindings.size(); ++binding) {
+                if (!declares(declared, provider.bindings[binding].symbol)) continue;
+                const auto state = boundState(node, provider.bindings[binding]);
+                if (state == none) continue;
+                StageValueLink link;
+                link.chain = index;
+                link.binding = binding;
+                if (position[state] != none) {
+                    link.into.push_back(at(position[state]));
+                } else if (result.chainOfState[state] != none) {
+                    link.sourceChain = result.chainOfState[state];
+                    for (const auto column : result.chains[link.sourceChain].columns) link.into.push_back(at(column));
+                } else {
+                    continue;
+                }
+                result.links.push_back(std::move(link));
+            }
+        }
+    }
+    const auto chainOf = [&](std::size_t state) { return state != none && !result.chainOfState.empty() ? result.chainOfState[state] : none; };
+    // What reading a state does to the columns: one not followed (a program without derivatives) makes the column it reads, or every column
+    // of the chain it reads, finite differences; one followed makes a chain's columns so only when the chain is not exact.
+    const auto reads = [&](std::size_t state, bool followed) {
+        if (state == none) return;
+        if (position[state] != none) {
+            if (!followed) result.exactColumn[position[state]] = 0;
+            return;
+        }
+        const auto chain = chainOf(state);
+        if (chain == none || (followed && result.chains[chain].exact)) return;
+        for (const auto column : result.chains[chain].columns) result.exactColumn[column] = 0;
+    };
     // A program's bindings, narrowed as stageReads narrows them to a version 2 program's declared dependencies.
     const auto programReads = [&](EntityId owner, const std::string& outputKey, std::uint32_t version, const std::vector<CompiledBinding>& bindings,
-                                  const NodeExecutionPlan& node) {
+                                  const NodeExecutionPlan& node, bool withEvents) {
         std::optional<std::vector<std::string>> declared;
-        if (providers && version == 2) declared = providers->programOutputDependencies(owner, outputKey);
+        if (providers && (version == 2 || withEvents)) declared = providers->programOutputDependencies(owner, outputKey);
         for (const auto& binding : bindings) {
-            if (declared && std::find(declared->begin(), declared->end(), binding.symbol) == declared->end()) continue;
-            const auto state = boundState(node, binding);
-            if (state != none && position[state] != none) result.exactColumn[position[state]] = 0;
+            if (!declares(declared, binding.symbol)) continue;
+            reads(boundState(node, binding), false);
         }
     };
     for (std::size_t index = 0; index < plan.nodes.size(); ++index) {
@@ -286,32 +372,66 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
         if (wholeNode.stepped) continue;
         const auto& node = plan.nodes[index];
         for (const auto& task : wholeNode.stageNode.contributions) {
-            if (task.implementation == ContributionImplementation::equation) continue;
+            if (task.implementation == ContributionImplementation::equation || (providers && providers->suppliesJacobian(task))) {
+                if (task.implementation != ContributionImplementation::equation) opaque = true;
+                // Followed: only a chain it reads that is not exact makes columns finite differences.
+                if (!result.chainOfState.empty()) for (const auto& binding : task.bindings) reads(boundState(node, binding), true);
+                continue;
+            }
             // Its time dependence is not known: df/dt is differenced.
             opaque = true;
-            // A program that supplies its own Jacobian leaves its columns exact: its derivatives are terms below.
-            if (providers && providers->suppliesJacobian(task)) continue;
-            programReads(task.sourceId, task.providerOutputKey, task.programVersion, task.bindings, node);
+            programReads(task.sourceId, task.providerOutputKey, task.programVersion, task.bindings, node, false);
         }
         if (const auto& provider = wholeNode.stageNode.nodeProvider) {
             opaque = true;
+            const bool supplies = nodeSupplies(node);
             for (const auto& output : provider->outputs) {
-                if (!output.setsValue) programReads(node.nodeId, output.key, provider->programVersion, provider->bindings, node);
+                // An output worked out at the stages is followed where it is read (its chain).
+                if (output.setsValue || output.stageValue) continue;
+                if (supplies) {
+                    const auto declared = declaredOf(node, *provider, output.key);
+                    for (const auto& binding : provider->bindings) if (declares(declared, binding.symbol)) reads(boundState(node, binding), true);
+                } else {
+                    programReads(node.nodeId, output.key, provider->programVersion, provider->bindings, node, provider->withEvents);
+                }
             }
         }
     }
-    // A node with events' outputs worked out at the stages carry the states they read into every term reading them, which no term's
-    // derivatives follow: every column is differenced (docs/proposals/modelExchange.md, Q1).
-    if (!plan.stageValueNodes.empty()) {
-        opaque = true;
-        std::fill(result.exactColumn.begin(), result.exactColumn.end(), 0);
-    }
-    // The entries of the exact columns, by (row, column).
-    const auto entryOf = [&](std::size_t row, std::size_t column) {
+    // The entries of the exact columns, by (row, column); none for one outside the pattern.
+    const auto findEntry = [&](std::size_t row, std::size_t column) {
         const auto& columns = system.rows[row];
         const auto found = std::lower_bound(columns.begin(), columns.end(), column);
-        if (found == columns.end() || *found != column) throw std::runtime_error("A derivative falls outside the Jacobian's pattern.");
+        if (found == columns.end() || *found != column) return none;
         return system.rowStart[row] + static_cast<std::size_t>(found - columns.begin());
+    };
+    const auto entryOf = [&](std::size_t row, std::size_t column) {
+        const auto entry = findEntry(row, column);
+        if (entry == none) throw std::runtime_error("A derivative falls outside the Jacobian's pattern.");
+        return entry;
+    };
+    // A term's entries through a chain: one per column of the chain, none where the column is not exact. False when none is.
+    const auto chainTargets = [&](std::size_t row, std::size_t chain, JacobianTerm& term) {
+        term.chain = chain;
+        term.targets.clear();
+        bool any = false;
+        for (const auto column : result.chains[chain].columns) {
+            const auto entry = result.exactColumn[column] ? entryOf(row, column) : none;
+            any = any || entry != none;
+            term.targets.push_back(entry);
+        }
+        return any;
+    };
+    // A binding's state as a term reads it: an exact column (its entry), an exact chain, or nothing to add.
+    const auto place = [&](std::size_t row, std::size_t state, JacobianTerm& term) {
+        if (state == none) return false;
+        if (position[state] != none) {
+            if (!result.exactColumn[position[state]]) return false;
+            term.target = entryOf(row, position[state]);
+            return true;
+        }
+        const auto chain = chainOf(state);
+        if (chain == none || !result.chains[chain].exact) return false;
+        return chainTargets(row, chain, term);
     };
     for (std::size_t column = 0; column < count; ++column) {
         if (!result.exactColumn[column]) continue;
@@ -333,21 +453,20 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
                 if (!providers || !providers->suppliesJacobian(task)) continue;
                 const auto row = position[node.stateIndexes.at(task.outputStateIndex)];
                 if (row == none) continue;
-                // Each binding to a state of an exact column, narrowed to the program's declared dependencies, as stageReads narrows them.
+                // Each binding to a state of an exact column (or an exact chain), narrowed to the program's declared dependencies, as
+                // stageReads narrows them.
                 const auto declared = providers->programOutputDependencies(task.sourceId, task.providerOutputKey);
                 ++result.suppliedTerms;
                 for (std::size_t binding = 0; binding < task.bindings.size(); ++binding) {
                     const auto& compiled = task.bindings[binding];
-                    if (declared && std::find(declared->begin(), declared->end(), compiled.symbol) == declared->end()) continue;
-                    const auto state = boundState(node, compiled);
-                    if (state == none || position[state] == none || !result.exactColumn[position[state]]) continue;
+                    if (!declares(declared, compiled.symbol)) continue;
                     JacobianTerm term;
                     term.node = index;
                     term.task = taskIndex;
                     term.supplied = true;
                     term.binding = binding;
                     term.negate = task.negateOutput;
-                    term.target = entryOf(row, position[state]);
+                    if (!place(row, boundState(node, compiled), term)) continue;
                     result.terms.push_back(std::move(term));
                 }
                 continue;
@@ -365,18 +484,43 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
                     continue;
                 }
                 const bool time = compiled.source == BindingSource::simulationTime;
-                const auto state = time ? none : boundState(node, compiled);
-                if (!time && (state == none || position[state] == none || !result.exactColumn[position[state]])) continue;
+                // Differentiated first: a binding the expression does not use has no derivative, and its entry may lie outside the
+                // pattern.
                 auto derivative = differentiateExpression(task.expression, binding);
                 if (!derivative) continue;
                 JacobianTerm term;
+                if (time) {
+                    term.target = row;
+                } else if (!place(row, boundState(node, compiled), term)) {
+                    continue;
+                }
                 term.node = index;
                 term.task = taskIndex;
                 term.program = compileExpressionProgram(*derivative);
                 term.expression = std::move(*derivative);
                 term.negate = task.negateOutput;
-                term.target = time ? row : entryOf(row, position[state]);
                 (time ? result.timeTerms : result.terms).push_back(std::move(term));
+            }
+        }
+        // A node with events that gives its derivatives: each rate's by each binding it declares it depends on (stage 4).
+        if (const auto& provider = wholeNode.stageNode.nodeProvider; provider && nodeSupplies(node)) {
+            for (std::size_t output = 0; output < provider->outputs.size(); ++output) {
+                const auto& bound = provider->outputs[output];
+                if (bound.setsValue || bound.stageValue) continue;
+                const auto row = position[node.stateIndexes.at(bound.stateIndex)];
+                if (row == none) continue;
+                const auto declared = declaredOf(node, *provider, bound.key);
+                for (std::size_t binding = 0; binding < provider->bindings.size(); ++binding) {
+                    if (!declares(declared, provider->bindings[binding].symbol)) continue;
+                    JacobianTerm term;
+                    term.node = index;
+                    term.nodeSupplied = true;
+                    term.output = output;
+                    term.binding = binding;
+                    if (!place(row, boundState(node, provider->bindings[binding]), term)) continue;
+                    ++result.nodeSuppliedTerms;
+                    result.terms.push_back(std::move(term));
+                }
             }
         }
     }
@@ -388,6 +532,7 @@ void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whol
                            const std::vector<double>& states, const EntityValues& liveParameterValues,
                            const std::vector<ParameterSchedule>& activeSchedules, const std::vector<double>* latches,
                            std::vector<double>& jacobian, std::vector<double>* dT, ProviderEvaluator* providers) {
+    constexpr auto none = std::numeric_limits<std::size_t>::max();
     for (const auto entry : jacobianPlan.exactEntries) jacobian[entry] = 0.0;
     if (dT) std::fill(dT->begin(), dT->end(), 0.0);
     // The symbols of each term of the node at hand, as evaluateContributionTasks binds them.
@@ -422,7 +567,57 @@ void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whol
             }
         }
     };
-    const auto add = [&](const JacobianTerm& term, double& into) {
+    // Nodes with events' derivatives (outputs x bindings), asked once per node at this point.
+    std::vector<std::vector<double>> nodeEntries;
+    std::vector<unsigned char> nodeReady;
+    const auto nodeJacobianOf = [&](std::size_t index) -> const std::vector<double>& {
+        if (nodeEntries.empty()) {
+            nodeEntries.resize(plan.nodes.size());
+            nodeReady.assign(plan.nodes.size(), 0);
+        }
+        if (!nodeReady[index]) {
+            const auto& node = plan.nodes[index];
+            const auto& provider = *node.nodeProvider;
+            StateValues localStates(node.stateIndexes.size());
+            for (std::size_t local = 0; local < node.stateIndexes.size(); ++local) localStates[local] = states.at(node.stateIndexes[local]);
+            const auto inputs = programInputs(provider.bindings, localStates, states,
+                resolveTaskParameterValues(provider.parameters, liveParameterValues, activeSchedules, time), time);
+            if (!providers) throw std::runtime_error("A node's derivatives were asked for without its program.");
+            providers->nodeJacobian(node.nodeId, inputs, time, nodeEntries[index]);
+            for (const auto value : nodeEntries[index]) {
+                if (!std::isfinite(value)) {
+                    throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
+                        MessageArguments().entity("node", "node", std::to_string(node.nodeId), "").text("output", "jacobian"));
+                }
+            }
+            nodeReady[index] = 1;
+        }
+        return nodeEntries[index];
+    };
+    // The chains' derivatives by their columns, in their order (each reads only chains before it).
+    std::vector<std::vector<double>> chainValues(jacobianPlan.chains.size());
+    for (std::size_t chain = 0; chain < jacobianPlan.chains.size(); ++chain) {
+        if (jacobianPlan.chains[chain].exact) chainValues[chain].assign(jacobianPlan.chains[chain].columns.size(), 0.0);
+    }
+    for (const auto& link : jacobianPlan.links) {
+        const auto& chain = jacobianPlan.chains[link.chain];
+        const auto& entries = nodeJacobianOf(chain.node);
+        const auto bindings = plan.nodes[chain.node].nodeProvider->bindings.size();
+        const double value = entries.at(chain.output * bindings + link.binding);
+        if (value == 0.0) continue;
+        auto& into = chainValues[link.chain];
+        if (link.sourceChain == none) {
+            into[link.into.front()] += value;
+        } else {
+            const auto& from = chainValues[link.sourceChain];
+            for (std::size_t at = 0; at < link.into.size(); ++at) into[link.into[at]] += value * from[at];
+        }
+    }
+    const auto valueOf = [&](const JacobianTerm& term) {
+        if (term.nodeSupplied) {
+            const auto bindings = plan.nodes[term.node].nodeProvider->bindings.size();
+            return nodeJacobianOf(term.node).at(term.output * bindings + term.binding);
+        }
         prepare(term.node);
         if (term.supplied) {
             if (!suppliedReady[term.task]) {
@@ -435,14 +630,183 @@ void evaluateExactJacobian(const ExecutionPlan& plan, const WholeModelPlan& whol
                 suppliedReady[term.task] = 1;
             }
             const double value = supplied[term.task].at(term.binding);
-            into += term.negate ? -value : value;
-            return;
+            return term.negate ? -value : value;
         }
         const double value = evaluateExpressionProgram(term.expression, term.program, symbols[term.task]);
-        into += term.negate ? -value : value;
+        return term.negate ? -value : value;
     };
-    for (const auto& term : jacobianPlan.terms) add(term, jacobian[term.target]);
-    if (dT) for (const auto& term : jacobianPlan.timeTerms) add(term, (*dT)[term.target]);
+    for (const auto& term : jacobianPlan.terms) {
+        const double value = valueOf(term);
+        if (term.chain == none) {
+            jacobian[term.target] += value;
+            continue;
+        }
+        const auto& through = chainValues[term.chain];
+        for (std::size_t at = 0; at < term.targets.size(); ++at) if (term.targets[at] != none) jacobian[term.targets[at]] += value * through[at];
+    }
+    if (dT) for (const auto& term : jacobianPlan.timeTerms) (*dT)[term.target] += valueOf(term);
+}
+
+void nodeDerivativesAt(const NodeExecutionPlan& node, const std::vector<double>& inputs, double time, ProviderEvaluator& providers,
+                       std::vector<double>& entries) {
+    const auto& task = *node.nodeProvider;
+    const auto rows = task.outputs.size();
+    const auto columns = task.bindings.size();
+    if (providers.nodeSuppliesJacobian(node.nodeId)) {
+        providers.nodeJacobian(node.nodeId, inputs, time, entries);
+        if (entries.size() != rows * columns) throw std::runtime_error("A node's derivatives came back in the wrong shape.");
+    } else {
+        entries.assign(rows * columns, 0.0);
+        std::vector<double> moved = inputs;
+        std::vector<double> plus(rows, 0.0);
+        const auto evaluate = [&](std::vector<double>& into) {
+            const auto outputs = providers.evaluateNode(task, moved, time, 0);
+            for (std::size_t position = 0; position < outputs.size(); ++position) {
+                const auto slot = nodeProviderOutputSlot(task, outputs[position].first, position);
+                if (slot < rows) into[slot] = outputs[position].second;
+            }
+        };
+        const double relative = std::cbrt(std::numeric_limits<double>::epsilon());
+        for (std::size_t column = 0; column < columns; ++column) {
+            const auto source = task.bindings[column].source;
+            if (source == BindingSource::parameter || source == BindingSource::simulationTime) continue;
+            const double value = inputs.at(column);
+            const double step = relative * std::max(std::abs(value), 1.0);
+            moved[column] = value + step;
+            evaluate(plus);
+            std::vector<double> minus(rows, 0.0);
+            moved[column] = value - step;
+            evaluate(minus);
+            moved[column] = value;
+            const double width = (value + step) - (value - step);
+            for (std::size_t row = 0; row < rows; ++row) entries[row * columns + column] = (plus[row] - minus[row]) / width;
+        }
+    }
+    for (const auto value : entries) {
+        if (!std::isfinite(value)) {
+            throw CodedError("nodeProgramNonFinite", "A computational-node provider produced a non-finite value.",
+                MessageArguments().entity("node", "node", std::to_string(node.nodeId), "").text("output", "jacobian"));
+        }
+    }
+}
+
+NodeDerivativeComparison compareNodeDerivatives(const NodeExecutionPlan& node, const std::vector<double>& inputs, double time, ProviderEvaluator& providers,
+                                                double safety) {
+    NodeDerivativeComparison result;
+    const auto& task = *node.nodeProvider;
+    const auto rows = task.outputs.size();
+    const auto columns = task.bindings.size();
+    const double eps = std::numeric_limits<double>::epsilon();
+    try {
+        std::vector<double> exact;
+        providers.nodeJacobian(node.nodeId, inputs, time, exact);
+        if (exact.size() != rows * columns) throw std::runtime_error("A node's derivatives came back in the wrong shape.");
+        // Each own state's nominal, under the binding that reads it (its rate output's row in the nominals).
+        std::vector<double> nominals;
+        if (!providers.nodeStateNominals(node.nodeId, nominals)) nominals.clear();
+        std::vector<double> moved = inputs;
+        const auto evaluate = [&](std::vector<double>& into) {
+            into.assign(rows, 0.0);
+            const auto outputs = providers.evaluateNode(task, moved, time, 0);
+            for (std::size_t position = 0; position < outputs.size(); ++position) {
+                const auto slot = nodeProviderOutputSlot(task, outputs[position].first, position);
+                if (slot < rows) into[slot] = outputs[position].second;
+            }
+            for (const auto value : into) if (!std::isfinite(value)) throw std::runtime_error("not a finite number");
+        };
+        std::vector<double> f0;
+        evaluate(f0);
+        for (const auto value : exact) if (!std::isfinite(value)) throw std::runtime_error("not a finite number");
+        // Each column's differences at h and 2h, and what the evaluations were.
+        struct Column {
+            double scale = 1.0;
+            double h = 0.0;
+            std::vector<double> plus, minus, plus2, minus2, d1, d2;
+        };
+        std::vector<Column> differenced(columns);
+        std::vector<unsigned char> compared(columns, 0);
+        for (std::size_t column = 0; column < columns; ++column) {
+            const auto& bound = task.bindings[column];
+            if (bound.source == BindingSource::parameter || bound.source == BindingSource::simulationTime) continue;
+            compared[column] = 1;
+            double nominal = 1.0;
+            if (bound.source == BindingSource::localState) {
+                for (std::size_t output = 0; output < rows && output < nominals.size(); ++output) {
+                    const auto& written = task.outputs[output];
+                    if (!written.stageValue && !written.setsValue && written.stateIndex == bound.valueIndex) nominal = std::max(nominal, std::abs(nominals[output]));
+                }
+            }
+            auto& entry = differenced[column];
+            const double value = inputs.at(column);
+            entry.scale = std::max(std::abs(value), nominal);
+            entry.h = std::cbrt(eps) * entry.scale;
+            moved[column] = value + entry.h;
+            evaluate(entry.plus);
+            moved[column] = value - entry.h;
+            evaluate(entry.minus);
+            moved[column] = value + 2.0 * entry.h;
+            evaluate(entry.plus2);
+            moved[column] = value - 2.0 * entry.h;
+            evaluate(entry.minus2);
+            moved[column] = value;
+            const double width = (value + entry.h) - (value - entry.h);
+            const double width2 = (value + 2.0 * entry.h) - (value - 2.0 * entry.h);
+            entry.d1.resize(rows);
+            entry.d2.resize(rows);
+            for (std::size_t row = 0; row < rows; ++row) {
+                entry.d1[row] = (entry.plus[row] - entry.minus[row]) / width;
+                entry.d2[row] = (entry.plus2[row] - entry.minus2[row]) / width2;
+            }
+        }
+        // The size of what each row's evaluation adds up, which its rounding scales with: its values, or its parts sum |df/dx_j| s_j when
+        // they cancel (x' = -x + u at x = u is 0, worked out from terms of size 1).
+        std::vector<double> size(rows, 0.0);
+        for (std::size_t row = 0; row < rows; ++row) {
+            double parts = 0.0;
+            for (std::size_t column = 0; column < columns; ++column) {
+                if (!compared[column]) continue;
+                const auto& entry = differenced[column];
+                parts += std::abs(entry.d1[row]) * entry.scale;
+                size[row] = std::max({size[row], std::abs(entry.plus[row]), std::abs(entry.minus[row]), std::abs(entry.plus2[row]), std::abs(entry.minus2[row])});
+            }
+            size[row] = std::max({size[row], std::abs(f0[row]), parts});
+        }
+        bool first = true;
+        for (std::size_t column = 0; column < columns; ++column) {
+            if (!compared[column]) continue;
+            const auto& entry = differenced[column];
+            const double forwardStep = std::sqrt(eps) * entry.scale;
+            for (std::size_t row = 0; row < rows; ++row) {
+                const double curvature = std::abs(entry.plus[row] - 2.0 * f0[row] + entry.minus[row]) / (entry.h * entry.h);
+                const double truncation = std::abs(entry.d2[row] - entry.d1[row]) / 3.0;
+                // The evaluations' own noise past rounding (Float32 ports round what goes in and out): their fourth difference, h^4 f''''
+                // for a smooth function, so what it holds beyond that is noise, which D(h) divides by about h.
+                const double noise = std::abs(entry.plus2[row] - 4.0 * entry.plus[row] + 6.0 * f0[row] - 4.0 * entry.minus[row] + entry.minus2[row]);
+                const double rounding = (4.0 * eps * size[row] + noise) / entry.h;
+                const double forward = curvature * forwardStep / 2.0 + 2.0 * eps * size[row] / forwardStep;
+                const double allowed = truncation + rounding + forward;
+                const double own = exact[row * columns + column];
+                const double mismatch = std::abs(own - entry.d1[row]);
+                const double ratio = allowed > 0 ? mismatch / allowed : (mismatch > 0 ? std::numeric_limits<double>::infinity() : 0.0);
+                if (first || ratio > result.ratio) {
+                    first = false;
+                    result.ratio = ratio;
+                    result.row = row;
+                    result.column = column;
+                    result.exact = own;
+                    result.differences = entry.d1[row];
+                    result.bound = allowed;
+                    const double larger = std::max(std::abs(own), std::abs(entry.d1[row]));
+                    result.mismatch = larger > 0 ? mismatch / larger : 0.0;
+                }
+            }
+        }
+        result.differs = result.ratio > safety;
+    } catch (const std::exception&) {
+        result.failed = true;
+        result.differs = true;
+    }
+    return result;
 }
 
 void addExactDerivatives(const std::vector<ContributionTask>& tasks, const NodeParameterValues& parameters, double time,

@@ -4,6 +4,7 @@
 
 #include "messageArguments.hpp"
 #include <boost/property_tree/ptree.hpp>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -13,6 +14,8 @@
 namespace konjugate {
 
 class ModelSource;
+struct WholeModelStabilityAssessment;
+struct IntegrationSettings;
 
 struct IssueLocation {
     std::string kind = "model";
@@ -67,5 +70,13 @@ std::vector<std::string> latexTextErrors(const std::string& latex, const std::se
 bool isEntityId(const std::string& text);
 bool isLowerCamelSymbol(const std::string& text);
 bool isDefinitionSymbol(const std::string& text);
+
+// What the whole-model stability pass says of `assessment` under `integration` (the dominant state's symbol `symbol`, empty for none): each
+// finding's code and English sentence handed to `sink`, which returns the arguments to fill in for the app's catalog. The validator's
+// numerics issues come from it; so do a run's findings for a model the validator could not judge beforehand (a node with events, an FMU
+// in Model Exchange: docs/proposals/modelExchange.md, stage 4).
+using WholeModelStabilitySink = std::function<MessageArguments&(const std::string& code, const std::string& message)>;
+void describeWholeModelStability(const WholeModelStabilityAssessment& assessment, const std::string& symbol, const IntegrationSettings& integration,
+                                 const WholeModelStabilitySink& sink);
 
 }

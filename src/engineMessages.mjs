@@ -43,7 +43,9 @@ const special = {
     'engine.issue.numericsVerletCoupling': { digits: 2 },
     'engine.finding.duringRunVerletCouplingGrowth': { digits: 2 },
     // A fitted part's input out of its range stops a run in the numbers of the finding it gives otherwise: six significant digits.
-    'engine.failure.fittedInputOutOfRange': { digits: 6 }
+    'engine.failure.fittedInputOutOfRange': { digits: 6 },
+    // An FMU's derivatives against its finite differences (Model Exchange, stage 4): how far apart, and how many times their bound, to two.
+    'engine.finding.modelExchangeDerivativesDiffer': { digits: 2 }
 };
 // For every run failure: a program's owner taken apart, its inputs listed as they are, numbers to ten significant digits, as the
 // engine writes a run's.
@@ -163,13 +165,14 @@ function messageValues(key, list, document = null) {
 }
 
 // The catalog's key for a message: engine.<family>.<code>.<variant> where English words that variant on its own, else
-// engine.<family>.<code>. A run failure with no wording of its own is said as the issue of the same code is (a run refusing
-// its settings says what the validator says of them), and a model that could not be compiled for a reason with a code of its
-// own (its variant) as that reason's run failure.
+// engine.<family>.<code>. A run failure or finding with no wording of its own is said as the issue of the same code is (a run
+// refusing its settings says what the validator says of them, and a run judging the stability of a model the validator could not,
+// one with an FMU in Model Exchange, says it as the validator does), and a model that could not be compiled for a reason with a
+// code of its own (its variant) as that reason's run failure.
 function messageKey(family, code, list) {
     const variant = (list ?? []).find((argument) => argument?.name === 'variant')?.text;
     const candidates = [];
-    for (const kind of family === 'failure' ? ['failure', 'issue'] : [family]) {
+    for (const kind of family === 'failure' || family === 'finding' ? [family, 'issue'] : [family]) {
         if (variant) candidates.push(`engine.${kind}.${code}.${variant}`);
         candidates.push(`engine.${kind}.${code}`);
     }

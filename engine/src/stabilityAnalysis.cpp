@@ -485,7 +485,7 @@ bool isEquationOnlyForStages(const NodeExecutionPlan& node) {
 
 std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
     const ExecutionPlan& plan, const StateValues& states, double globalTimeStep, std::size_t stepsPerGlobalStep, std::size_t denseLimit,
-    IntegrationMethod method) {
+    IntegrationMethod method, ProviderEvaluator* providers, const EntityValues* liveParameterValues, double time) {
     const bool dormandPrince = method == IntegrationMethod::dormandPrince54;
     const bool tsit5 = method == IntegrationMethod::tsit5;
     // BDF is judged as Rodas4 is, stable for every mode that decays, and its higher orders' limit near the imaginary axis by the angle
@@ -499,23 +499,86 @@ std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
     // Adaptive (no steps per global step) is judged at the global step, the largest step it may take.
     const bool adaptive = (dormandPrince || tsit5) && stepsPerGlobalStep == 0;
     stepsPerGlobalStep = std::max<std::size_t>(1, stepsPerGlobalStep);
-    if (!std::all_of(plan.nodes.begin(), plan.nodes.end(), isEquationOnlyForStages)) return std::nullopt;
-    // The integrated states, in plan order, with their nodes: those a node's Rate terms add to.
+    // A node with events takes part in a run (`providers`), its other terms equations.
+    const auto withEvents = [&](const NodeExecutionPlan& node) {
+        return providers && node.nodeProvider && node.nodeProvider->withEvents &&
+            std::all_of(node.contributions.begin(), node.contributions.end(),
+                [](const ContributionTask& task) { return task.implementation == ContributionImplementation::equation; });
+    };
+    if (!std::all_of(plan.nodes.begin(), plan.nodes.end(), [&](const NodeExecutionPlan& node) { return isEquationOnlyForStages(node) || withEvents(node); })) {
+        return std::nullopt;
+    }
+    // The integrated states, in plan order, with their nodes: those a node's Rate terms add to (and a node with events' rates).
     std::vector<std::size_t> integrated;
     std::vector<std::size_t> nodeOf;
     for (std::size_t node = 0; node < plan.nodes.size(); ++node) {
         std::set<std::size_t> written;
         for (const auto& task : plan.nodes[node].contributions) written.insert(plan.nodes[node].stateIndexes.at(task.outputStateIndex));
+        if (withEvents(plan.nodes[node])) {
+            for (const auto& output : plan.nodes[node].nodeProvider->outputs) {
+                if (!output.stageValue && !output.setsValue) written.insert(plan.nodes[node].stateIndexes.at(output.stateIndex));
+            }
+        }
         for (const auto index : written) { integrated.push_back(index); nodeOf.push_back(node); }
     }
     if (integrated.empty()) return std::nullopt;
+    // Nodes with events: each one's derivatives (outputs x bindings) at `states`, and each output worked out at the stages as its
+    // derivatives by the integrated states (by their position in `integrated`), in the order they are worked out.
+    const EntityValues noValues;
+    const auto& values = liveParameterValues ? *liveParameterValues : noValues;
+    std::unordered_map<std::size_t, std::size_t> integratedPosition;
+    for (std::size_t position = 0; position < integrated.size(); ++position) integratedPosition.emplace(integrated[position], position);
+    std::unordered_map<std::size_t, std::vector<double>> nodeDerivatives;
+    std::unordered_map<std::size_t, std::vector<double>> through;
+    const auto derivativesOf = [&](std::size_t index) -> const std::vector<double>& {
+        auto found = nodeDerivatives.find(index);
+        if (found != nodeDerivatives.end()) return found->second;
+        const auto& node = plan.nodes[index];
+        const auto& provider = *node.nodeProvider;
+        StateValues local(node.stateIndexes.size());
+        for (std::size_t state = 0; state < local.size(); ++state) local[state] = states.at(node.stateIndexes[state]);
+        const auto inputs = programInputs(provider.bindings, local, states, resolveTaskParameterValues(provider.parameters, values, {}, time), time);
+        std::vector<double> entries;
+        nodeDerivativesAt(node, inputs, time, *providers, entries);
+        // A derivative that is not a number says nothing of the eigenvalues: no assessment (the run's caller passes over it).
+        if (std::any_of(entries.begin(), entries.end(), [](double entry) { return !std::isfinite(entry); })) {
+            throw std::runtime_error("An FMU's derivative at the run's start is not a finite number.");
+        }
+        return nodeDerivatives.emplace(index, std::move(entries)).first->second;
+    };
+    const auto boundIndex = [](const NodeExecutionPlan& node, const CompiledBinding& binding) {
+        if (binding.source == BindingSource::localState) return node.stateIndexes.at(binding.valueIndex);
+        if (binding.source == BindingSource::synchronizationSnapshot) return binding.valueIndex;
+        return std::numeric_limits<std::size_t>::max();
+    };
+    if (providers) {
+        for (const auto index : plan.stageValueNodes) {
+            const auto& node = plan.nodes[index];
+            if (!withEvents(node)) continue;
+            const auto& provider = *node.nodeProvider;
+            const auto& entries = derivativesOf(index);
+            const auto columns = provider.bindings.size();
+            for (std::size_t output = 0; output < provider.outputs.size(); ++output) {
+                if (!provider.outputs[output].stageValue) continue;
+                std::vector<double> row(integrated.size(), 0.0);
+                for (std::size_t binding = 0; binding < columns; ++binding) {
+                    const double derivative = entries[output * columns + binding];
+                    const auto state = boundIndex(node, provider.bindings[binding]);
+                    if (derivative == 0.0 || state == std::numeric_limits<std::size_t>::max()) continue;
+                    if (const auto at = integratedPosition.find(state); at != integratedPosition.end()) row[at->second] += derivative;
+                    else if (const auto chained = through.find(state); chained != through.end()) for (std::size_t column = 0; column < row.size(); ++column) row[column] += derivative * chained->second[column];
+                }
+                through[node.stateIndexes.at(provider.outputs[output].stateIndex)] = std::move(row);
+            }
+        }
+    }
     WholeModelStabilityAssessment assessment;
     assessment.stateCount = integrated.size();
     assessment.perNode = integrated.size() > denseLimit;
     assessment.stepsPerGlobalStep = stepsPerGlobalStep;
     assessment.stepSize = globalTimeStep / static_cast<double>(stepsPerGlobalStep);
     std::vector<NodeParameterValues> parameters;
-    for (const auto& node : plan.nodes) parameters.push_back(resolveParameterValues(node.contributions, {}));
+    for (const auto& node : plan.nodes) parameters.push_back(resolveParameterValues(node.contributions, values, {}, time));
     // The groups judged together: the whole model, or each node on its own.
     std::vector<std::vector<std::size_t>> groups;
     if (!assessment.perNode) {
@@ -546,17 +609,45 @@ std::optional<WholeModelStabilityAssessment> assessWholeModelStability(
                 if (binding.source == BindingSource::synchronizationSnapshot) return binding.valueIndex;
                 return std::numeric_limits<std::size_t>::max();
             };
-            addExactDerivatives(compiled.contributions, parameters[node], 0.0,
+            // A derivative by a state of the group, or by an output worked out at the stages, through what it reads.
+            const auto addEntry = [&](Eigen::Index row, std::size_t column, double value) {
+                if (const auto at = positionOf.find(column); at != positionOf.end()) {
+                    jacobian(row, at->second) += value;
+                    return;
+                }
+                const auto chained = through.find(column);
+                if (chained == through.end()) return;
+                for (std::size_t position = 0; position < integrated.size(); ++position) {
+                    if (chained->second[position] == 0.0) continue;
+                    if (const auto at = positionOf.find(integrated[position]); at != positionOf.end()) jacobian(row, at->second) += value * chained->second[position];
+                }
+            };
+            addExactDerivatives(compiled.contributions, parameters[node], time,
                 [&](const CompiledBinding& binding) { return states.at(planIndex(binding)); },
                 [&](const CompiledBinding& binding) {
                     const auto index = planIndex(binding);
-                    return positionOf.contains(index) ? index : std::numeric_limits<std::size_t>::max();
+                    return positionOf.contains(index) || through.contains(index) ? index : std::numeric_limits<std::size_t>::max();
                 },
                 [&](std::size_t output, std::size_t column, double value) {
                     const auto row = positionOf.find(compiled.stateIndexes.at(output));
                     if (row == positionOf.end()) return;
-                    jacobian(row->second, positionOf.at(column)) += value;
+                    addEntry(row->second, column, value);
                 });
+            if (withEvents(compiled)) {
+                const auto& provider = *compiled.nodeProvider;
+                const auto& entries = derivativesOf(node);
+                const auto columns = provider.bindings.size();
+                for (std::size_t output = 0; output < provider.outputs.size(); ++output) {
+                    if (provider.outputs[output].stageValue || provider.outputs[output].setsValue) continue;
+                    const auto row = positionOf.find(compiled.stateIndexes.at(provider.outputs[output].stateIndex));
+                    if (row == positionOf.end()) continue;
+                    for (std::size_t binding = 0; binding < columns; ++binding) {
+                        const double derivative = entries[output * columns + binding];
+                        const auto state = planIndex(provider.bindings[binding]);
+                        if (derivative != 0.0 && state != std::numeric_limits<std::size_t>::max()) addEntry(row->second, state, derivative);
+                    }
+                }
+            }
         }
         const Eigen::EigenSolver<Eigen::MatrixXd> solver(jacobian, true);
         double spectralRadius = 0;

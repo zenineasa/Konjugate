@@ -78,6 +78,9 @@ std::size_t integrationMethodStages(IntegrationMethod method) noexcept;
 // Every state's absolute tolerance, in the plan's state order: a state's own `numerics.absoluteTolerance` where it sets one, and the
 // run's otherwise. Refused, naming the state, when one is not a finite positive number.
 std::vector<double> absoluteTolerances(const boost::property_tree::ptree& document, const ExecutionPlan& plan, double runAbsoluteTolerance);
+// Which states set an absolute tolerance of their own (numerics.absoluteTolerance), by plan index: an FMU's state so set keeps it, where its
+// others take the run's relative tolerance times their nominals (docs/proposals/modelExchange.md, stage 4).
+std::vector<unsigned char> statesWithOwnAbsoluteTolerance(const boost::property_tree::ptree& document, const ExecutionPlan& plan);
 
 // The times strictly between `from` and `to` at which a schedule a stage can read jumps or turns a corner (docs/proposals/
 // integrators.md, Interventions, live control and pacing): a step's, ramp's or pulse's start and end, a piecewise schedule's samples,

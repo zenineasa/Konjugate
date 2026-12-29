@@ -15,13 +15,24 @@
 //     x is halved (a jump);
 //   - installed with one event indicator (lagFixture.mjs, { chatter: true }): sin(2 pi chatterFrequency t), and an output eventsSeen counting
 //     the event updates, so an indicator that changes faster than the event location's limit can be checked;
+//   - directional derivatives (stage 4; lagFixture.mjs { directional: true } says providesDirectionalDerivative): d der(x) = -k dx + du,
+//     dy = c dx + du, with a fixed parameter derivativeError added to d der(x)/dx so a wrong derivative can be checked; the state's nominal a
+//     fixed parameter xNominal, which a step event (stepEventAt) changes to nominalAfterEvent, when that is set, saying
+//     nominalsOfContinuousStatesChanged;
+//   - a fixed parameter speedUpAt (never, by default): the FMU asks for a time event there, from which x' = -2 k x + u (no state jumps, so
+//     the event's instant alone decides the run); an output held (discrete, described with lagFixture.mjs { discrete: true }): x at the
+//     FMU's last event, x's start before any (a sample and hold);
+//   - a fixed parameter nanAbove (never, by default): x' is not a number where x > nanAbove, which only a point away from the run's (a
+//     finite difference's) reaches;
+//   - a count of its derivatives' and directional derivatives' calls (KONJUGATE_FMU_FIXTURE_CALLS), so a test sees how often it is asked;
 //   - a record of calls the standard forbids in the state the FMU is in (fmi2Terminate in initialization mode or after an error, any call
 //     after an error but fmi2FreeInstance, fmi2SetFMUstate to an earlier point after noSetFMUStatePriorToCurrentPoint), appended to the
 //     file KONJUGATE_FMU_FIXTURE_LOG names, which the test reads.
 //
 // Value references: 0 x (state, output), 1 der(x), 2 y (output), 3 u (input), 4 k (tunable), 5 c (fixed), 6 steps (output),
 // 7 failAfter (fixed), 8 n (fixed Integer), 9 stopAt (fixed), 10 staleEventAt (fixed), 11 stepEventAt (fixed),
-// 12 chatterFrequency (fixed), 13 eventsSeen (output). Compiled by the test with a plain compiler invocation, as fmi3DecayFixture.cpp is.
+// 12 chatterFrequency (fixed), 13 eventsSeen (output), 14 xNominal (fixed), 15 nominalAfterEvent (fixed), 16 derivativeError (fixed),
+// 17 speedUpAt (fixed), 18 held (discrete output), 19 nanAbove (fixed). Compiled by the test with a plain compiler invocation, as fmi3DecayFixture.cpp is.
 
 #include "fmi2/fmi2Functions.h"
 
@@ -51,6 +62,13 @@ struct LagInstance {
     double halved = 0;
     double chatterFrequency = 0;
     double eventsSeen = 0;
+    double xNominal = 1;
+    double nominalAfterEvent = 0;
+    double derivativeError = 0;
+    double speedUpAt = 1e300;
+    double spedUp = 0;
+    double held = 1.0;
+    double nanAbove = 1e300;
     Mode mode = Mode::instantiated;
     bool noSetPrior = false;
     double latestCompleted = -1e300;
@@ -60,14 +78,32 @@ struct LagInstance {
 struct LagState {
     double time, x, u, k, c, steps, failAfter;
     int n;
-    double stopAt, staleEventAt, stepEventAt, halving, halved, chatterFrequency, eventsSeen;
+    double stopAt, staleEventAt, stepEventAt, halving, halved, chatterFrequency, eventsSeen, xNominal, nominalAfterEvent, derivativeError;
+    double speedUpAt, spedUp, held, nanAbove;
 };
+
+// x' = -k x + u, -2 k x + u from speedUpAt on; not a number above nanAbove.
+double rateOf(const LagInstance* self) {
+    if (self->x > self->nanAbove) return std::nan("");
+    return -(self->spedUp != 0 ? 2.0 : 1.0) * self->k * self->x + self->u;
+}
 
 void violation(const char* what) {
     const char* path = std::getenv("KONJUGATE_FMU_FIXTURE_LOG");
     if (!path || !*path) return;
     if (std::FILE* file = std::fopen(path, "a")) {
         std::fprintf(file, "%s\n", what);
+        std::fclose(file);
+    }
+}
+
+// Counts the calls that work something out (KONJUGATE_FMU_FIXTURE_CALLS names a file: one letter per call, d for fmi2GetDerivatives, j for
+// fmi2GetDirectionalDerivative), so a test can see how often the engine asks.
+void counted(char letter) {
+    const char* path = std::getenv("KONJUGATE_FMU_FIXTURE_CALLS");
+    if (!path || !*path) return;
+    if (std::FILE* file = std::fopen(path, "a")) {
+        std::fputc(letter, file);
         std::fclose(file);
     }
 }
@@ -102,6 +138,12 @@ double* real(LagInstance* self, fmi2ValueReference reference) {
     case 11: return &self->stepEventAt;
     case 12: return &self->chatterFrequency;
     case 13: return &self->eventsSeen;
+    case 14: return &self->xNominal;
+    case 15: return &self->nominalAfterEvent;
+    case 16: return &self->derivativeError;
+    case 17: return &self->speedUpAt;
+    case 18: return &self->held;
+    case 19: return &self->nanAbove;
     default: return nullptr;
     }
 }
@@ -136,7 +178,9 @@ FMI2_Export fmi2Status fmi2EnterInitializationMode(fmi2Component component) {
 }
 
 FMI2_Export fmi2Status fmi2ExitInitializationMode(fmi2Component component) {
-    lag(component, "fmi2ExitInitializationMode")->mode = Mode::event;
+    auto* self = lag(component, "fmi2ExitInitializationMode");
+    self->mode = Mode::event;
+    self->held = self->x;
     return fmi2OK;
 }
 
@@ -159,7 +203,7 @@ FMI2_Export fmi2Status fmi2Reset(fmi2Component component) {
 FMI2_Export fmi2Status fmi2GetReal(fmi2Component component, const fmi2ValueReference references[], size_t count, fmi2Real values[]) {
     auto* self = lag(component, "fmi2GetReal");
     for (size_t index = 0; index < count; ++index) {
-        if (references[index] == 1) values[index] = -self->k * self->x + self->u;
+        if (references[index] == 1) values[index] = rateOf(self);
         else if (references[index] == 2) values[index] = self->c * self->x + self->u;
         else if (double* value = real(self, references[index])) values[index] = *value;
         else return refuse(self, "No such Real variable.");
@@ -189,7 +233,7 @@ FMI2_Export fmi2Status fmi2SetReal(fmi2Component component, const fmi2ValueRefer
     for (size_t index = 0; index < count; ++index) {
         const auto reference = references[index];
         const bool initializing = self->mode == Mode::instantiated || self->mode == Mode::initialization;
-        if (reference == 5 || reference == 7 || reference == 9 || reference == 10 || reference == 11 || reference == 12) {
+        if (reference == 5 || reference == 7 || reference == 9 || reference == 10 || reference == 11 || reference == 12 || reference == 14 || reference == 15 || reference == 16 || reference == 17 || reference == 19) {
             if (!initializing) return refuse(self, "A fixed parameter is set only before initialization ends.");
         } else if (reference == 4) {
             if (!initializing && self->mode != Mode::event) return refuse(self, "The tunable parameter k is set only in initialization or event mode.");
@@ -220,7 +264,7 @@ FMI2_Export fmi2Status fmi2SetString(fmi2Component component, const fmi2ValueRef
 
 FMI2_Export fmi2Status fmi2GetFMUstate(fmi2Component component, fmi2FMUstate* state) {
     auto* self = lag(component, "fmi2GetFMUstate");
-    auto* copy = new (std::nothrow) LagState{self->time, self->x, self->u, self->k, self->c, self->steps, self->failAfter, self->n, self->stopAt, self->staleEventAt, self->stepEventAt, self->halving, self->halved, self->chatterFrequency, self->eventsSeen};
+    auto* copy = new (std::nothrow) LagState{self->time, self->x, self->u, self->k, self->c, self->steps, self->failAfter, self->n, self->stopAt, self->staleEventAt, self->stepEventAt, self->halving, self->halved, self->chatterFrequency, self->eventsSeen, self->xNominal, self->nominalAfterEvent, self->derivativeError, self->speedUpAt, self->spedUp, self->held, self->nanAbove};
     if (!copy) return refuse(self, "Out of memory.");
     if (*state) delete static_cast<LagState*>(*state);
     *state = copy;
@@ -246,6 +290,13 @@ FMI2_Export fmi2Status fmi2SetFMUstate(fmi2Component component, fmi2FMUstate sta
     self->halved = copy->halved;
     self->chatterFrequency = copy->chatterFrequency;
     self->eventsSeen = copy->eventsSeen;
+    self->xNominal = copy->xNominal;
+    self->nominalAfterEvent = copy->nominalAfterEvent;
+    self->derivativeError = copy->derivativeError;
+    self->speedUpAt = copy->speedUpAt;
+    self->spedUp = copy->spedUp;
+    self->held = copy->held;
+    self->nanAbove = copy->nanAbove;
     return fmi2OK;
 }
 
@@ -276,8 +327,24 @@ FMI2_Export fmi2Status fmi2DeSerializeFMUstate(fmi2Component component, const fm
     return fmi2OK;
 }
 
-FMI2_Export fmi2Status fmi2GetDirectionalDerivative(fmi2Component component, const fmi2ValueReference[], size_t, const fmi2ValueReference[], size_t, const fmi2Real[], fmi2Real[]) {
-    return refuse(lag(component, "fmi2GetDirectionalDerivative"), "Not provided.");
+// Unknowns der(x) (1) and y (2), knowns x (0) and u (3), each seeded; anything else refused.
+FMI2_Export fmi2Status fmi2GetDirectionalDerivative(fmi2Component component, const fmi2ValueReference unknowns[], size_t unknownCount,
+                                                    const fmi2ValueReference knowns[], size_t knownCount, const fmi2Real seed[], fmi2Real sensitivity[]) {
+    auto* self = lag(component, "fmi2GetDirectionalDerivative");
+    counted('j');
+    if (self->mode != Mode::continuous && self->mode != Mode::event && self->mode != Mode::initialization) return refuse(self, "Directional derivatives are given in initialization, event and continuous-time mode.");
+    double dx = 0, du = 0;
+    for (size_t index = 0; index < knownCount; ++index) {
+        if (knowns[index] == 0) dx += seed[index];
+        else if (knowns[index] == 3) du += seed[index];
+        else return refuse(self, "A known of the directional derivative is the state x or the input u.");
+    }
+    for (size_t index = 0; index < unknownCount; ++index) {
+        if (unknowns[index] == 1) sensitivity[index] = (-(self->spedUp != 0 ? 2.0 : 1.0) * self->k + self->derivativeError) * dx + du;
+        else if (unknowns[index] == 2) sensitivity[index] = self->c * dx + du;
+        else return refuse(self, "An unknown of the directional derivative is der(x) or y.");
+    }
+    return fmi2OK;
 }
 
 FMI2_Export fmi2Status fmi2EnterEventMode(fmi2Component component) {
@@ -295,15 +362,28 @@ FMI2_Export fmi2Status fmi2NewDiscreteStates(fmi2Component component, fmi2EventI
     info->valuesOfContinuousStatesChanged = fmi2False;
     info->nextEventTimeDefined = stopping && self->time < self->stopAt ? fmi2True : fmi2False;
     info->nextEventTime = stopping ? self->stopAt : 0;
+    if (self->speedUpAt < 1e300 && self->spedUp == 0 && self->time >= self->speedUpAt) {
+        self->spedUp = 1;
+        self->held = self->x;
+    }
+    if (self->speedUpAt < 1e300 && self->spedUp == 0 && (info->nextEventTimeDefined == fmi2False || self->speedUpAt < info->nextEventTime)) {
+        info->nextEventTimeDefined = fmi2True;
+        info->nextEventTime = self->speedUpAt;
+    }
     if (self->staleEventAt < 1e300) {
         info->nextEventTimeDefined = fmi2True;
         info->nextEventTime = self->staleEventAt;
     }
     if (self->halving != 0) {
         self->x *= 0.5;
+        self->held = self->x;
         self->halving = 0;
         self->halved = 1;
         info->valuesOfContinuousStatesChanged = fmi2True;
+        if (self->nominalAfterEvent > 0) {
+            self->xNominal = self->nominalAfterEvent;
+            info->nominalsOfContinuousStatesChanged = fmi2True;
+        }
     }
     return fmi2OK;
 }
@@ -341,9 +421,10 @@ FMI2_Export fmi2Status fmi2SetContinuousStates(fmi2Component component, const fm
 
 FMI2_Export fmi2Status fmi2GetDerivatives(fmi2Component component, fmi2Real derivatives[], size_t count) {
     auto* self = lag(component, "fmi2GetDerivatives");
+    counted('d');
     if (count != 1) return refuse(self, "One continuous state.");
     if (self->time > self->failAfter) return refuse(self, "Lag gives up after failAfter.");
-    derivatives[0] = -self->k * self->x + self->u;
+    derivatives[0] = rateOf(self);
     return fmi2OK;
 }
 
@@ -362,8 +443,8 @@ FMI2_Export fmi2Status fmi2GetContinuousStates(fmi2Component component, fmi2Real
 }
 
 FMI2_Export fmi2Status fmi2GetNominalsOfContinuousStates(fmi2Component component, fmi2Real nominals[], size_t count) {
-    lag(component, "fmi2GetNominalsOfContinuousStates");
-    for (size_t index = 0; index < count; ++index) nominals[index] = 1.0;
+    auto* self = lag(component, "fmi2GetNominalsOfContinuousStates");
+    for (size_t index = 0; index < count; ++index) nominals[index] = self->xNominal;
     return fmi2OK;
 }
 

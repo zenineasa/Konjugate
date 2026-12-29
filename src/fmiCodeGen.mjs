@@ -32,17 +32,17 @@ import { programSdkCpp } from './programSdkSources.mjs';
 import { programSourceVersion } from './providerTemplate.mjs';
 
 // Where a parameter variable's value is kept: a member of its own, or its place in an array's column the FMU keeps.
-const storageOf = (variable) => variable.storage ?? `parameterValue_${variable.valueReference}`;
+export const storageOf = (variable) => variable.storage ?? `parameterValue_${variable.valueReference}`;
 // The columns of each member's own parameters the FMU keeps (codeExport.mjs's buildPatternArrayPlan), one value a member, each starting at
 // the member's value; a member that is not one (detached, at a hole) keeps a place it never reads.
-const arrayColumnMembers = (model) => (model.patternArrays ?? []).flatMap((array) => array.perMemberColumns.filter((column) => column.own)
+export const arrayColumnMembers = (model) => (model.patternArrays ?? []).flatMap((array) => array.perMemberColumns.filter((column) => column.own)
     .map((column) => `    std::vector<double> ${column.own.storage} = { ${column.values.map((value) => doubleLiteral(Number(value ?? 0))).join(', ')} };`));
 
 // The symbols of every term, and of a node's own program (in the current format or the older one), that a parameter can reach.
 const resetHeldMember = (nodeIndex) => `resetHeld${nodeIndex}_`;
 const symbolOwners = (plan) => [...plan.algebraic, ...plan.oncePerStep, ...plan.contributions, ...(plan.nodeProvider ? [plan.nodeProvider] : []), ...(plan.resets ?? [])];
 const patternOwners = (model) => (model.patternArrays ?? []).flatMap((array) => [...(array.equationTemplate ? [array.equationTemplate] : []), ...array.resets]);
-const allSymbolOwners = (model) => [...model.nodePlans.flatMap(symbolOwners), ...(model.relationshipResets ?? []), ...patternOwners(model)];
+export const allSymbolOwners = (model) => [...model.nodePlans.flatMap(symbolOwners), ...(model.relationshipResets ?? []), ...patternOwners(model)];
 
 // Assigns a stable FMI valueReference to every state (as an "output") and every parameter --
 // live (mode: "live") as causality="input"/variability="continuous", constant otherwise as
@@ -95,7 +95,7 @@ function uniqueVariableNames(document, stateVariables, parameterVariables, param
 // A shared parameter is one variable however many terms use it: resolveSharedParameters gives each term its own copy, under the
 // term parameter's own id, so the copies are told apart from the unresolved document's links (`linkedSharedParameter`) and share
 // the shared parameter's value reference, symbol and value.
-function assignValueReferences(model, document, linkedSharedParameter) {
+export function assignValueReferences(model, document, linkedSharedParameter) {
     const stateVariables = [];
     let nextValueReference = 0;
     for (const plan of model.nodePlans) {
@@ -197,7 +197,7 @@ function assignValueReferences(model, document, linkedSharedParameter) {
 // order (the generated source indexes it), each with its value reference and causality; `parameterVariables` are the exposed
 // parameters, one each however many relationships link to it; every other parameter is baked into the source, as the plain export
 // bakes it. `exposedText` maps a parameter's id (before shared parameters are resolved) to the member that holds its value.
-function assignInterfaceValueReferences(model, document, fmuInterface, linkedSharedParameter) {
+export function assignInterfaceValueReferences(model, document, fmuInterface, linkedSharedParameter) {
     const outputs = fmuInterface.outputs;
     const inputs = fmuInterface.inputs;
     const valueReferenceOf = new Map();
@@ -237,7 +237,7 @@ function assignInterfaceValueReferences(model, document, fmuInterface, linkedSha
 // Which shared parameter each relationship's or node's parameter links to, by the parameter's id, read before the export resolves
 // shared parameters into the terms (which takes the link away). A program's binding to a shared parameter is resolved with the
 // shared parameter's own id, so that id names itself.
-function linkedSharedParameters(document) {
+export function linkedSharedParameters(document) {
     const linked = new Map();
     for (const edge of document.edges ?? []) for (const parameter of edge.parameters ?? []) if (parameter.sharedParameterId != null) linked.set(parameter.id, parameter.sharedParameterId);
     for (const array of document.relationshipArrays ?? []) {
@@ -254,7 +254,7 @@ function linkedSharedParameters(document) {
 }
 
 // The exposed parameters' symbols read the members a host sets; every other parameter keeps the literal it was baked to.
-function rewriteInterfaceParameterSymbols(model, exposedText) {
+export function rewriteInterfaceParameterSymbols(model, exposedText) {
     for (const contribution of allSymbolOwners(model)) {
         for (const value of contribution.symbols.values()) {
             if (!value.parameter || value.schedule !== undefined) continue;
@@ -268,7 +268,7 @@ function rewriteInterfaceParameterSymbols(model, exposedText) {
 // target -- a standalone program has no runtime control stream at all) -- overwritten here to
 // reference a per-instance mutable member instead, the one place FMU export's codegen genuinely
 // diverges from the plain export's.
-function rewriteParameterSymbols(model, parameterValueReferences) {
+export function rewriteParameterSymbols(model, parameterValueReferences) {
     // A relationship's resets read its parameters too (docs/proposals/resetAtEvent.md, stage 3).
     for (const contribution of allSymbolOwners(model)) {
         for (const value of contribution.symbols.values()) {
@@ -312,8 +312,8 @@ function cppNodeStepBlocks(model, providerInfo) {
 
 // The engine computes every algebraic state once from the initial states (and the parameter values
 // the run starts with) before the first step. An FMU host sets parameters after instantiation, so
-// settle() runs at construction and again on every setInput until the first doStep.
-function cppSettleBlocks(model, providerInfo) {
+// settle() runs at construction and again on every setInput until the first doStep. `time`: the run's start time.
+export function cppSettleBlocks(model, providerInfo, time = '0.0') {
     return model.nodePlans.filter((plan) => plan.algebraic.length).map((plan) => {
         const seed = plan.node.states.map((state) => `snapshot[${model.stateRecord.get(state.id).globalIndex}]`).join(', ');
         const commitLines = plan.node.states.map((state, index) => (
@@ -324,7 +324,7 @@ function cppSettleBlocks(model, providerInfo) {
             '    {',
             `        double state[${plan.node.states.length}] = { ${seed} };`,
             `        const double nodeTimeStep = globalTimeStep / ${plan.substeps}.0;`,
-            '        const double algebraicTime = 0.0;',
+            `        const double algebraicTime = ${time};`,
             plan.algebraic.map((task) => emitCppAlgebraicTask(task, providerInfo.get(task))).join('\n'),
             commitLines,
             '    }'
@@ -361,12 +361,12 @@ function cppInitialNodeOutputLines(model, providerInfo) {
         return [
             `        // Node: ${plan.node.name}`,
             '        {',
-            '            const double stepTime = 0.0;',
+            '            const double stepTime = startTime_;',
             '            (void)stepTime;',
             `            const double inputValues[] = { ${values} };`,
             `            const std::string_view inputKeys[] = { ${keyLiterals} };`,
             '            konjugate::sdk::v1::NodeOutputCollector nodeOutputs;',
-            `            if (${info.instanceVariable}->initialOutputs({0.0, 0.0, konjugate::sdk::v1::InputView(inputValues, inputKeys)}, nodeOutputs)) {`,
+            `            if (${info.instanceVariable}->initialOutputs({startTime_, 0.0, konjugate::sdk::v1::InputView(inputValues, inputKeys)}, nodeOutputs)) {`,
             '                for (const auto& [outputKey, outputValue] : nodeOutputs.gradients()) {',
             ...writes,
             '                (void)outputValue;',
@@ -383,7 +383,7 @@ function cppInitialNodeOutputLines(model, providerInfo) {
 // point. globalTimeStep is read from the model's active run configuration, exactly the way
 // generateStandaloneProgram does.
 // A run method's name in an export error, said in the reader's language (codeExport.method.*); one it does not know, as it is written.
-const methodName = (method) => (integrationMethod(method) ? messagePart(`codeExport.method.${method}`) : `“${method}”`);
+export const methodName = (method) => (integrationMethod(method) ? messagePart(`codeExport.method.${method}`) : `“${method}”`);
 
 export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding = 'engine' } = {}) {
     // Parts in use as their fitted versions, and those an FMU cannot carry live that have one, written as their equations (src/fittedLowering.mjs).
@@ -461,7 +461,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
     const wholeModelPieces = stiff ? cppStiffFmuPieces(model, providers, providerInfo, runConfiguration)
         : wholeModel ? cppExplicitFmuPieces(model, providers, providerInfo, runConfiguration) : null;
     const stepBlocks = wholeModel ? wholeModelPieces.body.join('\n') : cppNodeStepBlocks(model, providerInfo);
-    const settleBlocks = cppSettleBlocks(model, providerInfo);
+    const settleBlocks = cppSettleBlocks(model, providerInfo, 'startTime_');
 
     const factory = (provider) => (provider.isNodeProvider ? 'createNodeProvider' : 'createRelationshipProvider');
     const providerMembers = providers.map((provider) => {
@@ -478,7 +478,8 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
     const initialNodeOutputs = olderNodePrograms ? cppInitialNodeOutputLines(model, providerInfo) : [];
     // The programs started from the initial states, then their clocks' first tick and their Update values, before the run's Updates are
     // settled, as the engine starts a run; again, afresh, when a host sets a parameter before the first step (initialize() reads it).
-    const instantAtStart = cppProgramInstantLines(model, providerInfo, '0.0', false, 'state_').filter(Boolean);
+    // At the run's start time (startAt), a clock's ticks counted from it.
+    const instantAtStart = cppProgramInstantLines(model, providerInfo, 'startTime_', false, 'state_', '0.0').filter(Boolean);
     const programStartMethod = programs.length ? [
         '    void startPrograms() {',
         '        state_ = initialState_;',
@@ -490,7 +491,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
             }
             return `        ${info.instanceVariable}.program = ${info.namespaceName}::createProgram();\n        ${info.instanceVariable}.advanced = false;`;
         }),
-        cppProgramStartLines(model, providerInfo, 'state_').split('\n').map((line) => `    ${line}`).join('\n'),
+        cppProgramStartLines(model, providerInfo, 'state_', 'startTime_').split('\n').map((line) => `    ${line}`).join('\n'),
         ...(instantAtStart.length ? ['        {', '            const std::vector<double> read = state_;', ...instantAtStart, '        }'] : []),
         '    }',
         ''
@@ -498,7 +499,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
     // At the step's end: the clocks that tick, then the programs' values into Update states, reading the states as the engine's update
     // phase reads them (Rate states at the step's end, Update states at its start).
     // Under BDF a clock that changed a program's memory starts its table again at the next global step (cppStiffFmuPieces).
-    const instantAtEnd = cppProgramInstantLines(model, providerInfo, 'currentTime + globalTimeStep', method === 'bdf', 'state_').filter(Boolean);
+    const instantAtEnd = cppProgramInstantLines(model, providerInfo, 'currentTime + globalTimeStep', method === 'bdf', 'state_', '(currentTime + globalTimeStep) - startTime_').filter(Boolean);
     const programStepEnd = instantAtEnd.length ? [
         '        {',
         '            std::vector<double> read = state_;',
@@ -605,6 +606,9 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         hasResets(model) ? cppNoinlineDefinition : ''
     ].filter(Boolean).join('\n');
 
+    // Before the first step, a parameter set or the start time given: the programs started and the Updates settled afresh.
+    const restartLines = programs.length ? `        if (!started_) {\n            startPrograms();\n            settle();${initialNodeOutputs.length ? '\n            applyInitialNodeOutputs();' : ''}\n        }`
+        : initialNodeOutputs.length ? '        if (!started_) {\n            settle();\n            applyInitialNodeOutputs();\n        }' : '        if (!started_) settle();';
     const source = [
         `// Generated by Konjugate's "Export simulation code" feature (FMU) from "${document.metadata?.projectName ?? 'this project'}".`,
         '// See docs/codeExport.md for exactly what an FMU export does and does not reproduce.',
@@ -635,8 +639,14 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         parameterSwitchCases,
         '            default: break;',
         '        }',
-        programs.length ? `        if (!started_) {\n            startPrograms();\n            settle();${initialNodeOutputs.length ? '\n            applyInitialNodeOutputs();' : ''}\n        }`
-            : initialNodeOutputs.length ? '        if (!started_) {\n            settle();\n            applyInitialNodeOutputs();\n        }' : '        if (!started_) settle();',
+        restartLines,
+        '    }',
+        '',
+        '    // The run\'s start time, before its first step: the programs started and the Updates settled again at it.',
+        '    void startAt(double startTime) override {',
+        '        if (started_) return;',
+        '        startTime_ = startTime;',
+        restartLines,
         '    }',
         '',
         '    double getOutput(int valueReference) const override {',
@@ -672,7 +682,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
         '        (void)globalTimeStep; (void)snapshot;',
         settleBlocks,
         // A fitted node program's values into its Update states, after the settled ones, as the engine sets them at the start.
-        ...[cppFittedStartLines(model, { state: 'state_', indent: '        ' })].filter(Boolean),
+        ...[cppFittedStartLines(model, { state: 'state_', indent: '        ', time: 'startTime_' })].filter(Boolean),
         '    }',
         '',
         ...(initialNodeOutputs.length ? ['    void applyInitialNodeOutputs() {', ...initialNodeOutputs, '    }', ''] : []),
@@ -683,6 +693,7 @@ export function generateFmiModel(sourceDocument, { fmuInterface = null, rounding
             `    std::vector<double> currentInputs() const { return { ${[...inputVariables.map((variable) => `inputValue_${variable.valueReference}`), ...parameterVariables.map(storageOf)].join(', ')} }; }`
         ] : []),
         '    bool started_ = false;',
+        '    double startTime_ = 0.0;',
         ...(hasResets(model) ? [
             '    // Whether each reset\'s condition held at the last step\'s end, and whether the conditions have been read once.',
             ...model.nodePlans.flatMap((plan, nodeIndex) => (plan.resets?.length ? [`    std::vector<unsigned char> ${resetHeldMember(nodeIndex)};`] : [])),

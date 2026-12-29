@@ -899,6 +899,30 @@ export async function runInteractionTests(driver) {
             'An FMI 3.0 FMU keeps its binary under the platform tuple (binaries/aarch64-darwin/, ...).');
     }, { skip: !driver.capabilities.fmuExport && 'FMU export is not available in the web edition' });
 
+    // docs/proposals/modelExchange.md, stage 5: Format entries of their own, the dialog's line on the host's solver, an FMU without Co-Simulation.
+    await run('export as a Model Exchange FMU: its own Format entries, the line on the host\'s solver, FMI 2.0 and 3.0 Model Exchange packages', async () => {
+        for (const [format, fmiVersion] of [['fmuMe', '2.0'], ['fmuMe3', '3.0']]) {
+            await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
+            await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');
+            assert.equal(await evaluate(window, `document.querySelector('#exportCodeFormat option[value="${format}"]').textContent`), tr(format === 'fmuMe' ? 'dialogs.exportCode.fmuMe20' : 'dialogs.exportCode.fmuMe30'));
+            await evaluate(window, `(() => { const select = document.querySelector('#exportCodeFormat'); select.value = '${format}'; select.dispatchEvent(new Event('change')); })()`);
+            assert.equal(await evaluate(window, `document.querySelector('#exportCodeParallelism').closest('label').hidden`), true, 'The Execution row should be hidden for a Model Exchange FMU.');
+            const summary = await evaluate(window, `document.querySelector('#exportFmuSummary').textContent`);
+            assert.ok(summary.includes(tr('dialogs.exportCode.modelExchangeHost')), `The dialog did not say the host integrates the FMU: ${summary}`);
+            assert.doesNotMatch(summary, trPattern('dialogs.exportCode.steps', { step: ANY }, { within: true }), 'A Model Exchange FMU has no communication step to keep to.');
+            const { bytes } = await driver.captureExport(async () => {
+                await evaluate(window, `document.querySelector('#exportCodeSubmit').click()`);
+                await waitFor(window, `!document.querySelector('#exportCodeDialog').open`, 'Export dialog should close after the FMU is written.', fmuBuildTimeout);
+            }, { extension: 'fmu', maxAttempts: 400 });
+            assert.ok(bytes, `FMI ${fmiVersion} Model Exchange export did not write a file.`);
+            const xml = Buffer.from(unzipSync(bytes)['modelDescription.xml']).toString('utf8');
+            assert.match(xml, new RegExp(`fmiVersion="${fmiVersion.replace('.', '\\.')}"`));
+            assert.match(xml, /<ModelExchange /);
+            assert.doesNotMatch(xml, /<CoSimulation /);
+            assert.match(xml, /name="der\(/, 'Each continuous state has its derivative.');
+        }
+    }, { skip: !driver.capabilities.fmuExport && 'FMU export is not available in the web edition' });
+
     await run('an FMU exported with Include its C++ sources carries them, for every platform, off unless asked for', async () => {
         await evaluate(window, `document.querySelector('#exportCodeButton').click()`);
         await waitFor(window, `document.querySelector('#exportCodeDialog').open`, 'Export code dialog did not open.');

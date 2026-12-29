@@ -211,7 +211,8 @@ test('a C++ node program in the older format is written into an FMU under Euler,
     assert.match(source, /undeclared output key/);
     // Its outputs before the first step, after the Updates are settled, again whenever a host sets a value before it.
     assert.match(source, /settle\(\);\n\s*applyInitialNodeOutputs\(\);/);
-    assert.match(source, /provider0Instance->initialOutputs\(\{0\.0, 0\.0,/);
+    // At the run's start time, 0 unless a host gives another (startAt).
+    assert.match(source, /provider0Instance->initialOutputs\(\{startTime_, 0\.0,/);
     // The live shared parameter it reads is an input of the FMU, read by the program from the member a host sets.
     const gain = parameterVariables.find((variable) => variable.name === 'gain');
     assert.equal(gain?.causality, 'input');

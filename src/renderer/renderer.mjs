@@ -77,6 +77,7 @@ import { findingMessage, issueMessage } from '../engineMessages.mjs';
 import { fmuInUseText, fmuRemovalQuestion, fmuSizeText, fmuUsage, modelFmuReferences } from '../fmuLibrary.mjs';
 import { fmuRunSuggestion, fmuStepCheck, fmuStepSentences, wholeNumberOf } from '../fmuSteps.mjs';
 import { generateFmiModel } from '../fmiCodeGen.mjs';
+import { generateFmiModelExchangeModel } from '../fmiModelExchangeCodeGen.mjs';
 import { meshFromArrays, partProblems, triangleCount } from '../meshParts.mjs';
 import { pluginProviderChoices, pluginProviderValue } from '../pluginProviders.mjs';
 import {
@@ -11864,8 +11865,9 @@ async function exportGeneratedProgram(kind, parallelism) {
     }
 }
 
-// fmiVersion is '2.0' or '3.0', from the Format chosen: the same model either way (src/fmiExport.mjs).
-async function exportFmu(fmiVersion = '2.0') {
+// fmiVersion is '2.0' or '3.0', from the Format chosen: the same model either way (src/fmiExport.mjs). modelExchange: the Format's Model
+// Exchange entries, an FMU the host integrates (docs/proposals/modelExchange.md, Export).
+async function exportFmu(fmiVersion = '2.0', { modelExchange = false } = {}) {
     // One build at a time: Export is off until this one has ended.
     $('#exportCodeSubmit').disabled = true;
     let everyPlatform = false;
@@ -11888,7 +11890,7 @@ async function exportFmu(fmiVersion = '2.0') {
         else building = fmuExportNoticeStart(`${modelName}.fmu`);
         let outcome;
         try {
-            outcome = await window.projectFiles.exportFmu(`${modelName}.fmu`, document_, modelName, fmiVersion, stopTime, fmuInterface, $('#exportFmuSources').checked, everyPlatform);
+            outcome = await window.projectFiles.exportFmu(`${modelName}.fmu`, document_, modelName, fmiVersion, stopTime, fmuInterface, $('#exportFmuSources').checked, everyPlatform, modelExchange);
         } finally {
             building?.stop();
             $('#fmuEveryNotice').hidden = true;
@@ -11899,7 +11901,7 @@ async function exportFmu(fmiVersion = '2.0') {
         if (outcome) {
             let original = null;
             try {
-                const outputs = generateFmiModel(document_, { fmuInterface }).stateVariables.map((variable) => ({ name: variable.name, stateId: variable.stateId }));
+                const outputs = fmiModelFor(document_, { fmuInterface }, modelExchange).stateVariables.map((variable) => ({ name: variable.name, stateId: variable.stateId }));
                 const maxPoints = plotPointsFor('.nodeResultsPanel');
                 const modelName = filenameStem(currentProjectFilename);
                 if (activeResult) {
@@ -11910,7 +11912,7 @@ async function exportFmu(fmiVersion = '2.0') {
                         outputs,
                         modelName,
                         maxPoints,
-                        fallbackBuild: () => exportComparison(document_, activeResult.samples, fmuInterface)
+                        fallbackBuild: () => exportComparison(document_, activeResult.samples, fmuInterface, modelExchange)
                     });
                 } else if (keptComparison) {
                     original = await prepareComparisonFrom({
@@ -11921,7 +11923,7 @@ async function exportFmu(fmiVersion = '2.0') {
                         outputs,
                         modelName,
                         maxPoints,
-                        fallbackBuild: () => exportComparison(document_, keptComparison.samples, fmuInterface)
+                        fallbackBuild: () => exportComparison(document_, keptComparison.samples, fmuInterface, modelExchange)
                     });
                 }
             } catch { original = null; }
@@ -12165,7 +12167,7 @@ $('#exportCsvButton').addEventListener('click', () => exportResultsCsv());
 // only (no Python option) and has no MPI mode either (see src/fmiCodeGen.mjs/docs/codeExport.md).
 function updateExportCodeFields() {
     const isSsp = $('#exportCodeFormat').value === 'ssp';
-    const isFmu = $('#exportCodeFormat').value === 'fmu' || $('#exportCodeFormat').value === 'fmu3';
+    const isFmu = ['fmu', 'fmu3', 'fmuMe', 'fmuMe3'].includes($('#exportCodeFormat').value);
     // SSP is FMUs too: its own fields, the platforms for the FMU Konjugate builds, and no language, execution or sources.
     $('#exportSspFmiField').hidden = !isSsp;
     $('#exportSsp1Field').hidden = !isSsp;
@@ -12229,11 +12231,11 @@ function markFmuInterfaceNoticeSeen() {
 // What the FMU of this model holds, for the dialog's summary, worked out without making a relationship array's members
 // (docs/relationshipArrays.md): the model without its arrays gives the states and the step (no array has a state of its own), and each array
 // adds its parameters as the export writes them, one variable for each member's own parameter it uses, and a shared parameter once.
-function exportFmiSummary(fmuInterface = null) {
+function exportFmiSummary(fmuInterface = null, modelExchange = false) {
     const document_ = serializeProjectDocument();
     const { relationshipArrays: records = [], ...withoutArrays } = document_;
     if (withoutArrays.requires) withoutArrays.requires = withoutArrays.requires.filter((entry) => entry !== 'relationshipArrays');
-    const generated = generateFmiModel(stripEdgeGroups(executionProjectDocument(withoutArrays)), fmuInterface ? { fmuInterface } : {});
+    const generated = fmiModelFor(stripEdgeGroups(executionProjectDocument(withoutArrays)), fmuInterface ? { fmuInterface } : {}, modelExchange);
     const parameterVariables = generated.parameterVariables;
     let parameters = parameterVariables.filter((variable) => variable.causality === 'parameter').length;
     let inputs = parameterVariables.filter((variable) => variable.causality === 'input').length;
@@ -12260,8 +12262,8 @@ function exportFmiSummary(fmuInterface = null) {
     return { stateVariables: generated.stateVariables, globalTimeStep: generated.globalTimeStep, parameters, inputs };
 }
 
-function exportFmuInterfaceLines(fmuInterface) {
-    const { stateVariables, globalTimeStep } = exportFmiSummary(fmuInterface);
+function exportFmuInterfaceLines(fmuInterface, modelExchange = false) {
+    const { stateVariables, globalTimeStep } = exportFmiSummary(fmuInterface, modelExchange);
     const lines = [fmuInterfaceSummary(fmuInterface, { stateCount: stateVariables.length, globalTimeStep })];
     if (fmuInterface.bothWays.length) lines.push(t('dialogs.exportCode.bothWays', { ports: formatList(fmuInterface.bothWays), count: fmuInterface.bothWays.length }));
     if (projectOpenedAsComponent && !fmuInterfaceNoticeSeen()) {
@@ -12291,20 +12293,33 @@ function exportFmuInterfaceLines(fmuInterface) {
 // What a host gets from the FMU of this model: its outputs, parameters and inputs, the steps it takes, and where it runs.
 function exportFmuSummaryLines() {
     try {
+        const modelExchange = exportsModelExchange();
         const fmuInterface = projectFmuInterface();
         if (fmuInterface?.problems.length) return fmuInterface.problems.map((problem) => t('dialogs.exportCode.notExported', { problem }));
-        if (fmuInterface) return [...exportFmuInterfaceLines(fmuInterface), runsOnLine()];
-        const { stateVariables, globalTimeStep, parameters, inputs } = exportFmiSummary();
+        if (fmuInterface) return [...exportFmuInterfaceLines(fmuInterface, modelExchange), ...modelExchangeLines(modelExchange), runsOnLine()];
+        const { stateVariables, globalTimeStep, parameters, inputs } = exportFmiSummary(null, modelExchange);
         const examples = joinList([...stateVariables.slice(0, 2).map((variable) => variable.name), ...(stateVariables.length > 2 ? ['…'] : [])]);
         return [
             t('dialogs.exportCode.outputs', { count: stateVariables.length, examples }),
             t('dialogs.exportCode.parameters', { parameters, inputs }),
-            t('dialogs.exportCode.steps', { step: globalTimeStep }),
+            ...(modelExchange ? modelExchangeLines(true) : [t('dialogs.exportCode.steps', { step: globalTimeStep })]),
             runsOnLine()
         ];
     } catch (error) {
         return [t('dialogs.exportCode.cannotExport', { error: localizedMessage(error) })];
     }
+}
+
+// The Format's Model Exchange entries (docs/proposals/modelExchange.md, Export): the host integrates the FMU, so what the person gives up is
+// said in one line, and a project run node by node is told its nodes' own steps do not apply under a host's solver (not refused).
+const exportsModelExchange = () => ['fmuMe', 'fmuMe3'].includes($('#exportCodeFormat').value);
+function fmiModelFor(document_, options, modelExchange) {
+    return modelExchange ? generateFmiModelExchangeModel(document_, options) : generateFmiModel(document_, options);
+}
+function modelExchangeLines(modelExchange) {
+    if (!modelExchange) return [];
+    const configuration = model.runConfigurations.find((item) => item.id === model.activeRunConfigurationId);
+    return [t('dialogs.exportCode.modelExchangeHost'), ...(configuration && methodOf(configuration) === 'nodeByNode' ? [t('dialogs.exportCode.modelExchangeNodeByNode')] : [])];
 }
 
 // ---- After an FMU export: Try it as a node, and Compare with original (stage 7) -------------------------------------------------
@@ -12345,9 +12360,9 @@ async function prepareComparisonFrom({ jobId = null, comparisonId = null, sample
 }
 
 // The original's run by the exported FMU's output names (generateFmiModel names each state as the export does).
-function exportComparison(document_, samples, fmuInterface = null) {
+function exportComparison(document_, samples, fmuInterface = null, modelExchange = false) {
     if (!samples?.length) return null;
-    const { stateVariables } = generateFmiModel(document_, { fmuInterface });
+    const { stateVariables } = fmiModelFor(document_, { fmuInterface }, modelExchange);
     const outputs = {};
     for (const variable of stateVariables) {
         const values = samples.map((sample) => sample.states.find((state) => state.stateId === variable.stateId)?.value);
@@ -12895,6 +12910,8 @@ $('#exportCodeDialog form').addEventListener('submit', (event) => {
     event.preventDefault();
     if ($('#exportCodeFormat').value === 'fmu') exportFmu('2.0');
     else if ($('#exportCodeFormat').value === 'fmu3') exportFmu('3.0');
+    else if ($('#exportCodeFormat').value === 'fmuMe') exportFmu('2.0', { modelExchange: true });
+    else if ($('#exportCodeFormat').value === 'fmuMe3') exportFmu('3.0', { modelExchange: true });
     else if ($('#exportCodeFormat').value === 'ssp') exportSsp();
     else exportGeneratedProgram($('#exportCodeLanguage').value, $('#exportCodeParallelism').value);
 });

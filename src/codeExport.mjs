@@ -275,11 +275,11 @@ const orderings = { Less: 0, LessEqual: 1, Greater: 2, GreaterEqual: 3 };
 
 // Rewrites each Rate equation's mathJson in the whole-model nodes, adding a latch symbol for each comparison of a condition; returns the
 // switching functions, each with its node's plan, the comparison's two sides and the term's symbols.
-const switchingCount = (functions) => functions?.totalCount ?? functions?.length ?? 0;
-const hasWholeResets = (functions) => (functions?.resets?.length ?? 0) > 0 || (functions?.patternResets?.length ?? 0) > 0;
-const hasWholeCrossings = (functions) => wholeCrossings(functions).length > 0 || (functions?.patternCrossings?.length ?? 0) > 0;
+export const switchingCount = (functions) => functions?.totalCount ?? functions?.length ?? 0;
+export const hasWholeResets = (functions) => (functions?.resets?.length ?? 0) > 0 || (functions?.patternResets?.length ?? 0) > 0;
+export const hasWholeCrossings = (functions) => wholeCrossings(functions).length > 0 || (functions?.patternCrossings?.length ?? 0) > 0;
 
-function latchConditions(model) {
+export function latchConditions(model) {
     const functions = [];
     const dedupOneEnded = new Map();
     const dedupArrayFn = (comparison, left, right, symbols, fallbackNodeIndex, isReset = false, arrayId = null) => {
@@ -569,7 +569,7 @@ function emitPatternMemberCheckCpp(arrayPlan, arrayIndex, offsetExpr, slotVar, m
     ];
 }
 
-function cppWholeResetLines(model, functions) {
+export function cppWholeResetLines(model, functions) {
     const resets = functions.resets ?? [];
     const patResets = functions.patternResets ?? [];
     if (!resets.length && !patResets.length) return [];
@@ -720,7 +720,7 @@ function cppWholeResetLines(model, functions) {
 }
 
 // The crossings among a whole-model method's resets, each { index (its place in the resets), function, direction }.
-function wholeCrossings(functions) {
+export function wholeCrossings(functions) {
     return (functions.resets ?? []).map((entry, index) => ({ index, function: entry.crossingFunction, direction: entry.reset.crossing?.direction })).filter((entry) => entry.function !== null && entry.function !== undefined);
 }
 
@@ -1190,7 +1190,7 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
         const targetSym = (reset.bindings ?? []).find((b) => b.kind === 'state' && (b.stateId === reset.stateId || b.stateId === `${role}.${targetState.symbol}`))?.symbol;
         const kick = resetKickTerm(reset.value.mathJson, targetSym);
         const { crossing, guard } = splitResetCrossing(reset.when.mathJson);
-        if (options.wholeModel && options.fmu) throw new LocalizedError('codeExport.relationshipResets', { name: record.name });
+        if (options.wholeModel && options.fmu && !options.modelExchange) throw new LocalizedError('codeExport.relationshipResets', { name: record.name });
         return {
             slotIndex, role, stateName: targetState.name ?? '', targetTableIndex: targetTable.tableIndex,
             crosses: reset.fires === 'crosses', adds: kick !== null, condition: guard, crossing,
@@ -1275,7 +1275,8 @@ function buildPatternArrayPlan(record, rawRecord, arrayIndex, ctx) {
     };
 }
 
-// `options.wholeModel`: the model is run by a whole-model method, under which a node's integration does not apply.
+// `options.wholeModel`: the model is run by a whole-model method, under which a node's integration does not apply. `options.modelExchange`
+// (with `fmu`): a Model Exchange FMU, whose host integrates the whole model and sees the resets' instants (src/fmiModelExchangeCodeGen.mjs).
 export function buildModel(sourceDocument, options = {}) {
     // Standalone programs have no runtime notion of sharing: bake each link to its shared value.
     const document = resolveSharedParameters(sourceDocument);
@@ -1383,9 +1384,10 @@ export function buildModel(sourceDocument, options = {}) {
         if (!options.wholeModel && node.numerics?.integration === 'semiImplicit') {
             throw new LocalizedError('codeExport.semiImplicit', { node: node.name });
         }
-        // Resets at events (docs/proposals/resetAtEvent.md): an FMU writes them under Euler, node by node, only; under a whole-model method it
-        // refuses them by name rather than leave them out, which would run the model without them.
-        if (node.resets?.length && options.wholeModel && options.fmu) throw new LocalizedError('codeExport.resets', { node: node.name });
+        // Resets at events (docs/proposals/resetAtEvent.md): a Co-Simulation FMU writes them under Euler, node by node, only; under a
+        // whole-model method it refuses them by name rather than leave them out, which would run the model without them. A Model Exchange FMU
+        // carries them as event updates (docs/proposals/modelExchange.md, Export), its host seeing the instants.
+        if (node.resets?.length && options.wholeModel && options.fmu && !options.modelExchange) throw new LocalizedError('codeExport.resets', { node: node.name });
     }
     const unpackedByArrayId = new Map();
     for (const edge of document.edges ?? []) {
@@ -1579,8 +1581,9 @@ export function buildModel(sourceDocument, options = {}) {
         if (edge.arrayTerms || edge.enabled === false || !edge.resets?.length) continue;
         if (edge.arrayId != null && handledArrayIds.has(edge.arrayId)) continue;
         if (disabledNodeIds.has(edge.source.nodeId) || disabledNodeIds.has(edge.target.nodeId)) continue;
-        // An FMU writes resets under Euler, node by node, only: under a whole-model method it refuses them by name.
-        if (options.wholeModel && options.fmu) throw new LocalizedError('codeExport.relationshipResets', { name: edge.name });
+        // A Co-Simulation FMU writes resets under Euler, node by node, only: under a whole-model method it refuses them by name. A Model
+        // Exchange FMU carries them as event updates.
+        if (options.wholeModel && options.fmu && !options.modelExchange) throw new LocalizedError('codeExport.relationshipResets', { name: edge.name });
         for (const reset of edge.resets) {
             const endId = reset.role === 'source' ? edge.source.nodeId : edge.target.nodeId;
             const stateId = reset.stateId ?? nodeById.get(endId)?.states.find((state) => state.symbol === reset.state)?.id;
@@ -1618,7 +1621,7 @@ export function buildModel(sourceDocument, options = {}) {
 // A fitted node program's values set into its Update states at a fresh run's start, after the Updates are settled, each from the states
 // as the ones before it left them, as the engine's applyFittedStartValues sets them. Each task reads the names its own place in the step
 // gives it (`state`, `snapshot`, `read` and its time), all the states at the start here. `state` names the program's state vector.
-export function cppFittedStartLines(model, { state = 'globalState', indent = '    ' } = {}) {
+export function cppFittedStartLines(model, { state = 'globalState', indent = '    ', time = '0.0' } = {}) {
     if (!model.fittedStarts?.length) return '';
     const inner = `${indent}    `;
     return [
@@ -1628,8 +1631,8 @@ export function cppFittedStartLines(model, { state = 'globalState', indent = '  
             `${inner}[[maybe_unused]] const std::vector<double> read = ${state};`,
             `${inner}[[maybe_unused]] const std::vector<double>& snapshot = read;`,
             `${inner}[[maybe_unused]] double state[${task.plan.node.states.length}] = { ${task.plan.node.states.map((entry) => `read[${model.stateRecord.get(entry.id).globalIndex}]`).join(', ')} };`,
-            `${inner}[[maybe_unused]] const double stepTime = 0.0;`,
-            `${inner}[[maybe_unused]] const double algebraicTime = 0.0;`,
+            `${inner}[[maybe_unused]] const double stepTime = ${time};`,
+            `${inner}[[maybe_unused]] const double algebraicTime = ${time};`,
             ...commentLines(task.symbols, inner, '//'),
             `${inner}const double startValue = ${emitExpression(compileExpressionNode(task.mathJson), symbolTexts(task.symbols, 'cpp'), cppOperators)};`,
             `${inner}if (!std::isfinite(startValue)) throw std::runtime_error("A fitted part's start value is not a finite number.");`,
@@ -2242,7 +2245,7 @@ function pythonNodeSubstepLines(plan, emitContribution, resets = null) {
 }
 
 // Same order as the engine: an algebraic state bound by another algebraic term is computed first.
-function mathJsonSymbols(expression, symbols = new Set()) {
+export function mathJsonSymbols(expression, symbols = new Set()) {
     if (Array.isArray(expression)) expression.slice(1).forEach((argument) => mathJsonSymbols(argument, symbols));
     else if (typeof expression === 'string' && !['True', 'False'].includes(expression) && !Number.isFinite(Number(expression))) symbols.add(expression);
     return symbols;
@@ -2672,7 +2675,7 @@ function ownershipNotice(document, commentPrefix) {
 // Python reads back as the character itself, so what the program writes is unchanged. The header names every state on
 // one line, and Python 3.9 (still the system Python on macOS) refuses a source line of several thousand bytes with a
 // non-ASCII character in it ("Non-UTF-8 code"), which every header has: the dash between a node's name and a state's.
-function pythonStringContents(text) {
+export function pythonStringContents(text) {
     return [...text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')].map((character) => {
         const code = character.codePointAt(0);
         if (code < 0x80) return character;
@@ -3084,14 +3087,14 @@ function mpiSetupLines(model) {
 // ---- Runge–Kutta 4, the whole model at once (docs/proposals/integrators.md) ----
 
 // The node's states a stage adds a rate to (those its Rate terms reach), as local indexes, in order.
-function integratedLocalIndexes(plan) {
+export function integratedLocalIndexes(plan) {
     // A node's program in the current format takes part in the stages: its rate outputs are integrated too.
     const programRates = plan.nodeProvider?.program ? plan.nodeProvider.outputs.filter((output) => !output.setsValue).map((output) => output.localIndex) : [];
     return [...new Set([...plan.contributions.map((contribution) => contribution.outputLocalIndex), ...programRates])].sort((left, right) => left - right);
 }
 
 // Per state of the model, whether the method integrates it: 1, or 0 for a state that holds through the stages.
-function integratedFlags(model) {
+export function integratedFlags(model) {
     const flags = new Array(model.globalStateCount).fill(0);
     for (const plan of model.nodePlans) {
         for (const local of integratedLocalIndexes(plan)) flags[model.stateRecord.get(plan.node.states[local].id).globalIndex] = 1;
@@ -3124,7 +3127,7 @@ function emitCppStageProviderContribution(contribution, info) {
 }
 
 // Each node's rates at a stage, from the stage's states: its own read as `state`, the others' as `snapshot`, both the same stage values.
-function cppStageLambdas(model, providerInfo, rejection) {
+export function cppStageLambdas(model, providerInfo, rejection) {
     return model.nodePlans.map((plan, nodeIndex) => {
         const stateCount = plan.node.states.length;
         const seed = plan.node.states.map((state) => `snapshot[${model.stateRecord.get(state.id).globalIndex}]`).join(', ');
@@ -3155,7 +3158,7 @@ function cppStageLambdas(model, providerInfo, rejection) {
 }
 
 // After the method's steps, as after the engine's: each node's values set from the states it reached, at the step's end.
-function cppWholeModelUpdateLines(model, providerInfo) {
+export function cppWholeModelUpdateLines(model, providerInfo) {
     return model.nodePlans.filter((plan) => plan.algebraic.length).map((plan) => [
         `        // Updates: ${plan.node.name}`,
         '        {',
@@ -3182,7 +3185,7 @@ function absoluteTolerancesOf(model, runAbsolute) {
 // Under Stiff, per state of the model, the states its derivative reads at a stage, as the engine works them out (stageReads in
 // engine/src/wholeModelIntegration.cpp): every state an equation into it uses. A program is held through the stages (a version 1
 // program is never known to be pure), so it reads none. The Jacobian's pattern is built from these.
-function stageReadsOf(model) {
+export function stageReadsOf(model) {
     const reads = Array.from({ length: model.globalStateCount }, () => []);
     // A program in the current format reads every state it is bound to, or those its output declares it depends on (as the engine's
     // stageReads narrows them); a program in the older format is held, and read nothing within the step.
@@ -3214,8 +3217,10 @@ function stageReadsOf(model) {
 // held through the stages, so it reads no column; one in the current format is evaluated at every stage, so each column it reads (narrowed
 // to its declared dependencies) is left to finite differences, and df/dt with it, as the engine leaves them. df/dt is exact unless a
 // parameter that follows a stored schedule is differentiated through. Null when the run asks for finite differences.
-function exactJacobianOf(model, stageReads, jacobianMethod) {
-    if (jacobianMethod === 'finiteDifference') return null;
+// The Jacobian's layout as makeStiffSystem lays it out (stiffSystem.hpp): the integrated states' places (`position`, -1 for a state held
+// through the stages), each integrated state's row of columns (itself and the integrated states it reads), sorted, and where each row
+// starts in the entries.
+export function jacobianLayoutOf(model, stageReads) {
     const integrated = integratedFlags(model);
     const position = [];
     let count = 0;
@@ -3229,6 +3234,12 @@ function exactJacobianOf(model, stageReads, jacobianMethod) {
     });
     const rowStart = [0];
     rows.forEach((columns) => rowStart.push(rowStart.at(-1) + columns.length));
+    return { integrated, position, count, rows, rowStart };
+}
+
+export function exactJacobianOf(model, stageReads, jacobianMethod) {
+    if (jacobianMethod === 'finiteDifference') return null;
+    const { position, count, rows, rowStart } = jacobianLayoutOf(model, stageReads);
     const exactColumn = new Array(count).fill(1);
     let opaque = false;
     const programReads = (task, output) => {
@@ -3371,6 +3382,34 @@ function patternJacobianLines({ loop, entries, derivatives, targets }, language,
 // engine adds it, so no compiler fuses the two.
 function cppExactJacobianLines(model, exactJacobian) {
     if (!exactJacobian) return [];
+    const { lambdas, calls } = cppExactJacobianTerms(model, exactJacobian);
+    return [
+        '    // The Jacobian exactly, from every equation\'s derivatives, as the engine works it out (docs/proposals/integrators.md, Jacobians',
+        '    // for Rodas4 and BDF): no column is left to finite differences.',
+        '    std::vector<double>* jacobianEntries = nullptr;',
+        '    std::vector<double>* jacobianTime = nullptr;',
+        ...lambdas,
+        exactJacobian.exactColumn.every(Boolean)
+            ? '    konjugate::integrators::useExactColumns(system, std::vector<unsigned char>(system.integratedStates.size(), 1));'
+            // A program in the current format reads these columns: they are left to finite differences.
+            : `    konjugate::integrators::useExactColumns(system, std::vector<unsigned char>{ ${exactJacobian.exactColumn.join(', ')} });`,
+        `    system.exactTime = ${exactJacobian.exactTime};`,
+        '    system.exact = [&](double time, const std::vector<double>& states, std::vector<double>& jacobian, std::vector<double>* dT) {',
+        '        stepTime = time;',
+        '        stageStates = &states;',
+        '        jacobianEntries = &jacobian;',
+        '        jacobianTime = dT;',
+        '        std::fill(jacobian.begin(), jacobian.end(), 0.0);',
+        '        if (dT) std::fill(dT->begin(), dT->end(), 0.0);',
+        ...calls,
+        '    };'
+    ];
+}
+
+// Each node's terms of the exact Jacobian as a lambda adding them into `*jacobianEntries` (and df/dt into `*jacobianTime` when given), and
+// the calls of those lambdas, in node order: what cppExactJacobianLines writes, and a Model Exchange FMU's directional derivatives read
+// (src/fmiModelExchangeCodeGen.mjs).
+export function cppExactJacobianTerms(model, exactJacobian) {
     patternJacobianCount = 0;
     const lambdas = [];
     const calls = [];
@@ -3395,27 +3434,7 @@ function cppExactJacobianLines(model, exactJacobian) {
         ].join('\n'));
         calls.push(`        jacobianNode${nodeIndex}();`);
     });
-    return [
-        '    // The Jacobian exactly, from every equation\'s derivatives, as the engine works it out (docs/proposals/integrators.md, Jacobians',
-        '    // for Rodas4 and BDF): no column is left to finite differences.',
-        '    std::vector<double>* jacobianEntries = nullptr;',
-        '    std::vector<double>* jacobianTime = nullptr;',
-        ...lambdas,
-        exactJacobian.exactColumn.every(Boolean)
-            ? '    konjugate::integrators::useExactColumns(system, std::vector<unsigned char>(system.integratedStates.size(), 1));'
-            // A program in the current format reads these columns: they are left to finite differences.
-            : `    konjugate::integrators::useExactColumns(system, std::vector<unsigned char>{ ${exactJacobian.exactColumn.join(', ')} });`,
-        `    system.exactTime = ${exactJacobian.exactTime};`,
-        '    system.exact = [&](double time, const std::vector<double>& states, std::vector<double>& jacobian, std::vector<double>* dT) {',
-        '        stepTime = time;',
-        '        stageStates = &states;',
-        '        jacobianEntries = &jacobian;',
-        '        jacobianTime = dT;',
-        '        std::fill(jacobian.begin(), jacobian.end(), 0.0);',
-        '        if (dT) std::fill(dT->begin(), dT->end(), 0.0);',
-        ...calls,
-        '    };'
-    ];
+    return { lambdas, calls };
 }
 
 // The same in Python: one function adding every node's terms.
@@ -3495,7 +3514,7 @@ function cppStageDispatchLines(parallelism) {
 
 // The switching functions, node by node, each g = left - right from its term's symbols at (time, states), and the conditions' latches
 // with the events located (events.hpp's Switching), for the stage terms to read.
-function cppSwitchingLines(model, functions) {
+export function cppSwitchingLines(model, functions) {
     const fnTotal = switchingCount(functions);
     if (!fnTotal) return [];
     const byNode = new Map();
@@ -5940,15 +5959,15 @@ function pythonProgramScope(plan, model, states, time) {
 
 const programValues = (task, language) => (task.outputs && task.program.node ? nodeProgramCall(task, language).values : programCall(task, task.program, language, '', false).values);
 
-// Every program started, with its inputs at the run's start, from the initial states: before anything evaluates it.
-export function cppProgramStartLines(model, providerInfo, states = 'globalState') {
+// Every program started, with its inputs at the run's start (`time`, an FMU's start time), from the initial states: before anything evaluates it.
+export function cppProgramStartLines(model, providerInfo, states = 'globalState', time = '0.0') {
     return programEntries(model).map((entry) => [
         `    // Start: the program of the ${entry.task.entityLabel}`,
         ...programInstanceLines(entry, providerInfo, 'cpp', '    ', (task, instance, id, owner) => {
             const values = programValues(task, 'cpp');
             return [
                 '    {',
-                ...cppProgramScope(entry.plan, model, states, '0.0').map((line) => line.slice(8)),
+                ...cppProgramScope(entry.plan, model, states, time).map((line) => line.slice(8)),
                 `        ${instance}.bound = { ${boundFlags(task).join(', ') || ''} };`,
                 values.length ? `        const double programInputs[] = { ${values.join(', ')} };` : '        const double* programInputs = nullptr;',
                 `        ${instance}.start(${id}, ${owner.text}, ${owner.id}, ${owner.seed}, programInputs);`,
@@ -6043,13 +6062,14 @@ function emitPythonNodeProgram(task, info, rejection = 'RuntimeError') {
 
 // At an instant every node has reached (the run's start, or a global step's end): every clock that ticks there, then every node
 // program's Update outputs, both reading the states before the update phase: `read` (C++ vector, Python list) built by the caller.
-export function cppProgramInstantLines(model, providerInfo, time, trackTicks = false, states = 'globalState') {
+// `tickTime`, the time a clock's ticks are counted in: the run's own (an FMU started at a time other than 0 counts from its start).
+export function cppProgramInstantLines(model, providerInfo, time, trackTicks = false, states = 'globalState', tickTime = time) {
     const lines = [];
     for (const entry of programEntries(model)) {
         lines.push(...programInstanceLines(entry, providerInfo, 'cpp', '            ', (task, instance) => {
             const values = programValues(task, 'cpp');
             return [
-                `            if (${instance}.ticksAt(${time})) {`,
+                `            if (${instance}.ticksAt(${tickTime})) {`,
                 ...cppProgramScope(entry.plan, model, 'read', time),
                 values.length ? `                const double programInputs[] = { ${values.join(', ')} };` : '                const double* programInputs = nullptr;',
                 trackTicks ? `                const auto before = ${instance}.memory;` : '',

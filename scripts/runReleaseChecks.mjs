@@ -128,6 +128,8 @@ const checks = [
     { name: 'FMU export fidelity (FMPy)', script: 'tests/engine/fmiExportFidelity.mjs', args: [engine] },
     { name: 'FMI 3.0 FMU export fidelity (FMPy)', script: 'tests/engine/fmi3ExportFidelity.mjs', args: [engine] },
     { name: 'FMU round trip', script: 'tests/engine/fmiRoundTrip.mjs', args: [engine] },
+    { name: 'Model Exchange FMU export: derivatives to the bit, round trip, FMPy (and OMSimulator where OpenModelica is named)', script: 'tests/engine/fmiModelExchangeExport.mjs', args: [engine] },
+    { name: 'Model Exchange FMU export driven as a host drives it: events, start time and FMU state (FMPy)', script: 'tests/engine/fmiModelExchangeExportEvents.mjs', args: [engine] },
     { name: 'Multiply-add rounding: FMU and C++ exports bit for bit with the engine, and built with each multiply-add rounded once, not', script: 'tests/engine/multiplyAddRounding.mjs', args: [engine], gccStyle: true },
     { name: 'FMU state saved and restored (FMPy)', script: 'tests/engine/fmiStateRestore.mjs', args: [engine] },
     { name: 'FMU identity: another model\'s guid refused (FMPy)', script: 'tests/engine/fmiIdentity.mjs', args: [engine] },

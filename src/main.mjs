@@ -4235,7 +4235,7 @@ ipcMain.handle('fmuEveryPlatformInfo', async () => {
 const fmuExportControllers = new Map();
 ipcMain.handle('projectExportFmuCancel', (event) => { fmuExportControllers.get(event.sender.id)?.abort(); return true; });
 
-ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, modelName, fmiVersion = '2.0', stopTime = null, fmuInterface = null, includeSources = false, everyPlatform = false }) => {
+ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, modelName, fmiVersion = '2.0', stopTime = null, fmuInterface = null, includeSources = false, everyPlatform = false, modelExchange = false }) => {
     const targetWindow = getWindowFromEvent(event);
     const engineOptions = { applicationPath: app.getAppPath(), resourcesPath: process.resourcesPath, packaged: app.isPackaged };
     let buffer;
@@ -4258,7 +4258,7 @@ ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, 
                 return executable;
             })(), controller.signal);
             buffer = await generateFmuPackage(document, {
-                modelName, fmiVersion, stopTime, fmuInterface, includeSources: includeSources === true, engineOptions,
+                modelName, fmiVersion, stopTime, fmuInterface, includeSources: includeSources === true, modelExchange: modelExchange === true, engineOptions,
                 targets: plan.targets, zig, compiler: plan.nativeCompiler ? plan.chosen.compiler : zig, signal: controller.signal,
                 onProgress: ({ step, count, target }) => { if (!event.sender.isDestroyed()) event.sender.send('fmuExportProgress', { step, count, platform: target.platform, arch: target.arch }); }
             });
@@ -4267,7 +4267,7 @@ ipcMain.handle('projectExportFmu', async (event, { suggestedFilename, document, 
             // The compiler chosen in Settings or Konjugate's own when this computer has none; this computer's is the engine's own choice.
             const chosen = await unlessAborted(resolveCppCompiler(), controller.signal);
             buffer = await generateFmuPackage(document, {
-                modelName, fmiVersion, stopTime, fmuInterface, includeSources: includeSources === true, engineOptions,
+                modelName, fmiVersion, stopTime, fmuInterface, includeSources: includeSources === true, modelExchange: modelExchange === true, engineOptions,
                 compiler: chosen.source === 'settings' || chosen.source === 'konjugate' ? chosen.compiler : null, signal: controller.signal
             });
         }

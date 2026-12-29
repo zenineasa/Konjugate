@@ -260,7 +260,9 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/konjugate" DESTINATION in
 # FMU-export sibling: buildSharedLibrary (main.cpp) compiles a generated model's source against
 # include/konjugate/simulationModel.hpp and links it against src/fmiGlue.cpp (FMI 2.0) or
 # src/fmi3Glue.cpp (FMI 3.0), exactly how
-# buildCppProvider() already compiles/links relationship providers against this same include dir.
+# buildCppProvider() already compiles/links relationship providers against this same include dir. A Model Exchange export
+# (docs/proposals/modelExchange.md, Export) compiles against include/konjugate/modelExchangeModel.hpp and links against
+# src/fmi2ModelExchangeGlue.cpp or src/fmi3ModelExchangeGlue.cpp.
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/fmi2" DESTINATION include)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/fmi3" DESTINATION include)
 # The FMI standard's full headers, which buildFmuSources compiles an FMU's own sources against (docs/proposals/sourceFmuImport.md), and
@@ -273,6 +275,8 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/providerInProcessProgramShim.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fmiGlue.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fmi3Glue.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/fmi2ModelExchangeGlue.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/fmi3ModelExchangeGlue.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/objectiveProgramMain.cpp"
     DESTINATION src
 )

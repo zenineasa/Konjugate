@@ -115,7 +115,14 @@ fmi2Status fmi2SetupExperiment(fmi2Component c, fmi2Boolean, fmi2Real, fmi2Real 
     auto* instance = asInstance(c);
     if (!instance) return fmi2Error;
     instance->currentTime = startTime;
-    return fmi2OK;
+    try {
+        instance->model->startAt(startTime);
+        return fmi2OK;
+    } catch (const std::exception& error) {
+        return fail(instance, "fmi2SetupExperiment: " + describe(error));
+    } catch (...) {
+        return fail(instance, "fmi2SetupExperiment failed.");
+    }
 }
 
 fmi2Status fmi2EnterInitializationMode(fmi2Component c) {

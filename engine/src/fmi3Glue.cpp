@@ -147,7 +147,14 @@ FMI3_Export fmi3Status fmi3EnterInitializationMode(fmi3Instance instance, fmi3Bo
     auto* fmu = asInstance(instance);
     if (!fmu) return fmi3Error;
     fmu->currentTime = startTime;
-    return fmi3OK;
+    try {
+        fmu->model->startAt(startTime);
+        return fmi3OK;
+    } catch (const std::exception& error) {
+        return fail(fmu, "fmi3EnterInitializationMode: " + describe(error));
+    } catch (...) {
+        return fail(fmu, "fmi3EnterInitializationMode failed.");
+    }
 }
 
 FMI3_Export fmi3Status fmi3ExitInitializationMode(fmi3Instance instance) {

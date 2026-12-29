@@ -345,5 +345,8 @@
     "sspComparison.settingsDiffer": "Not the same settings: the opened SSP runs with a step of {openedStep} s and output every {openedOutput} s, {model} with a step of {step} s and output every {output} s.",
     "sspComparison.delays": "As expected, not bit for bit: Components as their own FMUs added {count, plural, one {# one-step delay} other {# one-step delays}}, and differences of that order are expected. The largest difference from {model}'s run is {difference} ({name} at t = {time} s).",
     "sspComparison.delaysNone": "{count, plural, one {Components as their own FMUs added # one-step delay, which changed no value compared.} other {Components as their own FMUs added # one-step delays, which changed none of the values compared.}}",
-    "sspExport.problem.fmuDiffers": "{name}: the FMU in this computer's FMU library is not the one the project uses (its contents differ); add the project's FMU again with Add › FMU…."
+    "sspExport.problem.fmuDiffers": "{name}: the FMU in this computer's FMU library is not the one the project uses (its contents differ); add the project's FMU again with Add › FMU….",
+    "fmiExport.modelExchange.olderNodeProgram": "Node \"{node}\" is a program in the older format, which a Model Exchange FMU cannot evaluate at its host's stages. Convert it to the current format, or export a Co-Simulation FMU.",
+    "fmiExport.modelExchange.olderProgram": "The {entity} is a program in the older format, which a Model Exchange FMU cannot evaluate at its host's stages. Convert it to the current format, or export a Co-Simulation FMU.",
+    "fmiExport.modelExchange.advancesEachStep": "The program of the {entity} keeps memory it advances after every step, which a Model Exchange FMU cannot do: the steps are its host's. Give the program a clock, or export a Co-Simulation FMU."
 }

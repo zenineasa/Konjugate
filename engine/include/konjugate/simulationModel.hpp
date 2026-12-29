@@ -42,6 +42,10 @@ public:
     virtual bool supportsStateCapture() const { return false; }
     virtual std::vector<double> captureState() const { throw std::logic_error("State capture is not supported by this model."); }
     virtual void restoreState(const std::vector<double>&) { throw std::logic_error("State restore is not supported by this model."); }
+
+    // The run's start time (fmi2SetupExperiment, fmi3EnterInitializationMode), before its first step: an Update reading the time and a
+    // program's start read it, and a program's clock counts its ticks from it. A model from before keeps 0.
+    virtual void startAt(double) {}
 };
 
 std::unique_ptr<SimulationModel> createSimulationModel();

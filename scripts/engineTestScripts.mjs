@@ -31,6 +31,8 @@ export const engineTestScripts = [
     ['tests/engine/fmiModelExchangeImport.mjs', withEngine],
     ['tests/engine/fmiModelExchangeEvents.mjs', withEngine],
     ['tests/engine/fmiModelExchangeJacobians.mjs', withEngine],
+    ['tests/engine/fmiModelExchangeExport.mjs', withEngine],
+    ['tests/engine/fmiModelExchangeExportEvents.mjs', withEngine],
     ['tests/engine/timeBindingContract.mjs', withEngine],
     ['tests/engine/wholeModelIntegration.mjs', withEngine],
     ['tests/engine/toleranceBeyondPrecision.mjs', withEngine],

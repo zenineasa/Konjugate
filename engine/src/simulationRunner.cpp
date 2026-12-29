@@ -1770,6 +1770,11 @@ private:
     // condition), and whether a global step has had to stop locating (chattering). Under Euler, node by node, the conditions it does not
     // locate, for the run's summary.
     using SwitchingEvaluate = std::function<void(double, const Values&, std::vector<double>&)>;
+    // A check's probe of the whole model's right-hand side (the run configuration's "rateProbe"): at the first global step, after its
+    // conditions are latched, the stage derivatives and switching functions at each given (time, states), written to a file, for the Model
+    // Exchange export's check that an FMU's derivatives are the engine's to the bit (tests/engine/fmiModelExchangeExport.mjs).
+    std::vector<std::pair<double, Values>> rateProbePoints;
+    std::string rateProbeOutput;
     EventPlan eventPlan;
     std::optional<integrators::Switching<SwitchingEvaluate>> switching;
     std::size_t eventInstants = 0;
@@ -2584,6 +2589,15 @@ Simulation::Simulation(const boost::property_tree::ptree& document, const boost:
 
     findSettledFromIndexes();
     if (const auto checkpoint = configuration.get_child_optional("startCheckpoint")) restoreStartCheckpoint(*checkpoint);
+    if (const auto probe = configuration.get_child_optional("rateProbe")) {
+        rateProbeOutput = probe->get<std::string>("output");
+        for (const auto& point : probe->get_child("points")) {
+            Values values;
+            for (const auto& value : point.second.get_child("states")) values.push_back(value.second.get_value<double>());
+            if (values.size() != states.size()) throw std::runtime_error("A rate probe's point has " + std::to_string(values.size()) + " states, not " + std::to_string(states.size()) + ".");
+            rateProbePoints.emplace_back(point.second.get<double>("time"), std::move(values));
+        }
+    }
     if (!(startTime >= 0) || !(targetTime > startTime)) throw std::runtime_error("targetTime must be later than the restart checkpoint.");
     checkProgramClocks();
     // A fresh run's programs start at its start: their clocks' first tick, then their values into Update states. A run continued from a
@@ -4376,7 +4390,9 @@ bool Simulation::fmuEventIn(double from, double to, double& when) {
             when = from;
             return true;
         }
-        if (defined && next <= to && to - next <= instantRounding(to)) next = to;
+        // A time event within a rounding of the step's end, on either side, is taken there: a host's t_n + H and an FMU's are the same
+        // instant however each rounds it (a Model Exchange FMU exported by Konjugate puts its global steps' Updates there).
+        if (defined && std::abs(to - next) <= instantRounding(to)) next = to;
         if (defined && next <= to && next < earliest) {
             earliest = next;
             found = true;
@@ -5442,6 +5458,34 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         // Dormand–Prince or Rodas4 with the error control off (for measuring the method's order) locates no events: an FMU's are taken at the
         // global steps' instants.
         if (applyInstant(currentTime, reached, false, false)) exchangeJumped = true;
+    }
+    if (!rateProbePoints.empty()) {
+        std::ofstream probe(rateProbeOutput);
+        probe << std::setprecision(17) << "{\"points\":[";
+        for (std::size_t point = 0; point < rateProbePoints.size(); ++point) {
+            const auto& [time, values] = rateProbePoints[point];
+            Values derivatives(values.size(), 0.0);
+            evaluateAt(true, time, values, derivatives);
+            std::vector<double> functions;
+            if (switching) {
+                functions.resize(switching->comparisons.size(), 0.0);
+                switching->evaluate(time, values, functions);
+            }
+            const auto list = [&](const auto& numbers) {
+                probe << '[';
+                for (std::size_t index = 0; index < numbers.size(); ++index) probe << (index ? "," : "") << static_cast<double>(numbers[index]);
+                probe << ']';
+            };
+            probe << (point ? "," : "") << "{\"derivatives\":";
+            list(derivatives);
+            probe << ",\"functions\":";
+            list(functions);
+            probe << ",\"latches\":";
+            list(switching ? switching->latches : std::vector<double>{});
+            probe << '}';
+        }
+        probe << "]}\n";
+        rateProbePoints.clear();
     }
     // At an event a step landed on: what the landed state reads of the conditions that flipped there is part of the event, then the resets.
     const auto resetHook = [this](double time, Values& values) {

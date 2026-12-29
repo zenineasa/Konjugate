@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { zipSync, unzipSync } from 'fflate';
 import { binaryArchitectures, binaryDirectoryCandidates, fmiArchitecture } from './fmiBinary.mjs';
 import { generateFmiModel } from './fmiCodeGen.mjs';
+import { generateFmiModelExchangeModel } from './fmiModelExchangeCodeGen.mjs';
 import { LocalizedError } from './i18n.mjs';
 import { fmiAttributes } from './ownership.mjs';
 import { cppProviderSdkPath, resolveEnginePath, runEngine } from './engineAdapter.mjs';
@@ -202,6 +203,102 @@ ${variables.filter((variable) => variable.causality === 'output').map((variable)
 `;
 }
 
+// ---- Model Exchange (docs/proposals/modelExchange.md, Export) -----------------------------------------------------------------------
+// The same variables, value references, ownership and default experiment as the Co-Simulation export's, under <ModelExchange>: the
+// integrated states continuous (each with its derivative variable, after the parameters, and after "time" in FMI 3.0), every other state
+// discrete, the event indicators counted (FMI 2.0) or declared (FMI 3.0), each derivative's dependencies from the Jacobian's structure,
+// directional derivatives declared only when every column is exact. The host integrates, so no fixed step is declared: the global step's
+// Updates are time events, said in FMI 2.0 in a vendor annotation as the Co-Simulation export says its step.
+function modelExchangeVendorXml(globalTimeStep) {
+    return Number.isFinite(globalTimeStep) ? `    <VendorAnnotations>
+        <Tool name="Konjugate">
+            <ModelExchange globalTimeStep="${globalTimeStep}"/>
+        </Tool>
+    </VendorAnnotations>
+` : '';
+}
+
+export function modelDescriptionModelExchangeXml({
+    modelName, guid, modelIdentifier, stateVariables, parameterVariables, derivativeVariables, indicatorCount, dependencies, providesDirectionalDerivatives,
+    supportsStateCapture, ownership = null, defaultExperiment = null, globalTimeStep = null, sourceFiles = null
+}) {
+    const rollback = supportsStateCapture ? 'true' : 'false';
+    const rights = Object.entries(fmiAttributes(ownership)).map(([name, value]) => ` ${name}="${escapeXml(value.replace(/[\r\n]+/g, ' '))}"`).join('');
+    const variables = inValueReferenceOrder([...stateVariables, ...parameterVariables]);
+    // FMI 2.0 refers to a variable by its place in <ModelVariables>, from 1.
+    const indexOf = new Map(variables.map((variable, index) => [variable.valueReference, index + 1]));
+    derivativeVariables.forEach((variable, position) => indexOf.set(variable.valueReference, variables.length + position + 1));
+    const derivativesXml = derivativeVariables.map((variable) => (
+        `        <ScalarVariable name="${escapeXml(variable.name)}" valueReference="${variable.valueReference}" causality="local" variability="continuous">\n`
+        + `            <Real derivative="${indexOf.get(variable.state.valueReference)}"/>\n`
+        + '        </ScalarVariable>'
+    )).join('\n');
+    const dependencyAttribute = (list) => (list ? ` dependencies="${list.map((reference) => indexOf.get(reference)).join(' ')}"` : '');
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<fmiModelDescription fmiVersion="2.0" modelName="${escapeXml(modelName)}" guid="${guid}"${rights} generationTool="Konjugate" numberOfEventIndicators="${indicatorCount}">
+    <ModelExchange modelIdentifier="${escapeXml(modelIdentifier)}" completedIntegratorStepNotNeeded="true"
+        canGetAndSetFMUstate="${rollback}" canSerializeFMUstate="${rollback}" providesDirectionalDerivative="${providesDirectionalDerivatives ? 'true' : 'false'}"${sourceFiles ? `>
+        <SourceFiles>
+${sourceFiles.map((file) => `            <File name="${escapeXml(file)}"/>`).join('\n')}
+        </SourceFiles>
+    </ModelExchange>` : '/>'}
+${defaultExperimentXml(defaultExperiment)}${modelExchangeVendorXml(globalTimeStep)}    <ModelVariables>
+${[scalarVariablesXml(variables), derivativesXml].filter(Boolean).join('\n')}
+    </ModelVariables>
+    <ModelStructure>
+        <Outputs>
+${variables.map((variable, index) => (variable.causality === 'output' ? `            <Unknown index="${index + 1}"/>` : null)).filter(Boolean).join('\n')}
+        </Outputs>
+${derivativeVariables.length ? `        <Derivatives>
+${derivativeVariables.map((variable, position) => `            <Unknown index="${indexOf.get(variable.valueReference)}"${dependencyAttribute(dependencies[position])}/>`).join('\n')}
+        </Derivatives>
+        <InitialUnknowns>
+${derivativeVariables.map((variable) => `            <Unknown index="${indexOf.get(variable.valueReference)}"/>`).join('\n')}
+        </InitialUnknowns>
+` : ''}    </ModelStructure>
+</fmiModelDescription>
+`;
+}
+
+export function modelDescription3ModelExchangeXml({
+    modelName, instantiationToken, modelIdentifier, stateVariables, parameterVariables, derivativeVariables, indicatorVariables, dependencies,
+    providesDirectionalDerivatives, supportsStateCapture, timeValueReference, ownership = null, defaultExperiment = null
+}) {
+    const rollback = supportsStateCapture ? 'true' : 'false';
+    const rights = Object.entries(fmiAttributes(ownership)).map(([name, value]) => ` ${name}="${escapeXml(value.replace(/[\r\n]+/g, ' '))}"`).join('');
+    const variables = inValueReferenceOrder([...stateVariables, ...parameterVariables]);
+    const units = [...new Set(['s', ...variables.map((variable) => variable.unit).filter(Boolean), ...derivativeVariables.map((variable) => variable.unit).filter(Boolean)])];
+    const dependencyAttribute = (list) => (list ? ` dependencies="${list.join(' ')}"` : '');
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<fmiModelDescription fmiVersion="3.0" modelName="${escapeXml(modelName)}" instantiationToken="${instantiationToken}"${rights} generationTool="Konjugate">
+    <ModelExchange modelIdentifier="${escapeXml(modelIdentifier)}" needsCompletedIntegratorStep="false" providesEvaluateDiscreteStates="false"
+        canGetAndSetFMUState="${rollback}" canSerializeFMUState="${rollback}" providesDirectionalDerivatives="${providesDirectionalDerivatives ? 'true' : 'false'}" providesAdjointDerivatives="false"/>
+    <UnitDefinitions>
+${units.map((unit) => `        <Unit name="${escapeXml(unit)}"/>`).join('\n')}
+    </UnitDefinitions>
+    <LogCategories>
+        <Category name="logStatusError" description="A call the FMU refuses, and why."/>
+    </LogCategories>
+${defaultExperimentXml(defaultExperiment)}    <ModelVariables>
+        <Float64 name="time" valueReference="${timeValueReference}" causality="independent" variability="continuous" unit="s" description="Simulation time"/>
+${[
+        float64VariablesXml(variables),
+        ...derivativeVariables.map((variable) => `        <Float64 name="${escapeXml(variable.name)}" valueReference="${variable.valueReference}" causality="local" variability="continuous"${variable.unit ? ` unit="${escapeXml(variable.unit)}"` : ''} derivative="${variable.state.valueReference}"/>`),
+        ...indicatorVariables.map((variable) => `        <Float64 name="${escapeXml(variable.name)}" valueReference="${variable.valueReference}" causality="local" variability="continuous"/>`)
+    ].filter(Boolean).join('\n')}
+    </ModelVariables>
+    <ModelStructure>
+${[
+        ...variables.filter((variable) => variable.causality === 'output').map((variable) => `        <Output valueReference="${variable.valueReference}"/>`),
+        ...derivativeVariables.map((variable, position) => `        <ContinuousStateDerivative valueReference="${variable.valueReference}"${dependencyAttribute(dependencies[position])}/>`),
+        ...derivativeVariables.map((variable) => `        <InitialUnknown valueReference="${variable.valueReference}"/>`),
+        ...indicatorVariables.map((variable) => `        <EventIndicator valueReference="${variable.valueReference}"/>`)
+    ].join('\n')}
+    </ModelStructure>
+</fmiModelDescription>
+`;
+}
+
 // What an FMI 3.0 export adds to the model's source: the constants engine/src/fmi3Glue.cpp reads.
 function fmi3IdentitySource({ instantiationToken, timeValueReference, outputCount }) {
     return [
@@ -228,8 +325,11 @@ function fmi2IdentitySource(guid) {
 // `fmuInterface` (src/fmuInterface.mjs) is the interface a project with ports declares; without it, every state is an output, as before.
 // `includeSources`: the FMU carries its C++ sources (fmuSourceEntries), which an FMI 2.0 description lists; the model and its identity are
 // the same either way.
-export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime = null, fmuInterface = null, includeSources = false, rounding = 'engine' } = {}) {
+// `modelExchange`: a Model Exchange FMU (src/fmiModelExchangeCodeGen.mjs) instead of a Co-Simulation one, whose description and sources
+// are written by the Co-Simulation path exactly as before.
+export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime = null, fmuInterface = null, includeSources = false, rounding = 'engine', modelExchange = false } = {}) {
     checkedFmiVersion(fmiVersion);
+    if (modelExchange) return describeModelExchangeFmu(document, modelName, { fmiVersion, stopTime, fmuInterface, includeSources, rounding });
     const { source, stateVariables, parameterVariables, supportsStateCapture, globalTimeStep, outputCount } = generateFmiModel(document, { fmuInterface, rounding });
     // The output interval the model's active run configuration records at, else its global step; and the run's end when known.
     const runConfiguration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0];
@@ -254,6 +354,33 @@ export function describeFmu(document, modelName, { fmiVersion = '2.0', stopTime 
     });
     // `modelSource`: the model before either version's identity, the same for FMI 2.0 and 3.0.
     return { source: `${source}${fmi2IdentitySource(guid)}`, modelSource: source, modelIdentifier, xml, fmiVersion };
+}
+
+function describeModelExchangeFmu(document, modelName, { fmiVersion, stopTime, fmuInterface, includeSources, rounding }) {
+    const generated = generateFmiModelExchangeModel(document, { fmuInterface, rounding });
+    const { source, stateVariables, parameterVariables, supportsStateCapture, globalTimeStep, outputCount } = generated;
+    const runConfiguration = (document.runConfigurations ?? []).find((item) => item.id === document.activeRunConfigurationId) ?? document.runConfigurations?.[0];
+    const stepSize = Number.isFinite(runConfiguration?.outputInterval) && runConfiguration.outputInterval > 0 ? runConfiguration.outputInterval : globalTimeStep;
+    const defaultExperiment = { startTime: 0, stopTime: Number.isFinite(stopTime) && stopTime > 0 ? stopTime : undefined, stepSize };
+    const modelIdentifier = (modelName || 'model').replace(/[^A-Za-z0-9_]/g, '_').replace(/^(?=\d)/, '_');
+    const common = {
+        modelName: modelName || 'model', modelIdentifier, stateVariables, parameterVariables, derivativeVariables: generated.derivativeVariables,
+        dependencies: generated.dependencies, providesDirectionalDerivatives: generated.providesDirectionalDerivatives, supportsStateCapture,
+        ownership: document.ownership, defaultExperiment, globalTimeStep
+    };
+    const details = { indicatorCount: generated.indicatorVariables.length, providesDirectionalDerivatives: generated.providesDirectionalDerivatives };
+    if (fmiVersion === '3.0') {
+        const timeValueReference = stateVariables.length + parameterVariables.length;
+        const identity = { timeValueReference, outputCount };
+        const instantiationToken = `{${deterministicGuid(modelIdentifier, `${source}${fmi3IdentitySource({ ...identity, instantiationToken: '' })}`)}}`;
+        const xml = modelDescription3ModelExchangeXml({ ...common, instantiationToken, indicatorVariables: generated.indicatorVariables, timeValueReference });
+        return { source: `${source}${fmi3IdentitySource({ ...identity, instantiationToken })}`, modelSource: source, modelIdentifier, xml, fmiVersion, modelExchange: true, ...details };
+    }
+    const guid = deterministicGuid(modelIdentifier, source);
+    const xml = modelDescriptionModelExchangeXml({
+        ...common, guid, indicatorCount: generated.indicatorVariables.length, sourceFiles: includeSources ? sourceFileNames('2.0', true) : null
+    });
+    return { source: `${source}${fmi2IdentitySource(guid)}`, modelSource: source, modelIdentifier, xml, fmiVersion, modelExchange: true, ...details };
 }
 
 // document must already be flattened (stripEdgeGroups(executionProjectDocument(...))), matching
@@ -292,14 +419,18 @@ export async function zigLicenceEntries(licencesDirectory, platform = process.pl
 // supplies as both standards have it, the one Konjugate header they include, a build description (FMI 3.0.2 §2.4.10, which FMI 2.0.4
 // importers read too) and a README with the exact commands. No compiler options in the description (they are compiler-specific: MSVC
 // refuses -ffp-contract=on) and no CMake: the README's one command is the build.
-const sourceFileNames = (fmiVersion) => ['model.cpp', fmiVersion === '3.0' ? 'fmi3Glue.cpp' : 'fmiGlue.cpp'];
+const sourceFileNames = (fmiVersion, modelExchange = false) => ['model.cpp', modelExchange
+    ? (fmiVersion === '3.0' ? 'fmi3ModelExchangeGlue.cpp' : 'fmi2ModelExchangeGlue.cpp')
+    : (fmiVersion === '3.0' ? 'fmi3Glue.cpp' : 'fmiGlue.cpp')];
+// The Konjugate header the glue includes: the Co-Simulation contract, or Model Exchange's.
+const contractHeader = (modelExchange) => (modelExchange ? 'modelExchangeModel.hpp' : 'simulationModel.hpp');
 
-export function buildDescriptionXml(modelIdentifier, fmiVersion) {
+export function buildDescriptionXml(modelIdentifier, fmiVersion, modelExchange = false) {
     return `<?xml version="1.0" encoding="UTF-8"?>
 <fmiBuildDescription fmiVersion="3.0">
     <BuildConfiguration modelIdentifier="${escapeXml(modelIdentifier)}">
         <SourceFileSet language="C++20">
-${sourceFileNames(fmiVersion).map((file) => `            <SourceFile name="${escapeXml(file)}"/>`).join('\n')}
+${sourceFileNames(fmiVersion, modelExchange).map((file) => `            <SourceFile name="${escapeXml(file)}"/>`).join('\n')}
             <IncludeDirectory name="."/>
         </SourceFileSet>
     </BuildConfiguration>
@@ -308,9 +439,9 @@ ${sourceFileNames(fmiVersion).map((file) => `            <SourceFile name="${esc
 }
 
 // The README: how to build the binary that gives Konjugate's numbers, with each compiler, and whose each file is.
-export function sourcesReadme({ modelIdentifier, fmiVersion, ownership = null }) {
+export function sourcesReadme({ modelIdentifier, fmiVersion, ownership = null, modelExchange = false }) {
     const major = fmiVersion === '3.0' ? 3 : 2;
-    const glue = sourceFileNames(fmiVersion)[1];
+    const glue = sourceFileNames(fmiVersion, modelExchange)[1];
     const headers = `<FMI ${major}.0 headers>`;
     // Multiply-adds contracted as Konjugate's engine for the platform is built (engine/src/cppToolchain.cpp, fpContractFlag): never on Linux
     // or Windows, within an expression on macOS.
@@ -345,7 +476,7 @@ export function sourcesReadme({ modelIdentifier, fmiVersion, ownership = null })
         '',
         'Licence',
         '',
-        `konjugate/simulationModel.hpp, ${glue} and the code model.cpp holds from Konjugate (its integrators, the program SDK and the`,
+        `konjugate/${contractHeader(modelExchange)}, ${glue} and the code model.cpp holds from Konjugate (its integrators, the program SDK and the`,
         'runtime that keeps a program) are Konjugate\'s, under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/); each keeps',
         'its notice.',
         '',
@@ -356,15 +487,16 @@ export function sourcesReadme({ modelIdentifier, fmiVersion, ownership = null })
 
 // The sources/ entries of an FMU's archive: `source` the model as compiled (with its FMI identity), `glueSource` and
 // `simulationModelHeader` read from the engine's SDK.
-export function fmuSourceEntries({ modelIdentifier, fmiVersion, source, glueSource, simulationModelHeader, ownership = null }) {
+// A Model Exchange FMU (`modelExchange`) carries its own glue and konjugate/modelExchangeModel.hpp as `simulationModelHeader`.
+export function fmuSourceEntries({ modelIdentifier, fmiVersion, source, glueSource, simulationModelHeader, ownership = null, modelExchange = false }) {
     const encode = (text) => new TextEncoder().encode(text);
-    const [model, glue] = sourceFileNames(fmiVersion);
+    const [model, glue] = sourceFileNames(fmiVersion, modelExchange);
     return {
-        'sources/buildDescription.xml': encode(buildDescriptionXml(modelIdentifier, fmiVersion)),
+        'sources/buildDescription.xml': encode(buildDescriptionXml(modelIdentifier, fmiVersion, modelExchange)),
         [`sources/${model}`]: encode(source),
         [`sources/${glue}`]: encode(glueSource),
-        'sources/konjugate/simulationModel.hpp': encode(simulationModelHeader),
-        'sources/README.txt': encode(sourcesReadme({ modelIdentifier, fmiVersion, ownership }))
+        [`sources/konjugate/${contractHeader(modelExchange)}`]: encode(simulationModelHeader),
+        'sources/README.txt': encode(sourcesReadme({ modelIdentifier, fmiVersion, ownership, modelExchange }))
     };
 }
 
@@ -376,22 +508,23 @@ export function fmuSourceEntries({ modelIdentifier, fmiVersion, source, glueSour
 // `signal` stops it (an AbortError): between platforms, and the build running.
 // `rounding`: for tests only, never an export setting: 'fused' rounds each expression's multiply-adds once (src/codeExport.mjs,
 // withAsInterpretedDefinition) to check the build that the export keeps the engine's rounding.
+// `modelExchange`: a Model Exchange FMU (describeFmu), built against the Model Exchange glue.
 export async function generateFmuPackage(document, { modelName, engineOptions, fmiVersion = '2.0', stopTime = null, fmuInterface = null, compiler = null, includeSources = false,
-    targets = null, zig = null, onProgress = () => {}, signal = null, rounding = 'engine' }) {
+    targets = null, zig = null, onProgress = () => {}, signal = null, rounding = 'engine', modelExchange = false }) {
     const executable = await resolveEnginePath(engineOptions);
     if (!executable) throw new LocalizedError('fmiExport.noEngine');
 
-    const { source, modelIdentifier, xml } = describeFmu(document, modelName, { fmiVersion, stopTime, fmuInterface, includeSources, rounding });
+    const { source, modelIdentifier, xml } = describeFmu(document, modelName, { fmiVersion, stopTime, fmuInterface, includeSources, rounding, modelExchange });
     const directory = await mkdtemp(join(tmpdir(), 'konjugateFmuExport-'));
     try {
         const sourcePath = join(directory, 'model.cpp');
         await writeFile(sourcePath, source, 'utf8');
-        const gluePath = join(cppProviderSdkPath(engineOptions), 'src', fmiVersion === '3.0' ? 'fmi3Glue.cpp' : 'fmiGlue.cpp');
+        const gluePath = join(cppProviderSdkPath(engineOptions), 'src', sourceFileNames(fmiVersion, modelExchange)[1]);
         const licencesDirectory = join(engineOptions.packaged ? engineOptions.resourcesPath : engineOptions.applicationPath, 'thirdPartyLicenses');
         const sources = includeSources ? fmuSourceEntries({
-            modelIdentifier, fmiVersion, source, ownership: document.ownership,
+            modelIdentifier, fmiVersion, source, ownership: document.ownership, modelExchange,
             glueSource: await readFile(gluePath, 'utf8'),
-            simulationModelHeader: await readFile(join(cppProviderSdkPath(engineOptions), 'include', 'konjugate', 'simulationModel.hpp'), 'utf8')
+            simulationModelHeader: await readFile(join(cppProviderSdkPath(engineOptions), 'include', 'konjugate', contractHeader(modelExchange)), 'utf8')
         }) : {};
         // One platform's FMU: its binary, built by `builder` (for `zigTarget` when given), with Zig's notices when Zig built it.
         const buildFor = async ({ platform, arch, builder, zigTarget }) => {

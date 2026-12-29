@@ -286,7 +286,7 @@ Across platforms, numbers differ only by rounding, as now. Under an adaptive met
 
 FMI 3's event mode for Co-Simulation (`eventModeUsed`, `earlyReturnAllowed`) would let an exported FMU return early at an internal event, so the importer sees the instant. It is not proposed: it serves importers that need event instants rather than values, and none has asked.
 
-When the whole-model methods are exported into FMUs (a later stage of [Integrators](integrators.md)), events and resets are located inside `fmi2DoStep` as within a global step. Model Exchange is deliberately not offered ([Code export](../codeExport.md)). If it ever were, resets would map directly onto it: the switching functions would become event indicators (`fmi2GetEventIndicators`), and the resets would run in `fmi2NewDiscreteStates` with `valuesOfContinuousStatesChanged` set.
+When the whole-model methods are exported into FMUs (a later stage of [Integrators](integrators.md)), events and resets are located inside `fmi2DoStep` as within a global step. Model Exchange export is offered since [Model Exchange](modelExchange.md) stages 5 and 6 ([Code export](../codeExport.md)), and resets map directly onto it: the switching functions are event indicators (`fmi2GetEventIndicators`, `fmi3GetEventIndicators`), every condition is read again at an event, and the resets run in their rounds in `fmi2NewDiscreteStates` (`fmi3UpdateDiscreteStates`) with `valuesOfContinuousStatesChanged` set.
 
 **Imported FMUs** keep their own events inside their own steps, unchanged. The Reference FMU BouncingBall remains a co-simulation FMU that bounces itself.
 

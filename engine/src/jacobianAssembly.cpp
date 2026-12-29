@@ -348,8 +348,10 @@ JacobianPlan compileJacobianPlan(const ExecutionPlan& plan, const WholeModelPlan
                     result.chainOfState[chain.state] = result.chains.size();
                     result.chains.push_back(std::move(chain));
                 }
+                // The stiff methods' df/dt takes f_z z_t only through an exact block's chains (its time column): a block not exact (a program
+                // part, a node with events) or whose rows read the time inexactly leaves it to differences of the whole.
+                if (!exact || !block.exactTime) implicitTimeInexact = true;
                 if (!exact) continue;
-                if (!block.exactTime) implicitTimeInexact = true;
                 StageValueBlockSolve solve;
                 solve.firstChain = firstChain;
                 solve.size = block.entries.size();

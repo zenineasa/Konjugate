@@ -81,6 +81,12 @@ struct InstantBlock {
     std::vector<std::size_t> programNodes;
     // Its equation parts' derivatives taken from InstantSystem::latchedResidualNodes (their conditions reading latches), read with them.
     std::vector<ImplicitDerivative> latchedDerivatives;
+    // Per residual node (parallel to residualNodes): the node's parts onto this block's rows alone, as a node of their own, when the node
+    // also holds parts of other blocks' rows (null when every part is this block's); from residualNodes and from latchedResidualNodes. A
+    // block's residual evaluates its own parts only, so a later block's part is never read at an earlier block's iterate
+    // (blockOwnParts).
+    std::vector<std::shared_ptr<const NodeExecutionPlan>> ownParts;
+    std::vector<std::shared_ptr<const NodeExecutionPlan>> latchedOwnParts;
     bool exactTime = true;
 };
 
@@ -115,7 +121,8 @@ struct InstantKept {
     integrators::DenseLu dense;
     std::shared_ptr<integrators::SparseLu> sparse;
     // An implicit block's row weights where it was factorised, sum_j |M_ij| s_j with s_j the scale of unknown j: a residual row measured
-    // against them is in the unknowns' units (a junction's balance in amperes against its voltage's tolerance).
+    // against them is in the unknowns' units (a junction's balance in amperes against its voltage's tolerance). The line search's measure
+    // of a residual only: an iterate is accepted on its next correction, worked out through the factorisation (iterateImplicit).
     std::vector<double> rowWeights;
     // A block above stiffDenseLimit unknowns: its matrix's pattern analysed once (ordering and fill), each factorisation a copy of it.
     std::shared_ptr<const integrators::SparseLu> analysed;
@@ -252,6 +259,9 @@ void constraintRowDerivatives(const ExecutionPlan& plan, const InstantSystem& sy
 void differentiateBlockParts(const InstantSystem& system, InstantBlock& block, const std::vector<NodeExecutionPlan>& nodes,
                              std::vector<ImplicitDerivative>& out, bool note);
 
+// For each of an implicit block's residual nodes taken from `nodes` (InstantSystem::residualNodes, or their latched copy): its parts onto the
+// block's rows as a node of their own when it holds parts of other rows too, else null (InstantBlock::ownParts).
+std::vector<std::shared_ptr<const NodeExecutionPlan>> blockOwnParts(const InstantSystem& system, const InstantBlock& block, const std::vector<NodeExecutionPlan>& nodes);
 // Solves M X = R for an implicit block's matrix M (`entries`: row, column, value, duplicates summed; n x n) and `columns` right-hand sides
 // (`rhs`, n x columns, row-major), in place: DenseLu up to stiffDenseLimit unknowns, SparseLu above. False when M is singular.
 bool solveConstraintSystem(std::size_t n, const std::vector<RowDerivative>& entries, std::vector<double>& rhs, std::size_t columns);

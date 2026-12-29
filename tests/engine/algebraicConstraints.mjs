@@ -25,6 +25,10 @@
 //     the instant, so a reset reading it fires in the next round; the same after a live parameter set; a restore replacing an algebraic state
 //     refused before anything changes; a consistent state given back on another root kept to the bit; the stiff Jacobian of a part with a
 //     condition reading its latches (jacobian "check"); a sliding switch continued from each checkpoint, and a session back at each, to the bit.
+//   - The third review's cases (fixtures/constraintReviewCases.mjs): acceptance across a kink and a stiff coupling (Runge–Kutta 4's order
+//     4), refused restores changing nothing, the damped search after a jump beside a part with a condition, a later block's part at an
+//     earlier block's guess, a reset at an event reading the algebraic state there, a program term onto an algebraic state, the start value
+//     choosing a hysteresis's branch and restoreState running on as the first pass, a start guess backtracked out of ln's domain.
 //   - With OpenModelica and Julia installed (npm run benchmark:setup): the diode clamp at 1e-10 under OpenModelica's IDA and DASSL and
 //     Julia's Rodas5P and FBDF with a singular mass matrix, each against the same independent reference as Konjugate's.
 //   - Models without algebraic states are covered by exampleDigests.mjs (bit-identical) and the performance gate.
@@ -43,6 +47,7 @@ import { createModel, difference, negate, parameter, state, sum, time } from '..
 import {
     diode, diodeClamp, diodeReference, diodeResidual, fourBar, fractionExact, fractions, linkage, linkageClosedForm, rlcCircuit, rlcExactCharge, robertsonDae
 } from './fixtures/algebraicModels.mjs';
+import { constraintReviewCases } from './fixtures/constraintReviewCases.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
 const options = { applicationPath: root, resourcesPath: '', packaged: false };
@@ -810,6 +815,9 @@ class Diode(Node):
     }
     lines.push('Conditions that never settle after a jump (a flip-flop with neither branch holding) stop the run saying so, by the state\'s name, under Runge–Kutta 4, Tsit5 and Rodas5P.');
 }
+
+// ---- Third review (2026-12-30): the cases in fixtures/constraintReviewCases.mjs -----------------------------------------------------
+for (const [, check] of constraintReviewCases) lines.push(await check());
 
 // ---- Against OpenModelica and Julia (env-gated) ----------------------------------------------------------------------------------------
 {

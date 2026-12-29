@@ -1558,6 +1558,10 @@ private:
     void flushRecord(bool finish);
     const ProviderCheckpointStates& restoreCheckpoint(const protocol::RestoreCheckpoint& command);
     ProviderCheckpointStates restoreState(const protocol::RestoreState& command);
+    // A restore that throws once it has begun changing the session (a re-solve finding no algebraic state, a singular block, conditions
+    // that do not settle) puts the session back where it was (`before`, a checkpoint made just before), as a restore of it without
+    // overrides would, so a command that cannot be carried out changes nothing.
+    void putBack(const Checkpoint& before, double base, long long steps);
     void retainFrom(double time);
     void appendInputSamples(const protocol::AppendInputSamples& command);
     void followStates(double time);
@@ -1664,8 +1668,20 @@ private:
     // The same for the switching conditions, in a copy of their own: a condition reading such an output is evaluated where the event
     // location asks, inside a step, never at the output's value at the step's start.
     Values switchingStageScratch;
+    // Set while the conditions are read at a point whose algebraic states were just found (after a jump's solve, at the first reading of a
+    // run or of a state restored): they are read from the values as they are, solving nothing. A solve there would start from the
+    // latches the run held before, which at a first reading mean nothing (all false at a start, the session's last position after a
+    // restore), and on a hysteresis would move a consistent state to the other branch.
+    bool switchingReadsAsGiven = false;
+    struct ReadingAsGiven {
+        bool& flag;
+        bool before;
+        explicit ReadingAsGiven(bool& reading) : flag(reading), before(reading) { flag = true; }
+        ~ReadingAsGiven() { flag = before; }
+    };
     const Values& switchingValues(const Values& values, double time) {
         if (!hasInstantValues(executionPlan)) return values;
+        if (switchingReadsAsGiven && executionPlan.instantSystem && executionPlan.instantSystem->implicit) return values;
         switchingStageScratch = values;
         applyInstantSystem(executionPlan, switchingStageScratch, runControl.parameterValues, runControl.activeSchedules, time, providerRuntime.get(),
             InstantSolve::stage, instantLatches());
@@ -2034,12 +2050,16 @@ private:
             return;
         }
         const auto before = switching->latches;
-        std::vector<double> read;
+        // First found by the jump's damped search with the latches as they are (the branch the run was on), then the conditions read from
+        // those values, solving nothing, and found again on the branches they take, until the two agree.
+        ReadingAsGiven reading(switchingReadsAsGiven);
+        std::vector<double> read = switching->latches;
+        acceptStageValues(values, time, InstantSolve::jump);
         constexpr std::size_t passes = 8;
         bool settled = false;
         for (std::size_t pass = 0; pass < passes && !settled; ++pass) {
             switching->relatch(time, values);
-            settled = pass && switching->latches == read;
+            settled = switching->latches == read;
             if (settled) break;
             read = switching->latches;
             acceptStageValues(values, time, InstantSolve::jump);
@@ -2065,6 +2085,14 @@ private:
         for (std::size_t index = 0; index < before.size(); ++index) {
             if (switching->latches[index] != before[index]) switching->fired.emplace_back(time, index);
         }
+    }
+    // At an event a step landed on, inside a global step: the algebraic states found at the event, from the Rate states there (the step
+    // to it is accepted, so they are kept there), for the resets and the FMUs' updates that read them. With a part with a condition, on
+    // the branches the conditions take there (resolveConstraintsAfterJump). Nothing for a model without algebraic states.
+    void findAlgebraicStatesAtEvent(double time, Values& values) {
+        if (!executionPlan.instantSystem || !executionPlan.instantSystem->implicit) return;
+        if (switching && executionPlan.instantSystem->latchedResidualNodes) resolveConstraintsAfterJump(time, values);
+        else acceptStageValues(values, time, InstantSolve::stage);
     }
     // Crossings (docs/proposals/resetAtEvent.md, Addendum: crossing operators). Under a whole-model method: whether the model has any, and each
     // crossing function put exactly on zero by a jump or at the start, whose next flip is no crossing. After a jump, each crossing function a
@@ -4997,6 +5025,8 @@ bool Simulation::applyInstant(double time, Values& values, bool atEvent, bool wi
         markFlips(mark);
         std::fill(justTook.begin(), justTook.end(), 0);
     };
+    // At an event a step landed on: the algebraic states found there first, for the resets that read them (the FMUs read stagedOf's).
+    if (atEvent) findAlgebraicStatesAtEvent(time, values);
     run(values);
     for (std::size_t pass = 0;; ++pass) {
         if (pass == 100) {
@@ -5528,6 +5558,11 @@ void Simulation::integrateStep(std::size_t step, double synchronizationStep, dou
         resetsThisGlobalStep = 0;
         if (executionPlan.relationshipResets) applyEulerGlobalResets(currentTime, states);
         else applyEulerBoundaryResets(currentTime, states);
+        // Algebraic states found again from the states the resets left (docs/proposals/algebraicConstraints.md, Consistent reinitialisation),
+        // before the nodes read them through the step; with FMUs, applyEulerFmuInstant does it after their events.
+        if (resetsThisGlobalStep > 0 && eventNodes.empty() && executionPlan.instantSystem && executionPlan.instantSystem->implicit) {
+            acceptStageValues(states, currentTime, InstantSolve::jump);
+        }
     }
     // FMUs integrated by Konjugate: their events of their own that are due here, and the discrete inputs and parameters that changed.
     if (!eventNodes.empty()) applyEulerFmuInstant(currentTime, states, !resetPlaces.empty() && resetsThisGlobalStep > 0);
@@ -5714,7 +5749,13 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
         request.latches = &switching->latches;
         const bool first = !switching->established;
         markFired();
-        switching->beginGlobalStep(currentTime, reached);
+        {
+            // The first reading of a run, or of a state restored: the algebraic states were found there with the conditions as they hold
+            // (the start's solve, restoreState's), so the conditions are read from them as they are.
+            std::optional<ReadingAsGiven> reading;
+            if (first) reading.emplace(switchingReadsAsGiven);
+            switching->beginGlobalStep(currentTime, reached);
+        }
         // Resets: read without firing at a run's start (or once its states were replaced); otherwise those whose conditions an Update, a
         // control or a schedule changed at this instant fire here.
         if (hasAnyWholeResets()) {
@@ -5768,11 +5809,11 @@ void Simulation::integrateWholeModelStep(double synchronizationStep, double elap
     // An algebraic state read by a part with a condition jumps with the conditions that flipped there: it is found again on their new branch
     // and the conditions read again at the instant, so one reading it (a reset's condition on it) changes at this event, not at a later
     // step's as a function that jumped (whose re-arming would then wait for it to clear twice that jump).
+    // Every algebraic state is found at the event before the resets read it: the method's state vector holds them as the global step's
+    // start left them (no stage writes them there).
     const auto resetHook = [this](double time, Values& values) {
         switching->landed(time, values);
-        if (executionPlan.instantSystem && executionPlan.instantSystem->implicit && executionPlan.instantSystem->latchedResidualNodes) {
-            resolveConstraintsAfterJump(time, values);
-        }
+        findAlgebraicStatesAtEvent(time, values);
         return applyWholeResets(time, values, true);
     };
     // The switching conditions as the method is given them: with the resets applied at the events located when the model has any, and as
@@ -6514,39 +6555,47 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
     }
     const auto& checkpoint = found->second;
     refuseRestoreWithoutProgramState();
-    states = checkpoint.states;
-    settledFrom = checkpoint.settledFrom;
-    restoreProviderStates(checkpoint.providerStates);
-    if (providerRuntime) providerRuntime->restoreProgramMemory(checkpoint.programMemory, nullptr);
-    // Back at a checkpoint as it was, the controller carries on as it did, the conditions latched as they were; with states replaced it
-    // starts afresh (Hairer's initial step), the conditions read again at the next step.
-    resetSolverState(overrides.empty() ? checkpoint.solverState : std::string());
-    // With states replaced, the conditions are read again from the restored point, starting from the latches the checkpoint holds, never
-    // from those of wherever the session was before (resetSolverState leaves them): the result is the same whatever the session did since.
-    if (!overrides.empty() && switching) {
-        auto latches = recordedLatches(checkpoint.solverState);
-        if (latches.size() == switching->latches.size()) switching->latches = std::move(latches);
-    }
-    // A ring of outputs worked out at the stages keeps the values the checkpoint holds, solving nothing: back at it as it was, its next
-    // solves start where the uninterrupted run's did (kept with the checkpoint's latches, as that run kept them), and with states replaced
-    // the restore's solve starts from them, never from the session's latest point.
-    if (executionPlan.instantSystem) {
-        acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, checkpoint.time, providerRuntime.get(),
-            InstantSolve::jump, false, overrides.empty() ? instantLatches() : nullptr);
-    }
-    for (const auto& [index, value] : overrides) {
-        states[index] = value;
-        const auto at = std::lower_bound(settledFromIndexes.begin(), settledFromIndexes.end(), index);
-        if (at != settledFromIndexes.end() && *at == index && !settledFrom.empty()) settledFrom[static_cast<std::size_t>(at - settledFromIndexes.begin())] = value;
-    }
-    // States replaced are an external event for every FMU integrated by Konjugate: it takes them in event mode (docs/proposals/modelExchange.md).
-    if (!overrides.empty()) applyRestoreEvent(checkpoint.time);
-    else takeFmuChangesSinceCheckpoint(checkpoint.time);
-    // Without FMUs to take that event, algebraic states found again from the states replaced, as after any jump, with the conditions as
-    // they hold there (the next step reads them afresh).
-    if (!overrides.empty() && eventNodes.empty() && executionPlan.instantSystem) {
-        if (executionPlan.instantSystem->implicit) resolveConstraintsAfterJump(checkpoint.time, states, false);
-        else acceptStageValues(states, checkpoint.time, InstantSolve::jump);
+    const auto before = makeCheckpoint(currentTime);
+    const auto beforeBase = baseTime;
+    const auto beforeSteps = stepsSinceBase;
+    try {
+        states = checkpoint.states;
+        settledFrom = checkpoint.settledFrom;
+        restoreProviderStates(checkpoint.providerStates);
+        if (providerRuntime) providerRuntime->restoreProgramMemory(checkpoint.programMemory, nullptr);
+        // Back at a checkpoint as it was, the controller carries on as it did, the conditions latched as they were; with states replaced it
+        // starts afresh (Hairer's initial step), the conditions read again at the next step.
+        resetSolverState(overrides.empty() ? checkpoint.solverState : std::string());
+        // With states replaced, the conditions are read again from the restored point, starting from the latches the checkpoint holds, never
+        // from those of wherever the session was before (resetSolverState leaves them): the result is the same whatever the session did since.
+        if (!overrides.empty() && switching) {
+            auto latches = recordedLatches(checkpoint.solverState);
+            if (latches.size() == switching->latches.size()) switching->latches = std::move(latches);
+        }
+        // A ring of outputs worked out at the stages keeps the values the checkpoint holds, solving nothing: back at it as it was, its next
+        // solves start where the uninterrupted run's did (kept with the checkpoint's latches, as that run kept them), and with states replaced
+        // the restore's solve starts from them, never from the session's latest point.
+        if (executionPlan.instantSystem) {
+            acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, checkpoint.time, providerRuntime.get(),
+                InstantSolve::jump, false, overrides.empty() ? instantLatches() : nullptr);
+        }
+        for (const auto& [index, value] : overrides) {
+            states[index] = value;
+            const auto at = std::lower_bound(settledFromIndexes.begin(), settledFromIndexes.end(), index);
+            if (at != settledFromIndexes.end() && *at == index && !settledFrom.empty()) settledFrom[static_cast<std::size_t>(at - settledFromIndexes.begin())] = value;
+        }
+        // States replaced are an external event for every FMU integrated by Konjugate: it takes them in event mode (docs/proposals/modelExchange.md).
+        if (!overrides.empty()) applyRestoreEvent(checkpoint.time);
+        else takeFmuChangesSinceCheckpoint(checkpoint.time);
+        // Without FMUs to take that event, algebraic states found again from the states replaced, as after any jump, with the conditions as
+        // they hold there (the next step reads them afresh).
+        if (!overrides.empty() && eventNodes.empty() && executionPlan.instantSystem) {
+            if (executionPlan.instantSystem->implicit) resolveConstraintsAfterJump(checkpoint.time, states, false);
+            else acceptStageValues(states, checkpoint.time, InstantSolve::jump);
+        }
+    } catch (...) {
+        putBack(before, beforeBase, beforeSteps);
+        throw;
     }
     currentTime = checkpoint.time;
     baseTime = checkpoint.time;
@@ -6554,6 +6603,27 @@ const ProviderCheckpointStates& Simulation::restoreCheckpoint(const protocol::Re
     settleAt(currentTime);
     stepExecutor->restore(states);
     return checkpoint.providerStates;
+}
+
+void Simulation::putBack(const Checkpoint& before, double base, long long steps) {
+    try {
+        states = before.states;
+        settledFrom = before.settledFrom;
+        restoreProviderStates(before.providerStates);
+        if (providerRuntime) providerRuntime->restoreProgramMemory(before.programMemory, nullptr);
+        resetSolverState(before.solverState);
+        if (executionPlan.instantSystem) {
+            acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, before.time, providerRuntime.get(),
+                InstantSolve::jump, false, instantLatches());
+        }
+        currentTime = before.time;
+        baseTime = base;
+        stepsSinceBase = steps;
+        settleAt(currentTime);
+        stepExecutor->restore(states);
+    } catch (...) {
+        // Putting back what was kept a moment ago does not fail; if it did, the restore's own failure is still what is said.
+    }
 }
 
 // The whole state from the message: how a session is carried on in a new engine.
@@ -6572,46 +6642,54 @@ ProviderCheckpointStates Simulation::restoreState(const protocol::RestoreState& 
         const auto* bytes = reinterpret_cast<const std::byte*>(item.payload().data());
         providerStates.emplace_back(item.node_id(), std::vector<std::byte>(bytes, bytes + item.payload().size()));
     }
-    const auto& stateIds = executionPlan.stateIds;
-    for (std::size_t index = 0; index < stateIds.size(); ++index) states[executionPlan.stateIndexes.at(stateIds[index])] = command.values(static_cast<int>(index));
-    restoreProviderStates(providerStates);
-    // Version 2 programs' memory, field by field by name; a state saved before a program had memory leaves it as it is.
-    if (providerRuntime && command.program_memory_size()) {
-        std::vector<ProgramMemoryState> memory;
-        for (const auto& item : command.program_memory()) memory.push_back(decodeProgramMemory(item));
-        providerRuntime->restoreProgramMemory(memory, nullptr);
-    }
-    resetSolverState();
-    // A ring of outputs worked out at the stages keeps the values the message gives, as a checkpoint's. So do algebraic states the message
-    // gives consistent (a state read from this session and given back, which then runs on to the bit); ones it gives inconsistent (an
-    // algebraic state set by hand, or the states it depends on changed) are found again from the others, by the start's damped Newton from
-    // the values given (docs/proposals/algebraicConstraints.md, Checkpoints, continue, the live session and the twin). Consistent means
-    // that solving moves no algebraic state by more than the square root of the machine epsilon, relative.
-    if (executionPlan.instantSystem) {
-        const auto keep = [&](bool solve) {
-            acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, command.time(), providerRuntime.get(),
-                InstantSolve::jump, solve);
-        };
-        if (executionPlan.instantSystem->implicit) {
-            const auto given = states;
-            // The trial solve starts from the values given, not from the session's kept point: a consistent state on another root (a
-            // linkage in its other assembly, a loop between FMU outputs with two solutions) stays on it. Every block it solves: the algebraic
-            // states' and the FMU loops' alike.
-            auto& system = *executionPlan.instantSystem;
-            for (std::size_t block = 0; block < system.blocks.size(); ++block) {
-                if (system.blocks[block].newton) system.kept[block].ready = false;
-            }
-            keep(true);
-            const bool moved = std::any_of(executionPlan.constraintStates.begin(), executionPlan.constraintStates.end(), [&](std::size_t state) {
-                return std::abs(states[state] - given[state]) > 1.4901161193847656e-08 * std::max(1.0, std::abs(given[state]));
-            });
-            if (!moved) {
-                states = given;
+    const auto before = makeCheckpoint(currentTime);
+    const auto beforeBase = baseTime;
+    const auto beforeSteps = stepsSinceBase;
+    try {
+        const auto& stateIds = executionPlan.stateIds;
+        for (std::size_t index = 0; index < stateIds.size(); ++index) states[executionPlan.stateIndexes.at(stateIds[index])] = command.values(static_cast<int>(index));
+        restoreProviderStates(providerStates);
+        // Version 2 programs' memory, field by field by name; a state saved before a program had memory leaves it as it is.
+        if (providerRuntime && command.program_memory_size()) {
+            std::vector<ProgramMemoryState> memory;
+            for (const auto& item : command.program_memory()) memory.push_back(decodeProgramMemory(item));
+            providerRuntime->restoreProgramMemory(memory, nullptr);
+        }
+        resetSolverState();
+        // A ring of outputs worked out at the stages keeps the values the message gives, as a checkpoint's. So do algebraic states the message
+        // gives consistent (a state read from this session and given back, which then runs on to the bit); ones it gives inconsistent (an
+        // algebraic state set by hand, or the states it depends on changed) are found again from the others, by the start's damped Newton from
+        // the values given (docs/proposals/algebraicConstraints.md, Checkpoints, continue, the live session and the twin). Consistent means
+        // that solving moves no algebraic state by more than the square root of the machine epsilon, relative.
+        if (executionPlan.instantSystem) {
+            const auto keep = [&](bool solve) {
+                acceptInstantSystem(executionPlan, states, runControl.parameterValues, runControl.activeSchedules, command.time(), providerRuntime.get(),
+                    InstantSolve::jump, solve);
+            };
+            if (executionPlan.instantSystem->implicit) {
+                const auto given = states;
+                // The trial solve starts from the values given, not from the session's kept point: a consistent state on another root (a
+                // linkage in its other assembly, a loop between FMU outputs with two solutions) stays on it. Every block it solves: the algebraic
+                // states' and the FMU loops' alike.
+                auto& system = *executionPlan.instantSystem;
+                for (std::size_t block = 0; block < system.blocks.size(); ++block) {
+                    if (system.blocks[block].newton) system.kept[block].ready = false;
+                }
+                keep(true);
+                const bool moved = std::any_of(executionPlan.constraintStates.begin(), executionPlan.constraintStates.end(), [&](std::size_t state) {
+                    return std::abs(states[state] - given[state]) > 1.4901161193847656e-08 * std::max(1.0, std::abs(given[state]));
+                });
+                if (!moved) {
+                    states = given;
+                    keep(false);
+                }
+            } else {
                 keep(false);
             }
-        } else {
-            keep(false);
         }
+    } catch (...) {
+        putBack(before, beforeBase, beforeSteps);
+        throw;
     }
     // The message says only the values, so the Updates settle from those.
     settledFrom.clear();

@@ -3100,9 +3100,15 @@ void ProviderRuntime::initialize(const ExecutionPlan& plan) {
     };
     // Every output of each version 2 relationship's or term's program, across the nodes they reach: a relationship's program with several
     // outputs (implementation.outputs) is one instance whose outputs reach states of both its ends.
+    // A program's term onto an algebraic state (ExecutionPlan::residualTasks) is a part of its residual, registered as every term is.
+    static const std::vector<ContributionTask> noResidualTasks;
+    const auto residualTasksOf = [&](const NodeExecutionPlan& node) -> const std::vector<ContributionTask>& {
+        const auto found = plan.residualTasks.find(node.nodeId);
+        return found == plan.residualTasks.end() ? noResidualTasks : found->second;
+    };
     std::unordered_map<EntityId, std::vector<ProgramOutputSpec>> outputsByOwner;
     for (const auto& node : plan.nodes) {
-        for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
+        for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms, &residualTasksOf(node)}) {
             for (const auto& task : *tasks) {
                 if (task.programVersion != 2 || task.negateOutput) continue;
                 outputsByOwner[task.sourceId].push_back({task.providerOutputKey, task.outputUnit, tasks == &node.contributions, task.outputLabel});
@@ -3124,7 +3130,7 @@ void ProviderRuntime::initialize(const ExecutionPlan& plan) {
             if (spec.outputs.empty()) spec.outputs.push_back({task.providerOutputKey, task.outputUnit, rate, task.outputLabel});
             return spec;
         };
-        for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms}) {
+        for (const auto* tasks : {&node.contributions, &node.algebraicTasks, &node.valueTerms, &residualTasksOf(node)}) {
             for (const auto& task : *tasks) {
                 if (task.programVersion != 2 || task.negateOutput) continue;
                 const bool rate = tasks == &node.contributions;
@@ -3167,8 +3173,9 @@ void ProviderRuntime::initialize(const ExecutionPlan& plan) {
         // evaluateBatch()/providerProcessKey()/sourceId lookup path as an ordinary programmable
         // contribution (see applyAlgebraicTasks in executionPlan.cpp) -- it must be registered
         // here identically, or its first evaluation throws "Task not registered in ProviderRuntime."
-        // So must a value term's (NodeExecutionPlan::valueTerms), evaluated the same way in the update phase.
-        for (const auto* tasks : {&node.algebraicTasks, &node.valueTerms}) for (const auto& task : *tasks) {
+        // So must a value term's (NodeExecutionPlan::valueTerms), evaluated the same way in the update phase, and a term onto an algebraic
+        // state (ExecutionPlan::residualTasks), evaluated the same way in the instant system's residual.
+        for (const auto* tasks : {&node.algebraicTasks, &node.valueTerms, &residualTasksOf(node)}) for (const auto& task : *tasks) {
             if (task.implementation == ContributionImplementation::equation || task.programVersion == 2) continue;
 
             const std::string key = providerProcessKey(task);
@@ -4099,6 +4106,11 @@ void ProviderRuntime::shutdown() noexcept {
 }
 
 bool planRequiresProviders(const ExecutionPlan& plan) {
+    // A program's term onto an algebraic state: a part of its residual (ExecutionPlan::residualTasks), evaluated by the instant system.
+    for (const auto& [nodeId, tasks] : plan.residualTasks) {
+        static_cast<void>(nodeId);
+        for (const auto& task : tasks) if (task.implementation != ContributionImplementation::equation) return true;
+    }
     for (const auto& node : plan.nodes) {
         if (node.nodeProvider) return true;
         for (const auto& task : node.contributions) {

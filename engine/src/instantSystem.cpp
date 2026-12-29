@@ -11,6 +11,7 @@
 #include <cmath>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 
@@ -399,6 +400,14 @@ private:
         return *providers_;
     }
 
+    // A block's own parts of a residual node (InstantBlock::ownParts), their parameters resolved at this point once.
+    std::map<const NodeExecutionPlan*, NodeParameterValues> ownParameters_;
+    const NodeParameterValues& ownParametersOf(const NodeExecutionPlan& node) {
+        auto found = ownParameters_.find(&node);
+        if (found == ownParameters_.end()) found = ownParameters_.emplace(&node, resolveParameterValues(node, live_, schedules_, time_)).first;
+        return found->second;
+    }
+
     const NodeParameterValues& residualParametersOf(std::size_t residualNode) {
         if (residualParameters_.empty()) {
             residualParameters_.resize(system_.residualNodes->size());
@@ -413,21 +422,29 @@ private:
 
     // The node's residual parts at the values `states_` holds, summed per state into residualOf_, in the node's compiled order; a part
     // not finite refused as the stage executor refuses it.
-    void evaluateResidualNode(std::size_t planNode) {
+    // `own`: the block's own parts of the node when it holds other blocks' too (InstantBlock::ownParts), evaluated instead of all of them.
+    void evaluateResidualNode(std::size_t planNode, const NodeExecutionPlan* own = nullptr) {
         const auto index = system_.residualNodeOf[planNode];
         // Under event location, its parts' conditions read the latches, as the stage terms' do.
         const bool latched = latches_ && system_.latchedResidualNodes;
-        const auto& node = (*(latched ? system_.latchedResidualNodes : system_.residualNodes))[index];
+        const auto& node = own ? *own : (*(latched ? system_.latchedResidualNodes : system_.residualNodes))[index];
         localStates_.resize(node.stateIndexes.size());
         for (std::size_t local = 0; local < node.stateIndexes.size(); ++local) localStates_[local] = states_.at(node.stateIndexes[local]);
         try {
-            evaluateContributionTasksInto(node, localStates_, states_, residualParametersOf(index), time_, 0, providers_, nullptr, nullptr, latched ? latches_ : nullptr,
-                evaluated_, symbols_);
+            evaluateContributionTasksInto(node, localStates_, states_, own ? ownParametersOf(node) : residualParametersOf(index), time_, 0, providers_, nullptr, nullptr,
+                latched ? latches_ : nullptr, evaluated_, symbols_);
         } catch (const CodedError& error) {
             // An iterate of a stage's solve outside a part's domain (a logarithm's argument below zero after a full Newton correction): the
             // step is rejected, so an adaptive method tries a shorter one, as for a search that did not converge (executionPlan.hpp,
-            // ProgramOutOfDomain). Where nothing can be retried (the start, a jump) it stays the error it is.
-            if (!rejectNonFinite_ || error.code() != "contributionNonFinite") throw;
+            // ProgramOutOfDomain). Where nothing can be retried (the start, a jump) the run stops, naming the algebraic state whose part it
+            // was (algebraicPartNonFinite).
+            if (error.code() != "contributionNonFinite") throw;
+            for (const auto& item : error.arguments().items) {
+                if (item.name != "state" || item.entityKind != "state") continue;
+                const auto found = plan_.stateIndexes.find(static_cast<EntityId>(std::stoull(item.entityId)));
+                if (found != plan_.stateIndexes.end()) throwPartNonFinite(found->second);
+            }
+            if (!rejectNonFinite_) throw;
             throw ProgramOutOfDomain(error.what(), error.code(), error.arguments());
         }
         if (residualOf_.size() != states_.size()) residualOf_.assign(states_.size(), 0.0);
@@ -504,7 +521,10 @@ private:
     void residual(const InstantBlock& block, const std::vector<double>& y, std::vector<double>& r) {
         for (std::size_t tear = 0; tear < block.tears.size(); ++tear) states_.at(system_.entries[block.tears[tear]].state) = y[tear];
         if (block.implicit) {
-            for (const auto node : block.residualNodes) evaluateResidualNode(node);
+            const auto& own = latches_ && system_.latchedResidualNodes ? block.latchedOwnParts : block.ownParts;
+            for (std::size_t position = 0; position < block.residualNodes.size(); ++position) {
+                evaluateResidualNode(block.residualNodes[position], position < own.size() ? own[position].get() : nullptr);
+            }
             for (std::size_t row = 0; row < block.rows.size(); ++row) {
                 const auto& equation = system_.entries[block.rows[row]];
                 r[row] = equation.implicit ? residualOf_[equation.state] : states_.at(equation.state) - valueOf(block.rows[row]);
@@ -763,15 +783,15 @@ private:
             refreshed = true;
             ++statistics_.refreshed;
         };
+        if (block.implicit) return iterateImplicit(block, kind, limit, y, r, tries, factors, local, refreshed, done);
+        // A ring of outputs worked out at the stages (FMUs in Model Exchange).
         double previous = std::numeric_limits<double>::infinity();
         std::vector<double> next(n);
         for (;;) {
             double size = correct();
             if (!std::isfinite(size)) throwSingular(block);
             // Contracting too slowly with the kept Jacobian: refreshed at this iterate, for this solve only.
-            // An implicit block refreshes whenever it contracts by less than ten times (its Jacobian is exact and cheap: Newton then converges
-            // quadratically; a stiff part such as a diode's exponential changes its slope several times over within one step).
-            if (size > threshold() && (!refreshed || block.implicit) && size > (block.implicit ? 0.1 : 0.5) * previous) {
+            if (size > threshold() && !refreshed && size > 0.5 * previous) {
                 refresh();
                 size = correct();
                 if (!std::isfinite(size)) throwSingular(block);
@@ -797,9 +817,6 @@ private:
                 ++tries;
             }
             std::swap(y, next);
-            // An implicit block's residual, each row against its weight, within the threshold after a correction: the iterate is accepted
-            // without one more correction (a residual linear in its unknowns takes one, Newton near its solution one or two).
-            if (block.implicit && residualNorm(block, r, y, *factors) <= threshold()) return done();
             if (small) {
                 // Accepted when the Jacobian is this solve's own or the residual left is within the threshold too: a kept Jacobian far
                 // from the current one can make a wrong iterate's correction look small.
@@ -812,8 +829,127 @@ private:
             previous = size;
         }
     }
+
+    // An implicit block's Newton iterations (a block with algebraic states), from `y` with its residual `r`, after `tries` evaluations.
+    // An iterate reached by a correction is accepted on the next correction, worked out from its residual with the factorisation in hand
+    // (a back substitution, no evaluation): when the factorisation was made at the iterate itself, that correction is Newton's estimate of
+    // its error, and is accepted within the threshold; with a factorisation made elsewhere (kept at the last accepted point, or made at an
+    // earlier iterate), its ratio to the correction just applied measures the contraction theta, and the iterate is accepted when the rest
+    // of the chord iteration's corrections, at most size / (1 - theta), are within the threshold. A residual alone, weighed against the
+    // kept factorisation's rows, accepts errors up to its condition number times the threshold (two unknowns joined stiffly) or the ratio
+    // of its slopes (a kink between the kept point and the solution); the correction measured through the factorisation does not.
+    // Contracting by less than ten times (or not at all, which a kink gives), the Jacobian is made afresh at the iterate, for this solve.
+    template <typename Done>
+    void iterateImplicit(const InstantBlock& block, InstantSolve kind, std::size_t limit, std::vector<double>& y, std::vector<double>& r,
+                         std::size_t& tries, const InstantKept*& factors, InstantKept& local, bool refreshed, Done&& done) {
+        const auto n = block.tears.size();
+        const bool jump = kind != InstantSolve::stage;
+        const double threshold = this->threshold();
+        std::vector<double> correction(n);
+        std::vector<double> next(n);
+        std::vector<double> trial(n);
+        // Whether the factorisation in hand was made at `y`; whether a correction has been applied in this solve, and its weighted size
+        // (with a line search, the part of it taken) under the factorisation in hand.
+        bool freshAt = refreshed;
+        bool moved = false;
+        double applied = 0;
+        double previous = std::numeric_limits<double>::infinity();
+        const auto correct = [&]() {
+            correction = r;
+            solveWith(*factors, correction);
+            for (auto& value : correction) value = -value;
+            const double size = normOf(block, correction, y);
+            if (!std::isfinite(size)) throwSingular(block);
+            return size;
+        };
+        const auto accepted = [&](double size) {
+            if (!moved) return false;
+            if (freshAt) return size <= threshold;
+            const double theta = applied > 0 ? size / applied : (size > 0 ? std::numeric_limits<double>::infinity() : 0.0);
+            return theta < 1.0 && size <= (1.0 - theta) * threshold;
+        };
+        for (;;) {
+            double size = correct();
+            if (accepted(size)) return done();
+            if (!freshAt && (size > threshold || moved) && size > 0.1 * previous) {
+                factorAt(block, local);
+                factors = &local;
+                freshAt = true;
+                ++statistics_.refreshed;
+                size = correct();
+                if (accepted(size)) return done();
+            }
+            if (tries >= limit) throwNotConverged(block, r, tries, kind);
+            double step = 1.0;
+            if (jump && size > threshold) {
+                // A backtracking line search on the residual's norm, from a start or after a jump; a trial outside a part's domain (no
+                // number) is a step too long, halved like any other.
+                const double before = residualNorm(block, r, y, *factors);
+                for (;; step *= 0.5) {
+                    for (std::size_t tear = 0; tear < n; ++tear) next[tear] = y[tear] + step * correction[tear];
+                    ++tries;
+                    const bool finite = residualTrial(block, next, trial);
+                    const bool last = step <= 1.0 / 1024.0 || tries >= limit;
+                    if (finite && (last || residualNorm(block, trial, next, *factors) <= (1.0 - 1e-4 * step) * before)) break;
+                    if (last) throwNotConverged(block, r, tries, kind);
+                }
+                r = trial;
+            } else {
+                for (std::size_t tear = 0; tear < n; ++tear) next[tear] = y[tear] + correction[tear];
+                residual(block, next, r);
+                ++tries;
+            }
+            std::swap(y, next);
+            moved = true;
+            freshAt = false;
+            applied = step * size;
+            previous = size;
+        }
+    }
+
+    // The residual at `y` into `r` for a line search's trial: false (states_ holding the trial, r unchanged) when a part gives no number.
+    bool residualTrial(const InstantBlock& block, const std::vector<double>& y, std::vector<double>& r) {
+        struct Rejecting {
+            bool& flag;
+            bool before;
+            ~Rejecting() { flag = before; }
+        } rejecting{rejectNonFinite_, rejectNonFinite_};
+        rejectNonFinite_ = true;
+        std::vector<double> into(r.size());
+        try {
+            residual(block, y, into);
+        } catch (const ProgramOutOfDomain&) {
+            return false;
+        }
+        for (const auto value : into) if (!std::isfinite(value)) return false;
+        r = std::move(into);
+        return true;
+    }
 };
 
+}
+
+std::vector<std::shared_ptr<const NodeExecutionPlan>> blockOwnParts(const InstantSystem& system, const InstantBlock& block, const std::vector<NodeExecutionPlan>& nodes) {
+    std::vector<unsigned char> row(system.entryOfState.size(), 0);
+    for (const auto entry : block.rows) if (system.entries[entry].implicit) row[system.entries[entry].state] = 1;
+    std::vector<std::shared_ptr<const NodeExecutionPlan>> own(block.residualNodes.size());
+    for (std::size_t position = 0; position < block.residualNodes.size(); ++position) {
+        const auto index = system.residualNodeOf[block.residualNodes[position]];
+        if (index == none) continue;
+        const auto& node = nodes[index];
+        const auto mine = [&](const ContributionTask& task) {
+            const auto state = node.stateIndexes.at(task.outputStateIndex);
+            return state < row.size() && row[state];
+        };
+        if (std::all_of(node.contributions.begin(), node.contributions.end(), mine)) continue;
+        auto parts = std::make_shared<NodeExecutionPlan>();
+        parts->nodeId = node.nodeId;
+        parts->stateIds = node.stateIds;
+        parts->stateIndexes = node.stateIndexes;
+        for (const auto& task : node.contributions) if (mine(task)) parts->contributions.push_back(task);
+        own[position] = std::move(parts);
+    }
+    return own;
 }
 
 std::vector<std::size_t> maximumMatching(const std::vector<std::vector<std::size_t>>& candidates, std::size_t unknowns) {
@@ -1303,6 +1439,7 @@ std::shared_ptr<InstantSystem> compileInstantSystem(const ExecutionPlan& plan) {
         for (auto& block : system->blocks) {
             if (!block.implicit) continue;
             differentiateBlockParts(*system, block, *system->residualNodes, block.derivatives, true);
+            block.ownParts = blockOwnParts(*system, block, *system->residualNodes);
         }
         // A block's rows given parts by a node's program: that node, once.
         for (auto& block : system->blocks) {

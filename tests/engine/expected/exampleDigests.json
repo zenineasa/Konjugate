@@ -62,9 +62,14 @@
         {
             "recordedWith": "the engine built from 3bd9855b (algebraic states, stage 2; with the working tree's instantSystem.cpp change that only rejects a step whose solve meets a part outside its domain), not a release: no released engine solves algebraic states, and each refuses the file by name (requires: [\"algebraicStates\"]); the tutorial's starting model, which has none, recorded beside its example",
             "examples": [
-                "diodeClamp.kjt",
-                "fourBarLinkageRigid.kjt",
                 "constraints/diodeClampToSolve.kjt"
+            ]
+        },
+        {
+            "recordedWith": "the engine of the third review of the instant system (after f5bd02eb: an implicit block accepted on its next correction worked out through the factorisation, not on its residual alone), not a release: no released engine solves algebraic states, and each refuses the file by name (requires: [\"algebraicStates\"])",
+            "examples": [
+                "diodeClamp.kjt",
+                "fourBarLinkageRigid.kjt"
             ]
         }
     ],
@@ -83,10 +88,10 @@
         "dataSources/labVessel.kjt": "35603e988c124af7085695d5fb715791316f686fc32ebdad9f123f72a4b92410",
         "dataSources/simulatedTankRig.kjt": "1ecb227f9d5bbe66109510ca999a27ce45e96a80d3028b48afe36825cdca68d9",
         "dataSources/smartHouse.kjt": "f27afda4a4e110f74497a53515c278eea0ae2dcdf198ca5b4d239d16a5b9c3d0",
-        "diodeClamp.kjt": "c01247fb6301a7270a2876ac0fd211d807fa04c55485bbd6cc3785e2ff75d01f",
+        "diodeClamp.kjt": "2eb72ab02e6c5224ce3538059566fc69f01280e004ae394107d741e8c906fb92",
         "excavator.kjt": "f8f38e26f85b8f17b990b8becc37efedaba78ebe62de5a13370db072beb4c339",
         "fourBarLinkage.kjt": "3c79049bf0422af39c99543988657050d24435a0b17a3e2e7de1751d16860e83",
-        "fourBarLinkageRigid.kjt": "a572346ee0a6324b21a1981e6337d8042d15c20e5242ab85bd856a0ee63315e7",
+        "fourBarLinkageRigid.kjt": "71e8b94cbe3f2b789eff602e9cfc38e263739820658d680e8f7ed01f58de9bd2",
         "heatedWaterTank.kjt": "06ede4a50042916dcf8cdf0573f9ba33d6c21c8cd0a80b67e394c5c9f9c283a5",
         "papers/braessPowerGrid.kjt": "bd392b4cac60d23dd7ff0834258fe1b529c5c8f090be2ed3938738533efebb6f",
         "papers/climateTippingCascade.kjt": "29cd4ac62ea2f48c329dd72e3456a5cc73a758ba16a9369a9b3bd52ee53e4a2e",

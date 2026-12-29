@@ -235,6 +235,7 @@ EventPlan compileEventPlan(const ExecutionPlan& plan, WholeModelPlan& whole) {
                 if (!block.implicit) continue;
                 block.latchedDerivatives.clear();
                 differentiateBlockParts(system, block, *latched, block.latchedDerivatives, false);
+                block.latchedOwnParts = blockOwnParts(system, block, *latched);
             }
             system.latchedResidualNodes = std::move(latched);
         }
